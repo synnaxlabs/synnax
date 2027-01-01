@@ -15,7 +15,31 @@ import (
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (bv Backups) EncodeOrc(w *orc.Writer) error {
+	w.Int64(int64(bv.Interval))
+	w.Uint32(uint32(bv.Keep))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bv *Backups) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		bv.Interval = telem.TimeSpan(rawV)
+	}
+	if bv.Keep, err = r.Uint32(); err != nil {
+		return err
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lv Link) EncodeOrc(w *orc.Writer) error {
@@ -25,6 +49,14 @@ func (lv Link) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Write(lv.Secret[:])
+	if lv.Backups != nil {
+		w.Bool(true)
+		if err := lv.Backups.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -42,6 +74,19 @@ func (lv *Link) DecodeOrc(r *orc.Reader) error {
 	}
 	if _, err := r.Read(lv.Secret[:]); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Backups
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			lv.Backups = &hv
+		}
 	}
 	return nil
 }

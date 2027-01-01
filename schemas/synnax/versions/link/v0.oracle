@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
 import "schemas/synnax/versions/user/v1"
 import "schemas/x/versions/net/v0"
+import "schemas/x/versions/telem/v0"
 
 Key = uuid {
     @doc value "uniquely identifies a link."
@@ -112,24 +113,41 @@ Status = status.Status<StatusDetails> {
     @doc value "is the connection status of a link."
 }
 
+Backups struct {
+    interval telem.TimeSpan = 24h {
+        @doc value    "is the time from the start of one backup to the next."
+        @validate min 1h
+    }
+    keep     uint32 = 7 {
+        @doc value    "is the number of backups to keep. A new one replaces the oldest."
+        @validate min 1
+    }
+
+    @doc value  "is how this Core keeps backups of a linked Core."
+    @go marshal
+}
+
 Link struct {
-    key    Key = create {
+    key     Key = create {
         @doc value "uniquely identifies the link."
         @key
     }
-    name   string     {
+    name    string     {
         @doc value "is a human-readable name for the link."
     }
-    route  Route      {
+    route   Route      {
         @doc value "is which Core opens the connection, and how."
     }
-    secret secret.Key {
+    secret  secret.Key {
         @doc value """
             is the secret that holds the API key with which this Core logs in to the
             other one.
         """
     }
-    status Status?    {
+    backups Backups?   {
+        @doc value "is how this Core keeps backups of the other one. Absent for none."
+    }
+    status  Status?    {
         @doc value  "is the current connection status of the link."
         @go marshal omit
     }

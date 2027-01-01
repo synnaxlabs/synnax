@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -181,25 +181,20 @@ describe("Link", () => {
     });
 
     describe("backups", () => {
-      const ofLink = async (caller: Synnax): Promise<link.backup.Backup[]> =>
-        (await caller.links.backups.retrieve()).filter((b) => b.link === key);
-
-      it("should list, download, and delete the backups of a task", async () => {
+      it("should list, download, and delete the backups of a linked Core", async () => {
         const { name } = await client.links.retrieve({ key });
-        const [rack] = await client.racks.retrieve({
-          embedded: true,
-          integrations: "link",
-        });
-        const created = await rack.createTask({
-          name: uniqueName("Backups of Core A"),
-          type: link.backup.TASK_TYPE,
-          config: { link: key, keep: 1, autoStart: true },
-        });
+        const ofLink = async (caller: Synnax): Promise<link.backup.Backup[]> =>
+          (await caller.links.backups.retrieve()).filter((b) => b.name === name);
+        const stop = async () =>
+          await client.links.dispatch(key, link.remove({ key: "backups" }));
         onTestFinished(async () => {
-          await client.tasks.delete(created.key);
+          await stop();
           await client.links.backups.delete(await ofLink(client));
         });
-        await created.start();
+        await client.links.dispatch(
+          key,
+          link.set({ path: ["backups"], value: link.backupsZ.parse({ keep: 1 }) }),
+        );
         const [stored] = await vi.waitFor(
           async () => {
             const backups = await ofLink(client);
@@ -208,8 +203,6 @@ describe("Link", () => {
           },
           { timeout: 10_000 },
         );
-        expect(stored.name).toEqual(name);
-
         const { linked } = await open();
         await expect(ofLink(linked)).resolves.toEqual([stored]);
         await expect(linked.links.backups.download(stored)).rejects.toThrow(
@@ -222,7 +215,7 @@ describe("Link", () => {
         // The first field of a tar archive is the name of its first entry.
         expect(new TextDecoder().decode(archive.slice(0, 3))).toBe("kv/");
 
-        await client.tasks.delete(created.key);
+        await stop();
         await client.links.backups.delete(stored);
         await expect(ofLink(client)).resolves.toEqual([]);
         await expect(client.links.backups.download(stored)).rejects.toThrow(

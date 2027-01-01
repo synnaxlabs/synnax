@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,7 +110,9 @@ func (s *Service) enforce(ctx context.Context, action access.Action) error {
 
 // RetrieveResponse is the response of Service.Retrieve.
 type RetrieveResponse struct {
-	// Backups are the backups that the Core keeps, link by link and the oldest first.
+	// Backups are the backups that the Core keeps, one linked Core after the other and
+	// the
+	// oldest first.
 	Backups []backup.Backup `json:"backups"`
 }
 
@@ -167,7 +169,7 @@ func (s *Service) Download(
 	s.L.Info(
 		"accepted a request to download a backup of a linked Core",
 		zap.Stringer("subject", subject),
-		zap.Stringer("link", req.Link),
+		zap.Stringer("core", req.Core),
 		zap.Stringer("time", req.Time),
 	)
 	return DownloadResponse{internal: s.internal, key: req}, nil
@@ -179,9 +181,8 @@ type DeleteRequest struct {
 	Backups []backup.Key `json:"backups"`
 }
 
-// Delete deletes backups. It needs delete on the backups. A task that keeps the backups
-// of the link looks at the files each time, not only at its start, so the delete of the
-// newest backup makes the next one due at once.
+// Delete deletes backups. It needs delete on the backups. The Core looks at the files
+// each minute, so the delete of the newest backup makes the next one due at once.
 func (s *Service) Delete(ctx context.Context, req DeleteRequest) (struct{}, error) {
 	if err := s.enforce(ctx, access.ActionDelete); err != nil {
 		return struct{}{}, err

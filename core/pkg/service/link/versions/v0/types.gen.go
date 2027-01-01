@@ -23,6 +23,7 @@ import (
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/errors"
 	net "github.com/synnaxlabs/x/net/versions/v0"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -268,6 +269,48 @@ func (s StatusDetails) Validate() error {
 // Status is the connection status of a link.
 type Status = status.Status[StatusDetails]
 
+// Backups is how this Core keeps backups of a linked Core.
+type Backups struct {
+	// Interval is the time from the start of one backup to the next.
+	Interval telem.TimeSpan `json:"interval" msgpack:"interval"`
+	// Keep is the number of backups to keep. A new one replaces the oldest.
+	Keep uint32 `json:"keep" msgpack:"keep"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *Backups) SetDefaults() {
+	b.Interval = 86400000000000
+	b.Keep = 7
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (b *Backups) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Backups
+	if reflect.ValueOf(*b).IsZero() {
+		b.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(b))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (b *Backups) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Backups
+	if reflect.ValueOf(*b).IsZero() {
+		b.SetDefaults()
+	}
+	return dec.Decode((*plain)(b))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b Backups) Validate() error {
+	v := validate.New()
+	v.GreaterThanEq("interval", b.Interval, 3600000000000)
+	v.GreaterThanEq("keep", b.Keep, 1)
+	return v.Error()
+}
+
 // Link connects this Core to another one, so that a person on either of them can use
 // the data and the schematics of the other.
 type Link struct {
@@ -280,6 +323,8 @@ type Link struct {
 	// Secret is the secret that holds the API key with which this Core logs in to the
 	// other one.
 	Secret secret.Key `json:"secret" msgpack:"secret"`
+	// Backups is how this Core keeps backups of the other one. Absent for none.
+	Backups *Backups `json:"backups,omitzero" msgpack:"backups,omitempty"`
 	// Status is the current connection status of the link.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }
@@ -291,5 +336,8 @@ func (l Link) Validate() error {
 	v.NotEmptyString("name", l.Name)
 	v.NonZero("secret", l.Secret)
 	v.Exec(func() error { return validate.PathedError(l.Route.Validate(), "route") })
+	if l.Backups != nil {
+		v.Exec(func() error { return validate.PathedError(l.Backups.Validate(), "backups") })
+	}
 	return v.Error()
 }

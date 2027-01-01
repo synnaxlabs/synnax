@@ -53,8 +53,6 @@ const (
 	IntegrationKafka Integration = "kafka"
 	// IntegrationLabjack reads and writes LabJack devices.
 	IntegrationLabjack Integration = "labjack"
-	// IntegrationLink copies channels to linked Cores and keeps their backups.
-	IntegrationLink Integration = "link"
 	// IntegrationLogix reads and writes Allen-Bradley Logix controllers.
 	IntegrationLogix Integration = "logix"
 	// IntegrationModbus reads and writes Modbus devices.
@@ -85,7 +83,7 @@ const (
 // values.
 func (i Integration) IsValid() bool {
 	switch i {
-	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationLink, IntegrationLogix, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
+	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationLogix, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
 		return true
 	default:
 		return false
@@ -103,7 +101,6 @@ func IntegrationValues() []Integration {
 		IntegrationHTTP,
 		IntegrationKafka,
 		IntegrationLabjack,
-		IntegrationLink,
 		IntegrationLogix,
 		IntegrationModbus,
 		IntegrationMqtt,

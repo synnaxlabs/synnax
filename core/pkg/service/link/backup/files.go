@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import (
 	"path"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 	"uuid"
 
@@ -32,10 +31,11 @@ import (
 
 const (
 	// dirname is the folder of the storage directory that holds the backups of each
-	// link, in a folder named after its key.
-	dirname       = "linked-backups"
-	archiveExt    = ".tar"
-	partialSuffix = ".partial"
+	// linked Core, in a folder named after the key of its cluster.
+	dirname    = "linked-backups"
+	archiveExt = ".tar"
+	// partialName is the file in the folder of a Core that a download writes.
+	partialName = "download.partial"
 	// roomInterval is how much of a backup is written between two checks of the disk.
 	roomInterval = 64 * telem.Megabyte
 )
@@ -49,7 +49,7 @@ var archiveFile = regexp.MustCompile(`^(\d{10,})_([^_]+)_(.*)\.tar$`)
 // errHere marks an error of the disk of this Core, not of the download.
 var errHere = errors.New("this Core cannot store the backup")
 
-// List returns the backups that this Core keeps, link by link and the oldest first.
+// List returns the backups that this Core keeps, Core by Core and the oldest first.
 func (s *Service) List() ([]Backup, error) {
 	folders, err := s.files.List("")
 	if err != nil {
@@ -61,11 +61,11 @@ func (s *Service) List() ([]Backup, error) {
 		if err != nil || !folder.IsDir() {
 			continue
 		}
-		ofLink, err := s.listOf(key)
+		ofCore, err := s.listOf(key)
 		if err != nil {
 			return nil, err
 		}
-		backups = append(backups, ofLink...)
+		backups = append(backups, ofCore...)
 	}
 	return backups, nil
 }
@@ -101,12 +101,12 @@ func (s *Service) Delete(keys ...Key) error {
 	return nil
 }
 
-// listOf returns the backups of the link with the given key, the oldest first.
-func (s *Service) listOf(key link.Key) ([]Backup, error) {
-	if exists, err := s.files.Exists(key.String()); err != nil || !exists {
+// listOf returns the backups of the Core with the given cluster key, the oldest first.
+func (s *Service) listOf(core uuid.UUID) ([]Backup, error) {
+	if exists, err := s.files.Exists(core.String()); err != nil || !exists {
 		return nil, err
 	}
-	infos, err := s.files.List(key.String())
+	infos, err := s.files.List(core.String())
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (s *Service) listOf(key link.Key) ([]Backup, error) {
 			return nil, err
 		}
 		backups = append(backups, Backup{
-			Link:    key,
+			Core:    core,
 			Time:    telem.NewTimeStamp(time.Unix(seconds, 0)),
 			Version: match[2],
 			Name:    match[3],
@@ -131,9 +131,10 @@ func (s *Service) listOf(key link.Key) ([]Backup, error) {
 	return backups, nil
 }
 
-// newest returns the newest backup of the link with the given key, or nil for none.
-func (s *Service) newest(key link.Key) (*Backup, error) {
-	backups, err := s.listOf(key)
+// newest returns the newest backup of the Core with the given cluster key, or nil for
+// none.
+func (s *Service) newest(core uuid.UUID) (*Backup, error) {
+	backups, err := s.listOf(core)
 	if err != nil || len(backups) == 0 {
 		return nil, err
 	}
@@ -141,7 +142,7 @@ func (s *Service) newest(key link.Key) (*Backup, error) {
 }
 
 func (s *Service) find(key Key) (string, error) {
-	backups, err := s.listOf(key.Link)
+	backups, err := s.listOf(key.Core)
 	if err != nil {
 		return "", err
 	}
@@ -151,8 +152,8 @@ func (s *Service) find(key Key) (string, error) {
 		}
 	}
 	return "", errors.Wrapf(
-		query.ErrNotFound, "this Core keeps no backup of the link %s from %s",
-		key.Link, key.Time,
+		query.ErrNotFound, "this Core keeps no backup of the Core %s from %s",
+		key.Core, key.Time,
 	)
 }
 
@@ -162,58 +163,54 @@ func (b Backup) file() (string, error) {
 		fmt.Sprintf("%010d_%s_%s", b.Time.Time().Unix(), b.Version, b.Name),
 		archiveExt,
 	)
-	return path.Join(b.Link.String(), name), err
+	return path.Join(b.Core.String(), name), err
 }
 
-// removePartial removes what a download that did not end left in the folder of a link.
-func (s *Service) removePartial(key link.Key) error {
-	if exists, err := s.files.Exists(key.String()); err != nil || !exists {
-		return err
-	}
-	infos, err := s.files.List(key.String())
+// removePartials removes what downloads that did not end left.
+func (s *Service) removePartials() error {
+	folders, err := s.files.List("")
 	if err != nil {
 		return err
 	}
-	for _, info := range infos {
-		if strings.HasSuffix(info.Name(), partialSuffix) {
-			if err = xfs.Remove(
-				s.files, path.Join(key.String(), info.Name()),
-			); err != nil {
-				return err
-			}
+	for _, folder := range folders {
+		partial := path.Join(folder.Name(), partialName)
+		if exists, err := s.files.Exists(partial); err != nil {
+			return err
+		} else if !exists {
+			continue
+		}
+		if err = xfs.Remove(s.files, partial); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // checkRoom returns an error, marked with errHere, when the disk has no room for one
-// more backup of the size of the newest one of the link.
-func (s *Service) checkRoom(key link.Key) error {
-	newest, err := s.newest(key)
-	if err == nil {
-		var size telem.Size
-		if newest != nil {
-			size = newest.Size
-		}
-		err = s.cfg.Storage.CheckRoom(size)
+// more backup of the size of newest, which is nil for none.
+func (s *Service) checkRoom(newest *Backup) error {
+	var size telem.Size
+	if newest != nil {
+		size = newest.Size
 	}
-	return markHere(err)
+	return markHere(s.cfg.Storage.CheckRoom(size))
 }
 
-// store keeps the archive that r reads as a backup of l from the time at. It returns
-// storage.ErrInvalidBackup for an archive that is not whole, an error marked with
+// store keeps the archive that r reads as the backup with key, of the Core that l leads
+// to. It returns storage.ErrInvalidBackup for an archive that is not whole, an error
+// marked with
 // errHere when this Core cannot write it, and any error of r. It keeps no part of an
 // archive that is not whole.
 func (s *Service) store(
 	l link.Link,
-	at telem.TimeStamp,
+	key Key,
 	r io.Reader,
 ) (b Backup, err error) {
-	dir := l.Key.String()
+	dir := key.Core.String()
 	if _, err = s.files.Sub(dir); err != nil {
 		return Backup{}, markHere(err)
 	}
-	partial := path.Join(dir, strconv.FormatInt(at.Time().Unix(), 10)+partialSuffix)
+	partial := path.Join(dir, partialName)
 	defer func() {
 		if err != nil {
 			err = errors.Combine(err, xfs.Remove(s.files, partial))
@@ -223,7 +220,7 @@ func (s *Service) store(
 	if err != nil {
 		return Backup{}, err
 	}
-	b = Backup{Link: l.Key, Time: at, Version: version, Name: l.Name, Size: size}
+	b = Backup{Key: key, Version: version, Name: l.Name, Size: size}
 	file, err := b.file()
 	if err != nil {
 		return Backup{}, markHere(err)
@@ -260,10 +257,10 @@ func (s *Service) writePartial(
 	return version, w.size, markHere(f.Sync())
 }
 
-// prune removes the oldest backups of the link of b over keep, but never b. A clock
-// that was set back can make b older than the others.
-func (s *Service) prune(b Backup, keep uint32) error {
-	backups, err := s.listOf(b.Link)
+// prune removes the oldest backups of the Core of latest over keep, but never latest. A
+// clock that was set back can make the latest one older than the others.
+func (s *Service) prune(latest Key, keep uint32) error {
+	backups, err := s.listOf(latest.Core)
 	if err != nil {
 		return err
 	}
@@ -272,7 +269,7 @@ func (s *Service) prune(b Backup, keep uint32) error {
 		if over <= 0 {
 			break
 		}
-		if old.Time == b.Time {
+		if old.Time == latest.Time {
 			continue
 		}
 		if err = s.Delete(old.Key); err != nil {
@@ -281,7 +278,7 @@ func (s *Service) prune(b Backup, keep uint32) error {
 		over--
 		s.cfg.L.Info(
 			"removed an old backup of a linked Core",
-			zap.String("link", b.Name),
+			zap.String("link", old.Name),
 			zap.Stringer("time", old.Time),
 		)
 	}

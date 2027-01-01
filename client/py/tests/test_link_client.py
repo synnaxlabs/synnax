@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -326,25 +326,23 @@ class TestOpenLink:
     def test_backups(
         self, client: sy.Synnax, linked: sy.Synnax, key: link.Key, tmp_path: Path
     ) -> None:
-        """Should list, download, and delete the backups that a task makes."""
+        """Should list, download, and delete the backups that a link keeps."""
 
         def of_link(caller: sy.Synnax) -> list[link.backup.Backup]:
-            return [b for b in caller.links.backups.retrieve() if b.link == key]
+            return [b for b in caller.links.backups.retrieve() if b.name == name]
 
-        task = client.tasks.configure(
-            link.backup.Task(
-                name=f"Backups {uuid4()}", link=key, keep=1, auto_start=True
-            )
+        name = client.links.retrieve(key).name
+        backups = link.Backups(keep=1).model_dump(mode="json")
+        client.links.dispatch(
+            key, link.set(link.SetPayload(path=["backups"], value=backups))
         )
         dest = tmp_path / "backup.tar"
         try:
-            task.start()
             until = time.monotonic() + 20
             while len(of_link(client)) == 0:
-                assert time.monotonic() < until, "the task made no backup"
+                assert time.monotonic() < until, "the link made no backup"
                 time.sleep(0.05)
             [stored] = of_link(client)
-            assert stored.name == client.links.retrieve(key).name
             assert of_link(linked) == [stored]
             with pytest.raises(sy.AccessDenied):
                 linked.links.backups.download(stored, dest)
@@ -356,7 +354,7 @@ class TestOpenLink:
                 names = archive.getnames()
             assert any(name.startswith("kv/MANIFEST-") for name in names)
         finally:
-            client.tasks.delete(task.key)
+            client.links.dispatch(key, link.remove(link.RemovePayload(key="backups")))
             client.links.backups.delete(of_link(client))
         assert of_link(client) == []
         with pytest.raises(sy.NotFoundError):

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -214,6 +214,22 @@ var _ = Describe("Session", func() {
 				Not(MatchError(auth.ErrSessionEnded)),
 			))
 		})
+
+	Describe("Core", func() {
+		It("Should return the key of the cluster of the other Core",
+			func(ctx SpecContext) {
+				Expect(open(ctx).Core(ctx)).To(Equal(a.cluster))
+			})
+
+		It("Should fail once the link is gone", func(ctx SpecContext) {
+			s := open(ctx)
+			b.remove(ctx, key)
+			Eventually(func() error {
+				_, err := s.Core(ctx)
+				return err
+			}).Should(MatchError(auth.ErrSessionEnded))
+		})
+	})
 
 	Describe("Close", func() {
 		It("Should log out", func(ctx SpecContext) {

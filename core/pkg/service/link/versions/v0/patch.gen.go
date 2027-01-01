@@ -14,6 +14,22 @@ package v0
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
+func (b *Backups) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "interval":
+		return patch.Defaulted(&b.Interval, c.Next(), func(def *Backups) {
+			b.Interval = def.Interval
+		})
+	case "keep":
+		return patch.Defaulted(&b.Keep, c.Next(), func(def *Backups) {
+			b.Keep = def.Keep
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (l *Link) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
@@ -25,6 +41,16 @@ func (l *Link) Patch(c patch.Cursor) error {
 		return l.Route.Patch(c)
 	case "secret":
 		return patch.Value(&l.Secret, c.Next())
+	case "backups":
+		if c = c.Next(); c.Done() || l.Backups == nil {
+			return patch.OptionalValue(&l.Backups, c)
+		}
+		next := *l.Backups
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		l.Backups = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}

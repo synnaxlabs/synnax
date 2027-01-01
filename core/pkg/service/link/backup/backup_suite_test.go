@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -84,7 +84,9 @@ func (d *smallDisk) GetDiskUsage(string) (vfs.DiskUsage, error) {
 // openCore is a Core with a name whose links run until the spec ends.
 type openCore struct {
 	*service.Layer
-	db      *gorp.DB
+	db *gorp.DB
+	// cluster is the key of the cluster of the Core.
+	cluster uuid.UUID
 	storage storagetestutil.Layer
 	disk    *smallDisk
 	// fs holds the backups. A spec sets which of its operations fail.
@@ -102,7 +104,7 @@ func open(ctx SpecContext, name string) openCore {
 		storage.LayerConfig{KVFS: c.disk, TSFS: c.fs, DiskReserve: new(reserve)},
 	))
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: c.storage.Layer})
-	c.db = node.DB
+	c.db, c.cluster = node.DB, node.Identity.Key
 	c.Layer = MustOpenContext(layer.Open(ctx, node))
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return c.Core.NewWriter(tx).Rename(ctx, name)
@@ -145,17 +147,19 @@ func (c openCore) linkStatus(ctx context.Context, key link.Key) (link.Status, er
 	return s, err
 }
 
-// coreA is the Core that the tasks back up, behind the routes that they need.
+// coreA is the Core that is backed up, behind the routes that this needs.
 type coreA struct {
 	openCore
 	server *httptest.Server
-	// user is the user that the Core that runs the tasks logs in as.
+	// user is the user that the Core that keeps the backups logs in as.
 	user user.User
 	// up ends when cut ends every connection to this Core for good.
 	up  context.Context
 	cut context.CancelFunc
 	// release is the release that a says it runs.
 	release atomic.Pointer[string]
+	// says is the key of the cluster that a says it is.
+	says atomic.Pointer[uuid.UUID]
 	// refused makes a refuse each login.
 	refused atomic.Bool
 	// answer answers a request for a backup.
@@ -172,6 +176,7 @@ func openCoreA(ctx SpecContext) *coreA {
 	a.user = createUser(ctx, a.openCore, "Backup of Core B")
 	Expect(xfs.WriteFile(a.fs, "VERSION", []byte(release))).To(Succeed())
 	a.release.Store(new(version.Get()))
+	a.says.Store(&a.cluster)
 	a.sendArchive()
 	a.up, a.cut = context.WithCancel(GinkgoT().Context())
 	mux := http.NewServeMux()
@@ -203,7 +208,9 @@ func respond(w http.ResponseWriter, code int, body any) {
 }
 
 func (a *coreA) check(w http.ResponseWriter, _ *http.Request) {
-	respond(w, http.StatusOK, map[string]string{"node_version": *a.release.Load()})
+	respond(w, http.StatusOK, map[string]any{
+		"node_version": *a.release.Load(), "cluster_key": *a.says.Load(),
+	})
 }
 
 func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
@@ -291,25 +298,34 @@ func refuse(w http.ResponseWriter, err error) {
 // dial stores a link of c to a.
 func (c openCore) dial(ctx context.Context, a *coreA) link.Key {
 	GinkgoHelper()
-	_, address, ok := strings.Cut(a.server.URL, "://")
-	Expect(ok).To(BeTrue())
-	return c.link(ctx, "Core A", link.DialRoute{
-		Address:   MustSucceed(xnet.Parse(address)),
-		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-	})
+	return c.link(ctx, "Core A", a.route())
 }
 
-// writeFile writes a file with the given name to the folder of the backups of key.
-func (c openCore) writeFile(key link.Key, name string, data []byte) {
+// route returns the route to a.
+func (a *coreA) route() link.DialRoute {
 	GinkgoHelper()
-	folder := MustSucceed(c.storage.Folder(path.Join("linked-backups", key.String())))
+	_, address, ok := strings.Cut(a.server.URL, "://")
+	Expect(ok).To(BeTrue())
+	return link.DialRoute{
+		Address:   MustSucceed(xnet.Parse(address)),
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+	}
+}
+
+// writeFile writes a file with the given name to the folder of the backups of the Core
+// with the given cluster key.
+func (c openCore) writeFile(of uuid.UUID, name string, data []byte) {
+	GinkgoHelper()
+	folder := MustSucceed(c.storage.Folder(path.Join("linked-backups", of.String())))
 	Expect(xfs.WriteFile(folder, name, data)).To(Succeed())
 }
 
-// files returns the names of the files in the folder of the backups of key.
-func (c openCore) files(key link.Key) []string {
+// files returns the names of the files in the folder of the backups of the Core with
+// the
+// given cluster key.
+func (c openCore) files(of uuid.UUID) []string {
 	GinkgoHelper()
-	folder := MustSucceed(c.storage.Folder(path.Join("linked-backups", key.String())))
+	folder := MustSucceed(c.storage.Folder(path.Join("linked-backups", of.String())))
 	infos := MustSucceed(folder.List(""))
 	names := make([]string, len(infos))
 	for i, info := range infos {
@@ -335,7 +351,8 @@ func newArchive() []byte {
 	return buf.Bytes()
 }
 
-// at returns a key of a backup of l from t, to the second.
-func at(l link.Key, t time.Time) backup.Key {
-	return backup.Key{Link: l, Time: telem.NewTimeStamp(t.Truncate(time.Second))}
+// at returns the key of a backup of the Core with the given cluster key from t, to the
+// second.
+func at(of uuid.UUID, t time.Time) backup.Key {
+	return backup.Key{Core: of, Time: telem.NewTimeStamp(t.Truncate(time.Second))}
 }

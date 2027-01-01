@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -24,64 +25,48 @@ import (
 	. "github.com/onsi/gomega/gstruct"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var _ = Describe("Task", func() {
+var _ = Describe("Run", func() {
 	const interval = time.Hour
 	var (
 		// start is on a second, as the time of each backup is.
-		start  = time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
-		a      *coreA
-		b      openCore
-		key    link.Key
-		clock  *timetestutil.Clock
-		cfg    backup.TaskConfig
-		stored task.Task
+		start   = time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+		a       *coreA
+		b       openCore
+		key     link.Key
+		clock   *timetestutil.Clock
+		backups *link.Backups
 	)
 	BeforeEach(func(ctx SpecContext) {
 		a, b = openCoreA(ctx), open(ctx, "Core B")
 		key = b.dial(ctx, a)
 		clock = timetestutil.NewClock(start)
-		cfg = backup.TaskConfig{
-			Link: key, Interval: telem.TimeSpan(interval), Keep: 3,
-		}
-		stored = task.Task{}
+		backups = &link.Backups{Interval: telem.TimeSpan(interval), Keep: 3}
 	})
 
-	newTask := func(ctx context.Context) driver.Task {
+	// keep makes the link with key keep backups, or none for nil.
+	keep := func(ctx context.Context, key link.Key, backups *link.Backups) {
 		GinkgoHelper()
-		if stored.Key == uuid.Nil() {
-			stored = task.Task{
-				Name:   "Backups of Core A",
-				Type:   "link_backup",
-				Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
-			}
-			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return b.Task.NewWriter(tx).Create(ctx, &stored)
-			})).To(Succeed())
+		act := link.NewRemoveAction(link.RemovePayload{Key: "backups"})
+		if backups != nil {
+			act = link.NewSetAction(link.SetPayload{
+				Path: []string{"backups"}, Value: *backups,
+			})
 		}
-		factory := MustSucceed(backup.NewFactory(backup.FactoryConfig{
-			DB:      b.db,
-			Status:  b.Status,
-			Channel: b.Channel,
-			Link:    b.Link,
-			Backup:  b.LinkBackup,
-			Clock:   clock,
-		}))
-		return MustSucceed(factory.ConfigureTask(ctx, stored, driver.NoCommand))
+		Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return b.Link.NewWriter(tx).Apply(ctx, key, act)
+		})).To(Succeed())
 	}
 	awaitLink := func(ctx context.Context, connected bool) {
 		GinkgoHelper()
@@ -92,21 +77,24 @@ var _ = Describe("Task", func() {
 		Eventually(b.linkStatus).WithArguments(ctx, key).
 			Should(HaveField("Details.State", state))
 	}
-	// begin starts the task once the link is as connected says, and returns what stops
-	// the task.
+	run := func() (stop func()) {
+		GinkgoHelper()
+		return StartRun(MustSucceed(backup.OpenService(backup.ServiceConfig{
+			DB:      b.db,
+			Storage: b.storage.Layer,
+			Link:    b.Link,
+			Status:  b.Status,
+			Clock:   clock,
+		})).Run)
+	}
+	// begin runs the service once the link is as connected says and keeps backups.
 	begin := func(ctx context.Context, connected bool) (stop func()) {
 		GinkgoHelper()
 		awaitLink(ctx, connected)
-		t := newTask(ctx)
-		stopRun := StartRun(t.Run)
-		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-		return func() {
-			GinkgoHelper()
-			Expect(t.Stop(ctx)).To(Succeed())
-			stopRun()
-		}
+		keep(ctx, key, backups)
+		return run()
 	}
-	// settle waits until the task waits for its next look.
+	// settle waits until the keeper of the link waits for its next look.
 	settle := func() {
 		GinkgoHelper()
 		Eventually(clock.Pending).WithPolling(time.Millisecond).Should(Equal(1))
@@ -121,14 +109,21 @@ var _ = Describe("Task", func() {
 		}
 		settle()
 	}
-	statusOf := func(ctx context.Context) task.Status {
-		GinkgoHelper()
-		var s task.Status
-		Expect(b.Status.NewRetrieve[task.StatusDetails]().
-			Where(status.MatchOwners[task.StatusDetails](stored.ResourceID())).
+	findStatus := func(
+		ctx context.Context,
+		key link.Key,
+	) (s status.Status[backup.StatusDetails], err error) {
+		err = b.Status.NewRetrieve[backup.StatusDetails]().
+			Where(status.MatchKeys[backup.StatusDetails](
+				"link_backup:"+key.String(),
+			)).
 			Entry(&s).
-			Exec(ctx, b.db)).To(Succeed())
-		return s
+			Exec(ctx, b.db)
+		return s, err
+	}
+	statusOf := func(ctx context.Context) status.Status[backup.StatusDetails] {
+		GinkgoHelper()
+		return MustSucceed(findStatus(ctx, key))
 	}
 	list := func() []backup.Backup {
 		GinkgoHelper()
@@ -150,59 +145,20 @@ var _ = Describe("Task", func() {
 	) OmegaMatcher {
 		GinkgoHelper()
 		return MatchFields(IgnoreExtras, Fields{
+			"Name":        Equal("Core A"),
 			"Variant":     Equal(variant),
 			"Message":     Equal(message),
 			"Description": ContainSubstring(description),
-			"Details": MatchFields(IgnoreExtras, Fields{
-				"Running": BeTrue(),
-				"Data": WithTransform(
-					func(data msgpack.EncodedJSON) (s backup.StatusData, err error) {
-						err = data.Unmarshal(&s)
-						return s, err
-					},
-					Equal(backup.StatusData{Last: last}),
-				),
-			}),
+			"Details":     Equal(backup.StatusDetails{Link: key, Last: last}),
 		})
 	}
-
-	DescribeTable("Should store the task on the rack of the Core itself",
-		func(ctx SpecContext, given func() *rack.Key) {
-			var own rack.Rack
-			Expect(b.Rack.NewRetrieve().
-				Where(rack.MatchNames(
-					fmt.Sprintf("Node %d", b.Rack.EmbeddedKey.Node()),
-				)).
-				Entry(&own).
-				Exec(ctx, b.db)).To(Succeed())
-			Expect(own.Key).ToNot(Equal(b.Rack.EmbeddedKey))
-			t := task.Task{
-				Name:   "Backups of Core A",
-				Type:   "link_backup",
-				Rack:   given(),
-				Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
-			}
-			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return b.Task.NewWriter(tx).Create(ctx, &t)
-			})).To(Succeed())
-			Expect(b.Task.NewRetrieve().
-				Where(task.MatchKeys(t.Key)).
-				Entry(&stored).
-				Exec(ctx, b.db)).To(Succeed())
-			Expect(stored.Rack).To(HaveValue(Equal(own.Key)))
-		},
-		Entry("when a client names the rack of the Driver", func() *rack.Key {
-			return new(b.Rack.EmbeddedKey)
-		}),
-		Entry("when a client names no rack", func() *rack.Key { return nil }),
-	)
 
 	It("Should make the first backup at once", func(ctx SpecContext) {
 		begin(ctx, true)
 		settle()
 		kept := list()
 		Expect(kept).To(HaveExactElements(MatchFields(IgnoreExtras, Fields{
-			"Key":     Equal(at(key, start)),
+			"Key":     Equal(at(a.cluster, start)),
 			"Name":    Equal("Core A"),
 			"Version": Equal(release),
 			"Size":    BeNumerically(">", 0),
@@ -222,7 +178,7 @@ var _ = Describe("Task", func() {
 			a.refused.Store(true)
 			begin(ctx, true)
 			settle()
-			Expect(statusOf(ctx)).To(HaveField("Message", "Started task"))
+			Expect(findStatus(ctx, key)).Error().To(MatchError(query.ErrNotFound))
 			a.refused.Store(false)
 			clock.Advance(time.Second)
 			settle()
@@ -277,7 +233,7 @@ var _ = Describe("Task", func() {
 	)
 
 	It("Should keep only the newest backups", func(ctx SpecContext) {
-		cfg.Keep = 2
+		backups.Keep = 2
 		begin(ctx, true)
 		settle()
 		pass(3 * interval)
@@ -289,7 +245,7 @@ var _ = Describe("Task", func() {
 	It("Should replace a deleted backup at its next look", func(ctx SpecContext) {
 		begin(ctx, true)
 		settle()
-		Expect(b.LinkBackup.Delete(at(key, start))).To(Succeed())
+		Expect(b.LinkBackup.Delete(at(a.cluster, start))).To(Succeed())
 		pass(time.Minute)
 		Expect(times()).To(HaveExactElements(start.Add(time.Minute)))
 	})
@@ -298,11 +254,11 @@ var _ = Describe("Task", func() {
 		func(ctx SpecContext) {
 			future := start.Add(30 * interval)
 			b.writeFile(
-				key,
+				a.cluster,
 				fmt.Sprintf("%010d_0.63.0_Core A.tar", future.Unix()),
 				newArchive(),
 			)
-			cfg.Keep = 1
+			backups.Keep = 1
 			begin(ctx, true)
 			settle()
 			Expect(times()).To(HaveExactElements(future))
@@ -312,10 +268,196 @@ var _ = Describe("Task", func() {
 	)
 
 	It("Should delete what an earlier download left", func(ctx SpecContext) {
-		b.writeFile(key, "1700000000.partial", []byte("half"))
+		b.writeFile(a.cluster, "download.partial", []byte("half"))
 		begin(ctx, true)
 		settle()
-		Expect(b.files(key)).To(HaveExactElements(HaveSuffix("_Core A.tar")))
+		Expect(b.files(a.cluster)).To(HaveExactElements(HaveSuffix("_Core A.tar")))
+	})
+
+	Describe("A change of the link", func() {
+		It("Should make the first backup once the link says so",
+			func(ctx SpecContext) {
+				awaitLink(ctx, true)
+				run()
+				Consistently(clock.Pending).Should(BeZero())
+				keep(ctx, key, backups)
+				settle()
+				Expect(times()).To(HaveExactElements(start))
+			},
+		)
+
+		It("Should delete those over a smaller number to keep at once",
+			func(ctx SpecContext) {
+				begin(ctx, true)
+				settle()
+				pass(2 * interval)
+				Expect(times()).To(HaveLen(3))
+				backups.Keep = 1
+				keep(ctx, key, backups)
+				Eventually(times).Should(HaveExactElements(start.Add(2 * interval)))
+			},
+		)
+
+		It("Should follow a shorter interval at once", func(ctx SpecContext) {
+			backups.Interval = telem.Day
+			begin(ctx, true)
+			settle()
+			pass(2 * interval)
+			Expect(times()).To(HaveExactElements(start))
+			backups.Interval = telem.Hour
+			keep(ctx, key, backups)
+			Eventually(times).Should(
+				HaveExactElements(start, start.Add(2*interval)),
+			)
+		})
+
+		DescribeTable("Should stop, and keep the files, when",
+			func(ctx SpecContext, end func(context.Context)) {
+				begin(ctx, true)
+				settle()
+				end(ctx)
+				Eventually(clock.Pending).Should(BeZero())
+				Eventually(func(ctx context.Context) error {
+					_, err := findStatus(ctx, key)
+					return err
+				}).WithContext(ctx).Should(MatchError(query.ErrNotFound))
+				Expect(times()).To(HaveExactElements(start))
+			},
+			Entry("the link says so", func(ctx context.Context) {
+				keep(ctx, key, nil)
+			}),
+			Entry("the link is deleted", func(ctx context.Context) {
+				GinkgoHelper()
+				Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return b.Link.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			}),
+		)
+
+		It("Should delete the status that an earlier run left",
+			func(ctx SpecContext) {
+				stop := begin(ctx, true)
+				settle()
+				stop()
+				keep(ctx, key, nil)
+				Expect(statusOf(ctx).Name).To(Equal("Core A"))
+				run()
+				Eventually(func(ctx context.Context) error {
+					_, err := findStatus(ctx, key)
+					return err
+				}).WithContext(ctx).Should(MatchError(query.ErrNotFound))
+			},
+		)
+
+		Describe("in a download", func() {
+			var (
+				reached chan struct{}
+				ended   chan error
+				goOn    func()
+			)
+			BeforeEach(func(ctx SpecContext) {
+				reached, ended = make(chan struct{}), make(chan error, 1)
+				held := make(chan struct{})
+				goOn = sync.OnceFunc(func() { close(held) })
+				DeferCleanup(goOn)
+				a.set(func(w http.ResponseWriter, r *http.Request) {
+					defer GinkgoRecover()
+					archive := newArchive()
+					MustSucceed(w.Write(archive[:700]))
+					Expect(http.NewResponseController(w).Flush()).To(Succeed())
+					close(reached)
+					select {
+					case <-held:
+						MustSucceed(w.Write(archive[700:]))
+						ended <- nil
+					case <-r.Context().Done():
+						ended <- r.Context().Err()
+					}
+				})
+				begin(ctx, true)
+				Eventually(reached).Should(BeClosed())
+			})
+
+			It("Should go on with the download for a new name and number",
+				func(ctx SpecContext) {
+					Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+						return b.Link.NewWriter(tx).Apply(ctx, key, link.NewSetAction(
+							link.SetPayload{Path: []string{"name"}, Value: "Engine"},
+						))
+					})).To(Succeed())
+					backups.Keep = 1
+					keep(ctx, key, backups)
+					Consistently(ended).ShouldNot(Receive())
+					goOn()
+					Eventually(ended).Should(Receive(BeNil()))
+					Eventually(times).Should(HaveExactElements(start))
+				},
+			)
+
+			It("Should end the download when the link keeps no backups",
+				func(ctx SpecContext) {
+					keep(ctx, key, nil)
+					Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+					Eventually(b.files).WithArguments(a.cluster).Should(BeEmpty())
+				},
+			)
+		})
+	})
+
+	Describe("Which Core a backup is of", func() {
+		It("Should start anew when the link leads to another Core",
+			func(ctx SpecContext) {
+				backups.Keep = 1
+				begin(ctx, true)
+				settle()
+				other := uuid.New()
+				a.says.Store(&other)
+				// The link stays up, so only the login can tell.
+				pass(interval)
+				Expect(list()).To(ConsistOf(
+					HaveField("Key", at(a.cluster, start)),
+					HaveField("Key", at(other, start.Add(interval))),
+				))
+			},
+		)
+
+		It("Should let only one of two links to one Core delete old backups",
+			func(ctx SpecContext) {
+				second := b.link(ctx, "Core A again", a.route())
+				Eventually(b.linkStatus).WithArguments(ctx, second).
+					WithTimeout(10 * time.Second).
+					Should(HaveField("Details.State", link.StateConnected))
+				first := key
+				if second.Compare(first) < 0 {
+					first, second = second, first
+				}
+				var l link.Link
+				Expect(b.Link.NewRetrieve().
+					Where(link.MatchKeys(first)).
+					Entry(&l).
+					Exec(ctx, b.db)).To(Succeed())
+				keep(ctx, first, &link.Backups{Interval: telem.Hour, Keep: 2})
+				keep(ctx, second, &link.Backups{Interval: telem.Hour, Keep: 1})
+				run()
+				for range 3 {
+					Eventually(clock.Pending).Should(Equal(2))
+					for end := clock.Now().Add(interval); clock.Now().Before(end); {
+						clock.Advance(time.Minute)
+						Eventually(clock.Pending).Should(Equal(2))
+					}
+				}
+				Expect(a.asked.Load()).To(BeEquivalentTo(4))
+				Expect(times()).To(HaveExactElements(
+					start.Add(2*interval), start.Add(3*interval),
+				))
+				Expect(findStatus(ctx, first)).To(HaveField("Description", ""))
+				Expect(findStatus(ctx, second)).To(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", "The link "+l.Name+" leads to the same "+
+						"Core and keeps its backups, the newest 2."),
+				))
+			},
+		)
 	})
 
 	Describe("A backup that fails", func() {
@@ -328,6 +470,9 @@ var _ = Describe("Task", func() {
 				stop()
 				fail(ctx)
 				last := list()[0].Time
+				backedUp := haveStatus(
+					status.VariantSuccess, "Backed up Core A", "", &last,
+				)
 				clock.Advance(interval)
 				begin(ctx, connected)
 				look := func(shown OmegaMatcher, seconds int) {
@@ -341,7 +486,7 @@ var _ = Describe("Task", func() {
 					clock.Advance(next)
 				}
 				for _, seconds := range []int{1, 2, 4} {
-					look(HaveField("Message", "Started task"), seconds)
+					look(backedUp, seconds)
 				}
 				for _, seconds := range []int{8, 16, 32, 60, 60} {
 					look(haveStatus(
@@ -386,7 +531,7 @@ var _ = Describe("Task", func() {
 					time.Minute, 2 * time.Minute, 4 * time.Minute,
 				} {
 					settle()
-					Expect(b.files(key)).To(BeEmpty())
+					Expect(b.files(a.cluster)).To(BeEmpty())
 					Expect(statusOf(ctx)).To(
 						haveStatus(variant, message, description, nil),
 					)
@@ -517,7 +662,7 @@ var _ = Describe("Task", func() {
 						"2064 MB of free space, and the disk of the Core has 2000 MB.",
 					nil,
 				))
-				Expect(b.files(key)).To(BeEmpty())
+				Expect(b.files(a.cluster)).To(BeEmpty())
 			},
 		)
 
@@ -525,7 +670,7 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				begin(ctx, true)
 				settle()
-				b.fs.SetOptions(fstestutil.WithFailList(key.String()))
+				b.fs.SetOptions(fstestutil.WithFailList(a.cluster.String()))
 				pass(time.Minute)
 				Expect(statusOf(ctx)).To(haveStatus(
 					status.VariantError, "Failed to back up Core A",
@@ -540,40 +685,26 @@ var _ = Describe("Task", func() {
 			},
 		)
 
-		It("Should name no Core when it cannot read the link", func(ctx SpecContext) {
-			newTask(ctx)
-			cfg.Link = uuid.New()
-			stored.Config = MustSucceed(msgpack.NewEncodedJSON(cfg))
-			begin(ctx, true)
-			settle()
-			Expect(statusOf(ctx)).To(haveStatus(
-				status.VariantError,
-				"Failed to back up the linked Core",
-				"not found",
-				nil,
-			))
-		})
-
 		It("Should say that it cannot delete an old backup until it can",
 			func(ctx SpecContext) {
-				cfg.Keep = 1
+				backups.Keep = 1
 				begin(ctx, true)
 				settle()
 				b.fs.SetOptions(fstestutil.WithFailWhere(
 					fstestutil.FaultOpRemove,
 					func(name string) bool {
-						return strings.HasPrefix(name, key.String())
+						return strings.HasPrefix(name, a.cluster.String())
 					},
 				))
 				pass(interval + 5*time.Minute)
 				Expect(times()).To(HaveExactElements(start, start.Add(interval)))
 				Expect(statusOf(ctx)).To(haveStatus(
 					status.VariantError, "Failed to delete an old backup of Core A",
-					"This Core made a new backup", &list()[1].Time,
+					"This Core has a new backup", &list()[1].Time,
 				))
 				b.fs.SetOptions()
-				pass(interval - 5*time.Minute)
-				Expect(times()).To(HaveExactElements(start.Add(2 * interval)))
+				pass(time.Minute)
+				Expect(times()).To(HaveExactElements(start.Add(interval)))
 				Expect(statusOf(ctx).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
@@ -599,43 +730,9 @@ var _ = Describe("Task", func() {
 			stop := begin(ctx, true)
 			Eventually(reached).Should(BeClosed())
 			stop()
-			Expect(b.files(key)).To(BeEmpty())
+			Expect(b.files(a.cluster)).To(BeEmpty())
 			Expect(a.open.Load()).To(BeZero())
-			Expect(statusOf(ctx).Variant).To(Equal(status.VariantSuccess))
+			Expect(findStatus(ctx, key)).Error().To(MatchError(query.ErrNotFound))
 		})
-	})
-})
-
-var _ = Describe("NewFactory", func() {
-	var full backup.FactoryConfig
-	BeforeEach(func(ctx SpecContext) {
-		b := open(ctx, "Core B")
-		full = backup.FactoryConfig{
-			DB: b.db, Status: b.Status, Channel: b.Channel, Link: b.Link,
-			Backup: b.LinkBackup,
-		}
-	})
-
-	DescribeTable("Should refuse a config with no",
-		func(unset func(*backup.FactoryConfig), msg string) {
-			unset(&full)
-			Expect(backup.NewFactory(full)).Error().To(MatchError(msg))
-		},
-		Entry("database", func(c *backup.FactoryConfig) { c.DB = nil },
-			"db: must be non-nil"),
-		Entry("status service", func(c *backup.FactoryConfig) { c.Status = nil },
-			"status: must be non-nil"),
-		Entry("channel service", func(c *backup.FactoryConfig) { c.Channel = nil },
-			"channel: must be non-nil"),
-		Entry("link service", func(c *backup.FactoryConfig) { c.Link = nil },
-			"link: must be non-nil"),
-		Entry("backup service", func(c *backup.FactoryConfig) { c.Backup = nil },
-			"backup: must be non-nil"),
-	)
-
-	It("Should leave a task of another type to its factory", func(ctx SpecContext) {
-		factory := MustSucceed(backup.NewFactory(full))
-		Expect(factory.ConfigureTask(ctx, task.Task{Type: "other"}, "")).Error().
-			To(MatchError(driver.ErrTaskNotHandled))
 	})
 })

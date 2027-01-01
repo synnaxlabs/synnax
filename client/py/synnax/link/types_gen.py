@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from synnax import secret as secret_, status as status_, tls, user as user_
 from synnax.resource import ID
-from x import filter, net, validate
+from x import filter, net, telem, validate
 from x.filter import shorthand
 
 STATE_DISCONNECTED: Literal["disconnected"] = "disconnected"
@@ -40,6 +40,20 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
+
+
+class Backups(BaseModel):
+    """Is how this Core keeps backups of a linked Core.
+
+    Attributes:
+        interval: Is the time from the start of one backup to the next.
+        keep: Is the number of backups to keep. A new one replaces the oldest.
+    """
+
+    interval: telem.TimeSpan = Field(
+        default=telem.TimeSpan(86400000000000), ge=3600000000000, le=9223372036854775807
+    )
+    keep: int = Field(default=7, ge=1, le=4294967295)
 
 
 class Order(BaseModel):
@@ -187,6 +201,7 @@ class Link(BaseModel):
         route: Is which Core opens the connection, and how.
         secret: Is the secret that holds the API key with which this Core logs in to the
             other one.
+        backups: Is how this Core keeps backups of the other one. Absent for none.
         status: Is the current connection status of the link.
     """
 
@@ -194,6 +209,7 @@ class Link(BaseModel):
     name: str = Field(min_length=1)
     route: Route
     secret: Annotated[secret_.Key, AfterValidator(validate.non_nil_uuid)]
+    backups: Backups | None = None
     status: Status | None = None
 
     @_override

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,11 +12,13 @@ package link
 import (
 	"context"
 	"io"
+	"uuid"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 )
@@ -60,6 +62,15 @@ func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
 
 // User returns the user on the other Core that the Session acts as.
 func (s *Session) User() user.User { return s.opened.user }
+
+// Core asks the other Core for the key of its cluster. A link can get another route, so
+// only the session that a caller works with says which Core it works on.
+func (s *Session) Core(ctx context.Context) (uuid.UUID, error) {
+	res, err := checkRelease(
+		ctx, s.client, s.peer.link.Load().Name, version.Get(),
+	)
+	return res.ClusterKey, s.explain(err)
+}
 
 // Send calls the unary route at path with req and returns its response.
 func (s *Session) Send[RQ, RS any](

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package backup_test
 import (
 	"path"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,7 +21,6 @@ import (
 	apibackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -65,7 +65,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 // keep stores a file with the given name and data as a backup of key.
-func keep(key link.Key, name, data string) {
+func keep(key uuid.UUID, name, data string) {
 	GinkgoHelper()
 	folder := MustSucceed(
 		stored.Folder(path.Join("linked-backups", key.String())),
@@ -74,11 +74,11 @@ func keep(key link.Key, name, data string) {
 }
 
 // kept returns the number of backups that this Core keeps of key.
-func kept(key link.Key) int {
+func kept(key uuid.UUID) int {
 	GinkgoHelper()
 	n := 0
 	for _, b := range MustSucceed(svc.LinkBackup.List()) {
-		if b.Link == key {
+		if b.Core == key {
 			n++
 		}
 	}

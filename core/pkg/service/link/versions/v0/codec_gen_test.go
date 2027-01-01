@@ -22,11 +22,27 @@ import (
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Backups", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Backups) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Backups
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Backups{Interval: telem.TimeSpan(2), Keep: 3}),
+			Entry("zero values", v0.Backups{Interval: telem.TimeSpan(0), Keep: 0}),
+		)
+	})
 	Describe("Link", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Link) {
@@ -46,7 +62,8 @@ var _ = Describe("Codec", func() {
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 					User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				}},
-				Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+				Secret:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+				Backups: new(v0.Backups{Interval: telem.TimeSpan(12), Keep: 13}),
 			}),
 			Entry("zero values", v0.Link{
 				Key:  uuid.Nil(),
@@ -56,7 +73,8 @@ var _ = Describe("Codec", func() {
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 					User:      nil,
 				}},
-				Secret: uuid.Nil(),
+				Secret:  uuid.Nil(),
+				Backups: nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -85,6 +103,23 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeBackups(b *testing.B) {
+	seed := v0.Backups{Interval: telem.TimeSpan(2), Keep: 3}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Backups
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeLink(b *testing.B) {
 	seed := v0.Link{
 		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -94,7 +129,8 @@ func BenchmarkEncodeDecodeLink(b *testing.B) {
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}},
-		Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+		Secret:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+		Backups: new(v0.Backups{Interval: telem.TimeSpan(12), Keep: 13}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -132,6 +168,45 @@ func BenchmarkEncodeDecodeRoute(b *testing.B) {
 	}
 }
 
+func FuzzDecodeBackups(f *testing.F) {
+	{
+		seed := v0.Backups{Interval: telem.TimeSpan(2), Keep: 3}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Backups{Interval: telem.TimeSpan(0), Keep: 0}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Backups
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Backups
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeLink(f *testing.F) {
 	{
 		seed := v0.Link{
@@ -142,7 +217,8 @@ func FuzzDecodeLink(f *testing.F) {
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				User:      new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}},
-			Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			Secret:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			Backups: new(v0.Backups{Interval: telem.TimeSpan(12), Keep: 13}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -159,7 +235,8 @@ func FuzzDecodeLink(f *testing.F) {
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				User:      nil,
 			}},
-			Secret: uuid.Nil(),
+			Secret:  uuid.Nil(),
+			Backups: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

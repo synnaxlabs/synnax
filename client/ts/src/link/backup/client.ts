@@ -13,9 +13,6 @@ import * as z from "zod";
 
 import { type Backup, backupZ, type Key, keyZ } from "@/link/backup/types.gen";
 
-/** The type of the task that keeps backups of a linked Core on this one. */
-export const TASK_TYPE = "link_backup";
-
 const RETRIEVE_ENDPOINT = "/link/backup/retrieve";
 const DOWNLOAD_ENDPOINT = "/link/backup/download";
 const DELETE_ENDPOINT = "/link/backup/delete";
@@ -31,7 +28,7 @@ export interface ClientConfig {
 
 /**
  * Client lists, downloads, and deletes the backups that this Core keeps of the Cores
- * that its links lead to. A task of the type `link_backup` makes them.
+ * that its links lead to. It makes them for each link with `backups`.
  */
 export class Client {
   private readonly cfg: ClientConfig;
@@ -41,8 +38,8 @@ export class Client {
   }
 
   /**
-   * Lists the backups of every link, those of one link together and the oldest first. A
-   * backup stays when its task or its link is deleted.
+   * Lists the backups of every linked Core, those of one Core together and the oldest
+   * first. A backup stays when its link is deleted or keeps no more backups.
    * @throws {AccessDeniedError} if the caller lacks permission to retrieve backups.
    */
   async retrieve(): Promise<Backup[]> {
@@ -66,21 +63,21 @@ export class Client {
    * calls through a link.
    * @throws {NotFoundError} if this Core keeps no such backup.
    */
-  async download({ link, time }: Key): Promise<ReadableStream<Uint8Array>> {
-    return await this.cfg.file.download(DOWNLOAD_ENDPOINT, { link, time }, keyZ, {
+  async download({ core, time }: Key): Promise<ReadableStream<Uint8Array>> {
+    return await this.cfg.file.download(DOWNLOAD_ENDPOINT, { core, time }, keyZ, {
       encoding: "TAR",
     });
   }
 
   /**
    * Deletes backups, and ignores those that do not exist. When the newest backup of a
-   * link goes, its task makes a new one at its next look.
+   * Core goes, its link makes a new one within a minute.
    * @throws {AccessDeniedError} if the caller lacks permission to delete backups.
    */
   async delete(backups: Key | Key[]): Promise<void> {
     await this.cfg.unary.send(
       DELETE_ENDPOINT,
-      { backups: array.toArray(backups).map(({ link, time }) => ({ link, time })) },
+      { backups: array.toArray(backups).map(({ core, time }) => ({ core, time })) },
       deleteReqZ,
       emptyZ,
     );
