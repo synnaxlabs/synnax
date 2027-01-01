@@ -68,10 +68,7 @@ export const Stack = ({
   const most = Math.max(0, ...bars.map(({ size }) => size)) * HEADROOM;
   let over: SavedData.Bar | undefined;
   if (pointer != null && pointer.y <= layout.bottom)
-    over = bars.find((bar) => {
-      const { left, right } = SavedData.extentOf(layout, bar);
-      return pointer.x >= left && pointer.x < right;
-    });
+    over = SavedData.barAt(layout, bars, pointer.x);
   /** @returns where the part of an item starts and ends in the bar. */
   const partOf = (index: number, { parts }: SavedData.Bar): [number, number] => {
     let from = 0;
@@ -97,10 +94,7 @@ export const Stack = ({
         role="group"
         aria-label="Saved data over time"
         className={CSS.BE(B, "surface")}
-        onPointerMove={({ currentTarget, clientX, clientY }) => {
-          const { left, top } = currentTarget.getBoundingClientRect();
-          setPointer({ x: clientX - left, y: clientY - top });
-        }}
+        onPointerMove={(e) => setPointer(SavedData.pointIn(e))}
         onPointerLeave={() => setPointer(undefined)}
       >
         {last != null && (

@@ -484,6 +484,7 @@ nohup
 nolint
 nolintnextline
 nologo
+nonoptional
 nonroot
 noownercopy
 norecursedirs
@@ -627,6 +628,7 @@ rockwellautomation
 rockyou
 rodata
 rotameter
+rposition
 rsaoaep
 rsapss
 rsasha

@@ -126,11 +126,11 @@ func replacePassword(ctx context.Context, key secret.Key, value string) {
 	})).To(Succeed())
 }
 
-// withPassword makes a broker log in as username with the password of the secret key.
-func withPassword(username string, key secret.Key) func(*mqttbroker.Broker) {
+// withPassword makes a broker log in as operator with the password of the secret key.
+func withPassword(key secret.Key) func(*mqttbroker.Broker) {
 	return func(b *mqttbroker.Broker) {
 		b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
-			Username: username, Password: &key,
+			Username: "operator", Password: &key,
 		}}
 	}
 }
@@ -418,7 +418,7 @@ var _ = Describe("Scan task", func() {
 				})
 				key := createPassword(ctx, "valve-7")
 				dev := createBroker(
-					ctx, rackKey, broker.port, withPassword("operator", key),
+					ctx, rackKey, broker.port, withPassword(key),
 				)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))

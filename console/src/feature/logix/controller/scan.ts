@@ -16,6 +16,8 @@ import {
 } from "@synnaxlabs/client";
 import type { record } from "@synnaxlabs/x";
 
+import { Device } from "@/platform/device";
+
 const SCAN_TYPE = "logix_scan";
 
 /**
@@ -55,22 +57,18 @@ export const executeScanCommand = async (
   { rack, address, path }: ScanTarget,
   { type, timeout, args }: ScanCommand,
 ): Promise<unknown> => {
-  const scanTask = await client.tasks.retrieve({ type: SCAN_TYPE, rack, one: true });
-  const res = await scanTask.executeCommandSync({
-    type,
-    timeout,
-    args: { address, path, ...args },
-  });
+  const res = await Device.sendScanCommand(
+    client,
+    { type: SCAN_TYPE, rack },
+    { type, timeout, args: { address, path, ...args } },
+  );
   if (res.variant === "error") throw status.toError(res);
   return res.details?.data;
 };
 
 // The Driver of a rack handles one command at a time, so a test can wait 9 seconds
 // for a browse.
-const TEST_CONNECTION_COMMAND = {
-  type: "test_connection",
-  timeout: TimeSpan.seconds(12),
-};
+const TEST_CONNECTION_TIMEOUT = TimeSpan.seconds(12);
 
 /**
  * Asks the Driver of the rack to reach the controller.
@@ -78,7 +76,10 @@ const TEST_CONNECTION_COMMAND = {
  */
 export const testConnection = async (
   client: Synnax,
-  target: ScanTarget,
-): Promise<void> => {
-  await executeScanCommand(client, target, TEST_CONNECTION_COMMAND);
-};
+  { rack, address, path }: ScanTarget,
+): Promise<void> =>
+  await Device.testConnection(
+    client,
+    { type: SCAN_TYPE, rack },
+    { timeout: TEST_CONNECTION_TIMEOUT, args: { address, path } },
+  );

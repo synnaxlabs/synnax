@@ -41,7 +41,8 @@ const (
 // binary with a verb of the tool.
 func TestMain(m *testing.M) {
 	if len(os.Args) < 2 {
-		os.Exit(m.Run())
+		m.Run()
+		return
 	}
 	switch os.Args[1] {
 	case "register", "unregister":
@@ -55,7 +56,7 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 	default:
-		os.Exit(m.Run())
+		m.Run()
 	}
 }
 
