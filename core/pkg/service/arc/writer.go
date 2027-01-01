@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -560,8 +560,9 @@ func (w Writer) syncStatus(ctx context.Context, module ModuleArc, b Build) error
 
 // writeTask creates the arc's task on rackKey with cfg, or applies the arc's name and
 // project, rackKey when present, and cfg to the existing task, stamping the arc's key
-// into cfg. cfg.Hash is the arc's compiled hash, so the task's config hash tracks the
-// arc's content and the task drift mechanism reports arc content drift with no extra
+// into cfg.
+// cfg.Hash is the arc's compiled hash, so the task's config hash tracks the arc's
+// content and the task drift mechanism reports arc content drift with no extra
 // machinery.
 func (w Writer) writeTask(
 	ctx context.Context,

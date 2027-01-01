@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -3096,7 +3096,8 @@ var _ = Describe("Repair", func() {
 			commitOn(ctx, db, other, switched)
 		})
 		// The frame of the first Commit holds the Seal of the first segment, and that
-		// of the second the Create of the next, which the third Commit names.
+		// of
+		// the second the Create of the next, which the third Commit names.
 		breakCommits(1, 2)
 		Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
 		files := segmentIDs(data)
@@ -3857,9 +3858,10 @@ var _ = Describe("Repair", func() {
 		// it writes both from 10 to 15 seconds in commits of two seconds, and deletes
 		// 10 and 11 seconds of the data. With clock true, it writes the index from 8
 		// seconds and the data from 10 seconds in a write of its own, and deletes 8 and
-		// 9 seconds, which takes out no data, so the data keeps its segment. It waits
-		// for the Replace that copies the segment of the data, or of the index, runs
-		// more, and damages the frames of the commits of 12 and 13 seconds.
+		// 9
+		// seconds, which takes out no data, so the data keeps its segment. It waits for
+		// the Replace that copies the segment of the data, or of the index, runs more,
+		// and damages the frames of the commits of 12 and 13 seconds.
 		lostCopy := func(ctx context.Context, clock bool, more func()) {
 			GinkgoHelper()
 			capped = []cesium.Option{cesium.WithFileSizeCap(extra + 48)}
@@ -7223,7 +7225,8 @@ var _ = Describe("Repair", func() {
 					Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
 				}
 				// The segments that the delete removed stay live until log 4 replaces
-				// them, and the part of switch 5 holds the new ones.
+				// them,
+				// and the part of switch 5 holds the new ones.
 				p := MustSucceed(checkpoint.ReadPart(fs, 8))
 				Expect(fs.Remove(fmt.Sprintf("%016x.part", 8))).To(Succeed())
 				var records []log.Record

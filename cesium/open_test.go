@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -501,8 +501,9 @@ var _ = Describe("Open after a bad read", func() {
 var _ = Describe("Open with a skipped channel that names a deleted index", func() {
 	// createDeletedIndex writes a root of the old layout to disk with samples in an
 	// index channel and a data channel on it, and a live delete intent of the index,
-	// which the data channel keeps. The metadata of the data channel fails its check
-	// while it still decodes, so the next Open skips it.
+	// which the
+	// data channel keeps. The metadata of the data channel fails its check while it
+	// still decodes, so the next Open skips it.
 	createDeletedIndex := func(disk fs.FS) (idx, data cesium.ChannelKey) {
 		GinkgoHelper()
 		idx, data = GenerateChannelKey(), GenerateChannelKey()

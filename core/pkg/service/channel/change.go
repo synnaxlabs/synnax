@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,7 +32,8 @@ func (c Change) Moves() bool {
 }
 
 // Corrects returns whether c changes what a unit of the stored samples is called. It
-// can give the new samples another unit too.
+// can
+// give the new samples another unit too.
 func (c Change) Corrects() bool {
 	if c.Prev.Unit == c.Next.Unit {
 		return !maps.Equal(c.Prev.Units, c.Next.Units)

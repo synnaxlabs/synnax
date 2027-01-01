@@ -845,11 +845,12 @@ var _ = Describe("Read", func() {
 			// The old layout compacts a file by copying the bytes of its pointers back
 			// to back, then moves their offsets in memory only. A crash before the next
 			// store of index.domain leaves the old offsets over the compacted file, so
-			// the old layout reads the values of 70 and 80 for 50 and 60. A file with a
-			// delete hole and a tail that a power loss took before a sync has the same
-			// lengths and offsets, and there they are right, so the conversion does not
-			// guess that the file is packed. Each channel compacts on its own, so here
-			// the compaction cut the samples at 30 and 40 from the data file only.
+			// the old
+			// layout reads the values of 70 and 80 for 50 and 60. A file with a delete
+			// hole and a tail that a power loss took before a sync has the same lengths
+			// and offsets, and there they are right, so the conversion does not guess
+			// that the file is packed. Each channel compacts on its own, so here the
+			// compaction cut the samples at 30 and 40 from the data file only.
 			root.channel(idx(1))
 			root.file(1, 1, stamps(10, 20, 30, 40, 50, 60, 70, 80))
 			root.pointers(1, old{10, 21, 1, 0, 16}, old{50, 61, 1, 32, 16},
@@ -2211,7 +2212,8 @@ var _ = Describe("Read", func() {
 				root.pointers(1, old{10, 51, 1, 0, 56})
 				root.channel(data(dt))
 				// The samples of file 1 are at 10, 20, and the first 30. Those of file
-				// 2 are at the other two 30s, 40, and 50, but its pointer starts at 31.
+				// 2
+				// are at the other two 30s, 40, and 50, but its pointer starts at 31.
 				root.file(2, 1, first)
 				root.file(2, 2, second)
 				root.pointers(
