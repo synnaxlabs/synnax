@@ -66,8 +66,8 @@ type registry struct {
 	unread map[uuid.UUID]error
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore map[uuid.UUID]*progress
-	// delivered is the last commit that deliver got.
-	delivered uint64
+	// commits holds what deliver got, for the coverage of a new progress.
+	commits cover.Commits
 }
 
 // openRegistry returns a registry with each saved progress. When it cannot read one,
@@ -146,8 +146,7 @@ func (r *registry) at(there uuid.UUID) *progress {
 	defer r.mu.Unlock()
 	p, ok := r.byCore[there]
 	if !ok {
-		p = newProgress(r.cfg, r.memories, there)
-		p.coverage.Deliver(r.delivered, false)
+		p = newProgress(r.cfg, r.memories, there, r.commits)
 		r.byCore[there] = p
 	}
 	return p
@@ -250,7 +249,7 @@ func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 func (r *registry) deliver(seq uint64, changes bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.delivered = max(r.delivered, seq)
+	r.commits.Deliver(seq, changes)
 	for _, p := range r.byCore {
 		if p.coverage.Deliver(seq, changes) {
 			p.unsaved.Store(true)
@@ -329,6 +328,7 @@ func newProgress(
 	cfg Config,
 	memories *gorp.Table[uuid.UUID, *Memory],
 	there uuid.UUID,
+	commits cover.Commits,
 ) *progress {
 	deletes := engine.NewDeletes()
 	return &progress{
@@ -337,7 +337,7 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
-		coverage:  cover.New(deletes),
+		coverage:  cover.New(deletes, commits),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),

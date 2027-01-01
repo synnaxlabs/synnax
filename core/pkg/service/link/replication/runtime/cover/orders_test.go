@@ -33,12 +33,15 @@ type state struct {
 
 // world plays one order of steps on a Coverage, and holds the right answer beside it.
 type world struct {
+	// commits holds what was delivered before the Coverage was made.
+	commits cover.Commits
+	// coverage is nil until it is made.
 	coverage *cover.Coverage
 	deletes  *engine.Deletes
 	// states holds the state after each commit. The first one is before all of them.
 	states []state
-	// visible is the last commit that a snapshot reads, delivered the last one that the
-	// Coverage got, and newest the commit of the newest snapshot that it read, or -1.
+	// visible is the last commit that a snapshot reads, delivered the last one that was
+	// delivered, and newest the commit of the newest snapshot that it read, or -1.
 	visible, delivered, newest int
 	// taken holds the commit of each snapshot, or -1, and isRead which ones were set.
 	taken  []int
@@ -54,7 +57,7 @@ type world struct {
 const only channel.Key = 1
 
 func newWorld(states []state, snapshots int) *world {
-	w := &world{
+	return &world{
 		deletes: engine.NewDeletes(),
 		states:  states,
 		newest:  -1,
@@ -62,10 +65,6 @@ func newWorld(states []state, snapshots int) *world {
 		isRead:  make([]bool, snapshots),
 		at:      -1,
 	}
-	w.coverage = cover.New(w.deletes)
-	w.deletes.Track(channel.Keys{only})
-	w.coverage.Track(channel.Keys{only})
-	return w
 }
 
 // step is one thing that happens, and the snapshot that it is about, if any.
@@ -83,7 +82,9 @@ func (w *world) next() []step {
 	if w.delivered < w.visible {
 		steps = append(steps, step{name: "deliver"})
 	}
-	if w.at < 0 {
+	if w.coverage == nil {
+		steps = append(steps, step{name: "make"})
+	} else if w.at < 0 {
 		steps = append(steps, step{name: "delete"})
 	}
 	for i, seq := range w.taken {
@@ -92,7 +93,7 @@ func (w *world) next() []step {
 			// The snapshots are alike, so the next one is not taken before this one.
 			break
 		}
-		if !w.isRead[i] {
+		if !w.isRead[i] && w.coverage != nil {
 			steps = append(steps, step{name: "set", snapshot: i})
 		}
 	}
@@ -108,8 +109,17 @@ func (w *world) play(s step) (crosses bool) {
 		w.visible++
 	case "deliver":
 		w.delivered++
-		before, after := w.states[w.delivered-1], w.states[w.delivered]
-		return w.coverage.Deliver(uint64(w.delivered), before.changes != after.changes)
+		seq := uint64(w.delivered)
+		changes := w.states[seq-1].changes != w.states[seq].changes
+		if w.coverage == nil {
+			w.commits.Deliver(seq, changes)
+			return false
+		}
+		return w.coverage.Deliver(seq, changes)
+	case "make":
+		w.coverage = cover.New(w.deletes, w.commits)
+		w.deletes.Track(channel.Keys{only})
+		w.coverage.Track(channel.Keys{only})
 	case "delete":
 		w.at = max(w.delivered, w.newest)
 		w.coverage.Lose(only, telem.TimeStamp(5).Range(9), 5, true)
@@ -229,7 +239,7 @@ var _ = Describe("Coverage in every order", func() {
 			Expect(wrong[:min(len(wrong), 5)]).To(BeEmpty())
 			Expect(crossed).To(BeNumerically(">", 0))
 		},
-		Entry("of two commits and two reads", 2, 2, 3780),
-		Entry("of three commits and one read", 3, 1, 1260),
+		Entry("of two commits and two reads", 2, 2, 13860),
+		Entry("of three commits and one read", 3, 1, 5250),
 	)
 })
