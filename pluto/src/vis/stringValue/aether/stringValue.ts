@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,7 +20,7 @@ import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 
-export const stateZ = live.stateZ.extend({
+export const stateZ = live.stateZ.extend(command.waitStateZ(z.string()).shape).extend({
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
@@ -62,6 +62,7 @@ interface Layout extends render.BoxedLayout {
 interface InternalState {
   live: live.Live<string>;
   fontString: string;
+  wait: command.LeafWait<string>;
 }
 
 /**
@@ -81,12 +82,20 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    i.wait ??= new command.LeafWait(this, () => ({
+      value: this.state.received ? i.live.source.value().data : null,
+    }));
+    i.live = new live.Live(ctx, i.live, this, {
+      source: this.state.telem,
+      onChange: () => i.wait.update(),
+    });
     const { size, weight } = this.state.look;
     i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
+    i.wait.update();
   }
 
   override afterDelete(): void {
+    this.internal.wait.stop();
     this.internal.live.cleanup();
   }
 
@@ -123,7 +132,7 @@ export class StringValue
     const text = empty ? this.state.placeholder : value;
     if (text.length === 0) return null;
     const { size } = this.state.look;
-    const agrees = asked != null && !stale && command.agree(asked, value);
+    const agrees = command.showsCheck(asked, value, stale);
     const room = agrees ? command.CHECK_GAP + size : 0;
     const width = Math.max(0, box.width(full) - room);
     const b = box.construct(box.topLeft(full), width, box.height(full));

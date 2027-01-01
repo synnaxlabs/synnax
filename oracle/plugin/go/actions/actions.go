@@ -71,6 +71,24 @@ func (p *Plugin) generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
+	return gotypes.RenderResolved(
+		outputPath, req.RepoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return render(typ, actions, outputPath, req, aliasOverrides)
+		},
+	)
+}
+
+// render returns the content of the actions file at outputPath, binding each import
+// path in aliasOverrides to its alias. It also returns the import paths that requested
+// one alias.
+func render(
+	typ resolution.Type,
+	actions []resolution.Action,
+	outputPath string,
+	req *plugin.Request,
+	aliasOverrides map[string]string,
+) ([]byte, map[string][]string, error) {
 	pkg := naming.DerivePackageName(outputPath)
 	mgr := imports.NewManager()
 	ctx := &resolver.Context{
@@ -86,6 +104,7 @@ func (p *Plugin) generateFile(
 		ImportResolver: &gotypes.GoImportResolver{
 			RepoRoot:       req.RepoRoot,
 			CurrentPackage: pkg,
+			AliasOverrides: aliasOverrides,
 		},
 		ImportAdder:     mgr,
 		PrimitiveMapper: goprimitives.Mapper(),
@@ -115,7 +134,11 @@ func (p *Plugin) generateFile(
 
 	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
-	return plugin.Render(fileTemplate, &data)
+	content, err := plugin.Render(fileTemplate, &data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return content, mgr.Conflicts(), nil
 }
 
 // targetType returns the Go type that Reduce takes. Go keeps only the type parameters

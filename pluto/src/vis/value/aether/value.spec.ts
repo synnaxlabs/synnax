@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -869,6 +869,22 @@ describe("value/aether/Value", () => {
         expect(frame().state).toMatchObject({ units: "bar", unitsRequired: false });
       });
 
+      it.each([
+        { name: "no unit while it draws no text", placeholder: "", units: undefined },
+        { name: "its unit beside a placeholder", placeholder: "--", units: "psi" },
+      ])("should report $name", ({ placeholder, units }) => {
+        const { source, component, draw } = setup({
+          value: 1.5,
+          state: { placeholder, group: { width: 200 } },
+        });
+        source.setShown({ unit: "psi" });
+        draw();
+        expect(component.state.units).toBe("psi");
+        source.setValue(NaN);
+        draw();
+        expect(component.state.units).toBe(units);
+      });
+
       it("should keep room for the unit of its source, not for the one it was given", () => {
         const { frame, source } = show(1.5, { width: 200, units: "m" });
         const { x } = frame();
@@ -928,8 +944,11 @@ describe("value/aether/Value", () => {
         expect(show(1.5, group, { x: "left", precision: 1 }).frame().x).toBe(alone);
       });
 
-      it("should hold the decimal point still on the left", () => {
-        const { frame, set } = show(100, group, { x: "left" });
+      it.each([
+        { name: "with units in a set width", shape: group },
+        { name: "with no units and no width", shape: {} },
+      ])("should hold the decimal point still on the left $name", ({ shape }) => {
+        const { frame, set } = show(100, shape, { x: "left" });
         const { point } = frame();
         expect(set(1).point).toBe(point);
       });
@@ -1222,6 +1241,105 @@ describe("value/aether/Value", () => {
       const s = setupAsked({ reported: 70, asked: { value: 70, sends: 0 } });
       s.setState({ stale: true });
       expect(s.hasCheck()).toBe(false);
+    });
+  });
+
+  describe("sent", () => {
+    const NOTHING = { value: null, sends: 0, waits: false };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const setupSent = (reported: number, state: Record<string, unknown> = {}) => {
+      const s = setup({ value: reported, state: { sent: NOTHING, ...state } });
+      const setState = (next: Record<string, unknown>): void =>
+        s.h.setChildState("v", value.Value.TYPE, { ...s.component.state, ...next });
+      return {
+        ...s,
+        setState,
+        send: (value: number, sends = 1) =>
+          setState({ sent: { value, sends, waits: true } }),
+        wait: () => s.component.state.wait,
+      };
+    };
+
+    it("should report the wait for its number until the number arrives", () => {
+      const s = setupSent(0);
+      s.send(100);
+      expect(s.wait()).toBe("idle");
+      vi.advanceTimersByTime(200);
+      expect(s.wait()).toBe("waiting");
+      s.source.setValue(50);
+      expect(s.wait()).toBe("waiting");
+      s.source.setValue(97);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should report a number that did not move after 5 seconds", () => {
+      const s = setupSent(0);
+      s.send(100);
+      vi.advanceTimersByTime(5000);
+      expect(s.wait()).toBe("unapplied");
+      s.source.setValue(100);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should keep its own phase over an old one that main sends back", () => {
+      const s = setupSent(0);
+      s.send(100);
+      vi.advanceTimersByTime(200);
+      s.setState({ wait: "idle" });
+      expect(s.wait()).toBe("waiting");
+    });
+
+    it("should wait for nothing once its control takes no answer", () => {
+      const s = setupSent(0);
+      s.send(100);
+      vi.advanceTimersByTime(200);
+      s.setState({ sent: undefined });
+      expect(s.wait()).toBe("idle");
+      vi.advanceTimersByTime(10_000);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should end for a number that shows the same as the one sent", () => {
+      const s = setupSent(0, { precision: 0 });
+      s.send(0.6);
+      vi.advanceTimersByTime(200);
+      s.source.setValue(0.51);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should read a number that looks the same as the last one", () => {
+      const s = setupSent(0, { precision: 0 });
+      s.send(100);
+      vi.advanceTimersByTime(200);
+      s.source.setValue(94.6);
+      expect(s.wait()).toBe("waiting");
+      s.source.setValue(95.4);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should not wait on a number of another kind of unit", () => {
+      const source = telemTest.source<number>(0);
+      const reading = { ...source.value(), mismatched: true } as const;
+      vi.spyOn(source, "value").mockReturnValue(reading);
+      const s = setupSent(0, { telem: telemTest.numberSourceSpec(source) });
+      s.send(100);
+      vi.advanceTimersByTime(10_000);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should leave no timer after it is deleted", () => {
+      const s = setupSent(0);
+      s.send(100);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      s.h.deleteChild("v");
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 

@@ -18,6 +18,11 @@ const ON = Custom.whenActive(1);
 export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   family: "switch",
   svg,
+  outline: {
+    path: "M9.375 0h18.75a9.375 9.375 0 0 1 0 18.75h-18.75a9.375 9.375 0 0 1 0 -18.75Z",
+    at: { x: 0, y: 0 },
+    selectors: [".pluto-switch-symbol__track"],
+  },
   handles: [
     { key: "1", position: { x: 0, y: 0.5 }, orientation: "left" },
     { key: "2", position: { x: 1, y: 0.5 }, orientation: "right" },

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,8 +59,9 @@ const fieldsOf = (edit: schematic.Action[]): string =>
  * this window changes the size of one, as a longer label does. The canvas must draw the
  * new size first, so the moves are an undo step of their own, except those of an add.
  * An undo that comes before that step exists takes the moves back with the edit, and a
- * redo of the edit makes them again. A live value never moves a part. Render it inside
- * the diagram, in edit mode.
+ * redo of the edit makes them again. After such a redo, the moves of an add are an undo
+ * step of their own too. A live value never moves a part. Render it inside the diagram,
+ * in edit mode.
  */
 export const Relayout = (): null => {
   const key = Scope.use();
