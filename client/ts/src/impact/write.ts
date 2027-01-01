@@ -66,13 +66,13 @@ interface Target {
 const targetsOf = (groups: group.Client, keys: group.Key[]): Map<group.Key, Target> => {
   const ungrouped = new Set(keys);
   const targets = new Map<group.Key, Target>();
-  groups.store.get(keys).forEach(({ key }) => {
+  for (const { key } of groups.store.get(keys)) {
     const kept = groups.getCachedChain(key).groups.find(({ parent }) => {
       const parentKey = groupKeyOf(parent);
       return parentKey == null || !ungrouped.has(parentKey);
     });
     if (kept != null) targets.set(key, { parent: kept.parent });
-  });
+  }
   return targets;
 };
 

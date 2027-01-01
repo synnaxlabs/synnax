@@ -32,8 +32,11 @@ import (
 // storeGraph stores an Arc whose graph holds fns, and returns its key.
 func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.Key {
 	GinkgoHelper()
-	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
-		To(Succeed())
+	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
+	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{
+		DB: n.DB, Status: statuses,
+	})).Close()).To(Succeed())
+	Expect(statuses.Close()).To(Succeed())
 	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}

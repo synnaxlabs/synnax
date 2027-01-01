@@ -124,7 +124,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource_.Name | None = None
 
 
 class ResourceTab(TabBase):
@@ -222,7 +222,7 @@ class Panel(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource_.Name = Field(min_length=1)
     root: Node = Field(default_factory=lambda: LeafNode(variant="leaf", tabs=[]))
     icon: str | None = None
     color: color_.Ref | None = None

@@ -24,6 +24,7 @@ import (
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
@@ -40,6 +41,8 @@ import (
 )
 
 var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a schematic, represented as a UUID.
 type Key = v13.Key
@@ -2796,7 +2799,7 @@ type Schematic struct {
 	// folder.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the schematic.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
 	// draws plain ends.
 	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
@@ -2820,6 +2823,9 @@ func (s Schematic) Validate() error {
 	v.MaxLength("handle", s.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })
 	}

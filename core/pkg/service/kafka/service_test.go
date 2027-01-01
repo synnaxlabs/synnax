@@ -145,10 +145,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 

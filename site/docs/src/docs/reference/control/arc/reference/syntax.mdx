@@ -114,7 +114,7 @@ number prints in its shortest form: `{p}` with `3.0` gives `3`. A `bool` takes n
 `{b:s}` fails with `invalid string literal: cannot format type bool`. Write `{{` for a
 literal `{` and `}}` for a literal `}`.
 
-```arc channels="tank_pt, tank_msg" bodies="describe"
+```arc channels="tank_pt, tank_msg" bodies="describe" types="tank_msg str"
 func describe() {p f64} str {
     return f"Tank at {p:.1f} psi"
 }
@@ -217,7 +217,7 @@ A program is a list of top-level items, in this order:
 2. Authority declarations, if you need them.
 3. Functions, flows, sequences, stages, and constants, in any order.
 
-```arc channels="tank_pt, high_alarm, press_vlv_cmd, start_cmd" bodies="over, press"
+```arc channels="tank_pt, high_alarm, press_vlv_cmd, start_cmd" bodies="over, press" types="high_alarm u8"
 import time
 
 authority 100

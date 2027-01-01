@@ -171,7 +171,7 @@ const cursorZSchema = z.object({
   /** key is the key of the arc at the position. */
   key: keyZ,
   /** name is the name of the arc at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
   /** handle is the handle of the arc at the position, when the order sorts by it. */
   handle: handle.textZ.optional(),
 });
@@ -184,7 +184,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
   /** folder is the key of the folder that holds the Arc. */

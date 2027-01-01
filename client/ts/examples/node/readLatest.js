@@ -41,13 +41,18 @@ const dataChannel = await client.channels.create(
 
 const SAMPLE_COUNT = 100;
 
-// We'll start our write at the current time. This timestamp should be the same as or
-// just before the first timestamp we write.
-const start = TimeStamp.now();
+// We'll start our write at the current time. A second run reuses the same channel, so if
+// an earlier run wrote data that ends after now, start one period after that data
+// instead. Writing over stored data fails.
+const PERIOD = TimeSpan.milliseconds(20);
+let start = TimeStamp.now();
+const stored = await client.readLatest([dataChannel.name], 1);
+const lastTime = stored.time(dataChannel.name).as("bigint").at(-1);
+if (lastTime != null) start = TimeStamp.max(start, new TimeStamp(lastTime).add(PERIOD));
 
-// Generate int64 timestamps spaced linearly over 2 seconds
+// Space the int64 timestamps one period apart.
 const stamps = BigInt64Array.from({ length: SAMPLE_COUNT }, (_, i) =>
-  start.add(TimeSpan.milliseconds((i * 2000) / SAMPLE_COUNT)).valueOf(),
+  start.add(PERIOD.mult(i)).valueOf(),
 );
 
 // Generate a sine wave with some noise as our data

@@ -21,6 +21,7 @@ from synnax import (
     color as color_,
     group as group_,
     project as project_,
+    resource,
     text,
 )
 from synnax.resource import ID
@@ -117,7 +118,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class ChannelEntry(BaseModel):
@@ -189,7 +190,7 @@ class Log(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
     timestamp_precision: int = Field(default=3, ge=0, le=9)
     text_style: text.Ref = Field(

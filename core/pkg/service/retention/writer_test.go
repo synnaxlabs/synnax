@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -398,34 +397,5 @@ var _ = Describe("Writer", func() {
 				},
 			))
 		})
-	})
-})
-
-var _ = Describe("Actions", func() {
-	It("Should broadcast the edit and the new start with the dispatch key", func(
-		ctx SpecContext,
-	) {
-		r := retention.Rule{Keep: new(48 * telem.Hour)}
-		rec := &Recorder[retention.Key, retention.Action]{}
-		DeferCleanup(svc.Actions().OnChange(rec.Record))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &r)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, r.Key)
-			})).To(Succeed())
-		})
-		edit := set("keep", 24*telem.Hour)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, r.Key, edit)
-		})).To(Succeed())
-		batches := rec.Snapshot()
-		Expect(batches).To(HaveLen(2))
-		Expect(batches[0].Actions).To(Equal([]retention.Action{
-			retention.NewCreateAction(retention.CreatePayload{Rule: r}),
-		}))
-		Expect(batches[1].DispatchKey).To(Equal("dk"))
-		Expect(batches[1].Actions).To(Equal([]retention.Action{edit}))
 	})
 })

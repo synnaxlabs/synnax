@@ -26,7 +26,7 @@ and does not run by itself.
 Put `export` before a top-level function, sequence, stage, or `:=` variable. Importers
 see only exported code.
 
-```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt" bodies="psi_to_kpa, press, fill, hold, vent"
+```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt" bodies="psi_to_kpa, press, fill, hold, vent" module="lib.tank"
 export func psi_to_kpa() {v f64} f64 {
     return v * 6.895
 }
@@ -61,8 +61,8 @@ the module, joined by `.`. This automation imports the module `tank` from the fo
 import lib.tank
 
 tank_pt -> tank.psi_to_kpa() -> tank_pt_kpa
-start_cmd == 1 => tank.press
-abort_cmd == 1 => tank.vent
+start_cmd == 1 => tank.press()
+abort_cmd == 1 => tank.vent()
 ```
 
 An import can also use
@@ -82,6 +82,10 @@ handle**.
 If you move or delete a module, or change its handle, each import of the old path fails
 with `import failed: unknown module "lib.tank"`. A new name keeps the handle, so imports
 still work.
+
+The editor shows the handles when it completes an import path. To change the handle of a
+module, dispatch a `set` action from the Python or TypeScript client. The Console has no
+field for it.
 
 <Divider.Divider x />
 

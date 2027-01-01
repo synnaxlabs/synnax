@@ -10,6 +10,7 @@
 import "schemas/arc/program"
 import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 
@@ -61,6 +62,10 @@ Base struct extends v4.Base {
         @doc value """
             is the project that holds the Arc. Absent when the Arc is global.
         """
+    }
+    name    resource.Name     {
+        @doc value           "is a human-readable name for the module."
+        @validate min_length 1
     }
 }
 

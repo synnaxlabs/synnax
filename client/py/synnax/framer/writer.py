@@ -508,7 +508,8 @@ class Writer:
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
         operation. A writer MUST be closed after use, and this method should probably
-        be placed in a 'finally' block.
+        be placed in a 'finally' block. Samples that no commit stored are lost, with no
+        error.
         """
         if self._close_exc is not None:
             if isinstance(self._close_exc, WriterClosed):
@@ -744,7 +745,7 @@ class AsyncWriter:
         """Closes the writer, raising any accumulated error encountered during
         operation. A writer MUST be closed after use, also after a canceled call. We
         recommend using the writer as an async context manager to ensure that it is
-        closed properly.
+        closed properly. Samples that no commit stored are lost, with no error.
 
         It is safe to close while another task waits in a call: the close waits until
         that call ends. The connection is always freed, also when the close raises or is

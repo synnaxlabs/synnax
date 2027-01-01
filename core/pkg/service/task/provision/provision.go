@@ -154,9 +154,10 @@ func (w Writer) Apply(
 		if _, err = tasks.Apply(ctx, key, sets...); err != nil {
 			return task.Task{}, err
 		}
-		if t, err = w.retrieve(ctx, key); err != nil {
-			return task.Task{}, err
-		}
+	}
+	// A new data type of a channel changes the config hash of the task too.
+	if t, err = w.retrieve(ctx, key); err != nil {
+		return task.Task{}, err
 	}
 	if err = w.checkFit(ctx, t); err != nil {
 		return task.Task{}, err

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -48,9 +49,9 @@ describe("UndoRedoItems", () => {
 
   it("should show the keys of the undo and redo commands", () => {
     const { c } = renderItems();
-    const [undoHint, redoHint] = c.getAllByLabelText("shortcut");
-    expect(undoHint.textContent).toBe("CtrlZ");
-    expect(redoHint.textContent).toBe("CtrlShiftZ");
+    const hints = c.getAllByLabelText("shortcut");
+    expect(mustAt(hints, 0).textContent).toBe("CtrlZ");
+    expect(mustAt(hints, 1).textContent).toBe("CtrlShiftZ");
   });
 
   it("should not run undo when its key is pressed", () => {

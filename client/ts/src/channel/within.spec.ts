@@ -66,9 +66,11 @@ describe("channel within", () => {
       const top = await createFolder();
       const hidden = await createFolder(top);
       const low = await createFolder(hidden);
-      const [inTop, inHidden, inLow] = await Promise.all(
-        [top, hidden, low].map(async (g) => await createChannel(g)),
-      );
+      const [inTop, inHidden, inLow] = await Promise.all([
+        createChannel(top),
+        createChannel(hidden),
+        createChannel(low),
+      ]);
       const restricted = await createTestClientWithPolicy(remote, {
         name: "no middle group",
         objects: [

@@ -45,9 +45,8 @@ export const useModifiersRef = (): RefObject<Modifiers> => {
     };
     const listeners = new AbortController();
     const { signal } = listeners;
-    EVENTS.forEach((type) =>
-      window.addEventListener(type, read, { capture: true, signal }),
-    );
+    for (const type of EVENTS)
+      window.addEventListener(type, read, { capture: true, signal });
     window.addEventListener("blur", clear, { signal });
     return () => listeners.abort();
   }, []);

@@ -155,9 +155,10 @@ export const Editor = <V,>({
   const readings = useMemo(() => (text == null ? [] : suggest(text)), [suggest, text]);
   const suggestions =
     check == null ? readings : readings.filter((r) => check(r.value) == null);
+  const [first] = readings;
   const problem =
-    check != null && suggestions.length === 0 && readings.length > 0
-      ? check(readings[0].value)
+    check != null && suggestions.length === 0 && first != null
+      ? check(first.value)
       : null;
   const selected = draft?.selected ?? 0;
   const chosen = suggestions[Math.min(selected, suggestions.length - 1)];

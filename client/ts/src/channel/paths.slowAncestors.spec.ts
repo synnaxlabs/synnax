@@ -66,7 +66,7 @@ describe("channel paths when the folders above a folder come back late", () => {
       return { outer, inner };
     };
     const [cached, other] = await Promise.all([createInner(), createInner()]);
-    const [a, b] = await Promise.all([0, 1].map(async () => await createChannel()));
+    const [a, b] = await Promise.all([createChannel(), createChannel()]);
     const client = createTestClient();
     await client.connect();
     const send = delayResponses(

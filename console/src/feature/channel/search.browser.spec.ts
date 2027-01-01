@@ -14,6 +14,8 @@ import {
   type group,
   lineplot,
   log,
+  panel,
+  project,
   type Synnax,
   user,
 } from "@synnaxlabs/client";
@@ -95,12 +97,12 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     expect(screen.queryByText("Edit calculation")).toBeNull();
   });
 
-  it("should plot a channel that stores data against an index", async () => {
+  it("should offer the page and a new plot for a stored channel", async () => {
     const ch = await newStoredChannel(client);
     await renderChannelPane(ch);
     // The type shows once the channel loads, and the labels depend on the channel.
     expect(await screen.findByText(ch.dataType.toString())).toBeTruthy();
-    expect(screen.getByText("Plot")).toBeTruthy();
+    expect(screen.getByText("Open")).toBeTruthy();
     expect(screen.getByText("Create plot")).toBeTruthy();
   });
 
@@ -143,7 +145,27 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     await screen.findByText("Add to plot");
     highlight(1);
-    await screen.findByText("Plot");
+    await screen.findByText("Open");
+    expect(screen.queryByText("Add to plot")).toBeNull();
+  });
+
+  it("should not offer to add a channel to a focused plot that the user cannot edit", async () => {
+    const ch = await newStoredChannel(client);
+    const plot = await client.linePlots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const viewer = await createTestClientWithGrants(client, {
+      retrieve: [channel, lineplot, panel, project].map((t) => t.TYPE_RESOURCE_ID),
+    });
+    const store = await renderChannelPane(ch, viewer);
+    await act(async () => {
+      const id = lineplot.resourceID(plot.key);
+      const { panelKey } = await focusResource(client, store, id, plot.project);
+      // The pane knows what has the focus once the panel loads.
+      await viewer.panels.retrieve(panelKey);
+    });
+    expect(await screen.findByText("Open")).toBeTruthy();
     expect(screen.queryByText("Add to plot")).toBeNull();
   });
 

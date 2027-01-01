@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
-	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -205,7 +205,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Arc](
 			"search",
 			func(e *Arc) []string {
-				return []string{e.Base().Name, string(e.Base().Handle)}
+				return []string{string(e.Base().Name), e.Base().Handle}
 			},
 		),
 	}
@@ -258,7 +258,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
@@ -280,7 +280,7 @@ func OrderByHandle(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByHandleAfter(
 	dir gorp.Direction,
-	value handle.Text,
+	value string,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
@@ -346,7 +346,7 @@ func MatchKeys(keys ...Key) Filter {
 // MatchNames returns a filter for
 // arcs whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Arc] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
@@ -364,14 +364,20 @@ func MatchNames(vals ...string) Filter {
 
 // MatchHandles returns a filter for
 // arcs whose Handle matches any of the
-// provided values, in any case.
-func MatchHandles(vals ...handle.Text) Filter {
+// provided values.
+func MatchHandles(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Arc] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
-		return r.indexes.handle.Filter(keys...)
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.handle.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Arc) (bool, error) {
+				return want.Contains(e.Base().Handle), nil
+			}),
+		)
 	}
 }
 

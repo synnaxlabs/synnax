@@ -49,8 +49,9 @@ export const projectIDs = (
   folders: readonly group.Group[],
 ): resource.ID[] => {
   const keys = new Set<project.Key>();
-  channels.forEach(({ project: key }) => key != null && keys.add(key));
-  folders.forEach(({ parent }) => parent?.type === "project" && keys.add(parent.key));
+  for (const { project: key } of channels) if (key != null) keys.add(key);
+  for (const { parent } of folders)
+    if (parent?.type === "project") keys.add(parent.key);
   return project.resourceID([...keys]);
 };
 
@@ -94,13 +95,13 @@ export const build = (
     ]),
   );
   const owners = new Map<string, resource.ID>();
-  folders.forEach(({ key, parent }) => {
+  for (const { key, parent } of folders) {
     const branch = all.get(key)!;
     const holder = parent?.type === "group" ? all.get(parent.key) : undefined;
     (holder ?? top).branches.push(branch);
     if (parent?.type === "project") owners.set(branch.key, parent);
-  });
-  channels.forEach((ch) => {
+  }
+  for (const ch of channels) {
     const name = channel.displayName(ch);
     const leaf: Leaf = {
       key: leafKey(ch.key),
@@ -112,17 +113,17 @@ export const build = (
     const holder = ch.group == null ? undefined : all.get(ch.group);
     (holder ?? top).leaves.push(leaf);
     if (ch.project != null) owners.set(leaf.key, project.resourceID(ch.project));
-  });
+  }
   const root = narrow(top, () => true);
   // Two projects can each hold a folder or a channel with the same name.
   const items: Named[] = [...root.branches, ...root.leaves];
   const counts = new Map<string, number>();
-  items.forEach(({ name }) => map.increment(counts, name));
-  items.forEach((item) => {
+  for (const { name } of items) map.increment(counts, name);
+  for (const item of items) {
     const id = owners.get(item.key);
     if (id != null && counts.get(item.name)! > 1)
       item.project = projects.get(resource.idToString(id));
-  });
+  }
   const finish = (branch: Branch, path: string, handles: string): void => {
     const place = (item: Named): void => {
       item.path = `${path}${item.name}`;
@@ -130,11 +131,11 @@ export const build = (
     };
     branch.branches.sort(NAME_ORDER);
     branch.leaves.sort(NAME_ORDER);
-    branch.branches.forEach((b) => {
+    for (const b of branch.branches) {
       place(b);
       finish(b, `${b.path}.`, `${b.handles}.`);
-    });
-    branch.leaves.forEach(place);
+    }
+    for (const l of branch.leaves) place(l);
   };
   finish(root, "", "");
   return root;
@@ -170,7 +171,7 @@ export const find = (branch: Branch, key: string): Branch | Leaf | undefined => 
  */
 export const compact = (branch: Branch, leaves: boolean): Branch => {
   const next: Branch = { ...branch, branches: [], leaves: [...branch.leaves] };
-  branch.branches.forEach((b) => {
+  for (const b of branch.branches) {
     let at = b;
     let { name } = b;
     while (at.leaves.length === 0 && at.branches.length === 1) {
@@ -182,7 +183,7 @@ export const compact = (branch: Branch, leaves: boolean): Branch => {
       const [leaf] = at.leaves;
       next.leaves.push({ ...leaf, ...drawn, name: `${name}.${leaf.name}` });
     } else next.branches.push(compact({ ...at, ...drawn }, leaves));
-  });
+  }
   if (leaves) next.leaves.sort(NAME_ORDER);
   return next;
 };
@@ -235,7 +236,7 @@ export const searchIn = (root: Branch, term: string): Found => {
   }));
   const leaves = new Set<string>();
   const missing: string[] = [];
-  terms.forEach((t) => {
+  for (const t of terms) {
     let hits = listed ? all.filter(({ paths }) => holdsWhole(paths, t)) : [];
     if (hits.length === 0) {
       const holds = createHolds(t);
@@ -244,8 +245,8 @@ export const searchIn = (root: Branch, term: string): Found => {
     if (hits.length === 0 && !listed)
       hits = all.filter(({ paths }) => paths.some((p) => search.matches(p, t)));
     if (hits.length === 0) missing.push(t);
-    hits.forEach(({ key }) => leaves.add(key));
-  });
+    for (const { key } of hits) leaves.add(key);
+  }
   return { leaves, missing };
 };
 
@@ -277,8 +278,8 @@ export const toLines = (
       line.total += total;
       if (size != null) line.size = line.size?.add(size) ?? size;
     };
-    branches.forEach((b) => add(visit(b)));
-    leaves.forEach(({ channel, ...rest }) => {
+    for (const b of branches) add(visit(b));
+    for (const { channel, ...rest } of leaves) {
       const on = selected.has(channel.key);
       const leaf: Line = {
         key: rest.key,
@@ -293,7 +294,7 @@ export const toLines = (
       };
       lines.set(leaf.key, leaf);
       add(leaf);
-    });
+    }
     if (line.chosen > 0) line.picked = line.chosen === line.total ? "all" : "some";
     return line;
   };

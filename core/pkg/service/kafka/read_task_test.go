@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -50,6 +51,9 @@ import (
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Read task", func() {
@@ -680,6 +684,60 @@ var _ = Describe("Read task", func() {
 			expectValues(ctx, r, 10, 11, 12, 13, 14)
 			Expect(taskStatus(ctx, r.task).Message).To(Equal("Started task"))
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		It("Should fail only the task when the fill of its gaps panics", func(
+			ctx SpecContext,
+		) {
+			// Only the fill writes this log line, once its commit fails.
+			panicked := make(chan struct{})
+			core, _ := observer.New(zap.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+					if e.Message == "failed to commit that a gap closed" {
+						close(panicked)
+						panic("logger broke")
+					}
+					return nil
+				})),
+			}))
+			f = newFactory(kafka.FactoryConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			})
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			// The fill commits the committed offsets again, so it needs one commit.
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			var refused atomic.Bool
+			refused.Store(true)
+			cluster.ControlKey(
+				int16(kmsg.OffsetCommit),
+				func(req kmsg.Request) (kmsg.Response, error, bool) {
+					if !refused.Load() {
+						cluster.DropControl()
+						return nil, nil, false
+					}
+					commit, ok := req.(*kmsg.OffsetCommitRequest)
+					if !ok || commit.Group != r.group {
+						return nil, nil, false
+					}
+					cluster.KeepControl()
+					return nil, errCommit, true
+				},
+			)
+			DeferCleanup(func() { refused.Store(false) })
+			setFull(false)
+			send(ctx, r, 13)
+			Eventually(panicked).WithTimeout(15 * time.Second).Should(BeClosed())
+			refused.Store(false)
+			send(ctx, r, 14)
+			stopTask(ctx, r.Task, r.task)
+			stat := taskStatus(ctx, r.task)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to stop task"))
+			Expect(stat.Description).To(ContainSubstring("task panicked: logger broke"))
 		})
 
 		It("Should scale the records that it streams and the ones it stores later",
@@ -1960,7 +2018,15 @@ var _ = Describe("Read task", func() {
 			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, data)),
 		})
+		joined := broker.Fault(kfake.Fault{
+			Keys:    []kmsg.Key{kmsg.SyncGroup},
+			Observe: true,
+			Count:   -1,
+		})
 		start(ctx, dt, t)
+		// The client reports a lost cluster only once its group session starts.
+		Eventually(joined.Hits).
+			WithTimeout(15 * time.Second).Should(BeNumerically(">", 0))
 		cutConnections(broker)
 		Eventually(func() string { return taskStatus(ctx, t).Message }).
 			WithTimeout(15 * time.Second).

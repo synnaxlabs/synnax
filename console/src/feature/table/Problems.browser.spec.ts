@@ -10,7 +10,7 @@
 import { connection, DataType, table } from "@synnaxlabs/client";
 import { box, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -27,9 +27,11 @@ import {
 import {
   createControlRegistry,
   inPointer,
+  opacityOf,
   POINTER_REGISTRY,
 } from "@/platform/vis/testutil";
 import { Session } from "@/session";
+import { getBySelector } from "@/testutil";
 
 const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
 
@@ -106,14 +108,19 @@ describe("Table problems", () => {
   const findCount = async (): Promise<HTMLElement> =>
     await screen.findByRole("button", { name: COUNT }, TIMEOUT);
 
-  /** @returns whether a person sees the count. */
-  const isSeen = (): boolean => {
-    let opacity = 1;
-    let el: Element | null = screen.getByRole("button", { name: COUNT });
-    for (; el != null; el = el.parentElement)
-      opacity *= Number(getComputedStyle(el).opacity);
-    return opacity === 1;
+  /**
+   * Shows another table until its count comes, then removes it. It starts after the
+   * table of the spec, which has then found each problem that it can find.
+   */
+  const awaitLaterCount = async (): Promise<void> => {
+    const { result } = await setup(2);
+    await within(result.container).findByRole("button", { name: COUNT }, TIMEOUT);
+    result.unmount();
   };
+
+  /** @returns whether a person sees the count. */
+  const isSeen = (): boolean =>
+    opacityOf(screen.getByRole("button", { name: COUNT })) === 1;
 
   /** @returns whether the count is over a cell of the table. */
   const covers = (): boolean => {
@@ -158,7 +165,9 @@ describe("Table problems", () => {
     await userEvent.click(count);
     await screen.findByRole("button", { name: /No data yet/ });
     await userEvent.unhover(document.body);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The rest of the toolbar fades out, which would take the count with it.
+    const [button] = getBySelector(document.body, ".console-controls").children;
+    await expect.poll(() => opacityOf(button)).toBe(0);
     expect(isSeen()).toBe(true);
     await userEvent.keyboard("{Escape}");
     await expect
@@ -221,17 +230,28 @@ describe("Table problems", () => {
         );
       });
     select(uuid.create());
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await awaitLaterCount();
     select(tabKey);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await awaitLaterCount();
     // The same element, so it never left.
     expect(count.isConnected).toBe(true);
     await expectSeen(true);
   });
 
   it("should show no count while a person edits the table", async () => {
+    const { store, key } = await setup(2);
+    // The view knows its problems now, so only the edit can hide the count.
+    const count = await findCount();
+    act(() => {
+      store.dispatch(Session.Table.setEditable({ key, editable: true }));
+    });
+    await expect.poll(() => count.isConnected).toBe(false);
+    expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
+  });
+
+  it("should show no count in a table that opens for edits", async () => {
     await setup(2, { editable: true });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await awaitLaterCount();
     expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
   });
 });

@@ -155,22 +155,16 @@ class PagesClient(ResourceClient):
             pane_locator=pane.first,
         )
 
-    def open_plot_from_click(
+    def open_plot_from_menu(
         self, channel_name: str, *, channels: ChannelClient
     ) -> Plot:
-        """Open a plot by double-clicking a channel in the channels sidebar.
+        """Open a new plot of a channel from its menu in the channels sidebar.
 
-        :param channel_name: Name of the channel to double-click.
+        :param channel_name: Name of the channel to plot.
         :param channels: ChannelClient for showing/hiding the channels sidebar.
         :returns: Plot instance for the opened plot.
         """
-        channels.show_channels()
-
-        channel_item = self.tree.find_by_name("channel:", channel_name)
-        if channel_item is None:
-            raise ValueError(f"Channel '{channel_name}' not found")
-        channel_item.wait_for(state="visible", timeout=5000)
-        channel_item.dblclick()
+        channels.plot(channel_name)
 
         plot_pane = self.layout.page.locator(".pluto-line-plot")
         plot_pane.first.wait_for(state="visible", timeout=5000)
