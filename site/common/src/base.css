@@ -44,9 +44,8 @@ code {
         "calt" 0;
 }
 
-/* The lighter blue is too faint on a light page. */
 a:not(.lyra-btn) {
-    color: light-dark(var(--pluto-primary-z), var(--pluto-primary-p1));
+    color: var(--pluto-primary-text);
     text-decoration: none;
 
     &:hover {

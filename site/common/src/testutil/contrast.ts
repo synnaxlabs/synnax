@@ -25,3 +25,13 @@ export const contrast = (a: string, b: string): number => {
   const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (light + 0.05) / (dark + 0.05);
 };
+
+/** @returns the color seen where a translucent computed color covers an opaque one. */
+export const blend = (under: string, over: string): string => {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  [under, over].forEach((color) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+  });
+  return `rgb(${[...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(", ")})`;
+};

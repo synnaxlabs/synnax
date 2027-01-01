@@ -10,11 +10,10 @@
 import "@synnaxlabs/site-common/lostSignal.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { contrast } from "@synnaxlabs/site-common/testutil/contrast";
 import type { CSSProperties } from "react";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
-
-import { contrast } from "@/testutil/contrast";
 
 // The website keeps this gray for muted text. The docs set a darker one in light.
 const WEBSITE = { "--site-muted-color": "var(--pluto-gray-l8)" } as CSSProperties;

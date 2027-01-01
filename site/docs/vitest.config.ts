@@ -50,6 +50,11 @@ const config: ViteUserConfigFn = getViteConfig(
               // V8 coverage reads only Chromium, so `cov` leaves out WebKit.
               instances: [
                 { browser: "chromium", name: "chromium" },
+                {
+                  browser: "chromium",
+                  name: "chromium-dark",
+                  provider: playwright({ contextOptions: { colorScheme: "dark" } }),
+                },
                 { browser: "webkit", name: "webkit" },
               ],
             },

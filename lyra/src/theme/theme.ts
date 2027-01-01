@@ -238,6 +238,14 @@ const PRIMARY = {
   p2: "#8AB8FF",
 } as const;
 
+const PRIMARY_HSLA = color.hsla(PRIMARY.z);
+
+// Text on a 22% tint of the primary needs a darker blue than m1.
+const LIGHT_PRIMARY = {
+  ...PRIMARY,
+  m2: color.fromHSLA(setLightness(PRIMARY_HSLA, 42)),
+};
+
 const ERROR_HSLA: color.HSLA = [357, 91, 55, 1];
 
 const ERROR = {
@@ -295,7 +303,7 @@ const SYNNAX_BASE: ThemeSpec = {
   key: "synnaxBase",
   name: "Synnax Base",
   colors: {
-    primary: PRIMARY,
+    primary: LIGHT_PRIMARY,
     secondary: {
       m2: "#2D8F4E",
       m1: "#38B261",
@@ -312,9 +320,9 @@ const SYNNAX_BASE: ThemeSpec = {
     black: "#000000",
     text: lightGrayScale.l10,
     textInverted: lightGrayScale.l0,
-    textOnPrimary: lightGrayScale.l0,
+    textOnPrimary: "#FFFFFF",
     // Text on a 15% tint of its own color takes a palette step that reads on the tint.
-    primaryText: PRIMARY.m1,
+    primaryText: LIGHT_PRIMARY.m2,
     errorText: ERROR.m1,
     warningText: LIGHT_WARNING.m2,
     auto: "#635BFF",
@@ -393,13 +401,13 @@ export const SYNNAX_DARK: ThemeSpec = Object.freeze({
   dark: true,
   colors: {
     ...SYNNAX_BASE.colors,
+    primary: PRIMARY,
     gray: DARK_GRAY_SCALE,
     warning: DARK_WARNING,
     logo: "var(--pluto-text-color)",
     border: DARK_GRAY_SCALE.l6,
     text: DARK_GRAY_SCALE.l10,
     textInverted: DARK_GRAY_SCALE.l0,
-    textOnPrimary: DARK_GRAY_SCALE.l11,
     primaryText: PRIMARY.p1,
     errorText: ERROR.p1,
     warningText: DARK_WARNING.z,

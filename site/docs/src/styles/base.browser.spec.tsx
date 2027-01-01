@@ -9,11 +9,10 @@
 
 import "@/styles/main.css";
 
+import { contrast } from "@synnaxlabs/site-common/testutil/contrast";
 import { Text } from "@synnaxlabs/site-common/text";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
-
-import { contrast } from "@/testutil/contrast";
 
 const Heading = Text.factory({ level: "h2", includeAnchor: true });
 
@@ -38,7 +37,9 @@ describe("base styles", () => {
     },
   );
 
-  it("should leave the border step of the gray lighter than muted text", async () => {
+  // Muted text has its own gray only in light.
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  it.skipIf(dark)("should leave the border step lighter than muted text", async () => {
     const { container } = await render(
       <>
         <p style={{ color: "var(--pluto-gray-l8)" }}>Border</p>

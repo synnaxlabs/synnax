@@ -9,10 +9,9 @@
 
 import { tokens } from "@synnaxlabs/arc";
 import { color } from "@synnaxlabs/site-common/shiki";
+import { contrast } from "@synnaxlabs/site-common/testutil/contrast";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
-
-import { contrast } from "@/testutil/contrast";
 
 describe("Arc code", () => {
   // The code block of each theme.
