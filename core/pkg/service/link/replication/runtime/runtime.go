@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/cover"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -233,7 +234,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 	// Commits come before deletes: onCommit then sees each commit that can follow a
 	// delete, and the snapshot reads each one that it missed.
 	if err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		r.progress.deliver(gorp.SeqOf(snap))
+		r.progress.deliver(gorp.SeqOf(snap), cover.ChangeNone)
 		return nil
 	}); err != nil {
 		return nil, errors.Combine(err, r.Close())

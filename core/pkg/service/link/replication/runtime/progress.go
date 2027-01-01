@@ -66,8 +66,7 @@ type registry struct {
 	unread map[uuid.UUID]error
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore map[uuid.UUID]*progress
-	// delivered is the last commit that onCommit saw, or the last one before any delete
-	// that onHistoryChange saw.
+	// delivered is the last commit that deliver got.
 	delivered uint64
 }
 
@@ -148,7 +147,7 @@ func (r *registry) at(there uuid.UUID) *progress {
 	p, ok := r.byCore[there]
 	if !ok {
 		p = newProgress(r.cfg, r.memories, there)
-		p.coverage.Deliver(r.delivered)
+		p.coverage.Deliver(r.delivered, cover.ChangeNone)
 		r.byCore[there] = p
 	}
 	return p
@@ -243,26 +242,22 @@ func (r *registry) onCommit(c gorp.Commit, changesCopies bool) {
 			}
 		}
 	}
+	change := cover.ChangeNone
 	if r.cfg.changesPolicies(c) {
-		for _, p := range r.all() {
-			p.coverage.Doubt(c.Seq)
-		}
+		change = cover.ChangePolicy
 	} else if changesCopies {
-		for _, p := range r.all() {
-			p.coverage.Move(c.Seq)
-		}
+		change = cover.ChangeCovered
 	}
-	r.deliver(c.Seq)
+	r.deliver(c.Seq, change)
 }
 
-// deliver notes that onCommit saw each commit up to the one with number seq that can
-// come after a delete.
-func (r *registry) deliver(seq uint64) {
+// deliver gives the commit with number seq to each progress.
+func (r *registry) deliver(seq uint64, change cover.Change) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.delivered = max(r.delivered, seq)
 	for _, p := range r.byCore {
-		if p.coverage.Deliver(seq) {
+		if p.coverage.Deliver(seq, change) {
 			p.unsaved.Store(true)
 		}
 	}
