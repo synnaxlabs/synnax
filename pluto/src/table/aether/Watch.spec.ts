@@ -76,18 +76,25 @@ describe("table/aether/Watch", () => {
     expect(after().unmatched).toEqual(["r1-30"]);
     h.setState((s) => ({ ...s, named: [{ value: 7 }] }));
     expect(after().unmatched).toEqual([]);
-    h.setState((s) => ({ ...s, named: [] }));
+    h.setState((s) => ({ ...s, named: null }));
     sources.get(1)?.setValue(8);
     expect(after().unmatched).toEqual([]);
   });
 
-  it("takes a value as a cell does", () => {
+  it("takes the float32 of a named value as that value", () => {
     const { after, sources } = setup({ reads: [readOf(1)], named: [{ value: 4.2 }] });
-    for (const value of [Math.fround(4.2), NaN]) {
-      sources.get(1)?.setValue(value);
-      expect(after().unmatched).toEqual([]);
-    }
+    sources.get(1)?.setValue(Math.fround(4.2));
+    expect(after().unmatched).toEqual([]);
     sources.get(1)?.setValue(4);
+    expect(after().unmatched).toEqual(["r1-30"]);
+  });
+
+  it.each([
+    ["NaN", { named: NAMED, value: NaN }],
+    ["a value when there are no names", { named: [], value: 1 }],
+  ])("tells that %s has no name", (_, { named, value }) => {
+    const { after, sources } = setup({ reads: [readOf(1)], named });
+    sources.get(1)?.setValue(value);
     expect(after().unmatched).toEqual(["r1-30"]);
   });
 

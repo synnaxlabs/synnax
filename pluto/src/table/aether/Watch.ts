@@ -24,13 +24,13 @@ const readZ = z.object({
 export const watchStateZ = z.object({
   /** What to watch. Every cell that loses its data the same way shares one. */
   reads: readZ.array(),
-  /** The values that have a name. Empty for cells that show no names. */
-  named: z.object({ value: z.number() }).array().default([]),
+  /** The values that have a name. Null for cells that show no names, or none yet. */
+  named: z.object({ value: z.number() }).array().nullable().default(null),
   /** The keys of the reads that got a sample. */
   received: z.string().array().default([]),
   /** The keys of the reads that got no new sample within their timeout. */
   stale: z.string().array().default([]),
-  /** The keys of the reads whose newest value has no name. */
+  /** The keys of the reads whose newest value has no name. Set before a sample. */
   unmatched: z.string().array().default([]),
 });
 
@@ -137,12 +137,10 @@ export class Watch extends aether.Leaf<typeof watchStateZ, InternalState> {
   private match({ source, facts }: Entry): void {
     const { named } = this.state;
     let unmatched = false;
-    if (named.length > 0) {
+    if (named != null) {
       const { data } = source.value();
       unmatched =
-        typeof data === "number" &&
-        !isNaN(data) &&
-        stateIndicator.optionOf(named, data) == null;
+        typeof data === "number" && stateIndicator.optionOf(named, data) == null;
     }
     if (unmatched === facts.unmatched) return;
     facts.unmatched = unmatched;

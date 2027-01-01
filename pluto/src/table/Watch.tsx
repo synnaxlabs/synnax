@@ -62,7 +62,8 @@ const Groups = ({ groups }: GroupsProps): ReactElement => {
         channel,
         stalenessTimeout,
       })),
-      named: loading ? [] : states.map(({ value }) => ({ value })),
+      named:
+        loading || enumeration == null ? null : states.map(({ value }) => ({ value })),
     },
     select: ({ received, stale, unmatched }) => ({ received, stale, unmatched }),
   });
