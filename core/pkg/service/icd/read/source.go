@@ -464,8 +464,36 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 		return nil, ok, err
 	}
 	s.last = r
-	rd := s.reads[r]
-	dropped := s.dropped[:rd.end-rd.first]
+	rd := &s.reads[r]
+	dropped, err := s.drop(rd, failures)
+	s.out = s.out[:0]
+	for g := rd.first; g < rd.end; g++ {
+		if dropped[g-rd.first] {
+			continue
+		}
+		grp := &s.groups[g]
+		if !grp.fill(rd, s.samples[r]) {
+			continue
+		}
+		sample := Sample{Group: g, Data: grp.data}
+		if grp.stamp >= 0 {
+			sample.Stamp = telem.TimeStamp(
+				telem.ByteOrder.Uint64(s.samples[r][grp.stamp]),
+			)
+		}
+		s.out = append(s.out, sample)
+	}
+	return s.out, true, err
+}
+
+// drop returns whether failures drop each group of rd, in group order, and the error of
+// the first failure of a field that does not skip its invalid values. The result is
+// valid until the next drop.
+func (s *Source) drop(
+	rd *sourceRead,
+	failures []codec.Failure,
+) (dropped []bool, err error) {
+	dropped = s.dropped[:rd.end-rd.first]
 	clear(dropped)
 	for _, f := range failures {
 		if g := rd.groups[f.Binding]; g >= 0 {
@@ -484,47 +512,33 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 			}
 		}
 	}
-	s.out = s.out[:0]
-	for g := rd.first; g < rd.end; g++ {
-		if dropped[g-rd.first] {
-			continue
+	return dropped, err
+}
+
+// fill sets the data of g, a group of rd, from samples, which holds the sample of each
+// codec binding, and converts the samples that have a scale in place. It returns false
+// when g does not write: a binary payload holds no sample for a field that its
+// multiplexors do not select, and a skipping field can hold NaN.
+func (g *group) fill(rd *sourceRead, samples [][]byte) bool {
+	for j, b := range g.bindings {
+		data := samples[b]
+		if len(data) == 0 {
+			return false
 		}
-		grp := &s.groups[g]
-		// A binary payload holds no sample for a field that its multiplexors do not
-		// select, and a group writes only when it has each of its samples.
-		unselected := false
-		for j, b := range grp.bindings {
-			data := s.samples[r][b]
-			if len(data) == 0 {
-				unselected = true
-				break
-			}
-			if grp.skips != nil && isNaN(rd.dataTypes[b], data) {
-				grp.skips.miss()
-				unselected = true
-				break
-			}
-			if converter := rd.converters[b]; converter != nil {
-				data = converter.Convert(data)
-				s.samples[r][b] = data
-			}
-			grp.data[j] = data
+		if g.skips != nil && isNaN(rd.dataTypes[b], data) {
+			g.skips.miss()
+			return false
 		}
-		if unselected {
-			continue
+		if converter := rd.converters[b]; converter != nil {
+			data = converter.Convert(data)
+			samples[b] = data
 		}
-		if grp.skips != nil {
-			grp.skips.hit()
-		}
-		sample := Sample{Group: g, Data: grp.data}
-		if grp.stamp >= 0 {
-			sample.Stamp = telem.TimeStamp(
-				telem.ByteOrder.Uint64(s.samples[r][grp.stamp]),
-			)
-		}
-		s.out = append(s.out, sample)
+		g.data[j] = data
 	}
-	return s.out, true, err
+	if g.skips != nil {
+		g.skips.hit()
+	}
+	return true
 }
 
 // isNaN reports whether data, one sample of the data type dt, is a float NaN.

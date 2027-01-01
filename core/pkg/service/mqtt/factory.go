@@ -595,18 +595,7 @@ func (s *readSource) addEntry(
 		if err != nil {
 			return err
 		}
-		if _, ok := s.topics[topic.topic]; ok {
-			return validate.PathedError(
-				validate.Errorf("topic %s appears more than once", topic.topic),
-				"entries", strconv.Itoa(i), "topic",
-			)
-		}
-		s.topics[topic.topic] = topic
-		s.unseen.Add(source, topic.topic)
-		for _, g := range topic.groups {
-			w.add(g.Channels, g.TimeKey())
-		}
-		return nil
+		return s.addTopic(i, topic, source, w)
 	case SparkplugReadEntry:
 		if entry.Disabled {
 			return nil
@@ -638,6 +627,27 @@ func (s *readSource) addEntry(
 	default:
 		panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
 	}
+}
+
+// addTopic adds topic, which source decodes for entry i, to s, and its channels to w.
+func (s *readSource) addTopic(
+	i int,
+	topic *readTopic,
+	source *read.Source,
+	w *writers,
+) error {
+	if _, ok := s.topics[topic.topic]; ok {
+		return validate.PathedError(
+			validate.Errorf("topic %s appears more than once", topic.topic),
+			"entries", strconv.Itoa(i), "topic",
+		)
+	}
+	s.topics[topic.topic] = topic
+	s.unseen.Add(source, topic.topic)
+	for _, g := range topic.groups {
+		w.add(g.Channels, g.TimeKey())
+	}
+	return nil
 }
 
 func (f *Factory) configureWrite(
