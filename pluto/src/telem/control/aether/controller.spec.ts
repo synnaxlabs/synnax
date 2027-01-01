@@ -781,7 +781,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
   describe("when no writer takes the end of a hold", () => {
     const waiting = (ch: channel.Channel) =>
       text(
-        "Release not sent",
+        "Off command not sent",
         expect.stringContaining(`${ch.name} waits for the Core`),
       );
 
@@ -822,9 +822,9 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(stored).toEqual([1, 0]);
       await expect
         .poll(statuses)
-        .toContainEqual(text("Release sent", expect.stringContaining(ch.name)));
+        .toContainEqual(text("Off command sent", expect.stringContaining(ch.name)));
       expect(statuses().map(({ message }) => message)).not.toContain(
-        "Release not sent",
+        "Off command not sent",
       );
       command.set(2);
       await expect.poll(stored).toEqual([1, 0, 2]);
@@ -839,7 +839,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       command.set(2);
       await expect
         .poll(statuses)
-        .toContainEqual(text("Release replaced", expect.stringContaining(ch.name)));
+        .toContainEqual(text("Off command replaced", expect.stringContaining(ch.name)));
       await expect.poll(stored).toEqual([1, 2]);
       command.set(3);
       await expect.poll(stored).toEqual([1, 2, 3]);
@@ -871,7 +871,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect
         .poll(statuses)
         .toContainEqual(
-          text("Release not sent", expect.stringContaining("Control was released")),
+          text("Off command not sent", expect.stringContaining("Control was returned")),
         );
       // The requests go in order, so this one ends after the release.
       controller.acquire();
@@ -886,7 +886,9 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       command.endHold(0);
       await expect.poll(statuses).toContainEqual(waiting(ch));
       openWriter.mockRejectedValueOnce(new ValidationError("refused"));
-      await expect.poll(statuses).toContainEqual(text("Release not sent", "Refused"));
+      await expect
+        .poll(statuses)
+        .toContainEqual(text("Off command not sent", "Refused"));
       const calls = openWriter.mock.calls.length;
       setDown(false);
       command.set(2);
@@ -930,7 +932,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect
         .poll(statuses)
         .toContainEqual(
-          text("Release not sent", expect.stringContaining("Control was released")),
+          text("Off command not sent", expect.stringContaining("Control was returned")),
         );
     });
 
@@ -979,7 +981,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect
         .poll(statuses)
         .toContainEqual(
-          text("Release not sent", expect.stringContaining("does not convert")),
+          text("Off command not sent", expect.stringContaining("does not convert")),
         );
       expect(statuses()).not.toContainEqual(waiting(ch));
       expect(openWriter).toHaveBeenCalledTimes(2);
@@ -1111,7 +1113,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       await expect.poll(() => close).toHaveBeenCalledOnce();
       const refused = text(
         "Failed to command channel",
-        expect.stringContaining("Control was released"),
+        expect.stringContaining("Control was returned"),
       );
       command.set(1);
       await expect.poll(statuses).toHaveLength(1);

@@ -74,7 +74,7 @@ const ACQUIRE_FAILED = "Failed to acquire control";
 const RELEASE_FAILED = "Failed to release control";
 const TAKE_FAILED = "Failed to take control";
 const RETURN_FAILED = "Failed to return control";
-const HOLD_END_FAILED = "Release not sent";
+const HOLD_END_FAILED = "Off command not sent";
 
 export const controllerMethodsZ = {
   acquire: z.function({ input: z.tuple([]), output: z.void() }),
@@ -580,7 +580,7 @@ export class Controller
       report({
         variant: "warning",
         message: HOLD_END_FAILED,
-        description: `The release on ${channelName} waits for the Core, so the output can still be on. It is sent when the Core is back.`,
+        description: `The off command to ${channelName} waits for the Core, so the output can still be on. It is sent when the Core is back.`,
       });
     const retries = framer.retry.createBreaker(end.wake, this.retry);
     while (end.outcome == null) {
@@ -601,8 +601,8 @@ export class Controller
         if (await attempt(true))
           return report({
             variant: "success",
-            message: "Release sent",
-            description: `The release on ${channelName} was sent late.`,
+            message: "Off command sent",
+            description: `The off command to ${channelName} was sent late.`,
           });
         if (framer.retry.isDefinitive(this.openErr))
           throw errors.fromUnknown(this.openErr);
@@ -615,14 +615,14 @@ export class Controller
     if (end.outcome === "replaced")
       report({
         variant: "info",
-        message: "Release replaced",
+        message: "Off command replaced",
         description: `A newer command to ${channelName} replaced it.`,
       });
     else
       report({
         variant: "error",
         message: HOLD_END_FAILED,
-        description: `Control was released before the release on ${channelName} was sent, so the output can still be on. Check the state of the device.`,
+        description: `Control was returned before the off command to ${channelName} was sent, so the output can still be on. Check the state of the device.`,
       });
   }
 
