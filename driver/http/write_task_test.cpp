@@ -2330,7 +2330,10 @@ TEST(HTTPWriteTask, KeepsCommandWhoseAnswerTimesOut) {
     send(*sink, 2, 6.0);
     EXPECT_EQ(
         bodies_for_path(server.received_requests(), "/api/control"),
-        (std::vector<std::string>{R"({"heater":2})", R"({"heater":2,"pump":6})"})
+        (std::vector<std::string>{
+            R"({"heater":2,"pump":0})",
+            R"({"heater":2,"pump":6})"
+        })
     );
 }
 
