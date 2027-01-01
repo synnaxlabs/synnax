@@ -216,8 +216,7 @@ func (s *Service) writeTree(
 }
 
 // createOfFile creates a, the Arc of a file with fields, in the directory in, and
-// returns
-// its key.
+// returns its key.
 func (s *Service) createOfFile(
 	ctx context.Context,
 	w Writer,
