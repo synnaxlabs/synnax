@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,7 +43,7 @@ type InstrumentationConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Log *bool
-	// Report enables reports for this instrumentation.
+	// Report gives this instrumentation a Reporter, which holds no reports.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Report *bool
