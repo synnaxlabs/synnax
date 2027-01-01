@@ -24,37 +24,37 @@ import { ConnectFrame } from "@/platform/device/ConnectFrame";
 
 export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
   extends
-    Pick<Flux.UseFormReturn<Schema>, "form" | "save" | "status" | "variant">,
-    Pick<ConnectFooterProps, "reason" | "onCancel" | "onBack">,
+    Pick<Flux.UseFormReturn<Schema>, "form">,
+    ConnectFooterProps,
     Pick<Modal.FrameProps, "fullHeight">,
     PropsWithChildren {
   icon: Icon.ReactElement;
   /** The kind of device, such as "MQTT broker". It ends the header of the modal. */
   title: string;
+  /** Whether the form edits a stored device. */
+  editing: boolean;
   namePlaceholder: string;
 }
 
 /**
  * The connect step of a device whose form has a `name` field. It renders the name
- * field above the sections in its children, and a footer that saves the form. Spread
- * the return value of the device's Flux form hook onto it.
+ * field above the sections in its children, and a footer that connects. Spread the
+ * return value of the hook from `createUseConnectForm` onto it.
  */
 export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   form,
-  save,
-  status,
-  variant,
   icon,
   title,
+  editing,
   namePlaceholder,
-  reason,
-  onCancel,
-  onBack,
   fullHeight,
   children,
+  ...footer
 }: ConnectFormProps<Schema>): ReactElement => (
   <ConnectFrame fullHeight={fullHeight}>
-    <Modal.Header icon={icon}>{["Device", "Connect", title]}</Modal.Header>
+    <Modal.Header icon={icon}>
+      {["Device", editing ? "Edit connection" : "Connect", title]}
+    </Modal.Header>
     <Modal.Body gap="large" justify="start">
       <Form.Form<Schema> {...form}>
         <Form.TextField
@@ -66,14 +66,7 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
         <Form.Sections>{children}</Form.Sections>
       </Form.Form>
     </Modal.Body>
-    <ConnectFooter
-      reason={reason}
-      variant={variant}
-      message={status.description}
-      onConnect={() => save()}
-      onCancel={onCancel}
-      onBack={onBack}
-    />
+    <ConnectFooter {...footer} />
   </ConnectFrame>
 );
 

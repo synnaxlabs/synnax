@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -57,6 +58,20 @@ describe("Breadcrumb", () => {
       );
       expect(c.container.querySelectorAll(".lyra-icon--caret-right")).toHaveLength(1);
     });
+    it("should keep its own classes when given a class name", () => {
+      const c = render(
+        <Breadcrumb.Breadcrumb className="custom" highlightVariant="last">
+          <Breadcrumb.Segment className="segment-custom">Home</Breadcrumb.Segment>
+        </Breadcrumb.Breadcrumb>,
+      );
+      const root = c.container.firstElementChild as HTMLElement;
+      expect(root.classList).toContain("custom");
+      expect(root.classList).toContain("lyra-breadcrumb");
+      expect(root.classList).toContain("lyra-breadcrumb--highlight-last");
+      const segment = c.getByText("Home");
+      expect(segment.classList).toContain("segment-custom");
+      expect(segment.classList).toContain("lyra-breadcrumb__segment");
+    });
   });
   describe("mapURLSegments", () => {
     it("should map URL segments correctly", () => {
@@ -73,9 +88,9 @@ describe("Breadcrumb", () => {
       const c = render(<Breadcrumb.Breadcrumb>{segments}</Breadcrumb.Breadcrumb>);
       const links = c.getAllByRole("link");
       expect(links).toHaveLength(3);
-      expect(links[0].getAttribute("href")).toBe("/home");
-      expect(links[1].getAttribute("href")).toBe("/home/settings");
-      expect(links[2].getAttribute("href")).toBe("/home/settings/profile");
+      expect(mustAt(links, 0).getAttribute("href")).toBe("/home");
+      expect(mustAt(links, 1).getAttribute("href")).toBe("/home/settings");
+      expect(mustAt(links, 2).getAttribute("href")).toBe("/home/settings/profile");
     });
   });
 });

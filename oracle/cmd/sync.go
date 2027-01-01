@@ -10,13 +10,13 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -200,7 +200,7 @@ func writeSchemaSources(result *pipeline.Result, repoRoot string) (int, error) {
 	for _, rel := range result.Schemas {
 		canonical := result.EffectiveSource(rel)
 		raw := result.Sources[rel]
-		if string(canonical) == string(raw) {
+		if bytes.Equal(canonical, raw) {
 			continue
 		}
 		abs := paths.Resolve(rel, repoRoot)
@@ -353,7 +353,7 @@ func writeOutputs(
 			}
 			canonical := formatted[i].Content
 			entry := format.Entry{Raw: p.RawHash, Canonical: format.Hash(canonical)}
-			if p.Existing != nil && string(p.Existing) == string(canonical) {
+			if p.Existing != nil && bytes.Equal(p.Existing, canonical) {
 				mu.Lock()
 				defer mu.Unlock()
 				r.Unchanged = append(r.Unchanged, p.RelPath)
@@ -402,6 +402,6 @@ func expandGlobs(patterns []string, baseDir string) ([]string, error) {
 		}
 		files = append(files, matches...)
 	}
-	sort.Strings(files)
+	slices.Sort(files)
 	return files, nil
 }

@@ -33,9 +33,9 @@ const discard = (
   modals: Modals.Store,
 ): void => {
   modals.clear();
-  Drift.selectWindows(store.getState())
-    .filter(({ key, reserved }) => reserved && key !== Drift.MAIN_WINDOW)
-    .forEach(({ key }) => store.dispatch(Drift.closeWindow({ key })));
+  for (const { key, reserved } of Drift.selectWindows(store.getState()))
+    if (reserved && key !== Drift.MAIN_WINDOW)
+      store.dispatch(Drift.closeWindow({ key }));
 };
 
 const useCloseOnChange = (): Synchronizer.Callbacks<Drift.StoreState, Drift.Action> => {

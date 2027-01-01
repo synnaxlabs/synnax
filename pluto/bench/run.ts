@@ -406,13 +406,13 @@ const contend = async (
     tool: f.reasons.includes("tool"),
   }));
   const result: Contention = { frames: [], delays: [] };
-  times.forEach((t) => {
+  for (const t of times) {
     const after = frames.filter((f) => f.start >= t);
     const i = after.findIndex((f) => f.tool);
-    if (i === -1) return;
+    if (i === -1) continue;
     result.frames.push(i + 1);
     result.delays.push(after[i].end - t);
-  });
+  }
   return result;
 };
 
@@ -511,10 +511,10 @@ const drawPassesOf = (report: render.StatsReport): Record<string, number> => {
       totals.set(key, t);
     }
   const measures: Record<string, number> = {};
-  totals.forEach((t, key) => {
+  for (const [key, t] of totals) {
     measures[`${key} pass cpu ms per frame`] = t.cpu / frames;
     measures[`${key} pass text per frame`] = t.text / frames;
-  });
+  }
   return measures;
 };
 

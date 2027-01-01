@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -153,7 +153,7 @@ describe("oidc", () => {
         host: "localhost",
         port: 9090,
         insecure: false,
-        tlsProxy: TLS_PROXY,
+        tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
     });
 
@@ -198,7 +198,7 @@ describe("oidc", () => {
         host: "localhost",
         port: 9090,
         insecure: false,
-        tlsProxy: TLS_PROXY,
+        tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
     });
   });

@@ -89,6 +89,7 @@ const renderAnalogRead = async (
   const rendered = await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_READ_TYPE], {
     client,
     taskKey: draft.key,
+    items: NI.TREE_ITEMS,
   });
   return { ...rendered, draft };
 };
@@ -583,7 +584,6 @@ describe("AnalogRead ports", () => {
 
     commitFieldInput(screen.getByLabelText("Minimum value"), "8");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
-    fireEvent.pointerEnter(screen.getByLabelText("Minimum value"));
     expect(
       await screen.findByText("Minimum value must be less than maximum value"),
     ).toBeTruthy();
@@ -608,7 +608,6 @@ describe("AnalogRead ports", () => {
     commitFieldInput(screen.getByLabelText("Minimum value"), "8");
     await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
     commitFieldInput(screen.getByLabelText("Minimum value"), "-20");
-    fireEvent.pointerEnter(screen.getByLabelText("Minimum value"));
     expect(
       await screen.findByText("The device has no range from -20 to 5 V"),
     ).toBeTruthy();
@@ -762,8 +761,7 @@ describe("AnalogRead ports", () => {
     ]);
     fireEvent.click(await findChannelListItem("chan_ranged"));
     await waitFor(() => expect(fieldInvalid("Maximum value")).toBe(true));
-
-    fireEvent.pointerEnter(screen.getByLabelText("Maximum value"));
+    expect(fieldInvalid("Minimum value")).toBe(false);
     expect(
       await screen.findByText("The device has no range from 0 to 20 V"),
     ).toBeTruthy();
@@ -1320,6 +1318,19 @@ describe("AnalogRead ports", () => {
         other.key,
       ]);
     });
+  });
+
+  it("should close the list that adds a device when an item of its menu acts", async () => {
+    const dev = await createDevice();
+    const other = await createTypedNIDevice(client, dev.rack);
+    await renderWith([createChannel("ai_voltage", 0, { device: dev.key })]);
+    fireEvent.click(await screen.findByText("Ports"));
+    fireEvent.click(await findDialogTriggerByText("Add device"));
+    fireEvent.contextMenu(await screen.findByText(other.name));
+    const menu = await screen.findByRole("menu");
+    // An item that opens a dialog closes the list in any case.
+    fireEvent.click(await within(menu).findByText("Copy"));
+    await waitFor(() => expect(screen.queryByText(other.name)).toBeNull());
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {

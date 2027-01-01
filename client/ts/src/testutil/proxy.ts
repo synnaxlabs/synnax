@@ -215,12 +215,12 @@ export const createSeverableProxy = async (
   const sever = async (): Promise<void> => {
     severed = true;
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-    pairs.forEach(({ downstream, upstream }) => {
+    for (const { downstream, upstream } of pairs) {
       downstream.destroy();
       upstream.destroy();
-    });
+    }
     pairs.clear();
-    zombies.forEach((socket) => socket.destroy());
+    for (const socket of zombies) socket.destroy();
     zombies.clear();
     await closed;
   };
@@ -253,17 +253,18 @@ export const createSeverableProxy = async (
       holding = true;
       return {
         held: () => [...pairs].reduce((n, { hold }) => n + hold.chunks.length, 0),
-        releaseOne: () =>
-          pairs.forEach(({ hold, limiter }) => {
+        releaseOne: () => {
+          for (const { hold, limiter } of pairs) {
             const chunk = hold.chunks.shift();
             if (chunk != null) limiter.push(chunk);
-          }),
+          }
+        },
         release: () => {
           holding = false;
-          pairs.forEach(({ hold, limiter }) => {
-            hold.chunks.forEach((chunk) => limiter.push(chunk));
+          for (const { hold, limiter } of pairs) {
+            for (const chunk of hold.chunks) limiter.push(chunk);
             hold.chunks = [];
-          });
+          }
         },
       };
     },

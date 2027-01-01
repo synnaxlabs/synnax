@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -246,6 +246,33 @@ const selectTreeItem = async (name: string): Promise<void> => {
 
 const selectListItem = async (name: string): Promise<void> => {
   fireEvent.click(await waitFor(() => getListItem(name)));
+};
+
+// pointAt moves the pointer to the center of el, in the page. A Playwright pointer
+// command waits for WebKit to draw a frame, which it can hold for longer than the spec
+// timeout.
+const pointAt = (el: HTMLElement): void => {
+  const box = el.getBoundingClientRect();
+  fireEvent.pointerMove(el, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+  });
+};
+
+// pointClick moves the pointer onto el and clicks it, in the page.
+const pointClick = (el: HTMLElement): void => {
+  pointAt(el);
+  fireEvent.click(el);
+};
+
+// focusClick clicks item in the page and focuses the list or tree that holds it, as a
+// pointer does.
+const focusClick = (item: HTMLElement): void => {
+  const holder = item.closest<HTMLElement>("[tabindex]");
+  assertDefined(holder, "the item is in no focusable list or tree");
+  pointAt(item);
+  holder.focus();
+  fireEvent.click(item);
 };
 
 // getChoice returns the button of name in the buttons labeled group.
@@ -2155,14 +2182,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         commands: [GO, { ...GO, key: "stop", name: "Stop" }],
       });
       showTab("Data");
-      await userEvent.click(getListItem("Go"));
+      focusClick(getListItem("Go"));
       await expectHeading("Go");
-      await userEvent.keyboard("{ArrowDown}");
+      pressKey("ArrowDown", "ArrowDown");
       expect(await expectHeading("Stop")).toBeDefined();
       showTab("Drawing");
-      await userEvent.click(await waitFor(() => getTreeItem("Body")));
+      focusClick(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
-      await userEvent.keyboard("{ArrowUp}");
+      pressKey("ArrowUp", "ArrowUp");
       await expectWhole();
     });
 
@@ -2172,9 +2199,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         commands: [GO, { ...GO, key: "stop", name: "Stop" }],
       });
       showTab("Data");
-      await userEvent.click(getListItem("Go"));
+      focusClick(getListItem("Go"));
       await expectHeading("Go");
-      await userEvent.keyboard("{ArrowDown}");
+      pressKey("ArrowDown", "ArrowDown");
       await expectHeading("Stop");
       const commands = getListOf(getListItem("Stop"));
       expect(document.activeElement).toBe(commands);
@@ -2183,7 +2210,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const ring = getComputedStyle(selected, "::before");
       expect([ring.borderTopStyle, ring.borderTopWidth]).toEqual(["solid", "1px"]);
       const states = getListOf(getListItem("Active"));
-      // A focus by script after a key press matches :focus-visible.
+      // A focus by script matches :focus-visible.
       states.focus();
       const outline = getComputedStyle(states);
       expect([outline.outlineStyle, outline.outlineWidth]).toEqual(["solid", "1px"]);
@@ -2204,15 +2231,15 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           )
           .map((o) => o.textContent);
       // The pointer moves to each item, as a hover can outlast it.
-      await userEvent.click(screen.getByRole("tab", { name: "Data" }));
-      await userEvent.click(getListItem("Fault"));
+      pointClick(screen.getByRole("tab", { name: "Data" }));
+      focusClick(getListItem("Fault"));
       await expectHeading("Fault");
       expect(lit()).toEqual([expect.stringMatching(/^Fault/)]);
-      await userEvent.click(getListItem("Go"));
+      focusClick(getListItem("Go"));
       await expectHeading("Go");
       expect(lit()).toEqual([expect.stringMatching(/^Go/)]);
-      await userEvent.click(screen.getByRole("tab", { name: "Drawing" }));
-      await userEvent.click(await waitFor(() => getTreeItem("Body")));
+      pointClick(screen.getByRole("tab", { name: "Drawing" }));
+      focusClick(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
       expect(lit()).toEqual([]);
     });
@@ -2919,6 +2946,11 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.contextMenu(shape);
     };
 
+    // findCanvasItem finds an item of the menu of the canvas. The inspector also lists
+    // the actions of a selection as menu items.
+    const findCanvasItem = async (name: string | RegExp): Promise<HTMLElement> =>
+      await within(await screen.findByRole("menu")).findByRole("menuitem", { name });
+
     // clickCanvas clicks the canvas around the drawing.
     const clickCanvas = (): void => {
       const canvas = getPreviewTransformWrapper(document.body).parentElement;
@@ -3158,13 +3190,54 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       await clickShape("#c");
       await openShapeMenu("#c");
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: "Remove from Body" }),
-      );
+      fireEvent.click(await findCanvasItem("Remove from Body"));
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect(await savedParts(symbol.key)).toEqual([{ ...BODY, selectors: [] }]),
       );
+    });
+
+    it("keeps the shape of a group picked on a double click on a right click", async () => {
+      await openPainted({
+        drawing: { type: "svg", markup: GROUPED },
+        parts: [{ ...BODY, selectors: ["#g"] }],
+      });
+      await clickShape("#c", { detail: 2 });
+      await waitFor(() => expect(isShapeMarked(getPreviewShape("#c"))).toBe(true));
+      await openShapeMenu("#c");
+      await findCanvasItem("Remove from Body");
+      expect(isShapeMarked(getPreviewShape("#c"))).toBe(true);
+      expect(isShapeMarked(getPreviewShape("#g"))).toBe(false);
+    });
+
+    it("keeps a selected group on a right click on a shape inside it", async () => {
+      await openPainted({ drawing: { type: "svg", markup: GROUPED } });
+      await clickShape("#c");
+      await openShapeMenu("#c");
+      fireEvent.click(await findCanvasItem("Select parent group"));
+      expect(await expectHeading("Group 1")).toBeDefined();
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await openShapeMenu("#c");
+      await findCanvasItem(/^Make part/);
+      expect(await expectHeading("Group 1")).toBeDefined();
+      expect(isShapeMarked(getPreviewShape("#c"))).toBe(false);
+    });
+
+    it("keeps the part of a span picked on a right click on its text", async () => {
+      await openPainted({
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">' +
+            '<text id="t" y="8"><tspan id="s">Tank</tspan></text></svg>',
+        },
+        parts: [{ ...BODY, selectors: ["#s"] }],
+      });
+      await selectTreeItem("Body");
+      await expectPart("Body");
+      await openShapeMenu("#t");
+      await findCanvasItem("Remove part");
+      await expectPart("Body");
     });
 
     it("selects the text of a span clicked", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,11 +13,11 @@ package types
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -832,8 +832,10 @@ func (p *Plugin) processStruct(
 	// A domain removal (-@domain) cannot be expressed through Zod extend/omit chaining
 	// — the parent schema still carries the domain — so flatten via UnifiedFields, as
 	// for a parent absent from TypeScript. Typeless overrides are already resolved by
-	// the analyzer.
+	// the analyzer. Zod refuses to omit a field from a schema with refinements, so a
+	// struct that drops a field of a refined parent flattens too.
 	if len(form.Extends) > 0 && !resolver.HasDomainOmissions(form) &&
+		(len(form.OmittedFields) == 0 || !refinedParent(form, table)) &&
 		resolver.ParentsExist(form.Extends, "ts", table) &&
 		p.collectExtendsParents(&sd, form, table, data) {
 		p.processExtendingFields(&sd, entry, form, table, data)
@@ -850,8 +852,8 @@ func (p *Plugin) processStruct(
 	}
 	// Zod refuses to omit from a schema with refinements, so a struct that overrides
 	// a field of such a parent replaces the field in place.
-	sd.SafeExtend = sd.HasExtends && len(sd.OmittedFields) > 0 &&
-		refinedParent(form, table)
+	sd.RefinedParent = sd.HasExtends && refinedParent(form, table)
+	sd.SafeExtend = sd.RefinedParent && len(sd.OmittedFields) > 0
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
@@ -1202,6 +1204,9 @@ func (p *Plugin) processExtendingFields(
 	for _, f := range form.OmittedFields {
 		sd.OmittedFields = append(sd.OmittedFields, FieldName(f))
 	}
+	// Zod refuses .partial on a schema with refinements, so a field of a refined parent
+	// that only becomes optional is replaced in place.
+	partial := !refinedParent(form, table)
 	parentFields := make(map[string]resolution.Field)
 	// parentClears holds the fields whose schema in the parent parses null as absent.
 	parentClears := make(set.Set[string])
@@ -1228,7 +1233,7 @@ func (p *Plugin) processExtendingFields(
 		if inheritable && isFieldUnchanged(parentField, field) {
 			continue
 		}
-		if inheritable && isOnlyOptionalityChange(parentField, field) {
+		if partial && inheritable && isOnlyOptionalityChange(parentField, field) {
 			sd.PartialFields = append(
 				sd.PartialFields,
 				fieldData{TSName: FieldName(field.Name)},
@@ -1757,11 +1762,10 @@ func (p *Plugin) detailsSchemaRef(
 }
 
 func coalesceTSType(tsType string, typeParams []typeParamData) string {
-	sorted := make([]typeParamData, len(typeParams))
-	copy(sorted, typeParams)
-	sort.Slice(sorted, func(i, j int) bool {
-		return len(sorted[i].Name) > len(sorted[j].Name)
-	})
+	sorted := slices.SortedFunc(
+		slices.Values(typeParams),
+		func(a, b typeParamData) int { return cmp.Compare(len(b.Name), len(a.Name)) },
+	)
 	result := tsType
 	for _, tp := range sorted {
 		// Match the type-param name only as a whole identifier so a name that
@@ -4140,7 +4144,11 @@ type structData struct {
 	SaveChecks string
 	// SafeExtend is true when the struct overrides a field of a parent schema with
 	// refinements, which Zod cannot omit from.
-	SafeExtend         bool
+	SafeExtend bool
+	// RefinedParent is true when a parent schema has refinements, which Zod cannot
+	// make partial. PartialFields then shape only the type: each one has a default, so
+	// the schema accepts it when absent.
+	RefinedParent      bool
 	IsAlias            bool
 	IsSingleParam      bool
 	IsGeneric          bool
@@ -4374,7 +4382,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ $p.
 {{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4448,7 +4456,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
 {{- if and .OmittedFields (not .SafeExtend) }}
     .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
     .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}
@@ -4540,7 +4548,7 @@ export type {{ .TSName }}<{{ range $i, $p := .TypeParams }}{{ if $i }}, {{ end }
 {{- if and .OmittedFields (not .SafeExtend) }}
   .omit({ {{ range $i, $f := .OmittedFields }}{{ if $i }}, {{ end }}{{ $f }}: true{{ end }} })
 {{- end }}
-{{- if .PartialFields }}
+{{- if and .PartialFields (not .RefinedParent) }}
   .partial({ {{ range $i, $f := .PartialFields }}{{ if $i }}, {{ end }}{{ $f.TSName }}: true{{ end }} })
 {{- end }}
 {{- if .ExtendFields }}

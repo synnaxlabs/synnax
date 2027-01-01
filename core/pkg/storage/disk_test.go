@@ -100,7 +100,7 @@ var _ = Describe("Free space of the disk", func() {
 		disk  *spaceFS
 	)
 	BeforeEach(func() {
-		start = time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+		start = time.Date(2026, time.January, 2, 3, 0, 0, 0, time.UTC)
 		clock = timetestutil.NewClock(start)
 		disk = &spaceFS{FS: vfs.NewMem(), free: 500 * gb, total: total}
 	})

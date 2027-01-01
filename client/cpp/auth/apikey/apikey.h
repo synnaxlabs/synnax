@@ -88,8 +88,9 @@ public:
     );
 
     /// @brief creates an API key for the subject, or for the caller when the subject
-    /// is empty. Returns a validation error when the name is empty, a lifetime is not
-    /// positive, a time is not in the future, or either is past the Core's limit.
+    /// is empty. Returns a validation error when the name is empty or has whitespace at
+    /// an end, a lifetime is not positive, a time is not in the future, or either is
+    /// past the Core's limit.
     [[nodiscard]] std::pair<New, x::errors::Error> create(
         const std::string &name,
         const resource::ID &subject = {},

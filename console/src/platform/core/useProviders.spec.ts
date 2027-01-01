@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ describe("useProviders", () => {
     );
     await waitFor(() => expect(result.current.providers).toEqual([]));
     expect(fetchURLsOf(answered)).toEqual([
-      `${TLS_PROXY}/127.0.0.1/9098/api/v1/auth/methods`,
+      `${TLS_PROXY}/cnsa2/127.0.0.1/9098/api/v1/auth/methods`,
     ]);
   });
 

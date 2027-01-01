@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,6 +83,17 @@ describe("User.ProfileSettings", () => {
     const input = await screen.findByRole("textbox", { name: "Name" });
     const name = uniqueName("renamed");
     fireEvent.change(input, { target: { value: name } });
+    fireEvent.blur(input);
+    await expect.poll(async () => (await client.users.retrieve(u.key)).name).toBe(name);
+  });
+
+  it("should remove the spaces at the ends of a new name", async () => {
+    const { u, as } = await logInAs("Owner");
+    await awaitGranted(as, user.resourceID(u.key), "update");
+    await renderAs(as, <User.ProfileSettings />);
+    const input = await screen.findByRole("textbox", { name: "Name" });
+    const name = uniqueName("spaced");
+    fireEvent.change(input, { target: { value: ` ${name} ` } });
     fireEvent.blur(input);
     await expect.poll(async () => (await client.users.retrieve(u.key)).name).toBe(name);
   });

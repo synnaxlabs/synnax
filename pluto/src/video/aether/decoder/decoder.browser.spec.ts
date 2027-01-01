@@ -36,12 +36,17 @@ describe("Decoder", () => {
   const decode = (d: decoder.Decoder<number>, sample: VideoSample, tag: number): void =>
     d.decode(encodeVideoSample(sample), tag);
 
-  const feed = (d: decoder.Decoder<number>, samples: VideoSample[], start = 0): void =>
-    samples.forEach((s, i) => decode(d, s, start + i * 1000));
+  const feed = (
+    d: decoder.Decoder<number>,
+    samples: VideoSample[],
+    start = 0,
+  ): void => {
+    for (const [i, s] of samples.entries()) decode(d, s, start + i * 1000);
+  };
 
   afterEach(() => {
     current.close();
-    pictures.splice(0).forEach((p) => p.close());
+    for (const p of pictures.splice(0)) p.close();
     tags.length = 0;
     errors.splice(0);
   });
@@ -106,7 +111,7 @@ describe("Decoder", () => {
   it("should give each picture the tag of its sample, in any order of tags", async () => {
     const d = open();
     const order = [7000, 7000, 10, 9000, 3, 3, 2, 1];
-    H264.forEach((s, i) => decode(d, s, order[i]));
+    for (const [i, s] of H264.entries()) decode(d, s, order[i]);
     await expect.poll(() => pictures.length).toEqual(8);
     expect(tags).toEqual(order);
     expect(pictures.slice(4).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
