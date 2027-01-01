@@ -61,6 +61,19 @@ const STARTED = "1790014509000000000";
 
 const rackKeys: rack.Key[] = [];
 
+/** What the pages of a spec asked through their links, and have no answer to. */
+const asked = new Set<Promise<Response>>();
+
+/**
+ * Deletes the links of the pages that ended, once each question through them has its
+ * answer. A page that still reads the channels of a deleted link reports an error.
+ */
+const deleteLinks = async (): Promise<void> => {
+  while (asked.size > 0) await Promise.allSettled(asked);
+  vi.restoreAllMocks();
+  await deleteMade(client, names.splice(0));
+};
+
 const createDriver = async (
   overrides: Partial<ScriptedDriver> = {},
 ): Promise<ScriptedDriver> => {
@@ -248,7 +261,13 @@ const renderCores = async (
     }
     const isLinks = path.endsWith("/link/retrieve");
     if (isLinks && core.hidesLinks) return new Response("", { status: 400 });
-    const res = await real(input, init);
+    const request = real(input, init);
+    if (path.includes(`/link/${key}/`)) {
+      asked.add(request);
+      const forget = (): boolean => asked.delete(request);
+      request.then(forget, forget);
+    }
+    const res = await request;
     if (!isLinks) return res;
     const { links, ...rest } = (await res.json()) as LinksAnswer;
     links?.forEach(({ status }) => {
@@ -308,8 +327,7 @@ const renderCores = async (
     cleanup();
     isGone = true;
     await waitFor(() => expect(isHeld).toBe(true), { timeout: 5000 });
-    vi.restoreAllMocks();
-    await deleteMade(client, names.splice(0));
+    await deleteLinks();
   };
   return { name, isShown, comeBack, leave };
 };
@@ -330,8 +348,7 @@ describe("the update of every Core", () => {
 
   afterEach(async () => {
     cleanup();
-    vi.restoreAllMocks();
-    await deleteMade(client, names.splice(0));
+    await deleteLinks();
     await client.racks.delete(rackKeys.splice(0));
   });
 
