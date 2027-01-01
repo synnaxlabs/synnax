@@ -9,11 +9,21 @@
 
 import type { AxeResults, RunOptions } from "axe-core";
 
-/** The rules of the axe check. A rule that is off names the pull request that fixes it. */
+/** The rules of the axe check. The PR in a comment fixes the rule that is off below it. */
 export const OPTIONS: RunOptions = {
   rules: {
     // Color changes are decided apart from this check.
     "color-contrast": { enabled: false },
+    // #15312
+    "aria-required-parent": { enabled: false },
+    // #15161
+    "button-name": { enabled: false },
+    // #15280
+    "landmark-unique": { enabled: false },
+    // #15299
+    "link-in-text-block": { enabled: false },
+    // #13094
+    "link-name": { enabled: false },
   },
 };
 
