@@ -9,6 +9,10 @@
 
 //! The icon in the menu bar of macOS or the notification area of Windows.
 
+#[cfg(target_os = "macos")]
+use objc2::MainThreadMarker;
+#[cfg(target_os = "macos")]
+use objc2_app_kit::NSStatusItem;
 use tauri::image::Image;
 use tauri::tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Rect, include_image};
@@ -205,6 +209,8 @@ impl Icon {
             .set_icon_templated(Some(image))
             .and_then(|()| icon.set_tooltip(Some(tooltip)))
             .and_then(|()| icon.set_visible(!snapshot.icon_hidden));
+        #[cfg(target_os = "macos")]
+        let result = result.and_then(|()| Menu::attach(app));
         match result {
             Ok(()) => self.shown = next,
             Err(e) => eprintln!("failed to change the icon: {e}"),
@@ -212,22 +218,22 @@ impl Icon {
     }
 }
 
-/// Returns the icon as macOS has it. [`open`] makes it.
+/// Gives `act` the icon as macOS has it, on the main thread. There is none while the user
+/// hides the icon, and a new one once it shows again.
 #[cfg(target_os = "macos")]
-pub fn native_item(
+pub fn with_native_item(
     app: &AppHandle,
-) -> tauri::Result<objc2::rc::Retained<objc2_app_kit::NSStatusItem>> {
-    use dispatch2::MainThreadBound;
-    use objc2::MainThreadMarker;
-
-    let icon = app.tray_by_id(ID).expect("the tool has an icon");
-    let item = icon.with_inner_tray_icon(|icon| {
+    act: impl FnOnce(&NSStatusItem, MainThreadMarker) + Send + 'static,
+) -> tauri::Result<()> {
+    let Some(icon) = app.tray_by_id(ID) else {
+        return Ok(());
+    };
+    icon.with_inner_tray_icon(move |icon| {
         let mtm = MainThreadMarker::new().expect("the icon is on the main thread");
-        let item = icon.ns_status_item().expect("the icon is in the menu bar");
-        MainThreadBound::new(item, mtm)
-    })?;
-    let mtm = MainThreadMarker::new().expect("the tool starts on the main thread");
-    Ok(item.into_inner(mtm))
+        if let Some(item) = icon.ns_status_item() {
+            act(&item, mtm);
+        }
+    })
 }
 
 #[cfg(test)]

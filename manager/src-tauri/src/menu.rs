@@ -20,12 +20,12 @@ use objc2_app_kit::{
     NSAccessibility as _, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlSize, NSFont,
     NSFontWeight, NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration,
     NSImageView, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString,
-    NSProgressIndicator, NSStatusItem, NSTextField, NSView,
+    NSProgressIndicator, NSTextField, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use serde::Deserialize;
 use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::tray;
 
@@ -123,17 +123,12 @@ impl Entry {
     }
 }
 
-struct State {
-    app: AppHandle,
-    icon: Retained<NSStatusItem>,
-}
-
 define_class!(
     /// Gets the clicks on the icon and on the actions of the menu.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "SynnaxManagerMenuTarget"]
-    #[ivars = State]
+    #[ivars = AppHandle]
     struct Target;
 
     impl Target {
@@ -145,7 +140,7 @@ define_class!(
             else {
                 return;
             };
-            if let Err(e) = self.ivars().app.emit_to(LABEL, PICK, key.to_string()) {
+            if let Err(e) = self.ivars().emit_to(LABEL, PICK, key.to_string()) {
                 eprintln!("failed to hand on the action {key}: {e}");
             }
         }
@@ -153,20 +148,25 @@ define_class!(
         // This returns once the menu closes.
         #[unsafe(method(open))]
         fn open(&self) {
-            let Some(button) = self.ivars().icon.button(self.mtm()) else {
-                return;
-            };
-            // SAFETY: The button takes any sender, and None is one.
-            unsafe { button.performClick(None) };
-            // The icon lit up at the press, and the menu took the release.
-            button.highlight(false);
+            let result = tray::with_native_item(self.ivars(), |icon, mtm| {
+                let Some(button) = icon.button(mtm) else {
+                    return;
+                };
+                // SAFETY: The button takes any sender, and None is one.
+                unsafe { button.performClick(None) };
+                // The icon lit up at the press, and the menu took the release.
+                button.highlight(false);
+            });
+            if let Err(e) = result {
+                eprintln!("failed to open the menu: {e}");
+            }
         }
     }
 );
 
 impl Target {
-    fn new(app: AppHandle, icon: Retained<NSStatusItem>, mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(State { app, icon });
+    fn new(app: AppHandle, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(app);
         // SAFETY: The type of init on NSObject matches.
         unsafe { msg_send![super(this), init] }
     }
@@ -444,15 +444,12 @@ fn draw_progress(value: f64, label: &str, mtm: MainThreadMarker) -> Retained<NSV
 pub struct Menu(MainThreadBound<Native>);
 
 impl Menu {
-    /// Makes the menu of the icon, which [`tray::open`] made, and the page that fills it.
+    /// Makes the menu, and the page that fills it.
     pub fn new(app: &AppHandle) -> tauri::Result<Self> {
         let mtm = main_thread();
-        let icon = tray::native_item(app)?;
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
         menu.setMinimumWidth(WIDTH);
-        // The system then also opens the menu for the keyboard and for VoiceOver.
-        icon.setMenu(Some(&menu));
         WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#menu".into()))
             .visible(false)
             // macOS else suspends a page that no one sees, and the menu would be old.
@@ -460,10 +457,21 @@ impl Menu {
             .build()?;
         let native = Native {
             menu,
-            target: Target::new(app.clone(), icon, mtm),
+            target: Target::new(app.clone(), mtm),
             shown: RefCell::default(),
         };
         Ok(Self(MainThreadBound::new(native, mtm)))
+    }
+
+    /// Gives the icon its menu, so that the system also opens it for the keyboard and for
+    /// VoiceOver. A hidden icon comes back with no menu. Any thread can call this.
+    pub fn attach(app: &AppHandle) -> tauri::Result<()> {
+        let menus = app.clone();
+        tray::with_native_item(app, move |icon, mtm| {
+            if icon.menu(mtm).is_none() {
+                icon.setMenu(Some(&menus.state::<Self>().0.get(mtm).menu));
+            }
+        })
     }
 
     /// Opens the menu at the icon, soon after this returns.
