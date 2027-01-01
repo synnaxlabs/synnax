@@ -214,21 +214,21 @@ describe("Curl.parse", () => {
   });
 
   it.each([
-    ["Authorization", "-H 'Authorization: Basic s3cret' http://192.168.1.20/a"],
+    ["Authorization", "-H 'Authorization: Basic hidden' http://192.168.1.20/a"],
     [
       "Proxy-Authorization",
-      "-H 'Proxy-Authorization: Basic s3cret' http://192.168.1.20/a",
+      "-H 'Proxy-Authorization: Basic hidden' http://192.168.1.20/a",
     ],
-    ["X-API-Key", "-H 'X-API-Key: s3cret' http://192.168.1.20/a"],
-    ["api-key", "-H 'api-key: s3cret' http://192.168.1.20/a"],
-    ["ApiKey", "-H 'ApiKey: s3cret' http://192.168.1.20/a"],
-    ["X-Auth-Token", "-H 'X-Auth-Token: s3cret' http://192.168.1.20/a"],
-    ["X-Access-Token", "-H 'X-Access-Token: s3cret' http://192.168.1.20/a"],
-    ["cookie", "-H 'cookie: session=s3cret' http://192.168.1.20/a"],
-    ["Cookie", "-b session=s3cret http://192.168.1.20/a"],
-    ["API_KEY", "'http://192.168.1.20/a?API_KEY=s3cret'"],
-    ["apikey", "'http://192.168.1.20/a?apikey=s3cret'"],
-    ["access_token", "-G -d access_token=s3cret http://192.168.1.20/a"],
+    ["X-API-Key", "-H 'X-API-Key: hidden' http://192.168.1.20/a"],
+    ["api-key", "-H 'api-key: hidden' http://192.168.1.20/a"],
+    ["ApiKey", "-H 'ApiKey: hidden' http://192.168.1.20/a"],
+    ["X-Auth-Token", "-H 'X-Auth-Token: hidden' http://192.168.1.20/a"],
+    ["X-Access-Token", "-H 'X-Access-Token: hidden' http://192.168.1.20/a"],
+    ["cookie", "-H 'cookie: session=hidden' http://192.168.1.20/a"],
+    ["Cookie", "-b session=hidden http://192.168.1.20/a"],
+    ["API_KEY", "'http://192.168.1.20/a?API_KEY=hidden'"],
+    ["apikey", "'http://192.168.1.20/a?apikey=hidden'"],
+    ["access_token", "-G -d access_token=hidden http://192.168.1.20/a"],
   ])("should leave out the credential %s on a server with no auth", (name, args) => {
     const { request, notes } = Curl.parse(createServer(), `curl ${args}`);
     expect(request).toMatchObject({ path: "/a", headers: [], queryParams: [] });
@@ -254,14 +254,14 @@ describe("Curl.parse", () => {
   it("should name each credential once in one note", () => {
     const { request, notes } = Curl.parse(
       createServer(),
-      "curl -u admin:s3cret -H 'X-API-Key: s3cret' -b a=s3cret 'http://admin:s3cret@192.168.1.20/a?api_key=s3cret&api_key=s3cret&id=1'",
+      "curl -u admin:hidden -H 'X-API-Key: hidden' -b a=hidden 'http://admin:hidden@192.168.1.20/a?api_key=hidden&api_key=hidden&id=1'",
     );
     expect(request.queryParams).toEqual([{ parameter: "id", value: "1" }]);
     expect(notes).toHaveLength(1);
     expect(notes[0].description).toContain(
       "left out `-u`, `user:password@`, `X-API-Key`, `Cookie`, `api_key`.",
     );
-    expect(JSON.stringify({ request, notes })).not.toContain("s3cret");
+    expect(JSON.stringify({ request, notes })).not.toContain("hidden");
   });
 
   it("should keep a parameter and a header whose name can be of any value", () => {
@@ -474,15 +474,15 @@ describe("Curl.format", () => {
   it("should put a placeholder for each credential of the endpoint", () => {
     const command = Curl.format(createServer(), {
       method: "GET",
-      path: "/a?raw=1&access_token=s3cret",
+      path: "/a?raw=1&access_token=hidden",
       queryParams: [
-        { parameter: "api_key", value: "s3cret" },
+        { parameter: "api_key", value: "hidden" },
         { parameter: "token", value: "1" },
       ],
       headers: [
-        { name: "authorization", value: "Basic s3cret" },
-        { name: "X-API-Key", value: "s3cret" },
-        { name: "Cookie", value: "session=s3cret" },
+        { name: "authorization", value: "Basic hidden" },
+        { name: "X-API-Key", value: "hidden" },
+        { name: "Cookie", value: "session=hidden" },
         { name: "X-Key", value: "b" },
       ],
       body: "",
@@ -509,7 +509,7 @@ describe("Curl.format", () => {
       auth: { type: "api_key_header", header: "X-Key", key: SECRET },
     });
     expect(
-      Curl.format(header, { ...get, headers: [{ name: "x-key", value: "s3cret" }] }),
+      Curl.format(header, { ...get, headers: [{ name: "x-key", value: "hidden" }] }),
     ).toBe("curl http://192.168.1.20/rpc \\\n  -H 'X-Key: <API_KEY>'");
     const param = createServer({
       auth: { type: "api_key_query_param", parameter: "key", key: SECRET },
@@ -518,7 +518,7 @@ describe("Curl.format", () => {
       Curl.format(param, {
         ...get,
         headers: [],
-        queryParams: [{ parameter: "key", value: "s3cret" }],
+        queryParams: [{ parameter: "key", value: "hidden" }],
       }),
     ).toBe("curl 'http://192.168.1.20/rpc?key=<API_KEY>'");
   });
