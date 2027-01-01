@@ -25,8 +25,7 @@
 
 /* The light goes round the button and not its strip. */
 .pluto-symbol-button__light {
-    bottom: var(--pluto-symbol-strip-height);
-    height: auto;
+    height: calc(100% - var(--pluto-symbol-strip-height));
 }
 
 /* A filled button is rounder than a field. */

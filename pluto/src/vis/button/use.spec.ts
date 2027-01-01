@@ -27,8 +27,17 @@ describe("Button.use", () => {
         if (open) send(...args);
         return open;
       };
+    const events: string[] = [];
     const { result } = renderHook(
-      () => Button.use({ aetherKey: "button", sink: spec, mode, guard }),
+      () =>
+        Button.use({
+          aetherKey: "button",
+          sink: spec,
+          mode,
+          guard,
+          onPress: () => events.push("press"),
+          onRelease: () => events.push("release"),
+        }),
       { registry: button.REGISTRY },
     );
     const call = async (handler: keyof Button.UseReturn): Promise<void> =>
@@ -36,6 +45,7 @@ describe("Button.use", () => {
     await act(async () => {});
     return {
       call,
+      events,
       sent: () => sink.values,
       setOpen: (v: boolean) => {
         open = v;
@@ -69,4 +79,30 @@ describe("Button.use", () => {
     await call("onMouseUp");
     expect(sent()).toEqual([]);
   });
+
+  it("should tell of a press and a release only when they go out", async () => {
+    const { call, events, setOpen } = await mount("momentary");
+    setOpen(false);
+    await call("onMouseDown");
+    await call("onMouseUp");
+    expect(events).toEqual([]);
+    setOpen(true);
+    await call("onMouseDown");
+    expect(events).toEqual(["press"]);
+    await call("onMouseUp");
+    expect(events).toEqual(["press", "release"]);
+  });
+
+  it.each(["fire", "pulse"] as const)(
+    "should tell of a click in %s mode",
+    async (mode) => {
+      const { call, events, setOpen } = await mount(mode);
+      setOpen(false);
+      await call("onClick");
+      expect(events).toEqual([]);
+      setOpen(true);
+      await call("onClick");
+      expect(events).toEqual(["press"]);
+    },
+  );
 });

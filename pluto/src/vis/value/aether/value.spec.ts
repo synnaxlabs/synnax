@@ -1225,6 +1225,88 @@ describe("value/aether/Value", () => {
     });
   });
 
+  describe("sent", () => {
+    const NOTHING = { value: null, sends: 0, waits: false };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const setupSent = (reported: number, state: Record<string, unknown> = {}) => {
+      const s = setup({ value: reported, state: { sent: NOTHING, ...state } });
+      const setState = (next: Record<string, unknown>): void =>
+        s.h.setChildState("v", value.Value.TYPE, { ...s.component.state, ...next });
+      return {
+        ...s,
+        setState,
+        send: (value: number, sends = 1) =>
+          setState({ sent: { value, sends, waits: true } }),
+        wait: () => s.component.state.wait,
+      };
+    };
+
+    it("should report the wait for its number until the number arrives", () => {
+      const s = setupSent(0);
+      s.send(100);
+      expect(s.wait()).toBe("idle");
+      vi.advanceTimersByTime(200);
+      expect(s.wait()).toBe("waiting");
+      s.source.setValue(50);
+      expect(s.wait()).toBe("waiting");
+      s.source.setValue(97);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should report a number that did not move after 5 seconds", () => {
+      const s = setupSent(0);
+      s.send(100);
+      vi.advanceTimersByTime(5000);
+      expect(s.wait()).toBe("unapplied");
+      s.source.setValue(100);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should keep its own phase over an old one that main sends back", () => {
+      const s = setupSent(0);
+      s.send(100);
+      vi.advanceTimersByTime(200);
+      s.setState({ wait: "idle" });
+      expect(s.wait()).toBe("waiting");
+    });
+
+    it("should wait for nothing once its control takes no answer", () => {
+      const s = setupSent(0);
+      s.send(100);
+      vi.advanceTimersByTime(200);
+      s.setState({ sent: undefined });
+      expect(s.wait()).toBe("idle");
+      vi.advanceTimersByTime(10_000);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should not wait on a number of another kind of unit", () => {
+      const source = telemTest.source<number>(0);
+      const reading = { ...source.value(), mismatched: true } as const;
+      vi.spyOn(source, "value").mockReturnValue(reading);
+      const s = setupSent(0, { telem: telemTest.numberSourceSpec(source) });
+      s.send(100);
+      vi.advanceTimersByTime(10_000);
+      expect(s.wait()).toBe("idle");
+    });
+
+    it("should leave no timer after it is deleted", () => {
+      const s = setupSent(0);
+      const before = vi.getTimerCount();
+      s.send(100);
+      expect(vi.getTimerCount()).toBe(before + 1);
+      s.h.deleteChild("v");
+      expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
+    });
+  });
+
   describe("clip", () => {
     it("should restrict drawing to the box when clip is set", () => {
       const { recorder, draw } = setup({ value: 1, state: { clip: true } });

@@ -119,6 +119,45 @@ describe("stringValue.StringValue", () => {
     });
   });
 
+  describe("sent", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const send = (s: ReturnType<typeof setup>, value: string): void =>
+      s.setState((prev) => ({ ...prev, sent: { value, sends: 1, waits: true } }));
+    const NOTHING = { value: null, sends: 0, waits: false };
+
+    it("should report the wait for its text until the text arrives", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      vi.advanceTimersByTime(199);
+      expect(s.component.state.wait).toBe("idle");
+      vi.advanceTimersByTime(1);
+      expect(s.component.state.wait).toBe("waiting");
+      s.source.setValue("ARM");
+      expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should report a text that did not change after 5 seconds", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      vi.advanceTimersByTime(5000);
+      expect(s.component.state.wait).toBe("unapplied");
+      s.source.setValue("ARM");
+      expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should report no wait with no sent text", () => {
+      const s = setup({ value: "SAFE" });
+      vi.advanceTimersByTime(10_000);
+      expect(s.component.state.wait).toBe("idle");
+    });
+  });
+
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {
