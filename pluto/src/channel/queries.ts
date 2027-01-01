@@ -15,6 +15,7 @@ import {
   channel,
   DataType,
   group,
+  PathError,
   project,
   query,
   type status as _status,
@@ -103,6 +104,12 @@ export const calculatedFormSchema = z.object({
       error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
+  /** The one channel whose samples time the output, or 0 when the user names none. */
+  primary: channel.keyZ,
+  /** Whether the expression does not read primary, so that a save names no primary. */
+  primaryUnread: z.boolean(),
+  /** The channels that the stored expression reads, as its last compile found them. */
+  reads: channel.keyZ.array(),
 });
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
@@ -310,7 +317,17 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   description: "",
   expression: "",
   operations: [ZERO_OPERATION],
+  primary: 0,
+  primaryUnread: false,
+  reads: [],
 };
+
+/**
+ * @returns the primary that a save of values names, or 0 for none. The Core refuses a
+ * named primary that the expression does not read.
+ */
+const namedPrimary = ({ primary, primaryUnread }: CalculatedFormValues): channel.Key =>
+  primaryUnread ? 0 : primary;
 
 /** @returns the form's operations, one for each operation of the calculation. */
 const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
@@ -355,6 +372,9 @@ const toCalculatedFormValues = (
   description: ch.description,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
+  primary: calc.primary ?? 0,
+  primaryUnread: false,
+  reads: calc.reads,
 });
 
 /**
@@ -395,8 +415,36 @@ const cachedCalculatedFormValues = (
 };
 
 /**
- * @returns the actions that save the expression and the operations of values to the
- * calculation.
+ * Creates the calculation of values.
+ * @throws the Core's error. A refusal that names no field throws without its path, as
+ * that holds only the place of the calculation in the request.
+ */
+const createCalculation = async (
+  client: Client,
+  values: CalculatedFormValues,
+): Promise<calculation.Calculation> => {
+  const primary = namedPrimary(values);
+  try {
+    return await client.calculations.create({
+      name: values.name,
+      group: values.group,
+      project: projectOfNew(values),
+      description: values.description,
+      expression: values.expression,
+      operations: fromFormOperations(values.operations),
+      primary: primary === 0 ? undefined : primary,
+    });
+  } catch (e) {
+    // The status shows each cause, so e as the cause would show the same text twice.
+    if (PathError.matchExact(e) && deep.equal(e.path, ["calculations", "0"]))
+      throw e.error;
+    throw errors.fromUnknown(e);
+  }
+};
+
+/**
+ * @returns the actions that save the expression, the operations, and the primary of
+ * values to the calculation.
  */
 const calculationEdits = (
   stored: CalculatedFormValues | undefined,
@@ -412,6 +460,13 @@ const calculationEdits = (
         value: fromFormOperations(values.operations),
       }),
     );
+  const primary = namedPrimary(values);
+  if ((stored?.primary ?? 0) !== primary)
+    edits.push(
+      primary === 0
+        ? calculation.remove({ key: "primary" })
+        : calculation.set({ path: ["primary"], value: primary }),
+    );
   return edits;
 };
 
@@ -424,14 +479,7 @@ const updateCalculatedForm = async ({
   const values = value();
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const calc = await client.calculations.create({
-      name: values.name,
-      group: values.group,
-      project: projectOfNew(values),
-      description: values.description,
-      expression: values.expression,
-      operations: fromFormOperations(values.operations),
-    });
+    const calc = await createCalculation(client, values);
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
     return;

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Command integration serves the Freighter endpoints that the TypeScript and Python
+// clients run their specs against. It listens on port 8080 until an interrupt.
 package main
 
 import (
@@ -19,7 +21,6 @@ import (
 
 	ihttp "github.com/synnaxlabs/freighter/integration/http"
 	"github.com/synnaxlabs/x/errors"
-	xsignal "github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 )
 
@@ -38,18 +39,18 @@ func main() {
 	signal.Notify(interruptC, os.Interrupt)
 
 	err = func() error {
-		sCtx, cancel := xsignal.Isolated()
-		// cancel ends the streams after the server drains.
-		sCtx.Go(handler.Run)
-		sCtx.Go(func(context.Context) error {
-			return errors.Skip(srv.ListenAndServe(), http.ErrServerClosed)
-		})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		errs := make(chan error, 2)
+		go func() { errs <- handler.Run(ctx) }()
+		go func() { errs <- errors.Skip(srv.ListenAndServe(), http.ErrServerClosed) }()
 		<-interruptC
-		if err := srv.Shutdown(context.Background()); err != nil {
+		if err := srv.Shutdown(ctx); err != nil {
 			return err
 		}
+		// The streams end only after the server drains.
 		cancel()
-		return sCtx.Wait()
+		return errors.Combine(<-errs, <-errs)
 	}()
 	if err != nil {
 		zap.S().Fatalw("failed to start server", "error", err)
