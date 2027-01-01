@@ -68,41 +68,6 @@ var _ = Describe("Go Patch Plugin", func() {
 	}, GoldenCases("testdata"))
 
 	Describe("Generate", func() {
-		const document = `
-			import "schemas/x/patch"
-			import "schemas/shade"
-
-			@go output "core/pkg/service/doc"
-
-			Key = uuid
-
-			Window struct {
-				start int64
-				end   int64
-			}
-
-			Doc struct {
-				key    Key {
-					@key
-				}
-				name   string {
-					@patch
-				}
-				window Window {
-					@patch
-				}
-				shade  shade.Shade? {
-					@patch
-				}
-				parent Key? {
-					@patch
-				}
-				labels string[]
-
-				action Set extends patch.Set {}
-			}
-		`
-
 		It(
 			"Should not generate for a struct without path actions",
 			func() {
@@ -223,70 +188,6 @@ var _ = Describe("Go Patch Plugin", func() {
 	})
 
 	Describe("Store documents", func() {
-		const store = `
-			@go output "core/pkg/service/cfg"
-
-			Mode enum {
-				fast = "fast"
-				slow = "slow"
-			}
-
-			Rate float64
-
-			Range struct {
-				min float64
-				max float64
-			}
-
-			Scale struct {
-				scale float64
-			}
-
-			Base struct {
-				key  string
-				port string
-			}
-
-			Channel union on type extends Base {
-				analog extends Range, Scale {
-					port string = "AIN0"
-					gain float64
-				}
-				digital {
-					line int32
-				}
-			}
-
-			Entry struct {
-				key   string
-				name  string
-				modes Mode[]
-			}
-
-			Point struct {
-				x float64
-			}
-
-			Config struct {
-				key      uuid
-				rate     Rate
-				mode     Mode
-				label    string?
-				channels Channel[]
-				entries  Entry[]
-				points   Point[]
-				payload  any
-				fill     any?
-				id       uuid
-				tags     string[]
-				ids      uuid[]
-				modes    Mode[]
-				counts   int32[]
-
-				@patch
-			}
-		`
-
 		DescribeTable("Should reject a struct with a type parameter without a default",
 			func(typ string) {
 				req := MustGenerateRequest(`

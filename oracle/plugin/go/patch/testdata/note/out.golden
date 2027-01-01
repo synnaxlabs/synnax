@@ -9,6 +9,16 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
+func (l *Label) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "text":
+		return patch.Value(&l.Text, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (m *Memo[Details]) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":

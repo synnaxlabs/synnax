@@ -25,3 +25,11 @@ Memo struct<Details?> {
 
     @patch
 }
+
+Label struct {
+    text string {
+        @patch
+    }
+
+    action Set = patch.Set
+}
