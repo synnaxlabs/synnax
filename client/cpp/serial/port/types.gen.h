@@ -301,7 +301,7 @@ struct RetrieveResponse {
     from_proto(const ::api::serial_port::pb::RetrieveResponse &pb);
 };
 
-const synnax::resource::ID TYPE_RESOURCE_ID("serial_port", "");
+inline const synnax::resource::ID TYPE_RESOURCE_ID("serial_port", "");
 
 inline synnax::resource::ID resource_id(const Key &key) {
     return synnax::resource::ID("serial_port", key.to_string());

@@ -276,7 +276,7 @@ struct RetrieveResponse {
     from_proto(const ::api::logix_controller::pb::RetrieveResponse &pb);
 };
 
-const synnax::resource::ID TYPE_RESOURCE_ID("logix_controller", "");
+inline const synnax::resource::ID TYPE_RESOURCE_ID("logix_controller", "");
 
 inline synnax::resource::ID resource_id(const Key &key) {
     return synnax::resource::ID("logix_controller", key.to_string());
