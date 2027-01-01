@@ -415,6 +415,18 @@ export interface DispatchPayload<K, A> {
 export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
   z.object({ actions: actionZ.array().default([]) });
 
+// Zod compiles a schema in its first parse. One option of the union compiles much
+// faster than the whole union.
+const optionOf = <A extends { type: string }>(
+  actionZ: z.ZodType<A>,
+  type: A["type"],
+): z.ZodType => {
+  if (!(actionZ instanceof z.ZodDiscriminatedUnion)) return actionZ;
+  const options: readonly z.core.$ZodType[] = actionZ.options;
+  const option = options.find((o) => o._zod.propValues?.type?.has(type));
+  return option instanceof z.ZodType ? option : actionZ;
+};
+
 /**
  * createBuilder returns a function that makes the builder of one type of action. The
  * builder parses an action that holds its payload in field with actionZ, so it throws
@@ -425,10 +437,14 @@ export const createBuilder =
   <T extends A["type"]>(
     type: T,
     field: Exclude<keyof Extract<A, { type: T }>, "type">,
-  ) =>
-  (payload: unknown): A =>
-    zod.parse(
-      actionZ,
-      { type, [field]: payload },
-      { label: `${label} ${type} action` },
-    );
+  ) => {
+    let schema: z.ZodType | undefined;
+    return (payload: unknown): A => {
+      schema ??= optionOf(actionZ, type);
+      return zod.parse(
+        schema,
+        { type, [field]: payload },
+        { label: `${label} ${type} action` },
+      ) as A;
+    };
+  };

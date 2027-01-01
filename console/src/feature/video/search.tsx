@@ -16,8 +16,8 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Video />;
 
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { channel, project } = Video.use({ key: resourceKey });
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { channel } = Video.use({ key: resourceKey });
   return (
     <Search.Fields
       fields={[
@@ -27,9 +27,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           ) : (
             <Search.Entry icon={<Icon.Channel />}>No channel</Search.Entry>
           ),
-        },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
         },
       ]}
     />
@@ -41,6 +38,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Video",
   useRename: Video.useRename,
   Fields,
+  useProject: Video.useProject,
   ContextMenu,
 });
 

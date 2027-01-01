@@ -123,6 +123,7 @@ const ListItem = ({
       {...rest}
     >
       <Breadcrumb
+        itemKey={itemKey}
         name={name}
         parent={parent}
         showParent={showParent}

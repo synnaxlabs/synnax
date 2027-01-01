@@ -38,6 +38,23 @@ const placeAt = (rows: RowFormat[], y: number, x: number): Place | undefined => 
   return cell == null ? undefined : { row: row.key, cell };
 };
 
+/**
+ * @returns the edge at a place, with the cells on its sides. It has none of them when
+ * the table does not reach there.
+ */
+export const edgeAt = (
+  rows: RowFormat[],
+  direction: direction.Direction,
+  index: number,
+  span: number,
+): Edge => {
+  const [before, after] =
+    direction === "x"
+      ? [placeAt(rows, index - 1, span), placeAt(rows, index, span)]
+      : [placeAt(rows, span, index - 1), placeAt(rows, span, index)];
+  return { direction, index, span, before, after };
+};
+
 /** @returns every edge of the table, in order along each line of edges. */
 export const edges = (rows: RowFormat[]): Edge[] => {
   const height = rows.length;
@@ -46,23 +63,9 @@ export const edges = (rows: RowFormat[]): Edge[] => {
   // Rows stay when a table loses its last column, with no cell to draw an edge on.
   if (width === 0) return all;
   for (let index = 0; index <= height; index++)
-    for (let span = 0; span < width; span++)
-      all.push({
-        direction: "x",
-        index,
-        span,
-        before: placeAt(rows, index - 1, span),
-        after: placeAt(rows, index, span),
-      });
+    for (let span = 0; span < width; span++) all.push(edgeAt(rows, "x", index, span));
   for (let index = 0; index <= width; index++)
-    for (let span = 0; span < height; span++)
-      all.push({
-        direction: "y",
-        index,
-        span,
-        before: placeAt(rows, span, index - 1),
-        after: placeAt(rows, span, index),
-      });
+    for (let span = 0; span < height; span++) all.push(edgeAt(rows, "y", index, span));
   return all;
 };
 
