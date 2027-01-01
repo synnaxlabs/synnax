@@ -180,11 +180,17 @@ std::pair<std::shared_ptr<Connection>, x::errors::Error> Connections::acquire(
 }
 
 std::optional<x::json::json> Connections::open_settings(const std::string &key) {
-    std::lock_guard lock(this->mu);
-    const auto it = this->entries.find(key);
-    if (it == this->entries.end()) return std::nullopt;
-    const auto conn = it->second.conn.lock();
+    std::shared_ptr<Connection> conn;
+    x::json::json settings;
+    {
+        std::lock_guard lock(this->mu);
+        const auto it = this->entries.find(key);
+        if (it == this->entries.end()) return std::nullopt;
+        conn = it->second.conn.lock();
+        settings = it->second.settings;
+    }
+    // This can wait for a transport to close, so it must not hold up other devices.
     if (conn == nullptr || !conn->is_open()) return std::nullopt;
-    return it->second.settings;
+    return settings;
 }
 }

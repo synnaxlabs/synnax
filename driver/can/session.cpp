@@ -464,8 +464,9 @@ Sessions::find(const synnax::can::bus::Bus &bus, const Report &report) {
 }
 
 x::errors::Error Sessions::verify(const synnax::can::bus::Bus &bus) {
-    const auto [claim, err] = this->claim(bus);
-    return err ? err : this->cfg.backend->verify(bus);
+    // The claim ends at once, so it never refuses a task that starts on another bus.
+    if (auto err = this->claim(bus).second) return err;
+    return this->cfg.backend->verify(bus);
 }
 
 x::errors::Error Sessions::ready(Session &session, const bool created) {
