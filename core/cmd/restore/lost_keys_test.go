@@ -203,7 +203,7 @@ var _ = Describe("Keys of a restored Core", func() {
 
 			inCore(ctx, restored, func(l *service.Layer, n testutil.Node) {
 				Expect(logIn(l, auth.APIKeyProof{
-					APIKeyCredentials: auth.APIKeyCredentials{Key: token},
+					Key: token,
 				})).To(Succeed())
 				Expect(logIn(l, auth.PasswordProof{Credentials: root})).
 					To(MatchError(auth.ErrInvalidCredentials))
