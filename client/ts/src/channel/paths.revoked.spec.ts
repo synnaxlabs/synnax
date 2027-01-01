@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
@@ -28,20 +29,23 @@ describe("channel paths after the caller loses a folder", () => {
     const folder = await createFolder();
     const ch = await createChannel(folder);
     const role = await createEmptyRole(root);
-    const [, folderPolicy] = await root.access.policies.create([
-      createRetrievePolicy(role, "channel", [channel.resourceID(ch.key)]),
-      createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
-    ]);
+    const folderPolicy = mustAt(
+      await root.access.policies.create([
+        createRetrievePolicy(role, "channel", [channel.resourceID(ch.key)]),
+        createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
+      ]),
+      1,
+    );
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
-    const [before] = await restricted.channels.retrieve(request);
+    const before = mustAt(await restricted.channels.retrieve(request), 0);
     expect(before.path).toEqual(`${folder.handle}.${ch.handle}`);
     await root.access.policies.delete(folderPolicy.key);
     const fresh = createTestClientAs(username, password);
-    const [core] = await fresh.channels.retrieve(request);
+    const core = mustAt(await fresh.channels.retrieve(request), 0);
     expect(core.path).toBeUndefined();
-    const [after] = await restricted.channels.retrieve(request);
+    const after = mustAt(await restricted.channels.retrieve(request), 0);
     expect(after.path).toBeUndefined();
   });
 
@@ -49,14 +53,17 @@ describe("channel paths after the caller loses a folder", () => {
     const folder = await createFolder();
     const [ch, top] = await Promise.all([createChannel(folder), createChannel()]);
     const role = await createEmptyRole(root);
-    const [, folderPolicy] = await root.access.policies.create([
-      // Opens the change stream.
-      createRetrievePolicy(role, "stream", [
-        channel.TYPE_RESOURCE_ID,
-        framer.TYPE_RESOURCE_ID,
+    const folderPolicy = mustAt(
+      await root.access.policies.create([
+        // Opens the change stream.
+        createRetrievePolicy(role, "stream", [
+          channel.TYPE_RESOURCE_ID,
+          framer.TYPE_RESOURCE_ID,
+        ]),
+        createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
       ]),
-      createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
-    ]);
+      1,
+    );
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);
     onTestFinished(async () => await restricted.close());
@@ -76,10 +83,13 @@ describe("channel paths after the caller loses a folder", () => {
     const path = `${folder.handle}.${ch.handle}`;
     expect([one(), both()]).toEqual([path, path]);
     await root.access.policies.delete(folderPolicy.key);
-    const [fetched] = await restricted.channels.retrieve({
-      where: { key: { in: [ch.key] } },
-      includePath: true,
-    });
+    const fetched = mustAt(
+      await restricted.channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includePath: true,
+      }),
+      0,
+    );
     expect(fetched.path).toBeUndefined();
     await expect.poll(one).toBeUndefined();
     await expect.poll(both).toBeUndefined();

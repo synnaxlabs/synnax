@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { createPathFixtures, readsAncestors } from "@/channel/testutil";
@@ -26,14 +27,14 @@ describe("channel paths on a client with no change stream", () => {
     const ch = await createChannel(folder);
     const bare = createTestClient({ cache: false });
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
-    const [before] = await bare.channels.retrieve(request);
+    const before = mustAt(await bare.channels.retrieve(request), 0);
     expect(before.path).toEqual(`${folder.handle}.${ch.handle}`);
     const renamed = id.create().toLowerCase();
     await remote.groups.dispatch(
       folder.key,
       group.set({ path: ["handle"], value: renamed }),
     );
-    const [after] = await bare.channels.retrieve(request);
+    const after = mustAt(await bare.channels.retrieve(request), 0);
     expect(after.path).toEqual(`${renamed}.${ch.handle}`);
   });
 
@@ -52,7 +53,7 @@ describe("channel paths on a client with no change stream", () => {
 
   it("should return the path that the Core gives after another client moves a folder", async () => {
     const { to, inner, ch, bare, request } = await moveFolder();
-    const [after] = await bare.channels.retrieve(request);
+    const after = mustAt(await bare.channels.retrieve(request), 0);
     expect(after.path).toEqual(`${to.handle}.${inner.handle}.${ch.handle}`);
   });
 

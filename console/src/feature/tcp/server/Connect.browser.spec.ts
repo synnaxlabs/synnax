@@ -14,7 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { TCP } from "@/feature/tcp";
-import { expectNarrowPort } from "@/platform/address/testutil";
+import { expectNarrowPort, pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
@@ -127,6 +127,20 @@ describe("TCP.Server.useConnectModal", () => {
     });
     pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
+  });
+
+  it("should split a pasted host and port", async () => {
+    await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
+    const host = await screen.findByLabelText<HTMLInputElement>(/^Host/);
+    expect(pasteHost("10.0.0.8:5032\n")).toBe(false);
+    await waitFor(() => expect(host.value).toBe("10.0.0.8"));
+    expect(portInput().value).toBe("5032");
+  });
+
+  it("should leave a pasted host with no port to the input", async () => {
+    await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
+    await screen.findByLabelText(/^Host/);
+    expect(pasteHost("10.0.0.8")).toBe(true);
   });
 
   it("should put the host and the port in one row", async () => {

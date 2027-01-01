@@ -734,6 +734,60 @@ var _ = Describe("Engine", func() {
 				}))
 			})
 
+			It(
+				"Should send a channel that got another unit to a config of its own",
+				func(
+					ctx SpecContext,
+				) {
+					move := func(text string) {
+						GinkgoHelper()
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+								channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+							)
+							return err
+						})).To(Succeed())
+					}
+					upload := func() {
+						GinkgoHelper()
+						e := open(ctx, channel.Keys{ch.Key()})
+						Expect(e.Upload(ctx, all, nil)).To(Succeed())
+					}
+					writeIn(ctx, 1, 150, "kPa")
+					upload()
+					move("bar")
+					upload()
+					Expect(server.Points("stand", ch.Name)).
+						To(Equal([]fake.Point{point(at(1), 150.0)}))
+					Expect(server.PointsIn("stand", ch.Name, "bar")).
+						To(Equal([]fake.Point{point(at(1), 1.5)}))
+					By("Going back to the first unit")
+					move("kPa")
+					upload()
+					Expect(server.IngestionConfigs()).To(HaveLen(2))
+				},
+			)
+
+			It("Should send a channel that gets its first unit to the config that it "+
+				"had", func(ctx SpecContext) {
+				plain := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
+					map[channel.Key]telem.Series{plain.Key(): telem.NewSeriesV(3.0)})
+				e := open(ctx, channel.Keys{plain.Key()})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, plain.Key(),
+						channel.NewLabelUnitAction(channel.LabelUnitPayload{
+							Key: channel.UnlabeledUnit, Unit: "psi",
+						}),
+					)
+					return err
+				})).To(Succeed())
+				e = open(ctx, channel.Keys{plain.Key()})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.IngestionConfigs()).To(HaveLen(1))
+			})
+
 			It("Should leave out a channel with samples that do not convert, and send "+
 				"the others", func(ctx SpecContext) {
 				kept := createData(ctx, telem.Float64T)

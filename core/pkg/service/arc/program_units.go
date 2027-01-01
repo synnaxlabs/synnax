@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -116,18 +117,10 @@ func (s *Service) readUnits(
 	keys []channel.Key,
 	texts []programText,
 ) (programUnits, error) {
-	keys = slices.Sorted(slices.Values(keys))
-	var channels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(slices.Compact(keys)...)).
-		SkipMissingKeys().
-		Entries(&channels).
-		Exec(ctx, snap); err != nil {
+	channels, err := s.retrieveChannels(ctx, snap, keys)
+	if err != nil {
 		return programUnits{}, err
 	}
-	slices.SortFunc(channels, func(a, b channel.Channel) int {
-		return cmp.Compare(a.Key(), b.Key())
-	})
 	units := programUnits{all: make([]channel.UnitUse, 0, len(channels))}
 	for _, ch := range channels {
 		var first *takenUnit
@@ -159,6 +152,27 @@ func (s *Service) readUnits(
 		}
 	}
 	return units, nil
+}
+
+// retrieveChannels returns the channels of keys that snap holds, each one once, in the
+// order of their keys.
+func (s *Service) retrieveChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(channels, func(a, b channel.Channel) int {
+		return cmp.Compare(a.Key(), b.Key())
+	})
+	return channels, nil
 }
 
 // differs reports whether the numbers of u and other can differ.

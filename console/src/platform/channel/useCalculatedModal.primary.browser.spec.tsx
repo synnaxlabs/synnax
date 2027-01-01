@@ -141,7 +141,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       const [first, second] = await createInputs();
       const calc = await client.calculations.create({
         name: uniqueName("calc"),
-        expression: `return ${first.name}`,
+        expression: `return ${first.handle}`,
       });
       await openModal(calc.output);
       await expectPrimaryOptions(EMPTY, first, second);
@@ -153,7 +153,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       const [first, second] = await createInputs();
       const calc = await client.calculations.create({
         name: uniqueName("calc"),
-        expression: `return ${first.name}`,
+        expression: `return ${first.handle}`,
         primary: first.key,
       });
       await openModal(calc.output);
@@ -172,7 +172,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         target: { value: name },
       });
       await userEvent.click(await findEditor());
-      await userEvent.keyboard(`return ${second.name}`);
+      await userEvent.keyboard(`return ${second.handle}`);
       await pickPrimary(second);
       await replaceAtEnd(second.name, first.name);
       await findDialogTriggerByText(EMPTY);
@@ -208,7 +208,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await create();
       await openModal();
       await userEvent.click(await findEditor());
-      await userEvent.keyboard(`return ${folder.name}.${leaf}`);
+      await userEvent.keyboard(`return ${folder.handle}.${inFolder.handle}`);
       const auto = await findDialogTriggerByText(EMPTY);
       await fire(() => fireEvent.click(auto));
       await screen.findByPlaceholderText("Search channels...");
@@ -242,7 +242,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       const top = await create();
       await openModal();
       await userEvent.click(await findEditor());
-      await userEvent.keyboard(`return ${leaf}`);
+      await userEvent.keyboard(`return ${top.handle}`);
       const auto = await findDialogTriggerByText(EMPTY);
       await fire(() => fireEvent.click(auto));
       await screen.findByPlaceholderText("Search channels...");
@@ -288,7 +288,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       };
 
       it("should list only the channel in the project of a new channel's folder", async () => {
-        const [folderName, leaf] = [uniqueName("stand"), uniqueName("pt")];
+        const [folderName, leaf] = ["stand", "pt"].map((p) =>
+          uniqueName(p).toLowerCase(),
+        );
         const { folder, input } = await createStand(folderName, leaf);
         await createStand(folderName, leaf);
         await openModal(undefined, folder.key);
@@ -298,7 +300,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
 
       it("should list only the channel in the open project for a new channel with no folder", async () => {
-        const [folderName, leaf] = [uniqueName("stand"), uniqueName("pt")];
+        const [folderName, leaf] = ["stand", "pt"].map((p) =>
+          uniqueName(p).toLowerCase(),
+        );
         const { input, stand } = await createStand(folderName, leaf);
         await createStand(folderName, leaf);
         await openModal(undefined, undefined, stand);
@@ -308,7 +312,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
 
       it("should list only the channel in the project of a stored calculation", async () => {
-        const [folderName, leaf] = [uniqueName("stand"), uniqueName("pt")];
+        const [folderName, leaf] = ["stand", "pt"].map((p) =>
+          uniqueName(p).toLowerCase(),
+        );
         const { folder, input } = await createStand(folderName, leaf);
         await createStand(folderName, leaf);
         const calc = await client.calculations.create({
@@ -326,7 +332,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       const [first, second] = await createInputs();
       const calc = await client.calculations.create({
         name: uniqueName("calc"),
-        expression: `return ${first.name} + ${second.name}`,
+        expression: `return ${first.handle} + ${second.handle}`,
       });
       await openModal(calc.output);
       await pickPrimary(second);
@@ -357,7 +363,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         target: { value: name },
       });
       await userEvent.click(await findEditor());
-      await userEvent.keyboard(`return ${untimed.name} + ${timed.name}`);
+      await userEvent.keyboard(`return ${untimed.handle} + ${timed.handle}`);
       await pickPrimary(untimed);
       await act(async () => {
         fireEvent.click(findButton("Create"));

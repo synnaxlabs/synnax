@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
-import type { Icon } from "@synnaxlabs/lyra/icon";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -147,3 +148,43 @@ const Rename = ({
 };
 
 export const useRename = createPrompt<string, RenameParams>(Rename);
+
+const RENAME_ICON = <Icon.Rename />;
+
+/**
+ * Asks for the new name of a resource, for a surface that does not edit it in place.
+ * @param typeName - What the title calls the resource, such as "Range".
+ * @returns a function that takes the current name. It resolves to null when the user
+ * cancels or keeps the name.
+ */
+export const useAskName = (
+  typeName: string,
+): ((name: string) => Promise<string | null>) => {
+  const prompt = useRename();
+  return async (name) => {
+    const next = await prompt({
+      initialValue: name,
+      title: `${typeName}.Rename`,
+      icon: RENAME_ICON,
+    });
+    return next === name ? null : next;
+  };
+};
+
+/**
+ * Renames a resource where its name shows, or in a dialog where no name can be edited.
+ * @param typeName - What the title of the dialog calls the resource, such as "Range".
+ * @param editName - The edit that the menu got from the surface it opened over.
+ * @returns a function that takes the current name and saves the new one.
+ */
+export const useEditName = (
+  typeName: string,
+  editName?: Menu.EditName,
+): ((name: string, save: Menu.SaveName) => Promise<void>) => {
+  const askName = useAskName(typeName);
+  return async (name, save) => {
+    if (editName != null) return await editName(save);
+    const next = await askName(name);
+    if (next != null) await save(next);
+  };
+};

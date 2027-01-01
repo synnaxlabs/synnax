@@ -19,6 +19,7 @@ import { type ReactElement, useEffect } from "react";
 
 import { Channel } from "@/app/channel";
 import { Notifications } from "@/app/notifications";
+import { Range } from "@/app/range";
 import { Primary } from "@/app/window/Primary";
 import { Secondary } from "@/app/window/Secondary";
 import { Embedded } from "@/feature/embedded";
@@ -66,8 +67,10 @@ export const Window = (): ReactElement | null => {
     <Modals.Stack>
       <Notifications.Feed />
       <Menu.ContextMenu menu={menu} {...menuProps}>
-        {/* A modal is outside the context, since the menu opens tabs behind a modal. */}
-        <Channel.Context>{isMain ? <Primary /> : <Secondary />}</Channel.Context>
+        {/* A modal is outside both, since their menus open tabs behind a modal. */}
+        <Channel.Context>
+          <Range.Context>{isMain ? <Primary /> : <Secondary />}</Range.Context>
+        </Channel.Context>
       </Menu.ContextMenu>
     </Modals.Stack>
   );

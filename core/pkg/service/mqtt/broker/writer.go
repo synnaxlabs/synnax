@@ -144,22 +144,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
-	if err := w.update(ctx, key, func(b Broker) (Broker, error) {
-		return Reduce(b, acts...)
-	}); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	return w.update(ctx, key, acts)
 }
 
-// update applies change to the broker stored under key. A rename or rack move updates
+// update does what Apply does, for at least one action. A rename or rack move updates
 // the status, or writes a pending one when it is missing.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(Broker) (Broker, error),
-) error {
+func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 	var prev, next Broker
 	var left bool
 	var followed handle.Handle
@@ -167,7 +157,7 @@ func (w Writer) update(
 		Where(gorp.MatchKeys[Key, *Broker](key)).
 		ChangeErr(func(_ gorp.Context, b *Broker) (*Broker, error) {
 			prev = *b
-			updated, err := change(*b)
+			updated, err := Reduce(*b, acts...)
 			if err != nil {
 				return nil, err
 			}
@@ -192,6 +182,7 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
+	w.dispatcher.Attach(w.tx, key, acts...)
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)

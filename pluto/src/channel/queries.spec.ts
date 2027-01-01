@@ -661,6 +661,21 @@ describe("queries", () => {
     const typesOf = (result: Result) =>
       result.current.form.value().operations.map(({ type }) => type);
 
+    it("should follow the unit of a channel that the person takes out", async () => {
+      const setUnit = async (key: channel.Key, unit: string) =>
+        await client.channels.dispatch(key, [channel.setUnit({ unit })]);
+      const { source, calc, result } = await openCalculation();
+      await setUnit(source.key, "psi");
+      await setUnit(source.key, "bar");
+      await waitFor(() => expect(result.current.form.value().units).toHaveLength(1));
+      act(() => result.current.form.set(cpath.units, []));
+      expect((await storedOf(calc.key)).units).toHaveLength(1);
+      expect(await save(result)).toBe(true);
+      const stored = await storedOf(calc.key);
+      expect(stored.units).toEqual([]);
+      expect(stored.expression).toEqual(calc.expression);
+    });
+
     it("should create a calculation and its output channel", async () => {
       const source = await newVirtualChannel(client);
       const name = id.create();
@@ -729,7 +744,7 @@ describe("queries", () => {
       const second = await newVirtualChannel(client);
       const calc = await client.calculations.create({
         name: id.create(),
-        expression: `return ${first.name} + ${second.name}`,
+        expression: `return ${first.handle} + ${second.handle}`,
         primary: first.key,
       });
       const { result } = await renderHookSuspended(
@@ -755,7 +770,9 @@ describe("queries", () => {
     it("should create a calculation with the primary input of the form", async () => {
       const first = await newVirtualChannel(client);
       const second = await newVirtualChannel(client);
-      const result = openNew({ expression: `return ${first.name} + ${second.name}` });
+      const result = openNew({
+        expression: `return ${first.handle} + ${second.handle}`,
+      });
       act(() => result.current.form.set(cpath.primary, second.key));
       expect(await save(result)).toBe(true);
       expect((await storedOf(createdKeyOf(result))).primary).toEqual(second.key);
@@ -781,7 +798,7 @@ describe("queries", () => {
     it("should name no primary input that the form marks as unread, and keep it in the form", async () => {
       const source = await newVirtualChannel(client);
       const other = await newVirtualChannel(client);
-      const result = openNew({ expression: `return ${source.name}` });
+      const result = openNew({ expression: `return ${source.handle}` });
       act(() => {
         result.current.form.set(cpath.primary, other.key);
         result.current.form.set(cpath.primaryUnread, true);
@@ -794,7 +811,7 @@ describe("queries", () => {
     it("should refuse to create a calculation with a primary input it does not read", async () => {
       const source = await newVirtualChannel(client);
       const other = await newVirtualChannel(client);
-      const result = openNew({ expression: `return ${source.name}` });
+      const result = openNew({ expression: `return ${source.handle}` });
       act(() => result.current.form.set(cpath.primary, other.key));
       expect(await save(result)).toBe(false);
       const { description, error } = errorOf(result);

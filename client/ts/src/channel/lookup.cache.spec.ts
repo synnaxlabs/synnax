@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -143,7 +144,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     expect(retrieves(count)).toEqual(1);
     await waitForFolders(local, folder);
     await count.clear();
-    const [found] = await local.channels.lookUp([path]);
+    const found = mustAt(await local.channels.lookUp([path]), 0);
     expect(found.key).toEqual(ch.key);
     expect(retrieves(count)).toEqual(0);
   });
@@ -156,9 +157,10 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     await local.channels.retrieve(ch.key);
     const top = await createChannel(local);
     const count = await countRequests(local);
-    const [, found] = await local.channels.lookUp([top.handle, ch.key], {
-      includePath: true,
-    });
+    const found = mustAt(
+      await local.channels.lookUp([top.handle, ch.key], { includePath: true }),
+      1,
+    );
     expect(found.path).toEqual(`${folder.handle}.${ch.handle}`);
     expect(retrieves(count)).toEqual(1);
     await waitForFolders(local, folder);
@@ -214,7 +216,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     await local.channels.lookUp([path]);
     expect(retrieves(count)).toEqual(1);
     await count.clear();
-    const [found] = await local.channels.lookUp([path]);
+    const found = mustAt(await local.channels.lookUp([path]), 0);
     expect(found.key).toEqual(second.key);
     expect(retrieves(count)).toEqual(0);
   });
@@ -227,7 +229,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const local = await createCurrentClient({ onInternalError });
     const refused = new Error("refused");
     failRequests(local, "/group/retrieve", refused);
-    const [found] = await local.channels.lookUp([path], { includePath: true });
+    const found = mustAt(await local.channels.lookUp([path], { includePath: true }), 0);
     expect(found.key).toEqual(ch.key);
     expect(found.path).toEqual(path);
     await expect
@@ -256,7 +258,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     local.channels.store.set([
       new channel.Channel({ ...other.payload, handle: ch.handle }),
     ]);
-    const [found] = await local.channels.lookUp([ch.handle]);
+    const found = mustAt(await local.channels.lookUp([ch.handle]), 0);
     expect(found.key).toEqual(ch.key);
     expect(retrieves(count)).toEqual(1);
   });
@@ -422,7 +424,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         .poll(() => local.channels.store.get(ch.key)?.handle)
         .toEqual(other.handle);
       const count = await countRequests(local);
-      const [found] = await local.channels.lookUp([other.handle]);
+      const found = mustAt(await local.channels.lookUp([other.handle]), 0);
       expect(found.key).toEqual(other.key);
       expect(retrieves(count)).toEqual(1);
       hold.release();
@@ -473,7 +475,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const ch = await createChannel(remote, undefined, folder);
       const local = await createCurrentClient();
       const path = `${folder.handle}.${ch.handle}`;
-      expect((await local.channels.lookUp([path]))[0].key).toEqual(ch.key);
+      expect(mustAt(await local.channels.lookUp([path]), 0).key).toEqual(ch.key);
       await waitForFolders(local, folder);
       return { local, folder, ch, path };
     };
@@ -489,7 +491,10 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         .poll(() => local.channels.store.get(ch.key)?.handle)
         .toEqual(renamed);
       const count = await countRequests(local);
-      const [found] = await local.channels.lookUp([`${folder.handle}.${renamed}`]);
+      const found = mustAt(
+        await local.channels.lookUp([`${folder.handle}.${renamed}`]),
+        0,
+      );
       expect(found.key).toEqual(ch.key);
       expect(retrieves(count)).toEqual(0);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
@@ -511,10 +516,10 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         new NotFoundError(`channel ${path} does not exist. Did you mean ${moved}?`),
       );
       expect(retrieves(count)).toEqual(1);
-      expect((await local.channels.lookUp([moved]))[0].key).toEqual(ch.key);
+      expect(mustAt(await local.channels.lookUp([moved]), 0).key).toEqual(ch.key);
       await waitForFolders(local, into);
       await count.clear();
-      const [found] = await local.channels.lookUp([moved]);
+      const found = mustAt(await local.channels.lookUp([moved]), 0);
       expect(found.key).toEqual(ch.key);
       expect(retrieves(count)).toEqual(0);
     });
@@ -537,7 +542,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       );
       expect(retrieves(count)).toEqual(1);
       await count.clear();
-      const [found] = await local.channels.lookUp([`${renamed}.${ch.handle}`]);
+      const found = mustAt(await local.channels.lookUp([`${renamed}.${ch.handle}`]), 0);
       expect(found.key).toEqual(ch.key);
       expect(retrieves(count)).toEqual(0);
     });
@@ -555,10 +560,10 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         new NotFoundError(`channel ${path} does not exist. Did you mean ${moved}?`),
       );
       expect(retrieves(count)).toEqual(1);
-      expect((await local.channels.lookUp([moved]))[0].key).toEqual(ch.key);
+      expect(mustAt(await local.channels.lookUp([moved]), 0).key).toEqual(ch.key);
       await waitForFolders(local, folder);
       await count.clear();
-      const [found] = await local.channels.lookUp([moved]);
+      const found = mustAt(await local.channels.lookUp([moved]), 0);
       expect(found.key).toEqual(ch.key);
       expect(retrieves(count)).toEqual(0);
     });

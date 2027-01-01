@@ -246,7 +246,15 @@ func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.Bool(t.Labeled)
+	w.Uint16(uint16(t.Unit))
+	w.Bool(t.Units != nil)
+	if t.Units != nil {
+		w.Uint32(uint32(len(t.Units)))
+		for key, val := range t.Units {
+			w.Uint16(uint16(key))
+			w.String(val)
+		}
+	}
 	return nil
 }
 
@@ -289,8 +297,40 @@ func (t *Tombstone) DecodeOrc(r *orc.Reader) error {
 			t.Project = &hv
 		}
 	}
-	if t.Labeled, err = r.Bool(); err != nil {
-		return err
+	{
+		rawV, err := r.Uint16()
+		if err != nil {
+			return err
+		}
+		t.Unit = UnitKey(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			t.Units = make(map[UnitKey]string, n)
+			for range n {
+				var key UnitKey
+				var val string
+				{
+					rawV, err := r.Uint16()
+					if err != nil {
+						return err
+					}
+					key = UnitKey(rawV)
+				}
+				if val, err = r.String(); err != nil {
+					return err
+				}
+				t.Units[key] = val
+			}
+		}
 	}
 	return nil
 }

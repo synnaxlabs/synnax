@@ -600,6 +600,7 @@ ci_scripts:
   - .agents/skills/**
   - .github/actions/setup-zstd/**
   - .github/agents/**
+  - .github/buildkitd.toml
   - .github/dependabot.yml
   - .github/filters.yaml
   - .github/flakes.json

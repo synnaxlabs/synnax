@@ -971,6 +971,26 @@ class TestWriterCommitResult:
         async with connect(core) as client:
             await asyncio.to_thread(commit, client)
 
+    async def test_rejected_write_frees_connection(self) -> None:
+        """Should raise the error of the Core on each later call and close, and free
+        the connection."""
+        core = _WriterCore()
+
+        def write(client: sy.framer.Client) -> None:
+            w = client.open_writer(channels=1)
+            w.write(1, [-1.0])
+            with pytest.raises(Exception, match="negative sample"):
+                while True:
+                    w.write(1, [1.0])
+            for call in (w.commit, w.close, w.close):
+                with pytest.raises(Exception, match="negative sample"):
+                    call()
+
+        async with connect(core) as client:
+            await asyncio.to_thread(write, client)
+            async with asyncio.timeout(5):
+                await core.closed.wait()
+
     async def test_writer_closed(self) -> None:
         def commit(client: sy.framer.Client) -> None:
             w = client.open_writer(channels=1)

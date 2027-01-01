@@ -19,5 +19,3 @@ export const SCANNER = {
     (await client.modbus.servers.retrieve({ where: { rack: { eq: rack } }, limit: 1 }))
       .length > 0,
 };
-
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";

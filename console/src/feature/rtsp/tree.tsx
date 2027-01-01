@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rtsp } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Camera } from "@/feature/rtsp/camera";
@@ -19,7 +18,6 @@ import type { Tree } from "@/platform/tree";
 const TreeItem = Device.createStatusTreeItem({
   typeName: Camera.NETWORK.title,
   icon: <Icon.Video />,
-  resourceID: rtsp.camera.resourceID,
   retrieve: async (client, key) => await client.rtsp.cameras.retrieve({ key }),
   useRetrieve: Camera.useRetrieve,
   useDelete: Camera.useDelete,

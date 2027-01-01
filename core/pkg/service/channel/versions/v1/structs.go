@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -172,7 +173,7 @@ func NewFileStructs(
 // upgrade.
 func namesIn(renames *Renames, srcs []Source) set.Set[string] {
 	used := make(set.Set[string])
-	used.Add(renames.given...)
+	used.Add(lo.Values(renames.given)...)
 	for _, c := range renames.channels {
 		used.Add(c.Name)
 	}

@@ -732,23 +732,23 @@ describe("Arc queries", () => {
       await waitFor(() => expect(result.current).toBe(true));
     });
 
-    it("useResultUnitChanges asks again once its answer is discarded", async () => {
+    it("useResultAffectedPrograms asks again once its answer is discarded", async () => {
       const { ch, arc: a } = await createReader();
       const query = { arc: a.key };
       const { result, rerender } = renderHook(
-        (q: arc.UnitChangesParams | null) => ({
-          changes: Arc.useResultUnitChanges(q),
-          invalidate: Arc.useInvalidateUnitChanges(),
+        (q: Arc.AffectedProgramsQuery | null) => ({
+          changes: Arc.useResultAffectedPrograms(q),
+          invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query as arc.UnitChangesParams | null },
+        { wrapper, initialProps: query as Arc.AffectedProgramsQuery | null },
       );
-      await waitFor(() => expect(result.current.changes.data?.effects).toEqual([]));
+      await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
       rerender(null);
       await labelUnit(ch, "bar");
       result.current.invalidate(query);
       rerender(query);
       await waitFor(() =>
-        expect(result.current.changes.data?.effects).toEqual([
+        expect(result.current.changes.data?.programs).toEqual([
           {
             record: arc.resourceID(a.key),
             name: a.name,
@@ -758,8 +758,10 @@ describe("Arc queries", () => {
       );
     });
 
-    it("useResultUnitChanges reads nothing without a query", () => {
-      const { result } = renderHook(() => Arc.useResultUnitChanges(null), { wrapper });
+    it("useResultAffectedPrograms reads nothing without a query", () => {
+      const { result } = renderHook(() => Arc.useResultAffectedPrograms(null), {
+        wrapper,
+      });
       expect(result.current.variant).toBe("disabled");
     });
   });

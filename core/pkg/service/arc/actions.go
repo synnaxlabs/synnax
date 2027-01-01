@@ -11,11 +11,13 @@ package arc
 
 import (
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -339,6 +341,13 @@ func (s textSweeper) forgettable(doc text.Document) []crdt.ID {
 	return dead
 }
 
+// followsUnit returns whether an action drops the unit of a channel.
+func followsUnit(actions []Action) bool {
+	return slices.ContainsFunc(actions, func(a Action) bool {
+		return a.Type == ActionTypeFollowUnit
+	})
+}
+
 // containsTextEdit reports whether actions includes a character insertion or deletion,
 // the edits that restart an Arc's quiescence window.
 func containsTextEdit(actions []Action) bool {
@@ -412,4 +421,12 @@ func edit(state Arc, a patch.Action) (Arc, error) {
 		return Arc{}, err
 	}
 	return state, editErr
+}
+
+// Handle removes the unit that the Arc names for the channel.
+func (p FollowUnitPayload) Handle(state Arc) (Arc, error) {
+	b := state.Base()
+	b.Units = channel.DropUnit(b.Units, p.Channel)
+	state.SetBase(b)
+	return state, nil
 }

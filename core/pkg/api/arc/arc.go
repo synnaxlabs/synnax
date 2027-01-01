@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -94,6 +95,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Stopper *task.Stopper
+	// Provision knows which channels a deploy of a task changes.
+	//
+	// [REQUIRED]
+	Provision *provision.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -109,6 +114,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.DispatchChannel = override.Nil(c.DispatchChannel, other.DispatchChannel)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
+	c.Provision = override.Nil(c.Provision, other.Provision)
 	return c
 }
 
@@ -123,6 +129,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("dispatch_channel", c.DispatchChannel)
 	v.NotNil("stopper", c.Stopper)
+	v.NotNil("provision", c.Provision)
 	return v.Error()
 }
 
@@ -137,7 +144,8 @@ type Service struct {
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]
-	stopper *task.Stopper
+	stopper   *task.Stopper
+	provision *provision.Service
 	alamos.Instrumentation
 }
 
@@ -156,6 +164,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		rbac:            cfg.RBAC,
 		dispatchChannel: cfg.DispatchChannel,
 		stopper:         cfg.Stopper,
+		provision:       cfg.Provision,
 	}, nil
 }
 

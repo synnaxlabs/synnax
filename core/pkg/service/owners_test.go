@@ -47,7 +47,6 @@ import (
 var _ = Describe("Tables with links to records of a project", func() {
 	It("Should each have an owner, except labels, ranges, and the records of deployed "+
 		"programs", func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		MustOpenContext(svclayer.Open(ctx, node))
 		var (

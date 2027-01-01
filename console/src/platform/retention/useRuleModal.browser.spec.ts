@@ -884,6 +884,33 @@ describe("useRuleModal", () => {
     expect((await findRule(target)).keep).toBeUndefined();
   });
 
+  it("should go to the rule of the folder that the channel follows", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    await createTestSavedData(client, { group: folder.id.key });
+    await createRule(folder, { keep: TimeSpan.days(90) });
+    await open(targetOf(ch));
+    fireEvent.click(await screen.findByText(`Open the rule of ${folder.name}`));
+    expect(await screen.findByText("Applies to 2 channels.")).toBeTruthy();
+    expect(screen.queryByText(`Open the rule of ${folder.name}`)).toBeNull();
+    await pick(AGE, "1 year");
+    await press("Save");
+    expect((await findRule(folder)).keep).toEqual(TimeSpan.days(365));
+    expect(await rulesOf(targetOf(ch))).toEqual([]);
+  });
+
+  it("should not leave a change behind for the rule of the folder", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    await createRule(folder, { keep: TimeSpan.days(90) });
+    await open(targetOf(ch));
+    await screen.findByText(`Open the rule of ${folder.name}`);
+    await pick(AGE, "1 year");
+    await waitFor(() =>
+      expect(screen.queryByText(`Open the rule of ${folder.name}`)).toBeNull(),
+    );
+  });
+
   it("should follow the rule of the project that holds the channel", async () => {
     const { key, name } = await client.projects.create({ name: uniqueName("project") });
     const { ch } = await createTestSavedData(client, { project: key });

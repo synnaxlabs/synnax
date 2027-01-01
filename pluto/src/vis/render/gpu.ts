@@ -102,7 +102,7 @@ export class GPUTimer {
   }
 
   private dropPending(): void {
-    this.pending.forEach(({ query }) => this.gl.deleteQuery(query));
+    for (const { query } of this.pending) this.gl.deleteQuery(query);
     this.pending.length = 0;
   }
 }

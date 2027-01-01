@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, project as project_
+from synnax import group as group_, project as project_, resource
 from synnax.resource import ID
 from x import color, filter, handle as handle_
 from x.filter import shorthand
@@ -63,7 +63,7 @@ class Named(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     light: color.Color
     dark: color.Color | None = None
     group: group_.Key | None = None
@@ -136,7 +136,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class NamedRef(BaseModel):

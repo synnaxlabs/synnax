@@ -241,6 +241,31 @@ var _ = Describe("Unit", func() {
 		})
 	})
 
+	It("Should need the right to edit each record that a new unit changes", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(create(ctx, apichannel.Channel{
+			DataType: telem.Float32T, Unit: "psi",
+		}))[0].Key
+		sch := createSchematic(ctx, key)
+		id := schematic.ResourceID(sch.Key)
+		move := func() error {
+			_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+				Key: key,
+				Actions: []channel.Action{
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}),
+				},
+			})
+			return err
+		}
+		grantOn(ctx, u.ResourceID(), []access.Action{access.ActionRetrieve}, id)
+		Expect(move()).To(deniedOn(u.ResourceID(), access.ActionUpdate, id))
+		Expect(retrieve(ctx, key).Unit).To(Equal("psi"))
+		grantOn(ctx, u.ResourceID(), []access.Action{access.ActionUpdate}, id)
+		Expect(move()).To(Succeed())
+		Expect(retrieve(ctx, key).Unit).To(Equal("bar"))
+	})
+
 	It("Should keep the unit through a protobuf round trip", func(ctx SpecContext) {
 		ch := apichannel.Channel{
 			Key: 7, Handle: "pt_01", DataType: telem.Float32T,

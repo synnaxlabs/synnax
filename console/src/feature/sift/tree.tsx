@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sift } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Environment } from "@/feature/sift/environment";
@@ -27,7 +26,6 @@ const TASK_ITEMS = [
 const TreeItem = Device.createStatusTreeItem({
   typeName: "Sift environment",
   icon: <Icon.Logo.Sift />,
-  resourceID: sift.environment.resourceID,
   useRetrieve: Environment.useRetrieve,
   useDelete: Environment.useDelete,
   useConnectModal: Environment.useConnectModal,

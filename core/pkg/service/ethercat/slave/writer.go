@@ -113,43 +113,6 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 // result is invalid or has a taken name, or the slave leaves the project of its master.
 // It returns an error wrapping query.ErrNotFound when no slave is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	followed, err := w.update(ctx, key, func(s Slave) (Slave, error) {
-		return Reduce(s, acts...)
-	})
-	if err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	if followed != nil {
-		// With no dispatch key, the client that sent the actions applies it too.
-		w.dispatcher.WithDispatchKey("").
-			Attach(w.tx, key, newSetProjectAction(*followed))
-	}
-	return nil
-}
-
-func newSetProjectAction(proj project.Key) Action {
-	return NewSetAction(SetPayload{Path: []string{"project"}, Value: proj})
-}
-
-// follow returns the project of s, whose stored project is prev: the project of its
-// master, or its own when the master is Core-wide.
-func (w Writer) follow(
-	ctx context.Context,
-	s Slave,
-	prev *project.Key,
-) (*project.Key, error) {
-	return project.Follow(ctx, w.tx, master.ResourceID(s.Master), prev, s.Project)
-}
-
-// update applies change to the slave stored under key and writes the status on a rename
-// or rack move. When the slave takes the project of its master and change did not set
-// it, update returns that project.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(Slave) (Slave, error),
-) (*project.Key, error) {
 	var (
 		prev, next Slave
 		followed   *project.Key
@@ -159,7 +122,7 @@ func (w Writer) update(
 		Where(gorp.MatchKeys[Key, *Slave](key)).
 		ChangeErr(func(_ gorp.Context, s *Slave) (*Slave, error) {
 			prev = *s
-			updated, err := change(*s)
+			updated, err := Reduce(*s, acts...)
 			if err != nil {
 				return nil, err
 			}
@@ -181,15 +144,33 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, group.SiblingError(err)
+		return group.SiblingError(err)
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	if followed != nil {
+		// With no dispatch key, the client that sent the actions applies it too.
+		w.dispatcher.WithDispatchKey("").
+			Attach(w.tx, key, newSetProjectAction(*followed))
 	}
 	group.AttachFollowed(w.dispatcher, w.tx, key, handled, NewSetAction)
 	if next.Name != prev.Name || next.Rack != prev.Rack {
-		if err := w.setStatus(ctx, next); err != nil {
-			return nil, err
-		}
+		return w.setStatus(ctx, next)
 	}
-	return followed, nil
+	return nil
+}
+
+func newSetProjectAction(proj project.Key) Action {
+	return NewSetAction(SetPayload{Path: []string{"project"}, Value: proj})
+}
+
+// follow returns the project of s, whose stored project is prev: the project of its
+// master, or its own when the master is Core-wide.
+func (w Writer) follow(
+	ctx context.Context,
+	s Slave,
+	prev *project.Key,
+) (*project.Key, error) {
+	return project.Follow(ctx, w.tx, master.ResourceID(s.Master), prev, s.Project)
 }
 
 // Delete removes the slaves stored under keys with their statuses. Each master keeps

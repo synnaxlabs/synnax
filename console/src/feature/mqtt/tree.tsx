@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { mqtt } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Broker } from "@/feature/mqtt/broker";
@@ -37,7 +36,6 @@ const TASK_ITEMS = [
 const TreeItem = Device.createStatusTreeItem({
   typeName: "MQTT broker",
   icon: <Icon.Logo.MQTT />,
-  resourceID: mqtt.broker.resourceID,
   useRetrieve: Broker.useRetrieve,
   useDelete: Broker.useDelete,
   useConnectModal: Broker.useConnectModal,

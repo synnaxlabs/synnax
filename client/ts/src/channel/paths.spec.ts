@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
@@ -68,11 +69,14 @@ describe("channel paths", () => {
       const folder = await createFolder();
       const ch = await createChannel(folder);
       const later = await connectLater();
-      const [res] = await later.channels.retrieve({
-        where: { key: { in: [ch.key] } },
-        includePath: true,
-        includeUses: true,
-      });
+      const res = mustAt(
+        await later.channels.retrieve({
+          where: { key: { in: [ch.key] } },
+          includePath: true,
+          includeUses: true,
+        }),
+        0,
+      );
       expect(res.path).toEqual(`${folder.handle}.${ch.handle}`);
     });
 
@@ -81,7 +85,7 @@ describe("channel paths", () => {
       const ch = await createChannel(folder);
       const where = { key: { in: [ch.key] } };
       await client.channels.retrieve({ where, includePath: true });
-      const [bare] = await client.channels.retrieve({ where });
+      const bare = mustAt(await client.channels.retrieve({ where }), 0);
       expect(bare.path).toBeUndefined();
       expect((await client.channels.retrieve(ch.key)).path).toBeUndefined();
     });
@@ -106,7 +110,7 @@ describe("channel paths", () => {
         group.set({ path: ["handle"], value: renamed }),
       );
       await expect
-        .poll(async () => (await client.channels.retrieve(request))[0].path)
+        .poll(async () => mustAt(await client.channels.retrieve(request), 0).path)
         .toEqual(`${renamed}.${ch.handle}`);
     });
 

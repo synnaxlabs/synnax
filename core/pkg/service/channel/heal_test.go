@@ -130,6 +130,8 @@ var _ = Describe("Heal", func() {
 			map[channel.Key]channel.UnitLabel,
 			func(gorp.Target) bool,
 		) error
+		// moved is what the UnitMoved hook of svc got.
+		moved []channel.UnitMove
 	)
 	BeforeEach(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -150,6 +152,17 @@ var _ = Describe("Heal", func() {
 				return nil
 			}
 			return onLabels(ctx, tx, labels, keep)
+		}
+		moved = nil
+		cfg.UnitMoved = func(
+			_ context.Context,
+			_ gorp.Tx,
+			_ channel.Key,
+			move channel.UnitMove,
+			_ func(gorp.Target) bool,
+		) error {
+			moved = append(moved, move)
+			return nil
 		}
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		displays = openDisplays(ctx, db)
@@ -322,6 +335,11 @@ var _ = Describe("Heal", func() {
 			type (
 				units  = map[channel.UnitKey]string
 				labels = map[channel.Key]channel.UnitLabel
+				healed = map[channel.UnitKey]channel.UnitKey
+			)
+			const (
+				laterPSI = channel.UnitKey(33329)
+				ignored  = channel.UnitKey(telem.UnknownUnit)
 			)
 			var (
 				seen []labels
@@ -410,6 +428,45 @@ var _ = Describe("Heal", func() {
 				Entry("when the deleted channel had a unit",
 					units{0: "psi"}, units{0: "bar"}),
 				Entry("when the new channel has none", nil, nil),
+			)
+
+			DescribeTable("Should name the units of the new channel at its path", func(
+				ctx SpecContext,
+				before, after, stored units,
+				move channel.UnitMove,
+			) {
+				dead, _ := deleteHeld(ctx, before)
+				live := MustSucceed(createWith(ctx, dead.Name, g, after))
+				Expect(moved).To(Equal([]channel.UnitMove{move}))
+				Expect(live.Units).To(Equal(stored))
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchKeys(live.Key())).
+					Entry(&live).
+					Exec(ctx, db)).To(Succeed())
+				Expect(live.Unit).To(BeZero())
+				Expect(live.Units).To(Equal(stored))
+			},
+				Entry("when it is in the same unit",
+					units{0: "psi"}, units{0: "psi"}, units{0: "psi"},
+					channel.UnitMove{Old: "psi", New: "psi", Healed: healed{0: 0}}),
+				Entry("when it is in another unit",
+					units{0: "psi"}, units{0: "bar"}, units{0: "bar", laterPSI: "psi"},
+					channel.UnitMove{
+						Key:    laterPSI,
+						Old:    "psi",
+						New:    "bar",
+						Healed: healed{0: laterPSI},
+					}),
+				Entry("when nobody knows its unit", units{0: "psi"}, nil, nil,
+					channel.UnitMove{Healed: healed{0: ignored}}),
+				Entry("when samples of the deleted one had a unit that nobody knows",
+					units{0: "bar", 7: "", 8: "psi"},
+					units{0: "bar"},
+					units{0: "bar", laterPSI: "psi"},
+					channel.UnitMove{
+						Old: "bar", New: "bar",
+						Healed: healed{0: 0, 7: ignored, 8: laterPSI},
+					}),
 			)
 
 			It("Should leave the holders that keep accepts", func(ctx SpecContext) {

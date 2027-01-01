@@ -135,10 +135,13 @@ describe("Uses", () => {
   it("should list a schematic that reads the channel", async () => {
     const ch = await createChannel();
     const sch = await createSchematic(ch);
-    const [retrieved] = await client.channels.retrieve({
-      where: { key: { eq: ch.key } },
-      includeUses: true,
-    });
+    const retrieved = mustAt(
+      await client.channels.retrieve({
+        where: { key: { eq: ch.key } },
+        includeUses: true,
+      }),
+      0,
+    );
     expect(retrieved.uses).toEqual([
       { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
     ]);
@@ -146,10 +149,13 @@ describe("Uses", () => {
 
   it("should return empty uses for a channel that nothing uses", async () => {
     const ch = await createChannel();
-    const [retrieved] = await client.channels.retrieve({
-      where: { key: { eq: ch.key } },
-      includeUses: true,
-    });
+    const retrieved = mustAt(
+      await client.channels.retrieve({
+        where: { key: { eq: ch.key } },
+        includeUses: true,
+      }),
+      0,
+    );
     expect(retrieved.uses).toEqual([]);
   });
 
@@ -165,11 +171,14 @@ describe("Uses", () => {
     // A client that caches no folder reads the path only from the retrieve.
     const later = createTestClient();
     onTestFinished(async () => await later.close());
-    const [retrieved] = await later.channels.retrieve({
-      where: { key: { eq: ch.key } },
-      includeUses: true,
-      includePath: true,
-    });
+    const retrieved = mustAt(
+      await later.channels.retrieve({
+        where: { key: { eq: ch.key } },
+        includeUses: true,
+        includePath: true,
+      }),
+      0,
+    );
     expect(retrieved.uses).toEqual([
       { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
     ]);
@@ -189,7 +198,7 @@ describe("Uses", () => {
     await client.channels.retrieve(request);
     const sch = await createSchematic(ch);
     await expect
-      .poll(async () => (await client.channels.retrieve(request))[0].uses)
+      .poll(async () => mustAt(await client.channels.retrieve(request), 0).uses)
       .toEqual([
         { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
       ]);
@@ -252,7 +261,7 @@ describe("Uses", () => {
     it("should name the device and the port that a task reads", async () => {
       const ch = await createChannel();
       const { use } = await createTask([ch]);
-      const [retrieved] = await client.channels.retrieve(usesRequest(ch));
+      const retrieved = mustAt(await client.channels.retrieve(usesRequest(ch)), 0);
       expect(retrieved.uses).toEqual([use("AIN0")]);
     });
 
@@ -324,7 +333,7 @@ describe("Uses", () => {
       it("should follow a port change that keeps the channel", async () => {
         const ch = await createChannel();
         const { dev, use, move } = await createTask([ch]);
-        const [cached] = await watchDevices(dev.key);
+        const cached = mustAt(await watchDevices(dev.key), 0);
         expect(cached()).toEqual([{ key: ch.key, uses: [use("AIN0")] }]);
         await move("AIN5");
         await expect.poll(cached).toEqual([{ key: ch.key, uses: [use("AIN5")] }]);

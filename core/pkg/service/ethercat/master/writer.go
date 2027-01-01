@@ -125,22 +125,6 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 // action is a create or the result is invalid or has a taken name, and an error
 // wrapping query.ErrNotFound when no master is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.update(ctx, key, func(m Master) (Master, error) {
-		return Reduce(m, acts...)
-	}); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
-}
-
-// update applies change to the master stored under key and writes the status on a
-// rename or rack move.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(Master) (Master, error),
-) error {
 	var prev, next Master
 	var left bool
 	var followed handle.Handle
@@ -148,7 +132,7 @@ func (w Writer) update(
 		Where(gorp.MatchKeys[Key, *Master](key)).
 		ChangeErr(func(_ gorp.Context, m *Master) (*Master, error) {
 			prev = *m
-			updated, err := change(*m)
+			updated, err := Reduce(*m, acts...)
 			if err != nil {
 				return nil, err
 			}
@@ -173,6 +157,7 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
+	w.dispatcher.Attach(w.tx, key, acts...)
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)

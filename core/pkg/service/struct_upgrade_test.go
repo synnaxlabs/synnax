@@ -96,7 +96,7 @@ var _ = Describe("Struct name upgrade", func() {
 			"func f() {struct f32} f32 {\n    return struct\n}\nstruct -> f() -> out",
 		)
 		l := open(ctx, n)
-		Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("struct"))
+		Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("struct"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return 'struct' * 2"))
 		Expect(sourceOf(ctx, n, key)).To(Equal(
 			"func f() {struct_1 f32} f32 {\n    return struct_1\n}\n" +

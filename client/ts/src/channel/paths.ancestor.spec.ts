@@ -9,6 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { channel } from "@/channel";
@@ -42,10 +43,13 @@ describe("channel paths under a folder the client has not read", () => {
     expect(path()).toEqual(`${folder.handle}.${ch.handle}`);
     await remote.groups.setParent(folder.key, group.resourceID(outer.key));
     const core = await connectLater();
-    const [fresh] = await core.channels.retrieve({
-      where: { key: { in: [ch.key] } },
-      includePath: true,
-    });
+    const fresh = mustAt(
+      await core.channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includePath: true,
+      }),
+      0,
+    );
     expect(fresh.path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
     await expect.poll(path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
   });

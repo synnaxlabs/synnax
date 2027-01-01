@@ -123,19 +123,23 @@ const updateTaskReqZ = z.object({
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
-const unitChangesReqZ = z.union([
+const affectedProgramsReqZ = z.union([
   z.strictObject({ arc: keyZ }),
-  z.strictObject({
-    channel: channel.keyZ,
-    labels: channel.labelUnitPayloadZ.array(),
-  }),
+  z.strictObject({ channel: channel.keyZ, actions: channel.actionZ.array() }),
+  z.strictObject({ tasks: task.keyZ.array() }),
 ]);
 
-/** An Arc that ignores the units of its channels, or a channel with new labels. */
-export type UnitChangesParams = z.input<typeof unitChangesReqZ>;
+/**
+ * The change to check: an Arc that starts to read its channels in their units, edits
+ * of a channel, or a deploy of tasks.
+ */
+export type AffectedProgramsParams =
+  | { arc: Key }
+  | { channel: channel.Key; actions: channel.Action[] }
+  | { tasks: task.Key[] };
 
-const unitChangesZ = z.object({
-  effects: channel.unitEffectZ.array(),
+const affectedProgramsZ = z.object({
+  programs: channel.affectedProgramZ.array(),
   hidden: z.number(),
 });
 
@@ -146,11 +150,11 @@ const unitChangesZ = z.object({
 export const ignoresUnits = ({ units }: Pick<Arc, "units">): boolean =>
   units.some(({ unit }) => unit === channel.IGNORED_UNIT);
 
-/** The records whose programs take other numbers when a unit changes. */
-export interface UnitChanges {
-  /** The records that change. */
-  effects: channel.UnitEffect[];
-  /** The number of records that change and that the user cannot retrieve. */
+/** The records whose programs a change affects. */
+export interface AffectedPrograms {
+  /** The records that the user can retrieve. */
+  programs: channel.AffectedProgram[];
+  /** The number of records that the user cannot retrieve. */
   hidden: number;
 }
 
@@ -538,16 +542,17 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * The records whose programs take other numbers, or do not compile, once an Arc
-   * reads its channels in their units, or once a channel has the labels. Changes
-   * nothing.
+   * The records whose programs take other numbers, lose samples, or do not compile
+   * after a change. Changes nothing. A task that a deploy would refuse adds no record.
    */
-  async retrieveUnitChanges(params: UnitChangesParams): Promise<UnitChanges> {
+  async retrieveAffectedPrograms(
+    params: AffectedProgramsParams,
+  ): Promise<AffectedPrograms> {
     return await this.cfg.unary.send(
-      "/arc/unit-changes",
+      "/arc/affected-programs",
       params,
-      unitChangesReqZ,
-      unitChangesZ,
+      affectedProgramsReqZ,
+      affectedProgramsZ,
     );
   }
 

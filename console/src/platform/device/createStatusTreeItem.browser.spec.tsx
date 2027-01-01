@@ -48,7 +48,6 @@ const SpecTaskItem: Device.TaskContextMenuItem = Object.assign(
 const { ContextMenu } = Device.createStatusTreeItem({
   typeName: "Spec device",
   icon: <Icon.Device />,
-  resourceID: ni.device.resourceID,
   useRetrieve: () => ({}),
   useDelete,
   taskItems: [SpecTaskItem],
@@ -119,7 +118,6 @@ describe("Device.createStatusTreeItem", () => {
         ni_device: Device.createStatusTreeItem({
           typeName: "Device",
           icon: <Icon.Logo.OPCUA />,
-          resourceID: ni.device.resourceID,
           useRetrieve: useTestDeviceResult,
           useDelete,
           location: {
@@ -144,7 +142,6 @@ describe("Device.createStatusTreeItem", () => {
       const Item = Device.createStatusTreeItem({
         typeName: "Device",
         icon: <Icon.Device />,
-        resourceID: ni.device.resourceID,
         useRetrieve: () => ({ data: REPORTED }),
         useDelete,
         location: { value: () => "" },

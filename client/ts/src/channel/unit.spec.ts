@@ -52,14 +52,6 @@ describe("unit", () => {
     expect(ch.units).toBeUndefined();
   });
 
-  it("should refuse to change the unit of a channel or to take it off", async () => {
-    const ch = await create("psi");
-    for (const unit of ["bar", ""])
-      await expect(
-        client.channels.dispatch(ch.key, channel.setUnit({ unit })),
-      ).rejects.toThrow('already has the unit "psi"');
-  });
-
   it("should keep the unit through a change to text and back", async () => {
     const ch = await create("psi");
     const setType = (value: string): channel.Action =>
@@ -71,6 +63,21 @@ describe("unit", () => {
 
   it.each<[string, string | undefined, channel.Action[]]>([
     ["a first unit", undefined, [channel.setUnit({ unit: "psi" })]],
+    ["another unit", "psi", [channel.setUnit({ unit: "bar" })]],
+    [
+      "a unit that the channel had before",
+      "psi",
+      [channel.setUnit({ unit: "bar" }), channel.setUnit({ unit: "psi" })],
+    ],
+    [
+      "two stretches with no unit",
+      "psi",
+      [
+        channel.setUnit({ unit: "" }),
+        channel.setUnit({ unit: "bar" }),
+        channel.setUnit({ unit: "" }),
+      ],
+    ],
     [
       "an emptied label",
       "psi",
@@ -238,6 +245,31 @@ describe("unit", () => {
     } finally {
       await writer.close();
     }
+  });
+
+  it("should learn the units of a channel that replaces another one", async () => {
+    const live = createTestClient();
+    await waitForCacheCurrent(live);
+    const old = await create("psi");
+    // The calculation keeps psi, so the new channel gets it as an earlier unit.
+    await client.calculations.create({
+      name: id.create(),
+      expression: `return ${old.name} * 2`,
+    });
+    await client.channels.delete(old.key);
+    const { key } = await client.channels.create({
+      name: old.name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      unit: "bar",
+    });
+    // A new client has no copy of the channel, so it reads what the Core stores.
+    const fresh = createTestClient({ cache: false });
+    const { unit, units } = await fresh.channels.retrieve(key);
+    expect(unit).toEqual("bar");
+    expect(Object.values(units ?? {}).sort()).toEqual(["bar", "psi"]);
+    await expect.poll(() => live.channels.store.get(key)?.units).toEqual(units);
+    expect(live.channels.store.get(key)?.unit).toEqual("bar");
   });
 
   it("should read the unit that a create action carries", () => {

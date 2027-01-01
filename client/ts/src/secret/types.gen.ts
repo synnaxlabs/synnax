@@ -43,7 +43,7 @@ const baseZSchema = z.object({
   /** handle names the secret in files, links, and scripts. It is unique in the Core. */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the secret. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** updated is when the value or file name of the secret last changed. */
   updated: telem.timeStampZ,
   /**
@@ -88,7 +88,7 @@ const cursorZSchema = z.object({
   /** key is the key of the secret at the position. */
   key: keyZ,
   /** name is the name of the secret at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

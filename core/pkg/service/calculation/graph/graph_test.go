@@ -1719,7 +1719,7 @@ var _ = Describe("Graph", func() {
 		func(ctx SpecContext) {
 			dep := createDep(ctx, "retype_race_dep")
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "retype_race", DataType: telem.Int64T,
+				Handle: "retype_race", DataType: telem.Int64T,
 				Expression: "return retype_race_dep",
 			}))
 			key := MustSucceed(creator.CalculationOf(ctx, calc.Key())).Key

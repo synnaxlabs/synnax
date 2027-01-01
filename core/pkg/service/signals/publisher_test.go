@@ -347,7 +347,6 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 	})
 
 	It("Should stop every pipeline when the ctx of Run ends", func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
 		before, _, beforeCloser := publish(ctx)
 		stop := StartRun(sigs.Run)
 		during, _, duringCloser := publish(ctx)

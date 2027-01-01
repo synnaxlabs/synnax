@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { serial } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Port } from "@/feature/serial/port";
@@ -19,7 +18,6 @@ import type { Tree } from "@/platform/tree";
 const TreeItem = Device.createStatusTreeItem({
   typeName: "Serial port",
   icon: <Icon.Serial />,
-  resourceID: serial.port.resourceID,
   retrieve: async (client, key) => await client.serial.ports.retrieve({ key }),
   useRetrieve: Port.useRetrieve,
   useDelete: Port.useDelete,

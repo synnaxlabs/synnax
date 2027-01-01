@@ -15,11 +15,14 @@ import (
 	"regexp"
 
 	v0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a role, represented as a UUID.
 type Key = v0.Key
@@ -33,7 +36,7 @@ type Role struct {
 	// Handle names the role in files, links, and scripts. It is unique in the Core.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Description is an optional description explaining what permissions the role
 	// provides.
 	Description string `json:"description" msgpack:"description"`
@@ -48,5 +51,8 @@ func (r Role) Validate() error {
 	v.MaxLength("handle", r.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(r.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", r.Name)
+	if r.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(r.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }

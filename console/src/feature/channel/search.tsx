@@ -194,17 +194,22 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const ADD_REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
-const OPEN_REPLACED_ITEMS: MenuItemKey[] = [...ADD_REPLACED_ITEMS, "open"];
+const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const target = useTarget(item);
   const actions = useActions(item, target);
+  const ch = useChannel(item);
+  const replacedItems = [...REPLACED_ITEMS];
+  if (target == null) replacedItems.push("open");
+  // Cmd+E edits a calculation, so Rename comes from the channel menu.
+  if (ch == null || !channel.isCalculationReadable(ch.payload))
+    replacedItems.push("rename");
   return (
     <ChannelContextMenu
       keys={[Number(item.id.key)]}
       primaryMenuItems={<Palette.ActionItems actions={actions} />}
-      replacedItems={target == null ? OPEN_REPLACED_ITEMS : ADD_REPLACED_ITEMS}
+      replacedItems={replacedItems}
     />
   );
 };

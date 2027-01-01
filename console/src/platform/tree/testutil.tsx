@@ -13,6 +13,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -425,8 +426,10 @@ export const renderLiveTree = async ({
     store.dispatch(Session.Project.select(root.key));
   else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
+  // The Console renders every tree under the tooltip config of Pluto.Provider, which
+  // keeps one tooltip open at a time.
   const rendered = render(
-    <>
+    <Tooltip.Config>
       <Haul.Provider>
         <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
           {SearchableTree == null ? (
@@ -438,7 +441,7 @@ export const renderLiveTree = async ({
         </Tree.Provider>
       </Haul.Provider>
       {extra}
-    </>,
+    </Tooltip.Config>,
     { wrapper, onCaughtError },
   );
   return { ...rendered, store };

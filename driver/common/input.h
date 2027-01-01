@@ -81,6 +81,11 @@ channels_of(const std::vector<Input> &inputs) {
     return out;
 }
 
+/// @returns the name of ch and its data type, for a message.
+[[nodiscard]] inline std::string typed_name(const synnax::channel::Channel &ch) {
+    return synnax::channel::display_name(ch) + " (" + ch.data_type.name() + ")";
+}
+
 /// @returns names after the word "channel" or "channels", for a message.
 [[nodiscard]] inline std::string list_channels(const std::set<std::string> &names) {
     return (names.size() == 1 ? "channel " : "channels ") +
