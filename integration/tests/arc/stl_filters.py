@@ -71,29 +71,37 @@ class StlFilters(ArcCase):
         super().run()
         self.verify_units()
 
-    def verify_units(self) -> None:
-        """Check that the output of each filter converts from psi to bar."""
+    def create_units(self) -> None:
+        """Create a channel in psi, and one in bar for the output of each filter."""
         tag = random_name()
-        psi = f"filter_psi_{tag}"
-        bars = {f"{name}_bar_{tag}": call for name, call in PASS_ALL.items()}
+        self.psi = f"filter_psi_{tag}"
+        self.bars = {f"{name}_bar_{tag}": call for name, call in PASS_ALL.items()}
+        units = [(self.psi, "psi"), *((bar, "bar") for bar in self.bars)]
         self.client.channels.create(
             [
                 sy.Channel(
                     name=name, data_type=sy.DataType.FLOAT64, virtual=True, unit=unit
                 )
-                for name, unit in [(psi, "psi"), *((bar, "bar") for bar in bars)]
+                for name, unit in units
             ]
         )
-        self.subscribe(list(bars))
-        flows = "\n".join(f"{psi} -> math.{call} -> {b}" for b, call in bars.items())
+        # The stream opens after setup, and a later subscription does not reach it.
+        self.subscribe(list(self.bars))
+
+    def verify_units(self) -> None:
+        """Check that the output of each filter converts from psi to bar."""
+        flows = "\n".join(
+            f"{self.psi} -> math.{call} -> {bar}" for bar, call in self.bars.items()
+        )
         self.load_arc(f"import math\n{flows}\n", name_prefix="ArcFilterUnits")
         for value, expected in ((0.0, 0.0), (100.0, BAR)):
             self.log(f"Writing {value} psi")
-            self.writer.write(psi, value)
-            for bar in bars:
+            self.writer.write(self.psi, value)
+            for bar in self.bars:
                 self.wait_for_near(bar, expected, tolerance=1e-3)
 
     def setup(self) -> None:
+        self.create_units()
         tag = random_name()
         self.input = f"filter_in_{tag}"
         self.outputs = {
