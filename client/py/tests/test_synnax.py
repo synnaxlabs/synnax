@@ -25,7 +25,7 @@ import trustme
 import freighter
 import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty
+from freighter import URL, Empty, UnaryClient
 from synnax import config
 from synnax.config import Cluster, Clusters, File, config_dirs
 from synnax.exceptions import create_registry
@@ -216,6 +216,48 @@ class TestRequiresTLS:
         ).no_read_timeout
         with pytest.raises(sy.Unreachable) as e:
             client.send("/tree/export", Empty(), Empty)
+        assert isinstance(e.value.__cause__, sy.RequiresTLS)
+
+    @pytest.mark.parametrize("name", ["unary", "no_read_timeout"])
+    def test_trusted_certificate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Should follow the redirect to a Core that this computer trusts, unless
+        max_retries is 0."""
+
+        class Handler(_QuietHandler):
+            def do_POST(self) -> None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+        ca = trustme.CA()
+        path = tmp_path / "ca.crt"
+        ca.cert_pem.write_to_path(str(path))
+        monkeypatch.setenv("SSL_CERT_FILE", str(path))
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ca.issue_cert("127.0.0.1").configure_cert(ctx)
+
+        def send(max_retries: int) -> Empty:
+            transport = Transport(
+                url=URL(host=host, port=port),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                max_retries=max_retries,
+            )
+            client: UnaryClient = getattr(transport, name)
+            return client.send("/auth/login", Empty(), Empty)
+
+        with (
+            _serving(Handler, ctx) as (_, tls_port),
+            _serving(_redirecting(tls_port)) as (host, port),
+        ):
+            assert send(3) == Empty()
+            with pytest.raises(sy.Unreachable) as e:
+                send(0)
         assert isinstance(e.value.__cause__, sy.RequiresTLS)
 
     def test_plaintext_after_the_redirect(self) -> None:

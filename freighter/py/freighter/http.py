@@ -376,9 +376,8 @@ class HTTPClient(MiddlewareCollector):
         failure, ReceiveOverflow on a body larger than the client reads, and
         the decoded server error on a non-2xx status. When stream is True, the body of a
         success is unread and returned empty, and the caller owns release_conn. A
-        retries value of None defers to the client, then to
-        the pool default; pass Retry(total=0, raise_on_redirect=False) to disable
-        retries. Never pass False:
+        retries value of None defers to the client, then to the pool default; pass
+        Retry(total=0, raise_on_redirect=False) to disable retries. Never pass False:
         urllib3 then raises the raw connection error instead of MaxRetryError.
         """
         size = _body_size(body)
