@@ -22,7 +22,14 @@ import {
   newCalculatedChannel,
 } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -301,6 +308,23 @@ describe("Channel.Overview", () => {
       await renderOverview(ch.key, { items: ITEMS });
       expect((await findEntry("Output", tsk.name)).textContent).toContain("Coil 3");
       expect(querySection("Source")).toBeNull();
+    });
+
+    it("should offer to change the source, and the output of a command", async () => {
+      const [ch, cmd] = [await createChannel(), await createChannel()];
+      await createLabJackRead(ch);
+      await createWriteTask(cmd);
+      await renderOverview(ch.key, { items: ITEMS });
+      const source = within(await findSection("Source"));
+      expect(
+        await source.findByRole("button", { name: "Change source" }),
+      ).toBeVisible();
+      cleanup();
+      await renderOverview(cmd.key, { items: ITEMS });
+      const output = within(await findSection("Output"));
+      expect(
+        await output.findByRole("button", { name: "Change output" }),
+      ).toBeVisible();
     });
 
     it("should show no source for a channel that nothing stored writes", async () => {

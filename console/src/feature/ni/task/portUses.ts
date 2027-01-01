@@ -87,8 +87,8 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
           Channel.createNextCI(channels, { device, port: ci }, devices),
       }),
     );
-  const di = lineOn("input");
-  if (di != null)
+  const inputLine = lineOn("input");
+  if (inputLine != null)
     uses.push(
       PlatformDevice.createPortUse<DIChannel, typeof DIGITAL_READ_SCHEMAS>({
         label: "Digital input",
@@ -98,11 +98,11 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: DIGITAL_READ_SCHEMAS.config,
         getInitialValues: getDigitalReadInitialValues,
-        create: (channels) => Channel.createNextDI(channels, di, devices),
+        create: (channels) => Channel.createNextDI(channels, inputLine, devices),
       }),
     );
-  const dout = lineOn("output");
-  if (dout != null)
+  const outputLine = lineOn("output");
+  if (outputLine != null)
     uses.push(
       PlatformDevice.createPortUse<DOChannel, typeof DIGITAL_WRITE_SCHEMAS>({
         label: "Digital output",
@@ -112,7 +112,7 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: DIGITAL_WRITE_SCHEMAS.config,
         getInitialValues: getDigitalWriteInitialValues,
-        create: (channels) => Channel.createNextDO(channels, dout, devices),
+        create: (channels) => Channel.createNextDO(channels, outputLine, devices),
       }),
     );
   const ao = portOn(ANALOG_OUTPUT);

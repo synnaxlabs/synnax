@@ -105,7 +105,7 @@ const VERBS: verbs.Verbs = {
   participle: "creating",
 };
 
-interface SaveParams extends Pick<UsePortParams, "device" | "port"> {
+interface SaveParams {
   use: PortUse;
   /** The task that gets the entry. A new one when absent. */
   task?: task.Key;
@@ -179,7 +179,11 @@ const addToTask = async (
   const value = fill(added.entry, params);
   return await client.tasks.provision(
     key,
-    task.insert({ path: ["config", "channels"], value }),
+    task.insert({
+      path: ["config", "channels"],
+      value,
+      after: added.channels.at(-1)?.key,
+    }),
   );
 };
 
@@ -276,8 +280,6 @@ const UsePort = ({
   const isReady = !busy && tasks != null && (picked !== NEW || isNamed);
   const handleSave = (deploy: boolean): void =>
     save({
-      device,
-      port,
       use: kind,
       task: target?.key,
       project: openProject,
@@ -293,8 +295,7 @@ const UsePort = ({
     );
     return lines.length === 1 ? lines[0] : undefined;
   };
-  // A channel that the task can use, with no source, and not a command that a task sends
-  // to a device.
+  // A channel that the task can use, with no source, that no task sends to a device.
   const isLoose = ({ project, uses: all = [] }: channel.Channel): boolean =>
     !isOutput &&
     (project == null || project === home) &&
@@ -324,6 +325,12 @@ const UsePort = ({
     copied == null || copied.name === "" ? "" : `, with the settings of ${copied.name}`;
   // The tree and the task name a port by its address, and the device by its terminal.
   const portName = port === kind.address ? port : `${port} (${kind.address})`;
+  const verb = picked === NEW ? "Create" : "Use";
+  const saveLabel = `${verb} ${picked === NEW && isOutput ? "channels" : "channel"}`;
+  const deployLabel = `${verb} and deploy`;
+  // A task that exists uses the channel only after a deploy. A new task starts with
+  // settings that the user has not seen.
+  const deploys = tasks == null || target != null;
   return (
     <Modals.ConfirmLayout
       title="Device.Use port"
@@ -335,22 +342,17 @@ const UsePort = ({
           : `The channel joins ${target.name}${settings}.`
       }
       confirm={{
-        label:
-          picked !== NEW
-            ? "Use channel"
-            : isOutput
-              ? "Create channels"
-              : "Create channel",
+        label: deploys ? deployLabel : saveLabel,
         variant: busy ? "loading" : "success",
         disabled: !isReady,
       }}
       alternative={{
-        label: picked === NEW ? "Create and deploy" : "Use and deploy",
+        label: deploys ? saveLabel : deployLabel,
         disabled: !isReady,
-        onClick: () => handleSave(true),
+        onClick: () => handleSave(!deploys),
       }}
       cancel={{ disabled: busy }}
-      onConfirm={() => handleSave(false)}
+      onConfirm={() => handleSave(deploys)}
       onCancel={() => close()}
     >
       {uses.length > 1 && (

@@ -1,0 +1,347 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  type channel,
+  DataType,
+  type labjack,
+  type rack,
+  type task,
+} from "@synnaxlabs/client";
+import { createTestClient, startRackHeartbeat } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { Task } from "@/app/task";
+import { Task as LabJackTask } from "@/feature/labjack/task";
+import { Device } from "@/platform/device";
+import { renderMenuItem } from "@/platform/device/testutil";
+import { pressSubmit } from "@/platform/modals/testutil";
+import { answerNextCommand, pickChannel } from "@/platform/task/testutil";
+import { CaptureStatuses, uniqueToken } from "@/testutil";
+
+const client = createTestClient();
+
+/** Creates a rack whose Driver answers, so a deploy waits for its answer. */
+const createRack = async (): Promise<rack.Rack> => {
+  const on = await client.racks.create({ name: uniqueName("rack") });
+  onTestFinished(await startRackHeartbeat(client, on));
+  return on;
+};
+
+const createLabJack = async (on: rack.Rack): Promise<labjack.device.Device> =>
+  await client.labjack.devices.create({
+    rack: on.key,
+    name: uniqueName("daq"),
+    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+    connection: "LJM_ctUSB",
+    model: "t7",
+  });
+
+const createChannel = async (
+  params: Partial<channel.New> = {},
+): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueToken(),
+    dataType: DataType.FLOAT32,
+    ...params,
+  });
+
+const createTask = async (
+  on: rack.Rack,
+  type: "labjack_read" | "labjack_write",
+  device: labjack.device.Device,
+  channels: object[],
+): Promise<task.Task> =>
+  await on.createTask({
+    name: uniqueName("task"),
+    type,
+    config: {
+      device: device.key,
+      channels: channels.map((entry, i) => ({ key: `${i}`, ...entry })),
+    },
+  });
+
+interface Entry {
+  port: string;
+  type: string;
+  channel?: channel.Key;
+  cmdChannel?: channel.Key;
+  stateChannel?: channel.Key;
+  range?: number;
+}
+
+const entriesOf = async (key: task.Key): Promise<Entry[]> => {
+  const { config } = await client.tasks.retrieve({ key });
+  return (config as { channels: Entry[] }).channels;
+};
+
+/** The only task on the device. */
+const taskOn = async ({ key }: labjack.device.Device): Promise<task.Task> => {
+  const tasks = await client.tasks.retrieve({
+    where: { devices: [{ type: "labjack_device", key }] },
+  });
+  expect(tasks).toHaveLength(1);
+  return tasks[0];
+};
+
+type Notices = Parameters<Parameters<typeof CaptureStatuses>[0]["onStatuses"]>[0];
+
+/** The modal with the question, once it shows. */
+const findModal = async (question: string | RegExp): Promise<HTMLElement> => {
+  const modal = (await screen.findByText(question)).closest("dialog");
+  if (modal == null) throw new Error(`${question} is not in a modal`);
+  return modal;
+};
+
+/** Presses a button of the modal once it takes a press. */
+const press = async (modal: HTMLElement, name: RegExp): Promise<void> => {
+  const button = await waitFor(() => {
+    const found = within(modal).getByRole("button", { name });
+    expect(found).not.toHaveAttribute("aria-disabled", "true");
+    return found;
+  });
+  await act(async () => fireEvent.click(button));
+};
+
+const openDialog = async (device: labjack.device.Device, port: string) => {
+  let notices: Notices = [];
+  await renderMenuItem(
+    <Task.Context>
+      <CaptureStatuses
+        onStatuses={(next) => {
+          notices = next;
+        }}
+      />
+      <Device.FreePorts
+        device={{ type: "labjack_device", key: device.key }}
+        name={device.name}
+        portsOf={(tasks) => LabJackTask.devicePorts(device, tasks)}
+        usesOf={(name) => LabJackTask.portUses(device, name)}
+      />
+    </Task.Context>,
+    { client },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /ports used$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: `Use ${port}` }));
+  const dialog = await findModal(new RegExp(`^Use ${port}\\b.* on ${device.name}$`));
+  const nameField = () => within(dialog).getByLabelText("Channel name");
+  return {
+    dialog,
+    notices: () => notices,
+    nameField,
+    typeName: (name: string) =>
+      fireEvent.change(nameField(), { target: { value: name } }),
+    pick: async ({ name }: channel.Channel) =>
+      await pickChannel(within(dialog).getByLabelText("Channel"), name),
+    press: async (name: RegExp) => await press(dialog, name),
+  };
+};
+
+describe("UsePort", () => {
+  it("should create a channel on the port and deploy the task by default", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await createChannel();
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key, range: 1 },
+    ]);
+    const { dialog, typeName, notices } = await openDialog(device, "AIN6");
+    expect(
+      await within(dialog).findByText(
+        `The channel joins ${read.name}, with the settings of ${ch.name}.`,
+      ),
+    ).toBeVisible();
+    const name = uniqueToken();
+    typeName(name);
+    const { answered } = await answerNextCommand(client, read, { type: "start" });
+    await act(async () => pressSubmit());
+    await answered;
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const entries = await entriesOf(read.key);
+    expect(entries).toMatchObject([
+      { port: "AIN0", channel: ch.key },
+      { port: "AIN6", type: "analog", range: 1 },
+    ]);
+    const created = await client.channels.retrieve(entries[1].channel ?? 0);
+    expect(created.name).toBe(name);
+    expect(notices()).toMatchObject([
+      { variant: "success", name: read.name, message: "Added channel on AIN6" },
+    ]);
+    expect(notices()[0].description).toBeUndefined();
+  });
+
+  it("should leave the deploy for later when the user says so", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await createChannel();
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    const { dialog, typeName, press, notices } = await openDialog(device, "AIN6");
+    typeName(uniqueToken());
+    await press(/^Create channel$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await entriesOf(read.key)).toHaveLength(2);
+    expect(notices()).toMatchObject([
+      {
+        message: "Added channel on AIN6",
+        description: `Deploy ${read.name} for the change to take effect.`,
+      },
+    ]);
+  });
+
+  it("should keep the channel and give the reason when the deploy fails", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await createChannel();
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    const { dialog, typeName, press, notices } = await openDialog(device, "AIN6");
+    typeName(uniqueToken());
+    const { answered } = await answerNextCommand(client, read, {
+      type: "start",
+      variant: "error",
+      message: "The device does not answer",
+    });
+    await press(/^Create and deploy/);
+    await answered;
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await entriesOf(read.key)).toHaveLength(2);
+    await waitFor(() =>
+      expect(notices()).toMatchObject([
+        {
+          variant: "error",
+          name: read.name,
+          message: "Failed to deploy changes",
+          description: expect.stringContaining("The task has the channel on AIN6"),
+        },
+      ]),
+    );
+  });
+
+  it("should create a task for a device that has none, without a deploy", async () => {
+    const device = await createLabJack(await createRack());
+    const { dialog, typeName } = await openDialog(device, "AIN2");
+    expect(
+      await within(dialog).findByText("Creates a task for the channel."),
+    ).toBeVisible();
+    const name = uniqueToken();
+    typeName(name);
+    await act(async () => pressSubmit());
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const created = await taskOn(device);
+    const entries = await entriesOf(created.key);
+    expect(entries).toMatchObject([{ port: "AIN2", type: "analog" }]);
+    const { name: stored } = await client.channels.retrieve(entries[0].channel ?? 0);
+    expect(stored).toBe(name);
+  });
+
+  it("should create the command and the state of a digital output", async () => {
+    const device = await createLabJack(await createRack());
+    const { dialog, typeName, press } = await openDialog(device, "EIO0");
+    expect(within(dialog).getByText(`Use EIO0 (DIO8) on ${device.name}`)).toBeVisible();
+    fireEvent.click(within(dialog).getByText("Digital output"));
+    const name = uniqueToken();
+    typeName(name);
+    await press(/^Create channels/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const [entry] = await entriesOf((await taskOn(device)).key);
+    expect(entry).toMatchObject({ port: "DIO8", type: "digital" });
+    const names = await Promise.all(
+      [entry.cmdChannel, entry.stateChannel].map(
+        async (key) => (await client.channels.retrieve(key ?? 0)).name,
+      ),
+    );
+    expect(names).toEqual([`${name}_cmd`, `${name}_state`]);
+  });
+
+  it("should start in the folder of the channel whose settings it copies", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const folder = await client.groups.create({
+      name: uniqueToken(),
+      scope: "channel",
+    });
+    const ch = await createChannel({ group: folder.key });
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    const { dialog, nameField, typeName, press } = await openDialog(device, "AIN6");
+    await waitFor(() => expect(nameField()).toHaveValue(`${folder.name}.`));
+    typeName(`${folder.name}.${uniqueToken()}`);
+    await press(/^Create channel$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const [, { channel: key = 0 }] = await entriesOf(read.key);
+    expect((await client.channels.retrieve(key)).group).toBe(folder.key);
+  });
+
+  it("should join the task with the most channels", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [a, b, c] = [
+      await createChannel(),
+      await createChannel(),
+      await createChannel(),
+    ];
+    await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: a.key },
+    ]);
+    const most = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN1", channel: b.key },
+      { type: "analog", port: "AIN2", channel: c.key },
+    ]);
+    const { dialog } = await openDialog(device, "AIN6");
+    expect(
+      await within(dialog).findByText(new RegExp(`^The channel joins ${most.name},`)),
+    ).toBeVisible();
+  });
+
+  it("should put a channel with no source on the port", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [ch, loose] = [await createChannel(), await createChannel()];
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    const { dialog, pick, press } = await openDialog(device, "AIN6");
+    await pick(loose);
+    await press(/^Use channel$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await entriesOf(read.key)).toMatchObject([
+      { port: "AIN0", channel: ch.key },
+      { port: "AIN6", channel: loose.key },
+    ]);
+  });
+
+  it("should move a channel that another port has", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await createChannel();
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    const { dialog, pick } = await openDialog(device, "AIN6");
+    await pick(ch);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const move = await findModal(`Change source of ${ch.name}`);
+    await waitFor(() =>
+      expect(within(move).getByLabelText(`Port of ${ch.name}`)).toHaveTextContent(
+        "AIN6",
+      ),
+    );
+    await press(move, /^Change source/);
+    await waitFor(() => expect(move).not.toBeInTheDocument());
+    expect(await entriesOf(read.key)).toMatchObject([
+      { port: "AIN6", channel: ch.key },
+    ]);
+  });
+});
