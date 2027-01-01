@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -256,10 +256,11 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     curl_easy_setopt(handle, CURLOPT_URL, req.url.c_str());
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-    // A 303 becomes a GET with no body. An idempotent request keeps its method and
-    // body on any other redirect. A request that is not idempotent keeps them only on
-    // a 307 or 308, which say the device did not act on it. It becomes a GET on a
-    // 302, as in browsers, and prereq_callback stops it on a 301.
+    // A GET or a HEAD keeps its method on any redirect. Any other request becomes a GET
+    // with no body on a 303. On the rest, an idempotent one keeps its method and body.
+    // One that is not keeps them only on a 307 or 308, which say the device did not act
+    // on it. It becomes a GET on a 302, as in browsers, and prereq_callback stops it on
+    // a 301.
     t.idempotent = req.idempotent || is_idempotent(req.method, req.command);
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, CURLFOLLOW_OBEYCODE);
     curl_easy_setopt(
