@@ -51,10 +51,13 @@ command_keys(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
 }
 
 /// @returns the error of a sent request whose data names the request, or nil when the
-/// endpoint accepted it.
+/// endpoint accepted it and the whole answer came. A 4xx or 5xx status decides the
+/// error, however the rest of the answer ended.
 x::errors::Error
 send_error(const Request &req, const Response &resp, const x::errors::Error &req_err) {
-    if (req_err) return {req_err, req.describe() + ": " + req_err.data()};
+    // A lower status is none, a lost answer, or a redirect whose next request failed.
+    if (req_err && resp.status_code < 400)
+        return {req_err, req.describe() + ": " + req_err.data()};
     const auto status_err = errors::from_status(resp.status_code);
     if (!status_err) return x::errors::NIL;
     auto msg = req.describe() + " returned " + std::to_string(resp.status_code);

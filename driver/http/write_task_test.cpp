@@ -663,12 +663,64 @@ TEST(HTTPWriteTask, KeepsRunningAfterCutRefusal) {
             expect_refused(
                 *sink,
                 static_cast<double>(count),
-                method + " " + server.base_url() +
-                    "/api/control: returned 400, and the connection closed "
-                    "mid-response."
+                method + " " + server.base_url() + "/api/control returned 400: abc."
             );
             EXPECT_EQ(server.requests(), count);
         }
+    }
+}
+
+/// @brief it should count a 4xx whose body does not come in time as a refusal: drop the
+/// command and never send it again, also to an idempotent endpoint.
+TEST(HTTPWriteTask, KeepsRunningAfterRefusalWhoseAnswerTimesOut) {
+    for (const auto method: {Method::POST, Method::PUT}) {
+        const std::string name = method == Method::POST ? "POST" : "PUT";
+        SCOPED_TRACE(name);
+        testutil::Server server(
+            testutil::ServerConfig{
+                .routes = {{
+                    .method = method,
+                    .path = "/api/control",
+                    .status_code = 400,
+                    .response_body = "denied",
+                    .body_delay = 30 * x::telem::SECOND,
+                }}
+            }
+        );
+        ASSERT_NIL(server.start());
+        auto cfg = write_config({endpoint(name, "/api/control", 1)});
+        auto [sink, processor] = make_sink(cfg, server.base_url());
+        for (const std::size_t count: {1, 2}) {
+            expect_refused(
+                *sink,
+                static_cast<double>(count),
+                name + " " + server.base_url() + "/api/control returned 400."
+            );
+            EXPECT_EQ(server.received_requests().size(), count);
+        }
+    }
+}
+
+/// @brief it should hold a command for a retry when a 503 arrives and the HTTPS
+/// connection ends partway through the body, as after a whole 503.
+TEST(HTTPWriteTask, RetriesAfterCut503OverHTTPS) {
+    for (const std::string method: {"POST", "PUT"}) {
+        SCOPED_TRACE(method);
+        testutil::HangupServer server(
+            testutil::Hangup::CLOSE,
+            {
+                .cut_answer = "HTTP/1.1 503 Service Unavailable\r\n"
+                              "Content-Length: 10\r\n\r\nabc",
+                .cert_path = "driver/http/testutil/test_cert.pem",
+                .key_path = "driver/http/testutil/test_key.pem",
+            }
+        );
+        ASSERT_NIL(server.start());
+        auto cfg = write_config({endpoint(method, "/api/control", 1)});
+        auto [sink, processor] = make_sink(cfg, server.base_url());
+        send(*sink, 1, 1.0);
+        EXPECT_EQ(sink->held_warning().message, "Retrying command");
+        EXPECT_EQ(server.requests(), 1);
     }
 }
 

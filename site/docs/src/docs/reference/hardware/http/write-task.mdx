@@ -288,8 +288,8 @@ endpoint path to it.
 <Problem.Cause>
 
 A request got no answer, a connection that closed with no reply (over HTTPS, only with a
-TLS close), an HTTP connection that reset before a 2xx code arrived, or a 408, 425, 429,
-or 5xx code other than 501 and 505, and the task can send it again (see
+TLS close), an HTTP connection that reset before a status code arrived, or a 408, 425,
+429, or 5xx code other than 501 and 505, and the task can send it again (see
 [Retries](#retries)). The task keeps the latest command of that endpoint and sends it
 again, first after 100 ms, then with a wait that doubles up to 2 s. A newer command for
 the endpoint replaces it. The other endpoints still send their commands. A stop of the
@@ -312,10 +312,10 @@ running and sends the later commands. The description shows the method and the a
 of the request, the status code and the response body if the server answered, and the
 channels of the dropped commands.
 
-- **The device refused the command**, such as with a 4xx code, 501, or 505, even when
-  the connection closed partway through the reply.
+- **The device refused the command**, such as with a 4xx code, 501, or 505, however the
+  rest of the reply ended.
 - **The request failed for good**, such as on a TLS error, or an HTTPS connection that
-  reset or closed with no TLS close before a 2xx code arrived.
+  reset or closed with no TLS close before a status code arrived.
 - **The device did not accept the command within 10 s of its first failure.** When
   commands to several fields of one message wait, the 10 s start at the first failure of
   the oldest one.
