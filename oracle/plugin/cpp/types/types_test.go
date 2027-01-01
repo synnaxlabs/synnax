@@ -2710,7 +2710,7 @@ var _ = Describe("C++ Union Generation", func() {
 		resp := MustGenerate(source, "view", loader, cppPlugin)
 		ExpectContent(resp, "types.gen.h").
 			ToContain(
-				`const synnax::resource::ID TYPE_RESOURCE_ID("view", "");`,
+				`inline const synnax::resource::ID TYPE_RESOURCE_ID("view", "");`,
 				`return synnax::resource::ID("view", key.to_string());`,
 			)
 	})
