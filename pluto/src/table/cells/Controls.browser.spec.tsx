@@ -111,7 +111,7 @@ const setup = async (
   }: Options = {},
 ) => {
   const onClick = vi.fn();
-  let copied: string | undefined;
+  let copied: string | null | undefined;
   const publish: Cell.PublishText = (_, text) => {
     copied = text;
     return () => (copied = undefined);

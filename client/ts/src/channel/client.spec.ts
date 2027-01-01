@@ -1445,6 +1445,29 @@ describe("channel.Client", () => {
       await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
     });
 
+    it("should keep a fetched channel when its create echoes late", async () => {
+      const fetched: channel.Payload = {
+        ...RENAMED,
+        key: CREATED_KEY,
+        name: CREATED.name,
+        virtual: CREATED.virtual,
+      };
+      const { stream, channels } = await createStreamedClient({ stored: [fetched] });
+      await channels.retrieve(CREATED_KEY);
+      const before = channels.store.get(CREATED_KEY);
+      expect(before).toBeDefined();
+      stream.push(createdFrame(1));
+      stream.push(
+        new framer.Frame({
+          [channel.DELETE_CHANNEL_NAME]: new Series({
+            data: new Uint32Array([SENTINEL.key]),
+          }),
+        }),
+      );
+      await expect.poll(() => channels.store.has(SENTINEL.key)).toBe(false);
+      expect(channels.store.get(CREATED_KEY) === before).toBe(true);
+    });
+
     it("should keep the cached channel when its create echoes again during a refused dispatch", async () => {
       const answered = Promise.withResolvers<void>();
       const { stream, channels } = await createStreamedClient({
