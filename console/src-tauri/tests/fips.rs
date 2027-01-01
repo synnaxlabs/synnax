@@ -38,7 +38,7 @@ static MODULE: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     // The Console binds the proxy first, so this also checks that it uses no OpenSSL.
     let (proxy, _) = tls_proxy::start(None, None).unwrap();
     crypto::load(dir.path(), Path::new(PROGRAM)).unwrap();
-    let tls = proxy.connector(&Background::run(|| Ok(())));
+    let tls = proxy.connectors(&Background::run(|| Ok(())));
     assert_eq!(
         tauri::async_runtime::block_on(tls_proxy::failure(&tls)),
         None

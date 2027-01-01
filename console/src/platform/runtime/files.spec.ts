@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -89,13 +90,16 @@ describe("Runtime files", () => {
       expect(result.map((f) => f.path)).toEqual(["a.json", "b.json"]);
     });
 
-    it("should settle null when the picker is dismissed without an event", async () => {
+    it("should keep a selection that arrives long after the focus returns", async () => {
       vi.useFakeTimers();
       try {
         const p = Runtime.pickFiles({ title: "Pick", extension: "json" });
         window.dispatchEvent(new Event("focus"));
-        await vi.advanceTimersByTimeAsync(500);
-        await expect(p).resolves.toBeNull();
+        await vi.advanceTimersByTimeAsync(TimeSpan.minutes(1).milliseconds);
+        picker.selectFiles([fakePickedFile("slow.json", "{}")]);
+        const result = await p;
+        assertDefined(result);
+        expect(result.path).toBe("slow.json");
       } finally {
         vi.useRealTimers();
       }
@@ -215,6 +219,21 @@ describe("Runtime files", () => {
   });
 
   describe("pickDirectory (browser)", () => {
+    it("should keep a folder that arrives long after the focus returns", async () => {
+      vi.useFakeTimers();
+      try {
+        const p = Runtime.pickDirectory({ title: "Pick" });
+        window.dispatchEvent(new Event("focus"));
+        await vi.advanceTimersByTimeAsync(TimeSpan.minutes(1).milliseconds);
+        picker.selectFiles([fakePickedFile("slow.json", "{}", "large/slow.json")]);
+        const result = await p;
+        assertDefined(result);
+        expect(result.name).toBe("large");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should derive the root name and relative paths", async () => {
       const p = Runtime.pickDirectory({ title: "Pick" });
       expect(picker.lastInput().webkitdirectory).toBe(true);

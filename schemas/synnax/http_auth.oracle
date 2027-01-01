@@ -99,7 +99,8 @@ Auth union on type {
 
         @doc value """
             proves a user name and password with HTTP Digest authentication (RFC 7616).
-            The server chooses MD5 or SHA-256.
+            The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess
+            form.
         """
     }
 

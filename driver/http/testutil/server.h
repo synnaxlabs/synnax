@@ -66,6 +66,8 @@ struct ReceivedRequest {
     Method method;
     /// @brief request path.
     std::string path;
+    /// @brief the path and query exactly as the client sent them.
+    std::string target;
     /// @brief request body.
     std::string body;
     /// @brief request headers.

@@ -32,6 +32,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/curl/curl.h"
+#include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/testutil/server.h"
@@ -1501,6 +1502,31 @@ TEST(DigestTest, StaleNonceKeepsBody) {
     for (const auto &req: server->received_requests())
         EXPECT_EQ(req.body, "go");
     EXPECT_THAT(accepted_bodies(*server), ElementsAre("go", "go"));
+}
+
+/// @brief it should send a repeated query parameter in the same order with and without
+/// the login, since the login covers the query.
+TEST(DigestTest, KeepsRepeatedQueryParams) {
+    const auto server = serve_digest({run_route(Method::GET)});
+    const auto req = device::build_request(
+        {
+            .base_url = server->base_url(),
+            .timeout = 5 * x::telem::SECOND,
+            .digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD},
+        },
+        {
+            .path = "/run",
+            .query_params = {{"webId", "b"}, {"time", "now"}, {"webId", "a&c"}},
+        }
+    );
+    Processor proc;
+    EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+    const auto received = server->received_requests();
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_FALSE(received[0].accepted);
+    EXPECT_TRUE(received[1].accepted);
+    for (const auto &r: received)
+        EXPECT_EQ(r.target, "/run?webId=b&time=now&webId=a%26c");
 }
 
 /// @brief it should send the login again for each new request.
