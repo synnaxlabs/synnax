@@ -76,7 +76,13 @@ const toForm = ({ key, rack, name, local, remote, status }: udp.socket.Socket) =
 });
 
 /** @returns the fields of the socket that the form describes. */
-export const toSocket = ({ rack, name, localAddress, localPort, remote }: FormValues) => {
+export const toSocket = ({
+  rack,
+  name,
+  localAddress,
+  localPort,
+  remote,
+}: FormValues) => {
   const host = localAddress.trim();
   return {
     rack,
