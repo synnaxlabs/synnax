@@ -63,6 +63,37 @@ var _ = Describe("Go PB Plugin", func() {
 				)
 		})
 
+		It("Should translate a field that an embedded parent's name hides", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/test"
+				@pb
+
+				Meta struct { m string }
+				Color enum {
+					red = "red"
+				}
+				Other struct {
+					meta Color
+				}
+				Child struct extends Meta, Other { c string }
+				Mark struct { mark string? }
+				Marked struct<T?> extends Mark {
+					c     string
+					value T?
+				}
+			`, "test", loader, pbPlugin)
+			ExpectContent(resp, "translator.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"otherMetaVal, err := ColorToPB(r.Other.Meta)",
+					"otherMetaVal,",
+					"r.Other.Meta, err = ColorFromPB(pb.Meta)",
+					"if r.Mark.Mark != nil",
+					"pb.Mark = r.Mark.Mark",
+					"r.Mark.Mark = pb.Mark",
+				)
+		})
+
 		Context("schema defaults", func() {
 			It(
 				"Should start a translated struct from its defaults and keep them for an "+

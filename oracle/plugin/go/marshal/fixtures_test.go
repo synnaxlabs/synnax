@@ -82,6 +82,35 @@ var _ = Describe("Shadowed Fields", func() {
 			"c.Second.Base.Meta, err = r.String()",
 			`Second: test.Second{Meta: "test_3", S: "test_4"}`,
 		),
+		Entry(
+			"in a generic struct",
+			`
+				Meta struct { m string }
+				Other struct { meta string }
+				Child struct<T?> extends Meta, Other {
+					c string
+					t T?
+				}
+			`,
+			"w.String(c.Other.Meta)",
+			"c.Other.Meta, err = r.String()",
+			`Other: test.Other{Meta: "test_2"}`,
+		),
+		Entry(
+			"in a value of a generic struct with a generic parent",
+			`
+				Meta struct { m string }
+				Other struct<T?> {
+					meta  string
+					value T?
+				}
+				Child struct<T?> extends Meta, Other<T> { c string }
+				Holder struct { child Child<Meta> }
+			`,
+			"w.String(c.Other.Meta)",
+			"c.Other.Meta, err = r.String()",
+			`Other: test.Other[test.Meta]{Meta: `,
+		),
 	)
 })
 
@@ -102,7 +131,7 @@ var _ = Describe("Codec Test Imports", func() {
 	It("Should import two packages named types under two names", func() {
 		loader := NewMockFileLoader()
 		loader.Add("schemas/types", `
-			@go output "core/pkg/types"
+			@go output "core/proto/types"
 			@go marshal
 			@pb
 
@@ -140,7 +169,7 @@ var _ = Describe("Codec Test Imports", func() {
 		Expect(names).To(ContainElement("types"))
 		Expect(set.New(names...)).To(HaveLen(len(names)))
 		Expect(content).To(ContainSubstring("types.Name[test.Entry]()"))
-		Expect(content).To(ContainSubstring("Kind: pkgtypes.Kind{"))
+		Expect(content).To(ContainSubstring("Kind: prototypes.Kind{"))
 	})
 })
 

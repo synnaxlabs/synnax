@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package types_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
@@ -157,4 +158,103 @@ var _ = Describe("CanEmbed", func() {
 			}
 		`, false),
 	)
+})
+
+var _ = Describe("FieldSelector", func() {
+	const schema = `
+		@go output "core/test"
+
+		Meta struct { m string }
+		Other struct { meta string }
+		First struct extends Meta { f string }
+		Second struct extends Other { s string }
+		Plain struct extends Other { c string }
+		Sibling struct extends Meta, Other { c string }
+		Self struct { self string }
+		Owner struct extends Self { c string }
+		Deep struct extends First, Second { c string }
+		Flat struct extends Meta, Other {
+			-m
+		}
+		Names = string[]
+	`
+
+	DescribeTable("Should reach a field of a struct",
+		func(name, field, selector string, path ...string) {
+			table := MustGenerateRequest(
+				schema,
+				"test",
+				NewMockFileLoader(),
+			).Resolutions
+			typ := MustBeOK(table.Get("test." + name))
+			f := MustBeOK(lo.Find(
+				resolution.UnifiedFields(typ, table),
+				func(f resolution.Field) bool { return f.Name == field },
+			))
+			Expect(types.FieldSelector(typ, f, table)).To(Equal(selector))
+			Expect(types.EmbedPath(typ, field, table)).To(HaveExactElements(path))
+		},
+		Entry("that it declares", "Sibling", "c", "C"),
+		Entry("that no parent hides", "Plain", "meta", "Meta", "Other"),
+		Entry("that a sibling parent hides", "Sibling", "meta", "Other.Meta", "Other"),
+		Entry("that its own parent hides", "Owner", "self", "Self.Self", "Self"),
+		Entry(
+			"that the parent of a sibling hides",
+			"Deep", "meta", "Second.Other.Meta", "Second", "Other",
+		),
+		Entry("of a flattened parent", "Flat", "meta", "Meta"),
+	)
+
+	It("Should give no path for a type that is not a struct", func() {
+		table := MustGenerateRequest(schema, "test", NewMockFileLoader()).Resolutions
+		names := MustBeOK(table.Get("test.Names"))
+		Expect(types.EmbedPath(names, "meta", table)).To(BeEmpty())
+	})
+})
+
+var _ = Describe("VariantPath", func() {
+	DescribeTable("Should name the types that a variant reaches a field through",
+		func(variant int, field string, path ...string) {
+			table := MustGenerateRequest(`
+				@go output "core/test"
+
+				Root struct { root string }
+				Base struct extends Root { base string }
+				Payload struct extends Root2 { size int32 }
+				Root2 struct { depth int32 }
+				Shape union on type extends Base {
+					named Payload
+					inline { radius int32 }
+				}
+			`, "test", NewMockFileLoader()).Resolutions
+			form := resolution.MustForm[resolution.UnionForm](
+				MustBeOK(table.Get("test.Shape")),
+			)
+			Expect(types.VariantPath(form, form.Variants[variant], field, table)).
+				To(HaveExactElements(path))
+		},
+		Entry("a base field of a named payload", 0, "base", "Base"),
+		Entry("a field of the parent of a base", 0, "root", "Base", "Root"),
+		Entry("a field of a named payload", 0, "size", "Payload"),
+		Entry("a field of the parent of a payload", 0, "depth", "Payload", "Root2"),
+		Entry("a base field of an inline payload", 1, "base", "Base"),
+		Entry("a field that an inline payload declares", 1, "radius"),
+	)
+
+	It("Should reach a base field of a variant whose payload does not resolve", func() {
+		table := MustGenerateRequest(`
+			@go output "core/test"
+
+			Base struct { base string }
+		`, "test", NewMockFileLoader()).Resolutions
+		form := resolution.UnionForm{
+			Extends: []resolution.TypeRef{{Name: "test.Base"}, {Name: "test.Missing"}},
+		}
+		variant := resolution.UnionVariant{
+			Type: resolution.TypeRef{Name: "test.Missing"},
+		}
+		Expect(types.VariantPath(form, variant, "base", table)).
+			To(Equal([]string{"Base"}))
+		Expect(types.VariantPath(form, variant, "other", table)).To(BeEmpty())
+	})
 })

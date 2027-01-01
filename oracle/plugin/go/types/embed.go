@@ -106,11 +106,8 @@ func embedsName(
 		return false
 	}
 	return slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
-		embedded, ok := ref.Resolve(table)
-		if !ok {
-			return false
-		}
-		if naming.GetGoName(embedded) == goName {
+		if embedded, ok := ref.Resolve(table); ok &&
+			naming.GetGoName(embedded) == goName {
 			return true
 		}
 		base, _, ok := resolution.Dealias(ref, table)

@@ -449,6 +449,9 @@ func (r *testFileRenderer) addGenericTest(
 		if err != nil {
 			return err
 		}
+		if fieldExprs, err = b.wrapHidden(e.Type, typeArgMap, fieldExprs); err != nil {
+			return err
+		}
 		r.collectUUID(b)
 		valueExpr := b.formatComposite(b.pkgPrefix+concreteGoName, fieldExprs)
 		gte.Cases = append(gte.Cases, testCase{Name: m.name, ValueExpr: valueExpr})
@@ -1152,7 +1155,87 @@ func (b *testValueBuilder) genericFieldExprs(
 			fieldExprs = append(fieldExprs, fieldGoName+": "+expr)
 		}
 	}
-	return fieldExprs, nil
+	if !actual.Synthetic {
+		defer b.scope.enter(actual.QualifiedName)()
+	}
+	return b.wrapHidden(actual, typeArgMap, fieldExprs)
+}
+
+// wrapHidden returns the `Name: value` entries of a literal of the struct typ, whose
+// type params stand for typeArgs. An embedded parent that holds a field which another
+// embedded name hides gets a literal of its own. entries holds one entry per field.
+func (b *testValueBuilder) wrapHidden(
+	typ resolution.Type,
+	typeArgs map[string]resolution.TypeRef,
+	entries []string,
+) ([]string, error) {
+	var (
+		own      []string
+		byParent = make(map[string][]string)
+		hidden   = make(set.Set[string])
+	)
+	for _, f := range resolution.UnifiedFields(typ, b.table) {
+		i := slices.IndexFunc(entries, func(e string) bool {
+			return literalKey(e) == naming.GetFieldName(f)
+		})
+		if i < 0 {
+			continue
+		}
+		path := types.EmbedPath(typ, f.Name, b.table)
+		if len(path) == 0 {
+			own = append(own, entries[i])
+			continue
+		}
+		byParent[path[0]] = append(byParent[path[0]], entries[i])
+		if types.FieldSelector(typ, f, b.table) != naming.GetFieldName(f) {
+			hidden.Add(path[0])
+		}
+	}
+	if len(hidden) == 0 {
+		return entries, nil
+	}
+	out := make([]string, 0, len(entries))
+	for _, ref := range resolution.MustForm[resolution.StructForm](typ).Extends {
+		// A struct with a hidden field embeds its parents, so each one resolves.
+		parent, _ := ref.Resolve(b.table)
+		name := naming.GetGoName(parent)
+		if !hidden.Contains(name) {
+			out = append(out, byParent[name]...)
+			continue
+		}
+		entry, err := b.wrapParent(
+			parent, resolution.SubstituteTypeRef(ref, typeArgs), byParent[name],
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, name+": "+entry)
+	}
+	return append(out, own...), nil
+}
+
+// wrapParent returns a literal of the embedded parent that ref names.
+func (b *testValueBuilder) wrapParent(
+	parent resolution.Type,
+	ref resolution.TypeRef,
+	entries []string,
+) (string, error) {
+	goType, err := b.goTypeName(parent)
+	if err != nil {
+		return "", err
+	}
+	suffix, err := b.typeArgSuffix(ref.TypeArgs)
+	if err != nil {
+		return "", err
+	}
+	base, args := typemap.UnwrapTypeRef(parent, ref, b.table)
+	entries, err = b.wrapHidden(
+		base, resolution.TypeArgMap(resolution.TypeParams(base.Form), args), entries,
+	)
+	if err != nil {
+		return "", err
+	}
+	return b.formatComposite(goType+suffix, entries), nil
 }
 
 // unionExpr builds a wrapper literal holding the given variant with its base
