@@ -10,6 +10,10 @@
 - A modal that creates a named object starts with a title field: a bare heading input
   with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
   (4 rem) above the other fields.
+- A description follows the title as plain body text (13 px), 6 px (1 rem) below it,
+  with no label and the placeholder "Add a description". The other fields start 24 px (4
+  rem) below it. An error of the title shows between the two and moves the description
+  down.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
   that creates an item, a text button that imports the item instead (Import folder in
@@ -90,7 +94,9 @@ keeps the select.
 - A checkbox in a form has its label above it or in the label column, like every other
   field. Its box starts at the edge of the label.
 - When flags pick one of a few kinds, show one button selector with an icon per kind,
-  never a checkbox per flag. The Create channel dialog uses Data and Virtual.
+  never a checkbox per flag and never one dialog per kind. The Create channel dialog has
+  Data, Virtual, and Calculated. One button opens it, a change of kind keeps what the
+  user typed, and each kind has its own search command that opens the dialog on it.
 - Flags that depend on each other, such as TLS and CNSA 2.0, are one select of the modes
   they make, never a checkbox that shows another. The Connect a Core dialog has
   Security: None, TLS, and TLS (CNSA 2.0). A select of a few modes hides its search, and
@@ -108,9 +114,10 @@ keeps the select.
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
-  localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
-  their placeholders. A small name with no label, such as a new row on a Library page,
-  has the placeholder "Name" and an `aria-label` that says which name.
+  localhost:9092"). A modal's title field and the description under it, a search, a
+  filter, and a select prompt keep their placeholders. A small name with no label, such
+  as a new row on a Library page, has the placeholder "Name" and an `aria-label` that
+  says which name.
 - The description of a status, such as a notification, keeps its period, also after one
   sentence. See `../status.md`.
 - Fields that belong together share a row, such as a username and a password. A row is a

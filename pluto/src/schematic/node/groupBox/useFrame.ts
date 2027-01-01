@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,20 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep } from "@synnaxlabs/x";
+import { box, deep } from "@synnaxlabs/x";
 import { type NodesStore, useEqualSelector, useNodesStore } from "@xyflow/react";
 
 import { Keepout } from "@/schematic/keepout";
 import { type Config, isLaidOut } from "@/schematic/node/groupBox/config";
-import { Held, useMembers } from "@/schematic/node/groupBox/context";
+import {
+  Held,
+  Parents,
+  Seen,
+  seenIn,
+  useMembers,
+} from "@/schematic/node/groupBox/context";
 import {
   fitsNames,
   type Frame,
   frameOf,
   labelOf,
-  partBox,
+  withIconRoom,
 } from "@/schematic/node/groupBox/frame";
-import type { Item } from "@/schematic/node/groupBox/slots";
+import { drawnBox, type Item, partIn } from "@/schematic/node/groupBox/slots";
 import { Diagram } from "@/vis/diagram";
 
 export interface UseFrameParams {
@@ -44,7 +50,16 @@ export const useFrame = ({
   name,
 }: UseFrameParams): UseFrameReturn | null => {
   const members = useMembers(nodeKey);
+  const parentOf = Parents.useEntries();
+  const seen = Seen.useEntries();
+  const inside = new Map(
+    members.flatMap((k) =>
+      seen.get(k) === false ? [[k, seenIn(k, parentOf, seen)]] : [],
+    ),
+  );
   const extents = Keepout.useExtents();
+  // A tee has no extent. It is part of its lines, so a layout gives it no place.
+  const isTee = (key: string): boolean => extents != null && !extents.has(key);
   const held = new Set(Held.useMembers().map(String));
   const label = extents?.get(nodeKey)?.label;
   const measuring = extents != null && label == null && labelOf(config, name) !== "";
@@ -54,16 +69,36 @@ export const useFrame = ({
     useEqualSelector((s: NodesStore): Frame | null => {
       const self = s.nodeLookup.get(nodeKey);
       if (self == null) return null;
+      // The box of a group is its frame, which holds the names of its parts.
+      const boxOf = (key: string): box.Box | null => {
+        const node = s.nodeLookup.get(key);
+        if (node?.measured.width == null) return null;
+        const body = Diagram.internalNodeBox(node);
+        return seen.has(key) ? drawnBox({ box: body, reach: extents?.get(key) }) : body;
+      };
       const parts: Item[] = [];
       for (const key of members) {
-        const node = s.nodeLookup.get(key);
-        if (node?.measured.width == null) continue;
-        const body = Diagram.internalNodeBox(node);
+        const b = boxOf(key);
+        if (b == null) continue;
+        if (laidOut && isTee(key)) continue;
         const extent = extents?.get(key);
-        // A tee has no extent. It is part of its lines, so a layout gives it no place.
-        if (laidOut && extents != null && extent == null) continue;
+        if (seen.has(key)) {
+          const bodies = (inside.get(key) ?? []).flatMap((k) =>
+            isTee(k) ? [] : (boxOf(k) ?? []),
+          );
+          parts.push({
+            key,
+            ...(bodies.length > 0 ? partIn(b, box.bound(bodies)) : { box: b }),
+          });
+          continue;
+        }
         const icon = laidOut ? extent?.icon : undefined;
-        parts.push({ key, box: names ? partBox(body, extent, icon) : body });
+        parts.push({
+          key,
+          box: b,
+          reach: names ? withIconRoom(extent, icon) : undefined,
+          tee: isTee(key),
+        });
       }
       const position = self.internals.positionAbsolute;
       return frameOf({ config, name, position, parts, label, held });
