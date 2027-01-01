@@ -145,13 +145,22 @@ describe("Tank display form", () => {
     ]);
   });
 
-  it("should offer no readout and no scale for a jacket", () => {
-    const { queryByRole } = renderTab(
-      create({ jacketCoverage: 60, readoutVisible: true, scaleVisible: true }),
+  it("should offer a jacket its fill, with no readout and no scale", async () => {
+    const { getByRole, queryByRole, queryByText, value } = renderTab(
+      create({
+        jacketCoverage: 60,
+        levelHidden: true,
+        readoutVisible: true,
+        scaleVisible: true,
+      }),
       wrapper,
     );
-    for (const name of DISPLAY) expect(queryByRole("checkbox", { name })).toBeNull();
+    for (const name of ["Readout", "Scale", "Scale numbers"])
+      expect(queryByRole("checkbox", { name })).toBeNull();
+    expect(queryByText("Scale side")).toBeNull();
     expect(queryByRole("tab", { name: "Redline" })).toBeNull();
+    fireEvent.click(getByRole("checkbox", { name: "Fill" }));
+    await waitFor(() => expect(value(path.levelHidden)).toBe(false));
   });
 
   it("should turn the readout and the scale on apart from each other", async () => {

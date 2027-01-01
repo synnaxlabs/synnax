@@ -274,10 +274,8 @@ const SideField = (): ReactElement => (
   </Base.Field>
 );
 
-/** DisplaySection picks what a tank shows of its level. */
-const DisplaySection = (): ReactElement => (
-  <Base.Section title="Display">
-    <Form.NegatedSwitchField path={path.levelHidden} label="Fill" padHelpText={false} />
+const IndicatorFields = (): ReactElement => (
+  <>
     <Base.SwitchField path={path.readoutVisible} label="Readout" padHelpText={false} />
     <Base.SwitchField path={path.scaleVisible} label="Scale" padHelpText={false} />
     {Base.useFieldValue(path.scaleVisible) && (
@@ -290,6 +288,19 @@ const DisplaySection = (): ReactElement => (
         />
       </>
     )}
+  </>
+);
+
+interface DisplaySectionProps {
+  /** Whether the tank can show a readout and a scale. */
+  indicates: boolean;
+}
+
+/** DisplaySection picks what a tank shows of its level. */
+const DisplaySection = ({ indicates }: DisplaySectionProps): ReactElement => (
+  <Base.Section title="Display">
+    <Form.NegatedSwitchField path={path.levelHidden} label="Fill" padHelpText={false} />
+    {indicates && <IndicatorFields />}
   </Base.Section>
 );
 
@@ -337,7 +348,7 @@ export const TankForm = ({
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Base.Sections x>
-          {indicates && <DisplaySection />}
+          {reads && <DisplaySection indicates={indicates} />}
           <Base.Section title="Appearance">
             <Form.ColorField path={path.strokeColor} label="Stroke" />
             <Form.FillField />
