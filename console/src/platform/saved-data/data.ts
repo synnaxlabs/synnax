@@ -144,6 +144,19 @@ const answer = async <T>(
   }
 };
 
+/** @returns the answer for a value that came now, without a load. */
+const answerNow = <T>(
+  key: string,
+  version: string | undefined,
+  value: T,
+): Omit<Answer<T>, "took"> => ({
+  key,
+  version,
+  at: performance.now(),
+  value,
+  last: value,
+});
+
 /** Adds to a failed answer what stays of the one before it. */
 const keep = <T>(failed: Answer<T>, prev?: Answer<T>): Answer<T> => {
   const same = prev?.key === failed.key && prev.version === failed.version;
@@ -193,11 +206,9 @@ export const useLoaded = <T>(
   );
   const retry = () => setAttempt((n) => n + 1);
   const update = (value: T) => {
-    const at = performance.now();
-    setState((prev) => {
-      if (prev == null || prev.key !== key) return prev;
-      return { key, version, at, took: prev.took, value, last: value };
-    });
+    if (key == null) return;
+    const next = answerNow(key, version, value);
+    setState((prev) => (prev?.key === key ? { ...next, took: prev.took } : prev));
   };
   let delay: number | undefined;
   if (refresh instanceof TimeSpan) delay = refresh.milliseconds;
