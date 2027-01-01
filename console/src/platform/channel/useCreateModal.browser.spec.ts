@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,7 @@ import { createActiveState } from "@/platform/project/testutil";
 import {
   CaptureStatuses,
   createTestClientWithGrants,
+  getInputItem,
   pickOption,
   resizePage,
 } from "@/testutil";
@@ -554,6 +555,44 @@ describe("useCreateModal", () => {
       await clickCreate();
       expect(await screen.findByText(/^Failed to create channel/)).toBeTruthy();
       expect(findButton("Create").className).not.toContain("lyra--status-error");
+    });
+  });
+
+  describe("description", () => {
+    const gapBetween = (above: HTMLElement, below: HTMLElement): number =>
+      below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+
+    it("should sit right under the name, and under an error of the name", async () => {
+      await openModal();
+      const name = screen.getByPlaceholderText("Channel name");
+      const description = screen.getByRole("textbox", { name: "Description" });
+      const gap = gapBetween(name, description);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap * 2).toBeLessThan(gapBetween(description, getInputItem("Kind")));
+      await clickCreate();
+      const error = await screen.findByText("Name is required");
+      expect(gapBetween(name, error)).toBeGreaterThanOrEqual(0);
+      expect(gapBetween(error, description)).toBeGreaterThanOrEqual(0);
+    });
+
+    it("should show its error at the edge of its text and move no field", async () => {
+      await openModal();
+      const name = screen.getByPlaceholderText("Channel name");
+      const description = screen.getByRole("textbox", { name: "Description" });
+      const gap = gapBetween(description, getKind("Data"));
+      setDescription("a".repeat(1025));
+      await clickCreate();
+      const error = await screen.findByText(
+        "Description must be at most 1024 characters long",
+      );
+      // The dialog can still be opening at the first measurement, at 98% of its size.
+      expect(gapBetween(description, getKind("Data"))).toBeCloseTo(gap, -1);
+      await waitFor(() =>
+        expect(error.getBoundingClientRect().left).toBeCloseTo(
+          name.getBoundingClientRect().left,
+          0,
+        ),
+      );
     });
   });
 
