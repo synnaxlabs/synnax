@@ -20,6 +20,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"maps"
 	"runtime"
@@ -213,7 +214,7 @@ func sourcesEqual(a, b map[string][]byte) bool {
 		return false
 	}
 	for p, ab := range a {
-		if bb, ok := b[p]; !ok || string(ab) != string(bb) {
+		if bb, ok := b[p]; !ok || !bytes.Equal(ab, bb) {
 			return false
 		}
 	}
