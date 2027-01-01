@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,10 +20,11 @@ import {
 import type { Synchronizer } from "@/session/synchronizer";
 
 const syncRanges: Synchronizer.Callbacks<StoreState, Action> = {
-  reconcile: async ({ client, store }) => {
+  reconcile: async ({ client, store, ended }) => {
     const keys = store.getState().range.ranges.map(({ key }) => key);
     if (keys.length === 0) return;
     const found = await client.ranges.retrieve({ key: keys });
+    if (ended()) return;
     const foundKeys = new Set(found.map(({ key }) => key));
     const missing = keys.filter((key) => !foundKeys.has(key));
     if (missing.length > 0) store.dispatch(remove({ keys: missing }));

@@ -22,7 +22,8 @@ import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
-import type { Device } from "@/platform/device";
+import { createTestSink } from "@/platform/analytics/testutil";
+import { Device } from "@/platform/device";
 import {
   findButton,
   findLastButton,
@@ -51,7 +52,7 @@ import {
 
 const client = createTestClient();
 
-const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
+const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 
 const DEPRECATED_POLICY_WARNING =
   "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
@@ -66,10 +67,11 @@ const openOnRunningRack = async (
     type: OPCUA.Device.SCAN_TYPE,
     config: {},
   });
+  const analytics = createTestSink();
   const { result } = await renderModalOpener(
     OPCUA.Server.useConnectModal,
     [(await createParams?.(running.key)) ?? { rack: running.key }],
-    { client: as },
+    { client: as, analytics },
   );
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
@@ -77,7 +79,7 @@ const openOnRunningRack = async (
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: uniqueName("opcua_server") },
     });
-  return { scan, result };
+  return { scan, result, analytics };
 };
 
 const DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
@@ -266,7 +268,7 @@ const listEndpoints = async (scan: task.Task): Promise<HTMLElement> => {
 
 describe("OPCUA.Server.useConnectModal", () => {
   it("should create the server once the Driver connects to it", async () => {
-    const { scan, result } = await openOnRunningRack();
+    const { scan, result, analytics } = await openOnRunningRack();
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
     pressSubmit();
     const cmd = await answered;
@@ -282,6 +284,9 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.opcua.servers.retrieve({ key });
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
+    expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+      integration: "opcua",
+    });
   });
 
   it("should say what the closed section of a server holds", async () => {
@@ -526,7 +531,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       const cmd = await awaitCommand(
         streamer,
         scan.key,
-        OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE,
+        Device.TEST_CONNECTION_COMMAND_TYPE,
       );
       fireEvent.change(screen.getByLabelText(/^Endpoint/), {
         target: { value: "opc.tcp://other:4840" },
@@ -664,6 +669,19 @@ describe("OPCUA.Server.useConnectModal", () => {
       connection.security.serverTrust.certificate,
     );
     expect(pinned).toMatchObject({ source: "stored", pem: SERVER_CERTIFICATE.pem });
+  });
+
+  it("should name a trusted certificate without the space before a server name", async () => {
+    const { scan, result } = await openOnRunningRack();
+    const name = uniqueName("opcua_server");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: ` ${name}` } });
+    fireEvent.click(screen.getByText("Sign"));
+    await offerCertificate(scan);
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    await result();
+    expect(await retrieveByName(`${name} server certificate`)).toHaveLength(1);
   });
 
   it("should delete a trusted certificate when its save fails", async () => {

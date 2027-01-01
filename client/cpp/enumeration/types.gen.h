@@ -19,6 +19,7 @@
 
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
@@ -135,7 +136,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the enumeration at the position, when the order sorts
     /// by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -157,7 +158,7 @@ struct Enumeration {
     /// in its project.
     ::x::handle::Handle handle = "";
     /// @brief name is the name of the enumeration.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief entries are the states of the enumeration.
     std::vector<Entry> entries = {};
     /// @brief uses are the resources that use the enumeration and that the caller can

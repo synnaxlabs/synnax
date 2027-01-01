@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { LinePlot } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/lineplot/ContextMenu";
+import { Fields } from "@/feature/lineplot/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
@@ -23,6 +24,7 @@ const tree = Group.createPanelTree({
   useUpdate: LinePlot.useRename,
   ContextMenu,
   retriever: (client) => client.linePlots,
+  Fields,
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

@@ -17,11 +17,15 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"net"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
+	"github.com/synnaxlabs/x/stringer"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Failure is an error that answers a command with a status message and description.
@@ -34,6 +38,21 @@ type Failure struct {
 
 // Error implements error.
 func (f Failure) Error() string { return f.Message + ": " + f.Description }
+
+// SettingsFailure returns the Failure for err, the reason that the settings of a kind
+// of device, such as a broker, cannot open a connection.
+func SettingsFailure(kind string, err error) Failure {
+	reason := task.ErrorText(err)
+	// A field path keeps its case.
+	if _, ok := errors.AsType[validate.PathError](err); !ok {
+		reason = stringer.Sentence(reason)
+	}
+	return Failure{
+		Message: "Invalid " + kind + " settings",
+		Description: strings.TrimSuffix(reason, ".") + ". Edit the " + kind +
+			" settings.",
+	}
+}
 
 // Handshake runs a TLS handshake with cfg on conn, a connection to addr. It returns a
 // Failure that says why the handshake failed. A cfg with no server name takes the host
@@ -49,7 +68,7 @@ func Handshake(ctx context.Context, conn net.Conn, addr string, cfg *tls.Config)
 	if err == nil {
 		return nil
 	}
-	if f, ok := certificateFailure(err); ok {
+	if f, ok := CertificateFailure(err); ok {
 		return f
 	}
 	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
@@ -69,9 +88,9 @@ func Handshake(ctx context.Context, conn net.Conn, addr string, cfg *tls.Config)
 	}
 }
 
-// certificateFailure returns the Failure for a handshake error that rejects the
+// CertificateFailure returns the Failure for a handshake error that rejects the
 // certificate of the server, and reports whether err is such an error.
-func certificateFailure(err error) (Failure, bool) {
+func CertificateFailure(err error) (Failure, bool) {
 	const rejected = "The certificate was rejected: %s. "
 	var (
 		authority    x509.UnknownAuthorityError

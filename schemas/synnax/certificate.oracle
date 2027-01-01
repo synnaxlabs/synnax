@@ -62,7 +62,7 @@ Base struct {
         @index sibling
         @search
     }
-    name   string         {
+    name   resource.Name  {
         @doc value     "is a human-readable name for the certificate."
         @index sibling
         @index sorted
