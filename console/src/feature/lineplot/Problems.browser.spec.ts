@@ -63,35 +63,38 @@ const Tab = (): ReactElement =>
 
 interface Options {
   legendHidden?: boolean;
-  /** Whether the Core deleted the channel of the line. */
-  deleted?: boolean;
+  /** How many lines the plot has, each on a channel that the Core deleted. */
+  deleted?: number;
   as?: Synnax;
 }
 
-/** Renders a plot of one line whose channel stopped or was deleted. */
+/** Renders a plot of one line whose channel stopped, or of lines that lost theirs. */
 const setup = async ({
   legendHidden = false,
-  deleted = false,
+  deleted = 0,
   as,
 }: Options = {}): Promise<void> => {
-  const { key: data } = await client.channels.create({
-    name: uniqueName("pressure"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
-  });
+  const channels = await client.channels.create(
+    Array.from({ length: Math.max(deleted, 1) }, () => ({
+      name: uniqueName("pressure"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    })),
+  );
+  const keys = channels.map(({ key }) => key);
   await renderLinePlot(inPointer(Tab), {
     linePlot: {
-      channels: { y1: [data] },
+      channels: { y1: keys },
       ranges: [LAST_MINUTE],
       legend: { hidden: legendHidden },
     },
-    additionalRegistry: createStubRegistry({ loss: deleted ? "deleted" : "stale" }),
+    additionalRegistry: createStubRegistry({ loss: deleted > 0 ? "deleted" : "stale" }),
     preloadedState: (key) => createPreloadedState(key),
     visible: true,
     connectionStatus: CONNECTED,
     as,
   });
-  if (deleted) await client.channels.delete(data);
+  if (deleted > 0) await client.channels.delete(keys);
 };
 
 const findCount = async (): Promise<HTMLElement> =>
@@ -136,16 +139,19 @@ describe("LinePlot problems", () => {
     await expect.poll(reasons, TIMEOUT).toBe(1);
   });
 
-  it("should name the axis of a deleted channel, and say once that it is deleted", async () => {
-    await setup({ deleted: true });
-    await userEvent.click(await findCount());
-    const line = await screen.findByRole(
-      "button",
-      { name: /Deleted channel/ },
-      TIMEOUT,
-    );
-    await expect.poll(() => line.textContent).toBe("Deleted channelY11");
-  });
+  it.each([1, 2])(
+    "should name the axis of %d deleted channels once, with their count",
+    async (deleted) => {
+      await setup({ deleted });
+      await userEvent.click(await findCount());
+      const line = await screen.findByRole(
+        "button",
+        { name: /Deleted channel/ },
+        TIMEOUT,
+      );
+      await expect.poll(() => line.textContent).toBe(`Deleted channelY1${deleted}`);
+    },
+  );
 
   it("should keep the count while its list is open", async () => {
     await setup();
