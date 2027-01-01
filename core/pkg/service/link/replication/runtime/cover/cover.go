@@ -150,7 +150,7 @@ func (c *Coverage) decide() (crosses bool) {
 			c.undecided = append(c.undecided, u)
 			continue
 		}
-		wasInForce := u.until == 0 || p.Seq < u.until
+		wasInForce := true
 		if wasInForce && p.crosses(u.channel) &&
 			c.deletes.Add(u.channel, u.timeRange, u.end) {
 			crosses = true
