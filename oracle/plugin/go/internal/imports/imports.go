@@ -88,8 +88,7 @@ func (m *Manager) AddInternal(alias, path string) {
 
 // Conflicts returns, per alias, the sorted set of distinct import paths that requested
 // it. An external import requests its package name, so the result holds each import
-// that
-// NonStdImports drops. Empty when every alias maps to exactly one path.
+// that NonStdImports drops. Empty when every alias maps to exactly one path.
 func (m *Manager) Conflicts() map[string][]string {
 	paths := make(map[string]set.Set[string], len(m.conflicts))
 	for alias, conflict := range m.conflicts {
@@ -162,8 +161,7 @@ func (m *Manager) StdImports() []string {
 
 // NonStdImports returns every non-standard-library import — plain external paths and
 // aliased internal ones alike — sorted by path. An external import whose package name
-// is claimed by an internal alias is dropped: the internal package shadows it, and
-// selectors resolve through the alias instead.
+// is claimed by an internal alias is dropped, and Conflicts reports it.
 func (m *Manager) NonStdImports() []InternalImportData {
 	result := make([]InternalImportData, 0, len(m.external)+len(m.internal))
 	for imp := range m.external {
