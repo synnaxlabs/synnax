@@ -272,9 +272,10 @@
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
-  edits, so its colors show. Yellow says that data is lost, and gray says that a part
-  was never set up. A valve, a tank, a switch, or a fitting shows nothing, because many
-  drawings have parts with no channel on purpose, and a readout keeps its dashes.
+  edits, so its colors show. Yellow says that data is lost or that a command was not
+  applied, and gray says that a part was never set up. A valve, a tank, a switch, or a
+  fitting shows nothing, because many drawings have parts with no channel on purpose,
+  and a readout keeps its dashes.
 - Rejected for a part with no channel: a "No channel" text under it, a yellow, blue, or
   violet badge, and a plug icon, which is too complex at 12 px and means Disconnect in
   the account menu.
@@ -413,6 +414,37 @@
   command channel reports.
 - A sent value never shows as the state.
 
+## The wait for a device
+
+- After a person presses a control, a light goes round its outline until the device
+  responds. It starts after 0.2 seconds, so a fast device shows no light, and stops 5
+  seconds after the press. A second press gives it 5 seconds more, with no gap.
+- It shows only for a press by the person at this Console. A command of an automation or
+  of another person shows only the real state. It ends when another command follows on
+  the channel or when another takes control, because the device then answers another
+  command. It also ends when a person picks another channel for the control, because the
+  command never went there. A press is not kept: a schematic that a person opens again
+  shows no light for it.
+- The device has responded when the state agrees with what was sent ("What a control
+  shows"). The state of a button agrees when it is on. A release of a momentary button
+  ends the wait. A control with no state channel shows no light.
+- A yellow warning badge, "Not applied", shows after 5 seconds only when the value did
+  not move toward the target: a number that moved at most 5% of the asked change, or the
+  same entry or text as at the press. A number on its way shows nothing. A valve that
+  reports only Open and Closed and takes longer than 5 seconds shows the badge until it
+  arrives. The badge goes when the value arrives, or with the next command. It is not in
+  the list of lost data, because the data is there.
+- The light follows the line of the body: every arm of a valve, the track of a switch,
+  the button without its strip, the whole field of a setpoint, a select, or an input,
+  and the box of any other symbol. It is the color of the part. With no color, a symbol
+  that is a drawing, such as a valve, has a light in the color of its lines, and any
+  other control has one in the primary color. On a filled button it contrasts with the
+  fill. The outline of a valve or a switch and the lines of a colored field turn gray
+  under it, so the light stands out. Nothing moves and nothing changes size.
+- Only `stroke-dashoffset` moves. WebKit gives an element that animates its opacity or
+  its transform a drawing layer of its own, which blurs a schematic above 100% zoom.
+  With reduced motion, the light is a still line round the whole outline.
+
 ## Control cells of a table
 
 - Four cells send commands: Button, Switch, Setpoint, and Select.
@@ -424,9 +456,14 @@
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
   beside them. Both widths follow the size of its text. Its step buttons go first, so a
-  new step never hides the state. A change of type widens a column that is too narrow.
+  new step never hides the state. A change of type, and an edit or a paste that makes a
+  cell need more room, such as a step or a larger size, widen a column that is too
+  narrow. A fill widens it at most to the width of the column that it repeats.
 - A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
+- The light of a wait goes round the control, as on a schematic, and "Not applied" shows
+  in the corner of the stale badge, beside it when both show. A setpoint too narrow for
+  its state still waits for it.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
   press, and nothing when the text is not a number.
@@ -1078,6 +1115,11 @@
   others keep the parts in line with one gap, 12 px until a person sets it, and align
   them to the start, the center, or the end. A grid sets its columns, and starts about
   as wide as it is tall.
+- The bodies of the parts line up, not their names, so a pipe between two of them stays
+  straight. A name, a readout, or a placed control icon that reaches past a body gets
+  its own room, and the gap starts after it, so no name draws over the next part. A
+  group inside another lines up by its frame when it has a fill, a border, or a label,
+  and else by the parts in it, as nobody sees that frame.
 - The order of the parts comes from where they sit, so a drag changes it. A tee is part
   of its lines, so it takes no place and does not join a layout.
 - While a person drags a part, it stays under the pointer and the other parts make room.

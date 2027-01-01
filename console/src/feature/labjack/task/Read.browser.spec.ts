@@ -1292,21 +1292,21 @@ describe("Read channel field", () => {
     );
   });
 
-  it("should create new channels in the folder of the task", async () => {
+  it("should create a new channel in the folder that its name gives", async () => {
     const folder = await client.groups.create({
       name: uniqueName("lj_folder"),
       scope: "channel",
     });
-    const { draft, container } = await openField([createAnalogReadChannel("AIN0")]);
-    await selectFromDropdown("No folder", folder.name, "Search folders...");
-    const { config, channelGroup } = await deployAndAwaitTask(
+    const { draft, container } = await openField([
+      createAnalogReadChannel("AIN0", { name: `${folder.name}.level` }),
+    ]);
+    const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       LabJack.Task.READ_SCHEMAS,
     );
-    expect(channelGroup).toBe(folder.key);
     const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.group).toBe(folder.key);
+    expect([created.handle, created.group]).toEqual(["level", folder.key]);
   });
 });

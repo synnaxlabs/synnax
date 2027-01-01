@@ -28,12 +28,7 @@ import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
 
-const Properties = (): ReactElement => (
-  <>
-    <Camera.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = (): ReactElement => <Camera.Select />;
 
 const Content = (): ReactElement => {
   const savingDisabled = PForm.useFieldValue(path.config.dataSavingDisabled);

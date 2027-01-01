@@ -191,13 +191,13 @@ func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
 	if len(added) > 0 {
 		w.dispatcher.WithDispatchKey("").Attach(w.tx, key, added...)
 	}
-	w.resyncs.Add(w.tx, key)
+	w.resyncs.add(w.tx, key)
 	if moved {
 		w.pathChanges.Add(w.tx, struct{}{})
 		return
 	}
 	if module && (containsTextEdit(acts) || followsUnit(acts)) {
-		w.editedModules.Add(w.tx, key)
+		w.editedModules.add(w.tx, key)
 	}
 }
 
@@ -205,10 +205,10 @@ func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
 // pending resync of each Arc that c deleted. It runs only for a commit, so a denied or
 // failed write changes neither.
 func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
-	for _, key := range s.resyncs.Of(c) {
+	for _, key := range s.resyncs.attachment.Of(c) {
 		trigger(s.cfg.L, s.taskSync, syncKey{arc: key})
 	}
-	for _, key := range s.editedModules.Of(c) {
+	for _, key := range s.editedModules.attachment.Of(c) {
 		trigger(s.cfg.L, s.importerSync, key)
 	}
 	if len(s.pathChanges.Of(c)) > 0 {
@@ -216,6 +216,8 @@ func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	}
 	for _, key := range s.deletes.Of(c) {
 		s.sweeper.forget(key)
+		s.resyncs.release(key)
+		s.editedModules.release(key)
 		s.taskSync.Forget(syncKey{arc: key})
 		s.taskSync.Forget(syncKey{arc: key, fill: true})
 		s.importerSync.Forget(key)
@@ -247,7 +249,7 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 		if err != nil {
 			return err
 		}
-		return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			same, err := b.lookups.Unchanged(ctx, tx)
 			if err != nil {
 				return err
@@ -265,11 +267,27 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 				return err
 			}
 			if k.fill {
-				return s.NewWriter(tx).syncKeys(ctx, a.Base(), b)
+				err = s.NewWriter(tx).syncKeys(ctx, a.Base(), b)
+			} else {
+				err = s.NewWriter(tx).sync(ctx, a, b)
 			}
-			return s.NewWriter(tx).sync(ctx, a, b)
-		})
+			// Under the write lock, no edit can add the Arc again before the release.
+			if err == nil && b.err == nil {
+				s.resyncs.release(k.arc)
+			}
+			return err
+		}); err != nil {
+			s.resyncs.hold(k.arc)
+		}
+		return err
 	})
+}
+
+// schedule schedules the resync k of an Arc whose channel lists can differ from its
+// source.
+func (s *Service) schedule(k syncKey) {
+	s.resyncs.hold(k.arc)
+	trigger(s.cfg.L, s.taskSync, k)
 }
 
 // StoreLists stores the channel lists of every Arc in tx from its stored text. An Arc
@@ -302,9 +320,9 @@ func (s *Service) FillLists(ctx context.Context) error {
 		return err
 	}
 	for _, a := range arcs {
-		if err := s.taskSync.Trigger(
-			syncKey{arc: a.Base().Key, fill: true},
-		); err != nil {
+		key := a.Base().Key
+		s.resyncs.hold(key)
+		if err := s.taskSync.Trigger(syncKey{arc: key, fill: true}); err != nil {
 			return err
 		}
 	}
@@ -323,7 +341,10 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 			ctx, s.cfg.DB, modulePath{project: a.Base().Project, path: path},
 		)
 		for _, k := range keys {
-			trigger(s.cfg.L, s.taskSync, syncKey{arc: k})
+			s.schedule(syncKey{arc: k})
+		}
+		if err == nil {
+			s.editedModules.release(key)
 		}
 		return err
 	})

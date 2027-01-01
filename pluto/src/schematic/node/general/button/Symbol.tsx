@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,20 +47,31 @@ export const Symbol = ({
   const resolve = Color.useResolve();
   const sink = aetherControl.setChannelValue({ channel: commandChannel });
   const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
-  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard });
   const reported = Button.useReported({
     aetherKey: `${nodeKey}-state`,
     stateChannel,
     enumeration,
     stalenessTimeout,
   });
+  const gone = Channel.useDeletedKeys([commandChannel, stateChannel]);
+  const { wait, ...presses } = Button.useWait({
+    aetherKey: `${nodeKey}-command`,
+    commandChannel,
+    stateChannel,
+    deleted: gone.has(stateChannel),
+    mode,
+    lost: taken,
+    on: reported.on,
+    received: reported.received,
+  });
+  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard, ...presses });
   const reports = primitive.isNonZero(stateChannel);
   Keepout.useRefit(nodeKey, reports);
-  const gone = Channel.useDeletedKeys([commandChannel, stateChannel]);
   // A button still works without its state, as it must for a stop button.
   const deleted = gone.has(commandChannel);
   const { stale, received, unmatched } = reported;
   const unset = primitive.isZero(commandChannel);
+  const unapplied = wait === "unapplied";
   // A person styles a button before it has a channel, so its colors show meanwhile.
   const { editable } = Diagram.useContext();
   const text = label.text || name;
@@ -99,8 +110,8 @@ export const Symbol = ({
         channels={[commandChannel]}
         deleted={deleted}
       />
-      {(unset || Problem.isShown(report)) && (
-        <Indicator.Named {...report} beside="body" />
+      {(unset || unapplied || Problem.isShown(report)) && (
+        <Indicator.Named {...report} unapplied={unapplied} beside="body" />
       )}
       <Primitive.Button
         label={label}
@@ -111,6 +122,7 @@ export const Symbol = ({
         {...handlers}
         {...rest}
         state={reports ? reported : undefined}
+        waiting={wait === "waiting"}
         disabled={deleted || (unset && !editable)}
       />
     </Grid.Grid>

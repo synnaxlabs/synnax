@@ -232,7 +232,9 @@ func (fo *encoderFileOutput) addStructCodec(
 			})
 		}
 	}
-	fields := resolution.UnifiedFields(e.Type, b.table)
+	fields := substituteDefaultTypeParams(
+		form, resolution.UnifiedFields(e.Type, b.table),
+	)
 	if len(typeParams) == 0 {
 		recv, err := b.processReceiverFields(e, fields)
 		if err != nil {

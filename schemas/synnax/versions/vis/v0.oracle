@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -128,10 +128,10 @@ GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
         """
         @validate min 1
     }
-    limits_width   uint16?           {
+    redline_width  uint16?           {
         @doc value    """
-            is the thickness of the limits in pixels when they draw beside the bar.
-            Absent takes it from the size.
+            is the thickness of the redline in pixels, beside the bar or alone. Absent
+            takes it from the size.
         """
         @validate min 1
     }

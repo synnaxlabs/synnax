@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type Drawn,
+  ICON_ROOM,
   type Part,
   place,
   scaleIcon,
@@ -40,6 +41,11 @@ const placeOne = (part: Part, drawn: Partial<Drawn> = {}, scale = 1) =>
 describe("schematic/control/placement", () => {
   it("should sit below a body with no readout, in the pixels of its node", () => {
     expect(placeOne(VALVE)).toEqual({ x: 10, y: 44 });
+  });
+
+  it("should take ICON_ROOM above a body whose other sides are not free", () => {
+    const texts = [box(0, 100, 400, 300)];
+    expect(placeOne(VALVE, { texts })).toEqual({ x: 10, y: -ICON_ROOM });
   });
 
   it("should sit to the right of the readout", () => {

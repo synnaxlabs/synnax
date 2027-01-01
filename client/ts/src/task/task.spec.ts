@@ -353,64 +353,16 @@ describe("Task", async () => {
       await client.tasks.configure({ key, name, config, type, rack: other.key });
       expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
     });
-    describe("channel folder", () => {
-      const createFolder = async () =>
-        await client.groups.create({ name: `Folder ${id.create()}`, scope: "channel" });
-      const base = () => ({
-        name: `task-configure-folder ${id.create()}`,
+    it("should create a task that was deleted after the read", async () => {
+      const held = await client.tasks.configure({
+        name: `task-configure-deleted ${id.create()}`,
         rack: testRack.key,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
-      const storedFolder = async (key: task.Key) =>
-        (await createTestClient().tasks.retrieve(key)).channelGroup;
-
-      it("should set each folder that the caller gives", async () => {
-        const [first, second] = [await createFolder(), await createFolder()];
-        const { key } = await client.tasks.configure({
-          ...base(),
-          channelGroup: first.key,
-        });
-        expect(await storedFolder(key)).toBe(first.key);
-        await client.tasks.configure({ ...base(), key, channelGroup: second.key });
-        expect(await storedFolder(key)).toBe(second.key);
-      });
-      it("should keep a folder that another user set after the read", async () => {
-        const [first, second] = [await createFolder(), await createFolder()];
-        const held = await client.tasks.configure({
-          ...base(),
-          channelGroup: first.key,
-        });
-        await writer.tasks.configure({
-          ...base(),
-          key: held.key,
-          channelGroup: second.key,
-        });
-        await client.tasks.configure(held);
-        expect(await storedFolder(held.key)).toBe(second.key);
-      });
-      it("should create a task that was deleted after the read in its folder", async () => {
-        const folder = await createFolder();
-        const held = await client.tasks.configure({
-          ...base(),
-          channelGroup: folder.key,
-        });
-        await client.tasks.delete(held.key);
-        await client.tasks.configure(held);
-        expect(await storedFolder(held.key)).toBe(folder.key);
-      });
-      it("should save a task whose folder was deleted after the read", async () => {
-        const folder = await createFolder();
-        const held = await client.tasks.configure({
-          ...base(),
-          channelGroup: folder.key,
-        });
-        await writer.groups.delete(folder.key);
-        held.config = { routingKey: OTHER_ROUTING_KEY };
-        const { config } = await client.tasks.configure(held);
-        expect(config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
-        expect(await storedFolder(held.key)).toBeUndefined();
-      });
+      await client.tasks.delete(held.key);
+      await client.tasks.configure(held);
+      expect((await createTestClient().tasks.retrieve(held.key)).name).toBe(held.name);
     });
     describe("with schemas", () => {
       const schemas = {
@@ -577,23 +529,6 @@ describe("Task", async () => {
         expect((await client.channels.retrieve(b)).handle).toBe(
           `${dev.identifier}_ain1`,
         );
-      });
-
-      it("should make new channels in the folder of the task", async () => {
-        const dev = await createDevice();
-        const folder = await client.groups.create({
-          name: `task-folder ${id.create()}`,
-          scope: "channel",
-        });
-        const configured = await client.tasks.configure({
-          name: `task-provision-folder ${id.create()}`,
-          type: "labjack_read",
-          channelGroup: folder.key,
-          config: { device: dev.key, channels: [analog("a", "AIN0")] },
-        });
-        expect(configured.channelGroup).toBe(folder.key);
-        const [made] = channelsOf(configured);
-        expect((await client.channels.retrieve(made)).group).toBe(folder.key);
       });
 
       it("should make a new channel in the folder that its name gives", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -164,9 +164,6 @@ const Filled = (props: VesselProps): ReactElement => {
       width: dims.width - OVERLAP * 2,
       height: dims.height - OVERLAP * 2,
     }),
-    direction: "y",
-    externalScale: true,
-    showSurface: true,
     outline:
       covers.length === 0
         ? level(outer, dims, Tube.WALL)
