@@ -91,18 +91,18 @@ interface SetpointWidths {
 
 /** The least widths in px of a setpoint with no steps, by the size of its text. */
 export const SETPOINT_WIDTHS: Record<text.Level, SetpointWidths> = {
-  tiny: { number: 110, units: 140, state: 240 },
-  small: { number: 110, units: 140, state: 240 },
-  p: { number: 130, units: 170, state: 250 },
-  h5: { number: 130, units: 170, state: 260 },
-  h4: { number: 140, units: 180, state: 280 },
-  h3: { number: 160, units: 210, state: 330 },
-  h2: { number: 190, units: 240, state: 380 },
-  h1: { number: 210, units: 270, state: 430 },
+  tiny: { number: 110, units: 140, state: 230 },
+  small: { number: 110, units: 140, state: 230 },
+  p: { number: 130, units: 170, state: 240 },
+  h5: { number: 130, units: 170, state: 240 },
+  h4: { number: 140, units: 180, state: 270 },
+  h3: { number: 160, units: 210, state: 320 },
+  h2: { number: 190, units: 240, state: 370 },
+  h1: { number: 210, units: 270, state: 420 },
 };
 
-const STEP_SIDES = 30;
-const STEP_DIGIT = 7;
+const STEP_SIDES = 27;
+const STEP_DIGIT = 7.5;
 
 // The width in px that the two step buttons take. The page sizes each to its number.
 const stepsWidth = (step?: number): number =>
@@ -120,6 +120,8 @@ const COLOR = CSS.variable("symbol-color");
 const PADDING = 6;
 const ICON_SIZE = 20;
 const STATE_PART = 0.4;
+// The space before the state, in theme base sizes, as the style sheet pads the name of one.
+const STATE_SIDE = 1.5;
 
 // The state takes a part of the width that the icon and the step buttons leave. The
 // canvas draws a number there, so the page takes its size from here too.
@@ -482,6 +484,7 @@ const useNumberState = ({
       color: theme.mutedTextOn(t, fill),
     },
     location: location.CENTER_LEFT,
+    side: STATE_SIDE * t.sizes.base,
     clip: true,
     asked,
     placeholder: Readout.PLACEHOLDER,

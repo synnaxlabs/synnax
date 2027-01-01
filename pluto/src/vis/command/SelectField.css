@@ -19,3 +19,9 @@
     flex: 1 1 auto;
     min-width: 0;
 }
+
+/* A name starts where the value that the device reports does, and where a number in a
+   setpoint does. */
+.pluto-command-select .pluto-command-field__control {
+    padding: 0 1.5rem;
+}

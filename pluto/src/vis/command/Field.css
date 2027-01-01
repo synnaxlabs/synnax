@@ -23,6 +23,7 @@
 
     .pluto-command-field__set {
         margin-left: 0;
+        padding: 0 1.5rem;
         border-left-width: 0;
     }
 
@@ -32,6 +33,13 @@
         height: auto;
         padding: 0 1.25rem;
         gap: 0.5rem;
+    }
+
+    /* Quieter than the sign and the number between the two. */
+    .pluto-command-field__step-size {
+        font-size: max(2rem, 0.85em);
+        font-weight: 450;
+        color: var(--pluto-gray-l9);
     }
 
     &:not(.pluto--disabled) :is(.pluto-command-field__set, .pluto-command-field__step) {
@@ -47,6 +55,10 @@
     /* A step that waits for the typed value keeps its surface. */
     &:not(.pluto--disabled) .pluto-command-field__step[aria-disabled="true"] {
         --pluto-btn-text-color: var(--pluto-gray-l7);
+
+        .pluto-command-field__step-size {
+            color: inherit;
+        }
     }
 
     &.pluto--colored:not(.pluto--disabled) {
@@ -148,8 +160,13 @@
             min-width: min-content;
         }
 
+        /* A cut number can read as another number. A digit of one width is wider than the
+           zero that ch measures. */
         .pluto-command-field__control input {
-            min-width: 4ch;
+            min-width: calc(
+                max(4, var(--pluto-command-field-digits, 0)) * 1.1ch + 1.5rem
+            );
+            padding-right: 0;
         }
     }
 

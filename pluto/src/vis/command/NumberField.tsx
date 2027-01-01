@@ -9,7 +9,6 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Text } from "@synnaxlabs/lyra/text";
 import { type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/css";
@@ -25,6 +24,8 @@ export interface NumberFieldProps extends SendFieldProps<number> {
   /** step shows a button on each side that changes the number by this much. */
   step?: number;
 }
+
+const DIGITS = CSS.variable("command-field-digits");
 
 /** Press is a press on Set that has not ended. */
 interface Press {
@@ -54,9 +55,7 @@ const StepButton = ({ step, ...rest }: StepButtonProps): ReactElement => {
       aria-label={step < 0 ? `Decrease by ${size}` : `Increase by ${size}`}
     >
       {step < 0 ? "\u2212" : "+"}
-      <Text.Text el="span" level="small">
-        {size}
-      </Text.Text>
+      <span className={CSS.BE("command-field", "step-size")}>{size}</span>
     </Button.Button>
   );
 };
@@ -113,6 +112,7 @@ export const NumberField = ({
         size={size}
         level={level}
         className={FIELD_CONTROL_CLASS}
+        style={{ [DIGITS]: shown?.toString().length }}
         value={shown ?? NaN}
         emptyValue={NaN}
         onChange={(v) => {

@@ -140,4 +140,23 @@ describe("setpoint symbol", () => {
     await expect.element(text("Set")).not.toBeInTheDocument();
     expect(root.offsetWidth).toBe(50);
   });
+
+  it("should keep the size of a field that has room for its number and Set", async () => {
+    const { root, type, text } = await setup({ asked: 2650 });
+    const { offsetWidth } = root;
+    type("2700");
+    await expect.element(text("Set")).toBeInTheDocument();
+    expect(root.offsetWidth).toBe(offsetWidth);
+  });
+
+  it.each([2650, 1000.25, -12345, 1234567890])(
+    "should grow a narrow field until it shows %d whole beside Set",
+    async (asked) => {
+      const { input, button, text } = await setup({ inlineSize: 50, step: 50, asked });
+      fireEvent.click(button("Increase by 50"));
+      await expect.element(text("Set")).toBeInTheDocument();
+      expect(input).toHaveProperty("value", (asked + 50).toString());
+      expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
+    },
+  );
 });
