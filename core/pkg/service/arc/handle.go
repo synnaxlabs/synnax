@@ -44,9 +44,8 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		return err
 	}
 	var (
-		missing, later []unhandled
-		changed        []entry
-		beside         = make(map[folder.Key][]entry)
+		missing []unhandled
+		beside  = make(map[folder.Key][]entry)
 	)
 	add := func(e entry, module bool) {
 		if e.handle != "" {
@@ -64,6 +63,25 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	}
 	slices.SortFunc(missing, unhandled.compare)
 	w := s.NewWriter(tx)
+	changed, err := w.chooseHandles(ctx, missing, beside)
+	if err != nil {
+		return err
+	}
+	return w.followHandles(ctx, changed)
+}
+
+// chooseHandles stores a handle for each entry of missing, in order, and adds the entry
+// to beside, which holds the entries of each folder that have one. It returns each
+// module and folder that an import could name and that did not keep its name.
+func (w Writer) chooseHandles(
+	ctx context.Context,
+	missing []unhandled,
+	beside map[folder.Key][]entry,
+) ([]entry, error) {
+	var (
+		later   []unhandled
+		changed []entry
+	)
 	near := func(u unhandled) neighbors {
 		at := u.placement()
 		return w.neighborsAmong(at, beside[at.folder], u.id)
@@ -84,7 +102,7 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 			continue
 		}
 		if err := settle(u, u.name); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, u := range later {
@@ -93,21 +111,23 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 			h = near(u).freeCase(u.name)
 		}
 		if err := settle(u, h); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return w.followHandles(ctx, changed)
+	return changed, nil
 }
 
 // followHandles gives each import of a module or a folder of changed, which an upgrade
 // gave a handle other than its name, the path that it has now.
 func (w Writer) followHandles(ctx context.Context, changed []entry) error {
 	moves := make([]importMove, len(changed))
-	for i, e := range changed {
-		prev := e
-		prev.handle = e.name
-		var err error
-		if moves[i], err = w.importMoveOf(ctx, prev, e); err != nil {
+	for i, next := range changed {
+		var (
+			prev = changed[i]
+			err  error
+		)
+		prev.handle = prev.name
+		if moves[i], err = w.importMoveOf(ctx, prev, next); err != nil {
 			return err
 		}
 	}
