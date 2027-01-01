@@ -16,6 +16,7 @@ import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ContextMenu as ProjectContextMenu } from "@/feature/project/ContextMenu";
+import { Handle } from "@/platform/handle";
 import { Palette } from "@/platform/palette";
 import { Search } from "@/platform/search";
 import { Session } from "@/session";
@@ -91,6 +92,7 @@ const Contents = ({ counts }: { counts: Project.Contents }): ReactElement => {
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const selected = Session.Project.useSelectOptionalSelected();
   const counts = Project.useResultContents({ key: item.id.key }).data;
+  const handle = Project.useResult({ key: item.id.key }).data?.handle;
   const actions = useActions(item);
   return (
     <>
@@ -99,6 +101,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         title={item.name}
         aside={selected === item.id.key ? "Current project" : "Project"}
       >
+        <Handle.Path path={handle} />
         {counts != null && <Contents counts={counts} />}
       </Search.Detail>
       <Palette.ActionBar actions={actions} />

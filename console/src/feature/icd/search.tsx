@@ -16,6 +16,7 @@ import {
   ContextMenu as ICDContextMenu,
   type MenuItemKey,
 } from "@/feature/icd/ContextMenu";
+import { Handle } from "@/platform/handle";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -30,10 +31,13 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
 };
 
 const Pane = ({ item }: Search.PartProps): ReactElement => {
+  const { data } = ICD.useResult({ key: item.id.key });
   const actions = useActions(item);
   return (
     <>
-      <Search.Detail icon={ICON} title={item.name} aside="ICD" />
+      <Search.Detail icon={ICON} title={item.name} aside="ICD">
+        <Handle.Path path={data?.handle} />
+      </Search.Detail>
       <Palette.ActionBar actions={actions} />
     </>
   );

@@ -14,12 +14,14 @@ import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/log/ContextMenu";
+import { Handle } from "@/platform/handle";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Log />;
 
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { channels, project } = Log.use({ key: resourceKey });
+  const doc = Log.use({ key: resourceKey });
+  const { channels, project } = doc;
   const resolve = Color.useResolve();
   const colors = new Map<channel.Key, color.Color | undefined>(
     channels.map((c) => [c.channel, resolve(c.color)]),
@@ -27,6 +29,7 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   return (
     <Search.Fields
       fields={[
+        { value: <Handle.GroupedPath record={doc} /> },
         {
           value:
             channels.length > 0 ? (

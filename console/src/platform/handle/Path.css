@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The icon follows the text, so the text starts on the line of the name above it. */
+.console-handle-path {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    width: fit-content;
+    max-width: 100%;
+
+    & > svg {
+        flex-shrink: 0;
+        opacity: 0;
+    }
+
+    &:hover > svg,
+    &:focus-visible > svg {
+        opacity: 1;
+    }
+}

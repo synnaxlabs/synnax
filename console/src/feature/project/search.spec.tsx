@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Project } from "@/feature/project";
+import { describePath } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import { createConsoleWrapper } from "@/testutil";
@@ -53,4 +54,11 @@ describe("project/search", () => {
       expect(Session.Project.selectOptionalSelected(store.getState())).toBe(p.key),
     );
   });
+});
+
+describePath({
+  type: "project",
+  resourceID: project.resourceID,
+  listItems: Project.SEARCH_LIST_ITEMS,
+  create: async (client, args) => await client.projects.create(args),
 });

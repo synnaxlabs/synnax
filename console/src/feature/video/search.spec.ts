@@ -10,11 +10,19 @@
 import { video } from "@synnaxlabs/client";
 
 import { Video } from "@/feature/video";
-import { describeOpenTab } from "@/platform/search/testutil";
+import { describeOpenTab, describePath } from "@/platform/search/testutil";
 
 describeOpenTab({
   type: "video",
   noun: "video",
   resourceID: video.resourceID,
   listItems: Video.SEARCH_LIST_ITEMS,
+});
+
+describePath({
+  type: "video",
+  resourceID: video.resourceID,
+  listItems: Video.SEARCH_LIST_ITEMS,
+  create: async (client, args, project) =>
+    await client.videos.create({ ...args, project }),
 });

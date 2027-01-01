@@ -14,7 +14,7 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
-import { describeOpenTab, renderPane } from "@/platform/search/testutil";
+import { describeOpenTab, describePath, renderPane } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { createTestClientWithGrants } from "@/testutil";
 
@@ -45,4 +45,12 @@ describe("lineplot/search pane", () => {
     expect(screen.getByText("Open")).toBeTruthy();
     expect(onCaughtError).toHaveBeenCalledOnce();
   });
+});
+
+describePath({
+  type: "lineplot",
+  resourceID: lineplot.resourceID,
+  listItems: LinePlot.SEARCH_LIST_ITEMS,
+  create: async (client, args, project) =>
+    await client.linePlots.create({ ...args, project }),
 });

@@ -15,6 +15,7 @@ import type { ReactElement } from "react";
 
 import { readsOf } from "@/feature/table/channels";
 import { ContextMenu } from "@/feature/table/ContextMenu";
+import { Handle } from "@/platform/handle";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Table />;
@@ -24,13 +25,15 @@ const controlsOf = (config: Table.Cell.Config): channel.Key[] =>
   "commandChannel" in config ? [config.commandChannel] : [];
 
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { rows, columns, project } = Table.use({ key: resourceKey });
+  const doc = Table.use({ key: resourceKey });
+  const { rows, columns, project } = doc;
   const configs = rows.flatMap(({ cells }) => cells.map(({ config }) => config));
   const controls = configs.flatMap(controlsOf).filter(primitive.isNonZero);
   const reads = configs.flatMap(readsOf).filter(primitive.isNonZero);
   return (
     <Search.Fields
       fields={[
+        { value: <Handle.GroupedPath record={doc} /> },
         {
           value: (
             <Search.Entry icon={<Icon.Table />}>

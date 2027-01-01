@@ -179,6 +179,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
       >
         {ch != null && (
           <div className={CSS.B("channel-pane")}>
+            <Channel.Path channel={ch} />
             {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
             <Facts channel={ch} />
           </div>

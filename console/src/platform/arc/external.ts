@@ -16,4 +16,5 @@ export * from "@/platform/arc/useCreate";
 export * from "@/platform/arc/useCreateFolder";
 export * from "@/platform/arc/useCreateFolderFromSelection";
 export * from "@/platform/arc/useCreateModal";
+export * from "@/platform/arc/useFolders";
 export * from "@/platform/arc/useRedeploy";

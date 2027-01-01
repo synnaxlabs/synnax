@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/feature/table";
 import { client, createCellRow, project } from "@/feature/table/testutil";
-import { describeOpenTab, renderPane } from "@/platform/search/testutil";
+import { describeOpenTab, describePath, renderPane } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 
 describeOpenTab({
@@ -99,4 +99,12 @@ describe("the pane of a table", () => {
     expect(controls.parentElement?.textContent).toContain(command.name);
     expect(reads.parentElement?.textContent).toContain(state.name);
   });
+});
+
+describePath({
+  type: "table",
+  resourceID: table.resourceID,
+  listItems: Table.SEARCH_LIST_ITEMS,
+  create: async (client, args, project) =>
+    await client.tables.create({ ...args, project }),
 });

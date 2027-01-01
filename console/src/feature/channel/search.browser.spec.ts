@@ -307,6 +307,14 @@ describe("channel/search facts", () => {
   const findFact = async (label: string): Promise<string | null | undefined> =>
     (await screen.findByText(label)).nextElementSibling?.textContent;
 
+  it("should show the path of the channel under its name", async () => {
+    const folder = await createChannelGroup(client);
+    const ch = await newVirtualChannel(client, folder);
+    await renderChannelPane(ch);
+    const path = `${folder.handle}.${ch.handle}`;
+    expect(await screen.findByRole("button", { name: path })).toBeTruthy();
+  });
+
   it("should name the folder of the channel", async () => {
     const folder = await createChannelGroup(client);
     await renderChannelPane(await newVirtualChannel(client, folder));

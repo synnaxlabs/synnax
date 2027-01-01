@@ -88,7 +88,7 @@ describe("Handle.ChangeMenuItem", () => {
     ).toBeTruthy();
   });
 
-  it("should say that scripts and automations name a channel by its handle", async () => {
+  it("should say what follows the new handle of a channel and what stops", async () => {
     const { key } = await client.channels.create({
       handle: randomHandle(),
       dataType: DataType.FLOAT32,
@@ -102,11 +102,9 @@ describe("Handle.ChangeMenuItem", () => {
       { client },
     );
     fireEvent.click(await screen.findByText("Change handle"));
-    expect(
-      await screen.findByText(
-        /^Files, scripts, and Arc automations name it by this handle/,
-      ),
-    ).toBeTruthy();
+    await screen.findByText(
+      "Arc programs and calculations follow. Files and scripts that name the old handle stop working.",
+    );
   });
 
   it("should show why the Core refuses a handle and save a free one", async () => {

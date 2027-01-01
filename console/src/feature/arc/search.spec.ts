@@ -10,11 +10,18 @@
 import { arc } from "@synnaxlabs/client";
 
 import { Arc } from "@/feature/arc";
-import { describeOpenTab } from "@/platform/search/testutil";
+import { describeOpenTab, describePath } from "@/platform/search/testutil";
 
 describeOpenTab({
   type: "arc",
   noun: "arc",
   resourceID: arc.resourceID,
   listItems: Arc.SEARCH_LIST_ITEMS,
+});
+
+describePath({
+  type: "arc",
+  resourceID: arc.resourceID,
+  listItems: Arc.SEARCH_LIST_ITEMS,
+  create: async (client, args) => await client.arcs.create({ ...args, type: "module" }),
 });

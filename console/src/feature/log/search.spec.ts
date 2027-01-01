@@ -10,11 +10,19 @@
 import { log } from "@synnaxlabs/client";
 
 import { Log } from "@/feature/log";
-import { describeOpenTab } from "@/platform/search/testutil";
+import { describeOpenTab, describePath } from "@/platform/search/testutil";
 
 describeOpenTab({
   type: "log",
   noun: "log",
   resourceID: log.resourceID,
   listItems: Log.SEARCH_LIST_ITEMS,
+});
+
+describePath({
+  type: "log",
+  resourceID: log.resourceID,
+  listItems: Log.SEARCH_LIST_ITEMS,
+  create: async (client, args, project) =>
+    await client.logs.create({ ...args, project }),
 });
