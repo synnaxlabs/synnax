@@ -3932,10 +3932,9 @@ func (p *Plugin) tsDefaultLiteral(
 	}
 }
 
-// arrayDefaultMethod returns the zod method that applies the array default v of
-// typeRef.
-// An object element takes the defaults of its fields only when .prefault parses the
-// literal.
+// arrayDefaultMethod returns the zod method that applies the array default v of the
+// type typeRef. An object element takes the defaults of its fields only when .prefault
+// parses the literal.
 func arrayDefaultMethod(
 	typeRef resolution.TypeRef,
 	v resolution.ExpressionValue,
@@ -4015,8 +4014,7 @@ func arrayElementType(
 
 // literalFieldsByName maps the fields that the object literal val of typeRef can set,
 // by unqualified name, with the type arguments of typeRef bound. The literal of a union
-// has
-// the fields of the variant that its discriminator names. It returns an empty map when
+// has the fields of the variant that its discriminator names. The map is empty when
 // typeRef resolves to neither a struct nor a union.
 func literalFieldsByName(
 	typeRef resolution.TypeRef,
