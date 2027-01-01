@@ -230,7 +230,17 @@ describe("Device.Select menu", () => {
     expect(onLoad).toHaveBeenLastCalledWith(undefined);
   });
 
-  it("should open the menu of a device in the list, and close the list when an item acts", async () => {
+  it("should close the list when an item of its menu acts", async () => {
+    const dev = await createTestDevice(client);
+    await renderSelect(dev.key);
+    fireEvent.click(await findDialogTriggerByText(dev.name));
+    const menu = await openMenu(await findOption(dev.name));
+    // An item that opens a dialog closes the list in any case.
+    fireEvent.click(await within(menu).findByText("Copy"));
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+  });
+
+  it("should delete a device from its menu in the list", async () => {
     const [chosen, other] = await Promise.all([
       createTestDevice(client),
       createTestDevice(client),

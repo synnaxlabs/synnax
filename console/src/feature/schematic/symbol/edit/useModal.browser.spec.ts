@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2946,6 +2946,11 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.contextMenu(shape);
     };
 
+    // findCanvasItem finds an item of the menu of the canvas. The inspector also lists
+    // the actions of a selection as menu items.
+    const findCanvasItem = async (name: string | RegExp): Promise<HTMLElement> =>
+      await within(await screen.findByRole("menu")).findByRole("menuitem", { name });
+
     // clickCanvas clicks the canvas around the drawing.
     const clickCanvas = (): void => {
       const canvas = getPreviewTransformWrapper(document.body).parentElement;
@@ -3185,13 +3190,54 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       await clickShape("#c");
       await openShapeMenu("#c");
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: "Remove from Body" }),
-      );
+      fireEvent.click(await findCanvasItem("Remove from Body"));
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect(await savedParts(symbol.key)).toEqual([{ ...BODY, selectors: [] }]),
       );
+    });
+
+    it("keeps the shape of a group picked on a double click on a right click", async () => {
+      await openPainted({
+        drawing: { type: "svg", markup: GROUPED },
+        parts: [{ ...BODY, selectors: ["#g"] }],
+      });
+      await clickShape("#c", { detail: 2 });
+      await waitFor(() => expect(isShapeMarked(getPreviewShape("#c"))).toBe(true));
+      await openShapeMenu("#c");
+      await findCanvasItem("Remove from Body");
+      expect(isShapeMarked(getPreviewShape("#c"))).toBe(true);
+      expect(isShapeMarked(getPreviewShape("#g"))).toBe(false);
+    });
+
+    it("keeps a selected group on a right click on a shape inside it", async () => {
+      await openPainted({ drawing: { type: "svg", markup: GROUPED } });
+      await clickShape("#c");
+      await openShapeMenu("#c");
+      fireEvent.click(await findCanvasItem("Select parent group"));
+      expect(await expectHeading("Group 1")).toBeDefined();
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await openShapeMenu("#c");
+      await findCanvasItem(/^Make part/);
+      expect(await expectHeading("Group 1")).toBeDefined();
+      expect(isShapeMarked(getPreviewShape("#c"))).toBe(false);
+    });
+
+    it("keeps the part of a span picked on a right click on its text", async () => {
+      await openPainted({
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">' +
+            '<text id="t" y="8"><tspan id="s">Tank</tspan></text></svg>',
+        },
+        parts: [{ ...BODY, selectors: ["#s"] }],
+      });
+      await selectTreeItem("Body");
+      await expectPart("Body");
+      await openShapeMenu("#t");
+      await findCanvasItem("Remove part");
+      await expectPart("Body");
     });
 
     it("selects the text of a span clicked", async () => {
