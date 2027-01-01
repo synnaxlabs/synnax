@@ -18,6 +18,12 @@
         "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/src/**",
         "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/index.html"
       ]
+    },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/site/www/src/blog/**"]
+    },
+    "cov": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/site/www/src/blog/**"]
     }
   }
 }

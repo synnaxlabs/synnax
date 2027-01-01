@@ -773,6 +773,30 @@ describe("Table layout", () => {
       await expect.poll(() => width("c1")).toBeGreaterThan(width("c0") + units);
     });
 
+    it.each(["h5", "h2"] as const)(
+      "should show the state of a setpoint whose text has the size %s",
+      async (level) => {
+        const { key: stateChannel } = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          virtual: true,
+        });
+        const config = table.cellConfigZ.parse({
+          variant: "setpoint",
+          level,
+          stateChannel,
+        });
+        await renderNarrow([config]);
+        expect(get("#c0").querySelector(".pluto-table__control-state")).toBeNull();
+        await fit("A");
+        const { state } = Table.Cell.SETPOINT_WIDTHS[level];
+        await expect.poll(() => width("c0")).toBe(state);
+        await expect
+          .poll(() => get("#c0").querySelector(".pluto-table__control-state"))
+          .not.toBeNull();
+      },
+    );
+
     it.each<notation.Notation>(["scientific", "engineering"])(
       "should leave room for a long %s exponent",
       async (form) => {

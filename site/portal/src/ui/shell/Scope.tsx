@@ -68,8 +68,13 @@ export const Scope = ({ options, selected }: ScopeProps): ReactElement => {
         >
           {label}
         </Dialog.Trigger>
-        <Select.Dialog className="portal-scope__dialog" background={1} rounded>
-          <Select.List full="x">
+        <Select.Dialog
+          aria-label="Switch scope"
+          className="portal-scope__dialog"
+          background={1}
+          rounded
+        >
+          <Select.List aria-label="Scopes" full="x">
             {options.map((o) => (
               <Select.Item key={o.key} itemKey={o.key} className="portal-scope__item">
                 <Avatar.Avatar name={o.name} size="small" />

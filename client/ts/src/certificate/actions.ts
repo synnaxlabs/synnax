@@ -13,7 +13,7 @@ import { actions } from "@/actions";
 import { type Action, createReduceAll, type Handlers } from "@/certificate/actions.gen";
 import type { Certificate } from "@/certificate/types.gen";
 
-const documentZ = z.object({ name: z.string() });
+const documentZ = z.object({ name: z.string(), handle: z.string() });
 
 const handlers: Handlers = {
   create: (state, { certificate }) => actions.replace(state, certificate),
@@ -29,7 +29,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a certificate in order. Path actions edit only its name.
+ * Applies actions to a certificate in order. Path actions edit only its name
+ * and handle.
  * @throws {Error} if the certificate cannot hold an action, such as a set of its PEM.
  */
 export const reduceAll = createReduceAll(handlers);

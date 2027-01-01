@@ -15,7 +15,6 @@ import {
   impact,
   project,
   query,
-  status,
   type Synnax,
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -28,7 +27,6 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import {
   Access,
-  Calculation,
   Channel as PChannel,
   Synnax as PSynnax,
   Telem,
@@ -37,11 +35,13 @@ import type { ReactElement } from "react";
 
 import { Address } from "@/feature/channel/Address";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
+import { Fault } from "@/feature/channel/Fault";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
+import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -93,18 +93,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 const B = "channel-tree-item";
 
 const addressOf = (addresses: string[]): string =>
-  addresses.length > 1 ? `${addresses.length} ports` : (addresses.at(0) ?? "");
+  addresses.length > 1 ? `${addresses.length} addresses` : (addresses.at(0) ?? "");
 
-interface PortProps {
+interface PlaceProps {
   place: Tree.Place;
 }
 
 /**
- * Where a channel sits on the device above it. Several ports show as their count. A
- * tooltip gives what the line leaves out: each port, a long address, or that the port
- * is disabled.
+ * Where a channel sits on the device above it. Several addresses show as their count. A
+ * tooltip gives what the line leaves out: each address, a long one, or that the channel
+ * is disabled there.
  */
-const Port = ({ place: { addresses, disabled, wide } }: PortProps): ReactElement => {
+const Place = ({ place: { addresses, disabled, wide } }: PlaceProps): ReactElement => {
   const address = addressOf(addresses);
   const names = addresses.join(", ");
   const shown = (
@@ -137,31 +137,27 @@ interface NewestProps {
 const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
   const { data: ch } = PChannel.useResult({ key });
   if (ch == null) return null;
-  // As gray as the port, so the names are what stands out in a long list.
+  // As gray as the address, so the names are what stands out in a long list.
   return <Channel.Value channel={ch} color={9} className={CSS.BE(B, "value")} />;
 };
 
 const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
   const { data: calculation } = PChannel.useResultCalculation(params);
-  const { data: calcStatus } = Calculation.useResultStatus(
-    calculation == null ? null : { key: calculation },
-  );
   const { data: kind } = PChannel.useResultKind(params);
   const { data: dataType } = PChannel.useResultDataType(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
-  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
   const { place } = resource;
   const address = addressOf(place?.addresses ?? []);
-  // Ports line up in front of the names. A longer address would push the names away.
+  // Addresses line up in front of the names. A long one would push the names away.
   const leads = address !== "" && !Channel.isLongAddress(address);
   return (
     <PTree.Item
       {...rest}
       className={CSS.cls(className, place != null && CSS.BM(B, "placed"))}
     >
-      {place != null && leads ? <Port place={place} /> : <DataTypeIcon color={10} />}
+      {place != null && leads ? <Place place={place} /> : <DataTypeIcon color={10} />}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
         allowDoubleClick={false}
@@ -177,20 +173,8 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         highlight={highlight}
       />
       <Tree.MatchGroup id={resource.id} />
-      {place != null && Channel.isLongAddress(address) && <Port place={place} />}
-      {statusVariant != null && (
-        <Tooltip.Dialog location="right">
-          <Status.Summary
-            variant={statusVariant}
-            message={calcStatus?.message}
-            description={calcStatus?.description}
-            hideIcon
-            level="small"
-            weight={450}
-          />
-          <Status.Indicator variant={statusVariant} />
-        </Tooltip.Dialog>
-      )}
+      {place != null && Channel.isLongAddress(address) && <Place place={place} />}
+      <Fault calculation={calculation} location="right" />
       {place != null && <Newest channel={params.key} />}
       {place == null && kind?.virtual === true && <Icon.Virtual color={9} />}
       {place == null && dataType != null && (
@@ -205,22 +189,12 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
 const CreateItems = ({ group }: Group.CreateItemsProps): ReactElement | null => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const create = Channel.useCreateModal();
-  const createCalculated = Channel.useCalculatedModal();
   if (!granted) return null;
   return (
-    <>
-      <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
-        <PChannel.CreateIcon />
-        Create channel
-      </Menu.Item>
-      <Menu.Item
-        itemKey="createCalculatedChannel"
-        onClick={() => createCalculated({ group })}
-      >
-        <PChannel.CreateCalculatedIcon />
-        Create calculated channel
-      </Menu.Item>
-    </>
+    <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
+      <PChannel.CreateIcon />
+      Create channel
+    </Menu.Item>
   );
 };
 
@@ -272,16 +246,17 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-// A calculation has no page, so its editor opens.
+// A calculation has no page of its own, so the page of the channel it writes opens.
 const useOpenCalculation = () => {
   const client = PSynnax.use();
   const handleError = Status.useErrorHandler();
-  const openCalculated = Channel.useCalculatedModal();
+  const openInProject = Panel.useOpenInProject();
   return ({ id: { key }, name }: Tree.Resource) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const { output } = await client.calculations.retrieve({ key });
-      openCalculated({ channelKey: output });
+      const { project } = await client.channels.retrieve(output);
+      openInProject({ resource: channel.resourceID(output), project });
     }, `Failed to open ${name}`);
 };
 

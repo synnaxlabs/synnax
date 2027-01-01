@@ -40,10 +40,10 @@ pnpm test MY_FILTER
 ```
 
 Where `MY_FILTER` is a string that matches the name of the test suite you want to run.
-For example, to test the `Use` components, you would run:
+For example, to test the line plot components, you would run:
 
 ```bash
-pnpm test Use
+pnpm test lineplot
 ```
 
 ## Building the library

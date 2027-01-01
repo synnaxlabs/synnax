@@ -33,7 +33,7 @@ func OfBinary(ctx context.Context, path string) (string, error) {
 	fields := strings.Fields(string(out))
 	if len(fields) < 2 || fields[0] != "Synnax" ||
 		(!Valid(fields[1]) && !IsDev(fields[1])) {
-		return "", errors.Newf("%s printed no Core version", path)
+		return "", errors.Newf(`"%s" printed no Core version`, path)
 	}
 	return fields[1], nil
 }

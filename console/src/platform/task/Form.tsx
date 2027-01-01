@@ -24,7 +24,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 import { caseconv, deep, errors, narrow, patch, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
@@ -36,7 +36,13 @@ import { assertPasses, checkConfig } from "@/platform/task/check";
 import { Controls } from "@/platform/task/controls";
 import { isFailureCurrent, useDeploys } from "@/platform/task/deploys";
 import { Rack } from "@/platform/task/Rack";
-import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
+import {
+  ConfigFieldError,
+  fieldErrorsZ,
+  formPath,
+  type SaveRule,
+} from "@/platform/task/types";
+import { useConfirmDeploy } from "@/platform/task/useConfirmDeploy";
 import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
@@ -103,12 +109,14 @@ export interface DeployParams {
   signal: AbortSignal;
   /** The open project, in which a channel path is read. */
   openProject?: project.Key;
+  options?: task.ProvisionOptions;
 }
 
 /** The form of a task type, with the deploy of its tasks. */
 export interface TaskForm extends FC<FormTabProps> {
   /**
    * Deploys and starts the stored task as Start in the form does, with no form open.
+   * It does not ask about the programs that the deploy affects.
    * @returns false when the signal aborted before the start command went out.
    * @throws {ConfigFieldError} if the config fails a check of the form.
    */
@@ -128,12 +136,12 @@ const keepInstances = (original: unknown, copy: unknown): void => {
     else keepInstances(v, next);
   };
   if (Array.isArray(original) && Array.isArray(copy))
-    original.forEach((v, i) => keep(v, (c) => (copy[i] = c), copy[i]));
+    for (const [i, v] of original.entries()) keep(v, (c) => (copy[i] = c), copy[i]);
   else if (narrow.isPlainObject(original) && narrow.isPlainObject(copy))
-    Object.entries(original).forEach(([k, v]) => {
-      if (k === "__proto__" || k === "constructor" || k === "prototype") return;
+    for (const [k, v] of Object.entries(original)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
       keep(v, (c) => (copy[k] = c), copy[k]);
-    });
+    }
 };
 
 const copyConfig = <T,>(config: T): T => {
@@ -179,6 +187,11 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
    * unsent.
    */
   deployConfigZ: z.ZodType;
+  /**
+   * Shows the errors of the rule from the time the form opens. The form holds an edit
+   * to the fields of the rule until they pass it, since the Core refuses to save them.
+   */
+  saveRule?: SaveRule<z.infer<S["config"]>>;
   showHeader?: boolean;
   showControls?: boolean;
   /**
@@ -240,24 +253,29 @@ const useFieldErrors = <Z extends z.ZodType>(
     shown.current.push({ target, message });
   };
   const clear = () => {
-    shown.current.forEach(({ target, message }) => {
+    for (const { target, message } of shown.current) {
       const state = form.get(target, { optional: true });
       if (state == null || state.status.message === message) form.clearStatus(target);
-    });
+    }
     shown.current = [];
   };
   useEffect(() => {
     clear();
     const data = status?.details.data;
     if (!narrow.isObject(data) || !("errors" in data)) return;
-    fieldErrorsZ.parse(data).errors.forEach(({ path, message }) => {
+    for (const { path, message } of fieldErrorsZ.parse(data).errors) {
       const converted = caseconv.snakeToCamelPath(path.split(deep.SEPARATOR), {
         schema: configZ,
       });
       show(converted.path.join(deep.SEPARATOR), message);
-    });
+    }
   }, [status, form, configZ, clear, show]);
   return { clear, show };
+};
+
+const SaveCheck = ({ schema }: { schema: z.ZodType }): null => {
+  PForm.useCheck(formPath.config, schema);
+  return null;
 };
 
 /**
@@ -268,9 +286,10 @@ const provision = async (
   client: Synnax,
   key: task.Key,
   configZ: z.ZodType,
+  options?: task.ProvisionOptions,
 ): Promise<void> => {
   try {
-    await client.tasks.provision(key);
+    await client.tasks.provision(key, [], options);
   } catch (e) {
     if (!(e instanceof PathError) || e.path[0] !== "config")
       throw errors.fromUnknown(e);
@@ -285,13 +304,23 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   schemas,
   type,
   deployConfigZ,
+  saveRule,
   onConfigure,
   checkDevice,
   showHeader = true,
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): TaskForm => {
-  const useForm = Task.createForm({ schemas });
+  const useForm = Task.createForm<S>({
+    schemas,
+    linked: saveRule && [
+      {
+        paths: saveRule.paths.map((path) => `${String(formPath.config)}.${path}`),
+        check: ({ value, issues }) => saveRule.check({ value: value.config, issues }),
+      },
+    ],
+  });
+  const saveZ = saveRule && z.any().check(saveRule.check);
   const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
     const redeployTooltip = useRedeployTooltip();
     return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
@@ -315,6 +344,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const deployChecked = useRef(false);
     const deploys = useDeploys();
     const runDeploy = useDeploy();
+    const confirmDeploy = useConfirmDeploy();
 
     const failure = deploys.failureOf(taskKey);
     useEffect(() => {
@@ -361,7 +391,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           if (!(await flush())) return;
           await client.tasks.settled(taskKey);
         }
-        await provision(client, taskKey, schemas.config);
+        const options = await confirmDeploy(client, [taskKey]);
+        if (options == null || signal.aborted) return;
+        await provision(client, taskKey, schemas.config, options);
       }
       if (signal.aborted) return;
       // A pinned start runs only the config this form shows. The Driver refuses it
@@ -400,6 +432,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             {...form}
             mode={canEdit ? "normal" : "preview"}
           >
+            {saveZ != null && <SaveCheck schema={saveZ} />}
             {showHeader && <Header />}
             {Properties != null && (
               <Flex.Box className={CSS.B("task-properties")} x wrap>
@@ -440,6 +473,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       key,
       signal,
       openProject,
+      options,
     }: DeployParams): Promise<boolean> => {
       // An open form can hold an edit that the Core has not stored yet.
       await client.tasks.settled(key);
@@ -468,7 +502,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         if (changes.length > 0) await client.tasks.dispatch(key, changes);
         await client.tasks.settled(key);
       }
-      await provision(client, key, schemas.config);
+      await provision(client, key, schemas.config, options);
       if (signal.aborted) return false;
       const { configHash } = await client.tasks.retrieve({ key });
       await client.tasks.executeCommand({

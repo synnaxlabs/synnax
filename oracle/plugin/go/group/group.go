@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package group
 
 import (
-	"bytes"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/domain/group"
@@ -92,13 +91,13 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			Tiered:     m.Tiered,
 		})
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, td); err != nil {
+	content, err := plugin.Render(fileTemplate, td)
+	if err != nil {
 		return nil, err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    outputPath + "/" + p.Options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return resp, nil
 }

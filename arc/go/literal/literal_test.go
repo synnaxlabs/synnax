@@ -36,9 +36,7 @@ func getLiteral(text string) parser.ILiteralContext {
 // Helper to parse a numeric literal from text.
 func parseNumeric(text string, targetType types.Type) (literal.ParsedValue, error) {
 	GinkgoHelper()
-	lit := getLiteral(text)
-	numLit := lit.NumericLiteral()
-	return literal.ParseNumeric(numLit, targetType)
+	return literal.Parse(getLiteral(text), targetType)
 }
 
 var _ = Describe("Literal Parser", func() {
@@ -393,18 +391,18 @@ var _ = Describe("Literal Parser", func() {
 		})
 
 		Context(
-			"ParseNumeric Go-like constant semantics (error on fractional)",
+			"Parse Go-like constant semantics (error on fractional)",
 			func() {
 				It("Should error when converting non-exact value to i64", func() {
 					lit := getLiteral("100.5kg")
-					Expect(literal.ParseNumeric(lit.NumericLiteral(), types.I64())).
+					Expect(literal.Parse(lit, types.I64())).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})
 
 				It("Should succeed when converting exact float literal to i32", func() {
 					lit := getLiteral("1.0km")
 					parsed := MustSucceed(
-						literal.ParseNumeric(lit.NumericLiteral(), types.I32()),
+						literal.Parse(lit, types.I32()),
 					)
 					Expect(parsed.Value).To(Equal(int32(1)))
 				})

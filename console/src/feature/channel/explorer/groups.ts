@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, group, project, resource, type view } from "@synnaxlabs/client";
-import { compare, search, unique } from "@synnaxlabs/x";
+import { compare, map, search, unique } from "@synnaxlabs/x";
 
 import { placesOf } from "@/feature/channel/sources";
 
@@ -77,13 +77,12 @@ export type Records = ReadonlyMap<string, resource.Resource>;
 /** @returns the IDs of the records that the groups and chips of the channels name. */
 export const recordIDs = (channels: readonly channel.Channel[]): resource.ID[] => {
   const ids = new Map<string, resource.ID>();
-  channels.forEach(({ uses = [], project: key }) => {
+  for (const { uses = [], project: key } of channels) {
     const holder = key == null ? undefined : project.resourceID(key);
     const named = placesOf(uses).flatMap(({ source, device }) => [source, device]);
-    [...named, holder].forEach((id) => {
+    for (const id of [...named, holder])
       if (id != null) ids.set(resource.idToString(id), id);
-    });
-  });
+  }
   return [...ids.values()];
 };
 
@@ -187,19 +186,19 @@ const byRecord = (
   rest: Group,
 ): Member[] => {
   const members = new Map<string, Member>();
-  line.places.forEach((place) => {
+  for (const place of line.places) {
     const record = recordOf(place);
-    if (record == null) return;
+    if (record == null) continue;
     const group = ofRecord(record);
     const held = members.get(group.key);
     if (held != null) {
       held.line.places.push(place);
-      return;
+      continue;
     }
     const key =
       members.size === 0 ? line.key : createCopyKey(line.channel.key, group.key);
     members.set(group.key, { group, line: { ...line, key, places: [place] } });
-  });
+  }
   if (members.size > 0) return [...members.values()];
   return [{ group: line.channel.calculated ? CALCULATED : rest, line }];
 };
@@ -252,13 +251,13 @@ export const arrange = (
   if (grouping === "none") return [...shown];
   const membersOf = MEMBERS[grouping];
   const groups = new Map<string, { group: Group; lines: Line[] }>();
-  shown.flatMap(membersOf).forEach(({ group, line }) => {
-    const held = groups.get(group.key);
-    if (held == null) groups.set(group.key, { group, lines: [line] });
-    else held.lines.push(line);
-  });
+  for (const { group, line } of shown.flatMap(membersOf))
+    map.getOrInsert(groups, group.key, () => ({ group, lines: [] })).lines.push(line);
   const named = new Map<string, number>();
-  groups.forEach(({ group: { name } }) => named.set(name, (named.get(name) ?? 0) + 1));
+  for (const {
+    group: { name },
+  } of groups.values())
+    map.increment(named, name);
   return [...groups.values()]
     .sort((a, b) => GROUP_ORDER(a.group, b.group))
     .flatMap(({ group: { key, name, id, project: holder }, lines }) => {

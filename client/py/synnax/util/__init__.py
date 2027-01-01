@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.util.record import key_of
 from synnax.util.request import (
     DeleteRequest,
     DispatchRequest,
@@ -20,6 +21,7 @@ __all__ = [
     "DispatchRequest",
     "ReplaceRequest",
     "SetAction",
+    "key_of",
     "request_where",
     "returns_one",
     "sole",

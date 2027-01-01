@@ -130,6 +130,7 @@ func Analyze(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -178,6 +179,7 @@ func AnalyzeSeeded(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -3633,7 +3635,7 @@ func dedent(s string) string {
 
 	minIndent := -1
 	for _, line := range lines {
-		if len(strings.TrimSpace(line)) == 0 {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -3649,7 +3651,7 @@ func dedent(s string) string {
 	var result []string
 	for _, line := range lines {
 		switch {
-		case len(strings.TrimSpace(line)) == 0:
+		case strings.TrimSpace(line) == "":
 			result = append(result, "")
 		case len(line) >= minIndent:
 			result = append(result, line[minIndent:])

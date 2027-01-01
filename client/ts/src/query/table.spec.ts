@@ -21,6 +21,7 @@ import {
   MissingCredentialsError,
   NotFoundError,
   SessionEndedError,
+  UserDisabledError,
 } from "@/index";
 import { query } from "@/query";
 
@@ -1999,6 +2000,7 @@ describe("delete rollback", () => {
     ["runs with an expired token", () => new ExpiredTokenError()],
     ["runs after its session ended", () => new SessionEndedError()],
     ["runs with rejected credentials", () => new InvalidCredentialsError()],
+    ["runs as a disabled user", () => new UserDisabledError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {

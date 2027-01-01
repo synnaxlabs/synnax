@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,7 @@ import {
   type project,
   type Synnax,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -603,6 +603,39 @@ describe("useCreateModal", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(name)).group).toBeUndefined(),
       );
+    });
+  });
+
+  describe("a save that is under way", () => {
+    it("should keep its kind, so the other kinds cannot start a second save", async () => {
+      const as = createTestClient();
+      await openModal({ client: as });
+      const name = uniqueName("slow");
+      setName(name);
+      const { release, sent } = holdRequests(as, "/channel/create");
+      await clickCreate();
+      await waitFor(() => expect(sent()).toBe(1));
+      selectKind("Calculated");
+      selectKind("Virtual");
+      expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
+      await act(async () => release());
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const [created, ...others] = await client.channels.retrieve([name]);
+      expect(created.virtual).toBe(false);
+      expect(others).toEqual([]);
+    });
+  });
+
+  describe("a failed save", () => {
+    it("should say why in the footer, and keep the color of the button", async () => {
+      const as = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      });
+      await openModal({ client: as });
+      setName(uniqueName("denied"));
+      await clickCreate();
+      expect(await screen.findByText(/^Failed to create channel/)).toBeTruthy();
+      expect(findButton("Create").className).not.toContain("lyra--status-error");
     });
   });
 

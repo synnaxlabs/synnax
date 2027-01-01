@@ -48,7 +48,6 @@ const Properties = () => (
     <Flex.Box x grow wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -178,6 +177,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "modbus_read",
   useRedeployTooltip,
 });

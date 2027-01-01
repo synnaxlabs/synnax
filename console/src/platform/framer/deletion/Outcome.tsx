@@ -176,6 +176,7 @@ const Losses = ({
   const nothing = taken.size.isZero;
   const ranges = all.ranges.filter(({ key }) => key !== range).sort(LARGEST_FIRST);
   const count = ranges.length + all.hiddenRanges;
+  const drawnByKey = new Map(drawn.map((range) => [range.key, range]));
   const toEnd = timeRange.end.equals(TimeStamp.MAX);
   const whole = toEnd && timeRange.start.equals(TimeStamp.MIN) && !keepRanges;
   const live = toEnd && source != null ? source.live : 0;
@@ -227,27 +228,20 @@ const Losses = ({
           </Text.Text>
         )}
       </SavedData.Total>
-      <SavedData.RangeLosses heading={heading} onHover={onHover}>
+      <SavedData.RangeLosses
+        heading={heading}
+        lines={ranges.map(({ key, name, size }) => ({
+          key,
+          name,
+          timeRange: drawnByKey.get(key)?.timeRange,
+          color: drawnByKey.get(key)?.color,
+          loss: keepRanges ? undefined : size.toString("semantic"),
+        }))}
+        hovered={hovered}
+        onHover={onHover}
+      >
         {count === 0 &&
           (range == null ? "No range loses data." : "No other range loses data.")}
-        {ranges.map(({ key, name, size }) => {
-          const { timeRange, color } = drawn.find((r) => r.key === key) ?? {};
-          return (
-            <SavedData.RangeLine
-              key={key}
-              rangeKey={key}
-              name={name}
-              timeRange={timeRange}
-              color={color}
-              hovered={key === hovered}
-              onHover={onHover}
-            >
-              <Text.Text level="small" color={keepRanges ? 9 : 11}>
-                {keepRanges ? "Kept" : size.toString("semantic")}
-              </Text.Text>
-            </SavedData.RangeLine>
-          );
-        })}
         {all.hiddenRanges > 0 && (
           <Text.Text level="small" color={9} className={CSS.BE(B, "hidden")}>
             {pluralize("range", all.hiddenRanges, true)} that you cannot see

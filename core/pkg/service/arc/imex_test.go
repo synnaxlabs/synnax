@@ -36,7 +36,7 @@ import (
 )
 
 // testParent satisfies the registry's required-parent check; the Arc importer ignores
-// it and parents under the root Arcs directory, so the ID only has to be non-zero.
+// it and parents under the root Arcs folder, so the ID only has to be non-zero.
 var testParent = resource.ID{Type: resource.TypeProject, Key: "imex-parent"}
 
 var _ = Describe("ImEx", func() {
@@ -53,6 +53,14 @@ var _ = Describe("ImEx", func() {
 
 	It("Should not require its channel links", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
+	It("Should report that no file can update an Arc", func() {
+		Expect(svc.Format("arc")).To(Equal(imex.Format{
+			Type:    resource.TypeArc,
+			Version: versions.Latest,
+			Links:   versions.Links,
+		}))
 	})
 
 	Describe("Export", func() {
@@ -215,16 +223,16 @@ var _ = Describe("ImEx", func() {
 		})
 
 		It(
-			"Should put the imported Arc in the root Arcs directory",
+			"Should put the imported Arc in the root Arcs folder",
 			func(ctx SpecContext) {
 				res := importAndRetrieve(
 					ctx,
 					"versions/testdata/import_v3.json",
 					imex.ImportOptions{Parent: testParent},
 				)
-				root := rootDirectory(ctx, db)
+				root := rootFolder(ctx, db)
 				Expect(root.Name).To(Equal("Arcs"))
-				Expect(res.Base().Directory).To(HaveValue(Equal(root.Key)))
+				Expect(res.Base().Folder).To(HaveValue(Equal(root.Key)))
 			},
 		)
 
@@ -325,8 +333,10 @@ var _ = Describe("ImEx", func() {
 					)
 					return err
 				})).To(SatisfyAll(
-					MatchError(ContainSubstring("arc version 99")),
-					MatchError(ContainSubstring("newer than this Core supports")),
+					MatchError(
+						ContainSubstring(`this Core supports "arc" up to version`),
+					),
+					MatchError(ContainSubstring("the file has version 99")),
 				))
 			},
 		)
@@ -466,7 +476,8 @@ var _ = Describe("ImEx", func() {
 			"Should preserve Arc content through export then import",
 			func(ctx SpecContext) {
 				original := newModule(arc.Base{
-					Name: "round_trip",
+					Name:   "round_trip",
+					Handle: "given",
 					Source: arc.Source{
 						Variant: arc.TextSource{Text: text.Text{Raw: "b = 2"}},
 					},
@@ -500,6 +511,7 @@ var _ = Describe("ImEx", func() {
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
 				Expect(res.Base().Name).To(Equal("round_trip"))
+				Expect(res.Base().Handle).To(Equal("round_trip"))
 				Expect(res.Type()).To(Equal(arc.TypeModule))
 				Expect(res.Base().Source.Mode()).To(Equal(arc.ModeText))
 				Expect(textOf(res.Base()).Materialize().Raw).To(Equal("b = 2"))

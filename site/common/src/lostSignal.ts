@@ -171,7 +171,8 @@ const run = (root: HTMLElement): (() => void) => {
   };
 
   const draw = (now: number): void => {
-    if (!paused) span = HISTORY + GAP + (now - opened) / 1000;
+    // On a busy page, the time of the first frame can be before the page opened.
+    if (!paused) span = HISTORY + GAP + Math.max(0, now - opened) / 1000;
     root.style.setProperty("--lost-signal-loss", `${(HISTORY / span) * 100}%`);
     trace.setAttribute("transform", transform(span));
     drawTicks();

@@ -30,6 +30,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ranger/proto.gen.h"
@@ -605,6 +606,38 @@ TEST_F(OutboxTest, RetriesWhileUnlicensed) {
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     ASSERT_EQ(transport->sent().size(), 2);
     ASSERT_EQ(outbox->dropped(), 0);
+}
+
+/// @brief it should keep its calls while the Core refuses the login, and send them once
+/// the login works.
+TEST_F(OutboxTest, KeepsCallsWhileLoginRefused) {
+    for (const auto &err:
+         {synnax::auth::ERR_SESSION_REVOKED,
+          synnax::auth::ERR_PASSWORD_CHANGED,
+          synnax::auth::ERR_INVALID_CREDENTIALS}) {
+        const auto transport = transport_of({err, x::errors::NIL});
+        const auto outbox = this->open_outbox(transport);
+        ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+        ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+        ASSERT_EQ(
+            messages_of(*transport),
+            (std::vector<std::string>{"first", "first"})
+        );
+        ASSERT_EQ(outbox->dropped(), 0);
+    }
+}
+
+/// @brief it should drop a call that the Core denies, as a retry cannot succeed.
+TEST_F(OutboxTest, DropsDeniedCalls) {
+    const auto transport = transport_of(
+        {synnax::auth::ERR_ACCESS_DENIED, x::errors::NIL}
+    );
+    const auto outbox = this->open_outbox(transport);
+    ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+    ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    ASSERT_EQ(messages_of(*transport), (std::vector<std::string>{"first", "second"}));
+    ASSERT_EQ(outbox->dropped(), 1);
 }
 
 /// @brief it should drop and count a call that the Core rejects, and send the next.

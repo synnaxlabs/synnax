@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 export { useAlign } from "@/table/align";
 export { Borders } from "@/table/borders";
+export * from "@/table/cellForm";
 export * from "@/table/cells";
 export {
   type ChooseList,
@@ -19,12 +20,14 @@ export {
 } from "@/table/change";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
+export * from "@/table/dispatch";
 export { useFit } from "@/table/fit";
 export {
   type CellFormat,
+  lookOf,
   type RowFormat,
-  setCellAlign,
   setCellFillColor,
+  setCellLook,
   setFillColor,
   setGridlines,
 } from "@/table/format";

@@ -203,6 +203,13 @@ struct Counts {
         return ctx;
     }
 };
+
+/// @returns a load that gives the result that promise holds.
+decltype(ModuleConfig::load) load_from(std::promise<std::vector<Stored>> &promise) {
+    return [&promise](const std::vector<Load> &, x::telem::Timestamp, size_t) {
+        return promise.get_future();
+    };
+}
 }
 
 /// @brief it should return not found for a node of another type.
@@ -470,9 +477,7 @@ TEST(JoinNode, GivesNoMissingInputWhileTheReadIsPending) {
     std::vector<size_t> heard;
     std::promise<std::vector<Stored>> promise;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-        return promise.get_future();
-    };
+    cfg.load = load_from(promise);
     cfg.missing = [&](const std::span<const size_t> inputs) {
         heard.insert(heard.end(), inputs.begin(), inputs.end());
     };
@@ -548,9 +553,7 @@ TEST(JoinNode, HoldsALiveInputAtAStampThatWaits) {
     Program setup(false, types::Kind::F64, false, true);
     std::promise<std::vector<Stored>> promise;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-        return promise.get_future();
-    };
+    cfg.load = load_from(promise);
     auto node = setup.create(cfg);
     Counts counts;
     auto ctx = counts.context();
@@ -573,9 +576,7 @@ TEST(JoinNode, WaitsNoMoreOnceTheInputHasALiveSample) {
     Program setup;
     std::promise<std::vector<Stored>> promise;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-        return promise.get_future();
-    };
+    cfg.load = load_from(promise);
     auto node = setup.create(cfg);
     Counts counts;
     auto ctx = counts.context();
@@ -601,9 +602,7 @@ TEST(JoinNode, WakesUntilTheReadLands) {
         cfg.clock = 5;
         cfg.now = [&] { return now; };
         cfg.wake = [&](const std::optional<std::int64_t> at) { wake = at; };
-        cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-            return promise.get_future();
-        };
+        cfg.load = load_from(promise);
         auto node = setup.create(cfg);
         Counts counts;
         auto ctx = counts.context();
@@ -643,9 +642,7 @@ TEST(JoinNode, EndsTheWaitWhenTheReadFails) {
             cfg.missing = [&](const std::span<const size_t> inputs) {
                 missing.insert(missing.end(), inputs.begin(), inputs.end());
             };
-            cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-                return promise.get_future();
-            };
+            cfg.load = load_from(promise);
             auto node = setup.create(cfg);
             Counts counts;
             auto ctx = counts.context();
@@ -680,9 +677,7 @@ TEST(JoinNode, KeepsTheNewestSamplesOfALongWait) {
         std::promise<std::vector<Stored>> promise;
         ModuleConfig cfg;
         cfg.clock = 5;
-        cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-            return promise.get_future();
-        };
+        cfg.load = load_from(promise);
         auto node = setup.create(cfg);
         Counts counts;
         auto ctx = counts.context();
@@ -790,9 +785,7 @@ TEST(JoinNode, ConvertsStoredSamplesToTheTypeOfTheInput) {
         Program setup(false, types::Kind::String);
         std::promise<std::vector<Stored>> promise;
         ModuleConfig cfg;
-        cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-            return promise.get_future();
-        };
+        cfg.load = load_from(promise);
         auto node = setup.create(cfg);
         std::vector<Stored> result(1);
         result[0].input = 1;
@@ -1032,9 +1025,7 @@ TEST(JoinNode, GivesAFailedReadToTheFailedHook) {
     std::promise<std::vector<Stored>> promise;
     std::vector<size_t> failed;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<Load> &, x::telem::Timestamp, size_t) {
-        return promise.get_future();
-    };
+    cfg.load = load_from(promise);
     cfg.failed = [&](const size_t input, const x::errors::Error &, bool) {
         failed.push_back(input);
     };

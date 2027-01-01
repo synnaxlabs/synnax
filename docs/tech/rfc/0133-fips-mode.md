@@ -16,8 +16,7 @@ modules that NIST validated under FIPS 140-3. Every customer gets the same progr
 
 The Core uses the Go Cryptographic Module v1.26.0 (certificate 5581). The Driver moves
 from BoringSSL and Mbed TLS to OpenSSL, and uses the OpenSSL FIPS provider 3.5.9
-(certificate 5586) or the module of Red Hat Enterprise Linux 9 (certificate 5573). The
-desktop Console uses the same OpenSSL FIPS provider 3.5.9.
+(certificate 5586). The desktop Console uses the same OpenSSL FIPS provider 3.5.9.
 
 ## 1 Motivation
 
@@ -186,17 +185,17 @@ OpenSSL refuses a certificate whose name holds invalid UTF-8, so the Driver repo
 cause. FIPS mode needs its own group list, because OpenSSL rejects a whole list that
 holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 
-| Computer                           | Module in FIPS mode                      |
-| ---------------------------------- | ---------------------------------------- |
-| Windows, Ubuntu, Debian, macOS     | OpenSSL 3.5.9, shipped                   |
-| Red Hat Enterprise Linux 9         | Red Hat's, from the operating system     |
-| The same, with `hybrid` or `cnsa2` | OpenSSL 3.5.9, with a log line           |
-| Other Linux                        | OpenSSL 3.5.9, with a log line           |
-| NI Linux Real-Time                 | None, because no module was tested on it |
+| Computer                       | Module in FIPS mode                      |
+| ------------------------------ | ---------------------------------------- |
+| Windows, Ubuntu, Debian, macOS | OpenSSL 3.5.9, shipped                   |
+| Red Hat Enterprise Linux 10    | OpenSSL 3.5.9, with a log line           |
+| Other Linux                    | OpenSSL 3.5.9, with a log line           |
+| NI Linux Real-Time             | None, because no module was tested on it |
 
-The log line says that NIST did not test the module on that system. Red Hat's module has
-no ML-KEM or ML-DSA, and counts as validated only in system FIPS mode, so `--fips` alone
-does not start the Driver there.
+The log line says that NIST did not test the module on that system. The Driver does not
+use Red Hat's own module, because its certificate (5573) does not cover Red Hat
+Enterprise Linux 10. If a certificate comes, SY-8004 designs that module as an explicit
+choice that changes nothing for an operator who does not make it.
 
 The shipped module is one library file, built from the 3.5.9 source as its security
 policy says, and then frozen. The rest of OpenSSL still gets updates. The policy
@@ -215,7 +214,7 @@ set to an empty file.
   the module and its `fipsmodule.cnf` get a folder of their own, and the folder name
   holds a hash of the module. On Windows, the folder also holds the `vcruntime140.dll`
   that the module needs. Each file is written under a temporary name and renamed, as
-  `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup runs again when the
+  `extractBinary` does (`core/pkg/driver/driver.go:1152`). The setup runs again when the
   checksum does not match. The cleanup of old binaries removes the folder as one.
 - **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
   that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
@@ -232,10 +231,10 @@ fails its self-test.
 ### 2.8 The Console
 
 Before phase 27, the Console's Rust side did TLS, hashing, and random through aws-lc-rs
-(`console/src-tauri/src/tls_proxy.rs`). Its webview does the rest with WebCrypto, and
-reaches a Core through the webview's TLS unless the Core uses `cnsa2` or a CA that a
-person accepted (`tlsProxyOf` in `console/src/session/core/params.ts`). On Windows that
-TLS is Chromium's BoringSSL, which does not run in FIPS mode.
+(`console/src-tauri/src/tls_proxy.rs`). Before phase 28, its webview did the rest with
+WebCrypto. The webview reaches a Core through its own TLS unless the Core uses `cnsa2`
+or a CA that a person accepted (`tlsProxyOf` in `console/src/session/core/params.ts`).
+On Windows that TLS is Chromium's BoringSSL, which does not run in FIPS mode.
 
 - **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
   both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`, which has no ML-DSA
@@ -249,19 +248,21 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
   `openssl fipsinstall`, as the hidden command `synnax-console openssl fipsinstall`. The
   Console runs that command as a second process into its app data folder when the
   checksum does not match. A module in the bundle would not work on macOS, because the
-  bundler signs each library again, which changes the frozen file. The proxy starts
-  before the single-instance check (`open_tls_proxy` in
-  `console/src-tauri/src/main.rs`), so two Console processes can run the setup at once:
-  as in the Driver, a folder name holds a hash of the module, and each file is written
-  under a temporary name and renamed. Like the Driver, the Console links its own OpenSSL
-  3.5 statically, loads the provider from its app data folder, and ignores system
-  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
-  `openssl-sys` now builds OpenSSL 4, so the crate `console/src-tauri/openssl-src`
-  builds 3.5 in its place.
+  bundler signs each library again, which changes the frozen file. The proxy binds its
+  port before the window opens (`open_tls_proxy` in `console/src-tauri/src/main.rs`),
+  and the module loads in the background, after the single-instance check. Requests of
+  the proxy, certificate checks, and update checks wait for it. As in the Driver, a
+  folder name holds a hash of the module, and each file is written under a temporary
+  name and renamed, so two processes can run the setup at once. Like the Driver, the
+  Console links its own OpenSSL 3.5 statically, loads the provider from its app data
+  folder, and ignores system OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's
+  module never takes its place. `openssl-sys` now builds OpenSSL 4, so the crate
+  `console/src-tauri/openssl-src` builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts`) move to a Rust command in both modes. The
-  desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
-  The dev server and a Console in a plain browser keep WebCrypto.
+  desktop Console keeps tokens in the system keychain, so it has no other security use
+  of WebCrypto. The UUIDs that the webview makes are only identifiers. The dev server
+  and a Console in a plain browser keep WebCrypto.
 - **Core traffic**: The desktop Console sends all TLS traffic to a Core through its TLS
   proxy in both modes, from the first request. A Core with no TLS (`insecure`) stays a
   direct connection. Phase 30 measures streaming through the proxy, with analytics
@@ -273,16 +274,17 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
   connection holds one upstream and replaces it when the target changes (`handle` in
   `tls_proxy.rs`). The proxy instead keeps a pool of upstreams for each target, so Core
   and analytics requests on one webview connection do not reopen TLS.
-- **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks every TLS
-  Core in both modes and shows the proxy's reason
+- **Proxy failure**: When the proxy or the module does not start, `proxyStatusOf` blocks
+  every TLS Core in both modes and shows the proxy's reason
   (`console/src/session/core/params.ts`). No Core traffic falls back to the webview's
   TLS, so the Console needs no per-Core FIPS flag.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
   webview's TLS (`start` in `console/src/app/analytics/start.ts`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
-  no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
-  signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
-  minisign check, which is not relied on.
+  no 1024-bit DH. The build drops `ring`. The updater installs a file only when the
+  Ed25519 and ML-DSA-87 signatures of phase 8 are valid
+  (`console/src-tauri/src/release.rs`). The plugin checks the minisign signature first,
+  inside its download. That check can only refuse a file, so nothing relies on it.
 
 A Console in a plain browser, and the Python and TypeScript clients, use the
 cryptography of the user's browser, Python, or Node, which we do not choose.
@@ -315,15 +317,16 @@ A Console in a plain browser, and the Python and TypeScript clients, are not cov
 
 ## 4 Implementation phases
 
-Phases 1 to 7 ship in one stable release. Phases 11, 12, 18 to 21, 23, and 25 refuse
-something, so they merge for the next release or later. Phase 26 merges two minor
-releases after phase 3. Phases 8 to 10, 14 to 17, and 27 to 29 can merge at any time.
-Phases 14 to 16 each run the Driver's tests on Windows and Linux, and measure the cost
-on the real Driver, before they merge. Phase 14 moves every user of BoringSSL at once,
-and Mbed TLS does not clash with OpenSSL, so no binary links two libraries with the same
-names. Phase 15 removes Mbed TLS, since its last users move to OpenSSL there. The weekly
-OSV scan checks each Bazel module in `security_osv.py`: phase 14 adds OpenSSL to it,
-phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
+Phases 1 to 7 ship in one stable release. Phases 11, 12, 18, 19, 21, 23, and 25 refuse
+something, so they merge for the next release or later. Phase 20 is withdrawn, and phase
+18 writes the log line of §2.7. Phase 26 merges two minor releases after phase 3. Phases
+8 to 10, 14 to 17, and 27 to 29 can merge at any time. Phases 14 to 16 each run the
+Driver's tests on Windows and Linux, and measure the cost on the real Driver, before
+they merge. Phase 14 moves every user of BoringSSL at once, and Mbed TLS does not clash
+with OpenSSL, so no binary links two libraries with the same names. Phase 15 removes
+Mbed TLS, since its last users move to OpenSSL there. The weekly OSV scan checks each
+Bazel module in `security_osv.py`: phase 14 adds OpenSSL to it, phase 16 removes
+BoringSSL, and phase 17 adds the FIPS module.
 
 | Phase | Scope                                                        | Touches                                                                                                                                                                                                                                                                                      | Depends on    |
 | ----- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -346,9 +349,9 @@ phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 | 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
 | 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
 | 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
-| 20    | Use the module of Red Hat Enterprise Linux 9                 | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
+| 20    | Withdrawn (§2.7)                                             | -                                                                                                                                                                                                                                                                                            | -             |
 | 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |
-| 22    | Report the FIPS state of the Core and the Driver             | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                                                                                                                     | 19, 20, 21    |
+| 22    | Report the FIPS state of the Core and the Driver             | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                                                                                                                     | 19, 21        |
 | 23    | Turn on FIPS mode from the operating system                  | `core/cmd/start`                                                                                                                                                                                                                                                                             | 7, 12, 22     |
 | 24    | Document FIPS mode                                           | `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                                                    | 22, 23        |
 | 25    | Refuse X25519 alone, ChaCha20, and short RSA keys            | `core/pkg/security`, `freighter/cpp/grpc`                                                                                                                                                                                                                                                    | 7, 10         |

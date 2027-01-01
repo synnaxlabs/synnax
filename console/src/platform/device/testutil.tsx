@@ -40,9 +40,14 @@ import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import { createUseReplace } from "@/platform/device/createUseReplace";
 import type { Found, Hardware } from "@/platform/device/integration";
 import { createReplaceMenuItem } from "@/platform/device/ReplaceMenuItem";
+import {
+  type Scanner,
+  TEST_CONNECTION_COMMAND_TYPE,
+} from "@/platform/device/scanCommand";
 import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
-import { createTaskStatus } from "@/platform/task/testutil";
+import { pressSubmit } from "@/platform/modals/testutil";
+import { answerNextCommand, createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
@@ -118,7 +123,7 @@ const useFound = (): Found[] | undefined =>
     configured: d.identifier != null,
     connected: d.status?.details.connected === true,
     status: d.status,
-    fit: `${d.rack}/${d.model}`,
+    fit: d.rack.toString(),
   }));
 
 /**
@@ -151,8 +156,8 @@ export const ADAPTER: Adapter = {
   useFound,
   useReplace: createUseReplace({
     name: "Test device",
-    replace: async (client, { key, replacement }) =>
-      await client.ni.devices.replace(key, replacement),
+    replace: async (client, { key, replacement, ports }) =>
+      await client.ni.devices.replace(key, replacement, { ports }),
     affected: (_, key) => [ni.device.resourceID(key)],
   }),
 };
@@ -169,7 +174,7 @@ export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
 /** The replace menu item of the test devices, through {@link ADAPTER}. */
 export const ReplaceMenuItem = createReplaceMenuItem({
   adapter: ADAPTER,
-  icon: <Icon.Device />,
+  hardware: { icon: <Icon.Device /> },
 });
 
 export interface CreateGrantProbeProps {
@@ -187,7 +192,7 @@ export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElem
 CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
-  Pick<ni.device.New, "key" | "name" | "rack" | "identifier">
+  Pick<ni.device.New, "key" | "name" | "rack" | "identifier" | "model">
 > {
   /** Whether the device has an identifier. Defaults to true. */
   configured?: boolean;
@@ -474,3 +479,27 @@ export const renderSelectInForm = async (
     </>,
     { deviceKey: "", ...options },
   );
+
+/** Creates the scan task of the scanner, whose commands a spec answers itself. */
+export const createScanTask = async (
+  client: Synnax,
+  { type, rack }: Scanner,
+): Promise<task.Task> =>
+  await (
+    await client.racks.retrieve({ key: rack })
+  ).createTask({ name: uniqueName("scan"), type, config: {} });
+
+/**
+ * Submits the open connect form and passes its connection test in place of the scan
+ * task. Returns the command of the test.
+ */
+export const submitAndPassTest = async (
+  client: Synnax,
+  scan: task.Task,
+): Promise<task.Command> => {
+  const { answered } = await answerNextCommand(client, scan, {
+    type: TEST_CONNECTION_COMMAND_TYPE,
+  });
+  pressSubmit();
+  return await answered;
+};

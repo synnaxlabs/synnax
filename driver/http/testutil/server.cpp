@@ -11,14 +11,26 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <condition_variable>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
+#include <utility>
+#include <vector>
+
+#include "openssl/ssl.h"
 
 #include "driver/http/testutil/server.h"
 // Disable GCC 13 false positive warning in <regex> header (included by httplib.h)
@@ -32,6 +44,137 @@
 #endif
 
 namespace driver::http::testutil {
+namespace {
+/// @returns the name of algorithm in a challenge.
+const char *to_string(const DigestAlgorithm algorithm) {
+    return algorithm == DigestAlgorithm::MD5 ? "MD5" : "SHA-256";
+}
+
+/// @returns the parameters of the Digest login in header, with the quotes removed, or
+/// none when header holds another login.
+std::map<std::string, std::string> parse_digest(const std::string_view header) {
+    constexpr std::string_view SCHEME = "Digest ";
+    std::map<std::string, std::string> params;
+    if (!header.starts_with(SCHEME)) return params;
+    std::string name;
+    std::string value;
+    bool in_value = false;
+    bool quoted = false;
+    const auto add = [&] {
+        params[std::exchange(name, "")] = std::exchange(value, "");
+        in_value = false;
+    };
+    for (std::size_t i = SCHEME.size(); i < header.size(); i++) {
+        const char c = header[i];
+        if (quoted && c == '\\' && i + 1 < header.size())
+            value += header[++i];
+        else if (in_value && c == '"')
+            quoted = !quoted;
+        else if (!quoted && c == ',')
+            add();
+        else if (!in_value && c == '=')
+            in_value = true;
+        else if (in_value)
+            value += c;
+        else if (c != ' ')
+            name += c;
+    }
+    add();
+    return params;
+}
+
+/// @returns the request count of a login, or none when nc is not 8 hex digits.
+std::optional<std::uint32_t> parse_count(const std::string &nc) {
+    std::uint32_t count = 0;
+    const auto *end = nc.data() + nc.size();
+    const auto [parsed, err] = std::from_chars(nc.data(), end, count, 16);
+    if (nc.size() != 8 || err != std::errc() || parsed != end) return std::nullopt;
+    return count;
+}
+
+/// @brief checks the Digest login of each request, as a device does.
+class DigestGuard {
+    DigestLogin login;
+    std::mutex mu;
+    /// @brief the last request count of each nonce that the guard gave.
+    std::map<std::string, std::uint32_t> nonces;
+    /// @brief the number of nonces that the guard gave, also before a restart, so that
+    /// no two are the same.
+    std::size_t issued = 0;
+
+    /// @returns true when params prove the password for the method and target of req.
+    [[nodiscard]] bool proves(
+        const httplib::Request &req,
+        std::map<std::string, std::string> &params
+    ) const {
+        if (params["username"] != this->login.username ||
+            params["realm"] != this->login.realm || params["uri"] != req.target ||
+            params["qop"] != "auth" || params["cnonce"].empty())
+            return false;
+        // An absent algorithm means MD5.
+        const auto name = params["algorithm"].empty() ? "MD5" : params["algorithm"];
+        return std::ranges::any_of(
+            this->login.algorithms,
+            [&](const DigestAlgorithm algorithm) {
+                if (name != to_string(algorithm)) return false;
+                const auto hash = algorithm == DigestAlgorithm::MD5
+                                    ? httplib::detail::MD5
+                                    : httplib::detail::SHA_256;
+                const auto secret = hash(
+                    this->login.username + ":" + this->login.realm + ":" +
+                    this->login.password
+                );
+                return params["response"] ==
+                       hash(
+                           secret + ":" + params["nonce"] + ":" + params["nc"] + ":" +
+                           params["cnonce"] +
+                           ":auth:" + hash(req.method + ":" + req.target)
+                       );
+            }
+        );
+    }
+
+public:
+    explicit DigestGuard(DigestLogin login): login(std::move(login)) {}
+
+    /// @brief forgets each nonce, as a device that restarts does.
+    void restart() {
+        std::lock_guard lock(this->mu);
+        this->nonces.clear();
+    }
+
+    /// @brief checks the login of req, and sets res to a 401 when it is not good.
+    /// @returns true when the login is good.
+    bool accept(const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard lock(this->mu);
+        auto params = parse_digest(req.get_header_value("Authorization"));
+        const auto count = parse_count(params["nc"]);
+        const bool proven = count.has_value() && this->proves(req, params);
+        if (proven) {
+            const auto nonce = this->nonces.find(params["nonce"]);
+            const bool fresh = nonce != this->nonces.end() && *count > nonce->second &&
+                               (this->login.nonce_uses == 0 ||
+                                *count <= this->login.nonce_uses);
+            if (fresh) {
+                nonce->second = *count;
+                return true;
+            }
+        }
+        const auto nonce = "nonce-" + std::to_string(this->issued++);
+        this->nonces[nonce] = 0;
+        for (const auto algorithm: this->login.algorithms)
+            res.headers.emplace(
+                "WWW-Authenticate",
+                R"(Digest realm=")" + this->login.realm +
+                    R"(", qop="auth", algorithm=)" + to_string(algorithm) +
+                    R"(, nonce=")" + nonce + '"' + (proven ? ", stale=true" : "")
+            );
+        res.status = 401;
+        return false;
+    }
+};
+}
+
 struct Server::Impl {
     std::unique_ptr<httplib::Server> svr;
     std::thread thread;
@@ -43,11 +186,13 @@ struct Server::Impl {
     std::string cert_path;
     std::string key_path;
     std::string client_ca_path;
+    x::telem::TimeSpan handshake_delay;
     int port = 0;
     mutable std::mutex mu;
     std::vector<ReceivedRequest> requests;
     std::vector<Route> routes;
     std::vector<std::shared_ptr<std::atomic<int>>> failure_counters;
+    std::unique_ptr<DigestGuard> digest;
 
     static Method parse_httplib_method(const std::string &m) {
         if (m == "GET") return Method::GET;
@@ -61,7 +206,7 @@ struct Server::Impl {
         throw std::runtime_error("unsupported HTTP method: " + m);
     }
 
-    void log_request(const httplib::Request &req) {
+    void log_request(const httplib::Request &req, const bool accepted) {
         std::lock_guard lock(this->mu);
         std::multimap<std::string, std::string> headers(
             req.headers.begin(),
@@ -78,19 +223,44 @@ struct Server::Impl {
             .headers = std::move(headers),
             .query_params = std::move(params),
             .remote_port = req.remote_port,
+            .accepted = accepted,
         });
+    }
+
+    /// @brief waits for delay, or until the server stops, so tests never wait out a
+    /// long delay.
+    void wait(const x::telem::TimeSpan delay) {
+        std::unique_lock lock(this->stop_mu);
+        this->stop_cv.wait_for(lock, delay.chrono(), [this] {
+            return !this->running.load();
+        });
+    }
+
+    /// @brief OpenSSL callback on the first message of each TLS handshake.
+    static int client_hello_callback(SSL *, int *, void *data) {
+        auto *server = static_cast<Impl *>(data);
+        server->wait(server->handshake_delay);
+        return SSL_CLIENT_HELLO_SUCCESS;
     }
 
     void create_server() {
         if (this->secure) {
-            this->svr = std::make_unique<httplib::SSLServer>(
+            auto ssl = std::make_unique<httplib::SSLServer>(
                 this->cert_path.c_str(),
                 this->key_path.c_str(),
                 this->client_ca_path.empty() ? nullptr : this->client_ca_path.c_str()
             );
+            if (ssl->is_valid() && this->handshake_delay > x::telem::TimeSpan::ZERO())
+                SSL_CTX_set_client_hello_cb(
+                    static_cast<SSL_CTX *>(ssl->tls_context()),
+                    client_hello_callback,
+                    this
+                );
+            this->svr = std::move(ssl);
         } else {
             this->svr = std::make_unique<httplib::Server>();
         }
+        if (this->digest != nullptr) this->digest->restart();
         this->failure_counters.clear();
         for (const auto &route: this->routes)
             this->failure_counters.push_back(
@@ -107,14 +277,11 @@ struct Server::Impl {
         auto handler = [this,
                         route,
                         counter](const httplib::Request &req, httplib::Response &res) {
-            log_request(req);
-            if (route.delay > x::telem::TimeSpan::ZERO()) {
-                // Wakes on stop so tests never wait out a long route.
-                std::unique_lock lock(this->stop_mu);
-                this->stop_cv.wait_for(lock, route.delay.chrono(), [this] {
-                    return !this->running.load();
-                });
-            }
+            const bool accepted = this->digest == nullptr || route.open ||
+                                  this->digest->accept(req, res);
+            log_request(req, accepted);
+            if (!accepted) return;
+            if (route.delay > x::telem::TimeSpan::ZERO()) this->wait(route.delay);
             if (!route.redirect_to.empty()) {
                 res.status = route.status_code;
                 res.set_redirect(route.redirect_to, route.status_code);
@@ -125,10 +292,7 @@ struct Server::Impl {
                 res.set_chunked_content_provider(
                     route.content_type,
                     [this, route](size_t, httplib::DataSink &sink) {
-                        std::unique_lock lock(this->stop_mu);
-                        this->stop_cv.wait_for(lock, route.body_delay.chrono(), [this] {
-                            return !this->running.load();
-                        });
+                        this->wait(route.body_delay);
                         sink.write(
                             route.response_body.data(),
                             route.response_body.size()
@@ -182,7 +346,10 @@ Server::Server(const ServerConfig &config): impl(std::make_unique<Impl>()) {
     this->impl->cert_path = config.cert_path;
     this->impl->key_path = config.key_path;
     this->impl->client_ca_path = config.client_ca_path;
+    this->impl->handshake_delay = config.handshake_delay;
     this->impl->routes = config.routes;
+    if (config.digest.has_value())
+        this->impl->digest = std::make_unique<DigestGuard>(*config.digest);
     this->impl->create_server();
 }
 
@@ -255,8 +422,29 @@ std::size_t content_length(std::string head) {
     return std::stoul(head.substr(pos + key.size()));
 }
 
+/// @brief an accepted connection, over TLS when ssl is set.
+struct Connection {
+    socket_t socket;
+    std::unique_ptr<SSL, decltype(&SSL_free)> ssl{nullptr, &SSL_free};
+
+    /// @returns the number of bytes read into buf, or 0 or less at the end.
+    [[nodiscard]] int read(std::array<char, 4096> &buf) const {
+        const auto size = static_cast<int>(buf.size());
+        if (this->ssl) return SSL_read(this->ssl.get(), buf.data(), size);
+        return static_cast<int>(::recv(this->socket, buf.data(), size, 0));
+    }
+
+    void write(const std::string &data) const {
+        const auto size = static_cast<int>(data.size());
+        if (this->ssl)
+            SSL_write(this->ssl.get(), data.data(), size);
+        else
+            ::send(this->socket, data.data(), size, 0);
+    }
+};
+
 /// @brief reads one request from conn. @returns true if it read the whole request.
-bool read_request(const socket_t conn) {
+bool read_request(const Connection &conn) {
     std::string data;
     std::array<char, 4096> buf{};
     auto body_start = std::string::npos;
@@ -271,7 +459,7 @@ bool read_request(const socket_t conn) {
         }
         if (body_start != std::string::npos && data.size() >= body_start + length)
             return true;
-        const auto n = ::recv(conn, buf.data(), static_cast<int>(buf.size()), 0);
+        const auto n = conn.read(buf);
         if (n <= 0) return false;
         data.append(buf.data(), static_cast<std::size_t>(n));
     }
@@ -289,11 +477,38 @@ sockaddr_in loopback(const int port) {
 
 struct HangupServer::Impl {
     Hangup hangup = Hangup::CLOSE;
+    HangupConfig config;
+    std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> tls{nullptr, &SSL_CTX_free};
     socket_t listener = INVALID_SOCKET;
     int port = 0;
     std::atomic<bool> running = false;
     std::atomic<std::size_t> requests = 0;
     std::thread thread;
+
+    /// @brief reads requests from conn and answers them until the answers run out.
+    void answer(Connection &conn) {
+        if (this->config.tunnel) {
+            if (!read_request(conn)) return;
+            conn.write("HTTP/1.1 200 Connection established\r\n\r\n");
+        }
+        if (this->tls) {
+            conn.ssl.reset(SSL_new(this->tls.get()));
+            SSL_set_fd(conn.ssl.get(), static_cast<int>(conn.socket));
+            if (SSL_accept(conn.ssl.get()) != 1) return;
+        }
+        while (read_request(conn)) {
+            const auto i = this->requests++;
+            if (i >= this->config.answers.size()) {
+                if (const auto &cut = this->config.cut_answer; !cut.empty())
+                    conn.write(cut);
+                return;
+            }
+            const auto &[bytes, delay] = this->config.answers[i];
+            std::this_thread::sleep_for(delay.chrono());
+            if (bytes.empty()) return;
+            conn.write(bytes);
+        }
+    }
 
     void serve() {
         while (this->running) {
@@ -303,7 +518,11 @@ struct HangupServer::Impl {
                 httplib::detail::close_socket(conn);
                 break;
             }
-            if (read_request(conn)) ++this->requests;
+            {
+                Connection c{.socket = conn};
+                this->answer(c);
+                if (c.ssl && this->config.tls_close) SSL_shutdown(c.ssl.get());
+            }
             if (this->hangup == Hangup::RESET) {
                 linger l{};
                 l.l_onoff = 1;
@@ -321,8 +540,10 @@ struct HangupServer::Impl {
     }
 };
 
-HangupServer::HangupServer(const Hangup hangup): impl(std::make_unique<Impl>()) {
+HangupServer::HangupServer(const Hangup hangup, HangupConfig config):
+    impl(std::make_unique<Impl>()) {
     this->impl->hangup = hangup;
+    this->impl->config = std::move(config);
 }
 
 HangupServer::~HangupServer() {
@@ -331,6 +552,19 @@ HangupServer::~HangupServer() {
 
 x::errors::Error HangupServer::start() {
     if (this->impl->running) return x::errors::NIL;
+#ifndef _WIN32
+    // OpenSSL raises SIGPIPE when a client closes during the TLS handshake, which would
+    // end the test.
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
+    if (const auto &cfg = this->impl->config; !cfg.cert_path.empty()) {
+        this->impl->tls.reset(SSL_CTX_new(TLS_server_method()));
+        auto *ctx = this->impl->tls.get();
+        if (SSL_CTX_use_certificate_chain_file(ctx, cfg.cert_path.c_str()) != 1 ||
+            SSL_CTX_use_PrivateKey_file(ctx, cfg.key_path.c_str(), SSL_FILETYPE_PEM) !=
+                1)
+            return x::errors::Error("failed to load the hangup server certificate");
+    }
     this->impl->listener = ::socket(AF_INET, SOCK_STREAM, 0);
     if (this->impl->listener == INVALID_SOCKET)
         return x::errors::Error("failed to open the hangup server socket");
@@ -377,7 +611,8 @@ void HangupServer::stop() {
 }
 
 std::string HangupServer::base_url() const {
-    return "http://127.0.0.1:" + std::to_string(this->impl->port);
+    const std::string scheme = this->impl->tls ? "https" : "http";
+    return scheme + "://127.0.0.1:" + std::to_string(this->impl->port);
 }
 
 std::size_t HangupServer::requests() const {

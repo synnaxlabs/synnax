@@ -21,6 +21,8 @@ import (
 	controller "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions/v0"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
+	"github.com/synnaxlabs/x/defaults"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -68,7 +70,9 @@ func (d DataType) IsValid() bool {
 type BaseChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from the task.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -146,21 +150,45 @@ func (r *ReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (r *ReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := dec.Decode((*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

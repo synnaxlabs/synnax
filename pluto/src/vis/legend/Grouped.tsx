@@ -9,16 +9,17 @@
 
 import "@/vis/legend/Grouped.css";
 
+import type { color } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
-import { Color } from "@synnaxlabs/lyra/color";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import type { color } from "@synnaxlabs/x";
+import { color as xcolor } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, useState } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Container, type ContainerProps } from "@/vis/legend/Container";
 import {
@@ -39,7 +40,9 @@ export interface GroupData {
   name: string;
   data: EntriesProps["data"];
   /** The color of every entry of the group. A group with a color has a swatch. */
-  color?: color.Crude;
+  color?: xcolor.Crude;
+  /** The stored reference that color comes from. Defaults to color as a fixed color. */
+  pickedColor?: color.Ref;
   /** Whether the group shows. A group with a visibility has a toggle. */
   visible?: boolean;
   badge?: GroupBadge;
@@ -63,7 +66,7 @@ export interface GroupedProps
   data: GroupData[];
   position?: ContainerProps["value"];
   onPositionChange?: ContainerProps["onChange"];
-  onGroupColorChange?: (key: string, color: color.Color) => void;
+  onGroupColorChange?: (key: string, color: color.Ref) => void;
   /** Called like onVisibleChange, with the key of a group. */
   onGroupVisibleChange?: EntriesProps["onVisibleChange"];
   /** Lists the entries of each group under its name instead of beside it. */
@@ -135,6 +138,7 @@ export const Grouped = ({
             onColorChange={onGroupColorChange}
             onVisibleChange={onGroupVisibleChange}
             onHoverChange={onHoverChange}
+            colorPickerVisible={pickerVisible}
             onColorPickerVisibleChange={setPickerVisible}
           />
         );
@@ -165,18 +169,20 @@ interface GroupNameProps {
   onColorChange?: GroupedProps["onGroupColorChange"];
   onVisibleChange?: GroupedProps["onGroupVisibleChange"];
   onHoverChange?: GroupedProps["onHoverChange"];
+  colorPickerVisible: boolean;
   onColorPickerVisibleChange: EntriesProps["onColorPickerVisibleChange"];
 }
 
 const GroupName = ({
-  group: { key, name, color, visible, badge },
+  group: { key, name, color, pickedColor, visible, badge },
   nested,
   onColorChange,
   onVisibleChange,
   onHoverChange,
+  colorPickerVisible,
   onColorPickerVisibleChange,
 }: GroupNameProps): ReactElement => {
-  const hover = useHover(key, onHoverChange);
+  const hover = useHover(key, onHoverChange, colorPickerVisible);
   if (!nested && color == null && visible == null)
     return (
       <Text.Text level="small" color={9} weight={500} className={CSS.B("legend-name")}>
@@ -199,7 +205,7 @@ const GroupName = ({
             onChange={onColorChange == null ? undefined : (c) => onColorChange(key, c)}
             size="tiny"
             variant="text"
-            value={color}
+            value={pickedColor ?? { type: "fixed", value: xcolor.construct(color) }}
             onVisibleChange={onColorPickerVisibleChange}
           />
         )}

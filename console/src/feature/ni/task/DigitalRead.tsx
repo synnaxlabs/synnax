@@ -37,7 +37,6 @@ const Properties = () => (
   <Flex.Box x wrap>
     <Task.Fields.SampleRate />
     <Task.Fields.StreamRate />
-    <Task.FolderField />
   </Flex.Box>
 );
 
@@ -100,6 +99,7 @@ export const DigitalRead = Task.wrapForm({
   Form,
   schemas: DIGITAL_READ_SCHEMAS,
   deployConfigZ: deployDigitalReadConfigZ,
+  saveRule: Task.READ_RATES,
   checkDevice,
   type: "ni_digital_read",
   useRedeployTooltip: Task.useDeviceRedeployTooltip,

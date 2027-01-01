@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find the error or the symptom that you see, then follow the fix.
@@ -533,15 +533,62 @@ session ended: invalid token: auth error
 <Problem.Body>
 <Problem.Cause>
 
-The session of an open streamer, writer, or iterator ended. Someone reset or deleted the
-API key, or the session timed out.
+The session of an open streamer, writer, or iterator ended. Someone ended the session,
+changed the password, or reset or deleted the API key, or the session timed out.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Open the streamer, writer, or iterator again. The client logs in again by itself. When
+Open the streamer, writer, or iterator again. The client logs in again by itself after a
+timeout, and always when it uses a valid API key. If the new request fails, see
+[Session revoked](#session-revoked) or [Password changed](#password-changed). When
 someone reset the key, give the client the new key. For Synnax Desktop, see
 [Connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Session revoked
+
+```
+session revoked: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+Someone ended the session of a client that logged in with a username and password. The
+client does not log in again by itself, so each request fails.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a new client. For a script that must keep its access, use an API key. A client
+with an API key logs in again until someone deletes the key. See
+[Connect with an API key](/reference/client/connect#connect-with-an-api-key).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Password changed
+
+```
+password changed: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The password that the client logged in with changed, so its session ended.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a new client with the new password.
 
 </Problem.Fix>
 </Problem.Body>
@@ -551,7 +598,7 @@ someone reset the key, give the client the new key. For Synnax Desktop, see
 ## Access denied
 
 ```
-user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
+subject user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
 ```
 
 <Problem.Body>
@@ -705,7 +752,7 @@ session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` i
   <Fragment slot="python">
 
 ```
-NotFoundError: tank_pressure does not exist
+NotFoundError: channel tank_pressure does not exist
 ```
 
 ```
@@ -721,7 +768,7 @@ NotFoundError: Found no channel where key = 1234
   <Fragment slot="typescript">
 
 ```
-tank_pressure does not exist
+channel tank_pressure does not exist
 ```
 
 ```

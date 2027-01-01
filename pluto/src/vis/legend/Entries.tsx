@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { color } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Color } from "@synnaxlabs/lyra/color";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -16,7 +16,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { type color, compare, type optional, type state } from "@synnaxlabs/x";
+import {
+  type color as xcolor,
+  compare,
+  type optional,
+  type state,
+} from "@synnaxlabs/x";
 import {
   type HTMLAttributes,
   memo,
@@ -26,6 +31,7 @@ import {
   useRef,
 } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 
 /** The class of the element of each entry. */
@@ -36,7 +42,9 @@ export const entryKeyOf = ({ dataset }: HTMLElement): string => dataset.menuKey 
 
 export interface EntryData {
   /** The color of the swatch. An entry with no color has no swatch. */
-  color?: color.Crude;
+  color?: xcolor.Crude;
+  /** The stored reference that color comes from. Absent when the theme picks color. */
+  pickedColor?: color.Ref;
   key: string;
   label: string;
   visible: boolean;
@@ -52,7 +60,8 @@ export interface EntriesProps {
   allowVisibleChange?: boolean;
   background?: Theming.Shade;
   data: optional.Optional<EntryData, "visible">[];
-  onColorChange?: (key: string, color: color.Color) => void;
+  /** Called with undefined when the user picks Auto. */
+  onColorChange?: (key: string, color?: color.Ref) => void;
   onLabelChange?: (key: string, label: string) => void;
   /**
    * Called when the user toggles the visibility of an entry. isolated is true when the
@@ -110,22 +119,27 @@ type HoverHandlers = Pick<
 >;
 
 /**
- * @returns the pointer handlers that report the hover of the legend entry with key. An
- * entry that unmounts under the pointer gets no pointerleave, so it ends its hover.
+ * @returns the pointer handlers that report the hover of the legend entry with key. No
+ * entry is hovered while a color picker is open. React counts the picker as a part of
+ * its entry, and a picker or an entry that unmounts under the pointer gets no
+ * pointerleave.
  */
 export const useHover = (
   key: string,
   onHoverChange?: (key: string | null) => void,
+  colorPickerVisible: boolean = false,
 ): HoverHandlers => {
   const hovered = useRef(false);
   const onHoverChangeRef = useSyncedRef(onHoverChange);
-  useEffect(
-    () => () => {
-      if (hovered.current) onHoverChangeRef.current?.(null);
-    },
-    [onHoverChangeRef],
-  );
-  if (onHoverChange == null) return {};
+  useEffect(() => {
+    if (colorPickerVisible) return;
+    return () => {
+      if (!hovered.current) return;
+      hovered.current = false;
+      onHoverChangeRef.current?.(null);
+    };
+  }, [colorPickerVisible, onHoverChangeRef]);
+  if (onHoverChange == null || colorPickerVisible) return {};
   return {
     onPointerEnter: () => {
       hovered.current = true;
@@ -154,8 +168,8 @@ const Entry = ({
   background,
   ...rest
 }: EntryProps): ReactElement => {
-  const { color, key, label, visible, start, end, faded = false } = entry;
-  const hover = useHover(key, onHoverChange);
+  const { color, pickedColor, key, label, visible, start, end, faded = false } = entry;
+  const hover = useHover(key, onHoverChange, colorPickerVisible);
   return (
     <Flex.Box
       align="center"
@@ -175,10 +189,15 @@ const Entry = ({
         {color != null && (
           <Color.Swatch
             draggable={false}
-            onChange={onColorChange == null ? undefined : (c) => onColorChange(key, c)}
+            onChange={
+              onColorChange == null
+                ? undefined
+                : (c?: color.Ref) => onColorChange(key, c)
+            }
             size="tiny"
             variant="text"
-            value={color}
+            value={pickedColor}
+            fallback={color}
             onVisibleChange={onColorPickerVisibleChange}
           />
         )}

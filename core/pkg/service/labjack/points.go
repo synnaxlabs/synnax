@@ -10,6 +10,8 @@
 package labjack
 
 import (
+	"strings"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -23,18 +25,26 @@ func readPoints(c *ReadConfig) []config.Point {
 		if ch.Variant == nil {
 			return nil
 		}
-		var raw *scale.RawReadings
+		var (
+			raw   *scale.RawReadings
+			needs []string
+		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
 			raw = v.Raw
 		case ThermocoupleReadChannel:
 			raw = v.Raw
+			if strings.HasPrefix(v.CJCSource, string(portKindAnalogInput)) {
+				needs = []string{v.CJCSource}
+			}
 		case DigitalReadChannel:
 		}
 		base := ch.Base()
 		return config.InputPoints(base.Channel, raw, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
+			Needs:    needs,
 			Disabled: base.Disabled,
 		})
 	})
@@ -50,6 +60,7 @@ func writePoints(c *WriteConfig) []config.Point {
 		}
 		base := ch.Base()
 		return config.CommandPoints(base.CmdChannel, base.StateChannel, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
 			Disabled: base.Disabled,

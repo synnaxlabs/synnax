@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
+	stlseries "github.com/synnaxlabs/arc/stl/series"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -55,19 +56,27 @@ type nodeImpl struct {
 	offsets       []int
 	selIdx        int
 	nodeKeySetter NodeKeySetter
-	// handleInputs marks the inputs that the guest takes as a handle to a str.
+	// handleInputs marks the inputs that the guest takes as a handle to a str or a
+	// series.
 	handleInputs []bool
-	// samples views each sample of each streamed handle input in this cycle. A view
-	// past the length is nil, so it holds no earlier input.
+	// elements holds the data type of the elements of each series input, and an empty
+	// data type for each other input.
+	elements []telem.DataType
+	// samples views each sample of each streamed handle input in this cycle, and the
+	// one sample of each variable reference to a series. A view past the length is nil,
+	// so it holds no earlier input.
 	samples    [][][]byte
 	chanInputs []bool
 	varInputs  []bool
-	// handleOutputs marks the outputs that the guest gives as a handle to a str.
+	// handleOutputs marks the outputs that the guest gives as a handle to a str or a
+	// series.
 	handleOutputs []bool
+	seriesOutputs []bool
 	// packed holds the samples of each handle output in this cycle, in the layout of
 	// a variable-length series. It swaps with the data of the output at the end.
 	packed   [][]byte
 	strings  *stlstrings.ProgramState
+	series   *stlseries.ProgramState
 	channels *stlchannels.ProgramState
 	// batch is nil when the node's signature does not admit vectorization.
 	batch        *batchCall
@@ -200,9 +209,14 @@ func (n *nodeImpl) readRefInputs() bool {
 		if t.Len() == 0 {
 			return false
 		}
-		if n.handleInputs[i] {
-			n.params[i] = n.inputHandle(t.At(-1))
-		} else {
+		switch {
+		case n.elements[i] != "":
+			// Each sample gets its own handle, so a write to the series does not reach
+			// the next sample.
+			n.samples[i] = append(n.samples[i][:0], t.At(-1))
+		case n.handleInputs[i]:
+			n.params[i] = n.inputHandle(i, t.At(-1))
+		default:
 			n.params[i] = valueAt(t, int(t.Len()-1))
 		}
 	}
@@ -213,8 +227,13 @@ func (n *nodeImpl) streamed(i int) bool {
 	return n.ir.Inputs[i].Value == nil && !n.chanInputs[i] && !n.varInputs[i]
 }
 
-// inputHandle returns a new handle to the value of a handle input that sample holds.
-func (n *nodeImpl) inputHandle(sample []byte) uint64 {
+// inputHandle returns a new handle to the value of handle input i that sample holds. A
+// series shares the memory of sample until the guest writes to it, so the write does
+// not reach another reader of the edge.
+func (n *nodeImpl) inputHandle(i int, sample []byte) uint64 {
+	if element := n.elements[i]; element != "" {
+		return uint64(n.series.StoreView(telem.Series{DataType: element, Data: sample}))
+	}
 	return uint64(n.strings.Create(string(sample)))
 }
 
@@ -345,24 +364,28 @@ func (s sampleStamps) at(i int64) uint64 {
 }
 
 // runSamples calls the guest once per sample, reporting whether a trap ended the cycle.
-// It frees the transient strings of each sample after it reads the results, so the
-// strings limit applies to one sample. At each sample, the string outputs so far may
-// pass the string input samples that its calls loaded so far by at most MaxBytes, or
-// the cycle fails with stlstrings.ErrLimit.
+// It frees the transient strings and series of each sample after it reads the results,
+// so their limits apply to one sample. At each sample, the string outputs so far may
+// pass the string input samples that its calls loaded so far by at most
+// stlstrings.MaxBytes, or the cycle fails with stlstrings.ErrLimit. The series outputs
+// have the same rule with stlseries.MaxBytes and stlseries.ErrLimit.
 func (n *nodeImpl) runSamples(
 	ctx node.Context,
 	maxLength int64,
 	stamps sampleStamps,
 ) bool {
-	excess := 0
+	var loaded, appended handleBytes
 	for i := range maxLength {
-		mark := n.strings.Mark()
-		excess -= n.loadSampleParams(i)
+		strs, series := n.strings.Mark(), n.series.Mark()
+		n.loadSampleParams(i, &loaded)
 		res, err := n.call(ctx.Context)
 		if err == nil {
-			excess += n.appendResults(res, i, maxLength, stamps.at(i))
-			if excess > stlstrings.MaxBytes {
+			n.appendResults(res, i, maxLength, stamps.at(i), &appended)
+			switch {
+			case appended.strings-loaded.strings > stlstrings.MaxBytes:
 				err = stlstrings.ErrLimit
+			case appended.series-loaded.series > stlseries.MaxBytes:
+				err = stlseries.ErrLimit
 			}
 		}
 		if err != nil {
@@ -380,52 +403,65 @@ func (n *nodeImpl) runSamples(
 			}
 			return true
 		}
-		n.strings.Release(mark)
+		n.strings.Release(strs)
+		n.series.Release(series)
 	}
 	return false
 }
 
-// loadSampleParams loads the params of sample i and returns the bytes of the string
-// input samples it loaded.
-func (n *nodeImpl) loadSampleParams(i int64) int {
-	loaded := 0
+// handleBytes counts the bytes of the samples of handle inputs or outputs.
+type handleBytes struct{ strings, series int }
+
+func (b *handleBytes) add(series bool, bytes int) {
+	if series {
+		b.series += bytes
+	} else {
+		b.strings += bytes
+	}
+}
+
+// loadSampleParams loads the params of sample i and adds the bytes of its handle inputs
+// to loaded.
+func (n *nodeImpl) loadSampleParams(i int64, loaded *handleBytes) {
 	for j := range n.ir.Inputs {
 		if !n.streamed(j) {
+			if n.varInputs[j] && n.elements[j] != "" {
+				sample := n.samples[j][0]
+				loaded.add(true, len(sample))
+				n.params[j] = n.inputHandle(j, sample)
+			}
 			continue
 		}
 		idx := int(i % n.inputLen(j))
 		if n.handleInputs[j] {
 			sample := n.samples[j][idx]
-			loaded += len(sample)
-			n.params[j] = n.inputHandle(sample)
+			loaded.add(n.elements[j] != "", len(sample))
+			n.params[j] = n.inputHandle(j, sample)
 		} else {
 			n.params[j] = valueAt(n.Input(j), idx)
 		}
 	}
-	return loaded
 }
 
-// appendResults appends the changed results of sample i and returns the bytes of the
-// string outputs it appended.
+// appendResults appends the changed results of sample i and adds the bytes of its
+// handle outputs to appended.
 func (n *nodeImpl) appendResults(
 	res []result,
 	i, maxLength int64,
 	ts uint64,
-) int {
-	appended := 0
+	appended *handleBytes,
+) {
 	for j, value := range res {
 		if !value.Changed {
 			continue
 		}
 		if n.handleOutputs[j] {
-			// WASM returned an i32 string handle; materialize it to its actual string
-			// value, mirroring loadSampleParams.
-			s, ok := n.strings.Get(uint32(value.Value))
+			size, ok := n.packResult(j, uint32(value.Value))
 			if !ok {
 				// An unregistered handle is an Arc compiler/runtime
 				// defect, not anything a .arc program can provoke.
 				zap.S().DPanicf(
-					"node %s output %d returned unregistered string handle %d at sample %d/%d",
+					"node %s output %d returned unregistered handle %d at sample %d/%d",
 					n.ir.Key,
 					j,
 					value.Value,
@@ -434,16 +470,34 @@ func (n *nodeImpl) appendResults(
 				)
 				continue
 			}
-			n.packed[j] = telem.ByteOrder.AppendUint32(n.packed[j], uint32(len(s)))
-			n.packed[j] = append(n.packed[j], s...)
-			appended += len(s)
+			appended.add(n.seriesOutputs[j], size)
 		} else {
 			setValueAt(*n.Output(j), n.offsets[j], value.Value)
 		}
 		setValueAt(*n.OutputTime(j), n.offsets[j], ts)
 		n.offsets[j]++
 	}
-	return appended
+}
+
+// packResult appends a copy of the value of handle to the samples of handle output i.
+// It returns the bytes of the value, and false when no value has the handle.
+func (n *nodeImpl) packResult(i int, handle uint32) (int, bool) {
+	if n.seriesOutputs[i] {
+		s, ok := n.series.Get(handle)
+		if !ok {
+			return 0, false
+		}
+		n.packed[i] = telem.ByteOrder.AppendUint32(n.packed[i], uint32(len(s.Data)))
+		n.packed[i] = append(n.packed[i], s.Data...)
+		return len(s.Data), true
+	}
+	s, ok := n.strings.Get(handle)
+	if !ok {
+		return 0, false
+	}
+	n.packed[i] = telem.ByteOrder.AppendUint32(n.packed[i], uint32(len(s)))
+	n.packed[i] = append(n.packed[i], s...)
+	return len(s), true
 }
 
 func (n *nodeImpl) emitOutputs(ctx node.Context) {

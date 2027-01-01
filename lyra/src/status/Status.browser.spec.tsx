@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeStamp } from "@synnaxlabs/x";
+import type { CSSProperties } from "react";
 import { assert, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -58,27 +59,55 @@ describe("Status", () => {
         3,
       );
 
-    const renderSummary = async (center?: boolean) => {
+    const renderSummary = async (
+      center?: boolean,
+      text: string = DESCRIPTION,
+      style?: CSSProperties,
+    ) => {
       const { getByText } = await renderThemed(
-        <div style={{ width: "1200px", height: "400px", display: "flex" }}>
+        <div style={{ width: "1200px", height: "400px", display: "flex", ...style }}>
           <Status.Summary
             variant="error"
             message="GPU required"
-            description={DESCRIPTION}
+            description={text}
             center={center}
           />
         </div>,
       );
-      const description = getByText(DESCRIPTION.trim()).element();
+      const description = getByText(text.trim()).element();
       const box = description.parentElement!.getBoundingClientRect();
       return { description, box, rect: description.getBoundingClientRect() };
     };
 
-    it("should center the description and wrap it at 80rem in a wide box", async () => {
+    it("should center a long description as a left-aligned block of 80rem", async () => {
       const { description, box, rect } = await renderSummary();
-      expect(computed(description, "text-align")).toBe("center");
+      expect(computed(description, "text-align")).toBe("left");
       expect(rect.width).toBe(Number.parseFloat(resolve("80rem", "width")));
       expect(rect.left - box.left).toBeCloseTo(box.right - rect.right, 0);
+    });
+
+    it("should center a description of one line", async () => {
+      const { box, rect } = await renderSummary(undefined, "Run on a GPU.");
+      expect(rect.width).toBeLessThan(box.width / 2);
+      expect(rect.left - box.left).toBeCloseTo(box.right - rect.right, 0);
+    });
+
+    it("should hold a wrapped description off the edges of a narrow box", async () => {
+      const { box, rect } = await renderSummary(undefined, DESCRIPTION, {
+        width: "240px",
+      });
+      const inset = Number.parseFloat(resolve("1.5rem", "width"));
+      expect(rect.left - box.left).toBeCloseTo(inset, 0);
+      expect(box.right - rect.right).toBeCloseTo(inset, 0);
+    });
+
+    it("should add no space in a container that clears the inset", async () => {
+      const { box, rect } = await renderSummary(undefined, DESCRIPTION, {
+        width: "240px",
+        "--pluto-status-inset": "0rem",
+      } as CSSProperties);
+      expect(rect.left).toBeCloseTo(box.left, 0);
+      expect(rect.right).toBeCloseTo(box.right, 0);
     });
 
     it("should start the description at the left edge when not centered", async () => {
@@ -116,7 +145,7 @@ describe("Status", () => {
       expect(code.getBoundingClientRect().left).toBeGreaterThan(
         description.getBoundingClientRect().left,
       );
-      expect(computed(code, "font-family")).toBe(
+      expect(computed(code.firstElementChild!, "font-family")).toBe(
         resolve("var(--pluto-code-font-family)", "font-family"),
       );
     });

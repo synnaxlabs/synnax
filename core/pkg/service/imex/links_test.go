@@ -1,0 +1,346 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package imex_test
+
+import (
+	"encoding/json/v2"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// part is an item of a linked record.
+type part struct {
+	Key   string `json:"key"`
+	Color string `json:"color,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+// linked is a record whose file names colors and labels.
+type linked struct {
+	Name   string          `json:"name"`
+	Color  string          `json:"color,omitempty"`
+	Labels []string        `json:"labels,omitempty"`
+	Parts  []part          `json:"parts"`
+	Named  map[string]part `json:"named,omitempty"`
+	Owner  string          `json:"owner,omitempty"`
+}
+
+var links = []imex.Link{
+	{Path: "color", Type: resource.TypeColor},
+	{Path: "labels.*", Type: resource.TypeLabel},
+	{Path: "parts.*.color", Type: resource.TypeColor},
+	{Path: "named.*.color", Type: resource.TypeColor},
+}
+
+// drawn are the links of a record whose parts each draw a symbol: one that a user made,
+// or one that the Core does not have.
+var drawn = []imex.Link{{
+	Path:     "parts.*.symbol.key",
+	Type:     resource.TypeSchematicSymbol,
+	Union:    "parts.*.symbol.type",
+	Variants: []string{"custom"},
+}}
+
+var _ = Describe("Links", func() {
+	encoded := func(v linked, omit ...string) imex.Envelope {
+		GinkgoHelper()
+		env := imex.Envelope{Version: testVersion, Type: "linked", Name: v.Name}
+		Expect(env.Encode(v, omit...)).To(Succeed())
+		return env
+	}
+	read := func(text string) imex.Envelope {
+		GinkgoHelper()
+		var env imex.Envelope
+		Expect(json.Unmarshal([]byte(text), &env)).To(Succeed())
+		return env
+	}
+	full := linked{
+		Name:   "Feed",
+		Color:  "red",
+		Labels: []string{"a", "b"},
+		Parts:  []part{{Key: "p1", Color: "blue"}, {Key: "p2"}},
+		Named:  map[string]part{"left": {Key: "p3", Color: "green"}},
+	}
+
+	Describe("MapLinks", func() {
+		upper := func(_ imex.Link, _ []string, text string) (string, bool, error) {
+			return strings.ToUpper(text), true, nil
+		}
+		want := linked{
+			Name:   "Feed",
+			Color:  "RED",
+			Labels: []string{"A", "B"},
+			Parts:  []part{{Key: "p1", Color: "BLUE"}, {Key: "p2"}},
+			Named:  map[string]part{"left": {Key: "p3", Color: "GREEN"}},
+		}
+
+		It("Should replace the text of each link of a file", func() {
+			env := encoded(full)
+			file := read(string(MustSucceed(json.Marshal(env))))
+			got := MustSucceed(file.MapLinks(links, upper))
+			Expect(MustSucceed(got.Decode[linked]())).To(Equal(want))
+			Expect(MustSucceed(file.Decode[linked]())).To(Equal(full))
+		})
+
+		It("Should replace the text of each link of a frozen envelope", func() {
+			env := encoded(full)
+			frozen := MustSucceed(env.Freeze())
+			got := MustSucceed(frozen.MapLinks(links, upper))
+			wanted := encoded(want)
+			Expect(MustSucceed(json.Marshal(got))).
+				To(MatchJSON(MustSucceed(json.Marshal(wanted))))
+		})
+
+		It("Should give the type and the path of each link", func() {
+			env := encoded(full)
+			file := read(string(MustSucceed(json.Marshal(env))))
+			found := make(map[string]resource.Type)
+			MustSucceed(file.MapLinks(links, func(
+				l imex.Link, at []string, text string,
+			) (string, bool, error) {
+				found[strings.Join(at, ".")] = l.Type
+				return text, true, nil
+			}))
+			Expect(found).To(Equal(map[string]resource.Type{
+				"color":            resource.TypeColor,
+				"labels.0":         resource.TypeLabel,
+				"labels.1":         resource.TypeLabel,
+				"parts.0.color":    resource.TypeColor,
+				"named.left.color": resource.TypeColor,
+			}))
+		})
+
+		It("Should leave out each link that change does not keep", func() {
+			env := encoded(full)
+			file := read(string(MustSucceed(json.Marshal(env))))
+			got := MustSucceed(file.MapLinks(links, func(
+				_ imex.Link, _ []string, text string,
+			) (string, bool, error) {
+				return text, text != "red" && text != "a", nil
+			}))
+			kept := full
+			kept.Color, kept.Labels = "", []string{"b"}
+			Expect(MustSucceed(got.Decode[linked]())).To(Equal(kept))
+		})
+
+		It("Should replace a link only in a variant that holds it", func() {
+			file := read(`{"version":1,"type":"drawn","name":"Feed","parts":[
+				{"key":"p1","symbol":{"type":"custom","key":"valve"}},
+				{"key":"p2","symbol":{"key":"valve","type":"missing"}},
+				{"key":"p3","symbol":{"key":"valve"}}
+			]}`)
+			got := MustSucceed(file.MapLinks(drawn, upper))
+			Expect(MustSucceed(got.Decode[map[string]any]())["parts"]).To(Equal([]any{
+				map[string]any{"key": "p1", "symbol": map[string]any{
+					"type": "custom", "key": "VALVE",
+				}},
+				map[string]any{"key": "p2", "symbol": map[string]any{
+					"type": "missing", "key": "valve",
+				}},
+				map[string]any{"key": "p3", "symbol": map[string]any{
+					"key": "valve",
+				}},
+			}))
+		})
+
+		It("Should leave a field that holds no text as it is", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","color":7}`)
+			got := MustSucceed(file.MapLinks(links, upper))
+			Expect(MustSucceed(got.Decode[map[string]any]())).
+				To(HaveKeyWithValue("color", BeEquivalentTo(7)))
+		})
+
+		It("Should replace invalid UTF-8, as the read of a file does", func() {
+			var file imex.Envelope
+			Expect(imex.Codec.Decode([]byte("{\"version\":1,\"type\":\"linked\","+
+				"\"name\":\"Feed\",\"color\":\"red\",\"owner\":\"\xff\"}"), &file)).
+				To(Succeed())
+			got := MustSucceed(file.MapLinks(links, upper))
+			Expect(MustSucceed(got.Decode[linked]())).To(Equal(linked{
+				Name: "Feed", Color: "RED", Owner: "\uFFFD",
+			}))
+		})
+
+		It("Should return the error of change", func() {
+			env := encoded(full)
+			file := read(string(MustSucceed(json.Marshal(env))))
+			errGone := errors.New("no such color")
+			Expect(file.MapLinks(links, func(
+				imex.Link, []string, string,
+			) (string, bool, error) {
+				return "", false, errGone
+			})).Error().To(MatchError(errGone))
+		})
+	})
+
+	Describe("Keep", func() {
+		none := func(imex.Link, string) (bool, error) { return false, nil }
+		stored := linked{
+			Name:  "Feed",
+			Color: "red",
+			Parts: []part{
+				{Key: "p1", Color: "blue", Note: "one"},
+				{Key: "p2", Color: "green", Note: "two"},
+			},
+			Owner: "core",
+		}
+		keep := func(
+			text string,
+			unnamed func(imex.Link, string) (bool, error),
+		) linked {
+			GinkgoHelper()
+			file := read(text)
+			got := MustSucceed(
+				file.Keep(encoded(stored, "owner", "parts.*.note"), links, unnamed),
+			)
+			return MustSucceed(got.Decode[linked]())
+		}
+
+		It("Should take each omitted field from the record", func() {
+			Expect(keep(`{"version":1,"type":"linked","name":"Feed","parts":[
+				{"key":"p2"},{"key":"p1","color":"blue"}
+			]}`, none)).To(Equal(linked{
+				Name: "Feed",
+				Parts: []part{
+					{Key: "p2", Note: "two"},
+					{Key: "p1", Color: "blue", Note: "one"},
+				},
+				Owner: "core",
+			}))
+		})
+
+		It("Should replace an omitted field that the file holds", func() {
+			got := keep(`{"version":1,"type":"linked","name":"Feed","owner":"file",
+				"parts":[{"key":"p1","note":"file"}]}`, none)
+			Expect(got.Owner).To(Equal("core"))
+			Expect(got.Parts).To(Equal([]part{{Key: "p1", Note: "one"}}))
+		})
+
+		It("Should give nothing to a part that the record does not hold", func() {
+			got := keep(`{"version":1,"type":"linked","name":"Feed",
+				"parts":[{"key":"p9","note":"file"}]}`, none)
+			Expect(got.Parts).To(HaveLen(1))
+			Expect(got.Parts[0].Key).To(Equal("p9"))
+			Expect(got.Parts[0].Color).To(BeEmpty())
+		})
+
+		It("Should keep an unnamed link only where the file holds none", func() {
+			got := keep(`{"version":1,"type":"linked","name":"Feed","color":"white",
+				"parts":[{"key":"p1"},{"key":"p2"}]}`,
+				func(l imex.Link, text string) (bool, error) {
+					Expect(l.Type).To(Equal(resource.TypeColor))
+					return text != "green", nil
+				},
+			)
+			Expect(got.Color).To(Equal("white"))
+			Expect(got.Parts).To(Equal([]part{
+				{Key: "p1", Color: "blue", Note: "one"}, {Key: "p2", Note: "two"},
+			}))
+		})
+
+		It(
+			"Should keep the unnamed links of a list that the file does not hold",
+			func() {
+				file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)
+				got := MustSucceed(file.Keep(
+					encoded(linked{Name: "Feed", Labels: []string{"a", "b"}}),
+					links,
+					func(_ imex.Link, text string) (bool, error) {
+						return text == "b", nil
+					},
+				))
+				Expect(
+					MustSucceed(got.Decode[linked]()).Labels,
+				).To(Equal([]string{"b"}))
+			},
+		)
+
+		It("Should leave out an object that the file does not hold", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)
+			got := MustSucceed(file.Keep(
+				encoded(linked{
+					Name:  "Feed",
+					Parts: []part{{Key: "p1", Color: "red"}},
+					Named: map[string]part{"left": {Key: "p2", Color: "blue"}},
+				}),
+				links,
+				func(imex.Link, string) (bool, error) { return true, nil },
+			))
+			Expect(MustSucceed(got.Decode[linked]())).
+				To(Equal(linked{Name: "Feed", Parts: []part{}}))
+		})
+
+		It("Should match the items of a list with no key by their channel", func() {
+			held := imex.Envelope{Version: testVersion, Type: "listed", Name: "Feed"}
+			Expect(held.Encode(map[string]any{"channels": []any{
+				map[string]any{"channel": "pt_01", "color": "red"},
+				map[string]any{"channel": "pt_02", "color": "blue"},
+			}})).To(Succeed())
+			file := read(`{"version":1,"type":"listed","name":"Feed","channels":[
+				{"channel":"pt_02","alias":"Tank"},{"channel":"pt_03"},{"channel":"pt_01"}
+			]}`)
+			got := MustSucceed(file.Keep(
+				held,
+				[]imex.Link{{Path: "channels.*.color", Type: resource.TypeColor}},
+				func(imex.Link, string) (bool, error) { return true, nil },
+			))
+			Expect(MustSucceed(got.Decode[map[string]any]())["channels"]).
+				To(Equal([]any{
+					map[string]any{
+						"channel": "pt_02",
+						"alias":   "Tank",
+						"color":   "blue",
+					},
+					map[string]any{"channel": "pt_03"},
+					map[string]any{"channel": "pt_01", "color": "red"},
+				}))
+		})
+
+		DescribeTable("Should keep an unnamed link only in the same variant",
+			func(symbol string, want map[string]any) {
+				held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}
+				Expect(held.Encode(map[string]any{"parts": []any{map[string]any{
+					"key":    "p1",
+					"symbol": map[string]any{"type": "custom", "key": "valve"},
+				}}})).To(Succeed())
+				file := read(`{"version":1,"type":"drawn","name":"Feed","parts":[
+					{"key":"p1","symbol":` + symbol + `}
+				]}`)
+				got := MustSucceed(file.Keep(held, drawn, func(
+					imex.Link, string,
+				) (bool, error) {
+					return true, nil
+				}))
+				Expect(MustSucceed(got.Decode[map[string]any]())["parts"]).
+					To(Equal([]any{map[string]any{"key": "p1", "symbol": want}}))
+			},
+			Entry("which the file still holds", `{"type":"custom"}`,
+				map[string]any{"type": "custom", "key": "valve"}),
+			Entry("which the file replaces", `{"type":"builtin","name":"pump"}`,
+				map[string]any{"type": "builtin", "name": "pump"}),
+		)
+
+		It("Should return the error of unnamed", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)
+			errRead := errors.New("read failed")
+			Expect(file.Keep(encoded(stored), links, func(
+				imex.Link, string,
+			) (bool, error) {
+				return false, errRead
+			})).Error().To(MatchError(errRead))
+		})
+	})
+})

@@ -20,8 +20,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
+import { Access, Enumeration, Flux, Project } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
 
@@ -86,16 +85,15 @@ const Item = ({
         <>
           {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
           {builtin != null && edited(e, builtin) && (
-            <Tooltip.Dialog location="bottom">
-              <Text.Text level="small">
-                This built-in enumeration differs from the one that Synnax ships.
-              </Text.Text>
-              <Badge.Badge status="warning">Edited</Badge.Badge>
-            </Tooltip.Dialog>
+            <Collection.EditedBadge kind="enumeration" />
           )}
         </>
       }
-      details={<Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />}
+      details={
+        <Project.DocumentProvider value={e.project}>
+          <Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />
+        </Project.DocumentProvider>
+      }
       detailsProps={{
         "aria-label": `${e.name} entries`,
         className: CSS.BE("enumeration-settings", "entries"),
@@ -152,7 +150,7 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="Enumeration name"
+                  placeholder="Name"
                   aria-label="Enumeration name"
                   autoFocus
                   full="x"
@@ -216,10 +214,7 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         />
       )}
       {single != null && builtin != null && edited(single, builtin) && canUpdate && (
-        <Menu.Item itemKey="restore" onClick={() => restore(builtin)}>
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        <ContextMenu.RestoreItem onClick={() => restore(builtin)} />
       )}
       <Menu.Divider />
       {deletable && canDelete && <ContextMenu.DeleteItem onClick={handleDelete} />}

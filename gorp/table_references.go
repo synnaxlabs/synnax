@@ -205,11 +205,16 @@ func (t *Table[K, E]) links(
 	if err != nil {
 		return nil, err
 	}
+	return t.LinksIn(e), nil
+}
+
+// LinksIn returns the links that e holds. It reads only e, which need not be stored.
+func (t *Table[K, E]) LinksIn(e E) []Link {
 	var out []Link
 	for _, r := range t.references {
 		out = r.links(out, e)
 	}
-	return out, nil
+	return out
 }
 
 // deleteKeys implements registeredTable.
@@ -451,6 +456,10 @@ func (t *Table[K, E]) targetSet(
 	table string,
 ) error {
 	_, e, err := t.entry(ctx, tx, k)
+	if errors.Is(err, query.ErrNotFound) {
+		// The function of HoldTargetHooks deleted the entry after the set.
+		return nil
+	}
 	if err != nil {
 		return err
 	}

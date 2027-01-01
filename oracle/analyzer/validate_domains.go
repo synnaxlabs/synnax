@@ -72,30 +72,18 @@ func validateOmitRefs(
 			if form.BorrowsEnum() {
 				check(form.Enum, "its discriminator enum")
 			}
+			// An inline payload is a type of the table, so the loop checks it.
+			for _, v := range form.Variants {
+				if !v.Inline {
+					check(v.Type, "variant "+v.Name)
+				}
+			}
 		case resolution.AliasForm:
 			check(form.Target, "its alias target")
 		case resolution.DistinctForm:
 			check(form.Base, "its base type")
 		case resolution.StructForm:
-			// A struct with a parent absent from lang declares its inherited fields
-			// itself, so only those fields must exist there.
-			fields := form.Fields
-			if slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
-				parent, ok := ref.Resolve(table)
-				return ok && omit.IsAbsent(parent, lang)
-			}) {
-				fields = resolution.UnifiedFields(t, table)
-			} else {
-				for _, ext := range form.Extends {
-					check(ext, "its extends clause")
-				}
-			}
-			for _, f := range fields {
-				if fieldEscapesLang(f, lang) {
-					continue
-				}
-				check(f.Type, "field "+f.Name)
-			}
+			checkStructRefs(table, lang, t, form, check)
 		}
 	}
 	for _, k := range table.Constants {
@@ -104,6 +92,36 @@ func validateOmitRefs(
 				table, lang, diag, k.Namespace, k.QualifiedName, k.Type, "its type",
 			)
 		}
+	}
+}
+
+// checkStructRefs calls check with each type that t, a struct of form, references in
+// lang and with where it does.
+func checkStructRefs(
+	table *resolution.Table,
+	lang string,
+	t resolution.Type,
+	form resolution.StructForm,
+	check func(ref resolution.TypeRef, context string),
+) {
+	// A struct with a parent absent from lang declares its inherited fields itself, so
+	// only those fields must exist there.
+	fields := form.Fields
+	if slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
+		parent, ok := ref.Resolve(table)
+		return ok && omit.IsAbsent(parent, lang)
+	}) {
+		fields = resolution.UnifiedFields(t, table)
+	} else {
+		for _, ext := range form.Extends {
+			check(ext, "its extends clause")
+		}
+	}
+	for _, f := range fields {
+		if fieldEscapesLang(f, lang) {
+			continue
+		}
+		check(f.Type, "field "+f.Name)
 	}
 }
 
@@ -196,8 +214,8 @@ func validateNoVersionTag(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateImex errors on malformed @go imex declarations: the marker is per-type and
-// takes no argument, `body`, or `hand`. The Go imex plugin rejects a marked type whose
-// version chain leaves it unversioned.
+// takes no argument, `body`, `hand`, or `prepare`. The Go imex plugin rejects a marked
+// type whose version chain leaves it unversioned.
 func validateImex(c *analysisCtx, types []resolution.Type) {
 	if dom, ok := c.fileDomains["go"]; ok {
 		if _, has := dom.Expressions.Find("imex"); has {
@@ -215,11 +233,14 @@ func validateImex(c *analysisCtx, types []resolution.Type) {
 		}
 		expr, ok := dom.Expressions.Find("imex")
 		if !ok || len(expr.Values) == 0 || len(expr.Values) == 1 &&
-			slices.Contains([]string{"body", "hand"}, expr.Values[0].IdentValue) {
+			slices.Contains(
+				[]string{"body", "hand", "prepare"}, expr.Values[0].IdentValue,
+			) {
 			continue
 		}
 		c.report(diagnostics.Errorf(nil,
-			"%s has a malformed @go imex; the marker takes no argument, body, or hand",
+			"%s has a malformed @go imex; the marker takes no argument, body, hand, "+
+				"or prepare",
 			t.QualifiedName,
 		))
 	}
@@ -1759,6 +1780,68 @@ func validateSamplesPerReadRules(table *resolution.Table, diag *diagnostics.File
 			report(t, t.QualifiedName, problem)
 		}
 	}
+}
+
+// validateAtMostRules errors on a malformed lte rule, on one outside a struct field,
+// and
+// on one whose fields are not two required floating-point numbers of the same type with
+// defaults.
+func validateAtMostRules(table *resolution.Table, diag *diagnostics.Files) {
+	for _, t := range table.Types {
+		report := func(name, problem string) {
+			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+				"%s has an lte rule, but %s", name, problem,
+			))
+		}
+		if _, set := t.Domains["validate"].Expressions.Find(
+			validation.AtMostRule,
+		); set {
+			report(t.QualifiedName, "only a struct field can have one")
+		}
+		form, isStruct := t.Form.(resolution.StructForm)
+		if !isStruct {
+			continue
+		}
+		fields, _ := resolution.RecordFields(t, table)
+		for _, f := range fields {
+			name := t.QualifiedName + "." + f.Name
+			bound, err := validation.ParseAtMost(f.Domains)
+			if err != nil {
+				report(name, err.Error())
+				continue
+			}
+			if bound == "" {
+				continue
+			}
+			if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+				report(name, t.QualifiedName+" is generic")
+				continue
+			}
+			other, ok := lo.Find(fields, func(o resolution.Field) bool {
+				return o.Name == bound
+			})
+			switch {
+			case bound == f.Name:
+				report(name, "a field cannot bound itself")
+			case !ok:
+				report(name, fmt.Sprintf("%s has no field %s", t.QualifiedName, bound))
+			case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
+				report(name, "both fields must be required numbers")
+			case typeName(f.Type, table) != typeName(other.Type, table):
+				report(name, "the two fields have different types")
+			case !isFloat(f, table):
+				report(name, "both fields must be floating-point numbers")
+			case f.Default == nil || other.Default == nil:
+				report(name, "both fields must have a default")
+			}
+		}
+	}
+}
+
+// isFloat reports whether the type of f is a floating-point number.
+func isFloat(f resolution.Field, table *resolution.Table) bool {
+	base := resolution.PrimitiveBase(f.Type, table)
+	return base == "float32" || base == "float64"
 }
 
 // samplesPerReadProblem returns why rule cannot apply to the struct t, or "" when it

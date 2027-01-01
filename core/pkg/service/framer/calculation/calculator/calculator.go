@@ -623,6 +623,7 @@ func openGuest(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       cs.strings,
+		Series:        cs.series,
 		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
@@ -803,13 +804,15 @@ func (c *Calculator) moveTimeKey(graph framer.Frame) {
 }
 
 // stampOutput gives the series of fr from index from on, which the calculation wrote,
-// the key of their time as their clock, and the unit of the output channel.
+// the key of their time as their clock, and the unit that the calculation writes its
+// output channel in.
 func (c *Calculator) stampOutput(fr telem.Frame[uint32], from int) {
+	output := c.cfg.Module.Channel.Key()
 	for i := from; i < len(fr.RawKeys()); i++ {
 		s := fr.RawSeriesAt(i)
 		s.Clock = c.timeKey
-		if fr.RawKeyAt(i) == uint32(c.cfg.Module.Channel.Key()) {
-			s.Unit = uint16(c.cfg.Module.Channel.Unit)
+		if fr.RawKeyAt(i) == uint32(output) {
+			s.Unit = c.cfg.Module.Dependencies.Units[output]
 		}
 		fr.SetRawSeriesAt(i, s)
 	}

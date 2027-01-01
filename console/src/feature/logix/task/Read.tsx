@@ -32,7 +32,6 @@ const Properties = () => (
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
       <Task.Fields.NaNFill />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -55,6 +54,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "logix_read",
   useRedeployTooltip,
 });

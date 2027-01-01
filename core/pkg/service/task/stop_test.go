@@ -191,6 +191,15 @@ var _ = Describe("Stopper", func() {
 				To(Equal([]task.Key{on.Key}))
 			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
 		})
+		It("Should read the running tasks from a snapshot", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			keys := []task.Key{on.Key, off.Key, uuid.New()}
+			Expect(node.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(task.Running(ctx, snap, svc.Status, keys)).
+					To(Equal([]task.Key{on.Key}))
+				return nil
+			})).To(Succeed())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {

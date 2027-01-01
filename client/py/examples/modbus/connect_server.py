@@ -42,7 +42,7 @@ client = sy.Synnax()
 
 
 def create() -> list[str]:
-    rack = client.racks.retrieve_embedded_rack("modbus")
+    rack = client.racks.retrieve_embedded("modbus")
     print(f"Using rack: {rack.name} (key={rack.key})")
     created = client.modbus.servers.create(
         sy.modbus.server.Server(

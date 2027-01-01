@@ -24,15 +24,23 @@ import (
 // identity check and ends no sessions: the caller authorizes the change and revokes the
 // sessions of deleted keys.
 type Writer struct {
-	svc *Service
-	tx  gorp.Tx
+	svc     *Service
+	tx      gorp.Tx
+	creator *resource.ID
+}
+
+// By returns a Writer that records creator, the user or rack that asks for them, on the
+// keys it creates. The keys of a Writer with no creator are those of the Core itself.
+func (w Writer) By(creator resource.ID) Writer {
+	w.creator = &creator
+	return w
 }
 
 // Create stores a new API key for subject and returns it with the full key, which is
 // the only copy of its secret. A lifetime counts from the key's Created time, and an
 // expiry with no variant is the longest the service allows. It returns a validation
-// error when name is empty, subject is invalid, a lifetime is not positive, a time is
-// not in the future, or either is past the maximum lifetime.
+// error when name is empty or has whitespace at an end, subject is invalid, a lifetime
+// is not positive, a time is not in the future, or either is past the maximum lifetime.
 func (w Writer) Create(
 	ctx context.Context,
 	subject resource.ID,
@@ -45,11 +53,13 @@ func (w Writer) Create(
 		return APIKey{}, "", err
 	}
 	k := APIKey{
-		Key:     uuid.New(),
-		Subject: subject,
-		Name:    name,
-		Created: created,
-		Expires: expires,
+		Key:       uuid.New(),
+		Subject:   subject,
+		Name:      name,
+		Created:   created,
+		Rotated:   created,
+		Expires:   expires,
+		CreatedBy: w.creator,
 	}
 	token, hash, err := auth.NewToken(prefix, k.Key)
 	if err != nil {
@@ -63,21 +73,21 @@ func (w Writer) Create(
 }
 
 // write stores k. Every write of a key goes through it, so each stored key is valid
-// and expires after it was created.
+// and expires after its secret was set.
 func (w Writer) write(ctx context.Context, k *APIKey) error {
 	if err := k.Validate(); err != nil {
 		return err
 	}
 	v := validate.New()
-	v.Ternary("expires", k.Expires <= k.Created, "must be in the future")
+	v.Ternary("expires", k.Expires <= k.Rotated, "must be in the future")
 	if err := v.Error(); err != nil {
 		return err
 	}
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
-// Rotate gives the API key a new secret and expiry, sets Created to now or, when now is
-// not after the old Created, to one tick after it, and returns the key with its new
+// Rotate gives the API key a new secret and expiry, sets Rotated to now or, when now is
+// not after the old Rotated, to one tick after it, and returns the key with its new
 // token. token must hold the key's current or previous secret. The secret in token logs
 // in until a newer secret logs in, so a caller that loses the new token can rotate
 // again with it. The key keeps its key, subject, and name, so a delete of the key still
@@ -109,9 +119,9 @@ func (w Writer) Rotate(
 	if !p.previous {
 		k.PreviousHash = k.Hash
 	}
-	created := auth.NextVersion(k.Created, w.svc.now())
-	k.Expires = w.svc.renewedExpiry(k, created)
-	k.Hash, k.Created = hash, created
+	rotated := auth.NextVersion(k.Rotated, w.svc.now())
+	k.Expires = w.svc.renewedExpiry(k, rotated)
+	k.Hash, k.Rotated = hash, rotated
 	if err = w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}

@@ -43,5 +43,11 @@ public:
     /// them, and transport::CRITICAL_ERROR when reopening cannot fix the failure.
     std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
     acquire(const Device &dev, const transport::Report &report = nullptr);
+
+    /// @brief opens the port of dev once and closes it. A port that a task on dev has
+    /// open passes with no other open.
+    /// @returns the error of the open, or transport::CONFIG_ERROR naming the other
+    /// device that has the port open.
+    x::errors::Error test(const Device &dev);
 };
 }

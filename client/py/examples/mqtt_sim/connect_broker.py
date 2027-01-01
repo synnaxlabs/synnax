@@ -45,7 +45,7 @@ try:
 except sy.NotFoundError:
     pass
 
-rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
+rack = client.racks.retrieve_embedded(sy.mqtt.INTEGRATION)
 print(f"Using rack: {rack.name} (key={rack.key})")
 broker = client.mqtt.brokers.create(
     sy.mqtt.broker.Broker(

@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Choice from "@/components/landing/Choice.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 
 describe("Choice", () => {
   it("should title a choice one heading level below the page", async () => {

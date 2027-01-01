@@ -501,7 +501,7 @@ var _ = Describe("Factory", func() {
 			moved := newFactory("new.synnaxlabs.com")
 			Expect(
 				moved.CreateNodePairIfStale(),
-			).To(MatchError(ContainSubstring("CA certificate not found")))
+			).To(MatchError(ContainSubstring("CA private key not found")))
 			Expect(serialOf(f)).To(Equal(before))
 			c, _ := MustSucceed2(f.Loader.LoadNodePair())
 			Expect(c.DNSNames).To(ConsistOf("old.synnaxlabs.com"))
@@ -514,7 +514,7 @@ var _ = Describe("Factory", func() {
 			moved := newFactory("new.synnaxlabs.com")
 			Expect(
 				moved.CreateNodePairIfStale(),
-			).To(MatchError(ContainSubstring("CA certificate not found")))
+			).To(MatchError(ContainSubstring("CA private key not found")))
 			Expect(fs.Remove("/usr/local/synnax/certs/ca.crt")).To(Succeed())
 			Expect(f.CreateCAPair()).To(Succeed())
 			Expect(moved.CreateNodePairIfStale()).To(Succeed())

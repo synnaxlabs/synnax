@@ -45,13 +45,10 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<ReadSchemas>>();
 
 const Properties = () => (
-  <>
-    <Flex.Box x grow wrap>
-      <Task.Fields.SampleRate />
-      <Task.Fields.StreamRate />
-    </Flex.Box>
-    <Task.FolderField />
-  </>
+  <Flex.Box x grow wrap>
+    <Task.Fields.SampleRate />
+    <Task.Fields.StreamRate />
+  </Flex.Box>
 );
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
@@ -135,6 +132,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ethercat_read",
   onConfigure,
   useRedeployTooltip,

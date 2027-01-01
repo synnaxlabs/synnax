@@ -18,9 +18,13 @@ import { Access, Flux, Status as PStatus } from "@synnaxlabs/pluto";
 import { type ComponentType, type ReactElement, useState } from "react";
 
 import type { Adapter, ReplaceResult } from "@/platform/device/adapter";
+import { createUseRefit } from "@/platform/device/createUseRefit";
+import type { Hardware } from "@/platform/device/integration";
+import type { RefitConfig } from "@/platform/device/refit";
+import { RefitLines } from "@/platform/device/RefitLines";
 import { findReplacements } from "@/platform/device/replace";
+import type { SelectionProps } from "@/platform/device/types";
 import { Modals } from "@/platform/modals";
-import type { Tree } from "@/platform/tree";
 
 /** Returns a function that says that a replace of the device with the name is done. */
 export const useReportReplaced = (): ((
@@ -53,28 +57,34 @@ const { useResult: useInUse } = Flux.createRetrieve<
 });
 
 const NONE =
-  "No free device of this model is connected. Connect the new one, and it shows up here.";
+  "No free device that fits is connected. Connect the new one, and it shows up here.";
 const TRIGGER_PROPS = { "aria-label": "New device" };
+
+const useNoRefit = (_: unknown): undefined => undefined;
 
 interface ReplaceModalParams {
   deviceKey: string;
 }
 
-export interface ReplaceMenuItemProps extends Pick<
-  Tree.ContextMenuProps,
-  "selection"
-> {}
+export interface ReplaceMenuItemProps extends SelectionProps {}
 
 export interface CreateReplaceMenuItemArgs {
   adapter: Adapter;
-  icon: Icon.ReactElement;
+  hardware: Pick<Hardware, "icon" | "modelNames">;
+  /** Lets a device of another model replace one. Without it, the models are equal. */
+  refit?: RefitConfig;
 }
 
 /** Creates the menu item that gives a device the hardware of a new one. */
 export const createReplaceMenuItem = ({
   adapter: { useFound, useReplace, resourceID, replaceNote },
-  icon,
+  hardware: { icon, modelNames },
+  refit: refitConfig,
 }: CreateReplaceMenuItemArgs): ComponentType<ReplaceMenuItemProps> => {
+  const useRefit =
+    refitConfig == null ? useNoRefit : createUseRefit(refitConfig, resourceID);
+  const nameOfModel = (model: string): string => modelNames?.[model] ?? model;
+
   const Replace = ({
     deviceKey,
     close,
@@ -96,15 +106,23 @@ export const createReplaceMenuItem = ({
     const { data: inUse } = useInUse({
       devices: fits.filter((d) => d.configured).map((d) => resourceID(d.key)),
     });
-    if (old == null) return null;
     const devices = fits.filter(
       (d) => !d.configured || inUse?.includes(d.key) === false,
     );
     const fresh = devices.filter((d) => !d.configured);
+    const same = fresh.filter((d) => d.model === old?.model);
+    const likely = same.length > 0 ? same : fresh;
     const value =
       devices.find((d) => d.key === picked)?.key ??
-      (fresh.length === 1 ? fresh[0].key : undefined);
+      (likely.length === 1 ? likely[0].key : undefined);
     const next = devices.find((d) => d.key === value);
+    const refit = useRefit(
+      old == null || next == null || next.model === old.model
+        ? null
+        : { key: old.key, replacement: next.key },
+    );
+    if (old == null) return null;
+    const severalModels = devices.some((d) => d.model !== old.model);
     const description = [
       "The new device takes its place. The name, tasks, and channels stay.",
       replaceNote,
@@ -124,11 +142,12 @@ export const createReplaceMenuItem = ({
         confirm={{
           label: "Replace",
           variant: busy ? "loading" : next?.configured === true ? "error" : "success",
-          disabled: value == null,
+          disabled: value == null || refit?.ready === false,
         }}
         cancel={{ disabled: busy }}
         onConfirm={() => {
-          if (value != null) update({ key: old.key, replacement: value });
+          if (value != null)
+            update({ key: old.key, replacement: value, ports: refit?.ports });
         }}
         onCancel={() => close()}
       >
@@ -147,11 +166,21 @@ export const createReplaceMenuItem = ({
                 <Select.Item key={d.key} itemKey={d.key}>
                   <PStatus.Indicator status={d.status} tooltipLocation="left" />
                   {d.name}
+                  {severalModels && (
+                    <Text.Text color={9}>{nameOfModel(d.model)}</Text.Text>
+                  )}
                   <Text.Text color={9}>{d.location}</Text.Text>
                 </Select.Item>
               ))}
             </Select.Simple>
           </Input.Item>
+        )}
+        {refit != null && refitConfig != null && next != null && (
+          <RefitLines
+            refit={refit}
+            label={refitConfig.source.label}
+            model={nameOfModel(next.model)}
+          />
         )}
       </Modals.ConfirmLayout>
     );

@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"math/rand/v2"
-	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -20,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -29,18 +27,22 @@ import (
 
 var _ = Describe("Break: a read of a deleted key that ends after Close", func() {
 	dir := strconv.Itoa(int(breakData))
-	// files returns the names in the directory of the deleted key, or nil when it is
-	// gone.
-	files := func(fs xfs.FS) ([]string, error) {
-		infos, err := fs.List(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		names := make([]string, 0, len(infos))
-		for _, info := range infos {
-			names = append(names, info.Name())
-		}
-		return names, err
+	// reopen opens and runs the database on fs again until the spec ends.
+	reopen := func(ctx SpecContext, fs xfs.FS) *cesium.DB {
+		GinkgoHelper()
+		re := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs), heldIdentity(fs),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		))
+		stopRe := StartRun(re.Run)
+		DeferCleanup(func(ctx SpecContext) {
+			stopRe()
+			Expect(re.Close(ctx)).To(Succeed())
+		})
+		return re
 	}
 
 	DescribeTable("Should remove the files of the key while an idle read of it stays "+
@@ -72,7 +74,10 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			breakWriteIdx(ctx, db, 20)
 			breakWriteIdx(ctx, db, 21)
 		}
-		Eventually(files).WithArguments(fs).Should(BeNil(), "the files of an idle read")
+		Eventually(
+			dirNames,
+		).WithArguments(fs, dir).
+			Should(BeNil(), "the files of an idle read")
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(SatisfyAll(
 			MatchError(cesium.ErrChannelNotFound),
@@ -84,19 +89,8 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		done := make(chan struct{})
 		go func() { work.Wait(); close(done) }()
 		Eventually(done).Should(BeClosed())
-		Expect(files(fs)).To(BeNil(), "a file came back after Close returned")
-		re := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
-		stopRe := StartRun(re.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stopRe()
-			Expect(re.Close(ctx)).To(Succeed())
-		})
+		Expect(dirNames(fs, dir)).To(BeNil(), "a file came back after Close returned")
+		re := reopen(ctx, fs)
 		Eventually(func() []cesium.ChannelKey {
 			stored := MustSucceed(re.Keys())
 			keys := make([]cesium.ChannelKey, len(stored))
@@ -151,18 +145,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		Expect(db.Close(ctx)).To(Succeed())
 		closed.Store(true)
 		Expect(iter.Close()).To(Succeed())
-		re := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
-		stopRe := StartRun(re.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stopRe()
-			Expect(re.Close(ctx)).To(Succeed())
-		})
+		re := reopen(ctx, fs)
 		breakWrite(ctx, re, 30, 31, 32)
 		mu.Lock()
 		work := slices.Clone(late)

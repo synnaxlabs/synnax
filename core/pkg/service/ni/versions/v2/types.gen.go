@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -1318,7 +1319,9 @@ func (c CustomScale) Validate() error {
 type BaseAIChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -2074,7 +2077,9 @@ func (a AIStrainGaugeChannel) Validate() error {
 type AITempBuiltinChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -3877,7 +3882,9 @@ func (z ZIndex) Validate() error {
 type BaseCIChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -4869,9 +4876,13 @@ type BaseAOChannel struct {
 	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
 	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// CmdChannelName is the human-readable name of the command channel.
+	// CmdChannelName is the path of the command channel that a deploy creates, such as
+	// engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+	// a dot, gives the channel its default name.
 	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
-	// StateChannelName is the human-readable name of the state channel.
+	// StateChannelName is the path of the state channel that a deploy creates, such as
+	// engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends
+	// in a dot, gives the channel its default name.
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to.
 	Port int32 `json:"port" msgpack:"port"`
@@ -5156,7 +5167,9 @@ func (u *AOChannel) SetBase(base BaseAOChannel) {
 type DIChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -5178,9 +5191,13 @@ type DOChannel struct {
 	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
 	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// CmdChannelName is the human-readable name of the command channel.
+	// CmdChannelName is the path of the command channel that a deploy creates, such as
+	// engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+	// a dot, gives the channel its default name.
 	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
-	// StateChannelName is the human-readable name of the state channel.
+	// StateChannelName is the path of the state channel that a deploy creates, such as
+	// engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends
+	// in a dot, gives the channel its default name.
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to.
 	Port int32 `json:"port" msgpack:"port"`
@@ -5203,21 +5220,45 @@ func (a *AnalogReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain AnalogReadConfig
-	if reflect.ValueOf(*a).IsZero() {
+	fresh := reflect.ValueOf(*a).IsZero()
+	if fresh {
 		a.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(a))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&a.StreamRate, &a.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(a)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain AnalogReadConfig
-	if reflect.ValueOf(*a).IsZero() {
+	fresh := reflect.ValueOf(*a).IsZero()
+	if fresh {
 		a.SetDefaults()
 	}
-	return dec.Decode((*plain)(a))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&a.StreamRate, &a.SampleRate)
+	}
+	if err := dec.Decode((*plain)(a)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -5246,21 +5287,45 @@ func (c *CounterReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain CounterReadConfig
-	if reflect.ValueOf(*c).IsZero() {
+	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(c))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain CounterReadConfig
-	if reflect.ValueOf(*c).IsZero() {
+	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
 	}
-	return dec.Decode((*plain)(c))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := dec.Decode((*plain)(c)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -5352,21 +5417,45 @@ func (d *DigitalReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain DigitalReadConfig
-	if reflect.ValueOf(*d).IsZero() {
+	fresh := reflect.ValueOf(*d).IsZero()
+	if fresh {
 		d.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(d))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&d.StreamRate, &d.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(d)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain DigitalReadConfig
-	if reflect.ValueOf(*d).IsZero() {
+	fresh := reflect.ValueOf(*d).IsZero()
+	if fresh {
 		d.SetDefaults()
 	}
-	return dec.Decode((*plain)(d))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&d.StreamRate, &d.SampleRate)
+	}
+	if err := dec.Decode((*plain)(d)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

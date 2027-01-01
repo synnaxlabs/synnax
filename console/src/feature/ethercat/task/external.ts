@@ -14,6 +14,7 @@ import type { Task } from "@/platform/task";
 export * from "@/feature/ethercat/task/commands";
 export * from "@/feature/ethercat/task/create";
 export * from "@/feature/ethercat/task/integration";
+export * from "@/feature/ethercat/task/sourceConfig";
 export * from "@/feature/ethercat/task/types";
 
 export const FORMS: Task.Forms = {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -138,6 +138,21 @@ func ValidateGroup(
 	), "group")
 }
 
+// SharedOwner returns the project of a shared item, such as a named color, that an
+// import under parent writes. It is parent for a file of a tree, and nil, for a global
+// item, when parent is zero or the file is not of a tree. A parent that is not a
+// project is a validation error on the parent field.
+func SharedOwner(parent resource.ID, tree bool) (*Key, error) {
+	if !tree || parent.IsZero() {
+		return nil, nil
+	}
+	p, err := KeyFromResourceID(parent)
+	if err != nil {
+		return nil, validate.PathedError(err, "parent")
+	}
+	return &p, nil
+}
+
 // Placement is the group and project of a record.
 type Placement struct {
 	// Group is the group that holds the record, or nil.
@@ -209,4 +224,32 @@ func TopParentProject(top *resource.ID, t resource.Type) (*Key, error) {
 		return nil, err
 	}
 	return &k, nil
+}
+
+// Move moves the entries of table with keys that are not in p into p, through tx, and
+// returns the keys of the entries it moved. field returns the project field of an
+// entry.
+func Move[K gorp.Key, E gorp.Entry[K]](
+	ctx context.Context,
+	tx gorp.Tx,
+	table *gorp.Table[K, E],
+	p Key,
+	keys []K,
+	field func(e E) **Key,
+) ([]K, error) {
+	var moved []K
+	err := table.NewUpdate().
+		Where(gorp.And(
+			gorp.MatchKeys[K, E](keys...),
+			gorp.Match(func(_ gorp.Context, e E) (bool, error) {
+				return *field(e) == nil || **field(e) != p, nil
+			}),
+		)).
+		Change(func(_ gorp.Context, e E) E {
+			moved = append(moved, e.GorpKey())
+			*field(e) = &p
+			return e
+		}).
+		Exec(ctx, tx)
+	return moved, err
 }

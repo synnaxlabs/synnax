@@ -138,7 +138,7 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
           onChange={(keys: channel.Key[]) =>
             onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
           }
-          query={Value.SPARKLINE_CHANNEL_QUERY}
+          query={Value.NUMBER_CHANNEL_QUERY}
         />
       )}
     </Form.Field>

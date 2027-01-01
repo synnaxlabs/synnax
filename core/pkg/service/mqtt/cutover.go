@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -114,7 +114,7 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			rows, err := legacyBrokers(ctx, tx, legacy)
+			rows, err := legacy.RetrieveMake(ctx, tx, legacyMake)
 			if err != nil {
 				return err
 			}
@@ -125,42 +125,18 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err = s.fillTasks(ctx, tx, f); err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
-				if err := m.run(ctx); err != nil {
-					return err
-				}
-				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+			if err := legacy.Move(
+				ctx, tx, ins, s.cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{svc: s, tx: tx, ins: ins, d: d, renames: renames}
+					return m.run(ctx)
+				},
+			); err != nil {
 				return err
 			}
 			return s.clearMissingBrokers(ctx, tx, ins)
 		},
 	)
-}
-
-// legacyBrokers returns the devices of legacy that are MQTT brokers.
-func legacyBrokers(
-	ctx context.Context,
-	tx gorp.Tx,
-	legacy *device.Service,
-) ([]device.Device, error) {
-	var rows []device.Device
-	err := gorp.BindValues(
-		legacy.NewRetrieve().
-			Where(gorp.Match[device.Key, *device.Device](func(
-				_ gorp.Context,
-				d *device.Device,
-			) (bool, error) {
-				return strings.EqualFold(d.Make, legacyMake), nil
-			})),
-		&rows,
-	).Exec(ctx, tx)
-	return rows, err
 }
 
 // retrieveAll returns the stored entries of type E.
@@ -280,6 +256,7 @@ func (m *move) run(ctx context.Context) error {
 		if next.Auth, err = m.auth(ctx, p); err == nil {
 			err = m.svc.Brokers.NewWriter(m.tx).
 				WithRenameIfTaken(true).
+				WithHandlesLater().
 				Create(ctx, &next)
 		}
 	}

@@ -171,7 +171,7 @@ describe("Cell.Readout kinds", () => {
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
     let textDrawn = (): box.Box | undefined => undefined;
-    let copied: string | undefined;
+    let copied: string | null | undefined;
     const publish: Cell.PublishText = (_, text) => {
       copied = text;
       return () => (copied = undefined);

@@ -11,9 +11,10 @@ import { table } from "@synnaxlabs/client";
 import type { direction } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { insert, type InsertOptions } from "@/table/insert";
 import { Merge } from "@/table/merge";
-import { useCells, useRead, useSetChanged, useSingleDispatch } from "@/table/queries";
+import { useCells, useRead, useSetChanged } from "@/table/queries";
 import { Text } from "@/text";
 
 const REGULAR = 400;
@@ -51,7 +52,6 @@ export interface UseEditsReturn {
 export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn => {
   const getCurrent = useRead();
   const dispatch = useSingleDispatch();
-  const edit = Merge.useDispatch();
   const setChanged = useSetChanged();
   const readText = Text.useRead();
   const apply = Text.useApply();
@@ -73,11 +73,11 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
   return {
     insert: (dir, options) => {
       const current = getCurrent();
-      if (current != null) edit(insert(current, dir, options));
+      if (current != null) dispatch(insert(current, dir, options));
     },
     remove: (dir, keys) => {
       const action = dir === "y" ? table.removeRow : table.removeCol;
-      edit(keys.map((key) => action({ key })));
+      dispatch(keys.map((key) => action({ key })));
     },
     erase: (cells) => {
       if (cells.length === 0) return;
@@ -85,8 +85,10 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
       const merged = Merge.heldIn(merges(), cells).get(first);
       // An erase removes a row or a column that the cells fill, and one merged cell can
       // fill it.
-      if (merged?.cells.length === cells.length) edit([Merge.clear(merged.cells[0])]);
-      else edit([table.eraseCells({ cells, template: Cell.defaultConfig("text") })]);
+      if (merged?.cells.length === cells.length)
+        dispatch([Merge.clear(merged.cells[0])]);
+      else
+        dispatch([table.eraseCells({ cells, template: Cell.defaultConfig("text") })]);
     },
     selectVariant: () => {
       const variants = new Set(selectedCells().map(({ config }) => config.variant));

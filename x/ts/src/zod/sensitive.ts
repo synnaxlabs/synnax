@@ -10,6 +10,7 @@
 import type { z } from "zod";
 
 import { hasMark, mark } from "@/zod/mark";
+import { childOf, expand, isContainer } from "@/zod/walk";
 
 const SENSITIVE_SYMBOL = "synnax.zod.sensitive";
 
@@ -35,43 +36,6 @@ export const sensitive = <S extends z.ZodType>(schema: S): S =>
 const isSensitive = (schema: z.core.$ZodType): boolean =>
   hasMark(schema, SENSITIVE_SYMBOL);
 
-/** Returns schema and each schema it can check the same value with. */
-const expand = (schema: z.core.$ZodType): z.core.$ZodType[] => {
-  const { def } = (schema as z.core.$ZodTypes)._zod;
-  switch (def.type) {
-    case "lazy":
-      return [schema, ...expand(def.getter())];
-    case "pipe":
-      return [schema, ...expand(def.in), ...expand(def.out)];
-    case "union":
-      return [schema, ...def.options.flatMap(expand)];
-    case "intersection":
-      return [schema, ...expand(def.left), ...expand(def.right)];
-    default:
-      return "innerType" in def ? [schema, ...expand(def.innerType)] : [schema];
-  }
-};
-
-/** Returns the schema that a container schema checks the value at key with. */
-const childOf = (
-  schema: z.core.$ZodType,
-  key: string,
-): z.core.$ZodType | null | undefined => {
-  const { def } = (schema as z.core.$ZodTypes)._zod;
-  switch (def.type) {
-    case "object":
-      return Object.hasOwn(def.shape, key) ? def.shape[key] : def.catchall;
-    case "record":
-      return def.valueType;
-    case "array":
-      return def.element;
-    case "tuple":
-      return def.items[Number(key)] ?? def.rest;
-    default:
-      return undefined;
-  }
-};
-
 const holdsSensitive = (schema: z.core.$ZodType): boolean => {
   const { def } = (schema as z.core.$ZodTypes)._zod;
   return (
@@ -80,14 +44,12 @@ const holdsSensitive = (schema: z.core.$ZodType): boolean => {
   );
 };
 
-const CONTAINERS = new Set<string>(["object", "record", "array", "tuple"]);
-
 const redactAll = (candidates: z.core.$ZodType[], value: unknown): unknown => {
   if (value == null) return value;
-  const schemas = candidates.flatMap(expand);
+  const schemas = candidates.flatMap((s) => expand(s));
   if (schemas.some(isSensitive)) return REDACTED;
   if (typeof value !== "object") return value;
-  const containers = schemas.filter((s) => CONTAINERS.has(s._zod.def.type));
+  const containers = schemas.filter(isContainer);
   if (containers.length === 0) return value;
   const hidesUnknown = containers.some(holdsSensitive);
   const changes = Object.entries(value).flatMap(([key, child]) => {

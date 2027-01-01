@@ -22,8 +22,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Color, Flux, Text as PText } from "@synnaxlabs/pluto";
+import { Access, Color, Flux, Project, Text as PText } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
 
@@ -110,12 +109,7 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
             />
             {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
             {builtin != null && edited(stored, builtin) && (
-              <Tooltip.Dialog location="bottom">
-                <Text.Text level="small">
-                  This built-in text style differs from the one that Synnax ships.
-                </Text.Text>
-                <Badge.Badge status="warning">Edited</Badge.Badge>
-              </Tooltip.Dialog>
+              <Collection.EditedBadge kind="text style" />
             )}
           </Flex.Box>
         </List.Cell>
@@ -126,7 +120,9 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
           <PText.WeightField showLabel={false} padHelpText={false} />
         </List.Cell>
         <List.Cell>
-          <PText.ColorField showLabel={false} />
+          <Project.DocumentProvider value={stored.project}>
+            <PText.ColorField showLabel={false} />
+          </Project.DocumentProvider>
         </List.Cell>
         <List.Cell>
           <UsedBy.Popover
@@ -169,7 +165,7 @@ const CreateStyle = (): ReactElement => {
           <Form.Field path={path.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Text style name"
+                placeholder="Name"
                 aria-label="Text style name"
                 autoFocus
                 full="x"
@@ -186,7 +182,9 @@ const CreateStyle = (): ReactElement => {
           <PText.WeightField showLabel={false} padHelpText={false} />
         </List.Cell>
         <List.Cell>
-          <PText.ColorField showLabel={false} />
+          <Project.DocumentProvider value={undefined}>
+            <PText.ColorField showLabel={false} />
+          </Project.DocumentProvider>
         </List.Cell>
         <List.Cell>
           <Collection.CreateActions onSave={handleSave} status={variant} />
@@ -240,13 +238,11 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         />
       )}
       {restorable.length > 0 && canUpdate && (
-        <Menu.Item
-          itemKey="restore"
-          onClick={() => restorable.forEach((s) => restore(s))}
-        >
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        <ContextMenu.RestoreItem
+          onClick={() => {
+            for (const s of restorable) restore(s);
+          }}
+        />
       )}
       <Menu.Divider />
       {deletable.length > 0 && canDelete && (

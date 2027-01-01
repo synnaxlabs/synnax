@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	"github.com/synnaxlabs/x/config"
@@ -132,6 +133,31 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 	}
+}
+
+// Disabled reports whether subject is a user that cannot log in. A subject that is not
+// a user is not disabled. It returns an error wrapping query.ErrNotFound when no user
+// has the key of subject.
+func (s *Service) Disabled(
+	ctx context.Context,
+	tx gorp.Tx,
+	subject resource.ID,
+) (bool, error) {
+	if subject.Type != resource.TypeUser {
+		return false, nil
+	}
+	key, err := KeyFromResourceID(subject)
+	if err != nil {
+		return false, err
+	}
+	var u User
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, tx); err != nil {
+		return false, err
+	}
+	return u.Disabled, nil
 }
 
 // Close closes the [Service] and stops any signal publishing.

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
@@ -656,6 +657,10 @@ var _ = Describe("HTTP", func() {
 			Entry("device set group", "/device/set-group"),
 			Entry("task rename", "/task/rename"),
 			Entry("view rename", "/view/rename"),
+			Entry("arc directory create", "/arc/directory/create"),
+			Entry("arc directory retrieve", "/arc/directory/retrieve"),
+			Entry("arc directory dispatch", "/arc/directory/dispatch"),
+			Entry("arc directory delete", "/arc/directory/delete"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
@@ -1186,6 +1191,18 @@ var _ = Describe("HTTP", func() {
 				ContainSubstring("sy.auth.missing_credentials"),
 			)
 		})
+		It("Should refuse a session token in the URL", func() {
+			token := url.QueryEscape(
+				"Bearer " + loginWithCookie("localhost:9090").Value,
+			)
+			res := post(
+				"/api/v1/auth/session/renew?freighterctxAuthorization="+token,
+				nil,
+				struct{}{},
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(res.Body).To(ContainSubstring("sy.auth.missing_credentials"))
+		})
 		It("Should read the cookie on every unary route", func() {
 			const unauthenticated = "no authentication token"
 			bare := post("/api/v1/auth/session/renew", nil, struct{}{})
@@ -1347,6 +1364,78 @@ var _ = Describe("HTTP", func() {
 			Expect(paths).ToNot(ContainElement("/connectivity/check"))
 			Expect(paths).ToNot(ContainElement("/calculation/create"))
 			Expect(paths).ToNot(ContainElement("/impact/apply"))
+		})
+
+		It("Should list the document dispatches as the large routes", func() {
+			var res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
+				To(Equal(http.StatusOK))
+			paths := lo.Map(res.LargeRoutes, func(r bind.LargeRoute, _ int) string {
+				Expect(r.SizeLimit).To(Equal(int64(32 << 20)))
+				return r.Path
+			})
+			Expect(paths).To(ConsistOf(
+				"/arc/dispatch",
+				"/lineplot/dispatch",
+				"/log/dispatch",
+				"/panel/dispatch",
+				"/schematic/dispatch",
+				"/table/dispatch",
+				"/video/dispatch",
+			))
+		})
+
+		DescribeTable("Should limit the body of a request",
+			func(path string, size, status int) {
+				token := logIn(
+					auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				)
+				req := httptest.NewRequest(
+					http.MethodPost,
+					path,
+					strings.NewReader(strings.Repeat(" ", size)),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+token)
+				Expect(httptestutil.Serve(app, req).StatusCode).To(Equal(status))
+			},
+			Entry(
+				"past the limit of a document",
+				"/api/v1/table/dispatch",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of a document, which holds no JSON",
+				"/api/v1/table/dispatch",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of another route",
+				"/api/v1/channel/dispatch",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"past the limit of a batch",
+				"/api/v1/batch",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+		)
+
+		It("Should not decode a large request with no login", func() {
+			// The body holds no JSON, so a decode would answer with another error.
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/api/v1/table/dispatch",
+				strings.NewReader(strings.Repeat(" ", 5<<20)),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			res := httptestutil.Serve(app, req)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(string(res.Body)).To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 
 		It("Should leave out the routes for a client that holds their hash", func() {

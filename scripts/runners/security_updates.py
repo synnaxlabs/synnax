@@ -15,16 +15,20 @@ starts once this reports ready, so no job is on the machine during the updates. 
 timers of Ubuntu cannot do this: a runner is stopped between jobs, so a missed timer
 fires minutes after a boot, in the middle of a job.
 
-Whatever happens, this reports ready READY_AT seconds after the boot. A package still in
-progress then finishes beside the runner, because a dpkg that is killed breaks apt.
+Whatever happens, this reports ready READY_AT seconds after the boot. Packages still in
+progress then finish beside the runner, because a dpkg that is killed breaks apt.
 
-unattended-upgrade installs only from the origins that Ubuntu allows by default, so
-packages from other sources, such as Docker and LLVM, keep their versions. The packages
-that a run installed before it was cut short stay, so the next run has fewer left.
+apt-get installs the updates in small groups. The groups that a run installed before it
+was cut short stay, so the next run has fewer left. Once at most a group is left,
+unattended-upgrade removes the old kernels. It cannot do a backlog: it plans for minutes
+before it installs the first package, and a stop takes it up to a minute. Both take only
+the security updates of Ubuntu, so packages from other sources, such as Docker and LLVM,
+keep their versions.
 """
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -48,6 +52,24 @@ READY_AT = 150
 # run that always fails then slows one boot an hour, not each one.
 INTERVAL = 24 * 60 * 60
 RETRY = 60 * 60
+# Packages in one apt-get install, which nothing stops. One that starts at STOP_AT must
+# end by READY_AT.
+GROUP = 10
+# The seconds that unattended-upgrade needs when at most a group is left.
+CLEAN_UP = 60
+# Takes the version from the security pocket, also when noble-updates has a newer one.
+SECURITY = "--target-release=/-security$/"
+# Keeps the changed config files of the machine, with no question.
+KEEP_CONFIG = ("--force-confdef", "--force-confold")
+INSTALL = (
+    *("apt-get", "install", "-qq", "--yes", "--only-upgrade", "--no-remove", SECURITY),
+    *(f"--option=Dpkg::Options::={option}" for option in KEEP_CONFIG),
+)
+# A line of apt-get -s for an update, not a new package:
+# Inst tar [1.35-3] (1.35-3ubuntu0.5 Ubuntu:24.04/noble-security [amd64])
+UPDATE = re.compile(
+    r"^Inst (\S+) \[[^]]*\] \([^)]*\bUbuntu:[^ /]+/\w+-security\b", re.MULTILINE
+)
 COMPLIANCE_TYPE = "Custom:SecurityUpdates"
 # Its change time is the time from which the next run is due.
 STAMP = Path(__file__).with_name("security_updates.next")
@@ -87,7 +109,7 @@ def notify_ready(name: str) -> None:
 
 
 class Updates:
-    """One run of the package tools. After stop(), dpkg and the package in progress
+    """One run of the package tools. After stop(), dpkg and the packages in progress
     finish, and no later step starts.
 
     :param left: The seconds left for the run. At 0 it stops by itself.
@@ -125,16 +147,69 @@ class Updates:
         """Finishes the work of a dpkg that was cut short, such as by a crash of the
         machine. Until then, each apt-get install fails, in every job. A kill would cut
         it short again, so nothing stops it."""
-        subprocess.run(
-            ["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"],
-            check=False,
-        )
+        subprocess.run(["dpkg", *KEEP_CONFIG, "--configure", "-a"], check=False)
+
+    def apt_install(self, *arguments: str) -> bool:
+        """Installs packages. A stop ends the download, but not the install: a SIGTERM
+        would end apt-get and leave its dpkg behind.
+
+        :returns: whether it ended with no error."""
+        if not self.step(*INSTALL, "--download-only", *arguments):
+            return False
+        command = [*INSTALL, "--no-download", *arguments]
+        return subprocess.run(command, check=False).returncode == 0
+
+    def available(self) -> list[str] | None:
+        """The packages that have a security update, in the order apt-get installs them.
+        None when apt-get cannot tell, even after a repair."""
+        if (names := available()) is None and not self.stopped:
+            # A package that failed partway. dpkg finishes it, or apt-get gets what it
+            # needs.
+            self.repair()
+            self.apt_install("--fix-broken")
+            names = available()
+        return names
+
+    def install_groups(self) -> bool:
+        """Installs the security updates, a group at a time. Tries each package once, so
+        a download that fails does not hold back the other groups. A package that dpkg
+        cannot configure does, until its cause is gone.
+
+        :returns: whether every group ended with no error, and none is left."""
+        ok = True
+        tried: set[str] = set()
+        while not self.stopped and self.left() > 0:
+            # Read again for each group, as a group installs what its packages need. An
+            # install of a package that is up to date marks it as manually installed.
+            if (names := self.available()) is None:
+                return False
+            group = [name for name in names if name not in tried][:GROUP]
+            if not group:
+                return ok
+            tried.update(group)
+            ok = self.apt_install(*group) and ok
+        return False
 
     def install(self) -> bool:
         """Installs the security updates.
 
         :returns: whether every step ended by itself, with no error."""
-        return self.step("apt-get", "update", "-qq") and self.step("unattended-upgrade")
+        if not self.step("apt-get", "update", "-qq"):
+            return False
+        ok = self.install_groups()
+        if self.stopped or self.left() < CLEAN_UP:
+            return False
+        # Packages that fail each time must not keep the old kernels on the disk.
+        if (names := available()) is None or len(names) > GROUP:
+            return False
+        return self.step("unattended-upgrade") and ok
+
+
+def available() -> list[str] | None:
+    """The packages that have a security update, or None when apt-get fails."""
+    command = ["apt-get", "upgrade", "-s", "-qq", "--with-new-pkgs", SECURITY]
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
+    return UPDATE.findall(result.stdout) if result.returncode == 0 else None
 
 
 def pending(apt_check: str = APT_CHECK) -> int:
@@ -159,8 +234,14 @@ def identity() -> dict[str, str]:
         return dict(json.loads(response.read()))
 
 
-def report(ssm: Compliance, *, instance: str, count: int, now: datetime) -> None:
-    """Replaces the report of the instance, which SSM keeps while it is stopped."""
+def describe(count: int | None) -> str:
+    return "an unknown number of" if count is None else str(count)
+
+
+def report(ssm: Compliance, *, instance: str, count: int | None, now: datetime) -> None:
+    """Replaces the report of the instance, which SSM keeps while it is stopped.
+
+    :param count: The security updates left, or None when they cannot be counted."""
     ssm.put_compliance_items(
         ResourceId=instance,
         ResourceType="ManagedInstance",
@@ -169,10 +250,10 @@ def report(ssm: Compliance, *, instance: str, count: int, now: datetime) -> None
         Items=[
             {
                 "Id": "pending",
-                "Title": "Security updates that are not installed",
+                # SSM refuses a detail with a name of our own, so the count goes here.
+                "Title": f"{describe(count)} security updates left",
                 "Severity": "HIGH",
-                "Status": "NON_COMPLIANT" if count else "COMPLIANT",
-                "Details": {"Count": str(count)},
+                "Status": "COMPLIANT" if count == 0 else "NON_COMPLIANT",
             }
         ],
     )
@@ -212,8 +293,13 @@ def main(
         timer.cancel()
         ready()
     # The runner starts now, so nothing below delays it.
-    left = count()
-    print(f"{left} security updates left", flush=True)
+    left: int | None = None
+    try:
+        left = count()
+    except subprocess.CalledProcessError as e:
+        # A broken package fails the count too, and the report must still tell.
+        print(f"cannot count the security updates: {e}", flush=True)
+    print(f"{describe(left)} security updates left", flush=True)
     me = whoami()
     report(
         connect(me["region"]),

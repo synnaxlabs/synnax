@@ -4,13 +4,7 @@
   "tasks": {
     "build": {
       "env": ["VERCEL_ENV"],
-      "inputs": [
-        "src/**",
-        "public/**",
-        "astro.config.ts",
-        "tsconfig*.json",
-        "package.json"
-      ]
+      "inputs": ["src/**", "astro.config.ts", "tsconfig*.json", "package.json"]
     },
     "lint": {
       "inputs": [

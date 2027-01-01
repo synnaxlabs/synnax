@@ -69,6 +69,39 @@ describe("ranger.Client", () => {
       expect(send).toHaveBeenCalledTimes(2);
     });
 
+    it("should keep a small edit that comes right after a large one", async () => {
+      const range = createPayload();
+      const send = vi.fn().mockResolvedValue({ ranges: [range] });
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve(range.key);
+      const large = Array.from({ length: 2000 }, (_, i) =>
+        ranger.set({ path: ["name"], value: `Hot fire ${i}` }),
+      );
+      const color = { type: "named", key: uuid.create() };
+      const frame = { key: range.key, dispatchKey: "remote" };
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            { ...frame, seq: 1, actions: large },
+          ]),
+        }),
+      );
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            {
+              ...frame,
+              seq: 2,
+              actions: [ranger.set({ path: ["color"], value: color })],
+            },
+          ]),
+        }),
+      );
+      const got = await ranges.retrieve(range.key);
+      expect(got.name).toBe("Hot fire 1999");
+      expect(got.color).toEqual(color);
+    });
+
     it("should read a range again when another client attaches", async () => {
       const range = createPayload();
       const send = vi

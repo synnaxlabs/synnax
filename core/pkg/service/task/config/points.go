@@ -21,9 +21,15 @@ import (
 
 // Point is a place where a task reads or writes a channel.
 type Point struct {
+	// Entry is the key of the config entry that holds the channel. It is empty when the
+	// config has no list of entries that each have a point.
+	Entry string
 	// Address names the place on Device in the words of its integration, such as a
 	// port, a register, or a topic. It is empty when Device alone names the place.
 	Address string
+	// Needs are the other addresses of Device that the reading depends on, such as the
+	// cold junction of a thermocouple.
+	Needs []string
 	// Device is the device, or the zero ID when the config names none.
 	Device resource.ID
 	// Channel is the channel, or zero when the config names none yet.
