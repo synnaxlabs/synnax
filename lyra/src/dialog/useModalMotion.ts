@@ -184,8 +184,8 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
         { transform: "none" },
       ];
       const bottom = line.y + line.height;
-      // The line below that starts highest. A change in the middle of a motion can leave
-      // new lines that hold still between the line and the one that covers it.
+      // The line below that starts highest. A change in the middle of a motion can
+      // leave new lines that hold still between the line and the one that covers it.
       const [below] = kept
         .filter(({ y }) => y >= bottom - MIN_MOVE)
         .sort((a, b) => a.y + a.shift - b.y - b.shift);
