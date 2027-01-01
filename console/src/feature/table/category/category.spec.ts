@@ -27,6 +27,7 @@ const PSI = 1;
 const BAR = 2;
 const CELSIUS = 4;
 const FAHRENHEIT = 5;
+const DELETED = 6;
 const UNITS = new Map([
   [PSI, "psi"],
   [BAR, "bar"],
@@ -46,7 +47,10 @@ const paste = (
   source: Table.Cell.Config,
   target: Table.Cell.Config,
   keys: Category.Key[],
-) => Category.paste(source, target, keys, (key) => UNITS.get(key) ?? "");
+) =>
+  Category.paste(source, target, keys, (key) =>
+    key === DELETED ? undefined : (UNITS.get(key) ?? ""),
+  );
 
 describe("Category", () => {
   describe("applies", () => {
@@ -104,8 +108,21 @@ describe("Category", () => {
         expect(pasted(source, { channel: PSI })).toBeCloseTo(11603.019, 3);
       });
 
-      it("should keep its numbers when a cell has no unit", () => {
-        expect(pasted({ channel: PSI }, { channel: 3 })).toBe(800);
+      it.each([
+        ["the target has no unit", PSI, 3],
+        ["the source is deleted and the target has no unit", DELETED, 3],
+        ["the target is deleted and the source has no unit", 3, DELETED],
+      ])("should keep its numbers when the channel of %s", (_, source, target) => {
+        expect(pasted({ channel: source }, { channel: target })).toBe(800);
+      });
+
+      it.each([
+        ["a copied cell", DELETED, BAR],
+        ["a cell you paste onto", PSI, DELETED],
+      ])("should refuse when the channel of %s is deleted", (cell, source, target) => {
+        expect(() => pasted({ channel: source }, { channel: target })).toThrow(
+          `The channel of ${cell} is deleted`,
+        );
       });
 
       it("should not change the units of the target", () => {

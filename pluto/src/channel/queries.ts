@@ -15,7 +15,6 @@ import {
   channel,
   DataType,
   group,
-  NotFoundError,
   PathError,
   project,
   query,
@@ -189,17 +188,12 @@ export const useResultUnit = createResultSelector(unitOf);
 
 /**
  * @returns the unit of the numbers in the channel, empty when it has none or the key is
- * zero.
- * @throws NotFoundError if the client does not hold the channel.
+ * zero, and undefined when the client does not hold the channel.
  */
-export const cachedUnit = (client: Client, key: channel.Key): string => {
+export const cachedUnit = (client: Client, key: channel.Key): string | undefined => {
   if (primitive.isZero(key)) return "";
   const ch = client.channels.watch(key).getCached();
-  if (query.isLive(ch)) return unitOf(ch);
-  throw new NotFoundError(
-    "A number cannot convert to another unit when its channel is deleted. Choose " +
-      "another channel for the item first.",
-  );
+  return query.isLive(ch) ? unitOf(ch) : undefined;
 };
 
 /**

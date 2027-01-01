@@ -810,7 +810,7 @@ describe("Table cell menu", () => {
           expect(statuses).toHaveBeenLastCalledWith([
             expect.objectContaining({
               message: "Failed to paste properties",
-              description: expect.stringContaining("its channel is deleted"),
+              description: expect.stringContaining("a copied cell is deleted"),
             }),
           ]),
         );

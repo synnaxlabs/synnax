@@ -111,8 +111,7 @@ export type DataTypeOf = (key: channel.Key) => DataType | undefined;
 /** Reads the records that a config names by key. */
 export interface Lookup {
   dataTypeOf: DataTypeOf;
-  /** Reads the unit of a channel. Returns empty text when it has none. Throws when the
-   * channel is deleted. */
+  /** Reads the unit of a channel. Returns empty text when it has none. */
   unitOf: (key: channel.Key) => string;
   specOf: Schematic.Node.SpecOf;
 }
