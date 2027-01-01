@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
+import { pasteHost } from "@/platform/address/testutil";
 import { Device } from "@/platform/device";
 import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { findButton, pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
@@ -690,5 +691,15 @@ describe("HTTP.Server.useConnectModal", () => {
       queryParams: [{ parameter: "probe", value: "deep" }],
       body: '{"check": "all"}',
     });
+  });
+
+  it("should fill the connection from a pasted URL", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Trust");
+    pasteHost("http://gateway.example.com:8080/v2");
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("gateway.example.com");
+    expect(screen.getByLabelText(/^Port/)).toHaveValue("8080");
+    expect(screen.getByLabelText(/^Base path/)).toHaveValue("/v2");
   });
 });

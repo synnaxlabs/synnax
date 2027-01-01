@@ -484,6 +484,14 @@ func (l *tcpListener) Serve(establish listeners.EstablishFn) {
 	}
 }
 
+// connCount returns the count of accepted connections that mochi is not done with, also
+// those that sent no CONNECT yet.
+func (l *tcpListener) connCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.mu.conns)
+}
+
 // awaitServed blocks until mochi is done with c.
 func (l *tcpListener) awaitServed(c net.Conn) {
 	GinkgoHelper()
@@ -751,16 +759,19 @@ func (b *testBroker) retained(filter string) []string {
 	return out
 }
 
-// clientCount returns the count of clients connected over the network.
-func (b *testBroker) clientCount() int {
-	count := 0
+// liveIDs returns the IDs of the clients connected over the network, in no order.
+func (b *testBroker) liveIDs() []string {
+	var ids []string
 	for _, cl := range b.server.Clients.GetAll() {
 		if !cl.Net.Inline && !cl.Closed() {
-			count++
+			ids = append(ids, cl.ID)
 		}
 	}
-	return count
+	return ids
 }
+
+// clientCount returns the count of clients connected over the network.
+func (b *testBroker) clientCount() int { return len(b.liveIDs()) }
 
 // subscriptions returns the count of subscriptions that network clients hold.
 func (b *testBroker) subscriptions() int {

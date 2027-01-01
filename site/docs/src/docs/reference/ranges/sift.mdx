@@ -306,6 +306,9 @@ Synnax sends the samples of each channel that you select with their timestamps.
 - **Video channels** -> cannot be sent, because Sift does not store video.
 - **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
   sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
+- **Units** -> Synnax sends the samples in the unit of the channel. When the channel
+  changes from one unit to another, the next stream starts a new Sift config with that
+  unit. Samples in a unit that does not convert are left out.
 
 <Divider.Divider x />
 

@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -43,6 +44,12 @@ func (p MovePayload) Handle(c Calculation) (Calculation, error) {
 // Handle sets the expression of the calculation.
 func (p SetExpressionPayload) Handle(c Calculation) (Calculation, error) {
 	c.Expression = p.Expression
+	return c, nil
+}
+
+// Handle removes the unit that c names for the channel.
+func (p FollowUnitPayload) Handle(c Calculation) (Calculation, error) {
+	c.Units = channel.DropUnit(c.Units, p.Channel)
 	return c, nil
 }
 
