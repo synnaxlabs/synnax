@@ -61,7 +61,7 @@ func gaugeSize(l text.Level) ComponentSize {
 	return ComponentSizeSmall
 }
 
-// migrateScale lifts a v13 scale to v14, which draws the number of a scale before its
+// migrateScale lifts a v13 scale to v14, which draws the readout of a scale before its
 // bar. MigrateNode moves the node by scaleShift, so the bar stays where it was.
 func migrateScale(
 	ctx context.Context,

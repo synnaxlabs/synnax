@@ -298,7 +298,7 @@ describe("Schematic.Node.itemsOf", () => {
       ["in the center of a wide tank", 125, "readout center"],
       ["in the center of a tank of 100 px", 100, "readout center"],
       ["above a narrow tank", 99, "readout top"],
-    ])("should start the number %s", (_, width, expected) => {
+    ])("should start the readout %s", (_, width, expected) => {
       const dimensions = { width, height: 200 };
       expect(placed({ ...shown, dimensions })).toEqual(["label top", expected]);
     });
@@ -307,7 +307,7 @@ describe("Schematic.Node.itemsOf", () => {
       ["that is off", { channel: 7 }],
       ["with no channel", { readoutVisible: true }],
       ["of a jacket", { ...shown, jacketCoverage: 60 }],
-    ])("should leave out a number %s", (_, input) => {
+    ])("should leave out a readout %s", (_, input) => {
       expect(placed(input)).toEqual(["label top"]);
     });
 

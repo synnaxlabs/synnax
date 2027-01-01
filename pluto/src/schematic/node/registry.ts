@@ -313,7 +313,7 @@ interface Inside {
 /**
  * insideOf returns whether the node that the config draws starts its label inside its
  * drawing, as a built-in instrument bubble does, and which items it can hold there, as
- * a tank holds its label and its number.
+ * a tank holds its label and its readout.
  */
 export const insideOf = (config: Config): Inside => {
   if (config.variant !== SYMBOL_VARIANT)

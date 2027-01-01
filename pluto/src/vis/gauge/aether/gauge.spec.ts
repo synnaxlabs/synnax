@@ -535,7 +535,7 @@ describe("gauge/aether/Gauge", () => {
       expect(texts()[0].text).toBe("5.0\u1d071");
     });
 
-    it("should draw no value on a bar that hides it", () => {
+    it("should draw no readout on a bar that hides it", () => {
       const { texts } = setup({
         state: { track: { ...LYING, readoutHidden: true }, units: "bar" },
       });
@@ -870,7 +870,7 @@ describe("gauge/aether/Gauge", () => {
       ["x", false, { x: 16, y: 40 }],
       ["x", true, { x: 16, y: 10 }],
     ])(
-      "should put the bar of a medium scale along %s, hidden value %s, at %o",
+      "should put the bar of a medium scale along %s, hidden readout %s, at %o",
       (direction, readoutHidden, expected) => {
         const { shapes } = setup({
           value: NaN,

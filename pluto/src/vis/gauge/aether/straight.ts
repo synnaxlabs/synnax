@@ -41,7 +41,7 @@ export interface StraightProps extends Omit<LanesOptions, "look"> {
   length: number;
   /** Whether numbers go along the bar. */
   numbered: boolean;
-  /** Whether the bar has no number over it, so it needs no room there. */
+  /** Whether the bar has no readout over it, so it needs no room there. */
   readoutHidden: boolean;
 }
 

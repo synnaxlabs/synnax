@@ -648,7 +648,7 @@ describe("Schematic toolbar Properties", () => {
       };
 
       it.each(["left", "right"] as const)(
-        "shows the scale on the %s and puts the number past it",
+        "shows the scale on the %s and puts the readout past it",
         async (side) => {
           const items = [{ item: "readout", side }];
           await openPlaces({ createConfig: createScaledTank(side, { items }) });

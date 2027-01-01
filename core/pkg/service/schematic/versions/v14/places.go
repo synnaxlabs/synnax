@@ -57,8 +57,7 @@ var unturned = map[spatial.OuterLocation]map[spatial.Location]spatial.Location{
 // placeItems stores the side of each label and control state of old that a person moved
 // in the places of its node in s, and the side of each caret that a tank showed, as the
 // place of its readout. A v13 item kept its side of the screen when its body turned,
-// and
-// a place turns with the body, so each side goes through unturned.
+// and a place turns with the body, so each side goes through unturned.
 func placeItems(s *Schematic, old v13.Schematic) {
 	for i, n := range old.Nodes {
 		// An off-page reference draws its label in its body.

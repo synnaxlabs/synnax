@@ -198,7 +198,7 @@ var _ = Describe("Gauges and scales", func() {
 			}))
 		})
 
-		It("Should hide the scale and the number that were hidden", func(
+		It("Should hide the scale and the readout that were hidden", func(
 			ctx SpecContext,
 		) {
 			n := migrate(ctx, func(c *v13.ScaleNodeConfig) { c.ScaleHidden = true })
@@ -211,7 +211,7 @@ var _ = Describe("Gauges and scales", func() {
 
 		// The bar of each old node below starts at (500, 500). In a v14 node of medium
 		// size it starts at (48, 30) when it stands and at (16, 40) when it lies, and
-		// at (48, 8) and (16, 10) with no number.
+		// at (48, 8) and (16, 10) with no readout.
 		DescribeTable("Should move its node so its bar stays where it was", func(
 			ctx SpecContext,
 			facing, side spatial.OuterLocation,
@@ -237,7 +237,7 @@ var _ = Describe("Gauges and scales", func() {
 				spatial.XY{X: 500, Y: 500}, spatial.XY{X: 452, Y: 470}),
 			Entry("standing, with no ticks", top, left, true, false,
 				spatial.XY{X: 500, Y: 500}, spatial.XY{X: 452, Y: 470}),
-			Entry("standing, with no number", top, right, false, true,
+			Entry("standing, with no readout", top, right, false, true,
 				spatial.XY{X: 500, Y: 500}, spatial.XY{X: 452, Y: 492}),
 			Entry("lying, ticks on the bottom", right, bottom, false, false,
 				spatial.XY{X: 500, Y: 500}, spatial.XY{X: 484, Y: 460}),
@@ -247,7 +247,7 @@ var _ = Describe("Gauges and scales", func() {
 				spatial.XY{X: 500, Y: 474}, spatial.XY{X: 484, Y: 460}),
 			Entry("lying, with no ticks", right, top, true, false,
 				spatial.XY{X: 500, Y: 500}, spatial.XY{X: 484, Y: 460}),
-			Entry("lying, with no number", right, bottom, false, true,
+			Entry("lying, with no readout", right, bottom, false, true,
 				spatial.XY{X: 500, Y: 500}, spatial.XY{X: 484, Y: 490}),
 		)
 	})

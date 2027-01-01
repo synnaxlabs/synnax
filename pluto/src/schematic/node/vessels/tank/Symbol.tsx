@@ -191,8 +191,8 @@ const Filled = (props: VesselProps): ReactElement => {
   });
   const [pastStrip, setPastStrip] = useState(false);
   const scale = scaled ? roomOf(scaleSide, measured.numberWidth, jacketed) : undefined;
-  // The bar of the scale shows the limits. With no scale, a strip under the
-  // readout does.
+  // The bar of the scale shows the limits. With no scale, a strip under the readout
+  // does.
   const stripped = hasReadout && !scaled && redline.bands.length > 0;
   const deleted = Channel.useDeleted(channel);
   const targetDeleted = Channel.useDeleted(targetChannel) && scaled;

@@ -55,5 +55,5 @@
   are two concepts.
 - Deviate when: the founder renames a concept.
 - Generalizes to: status text, docs, and release notes. Not to code identifiers and
-  stored names.
+  stored names, except where an item says so.
 - Checked by: the PR review; a search for the banned words.

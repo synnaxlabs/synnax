@@ -542,20 +542,20 @@ GaugeSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
 }
 
 ScaleSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
-    orientation  spatial.OuterLocation = spatial.OuterLocationTop {
+    orientation    spatial.OuterLocation = spatial.OuterLocationTop {
         @doc value """
             is the axis the bar fills along: top for vertical, right for horizontal. Any
             other value reads as vertical.
         """
     }
-    size         ComponentSize = ComponentSizeMedium {
+    size           ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the text and the bar."
     }
-    length       uint16 = 160 {
+    length         uint16 = 160 {
         @doc value    "is the length of the bar in pixels."
         @validate min 1
     }
-    scale_hidden bool = false {
+    scale_hidden   bool = false {
         @doc value "hides the numbers and the ticks along the bar."
     }
     readout_hidden bool = false {
@@ -619,7 +619,7 @@ TankSymbolConfig struct extends LabeledConfig, vis.BoundedTelemConfig {
     level_hidden    bool = false {
         @doc value "hides the liquid."
     }
-    readout_visible   bool = false {
+    readout_visible bool = false {
         @doc value "shows the level in a readout."
     }
     scale_visible   bool = false {
