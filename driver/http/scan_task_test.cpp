@@ -1219,6 +1219,44 @@ TEST(HTTPScanTask, TestConnectionBasicWithNoPassword) {
     );
 }
 
+/// @brief it should connect to a server that requires a Digest login, and say why when
+/// the server refuses the login.
+TEST(HTTPScanTask, TestConnectionDigestLogin) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{.path = "/health"}},
+            .digest = testutil::DigestLogin{.username = "user"},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    EXPECT_EQ(status.message, "Connected to server");
+
+    server.auth = http_auth::DigestAuth{.username = "wrong"};
+    const auto refused = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(refused.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(refused.message, "Health check failed");
+    EXPECT_EQ(refused.description, "The server responded with HTTP 401.");
+}
+
+/// @brief it should say that a server refuses the request but asks for no Digest login.
+TEST(HTTPScanTask, TestConnectionDigestLoginOfBasicServer) {
+    const auto mock = start_server("unauthorized", 401);
+    auto server = make_server(mock->base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(
+        status.description,
+        "the device refused the request with HTTP 401 and did not ask for a Digest "
+        "login"
+    );
+}
+
 /// @brief it should log in with the secret of the grant that a test command spends.
 TEST(HTTPScanTask, TestConnectionSpendsGrant) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
