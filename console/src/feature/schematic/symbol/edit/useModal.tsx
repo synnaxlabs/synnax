@@ -192,7 +192,14 @@ const Editor = ({
         ...shapes,
       ];
       const el = Spec.parseDrawing(spec.drawing.markup).querySelector(shape);
-      const inside = selected.some((s) => el?.closest(s) != null);
+      // The spans of a text are part of its shape.
+      const inside =
+        el != null &&
+        selected.some(
+          (s) =>
+            el.closest(s) != null ||
+            (el.tagName === "text" && el.querySelector(s) != null),
+        );
       if (!inside) select({ parts: [], shapes: [picked(shape, false)] });
     } else if (parts.length + shapes.length === 0) return;
     canvasMenu.open(event);

@@ -3207,6 +3207,38 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(isShapeMarked(getPreviewShape("#g"))).toBe(false);
     });
 
+    it("keeps a selected group on a right click on a shape inside it", async () => {
+      await openPainted({ drawing: { type: "svg", markup: GROUPED } });
+      await clickShape("#c");
+      await openShapeMenu("#c");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Select parent group" }),
+      );
+      expect(await expectHeading("Group 1")).toBeDefined();
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await openShapeMenu("#c");
+      await screen.findByRole("menuitem", { name: "Make part" });
+      expect(await expectHeading("Group 1")).toBeDefined();
+      expect(isShapeMarked(getPreviewShape("#c"))).toBe(false);
+    });
+
+    it("keeps the part of a span picked on a right click on its text", async () => {
+      await openPainted({
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">' +
+            '<text id="t" y="8"><tspan id="s">Tank</tspan></text></svg>',
+        },
+        parts: [{ ...BODY, selectors: ["#s"] }],
+      });
+      await selectTreeItem("Body");
+      await expectPart("Body");
+      await openShapeMenu("#t");
+      await screen.findByRole("menuitem", { name: "Remove part" });
+      await expectPart("Body");
+    });
+
     it("selects the text of a span clicked", async () => {
       await openDrawing(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">' +
