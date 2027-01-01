@@ -219,16 +219,23 @@ describe("arc/tree", () => {
       expect(screen.queryByText(/Are you sure you want to rename/)).toBeNull();
     });
 
-    it("deletes a folder after confirmation", async () => {
+    it("deletes a folder only after confirmation", async () => {
       const { root } = await createArcInFolder();
       const sub = await client.arcs.folders.create({
         parent: root.key,
         name: uniqueName("sub"),
       });
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
+      const message = `Are you sure you want to delete ${sub.name}?`;
       await openTreeRowContextMenu(sub.name);
       fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(`Are you sure you want to delete ${sub.name}?`);
+      await screen.findByText(message);
+      fireEvent.click(findButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+      await expect(client.arcs.folders.retrieve([sub.key])).resolves.toHaveLength(1);
+      await openTreeRowContextMenu(sub.name);
+      fireEvent.click(await screen.findByText("Delete"));
+      await screen.findByText(message);
       fireEvent.click(findButton("Delete"));
       await waitFor(async () => {
         await expect(client.arcs.folders.retrieve([sub.key])).rejects.toSatisfy((e) =>
