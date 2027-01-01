@@ -99,6 +99,7 @@ export const symbolKey = (config: Config): string => {
 export const channelsOf = (config: Config): channel.Key[] => {
   const keys: channel.Key[] = [];
   if ("channel" in config) keys.push(config.channel);
+  if ("targetChannel" in config) keys.push(config.targetChannel);
   if ("stateChannel" in config) keys.push(config.stateChannel);
   if (config.variant === SYMBOL_VARIANT)
     for (const { source } of config.states)
