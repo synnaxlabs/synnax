@@ -429,7 +429,7 @@ const createCalculation = async (
       name: values.name,
       group: values.group,
       project: projectOfNew(values),
-      description: values.description,
+      description: descriptionZ.parse(values.description),
       expression: values.expression,
       operations: fromFormOperations(values.operations),
       primary: primary === 0 ? undefined : primary,
@@ -477,7 +477,6 @@ const updateCalculatedForm = async ({
   stored,
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
-  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const calc = await createCalculation(client, values);
     set(calculatedFormPath.calculation, calc.key);

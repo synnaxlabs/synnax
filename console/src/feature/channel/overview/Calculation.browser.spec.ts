@@ -62,6 +62,8 @@ await preloadOverview();
 
 const WINDOW_HELP = "Resets the value after this duration. Zero disables the reset.";
 const RESET_HELP = "Resets the calculation when this boolean channel is triggered";
+const PRIMARY_HELP =
+  "Gives a result at each sample of this channel. Auto is right for most calculations.";
 
 const createCalculated = async (expression = "return 2"): Promise<channel.Channel> =>
   await newCalculatedChannel(client, expression, uniqueName("calc"));
@@ -282,6 +284,22 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       expect(getExpressionEditorURI()).toMatch(
         new RegExp(`^arc://block/channel:${ch.key}/[^/#]+#`),
       );
+    });
+
+    it("should keep the edit while its section is collapsed", async () => {
+      const ch = await createCalculated();
+      await renderEdit(ch);
+      await append(" + 1");
+      await press("Average");
+      await press("Calculation");
+      expect(queryEditor()).toBeNull();
+      await press("Calculation");
+      await waitFor(() => expect(editedText()).toBe("return 2 + 1"), {
+        timeout: MONACO_TIMEOUT,
+      });
+      await press("Save");
+      await waitForShown("return 2 + 1");
+      expect((await stored(ch)).operations).toMatchObject([{ type: "avg" }]);
     });
 
     it("should end when the tab changes to another channel", async () => {
@@ -507,15 +525,18 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
         await renderEdit(await createCalculated(), { width });
         await press("Average");
         const section = await findSection();
-        const [window, windowHelp, reset, resetHelp] = boxes(
+        const [window, windowHelp, reset, resetHelp, primary, primaryHelp] = boxes(
           within(getLine(section, "Window")).getByRole("textbox"),
           screen.getByText(WINDOW_HELP),
           screen.getByRole("button", { name: "Reset channel" }),
           screen.getByText(RESET_HELP),
+          within(getLine(section, "Primary input")).getByRole("button"),
+          screen.getByText(PRIMARY_HELP),
         );
         for (const [input, help] of [
           [window, windowHelp],
           [reset, resetHelp],
+          [primary, primaryHelp],
         ]) {
           expect(help.top).toBeGreaterThanOrEqual(input.bottom);
           expect(help.top - input.bottom).toBeLessThan(help.height);
@@ -551,6 +572,22 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
           reset.input.top - reset.box.top,
           1,
         );
+      },
+    );
+
+    it.each([320, 260])(
+      "should keep each input inside a narrow section, at %i",
+      async (width) => {
+        await renderEdit(await createCalculated(), { width });
+        await press("Average");
+        const section = await findSection();
+        const [{ right }] = boxes(section);
+        for (const name of ["Operation", "Window", "Reset channel", "Primary input"]) {
+          const inputs = getLine(section, name).querySelectorAll("button, input");
+          expect(inputs.length).toBeGreaterThan(0);
+          for (const box of boxes(...inputs))
+            expect(box.right, name).toBeLessThanOrEqual(right);
+        }
       },
     );
 

@@ -37,13 +37,13 @@ import {
   WINDOW_HELP,
   WindowInput,
 } from "@/platform/channel/OperationFields";
-import { SelectPrimary } from "@/platform/channel/SelectPrimary";
+import { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
 /** The height of the calculated kind in pixels, so a change of kind moves no field. */
-const FULL_HEIGHT = 720;
+const FULL_HEIGHT = 732;
 
 const path = Channel.formPath;
 const calculatedPath = Channel.calculatedFormPath;
@@ -131,7 +131,12 @@ const CalculationFields = (): ReactElement => {
           </>
         )}
       </Flex.Box>
-      <Form.Field path={calculatedPath.primary} label="Primary input">
+      <Form.Field
+        path={calculatedPath.primary}
+        label="Primary input"
+        className={CSS.BE("channel-create", "primary")}
+        helpText={PRIMARY_HELP}
+      >
         {(p) => <SelectPrimary {...p} full="x" />}
       </Form.Field>
     </>

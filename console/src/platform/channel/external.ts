@@ -23,7 +23,15 @@ export { FolderSelect } from "@/platform/channel/FolderSelect";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/OperationFields";
+<<<<<<< HEAD
 export { SelectPrimary } from "@/platform/channel/SelectPrimary";
+||||||| ccbf5269b28
+export { SelectPrimary } from "@/platform/channel/SelectPrimary";
+export * from "@/platform/channel/useCalculatedModal";
+=======
+export { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";
+export * from "@/platform/channel/useCalculatedModal";
+>>>>>>> 92588a41a745f412432670ffcdb96336e49a74bb
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
 export { Value, Values } from "@/platform/channel/Values";

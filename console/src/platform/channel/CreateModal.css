@@ -17,10 +17,16 @@ kind stay under the pointer when the kind changes. */
     /* The body is shorter than its content while the dialog grows. A line that shrank to
     fit would move the lines below it a second time. In a short window, the expression
     gives up its height before the body scrolls: all else, with the margins of the dialog,
-    takes 96rem. */
+    takes 98rem. */
     .console-channel-create__expression {
         flex-shrink: 0;
-        height: clamp(20rem, 100vh - 96rem, 30rem);
+        height: clamp(20rem, 100vh - 98rem, 30rem);
+    }
+
+    /* A help text that always shows fills the gap below its field. This adds 2rem between
+    it and the next label. */
+    .console-channel-create__primary {
+        margin-bottom: calc(2rem - var(--pluto-field-gap));
     }
 
     .console-calculated-editor {
