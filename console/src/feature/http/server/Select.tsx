@@ -32,9 +32,7 @@ const ListItem = (props: List.ItemRenderProps<http.server.Key>) => {
   return (
     <LSelect.Item {...props} className={CSS.BE("http-server-select", "item")}>
       <Flex.Box y grow className={CSS.BE("http-server-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {name}
-        </Text.Text>
+        <LSelect.ItemName itemKey={itemKey}>{name}</LSelect.ItemName>
         <Text.Text el="span" level="small" color={9} overflow="fade">
           {Device.formatAddress(address.host, address.port)}
         </Text.Text>
@@ -60,6 +58,7 @@ const SelectList = Device.createTypedList<
 // A server holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
   List: SelectList,
+  resourceID: http.server.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.http.servers.retrieve({ key });
     return { rack, configured: true };

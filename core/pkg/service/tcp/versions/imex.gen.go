@@ -28,8 +28,9 @@ const Latest = v0.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "tcp.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "tcp_server"},
 		{Path: "entries.*.icd", Type: "icd"},
@@ -83,8 +84,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "tcp.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "tcp_server"},
 		{Path: "targets.*.icd", Type: "icd"},
@@ -115,4 +117,26 @@ func decodeWriteConfig(
 		return imex.DecodeBlob[WriteConfig](data, "tcp.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("tcp.WriteConfig", version, Latest)
+}
+
+// ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
+// migrates them to the current shape.
+var ScanConfigLadder = imex.Ladder[ScanConfig]{
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "tcp.ScanConfig",
+	Decode:     decodeScanConfig,
+}
+
+func decodeScanConfig(
+	ctx context.Context,
+	version imex.Version,
+	data msgpack.EncodedJSON,
+	opts ...json.Options,
+) (ScanConfig, error) {
+	switch version {
+	case v0.Version:
+		return imex.DecodeBlob[ScanConfig](data, "tcp.ScanConfig", version, opts...)
+	}
+	return ScanConfig{}, imex.NewErrUnsupportedVersion("tcp.ScanConfig", version, Latest)
 }

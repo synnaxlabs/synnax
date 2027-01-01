@@ -15,6 +15,7 @@ import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "
 
 import { type Bar, loadBars, type Piece, useLoaded } from "@/platform/saved-data/data";
 import {
+  barAt,
   createLayout,
   type DrawnBar,
   type DrawnRange,
@@ -32,6 +33,7 @@ import {
   between,
   pan,
   type Step,
+  timeKey,
   type View,
   viewFor,
   zoom,
@@ -167,7 +169,7 @@ export const useTimeline = ({
   };
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
-  const focusKey = focus?.toString();
+  const focusKey = focus == null ? undefined : timeKey(focus);
   // State, and not a ref, so that a hold lands in the same render as the new focus. A
   // layout effect leaves no time for a press before it runs.
   const [last, setLast] = useState({ focusKey, all });
@@ -210,12 +212,8 @@ export const useTimeline = ({
   };
 
   const zoomed = view.start > all.start || view.end < all.end;
-  const barAt = ({ x, y }: Point): Bar | undefined => {
-    const { left, right, top, bottom } = layout;
-    if (y < top || y > bottom || x < left || x > right) return undefined;
-    const time = timeAt(layout, x);
-    return bars.find(({ start, end }) => time >= start && time < end);
-  };
+  const barOver = ({ x, y }: Point): Bar | undefined =>
+    y < layout.top || y > layout.bottom ? undefined : barAt(layout, bars, x);
   return {
     layout,
     size,
@@ -225,7 +223,7 @@ export const useTimeline = ({
     bars,
     pointer,
     overRange: pointer == null ? undefined : rangeAt(drawn, pointer),
-    overBar: pointer == null ? undefined : barAt(pointer),
+    overBar: pointer == null ? undefined : barOver(pointer),
     step: loaded.value?.step,
     most: bars.reduce((most, bar) => Math.max(most, bar.size), 0) * HEADROOM,
     error: loaded.error,
@@ -238,7 +236,7 @@ export const useTimeline = ({
     release: () => setGrabbed(false),
     hold,
     rangeAt: (point) => rangeAt(drawn, point),
-    barAt,
+    barAt: barOver,
     setPointer,
     resizeRef,
     surfaceRef,

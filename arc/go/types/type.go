@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,6 +136,16 @@ func Variable(name string, constraint *Type) Type {
 	return Type{Kind: KindVariable, Name: name, Constraint: constraint}
 }
 
+// WithUnitOf returns the numeric type t in the unit of the type that variable resolves
+// to. An output of this type keeps the unit of an input, but not its number type.
+func WithUnitOf(t, variable Type) Type {
+	variable.Elem = &t
+	return variable
+}
+
+// HasUnitOf reports whether t is a type that WithUnitOf returned.
+func HasUnitOf(t Type) bool { return t.Kind == KindVariable && t.Elem != nil }
+
 // NumericConstraint returns a constraint accepting any numeric type.
 func NumericConstraint() Type { return Type{Kind: KindNumericConstant} }
 
@@ -166,10 +176,16 @@ func Function(props FunctionProperties) Type {
 	return Type{Kind: KindFunction, FunctionProperties: props}
 }
 
-// Concrete returns t with the type of an untyped literal resolved to i64 or f64.
+// Concrete returns t with the type of each untyped literal resolved to i64 or f64.
 func Concrete(t Type) Type {
+	if t.Kind == KindSeries {
+		return Series(Concrete(t.Unwrap()))
+	}
 	if t.Kind != KindVariable {
 		return t
+	}
+	if t.Elem != nil {
+		return WithUnit(*t.Elem, t.Unit)
 	}
 	kind := KindF64
 	if c := t.Constraint; c != nil && c.Kind == KindIntegerConstant {
@@ -199,7 +215,10 @@ func Equal(t, v Type) bool {
 		return Equal(*t.Elem, *v.Elem)
 	}
 	if t.Kind == KindVariable {
-		if t.Name != v.Name {
+		if t.Name != v.Name || (t.Elem == nil) != (v.Elem == nil) {
+			return false
+		}
+		if t.Elem != nil && !Equal(*t.Elem, *v.Elem) {
 			return false
 		}
 		if t.Constraint == nil && v.Constraint == nil {

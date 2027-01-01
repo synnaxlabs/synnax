@@ -339,7 +339,7 @@ const cursorZSchema = z.object({
   /** key is the key of the line plot at the position. */
   key: keyZ,
   /** name is the name of the line plot at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -428,7 +428,7 @@ const linePlotZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the line plot. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** title is the plot title configuration. */
   title: titleZ.prefault({}),
   /** legend is the plot legend configuration. */

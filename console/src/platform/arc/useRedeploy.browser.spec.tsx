@@ -70,9 +70,10 @@ describe("Arc.useRedeploy", () => {
     const { arc: a, task: tsk } = await createArcBeforeUnits();
     await reportTaskRunning(client, tsk);
     const as = createTestClient();
-    vi.spyOn(as.arcs, "retrieveUnitChanges").mockResolvedValue({
-      effects: [],
+    vi.spyOn(as.arcs, "retrieveAffectedPrograms").mockResolvedValue({
+      programs: [],
       hidden: 0,
+      unitMoves: [],
     });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     try {

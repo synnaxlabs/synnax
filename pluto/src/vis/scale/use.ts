@@ -12,8 +12,6 @@ import type { z } from "zod";
 import { Aether } from "@/aether";
 import { scale } from "@/vis/scale/aether";
 
-export const gutter = scale.gutter;
-export const levelColorFallback = scale.levelColorFallback;
 export const axisColorFallback = scale.axisColorFallback;
 export const textColorFallback = scale.textColorFallback;
 

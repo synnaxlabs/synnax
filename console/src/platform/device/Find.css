@@ -12,7 +12,6 @@
 .console-device-find {
     .console-device-find__empty {
         padding: 6rem 4rem;
-        text-align: center;
 
         & .lyra-icon-tile {
             margin-bottom: 1rem;

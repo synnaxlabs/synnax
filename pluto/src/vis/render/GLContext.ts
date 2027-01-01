@@ -197,7 +197,7 @@ export class GLContext extends Context {
     if (this.backBuffer != null) this.backBuffer = this.createBackBuffer();
     this.markDirty(["gl"]);
     if (this.os === "Windows") this.clearProgram = new clear.Program(this);
-    this.restoreHandlers.forEach((f) => f());
+    for (const f of this.restoreHandlers) f();
   }
 
   protected override resizeCanvases(): void {

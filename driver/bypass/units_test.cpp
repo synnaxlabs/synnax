@@ -18,6 +18,7 @@
 
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
+#include "x/cpp/unit/unit.h"
 
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/units.h"
@@ -59,6 +60,16 @@ TEST(UnitReaderTest, ConvertsIntoTheUnitOfTheReader) {
     EXPECT_FLOAT_EQ(series.at<float>(1), 725.18869F);
 }
 
+/// @brief it should convert between two units that only a text names.
+TEST(UnitReaderTest, ConvertsUnitsWithNoKey) {
+    const auto out = read(
+        frame_of(5, {2}),
+        {{5, {.key = x::unit::NAMED_KEY, .text = "kPa"}}},
+        {{5, {.key = x::unit::NAMED_KEY, .text = "Pa"}}}
+    );
+    EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 2000);
+}
+
 /// @brief it should convert for one reader and leave the samples of another one, since
 /// both hold the buffer that the writer wrote.
 TEST(UnitReaderTest, LeavesTheSamplesOfOtherReaders) {
@@ -95,6 +106,20 @@ TEST(UnitReaderTest, ConvertsEachChannelByItsOwnUnits) {
     EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
     EXPECT_FLOAT_EQ(out.series->at(1).at<float>(0), 2000);
     EXPECT_FLOAT_EQ(out.series->at(2).at<float>(0), 3);
+}
+
+/// @brief it should give the samples of a channel that lost its unit as they are, and
+/// say that they have none, to a reader in a unit only.
+TEST(UnitReaderTest, SaysThatSamplesHaveNoUnit) {
+    const auto unit_key = [](const synnax::channel::Unit &from, const Units &to) {
+        const auto out = read(frame_of(5, {1}), {{5, from}}, to);
+        EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
+        return out.series->at(0).unit_key;
+    };
+    const Units psi{{5, {.key = 1, .text = "psi"}}};
+    EXPECT_EQ(unit_key({.key = 2}, psi), x::unit::UNKNOWN_KEY);
+    EXPECT_EQ(unit_key({.key = 0}, psi), 0);
+    EXPECT_EQ(unit_key({.key = 2}, {{5, {.key = 3}}}), 2);
 }
 
 /// @brief it should give samples that do not convert as they are, with the key of

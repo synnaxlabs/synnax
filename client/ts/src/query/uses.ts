@@ -191,7 +191,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       this.changes.count++;
       if (keys === "all") this.named = "all";
       else {
-        this.selections.forEach((notify) => notify(keys));
+        for (const notify of this.selections) notify(keys);
         this.name(keys);
       }
       this.refetch();
@@ -275,7 +275,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
    */
   refresh(affected: (uses: NonNullable<R["uses"]>) => boolean): void {
     this.changes.count++;
-    this.selections.forEach((notify) => notify());
+    for (const notify of this.selections) notify();
     const keys = this.store.keys().filter((key) => {
       const uses = this.usesOf(key);
       return uses != null && affected(uses);
@@ -311,10 +311,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
    */
   created(keys: K[]): destructor.Destructor {
     const fresh = keys.filter((key) => this.cfg.table.get(key) == null);
-    fresh.forEach((key) => this.creating.add(key));
+    for (const key of fresh) this.creating.add(key);
     const restore = this.store.set(fresh.map((key) => ({ key, uses: [] })));
     return () => {
-      fresh.forEach((key) => this.creating.delete(key));
+      for (const key of fresh) this.creating.delete(key);
       restore();
     };
   }
@@ -350,7 +350,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   private watched(): Set<K> {
     const watched = new Set<K>(this.creating);
-    this.watchers.forEach((members) => members().forEach((key) => watched.add(key)));
+    for (const members of this.watchers) for (const key of members()) watched.add(key);
     return watched;
   }
 

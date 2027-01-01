@@ -62,7 +62,7 @@ class Lines {
   readonly add = (line: Line): destructor.Destructor => {
     const shown = this.get().some(({ key }) => key === line.key);
     this.lines.add(line);
-    if (!shown) this.listeners.forEach((listener) => listener());
+    if (!shown) for (const listener of this.listeners) listener();
     return () => this.lines.delete(line);
   };
 
@@ -157,13 +157,13 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
       if (own !== turn) return;
       const next = new Map<channel.Key, Sample | null>();
       const now = TimeStamp.now();
-      answers.forEach((answer, i) => {
+      for (const [i, answer] of answers.entries()) {
         if (answer.status === "rejected") {
           // The line of a calculation shows why it fails.
           if (!reads[i].calculated) console.error(errors.fromUnknown(answer.reason));
-          return;
+          continue;
         }
-        reads[i].keys.forEach((key) => next.set(key, null));
+        for (const key of reads[i].keys) next.set(key, null);
         answer.value.forEachUnique((key, series) => {
           const value = series.at(-1);
           const { dataType } = series;
@@ -174,7 +174,7 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
             at: now.span(at).greaterThan(OLD_AFTER) ? at : undefined,
           });
         });
-      });
+      }
       setSamples(next);
       schedule(INTERVAL);
     };

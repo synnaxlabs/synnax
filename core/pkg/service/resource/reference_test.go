@@ -126,6 +126,19 @@ var _ = Describe("Reference", func() {
 			))
 		})
 
+		It("Should mark a record that a person does not keep", func(ctx SpecContext) {
+			c := cfg()
+			c.Internal = func(d *dependent) bool { return d.Key == "user" }
+			Expect(resource.NewTableProvider(c).Placed(ctx, db)).To(ConsistOf(
+				child,
+				resource.Placed{
+					ID:       resource.ID{Type: "dependent", Key: "user"},
+					Name:     "user",
+					Internal: true,
+				},
+			))
+		})
+
 		It("Should leave out a hidden record", func(ctx SpecContext) {
 			c := cfg()
 			c.Hidden = func(d *dependent) bool { return d.Key == "user" }

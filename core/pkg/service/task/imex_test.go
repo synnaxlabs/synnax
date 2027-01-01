@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -258,6 +259,26 @@ var _ = Describe("ImEx", Ordered, func() {
 			},
 		)
 
+		It("Should lift an exported file to the same file", func(ctx SpecContext) {
+			t := &task.Task{
+				Rack:   new(testRack.Key),
+				Name:   "Lifted task",
+				Type:   pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{"auto_start": true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, t)
+			})).To(Succeed())
+			ExpectLifts(ctx, svc, MustSucceed(svc.Export(ctx, db, t.ResourceID())))
+		})
+
+		It("Should refuse to lift a type with no config store", func(ctx SpecContext) {
+			Expect(svc.Lift(ctx, imex.Envelope{Type: "gauge"})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`unknown task type "gauge"`)),
+			))
+		})
+
 		It("Should return not found for a missing key", func(ctx SpecContext) {
 			id := task.ResourceID(uuid.New())
 			Expect(svc.Export(ctx, db, id)).Error().To(MatchError(query.ErrNotFound))
@@ -322,7 +343,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			},
 		)
 
-		It("Should replace the config of the task that the options name", func(
+		It("Should replace the name and config of the task that the options name", func(
 			ctx SpecContext,
 		) {
 			t := &task.Task{
@@ -339,7 +360,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(`{
 				"type": "pagerduty_alert",
-				"name": "Replace Task",
+				"name": "Renamed Task",
 				"routing_key": "`+routingKey1+`",
 				"auto_start": false
 			}`), &env)).To(Succeed())
@@ -354,7 +375,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			Expect(svc.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			Expect(res.Rack).To(Equal(t.Rack))
-			Expect(res.Name).To(Equal(t.Name))
+			Expect(res.Name).To(Equal("Renamed Task"))
 			Expect(res.Config).To(SatisfyAll(
 				HaveKeyWithValue("key", t.Key.String()),
 				HaveKeyWithValue("auto_start", false),
@@ -384,7 +405,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 		It("Should report no version for a task type with no config store", func() {
 			Expect(svc.Format("unknown")).
-				To(Equal(imex.Format{Type: resource.TypeTask, Updates: true}))
+				To(Equal(imex.Format{Type: resource.TypeTask}))
 		})
 
 		It(

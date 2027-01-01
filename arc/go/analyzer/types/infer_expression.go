@@ -294,6 +294,11 @@ func InferPostfix(
 			}
 			// Analysis freshens the call with the same key, so the types agree.
 			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
+			// The arguments can bind the output to a type that holds a unit.
+			bound := ctx.Constraints.ApplySubstitutions(t)
+			if bound.Kind != types.KindVariable || bound.Unit != nil {
+				t = bound
+			}
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem

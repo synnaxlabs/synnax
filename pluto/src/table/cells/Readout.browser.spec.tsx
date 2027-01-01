@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,7 +35,6 @@ import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { staleness } from "@/vis/staleness/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
@@ -171,7 +170,7 @@ describe("Cell.Readout kinds", () => {
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
     let textDrawn = (): box.Box | undefined => undefined;
-    let copied: string | undefined;
+    let copied: string | null | undefined;
     const publish: Cell.PublishText = (_, text) => {
       copied = text;
       return () => (copied = undefined);
@@ -531,7 +530,7 @@ describe("Cell.Readout kinds", () => {
       expect(() => s.find(".pluto-table__bar")).toThrow();
     });
 
-    it("should fade the bar once samples stop", async () => {
+    it("should keep the color of the bar once samples stop", async () => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(createEntry("Open", 1, { color: OPEN }));
       const s = await setup({
@@ -540,7 +539,13 @@ describe("Cell.Readout kinds", () => {
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
       });
       await s.send(1);
-      await expect.poll(() => s.state().opacity).toBe(String(staleness.OPACITY));
+      await expect
+        .poll(() => s.has(".pluto-stale-badge"), { timeout: 5000 })
+        .toBe(true);
+      expect(s.state()).toMatchObject({
+        backgroundColor: "rgb(0, 255, 0)",
+        opacity: "1",
+      });
     });
   });
 

@@ -57,7 +57,8 @@ func CheckUnits[T antlr.ParserRuleContext](
 ) (converts, ok bool) {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
 	if types.UnitsIncompatible(from, to) &&
-		(w.SameDimension || !types.UnitsReciprocal(from, to)) {
+		(w.SameDimension || w.Target.Kind == types.KindSeries ||
+			!types.UnitsReciprocal(from, to)) {
 		refuseUnit(ctx, w, codes.DimensionMismatch.Atf(
 			w.AST,
 			"cannot write %s to %s (%s)",
@@ -73,8 +74,7 @@ func CheckUnits[T antlr.ParserRuleContext](
 		)
 		if inUnit := types.SourceUnit(from); inUnit != nil {
 			t := types.Concrete(ctx.Constraints.ApplySubstitutions(w.Target))
-			t.Unit = inUnit
-			if r, ok := retyped(w, t); ok {
+			if r, ok := retyped(w, types.WithUnit(t, inUnit)); ok {
 				d = d.WithReplacements(r)
 			} else {
 				d = d.WithNote("hint: declare " + w.Subject + " in " + inUnit.Name)
@@ -90,16 +90,6 @@ func CheckUnits[T antlr.ParserRuleContext](
 		return false, true
 	}
 	isLiteral := w.Expr != nil && parser.IsLiteral(w.Expr)
-	if seriesToSeries(w) && !isLiteral {
-		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-			w.AST,
-			"%s is a series in %s and cannot take a series in %s",
-			w.Subject,
-			to.Name,
-			from.Name,
-		))
-		return false, false
-	}
 	if w.Expr != nil {
 		warnConvertedTwice(ctx, w.Expr, from, to)
 		TakeUnit(ctx, w.Expr, to)
@@ -120,8 +110,8 @@ func refuseUnit[T antlr.ParserRuleContext](
 ) {
 	t := types.Concrete(ctx.Constraints.ApplySubstitutions(w.Target))
 	t.Unit = nil
-	// A cast with no unit drops the unit of its value.
-	if value := valueOf(w); value != nil && t.IsNumeric() {
+	// A cast with no unit drops the unit of its value. A series has no cast.
+	if value := valueOf(w); value != nil && (t.IsInteger() || t.IsFloat()) {
 		d = d.WithFix(value, t.String()+"("+sourceText(value)+")")
 	}
 	ctx.Diagnostics.Add(d)
@@ -372,39 +362,18 @@ func truncation(
 }
 
 // CheckOperandUnits checks the operand that converts to the unit of the other operand
-// of a calculation. ok is false when it reports an error.
+// of a calculation. It warns when the conversion truncates an integer.
 func CheckOperandUnits[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	left, right types.Type,
-) (ok bool) {
+) {
 	from, to := left.Unwrap().Unit, right.Unwrap().Unit
 	if from != nil && to != nil && from.Scale < to.Scale {
 		left, right, from, to = right, left, to, from
 	}
-	if !types.UnitsConvertible(from, to) {
-		return true
-	}
-	elem := types.Concrete(ctx.Constraints.ApplySubstitutions(left.Unwrap()))
-	elem.Unit = from
-	// SY-5920 needs a series function that converts by a factor that is not whole.
-	if _, _, exact := types.UnitScale(
-		elem,
-		to,
-	); left.Kind == types.KindSeries &&
-		!exact {
-		elem.Unit = nil
-		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-			ctx.AST,
-			"a series of %s in %s does not convert to %s, use a float series or the "+
-				"same unit",
-			elem, from.Name, to.Name,
-		))
-		return false
-	}
 	if integersTruncate(ctx, left, right) {
 		ctx.Diagnostics.Add(truncation(ctx.AST, from, to))
 	}
-	return true
 }
 
 func seriesToSeries(w Write) bool {

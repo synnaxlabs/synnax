@@ -116,15 +116,14 @@ export const useClipboard = (): Clipboard => {
       ),
     );
     if (categories.includes("style")) {
-      rows.forEach((row) =>
-        row.cells.forEach((cell) => {
+      for (const row of rows)
+        for (const cell of row.cells) {
           const source = shown.get(cell.key);
-          if (source == null) return;
+          if (source == null) continue;
           const aligns = isAlignable(source.config) && isAlignable(cell.config);
           const look = aligns ? source : { ...source, align: cell.align };
           actions.push(...Table.setCellLook(row.key, cell, look));
-        }),
-      );
+        }
       const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
       actions.push(...Table.Borders.replace(rows, merges, borders));
     }

@@ -243,10 +243,10 @@ func checkOperand[T, N antlr.ParserRuleContext](
 	// time. analyzePower checks the units of '^'.
 	if firstType.Unit != nil || nextType.Unit != nil {
 		sum := basetypes.WithUnit(firstType, unit)
-		if !units.ValidateBinaryOp(ctx, opName, sum, nextType) ||
-			!CheckOperandUnits(ctx, first, next) {
+		if !units.ValidateBinaryOp(ctx, opName, sum, nextType) {
 			return firstType, false
 		}
+		CheckOperandUnits(ctx, first, next)
 	}
 	if firstType.Kind != basetypes.KindVariable &&
 		nextType.Kind != basetypes.KindVariable {

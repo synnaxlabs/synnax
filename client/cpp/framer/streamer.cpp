@@ -17,6 +17,14 @@
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
+void select_units(const Units &units, grpc::framer::UnitSelection &selection) {
+    for (const auto &[key, unit]: units)
+        if (unit.named())
+            (*selection.mutable_texts())[key] = unit.text;
+        else
+            (*selection.mutable_keys())[key] = unit.key;
+}
+
 void StreamerConfig::set_channels(
     const std::vector<channel::Key> &channels,
     const Units &units
@@ -36,10 +44,7 @@ void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
         this->exclude_groups.end()
     );
     f.set_missed_requested(static_cast<bool>(this->on_missed));
-    if (this->units.empty()) return;
-    auto &units = *f.mutable_units()->mutable_keys();
-    for (const auto &[key, unit]: this->units)
-        units[key] = unit.key;
+    if (!this->units.empty()) select_units(this->units, *f.mutable_units());
 }
 
 std::pair<Streamer, x::errors::Error> Client::open_streamer(

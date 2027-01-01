@@ -116,6 +116,21 @@ var _ = Describe("Units of a calculation", func() {
 				return f64(total)
 			}
 			sum(f_n) -> out`, "", 150.0),
+		Entry("a series times a channel", `
+			func f(i f64 A) f64 mW { return ([1.0V, 3.0V] * i)[1] }
+			f(i_a) -> out`, "W", 150.0),
+		Entry("a channel times a series in a unit that converts", `
+			func f(d f64 m) f64 m2 { return (d * [1.0m, 3.0km])[1] }
+			f(l_m) -> out`, "m²", 150000.0),
+		Entry("a series divided by a series", `
+			func f(d f64 km) f64 mph { return ([d] / [2.0h])[0] }
+			f(d_km) -> out`, "km/h", 25.0),
+		Entry("the result of a generic function in a product",
+			"import math\nmath.abs(v_v) * i_a -> out", "mW", 2.5e6),
+		Entry("the result of a generic function for a literal in a product",
+			"import math\nmath.abs(-2.5V) * i_a -> out", "W", 125.0),
+		Entry("the result of a generic function in a power",
+			"import math\nmath.abs(l_m) ^ 2 -> out", "cm²", 2.5e7),
 		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",

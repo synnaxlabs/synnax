@@ -49,8 +49,11 @@
 }
 
 .pluto-editor {
+    --pluto-editor-padding-y: 2rem;
+    --pluto-editor-padding-x: 1px;
+
     height: 100%;
-    padding: 2rem 1px;
+    padding: var(--pluto-editor-padding-y) var(--pluto-editor-padding-x);
     border-color: var(--pluto-editor-status-color, var(--pluto-gray-l6));
     -webkit-user-select: text;
     user-select: text;
@@ -61,7 +64,21 @@
     &.lyra--bordered:has(.monaco-editor.focused) {
         border-color: var(--pluto-primary-z);
         border-width: 1px;
-        padding: calc(2rem - 1px + var(--pluto-border-width)) var(--pluto-border-width);
+        padding: calc(var(--pluto-editor-padding-y) - 1px + var(--pluto-border-width))
+            calc(var(--pluto-editor-padding-x) - 1px + var(--pluto-border-width));
+    }
+
+    /* The text sits where the code preview of the Console draws it. */
+    &.pluto-editor--plain {
+        --pluto-editor-padding-y: 1.333rem;
+        --pluto-editor-padding-x: 2rem;
+
+        height: auto;
+
+        /* A click below the text of a box that is taller also starts the edit. */
+        & .pluto-editor__text {
+            flex-grow: 1;
+        }
     }
 
     &.pluto-editor--error {

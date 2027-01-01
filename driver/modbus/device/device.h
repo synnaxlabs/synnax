@@ -60,23 +60,23 @@ inline const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub(
 );
 
 /// @brief the timed-out attempts in a row that demote a unit.
-const std::size_t DEMOTE_AFTER = 3;
+inline constexpr std::size_t DEMOTE_AFTER = 3;
 /// @brief the default time that the requests of a demoted unit fail at once.
-const x::telem::TimeSpan DEMOTION = x::telem::SECOND * 10;
+inline constexpr x::telem::TimeSpan DEMOTION = x::telem::SECOND * 10;
 /// @brief the default time that a probe waits for its turn on a busy connection.
-const x::telem::TimeSpan PROBE_WAIT = x::telem::SECOND * 10;
+inline constexpr x::telem::TimeSpan PROBE_WAIT = x::telem::SECOND * 10;
 /// @brief the time that each attempt of a request may hold the turn past its timeouts,
 /// for the gaps between the bytes of a reply.
-const x::telem::TimeSpan ATTEMPT_SLACK = x::telem::SECOND;
+inline constexpr x::telem::TimeSpan ATTEMPT_SLACK = x::telem::SECOND;
 /// @brief the longest time from the call of a write to the send of its request. A later
 /// attempt sends nothing, so that a command that waited for its turn, a connect, or a
 /// retry never moves hardware long after it came.
-const x::telem::TimeSpan MAX_WRITE_DELAY = x::telem::SECOND * 3;
+inline constexpr x::telem::TimeSpan MAX_WRITE_DELAY = x::telem::SECOND * 3;
 /// @brief the longest that a wait for a connect or a reply goes before it checks
 /// whether its device was interrupted.
-const x::telem::TimeSpan WAIT_STEP = x::telem::MILLISECOND * 100;
+inline constexpr x::telem::TimeSpan WAIT_STEP = x::telem::MILLISECOND * 100;
 /// @brief the longest silence between two bytes of one reply.
-const x::telem::TimeSpan BYTE_TIMEOUT = x::telem::MILLISECOND * 500;
+inline constexpr x::telem::TimeSpan BYTE_TIMEOUT = x::telem::MILLISECOND * 500;
 
 /// @brief classifies a libmodbus or system error number.
 /// @param errnum the value of errno after a failed libmodbus call.
