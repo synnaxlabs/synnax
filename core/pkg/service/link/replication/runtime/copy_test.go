@@ -11,6 +11,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	"github.com/samber/lo"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -203,21 +205,23 @@ func (s *sender) reopen(ctx context.Context) {
 		follow, retry = telem.Hour, time.Hour
 	}
 	s.runtime = MustSucceed(runtime.Open(ctx, runtime.Config{
-		DB:             s.DB,
-		Status:         s.Status,
-		Replication:    s.Replication,
-		Link:           s.Link,
-		ClusterKey:     s.ClusterKey,
-		Project:        s.Project,
-		Group:          s.Group,
-		Channel:        s.Channel,
-		Framer:         s.Framer,
-		Range:          s.Ranger,
-		Pair:           s.RangeMetadata,
-		Label:          s.Label,
-		Color:          s.Color,
-		SaveInterval:   s.saveInterval,
-		FollowInterval: follow,
+		// Ginkgo shows the log of a spec that fails.
+		Instrumentation: JSONInstrumentation(GinkgoWriter),
+		DB:              s.DB,
+		Status:          s.Status,
+		Replication:     s.Replication,
+		Link:            s.Link,
+		ClusterKey:      s.ClusterKey,
+		Project:         s.Project,
+		Group:           s.Group,
+		Channel:         s.Channel,
+		Framer:          s.Framer,
+		Range:           s.Ranger,
+		Pair:            s.RangeMetadata,
+		Label:           s.Label,
+		Color:           s.Color,
+		SaveInterval:    s.saveInterval,
+		FollowInterval:  follow,
 		Retry: breaker.Config{
 			BaseInterval: retry, MaxInterval: max(retry, 10*time.Second),
 		},
@@ -338,7 +342,37 @@ func (s *sender) loseStatus(ctx context.Context, key link.Key) {
 	Eventually(func() error {
 		_, err := s.statusOf(ctx, key)
 		return err
-	}).WithTimeout(10 * time.Second).Should(MatchError(query.ErrNotFound))
+	}).WithTimeout(10*time.Second).Should(
+		MatchError(query.ErrNotFound), s.describeCopies(ctx),
+	)
+}
+
+// describeCopies returns what describes, for a wait that fails, the copies of s over
+// each of its links.
+func (s *sender) describeCopies(ctx context.Context) func() string {
+	return func() string {
+		var links []link.Link
+		if err := s.Link.NewRetrieve().
+			Entries(&links).
+			Exec(ctx, s.DB); err != nil {
+			return "The links do not load: " + err.Error()
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "The Core has %d links.\n", len(links))
+		for _, l := range links {
+			stat, err := s.statusOf(ctx, l.Key)
+			if err != nil {
+				fmt.Fprintf(&b, "%s has no status: %v\n", l.Name, err)
+				continue
+			}
+			fmt.Fprintf(
+				&b, "%s, %s at %s: %s. %s %+v\n",
+				l.Name, stat.Variant, stat.Time, stat.Message, stat.Description,
+				stat.Details,
+			)
+		}
+		return b.String()
+	}
 }
 
 // writerOf returns the key of the writer that has control on to of the copy of key.
@@ -401,12 +435,12 @@ func (s *sender) arrive(
 	GinkgoHelper()
 	for _, key := range keys {
 		Eventually(s.copyOf).WithArguments(ctx, to, key).
-			WithTimeout(20 * time.Second).
-			ShouldNot(BeZero())
+			WithTimeout(20*time.Second).
+			ShouldNot(BeZero(), s.describeCopies(ctx))
 		held := MustSucceed(s.copyOf(ctx, to, key))
 		Eventually(func() []int64 { return to.Stored(ctx, held.Key()) }).
-			WithTimeout(20 * time.Second).
-			Should(Equal(values))
+			WithTimeout(20*time.Second).
+			Should(Equal(values), s.describeCopies(ctx))
 	}
 }
 

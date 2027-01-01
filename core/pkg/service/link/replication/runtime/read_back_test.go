@@ -52,8 +52,8 @@ func (s *sender) regain(ctx context.Context, keys channel.Keys, values ...int64)
 	GinkgoHelper()
 	for _, key := range keys {
 		Eventually(func() []int64 { return s.Stored(ctx, key) }).
-			WithTimeout(20 * time.Second).
-			Should(Equal(values))
+			WithTimeout(20*time.Second).
+			Should(Equal(values), s.describeCopies(ctx))
 	}
 }
 

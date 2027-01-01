@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ErrRefused is returned when the other Core refuses samples at a time for which it
@@ -301,6 +302,7 @@ func (e *Engine) waits(sender string, err error) {
 		delete(e.blocked, sender)
 		return
 	}
+	e.cfg.L.Debug("samples wait for a writer there", zap.Error(err))
 	e.blocked[sender] = err
 }
 
@@ -338,6 +340,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			return err
 		}
 		if ctx.Err() == nil {
+			e.cfg.L.Debug("an attempt to copy failed", zap.Error(err))
 			e.update(func(s *State) {
 				// An attempt that cleared the error ended the failures before it.
 				if s.Err == nil {
@@ -371,6 +374,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	e.cfg.L.Debug("an attempt to copy starts", zap.Int("channels", len(copies)))
 	samples, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
 	e.taken, e.uncounted = nil, len(groups)
@@ -459,6 +463,9 @@ func (e *Engine) writerConfig(
 
 // onRefuse keeps the spans that the other Core did not store.
 func (e *Engine) onRefuse(res writer.Response, fills []late.Fill) {
+	e.cfg.L.Debug(
+		"the other Core did not store samples", zap.Bool("disk_full", res.Unsaved),
+	)
 	e.owe(fills)
 	e.update(func(s *State) {
 		if res.Unsaved {

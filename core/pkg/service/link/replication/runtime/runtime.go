@@ -468,6 +468,7 @@ func (r *Runtime) closeWorkers(keep set.Set[link.Key]) map[link.Key]*worker {
 	r.mu.Unlock()
 	for _, w := range ended {
 		w.close()
+		r.cfg.L.Debug("closed the worker of a link", zap.Stringer("link", w.link))
 	}
 	return ended
 }
@@ -478,6 +479,7 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 	defer r.mu.Unlock()
 	for key := range links {
 		if _, ok := r.workers[key]; !ok {
+			r.cfg.L.Debug("opens the worker of a link", zap.Stringer("link", key))
 			r.workers[key] = openWorker(ctx, r.cfg, key, r.progress, r.ranges, r.look)
 		}
 	}
