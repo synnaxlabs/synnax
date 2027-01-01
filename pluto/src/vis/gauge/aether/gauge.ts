@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,10 +64,10 @@ const trackZ = z.object({
   scale: color.scaleZ,
   // color is the color that the user picked for the value.
   color: color.colorZ.optional(),
-  // barWidth and limitsWidth are the widths of the color and of the bands, in px. The
+  // barWidth and redlineWidth are the widths of the color and of the bands, in px. The
   // size sets one that is absent.
   barWidth: z.number().optional(),
-  limitsWidth: z.number().optional(),
+  redlineWidth: z.number().optional(),
 });
 
 const stateZ = live.stateZ

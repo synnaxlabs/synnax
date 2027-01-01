@@ -105,7 +105,7 @@ const gaugeConfigZSchema = numericTelemConfigZ.extend(stalenessConfigZ.shape).ex
   targetChannel: channel.keyZ.default(0),
   barColor: zod.nullToUndefined(color.refZ),
   barWidth: zod.nullToUndefined(zod.uint16.min(1)),
-  limitsWidth: zod.nullToUndefined(zod.uint16.min(1)),
+  redlineWidth: zod.nullToUndefined(zod.uint16.min(1)),
 });
 type GaugeConfigZSchema = typeof gaugeConfigZSchema;
 export interface GaugeConfigZ extends GaugeConfigZSchema {}

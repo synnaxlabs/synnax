@@ -118,8 +118,8 @@ class GaugeConfig(NumericTelemConfig, StalenessConfig):
         bar_color: Is the color of the bar that fills to the value, a named color or a
             fixed color. Absent draws gray, and a transparent color draws no bar.
         bar_width: Is the thickness of the bar in pixels. Absent takes it from the size.
-        limits_width: Is the thickness of the limits in pixels when they draw beside the
-            bar. Absent takes it from the size.
+        redline_width: Is the thickness of the redline in pixels, beside the bar or
+            alone. Absent takes it from the size.
     """
 
     bounds: spatial.Endpoints = Field(
@@ -130,7 +130,7 @@ class GaugeConfig(NumericTelemConfig, StalenessConfig):
     target_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     bar_color: color.Ref | None = None
     bar_width: int | None = Field(default=None, ge=1, le=65535)
-    limits_width: int | None = Field(default=None, ge=1, le=65535)
+    redline_width: int | None = Field(default=None, ge=1, le=65535)
 
 
 class SelectConfig(SettableConfig):

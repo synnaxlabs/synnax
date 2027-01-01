@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -345,7 +345,7 @@ describe("gauge/aether/Gauge", () => {
 
     it("should use the widths that the user set", () => {
       const { shapes } = setup({
-        state: { color: VIOLET, scale: LIMITS, barWidth: 12, limitsWidth: 3 },
+        state: { color: VIOLET, scale: LIMITS, barWidth: 12, redlineWidth: 3 },
       });
       const width = ({ points }: Shape) =>
         Math.max(...points.map(({ y }) => y)) - Math.min(...points.map(({ y }) => y));

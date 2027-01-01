@@ -153,9 +153,9 @@ type GaugeConfig struct {
 	BarColor *servicecolor.Ref `json:"bar_color,omitzero" msgpack:"bar_color,omitempty"`
 	// BarWidth is the thickness of the bar in pixels. Absent takes it from the size.
 	BarWidth *uint16 `json:"bar_width,omitzero" msgpack:"bar_width,omitempty"`
-	// LimitsWidth is the thickness of the limits in pixels when they draw beside the
-	// bar. Absent takes it from the size.
-	LimitsWidth *uint16 `json:"limits_width,omitzero" msgpack:"limits_width,omitempty"`
+	// RedlineWidth is the thickness of the redline in pixels, beside the bar or alone.
+	// Absent takes it from the size.
+	RedlineWidth *uint16 `json:"redline_width,omitzero" msgpack:"redline_width,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -172,8 +172,8 @@ func (g GaugeConfig) Validate() error {
 	if g.BarWidth != nil {
 		v.GreaterThanEq("bar_width", *g.BarWidth, 1)
 	}
-	if g.LimitsWidth != nil {
-		v.GreaterThanEq("limits_width", *g.LimitsWidth, 1)
+	if g.RedlineWidth != nil {
+		v.GreaterThanEq("redline_width", *g.RedlineWidth, 1)
 	}
 	v.Exec(g.NumericTelemConfig.Validate)
 	v.Exec(g.StalenessConfig.Validate)

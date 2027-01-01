@@ -191,9 +191,9 @@ func (gc GaugeConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if gc.LimitsWidth != nil {
+	if gc.RedlineWidth != nil {
 		w.Bool(true)
-		w.Uint16(uint16(*gc.LimitsWidth))
+		w.Uint16(uint16(*gc.RedlineWidth))
 	} else {
 		w.Bool(false)
 	}
@@ -292,7 +292,7 @@ func (gc *GaugeConfig) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
-			gc.LimitsWidth = &hv
+			gc.RedlineWidth = &hv
 		}
 	}
 	return nil

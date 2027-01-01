@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -84,7 +84,7 @@ const WidthFields = (): ReactElement => {
         inputProps={WIDTH_INPUT_PROPS}
       />
       <NodeForm.AutoWidthField
-        path={path.limitsWidth}
+        path={path.redlineWidth}
         label="Redline width"
         visible={banded}
         inputProps={WIDTH_INPUT_PROPS}

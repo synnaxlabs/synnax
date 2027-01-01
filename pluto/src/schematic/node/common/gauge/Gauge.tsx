@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,7 +47,7 @@ export const Gauge = ({ track, numbered, grid, ...rest }: GaugeProps): ReactElem
       targetChannel,
       barColor,
       barWidth,
-      limitsWidth,
+      redlineWidth,
       size,
     },
   } = rest;
@@ -60,7 +60,7 @@ export const Gauge = ({ track, numbered, grid, ...rest }: GaugeProps): ReactElem
     scale: redline,
     color,
     barWidth,
-    limitsWidth,
+    redlineWidth,
   };
   const { stale, received, offNominal } = Base.use({
     ...layout,

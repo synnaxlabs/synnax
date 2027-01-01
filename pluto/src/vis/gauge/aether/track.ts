@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,7 +39,7 @@ export interface LanesOptions {
   color?: color.Color;
   /** The widths that the user set, in px. */
   barWidth?: number;
-  limitsWidth?: number;
+  redlineWidth?: number;
 }
 
 /**
@@ -52,11 +52,11 @@ export const lanesOf = ({
   banded,
   color: c,
   barWidth,
-  limitsWidth,
+  redlineWidth,
 }: LanesOptions): Lanes => {
   const colored = c != null && color.opacity(c) > 0;
   if (banded && colored) {
-    const limits = limitsWidth ?? look.limits;
+    const limits = redlineWidth ?? look.limits;
     const width = limits + look.gap + (barWidth ?? look.color);
     return {
       width,
@@ -64,7 +64,7 @@ export const lanesOf = ({
       color: { from: -width, to: -limits - look.gap },
     };
   }
-  const width = (banded ? limitsWidth : barWidth) ?? look.track;
+  const width = (banded ? redlineWidth : barWidth) ?? look.track;
   const whole = { from: -width, to: 0 };
   return {
     width,

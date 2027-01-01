@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -277,9 +277,9 @@ var _ = Describe("Payload decoding", func() {
 		Entry("gauge bar width at 0", "gauge", "bar_width", 0,
 			MatchError(ContainSubstring("bar_width"))),
 		Entry("gauge bar width at 1", "gauge", "bar_width", 1, Succeed()),
-		Entry("gauge limits width at 0", "gauge", "limits_width", 0,
-			MatchError(ContainSubstring("limits_width"))),
-		Entry("gauge limits width at 1", "gauge", "limits_width", 1, Succeed()),
+		Entry("gauge redline width at 0", "gauge", "redline_width", 0,
+			MatchError(ContainSubstring("redline_width"))),
+		Entry("gauge redline width at 1", "gauge", "redline_width", 1, Succeed()),
 		Entry("scale length at 0", "scale", "length", 0,
 			MatchError(ContainSubstring("length"))),
 		Entry("scale length at 1", "scale", "length", 1, Succeed()),
