@@ -45,8 +45,8 @@ const useChangeableSymbols = (
 };
 
 /**
- * useSelectedSymbols returns the selected symbols that can change. A group selected as a
- * whole shows its own settings, so its symbols do not count.
+ * useSelectedSymbols returns the selected symbols that can change. A group selected as
+ * a whole shows its own settings, so its symbols do not count.
  */
 export const useSelectedSymbols = (): Map<string, Schematic.Node.Config> => {
   const selected = Session.Schematic.useSelectSelected();
