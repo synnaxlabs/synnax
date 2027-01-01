@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -493,8 +493,9 @@ var _ = Describe("ImEx", func() {
 				func(ctx SpecContext, unit string, expected ...channel.UnitKey) {
 					text := content("gauge + 50psi", in(unit))
 					MustSucceed(update(ctx, read(text)))
-					var found []channel.UnitKey
-					for _, u := range retrieve(ctx, id).Units {
+					units := retrieve(ctx, id).Units
+					found := make([]channel.UnitKey, 0, len(units))
+					for _, u := range units {
 						Expect(u.Channel).To(Equal(gauge.Key()))
 						found = append(found, u.Unit)
 					}
