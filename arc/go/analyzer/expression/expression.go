@@ -234,10 +234,10 @@ func checkOperand[T, N antlr.ParserRuleContext](
 	// Check the units also for a type variable, because its unit is known at parse
 	// time. analyzePower checks the units of '^'.
 	if firstType.Unit != nil || nextType.Unit != nil {
-		if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) ||
-			!CheckOperandUnits(ctx, first, next) {
+		if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) {
 			return firstType, false
 		}
+		CheckOperandUnits(ctx, first, next)
 	}
 	if firstType.Kind != basetypes.KindVariable &&
 		nextType.Kind != basetypes.KindVariable {

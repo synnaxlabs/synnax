@@ -641,10 +641,16 @@ const layout = (
   const drawArm = (d: string): string =>
     housed ? opened(d, Sketch.ACTIVE_FILL, b.seat != null) : body(d, b.seat != null);
   let shapes = angles.map((a) => drawArm(arm(l, a))).join("");
+  // One line goes over every arm, so the light passes through the middle.
+  let edge = angles
+    .map((a) => arm(l * k, a))
+    .join("")
+    .replaceAll("ZM0 0", "L0 0");
   if (b.seat != null) shapes += line(`M0 ${n(-H)}V${n(H)}`);
   if (housed) {
     const h = H + 2.5;
     shapes = body(rounded(0, 0, 2 * L, 2 * h, 3)) + shapes;
+    edge = rounded(0, 0, 2 * L * k, 2 * h * k, 3 * k);
     include({ x0: -L, x1: L, y0: -h, y1: h });
   }
   const drive = ACTUATORS[actuator](b.stem ?? 0, pipe);
@@ -717,6 +723,11 @@ const layout = (
         top: n(visible.y0 * k - MARGIN - y0),
         bottom: n(y1 - visible.y1 * k - MARGIN),
         keepFrame: true,
+      },
+      outline: {
+        path: edge,
+        at: { x: n(-x0), y: n(-y0) },
+        selectors: [`.${BODY}`],
       },
       ...looksOf(family, shapes),
     }),

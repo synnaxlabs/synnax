@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -212,8 +212,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Expect(e.clean.Close(ctx)).To(Succeed())
 				var got error
 				Eventually(handled).Should(Receive(&got))
-				Eventually(func() []string { return segmentNames(e.mem, e.idx) }).
-					Should(BeEmpty())
+				Eventually(segmentNames).WithArguments(e.mem, e.idx).Should(BeEmpty())
 				fault.Stop()
 				Expect(got).To(SatisfyAll(
 					beMarked(cesium.ErrCleanFailed),
@@ -236,8 +235,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				))
 				runCtx, cancel := context.WithCancel(ctx)
 				stop := GoRun(runCtx, db.Run)
-				Eventually(func() []string { return segmentNames(e.mem, e.data) }).
-					Should(BeEmpty())
+				Eventually(segmentNames).WithArguments(e.mem, e.data).Should(BeEmpty())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, e.other))
 				Expect(fr.Get(e.other).Len()).To(Equal(int64(3)))
 				Consistently(reopened).ShouldNot(Receive())

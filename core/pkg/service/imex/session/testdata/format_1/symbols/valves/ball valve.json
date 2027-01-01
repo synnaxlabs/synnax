@@ -1,0 +1,30 @@
+{
+  "version": 5,
+  "type": "schematic_symbol",
+  "name": "Ball valve",
+  "data": {
+    "drawing": {
+      "type": "svg",
+      "markup": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+    },
+    "parts": [],
+    "handles": [],
+    "states": [
+      {
+        "type": "enumeration",
+        "key": "active",
+        "name": "Active",
+        "enumeration": "Valve state",
+        "match": {
+          "type": "exact"
+        },
+        "default": 0
+      }
+    ],
+    "commands": [],
+    "looks": [],
+    "interactions": [],
+    "scale": 1,
+    "stroke_scaled": false
+  }
+}

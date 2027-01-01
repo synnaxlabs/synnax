@@ -7,18 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/core/useConnectModal.css";
+
 import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useId, useState } from "react";
 import * as z from "zod";
 
 import { Address } from "@/platform/address";
@@ -76,52 +79,56 @@ const CNSA2_TOOLTIP = (
 interface SecurityFieldProps {
   /** Whether the stored record of the edited Core uses CNSA 2.0. */
   storedCNSA2: boolean;
+  /** Why the proxy did not start, if it should have. */
+  proxyReason?: Session.Core.TextPart[];
+  /** The id of the text that shows proxyReason. */
+  proxyReasonID: string;
 }
 
-// The field sits in a row, so its control shows the status and the reason shows on
-// hover.
-const proxyStoppedProps = (
-  reason: Session.Core.TextPart[] | undefined,
-  security: Security | null,
-): Pick<Form.FieldProps<Security>, "status" | "showHelpText"> =>
-  reason == null
-    ? {}
-    : { status: security === "cnsa2" ? "error" : "warning", showHelpText: false };
+const proxyStatusOf = (security: Security | null): "error" | "warning" =>
+  security === "cnsa2" ? "error" : "warning";
 
-const triggerPropsOf = (
-  reason: Session.Core.TextPart[] | undefined,
-): Select.SingleTriggerProps =>
-  reason == null
-    ? SECURITY_TRIGGER_PROPS
-    : {
-        ...SECURITY_TRIGGER_PROPS,
-        tooltip: (
-          <Text.Text level="small" color={11} flow style={{ maxWidth: "50rem" }}>
-            <ProxyReason parts={reason} />
-          </Text.Text>
-        ),
-      };
+interface ProxyStoppedProps {
+  id: string;
+  reason: Session.Core.TextPart[];
+}
+
+/** Says under the row of the security field why CNSA 2.0 cannot connect. */
+const ProxyStopped = ({ id, reason }: ProxyStoppedProps): ReactElement => (
+  <Input.HelpText
+    id={id}
+    variant={proxyStatusOf(Form.useFieldValue<Security>(path.security))}
+    flow
+    className={CSS.BE("connect-core", "proxy-stopped")}
+  >
+    <ProxyReason parts={reason} />
+  </Input.HelpText>
+);
 
 /**
  * Only the proxy of the desktop Console offers the CNSA 2.0 algorithms, so the value
  * shows only while the proxy runs, or with the reason it did not start. A Core stored
  * with them keeps the value, so a save does not drop it and the user can pick it again.
  */
-const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
-  const reason = Session.Core.useProxyReason({ cnsa2: true });
+const SecurityField = ({
+  storedCNSA2,
+  proxyReason,
+  proxyReasonID,
+}: SecurityFieldProps): ReactElement => {
   const security = Form.useFieldValue<Security>(path.security);
-  const cnsa2 = Session.Runtime.TLS_PROXY != null || reason != null || storedCNSA2;
+  const status = proxyReason == null ? undefined : proxyStatusOf(security);
+  const cnsa2 = Session.Runtime.TLS_PROXY != null || proxyReason != null || storedCNSA2;
   return (
-    <Form.Field<Security>
-      path={path.security}
-      label="Security"
-      {...proxyStoppedProps(reason, security)}
-    >
+    <Form.Field<Security> path={path.security} label="Security" status={status}>
       {(p) => (
         <Select.Simple<Security>
           resourceName="security"
           searchHidden
-          triggerProps={triggerPropsOf(reason)}
+          triggerProps={{
+            ...SECURITY_TRIGGER_PROPS,
+            status,
+            "aria-describedby": proxyReason == null ? undefined : proxyReasonID,
+          }}
           dialogProps={SECURITY_DIALOG_PROPS}
           {...p}
         >
@@ -182,6 +189,8 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
   const isEdit = coreKey != null;
   const existing = Session.Core.useSelectState(coreKey);
   const [ca, setCA] = useState(existing?.ca);
+  const proxyReason = Session.Core.useProxyReason({ cnsa2: true });
+  const proxyReasonID = useId();
   const methods = Form.use<typeof FORM_SCHEMA>({
     schema: FORM_SCHEMA,
     values:
@@ -244,8 +253,15 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
             <Form.Field<number> path={path.port}>
               {(p) => <Address.PortInput {...p} />}
             </Form.Field>
-            <SecurityField storedCNSA2={isEdit && existing?.cnsa2 === true} />
+            <SecurityField
+              storedCNSA2={isEdit && existing?.cnsa2 === true}
+              proxyReason={proxyReason}
+              proxyReasonID={proxyReasonID}
+            />
           </Flex.Box>
+          {proxyReason != null && (
+            <ProxyStopped id={proxyReasonID} reason={proxyReason} />
+          )}
           <PlainText />
           {ca != null && <Certificate ca={ca} onForget={() => setCA(undefined)} />}
         </Modal.Body>

@@ -570,7 +570,7 @@ export const createForm = <
     };
     // The Core can take a value that it refused before, such as once a channel exists.
     const dropRefusals = () => {
-      shownRefusals().forEach(({ path }) => form.clearStatus(deep.target(path)));
+      for (const { path } of shownRefusals()) form.clearStatus(deep.target(path));
       refusals.current.clear();
     };
     // The reset values become the baseline, so each pending edit stays touched. A value
@@ -667,7 +667,7 @@ export const createForm = <
       // The form re-pointed at another record while this save ran.
       if (!current()) return saved;
       if (saved) dropRefusals();
-      if (!saved) sent.forEach((path) => unsaved.current.add(path));
+      if (!saved) for (const path of sent) unsaved.current.add(path);
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
       // keep the written values at the paths this save sent.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -620,6 +620,56 @@ public:
             if (ok) results.push_back(std::move(res));
         }
         return results;
+    }
+
+    /// @brief gets a map whose values are parsed by a function. Two keys that read as
+    /// the same K hold one entry, the last. If T is std::optional, a missing or null
+    /// field returns std::nullopt without an error.
+    /// @param path The JSON path to the object.
+    /// @param parse_item The function that parses a value from its own parser.
+    template<typename T, typename ParseItem>
+    [[nodiscard]] T map_field(const std::string &path, const ParseItem &parse_item) {
+        if (noop) return T();
+        if constexpr (is_optional_v<T>) {
+            const auto iter = config.find(path);
+            if (iter == config.end() || iter->is_null()) return std::nullopt;
+            return map_field<typename is_optional<T>::value_type>(path, parse_item);
+        } else {
+            T result;
+            const auto items = field<json>(path);
+            if (!has(path)) return result;
+            if (!items.is_object()) {
+                field_err(path, "expected an object");
+                return result;
+            }
+            const Parser values(items, errors, path_prefix + path + ".");
+            for (const auto &[json_key, _]: items.items()) {
+                const auto item_path = join_path(path, json_key);
+                const auto [key, ok] = convert_key<typename is_map<T>::key_type>(
+                    json_key,
+                    item_path
+                );
+                if (ok) result[key] = parse_item(values.child(json_key));
+            }
+            return result;
+        }
+    }
+
+    /// @brief gets a map whose values are parsed by a function, with a fallback for a
+    /// missing or null field.
+    /// @param path The JSON path to the object.
+    /// @param parse_item The function that parses a value from its own parser.
+    /// @param default_value The value of a missing or null field.
+    template<typename T, typename ParseItem>
+    [[nodiscard]] T map_field(
+        const std::string &path,
+        const ParseItem &parse_item,
+        const T &default_value
+    ) {
+        if (noop) return default_value;
+        const auto iter = config.find(path);
+        if (iter == config.end() || iter->is_null()) return default_value;
+        return map_field<T>(path, parse_item);
     }
 
     /// @brief binds a new error to the field at the given path, using the data from

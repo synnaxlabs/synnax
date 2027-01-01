@@ -779,6 +779,120 @@ describe("Panel.Mosaic", () => {
     });
   });
 
+  describe("mark", () => {
+    beforeEach(setLightTheme);
+
+    const held = (el: Element): HTMLElement[] =>
+      Array.from(el.querySelectorAll<HTMLElement>(".pluto-panel-mosaic__flash--held"));
+
+    // Renders a mosaic whose mark the spec sets after the mount.
+    const renderMarked = async (props: Parameters<typeof renderMosaic>[0]) => {
+      let set!: (marked: panel.TabKey | undefined) => void;
+      const MarkedMosaic = (rest: Panel.MosaicProps): ReactElement => {
+        const [marked, setMarked] = useState<panel.TabKey>();
+        set = setMarked;
+        return <Panel.Mosaic {...rest} marked={marked} />;
+      };
+      const utils = await renderMosaic({ ...props, Mosaic: MarkedMosaic });
+      const mark = (marked: panel.TabKey | undefined): Promise<void> =>
+        act(async () => set(marked));
+      return { utils, mark };
+    };
+
+    it("should hold the look of a flash on the tab and its leaf, with no motion", async () => {
+      const [a1, a2, b1, b2] = Array.from({ length: 4 }, viewTab);
+      const p = await splitPanel(a1, a2, b1, b2);
+      await withMotionAsync(async () => {
+        const utils = await renderMosaic({
+          panelKey: p.key,
+          selected: [a2.key, b1.key],
+          marked: a2.key,
+        });
+        await waitFor(() => expect(utils.getByText(contentText(a2))).toBeTruthy());
+        const tab = tabEl(utils, a2.key);
+        const leaf = tab.closest(".pluto-mosaic__leaf");
+        assert(leaf != null, "leaf not found");
+        const [onTab, onLeaf, ...rest] = held(utils.container);
+        expect(rest).toHaveLength(0);
+        expect(tab.contains(onTab)).toBe(true);
+        expect(leaf.contains(onLeaf)).toBe(true);
+        expect(computed(onTab, "background-color")).toBe(
+          resolve("var(--pluto-primary-z-35)", "background-color"),
+        );
+        [onTab, onLeaf].forEach((el) => {
+          expect(el.getAnimations()).toHaveLength(0);
+          expect(computed(el, "opacity")).toBe("1");
+          expect(computed(el, "pointer-events")).toBe("none");
+        });
+      });
+    });
+
+    it("should mark a tab its leaf hides on the tab alone", async () => {
+      const [a1, a2] = Array.from({ length: 2 }, viewTab);
+      const p = await createPanel(a1, a2);
+      const utils = await renderMosaic({
+        panelKey: p.key,
+        selected: [a1.key],
+        marked: a2.key,
+      });
+      await waitFor(() => expect(utils.getByText(contentText(a1))).toBeTruthy());
+      const marks = held(utils.container);
+      expect(marks).toHaveLength(1);
+      expect(tabEl(utils, a2.key).contains(marks[0])).toBe(true);
+    });
+
+    it("should clear when the mark ends", async () => {
+      const tab = viewTab();
+      const p = await createPanel(tab);
+      const { utils, mark } = await renderMarked({
+        panelKey: p.key,
+        selected: [tab.key],
+      });
+      await mark(tab.key);
+      expect(held(utils.container)).toHaveLength(2);
+      await mark(undefined);
+      expect(held(utils.container)).toHaveLength(0);
+    });
+
+    it("should never scroll its tab into view", async () => {
+      const tabs = Array.from({ length: 12 }, viewTab);
+      const [first] = tabs;
+      const p = await createPanel(...tabs);
+      const { utils, mark } = await renderMarked({
+        panelKey: p.key,
+        selected: [first.key],
+        style: { width: 560, height: 300 },
+      });
+      await waitFor(() => expect(utils.getByText(contentText(first))).toBeTruthy());
+      const strip = utils.getByRole("tablist");
+      strip.scrollLeft = strip.scrollWidth;
+      const scrolled = strip.scrollLeft;
+      expect(scrolled).toBeGreaterThan(0);
+      await mark(first.key);
+      expect(held(utils.container)).toHaveLength(2);
+      expect(strip.scrollLeft).toBe(scrolled);
+    });
+
+    it("should show a flash over the mark", async () => {
+      const tab = viewTab();
+      const p = await createPanel(tab);
+      await withMotionAsync(async () => {
+        const utils = await renderMosaic({
+          panelKey: p.key,
+          selected: [tab.key],
+          marked: tab.key,
+          flashing: { tabKey: tab.key, count: 1 },
+        });
+        const all = Array.from(
+          utils.container.querySelectorAll<HTMLElement>(".pluto-panel-mosaic__flash"),
+        );
+        expect(all).toHaveLength(4);
+        expect(held(utils.container)).toHaveLength(2);
+        expect(all.flatMap((el) => el.getAnimations())).toHaveLength(2);
+      });
+    });
+  });
+
   describe("shortcut hints", () => {
     // The mosaic binds neither shortcut; the embedding app does. A hint that drifts
     // from the exported constant therefore advertises a key that does nothing.

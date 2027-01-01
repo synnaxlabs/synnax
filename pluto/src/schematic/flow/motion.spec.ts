@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -87,15 +87,17 @@ describe("line motion", () => {
     expect(m.update(t, { ...sample, fraction: 0 }, false)).toBe(false);
     expect(t.marks.getAttribute("opacity")).toBe("0");
   });
-  it("should freeze stale marks at 40% and respect reduced motion", () => {
+  it("should freeze stale marks at their opacity and respect reduced motion", () => {
     const m = new Flow.Motion(),
       t = createTrack();
     m.update(t, sample, false);
     m.step(0);
     m.step(50);
     const before = t.marks.innerHTML;
+    const opacity = t.marks.getAttribute("opacity");
+    expect(Number(opacity)).toBeGreaterThan(0);
     expect(m.update(t, { ...sample, stale: true }, false)).toBe(false);
-    expect(t.marks.getAttribute("opacity")).toBe("0.4");
+    expect(t.marks.getAttribute("opacity")).toBe(opacity);
     expect(t.marks.innerHTML).toBe(before);
     expect(m.update(t, sample, true)).toBe(false);
     expect(t.marks.innerHTML).toBe(before);

@@ -20,6 +20,11 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
+UnitKey uint16 {
+    @doc value "is the number of a unit in the units of its channel."
+    @key
+}
+
 Channel struct extends v1.Channel {
     -internal
     -operations
@@ -87,27 +92,27 @@ Where filter Channel {
 }
 
 Tombstone struct {
-    key     Key          {
+    key     Key                  {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name         {
+    name    Name                 {
         @doc value "is the name of the deleted channel."
     }
-    group   group.Key?   {
+    group   group.Key?           {
         @doc value "is the group of the deleted channel, if any."
     }
-    project project.Key? {
+    project project.Key?         {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
             a channel deleted from a group or from the top of the Global tier.
         """
     }
-    labeled bool         {
-        @doc value """
-            is true when the deleted channel had a unit. The unit on a display that
-            holds the channel is then a real one, not only text.
-        """
+    unit    UnitKey              {
+        @doc value "is the unit that the new samples of the deleted channel were in."
+    }
+    units   map<UnitKey, string> {
+        @doc value "is the text of each unit that the deleted channel had, by key."
     }
 
     @doc value  """

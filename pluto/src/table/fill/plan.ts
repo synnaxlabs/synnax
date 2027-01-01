@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, table } from "@synnaxlabs/client";
-import { type direction, unique, type xy } from "@synnaxlabs/x";
+import { direction, unique, type xy } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
 import { after } from "@/table/after";
@@ -181,7 +181,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const block = blockOf(layoutOf(t), selected);
   if (block == null || count === 0) return null;
   const { start, end } = block;
-  const across = dir === "y" ? "x" : "y";
+  const across = direction.swap(dir);
   const length = end[dir] - start[dir] + 1;
   const at = (lane: number, along: number): xy.XY =>
     dir === "y" ? { x: lane, y: along } : { x: along, y: lane };
@@ -225,8 +225,8 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
         options,
       );
       const { labels } = continued;
-      continued.names.forEach((name) => names.add(name));
-      continued.missing.forEach((fits) => missing.set(fits.join(), fits));
+      for (const name of continued.names) names.add(name);
+      for (const fits of continued.missing) missing.set(fits.join(), fits);
       const text = textAfter(texts, from, cycle);
       const config = Cell.setText(continued.config, text);
       if (labels.length === 0 && text !== "") labels.push({ text });

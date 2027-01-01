@@ -106,13 +106,13 @@ class TestClient:
         )
         assert [p.name for p in panels] == ["Multi 1", "Multi 2"]
 
-    def test_create_without_project_raises(self, client: sy.Synnax) -> None:
-        """Should raise ValidationError when a panel has no project."""
-        with pytest.raises(
-            ValidationError,
-            match="must belong to a project",
-        ):
-            client.panels.create(sy.Panel(name="Orphan"))
+    def test_create_global(self, client: sy.Synnax) -> None:
+        """Should create a global panel from a Panel with no project."""
+        made = client.panels.create(sy.Panel(name=f"Global {uuid4()}"))
+        try:
+            assert client.panels.retrieve(key=made.key).project is None
+        finally:
+            client.panels.delete(made.key)
 
     def test_retrieve_by_key(self, client: sy.Synnax, project: sy.project.Key) -> None:
         """Should retrieve a panel by key."""

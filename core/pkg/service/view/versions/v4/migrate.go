@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v3"
 	"github.com/synnaxlabs/x/defaults"
 )
@@ -30,3 +31,20 @@ func MigrateView(ctx context.Context, old v3.View) (View, error) {
 
 // Migration upgrades each stored view to version 4.
 var Migration = migrate.NewEntry("v63_status_view_sort", MigrateView)
+
+// MigrateBase lifts the base of a view to version 4, which has the same fields.
+func MigrateBase(ctx context.Context, old v3.Base) (Base, error) {
+	return autoMigrateBase(ctx, old)
+}
+
+// NameMigration corrects the name of each stored view that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"View",
+	func(v *View) string { return v.Base().Name },
+	func(v *View, name string) {
+		base := v.Base()
+		base.Name = name
+		v.SetBase(base)
+	},
+)

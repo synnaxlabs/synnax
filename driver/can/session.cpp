@@ -399,6 +399,28 @@ x::errors::Error Session::wait_ready() {
 
 Sessions::Sessions(Session::Config cfg): cfg(std::move(cfg)) {}
 
+std::pair<std::unique_ptr<common::Holders::Claim>, x::errors::Error>
+Sessions::claim(const synnax::can::bus::Bus &bus) {
+    const auto name = describe(bus.adapter);
+    auto [claim, holder] = common::Holders::take(
+        this->interfaces,
+        name,
+        bus.key.to_string(),
+        bus.name
+    );
+    if (holder.has_value())
+        return {
+            nullptr,
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "The CAN bus '" + *holder + "' has interface " + name +
+                    " open. Two buses cannot share one interface. Change the "
+                    "interface of one of them."
+            ),
+        };
+    return {std::move(claim), x::errors::NIL};
+}
+
 std::tuple<std::shared_ptr<Session>, bool, x::errors::Error>
 Sessions::find(const synnax::can::bus::Bus &bus, const Report &report) {
     const auto key = bus.key.to_string();
@@ -420,19 +442,8 @@ Sessions::find(const synnax::can::bus::Bus &bus, const Report &report) {
             ),
         };
     }
-    const auto name = describe(bus.adapter);
-    auto [claim, holder] = common::Holders::take(this->interfaces, name, key, bus.name);
-    if (holder.has_value())
-        return {
-            nullptr,
-            false,
-            x::errors::Error(
-                transport::CONFIG_ERROR,
-                "The CAN bus '" + *holder + "' has interface " + name +
-                    " open. Two buses cannot share one interface. Change the "
-                    "interface of one of them."
-            ),
-        };
+    auto [claim, claim_err] = this->claim(bus);
+    if (claim_err) return {nullptr, false, claim_err};
     session = std::make_shared<Session>(
         this->cfg,
         bus,
@@ -450,6 +461,12 @@ Sessions::find(const synnax::can::bus::Bus &bus, const Report &report) {
     entry.session = session;
     entry.settings = std::move(wanted);
     return {std::move(session), true, x::errors::NIL};
+}
+
+x::errors::Error Sessions::verify(const synnax::can::bus::Bus &bus) {
+    // The claim ends at once, so it never refuses a task that starts on another bus.
+    if (auto err = this->claim(bus).second) return err;
+    return this->cfg.backend->verify(bus);
 }
 
 x::errors::Error Sessions::ready(Session &session, const bool created) {

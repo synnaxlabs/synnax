@@ -3261,13 +3261,16 @@ func reachUnknownDrop(
 
 // validateImexRemovedReach refuses an `@go imex` type that reaches an enum with
 // `@removed` through an exported field. An export file that an earlier release wrote
-// can hold the removed member, and no Core migration rewrites a file.
+// can hold the removed member, and no Core migration rewrites a file. A type marked
+// `@go imex schema` passes: its schema states only the files of today, and its service
+// reads the older ones.
 func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
 	dom, ok := typ.Domains["go"]
 	if !ok {
 		return
 	}
-	if _, ok = dom.Expressions.Find("imex"); !ok {
+	expr, ok := dom.Expressions.Find("imex")
+	if !ok || len(expr.Values) == 1 && expr.Values[0].IdentValue == "schema" {
 		return
 	}
 	visited := make(set.Set[string])
@@ -3635,7 +3638,7 @@ func dedent(s string) string {
 
 	minIndent := -1
 	for _, line := range lines {
-		if len(strings.TrimSpace(line)) == 0 {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -3651,7 +3654,7 @@ func dedent(s string) string {
 	var result []string
 	for _, line := range lines {
 		switch {
-		case len(strings.TrimSpace(line)) == 0:
+		case strings.TrimSpace(line) == "":
 			result = append(result, "")
 		case len(line) >= minIndent:
 			result = append(result, line[minIndent:])
