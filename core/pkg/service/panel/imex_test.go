@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,20 +89,23 @@ var _ = Describe("ImEx", func() {
 		Expect(p.Owner).To(BeNil())
 	})
 
-	It("Should replace the panel of the file and keep its handle", func(ctx SpecContext) {
-		id := MustSucceed(write(ctx, file, inTree()))
-		made := retrieve(ctx, id).Handle
-		Expect(made).ToNot(BeEmpty())
-		opts := inTree()
-		opts.Record = &id
-		Expect(write(ctx, `{"version":6,"type":"panel","name":"Purge",`+
-			`"icon":"valve","root":{"variant":"leaf","tabs":[]}}`, opts)).
-			To(Equal(id))
-		p := retrieve(ctx, id)
-		Expect(p.Name).To(Equal("Purge"))
-		Expect(p.Icon).To(HaveValue(Equal("valve")))
-		Expect(p.Handle).To(Equal(made))
-	})
+	It(
+		"Should replace the panel of the file and keep its handle",
+		func(ctx SpecContext) {
+			id := MustSucceed(write(ctx, file, inTree()))
+			made := retrieve(ctx, id).Handle
+			Expect(made).ToNot(BeEmpty())
+			opts := inTree()
+			opts.Record = &id
+			Expect(write(ctx, `{"version":6,"type":"panel","name":"Purge",`+
+				`"icon":"valve","root":{"variant":"leaf","tabs":[]}}`, opts)).
+				To(Equal(id))
+			p := retrieve(ctx, id)
+			Expect(p.Name).To(Equal("Purge"))
+			Expect(p.Icon).To(HaveValue(Equal("valve")))
+			Expect(p.Handle).To(Equal(made))
+		},
+	)
 
 	It("Should return not found for the update of no panel", func(ctx SpecContext) {
 		opts := inTree()
