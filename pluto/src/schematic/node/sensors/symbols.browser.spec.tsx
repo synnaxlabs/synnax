@@ -153,10 +153,10 @@ describe("Sensors", () => {
         expect(low.y - high.y).toBeCloseTo(37.5, 1);
         expect(low.width).toBeGreaterThan(0);
         expect(high.width).toBeCloseTo(low.width, 1);
-        high.ports.forEach((port, i) => {
+        for (const [i, port] of high.ports.entries()) {
           expect(port.x).toBeCloseTo(low.ports[i].x, 1);
           expect(port.y).toBeCloseTo(low.ports[i].y, 1);
-        });
+        }
       },
     );
 

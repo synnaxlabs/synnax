@@ -57,7 +57,9 @@ var _ = Describe("Size of the telemetry", func() {
 		cfg    storage.LayerConfig
 	)
 	BeforeEach(func() {
-		clock = timetestutil.NewClock(time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.January, 2, 3, 0, 0, 0, time.UTC),
+		)
 		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.ErrorLevel)

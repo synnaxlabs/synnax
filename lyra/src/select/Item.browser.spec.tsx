@@ -364,7 +364,7 @@ describe("Select render isolation", () => {
     const changed = ["key-1", ...Array.from({ length: 10 }, (_, i) => `key-1${i}`)];
     changed.push("key-2", ...Array.from({ length: 10 }, (_, i) => `key-2${i}`));
     expect([...counts.keys()].sort()).toEqual(changed.sort());
-    counts.forEach((count) => expect(count).toBe(1));
+    for (const count of counts.values()) expect(count).toBe(1);
   });
 
   describe("checkable", () => {

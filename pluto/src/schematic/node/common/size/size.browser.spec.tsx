@@ -89,7 +89,7 @@ describe("symbol text scale", () => {
   describe.each(Object.keys(SYMBOLS))("%s", (symbol) => {
     it.each(STANDARD_PX)("should render %s text at %i px", async (size, px) => {
       const sizes = await measure(symbol, { size });
-      sizes.forEach((measured) => expect(measured).toBeCloseTo(px, 0));
+      for (const measured of sizes) expect(measured).toBeCloseTo(px, 0);
     });
   });
 

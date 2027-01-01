@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Form } from "@/form";
@@ -63,7 +64,7 @@ describe("createLocalStore", () => {
       expect(next.channels[1]).not.toBe(prev.channels[1]);
       expect(next.channels[0]).toBe(prev.channels[0]);
       expect(next.profile).toBe(prev.profile);
-      expect(prev.channels[1].port).toBe(2);
+      expect(mustAt(prev.channels, 1).port).toBe(2);
     });
 
     it("should copy each ancestor of an entry with a dot in its key", () => {
@@ -76,7 +77,7 @@ describe("createLocalStore", () => {
       expect(next.channels).not.toBe(prev.channels);
       expect(next.channels[2]).not.toBe(prev.channels[2]);
       expect(next.channels[0]).toBe(prev.channels[0]);
-      expect(prev.channels[2].port).toBe(5);
+      expect(mustAt(prev.channels, 2).port).toBe(5);
     });
 
     it("should copy an object under a key with a dot without changing the old values", () => {
@@ -87,7 +88,7 @@ describe("createLocalStore", () => {
       store.set("a.b.x", 2);
       expect(store.get()).toEqual({ "a.b": { x: 2 } });
       expect(store.get()["a.b"]).not.toBe(prev["a.b"]);
-      expect(prev["a.b"].x).toBe(1);
+      expect(prev["a.b"]?.x).toBe(1);
     });
 
     it("should build missing objects on the way to the path", () => {
