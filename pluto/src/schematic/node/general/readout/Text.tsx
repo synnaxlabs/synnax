@@ -30,9 +30,8 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     look,
     config: { channel, stalenessTimeout, strokeColor, fillColor, inlineSize },
   } = rest;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const t = Theming.use();
-  const fill = resolve(fillColor);
   const faded = Lens.useFaded(nodeKey);
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { stale, received } = StringValue.use({
@@ -56,7 +55,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
       stale={stale}
       missing={!received}
       width={inlineSize ?? Primitive.DEFAULT_WIDTH}
-      strokeColor={resolve(strokeColor)}
+      strokeColor={stroke}
       fillColor={fill}
       contentRef={ref}
     />
