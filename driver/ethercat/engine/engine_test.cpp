@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1525,13 +1525,16 @@ const x::json::json SHARED_SETTINGS{
     {"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}
 };
 
-/// @brief it should write no settings to a slave that another program sets up when the
-/// bus starts, and say so with the count of its device and reader settings.
-TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
+/// @brief returns slave 1 as a 6xSTG in the mode in which DewesoftX sets it up.
+slave::Properties shared_slave() {
     auto shared = io_slave(1);
     shared.settings = SHARED_SETTINGS;
-    this->master->add_slave(shared);
-    const auto cfg = saving({saved(
+    return shared;
+}
+
+/// @brief returns a config that saves one startup setting of slave 1.
+Config saving_a_setting() {
+    return saving({saved(
         io_slave(1),
         {.startup_parameters = {
              {.index = 0x8040,
@@ -1540,7 +1543,13 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
               .value = 3},
          }}
     )});
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+}
+
+/// @brief it should write no settings to a slave that another program sets up when the
+/// bus starts, and say so with the count of its device and reader settings.
+TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
+    this->master->add_slave(shared_slave());
+    this->engine = std::make_shared<Engine>("eth0", this->master, saving_a_setting());
     const auto reader = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 1)},
         x::telem::Rate(100),
@@ -1560,19 +1569,8 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
 /// running bus, and warn only the readers of that slave of its skipped settings, with
 /// a reader setting that replaces a device setting counted once.
 TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnARunningBus) {
-    auto shared = io_slave(1);
-    shared.settings = SHARED_SETTINGS;
-    this->master->add_slave(shared);
-    const auto cfg = saving({saved(
-        io_slave(1),
-        {.startup_parameters = {
-             {.index = 0x8040,
-              .sub_index = 2,
-              .data_type = x::telem::UINT16_T,
-              .value = 3},
-         }}
-    )});
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->master->add_slave(shared_slave());
+    this->engine = std::make_shared<Engine>("eth0", this->master, saving_a_setting());
     const auto first = ASSERT_NIL_P(this->open_i16_reader());
     const auto second = ASSERT_NIL_P(this->open_i16_reader(1));
     const auto third = ASSERT_NIL_P(this->engine->open_reader(
@@ -1612,9 +1610,7 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnARunningBus) {
 /// @brief it should not check the settings of a slave that another program sets up
 /// against those of other readers.
 TEST_F(EngineTest, SharedSlaveSettingsDoNotConflict) {
-    auto shared = io_slave(1);
-    shared.settings = SHARED_SETTINGS;
-    this->master->add_slave(shared);
+    this->master->add_slave(shared_slave());
     const auto entries = std::vector{on_slave(IN_I16, 1)};
     const auto first = ASSERT_NIL_P(this->engine->open_reader(
         entries,

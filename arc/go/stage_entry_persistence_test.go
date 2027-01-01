@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -172,59 +172,33 @@ sequence main() {
 		Expect(out.Get(stepKey).Series).To(BeEmpty(), "no abort expected")
 	}
 
-	Describe("A sample counter fed per sample", func() {
-		const check = `sensor -> low_for_50() => shutdown`
+	DescribeTable("Ignores the stale batch and trips on one taken inside the stage",
+		func(ctx SpecContext, check string) {
+			h := newHarness(ctx, check)
+			defer h.Close(ctx)
+			now := base
+			h.clock.Source = func() telem.TimeStamp { return now }
+			entry := enterRun(ctx, h, &now)
 
-		It(
-			"Ignores the stale batch and trips on one taken inside the stage",
-			func(ctx SpecContext) {
-				h := newHarness(ctx, check)
-				defer h.Close(ctx)
-				now := base
-				h.clock.Source = func() telem.TimeStamp { return now }
-				entry := enterRun(ctx, h, &now)
+			stamps, values := staleBatch(entry)
+			h.IngestIndexed(sensorIdxKey, stamps, sensorKey, values)
+			out := cycle(ctx, h, &now, entry+2*telem.MillisecondTS)
+			Expect(seenCount(out)).To(Equal(0), "pre-entry samples are dropped")
+			expectNoAbort(out)
 
-				stamps, values := staleBatch(entry)
-				h.IngestIndexed(sensorIdxKey, stamps, sensorKey, values)
-				out := cycle(ctx, h, &now, entry+2*telem.MillisecondTS)
-				Expect(seenCount(out)).To(Equal(0), "pre-entry samples are dropped")
-				expectNoAbort(out)
-
-				stamps, values = lowBatch(entry)
-				h.IngestIndexed(sensorIdxKey, stamps, sensorKey, values)
-				out = cycle(ctx, h, &now, entry+22*telem.MillisecondTS)
-				Expect(seenCount(out)).To(Equal(100))
-				expectAbortAt(out, entry, entry+22*telem.MillisecondTS)
-			},
-		)
-	})
+			stamps, values = lowBatch(entry)
+			h.IngestIndexed(sensorIdxKey, stamps, sensorKey, values)
+			out = cycle(ctx, h, &now, entry+22*telem.MillisecondTS)
+			Expect(seenCount(out)).To(Equal(100))
+			expectAbortAt(out, entry, entry+22*telem.MillisecondTS)
+		},
+		Entry("with a sample counter", `sensor -> low_for_50() => shutdown`),
+		Entry("with stable.for fed per sample",
+			`sensor -> is_low() -> stable.for(duration=10ms) => shutdown`),
+	)
 
 	Describe("stable.for fed per sample", func() {
 		const check = `sensor -> is_low() -> stable.for(duration=10ms) => shutdown`
-
-		It(
-			"Ignores the stale batch and trips on one taken inside the stage",
-			func(ctx SpecContext) {
-				h := newHarness(ctx, check)
-				defer h.Close(ctx)
-				now := base
-				h.clock.Source = func() telem.TimeStamp { return now }
-				entry := enterRun(ctx, h, &now)
-
-				stamps, values := staleBatch(entry)
-				h.IngestIndexed(sensorIdxKey, stamps, sensorKey, values)
-				out := cycle(ctx, h, &now, entry+2*telem.MillisecondTS)
-				Expect(seenCount(out)).To(Equal(0), "pre-entry samples are dropped")
-				expectNoAbort(out)
-
-				// 20 ms of low samples taken inside the stage prove a 10 ms hold.
-				stamps, values = lowBatch(entry)
-				h.IngestIndexed(sensorIdxKey, stamps, sensorKey, values)
-				out = cycle(ctx, h, &now, entry+22*telem.MillisecondTS)
-				Expect(seenCount(out)).To(Equal(100))
-				expectAbortAt(out, entry, entry+22*telem.MillisecondTS)
-			},
-		)
 
 		It(
 			"Does not trip on 2 ms of low samples delivered 16 ms late",

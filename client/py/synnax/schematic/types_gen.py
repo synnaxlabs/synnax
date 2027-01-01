@@ -411,6 +411,34 @@ class SideLayout(BaseModel):
     align: SideAlign = "center"
 
 
+class Padding(BaseModel):
+    """Is the space in pixels inside each edge of a box.
+
+    Attributes:
+        top: Is the space at the top.
+        right: Is the space at the right.
+        bottom: Is the space at the bottom.
+        left: Is the space at the left.
+    """
+
+    top: int = Field(default=0, ge=0, le=65535)
+    right: int = Field(default=0, ge=0, le=65535)
+    bottom: int = Field(default=0, ge=0, le=65535)
+    left: int = Field(default=0, ge=0, le=65535)
+
+
+class BaseGroupLayout(BaseModel):
+    """Holds the fields that each layout of a group has.
+
+    Attributes:
+        gap: Is the space between two members in pixels.
+        align: Is where the members line up across the layout.
+    """
+
+    gap: int = Field(default=12, ge=0, le=65535)
+    align: SideAlign = "start"
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
@@ -549,6 +577,32 @@ class Places(BaseModel):
     sides: Annotated[list[SideLayout], AfterValidator(validate.unique("side"))] = Field(
         default_factory=list
     )
+
+
+class RowGroupLayout(BaseGroupLayout):
+    """Puts the members side by side."""
+
+    type: Literal["row"] = "row"
+
+
+class ColumnGroupLayout(BaseGroupLayout):
+    """Puts the members one below the other."""
+
+    type: Literal["column"] = "column"
+
+
+class GridGroupLayout(BaseGroupLayout):
+    """Fills lines of a fixed number of members, from the top."""
+
+    type: Literal["grid"] = "grid"
+    columns: int = Field(default=2, ge=1, le=255)
+
+
+# Is how a group lines its members up.
+GroupLayout = Annotated[
+    RowGroupLayout | ColumnGroupLayout | GridGroupLayout,
+    Field(discriminator="type"),
+]
 
 
 class StateBinding(FormatConfig):
@@ -1011,6 +1065,20 @@ class GroupBoxNodeConfig(BaseModel):
     variant: Literal["group_box"] = "group_box"
     assembly: bool | None = None
     wall: Wall | None = None
+    label: LabelConfig = Field(
+        default_factory=lambda: LabelConfig(
+            max_inline_size=400,
+            align="start",
+            text_style=text_.NamedRef(
+                type="named", key=UUID("d0db7361-03b0-458d-9949-a09db6eee12a")
+            ),
+        )
+    )
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    border_radius: int | None = Field(default=None, ge=0, le=65535)
+    padding: Padding | None = None
+    layout: GroupLayout | None = None
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, vis.StalenessConfig):

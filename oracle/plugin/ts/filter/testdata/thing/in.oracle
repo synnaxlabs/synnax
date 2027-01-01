@@ -1,0 +1,73 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/filter"
+
+@py output "client/py/thing"
+@ts output "client/ts/src/thing"
+
+Level enum {
+    low  = "low"
+    high = "high"
+}
+
+Span struct {
+    start int64
+}
+
+Thing struct {
+    key        uuid     {
+        @key
+    }
+    name       string   {
+        @index sorted
+    }
+    created_at int64    {
+        @index sorted
+    }
+    span       Span     {
+        @index sorted start
+    }
+    level      Level    {
+        @index {
+            sorted high low
+            then name
+        }
+    }
+    tags       string[]
+    owner      uuid?    {
+        @ref on_delete cascade
+    }
+    sources    uuid[]   {
+        @ref direction read
+    }
+
+    action Touch {
+        at int64
+    }
+
+    @ts name "Payload"
+}
+
+List<T> = T[]
+
+Where filter Thing {
+    key
+    name
+    created_at
+    tags
+    overlaps   Span
+    all_spans  Span[]
+    few_spans  List<Span>
+    built_in   filter.Bool
+    owners     filter.Set<uuid>
+    hidden     Span             {
+        @ts omit
+    }
+}

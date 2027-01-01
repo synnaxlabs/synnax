@@ -13,7 +13,7 @@ import { useRef } from "react";
 
 import { containerOf, place, type SelectionParams, take } from "@/schematic/copy/items";
 import { Node } from "@/schematic/node";
-import { useRead, useSingleDispatch } from "@/schematic/queries";
+import { useInsert, useRead } from "@/schematic/queries";
 
 /** The last copy, which the next duplicate of the copy repeats. */
 interface Repeat {
@@ -52,10 +52,11 @@ export const useDuplicate = ({
   selected,
   onSelect,
   sizeOf,
+  boxOf,
   besideOf,
 }: UseDuplicateParams): UseDuplicateReturn => {
   const read = useRead();
-  const dispatch = useSingleDispatch();
+  const insert = useInsert();
   const repeatRef = useRef<Repeat | null>(null);
 
   const duplicate = (): void => {
@@ -77,9 +78,9 @@ export const useDuplicate = ({
     }
     if (offset == null || xy.equals(offset, xy.ZERO))
       offset = besideOf(nodes.map((n) => n.key));
-    const parentOf = containerOf(s.nodes, sizeOf);
+    const parentOf = containerOf(s.nodes, { sizeOf, boxOf });
     const { actions, remap, keys } = place({ items, offset, parentOf });
-    dispatch(actions);
+    insert(actions);
     onSelect(keys);
     repeatRef.current = {
       copies: [...remap.values()],
@@ -95,15 +96,19 @@ export const useDuplicate = ({
     const items = take(s, keys, "between");
     const { nodes } = items;
     if (nodes.length === 0) return null;
-    // A copy stays where its original was, so no drag takes it out of its container.
-    const containers = new Set(
-      s.nodes.filter((n) => Node.GroupBox.isContainer(n.config)).map((n) => n.key),
+    // A copy stays where its original was, so no drag takes it out of its container or
+    // its group with a layout.
+    const { isContainer, isLaidOut } = Node.GroupBox;
+    const holders = new Set(
+      s.nodes
+        .filter(({ config }) => isContainer(config) || isLaidOut(config))
+        .map((n) => n.key),
     );
     const { actions, remap } = place({
       items,
       offset: xy.ZERO,
       parentOf: (_, { parent }) =>
-        parent != null && containers.has(parent) ? parent : undefined,
+        parent != null && holders.has(parent) ? parent : undefined,
     });
     // A line with one end in the drag moves to the copy.
     const moved = s.edges.flatMap((edge) => {

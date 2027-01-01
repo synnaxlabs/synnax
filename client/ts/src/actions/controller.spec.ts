@@ -298,6 +298,8 @@ describe("actions.Controller", () => {
         prime(docs, "k", { a: 5 });
         const changed = vi.fn();
         docs.subscribe(changed, "k");
+        const edited = vi.fn();
+        controller.onEdit(edited, "k");
         const error = await controller
           .dispatch("k", [set("a", 101)])
           .catch((e: unknown) => e);
@@ -306,6 +308,7 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 5 } });
         expect(controller.hasUndo("k")).toBe(false);
         expect(controller.hasPending("k")).toBe(false);
+        expect(edited).not.toHaveBeenCalled();
         expect(send).not.toHaveBeenCalled();
       });
 
@@ -4591,6 +4594,90 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       off();
       recordSet(controller, "k", "a", 1, 0);
+      expect(cb).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("onEdit", () => {
+    const setA = (value: number): Action => ({ type: "set", key: "a", value });
+
+    it("should give the actions of a dispatch, once the doc holds them", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const seen: unknown[] = [];
+      controller.onEdit((actions) => seen.push([actions, docs.get("k")]), "k");
+      await controller.dispatch("k", [setA(1)]);
+      expect(seen).toEqual([[[setA(1)], { values: { a: 1 } }]]);
+    });
+
+    it("should give the actions that the preprocess and the encode return", async () => {
+      const { docs, controller } = setupStore({
+        encode: (_, acts) =>
+          acts.map((a) => (a.type === "set" ? { ...a, key: a.key.toLowerCase() } : a)),
+      });
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const preprocess = (_: Doc, acts: Action[]): Action[] => [
+        ...acts,
+        { type: "set", key: "B", value: 2 },
+      ];
+      await controller.dispatch("k", [setA(1)], { preprocess });
+      await controller.dispatch("k", [setA(3)], { preprocess: () => [] });
+      expect(cb.mock.calls).toEqual([[[setA(1), { type: "set", key: "b", value: 2 }]]]);
+    });
+
+    it("should give each add to a transaction, and not its commit", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const tx = controller.transaction("k");
+      tx.add(setA(1));
+      tx.add(setA(2));
+      await tx.commit();
+      expect(cb.mock.calls).toEqual([[[setA(1)]], [[setA(2)]]]);
+    });
+
+    it("should not fire for an undo, a redo, or an unrecorded dispatch", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [setA(1)]);
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      await controller.undo("k");
+      await controller.redo("k");
+      await controller.dispatch("k", [setA(3)], { unrecorded: true });
+      expect(docs.get("k")).toEqual({ values: { a: 3 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for a change from another writer", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      void controller.listener("docs_dispatch", frameZ).onChange([
+        {
+          key: "k",
+          dispatchKey: "remote-1",
+          seq: 1,
+          actions: [{ type: "set", key: "a", value: 4 }],
+        },
+      ]);
+      expect(docs.get("k")).toEqual({ values: { a: 4 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for another doc, or after the destructor", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      prime(docs, "other", { a: 0 });
+      const cb = vi.fn();
+      const off = controller.onEdit(cb, "k");
+      await controller.dispatch("other", [setA(1)]);
+      off();
+      await controller.dispatch("k", [setA(1)]);
       expect(cb).not.toHaveBeenCalled();
     });
   });

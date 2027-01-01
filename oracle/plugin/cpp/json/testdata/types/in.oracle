@@ -1,0 +1,113 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/conn"
+import "schemas/crypto"
+import "schemas/node"
+import "schemas/scales"
+import "schemas/shape"
+import "schemas/status"
+
+@cpp output "client/cpp/types"
+
+Tag enum {
+    alpha = "alpha"
+    beta  = "beta"
+
+    @unknown drop
+}
+
+Port enum {
+    ain0 = "AIN0"
+}
+
+Pair struct {
+    command uint32
+}
+
+Row = Pair[]
+
+Corners float64[4]
+
+Channels uint32[]
+
+SetXValue union on type {
+    set_x {
+        x float64?
+    }
+}
+
+Optional struct {
+    count    uint32?
+    offset   int64?
+    label    string?
+    port     Port?
+    key      uuid?
+    data     record?
+    pair     Pair?
+    scale    scales.Scale?
+    scales   scales.Scale[]?
+    set_x    SetXValue?
+    set_xs   SetXValue[]?
+    ratio    float64?
+    channels Channels?
+    grid     Row[]?
+    tags     Tag[]?
+    maybe    bytes?
+    metadata map<string, string>?
+    names    map<uint16, uint8>?
+    pairs    map<string, Pair>?
+}
+
+Required struct extends scales.Base {
+    key     uuid
+    keys    uuid[]
+    counts  uint32[]
+    pairs   Pair[]
+    tags    Tag[]
+    data    bytes
+    list    bytes[]
+    corners Corners
+    hash    crypto.Hash
+    holder  node.Key
+    scale   scales.Scale
+    scales  scales.Scale[]
+    set_x   SetXValue
+    conn    conn.Conn
+    quad    shape.Corners
+    modes   status.Variant[]
+}
+
+Maps struct {
+    metadata map<string, string>
+    blobs    map<string, bytes>
+    names    map<uuid, string>
+    counts   map<uint16, uint8>
+    channels map<Port, uint32>
+    by_name  map<string, Pair>
+    by_num   map<uint32, Pair>
+    by_key   map<uuid, Pair>
+    by_port  map<Port, Pair>
+    by_mode  map<string, status.Variant>
+    labels   map<uint32, string>
+}
+
+Node struct {
+    left Node?
+}
+
+A struct {
+    b BWrap?
+}
+
+B struct {
+    a A?
+}
+
+BWrap B
