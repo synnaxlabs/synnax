@@ -46,13 +46,19 @@ var _ = Describe("Codec", func() {
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 				}}),
-				Mode: v0.ButtonMode("fire"),
+				StalenessTimeout: telem.TimeSpan(6),
+				StateChannel:     channel.Key(7),
+				Mode:             v0.ButtonMode("fire"),
+				Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 			Entry("zero values", v0.ButtonConfig{
-				CommandChannel: channel.Key(0),
-				OnClickDelay:   telem.TimeSpan(0),
-				FillColor:      nil,
-				Mode:           v0.ButtonMode(""),
+				CommandChannel:   channel.Key(0),
+				OnClickDelay:     telem.TimeSpan(0),
+				FillColor:        nil,
+				StalenessTimeout: telem.TimeSpan(0),
+				StateChannel:     channel.Key(0),
+				Mode:             v0.ButtonMode(""),
+				Enumeration:      nil,
 			}),
 		)
 	})
@@ -210,6 +216,7 @@ var _ = Describe("Codec", func() {
 				StalenessTimeout: telem.TimeSpan(6),
 				StateChannel:     channel.Key(7),
 				Units:            "test_7",
+				Step:             new(float64(8.5)),
 			}),
 			Entry("zero values", v0.SetpointConfig{
 				CommandChannel:   channel.Key(0),
@@ -218,6 +225,7 @@ var _ = Describe("Codec", func() {
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
 				Units:            "",
+				Step:             nil,
 			}),
 		)
 	})
@@ -274,7 +282,10 @@ func BenchmarkEncodeDecodeButtonConfig(b *testing.B) {
 		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 		}}),
-		Mode: v0.ButtonMode("fire"),
+		StalenessTimeout: telem.TimeSpan(6),
+		StateChannel:     channel.Key(7),
+		Mode:             v0.ButtonMode("fire"),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -417,6 +428,7 @@ func BenchmarkEncodeDecodeSetpointConfig(b *testing.B) {
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
 		Units:            "test_7",
+		Step:             new(float64(8.5)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -483,7 +495,10 @@ func FuzzDecodeButtonConfig(f *testing.F) {
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 			}}),
-			Mode: v0.ButtonMode("fire"),
+			StalenessTimeout: telem.TimeSpan(6),
+			StateChannel:     channel.Key(7),
+			Mode:             v0.ButtonMode("fire"),
+			Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -493,10 +508,13 @@ func FuzzDecodeButtonConfig(f *testing.F) {
 	}
 	{
 		seed := v0.ButtonConfig{
-			CommandChannel: channel.Key(0),
-			OnClickDelay:   telem.TimeSpan(0),
-			FillColor:      nil,
-			Mode:           v0.ButtonMode(""),
+			CommandChannel:   channel.Key(0),
+			OnClickDelay:     telem.TimeSpan(0),
+			FillColor:        nil,
+			StalenessTimeout: telem.TimeSpan(0),
+			StateChannel:     channel.Key(0),
+			Mode:             v0.ButtonMode(""),
+			Enumeration:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -767,6 +785,7 @@ func FuzzDecodeSetpointConfig(f *testing.F) {
 			StalenessTimeout: telem.TimeSpan(6),
 			StateChannel:     channel.Key(7),
 			Units:            "test_7",
+			Step:             new(float64(8.5)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -782,6 +801,7 @@ func FuzzDecodeSetpointConfig(f *testing.F) {
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
 			Units:            "",
+			Step:             nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

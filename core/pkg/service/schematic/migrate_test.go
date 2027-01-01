@@ -42,6 +42,7 @@ import (
 	v11 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v11"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -56,6 +57,7 @@ import (
 )
 
 //go:embed testdata/released/v0.61.4/*.hex testdata/released/v0.62.0/*.hex
+//go:embed testdata/released/v0.62.2/*.hex
 var released embed.FS
 
 // openStore returns a DB on kvDB that holds the schematic migrations through
@@ -1534,4 +1536,79 @@ var _ = Describe("Stored v13 selects", func() {
 			{Key: "on", Name: "On", Value: 1},
 		}))
 	})
+})
+
+var _ = Describe("Controls from core/v0.62.2", func() {
+	// expectControls checks that each button and the setpoint keep their settings, and
+	// that no button shows a state and no setpoint shows step buttons. An import drops
+	// the key of each channel that its Core does not have.
+	expectControls := func(s schematic.Schematic, imported bool) {
+		GinkgoHelper()
+		ch := func(key channel.Key) channel.Key {
+			if imported {
+				return 0
+			}
+			return key
+		}
+		plain := defaults.Fill(vis.ButtonConfig{})
+		styled := plain
+		styled.CommandChannel = ch(1048584)
+		styled.OnClickDelay = 500 * telem.Millisecond
+		styled.Mode = vis.ButtonModePulse
+		styled.FillColor = &servicecolor.Ref{Variant: servicecolor.FixedRef{
+			Value: color.Color{R: 220, G: 40, B: 40, A: 255},
+		}}
+		held := plain
+		held.CommandChannel = ch(1048585)
+		held.Mode = vis.ButtonModeMomentary
+		setpoint := defaults.Fill(vis.SetpointConfig{})
+		setpoint.CommandChannel = ch(1048586)
+		setpoint.StateChannel = ch(1048587)
+		setpoint.StalenessTimeout = 10 * telem.Second
+		setpoint.Units = "psi"
+		got := make(map[string]any, len(s.Nodes))
+		for _, n := range s.Nodes {
+			Expect(n.Config.Validate()).To(Succeed(), n.Name)
+			switch c := n.Config.Variant.(type) {
+			case schematic.ButtonNodeConfig:
+				got[n.Name] = c.ButtonConfig
+			case schematic.SetpointNodeConfig:
+				got[n.Name] = c.SetpointConfig
+			}
+		}
+		Expect(got).To(Equal(map[string]any{
+			"Plain": plain, "Styled": styled, "Held": held, "Setpoint": setpoint,
+		}))
+	}
+
+	It("Should open with no state and no step buttons", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeRecord[v13.Schematic]("v0.62.2", "controls.hex")
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		expectControls(retrieveSchematic(ctx, db, stored.Key), false)
+	})
+
+	It("Should import from a file with no state and no step buttons",
+		func(ctx SpecContext) {
+			var id resource.ID
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = imexSvc.Import(
+					ctx,
+					tx,
+					LoadEnvelope("testdata/released/v0.62.2/controls.json"),
+					imex.ImportOptions{
+						Parent:        proj.ResourceID(),
+						RenameIfTaken: true,
+					},
+				)
+				return err
+			})).To(Succeed())
+			expectControls(
+				retrieveSchematic(ctx, db, MustSucceed(uuid.Parse(id.Key))),
+				true,
+			)
+		})
 })

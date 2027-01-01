@@ -1,0 +1,123 @@
+{
+  "edges": null,
+  "name": "Controls",
+  "nodes": [
+    {
+      "key": "plain",
+      "position": { "x": 100, "y": 100 },
+      "z_index": 0,
+      "config": {
+        "variant": "button",
+        "label": {
+          "label": "Plain",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "size": "medium",
+        "on_click_delay": "0",
+        "command_channel": 0,
+        "mode": "fire",
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        }
+      }
+    },
+    {
+      "key": "styled",
+      "position": { "x": 200, "y": 100 },
+      "z_index": 0,
+      "config": {
+        "variant": "button",
+        "label": {
+          "label": "Styled",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "size": "large",
+        "on_click_delay": "500000000",
+        "command_channel": 1048584,
+        "mode": "pulse",
+        "fill_color": "#dc2828",
+        "control": {
+          "authority": 200,
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        }
+      }
+    },
+    {
+      "key": "held",
+      "position": { "x": 300, "y": 100 },
+      "z_index": 0,
+      "config": {
+        "variant": "button",
+        "label": {
+          "label": "Held",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "size": "medium",
+        "on_click_delay": "0",
+        "command_channel": 1048585,
+        "mode": "momentary",
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        }
+      }
+    },
+    {
+      "key": "setpoint",
+      "position": { "x": 400, "y": 100 },
+      "z_index": 0,
+      "config": {
+        "variant": "setpoint",
+        "label": {
+          "label": "Setpoint",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "10000000000",
+        "size": "medium",
+        "command_channel": 1048586,
+        "state_channel": 1048587,
+        "dimensions": { "width": 0, "height": 0 },
+        "units": "psi",
+        "disabled": false,
+        "inline_size": 100,
+        "on_click_delay": "0",
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        }
+      }
+    }
+  ],
+  "type": "schematic",
+  "version": 13
+}

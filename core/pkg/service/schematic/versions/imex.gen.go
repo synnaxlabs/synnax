@@ -63,22 +63,22 @@ var Links = []imex.Link{
 		Variants: []string{"button", "input", "select", "setpoint"},
 	},
 	{
-		Path:     "nodes.*.config.channel",
-		Type:     "channel",
-		Union:    "nodes.*.config.variant",
-		Variants: []string{"gauge", "scale", "readout", "tank"},
-	},
-	{
 		Path:     "nodes.*.config.state_channel",
 		Type:     "channel",
 		Union:    "nodes.*.config.variant",
-		Variants: []string{"input", "select", "setpoint"},
+		Variants: []string{"button", "input", "select", "setpoint"},
 	},
 	{
 		Path:     "nodes.*.config.enumeration",
 		Type:     "enumeration",
 		Union:    "nodes.*.config.variant",
-		Variants: []string{"select", "readout"},
+		Variants: []string{"button", "select", "readout"},
+	},
+	{
+		Path:     "nodes.*.config.channel",
+		Type:     "channel",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"gauge", "scale", "readout", "tank"},
 	},
 	{
 		Path:     "nodes.*.config.level_color.key",

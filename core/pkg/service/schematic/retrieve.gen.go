@@ -54,9 +54,9 @@ type indexes struct {
 	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigFillColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigCommandChannel      *gorp.KeyReference[Key, *Schematic, channel.Key]
-	nodesConfigChannel             *gorp.KeyReference[Key, *Schematic, channel.Key]
 	nodesConfigStateChannel        *gorp.KeyReference[Key, *Schematic, channel.Key]
 	nodesConfigEnumeration         *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigChannel             *gorp.KeyReference[Key, *Schematic, channel.Key]
 	nodesConfigLevelColorKey       *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigAxisColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
@@ -2592,6 +2592,257 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "nodes.config.state_channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					case InputNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					case SelectNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					case SetpointNodeConfig:
+						if v2.StateChannel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v2.StateChannel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i7, v8 := range e.Nodes {
+					switch v9 := v8.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					case InputNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					case SelectNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					case SetpointNodeConfig:
+						if v9.StateChannel == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i3 := range e.Nodes {
+					switch v4 := e.Nodes[i3].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case InputNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SelectNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SetpointNodeConfig:
+						if v4.StateChannel == t {
+							v4.StateChannel = 0
+						}
+						e.Nodes[i3].Config.Variant = v4
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case InputNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SelectNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SetpointNodeConfig:
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
+			Name:     "nodes.config.enumeration",
+			Table:    "enumeration",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []enumeration.Key {
+				var targets []enumeration.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, *v2.Enumeration)
+						}
+					case SelectNodeConfig:
+						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, *v2.Enumeration)
+						}
+					case ReadoutNodeConfig:
+						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, *v2.Enumeration)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t enumeration.Key) []string {
+				for i7, v8 := range e.Nodes {
+					switch v9 := v8.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v9.Enumeration != nil && *v9.Enumeration == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "enumeration"}
+						}
+					case SelectNodeConfig:
+						if v9.Enumeration != nil && *v9.Enumeration == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "enumeration"}
+						}
+					case ReadoutNodeConfig:
+						if v9.Enumeration != nil && *v9.Enumeration == t {
+							return []string{"nodes", strconv.Itoa(i7), "config", "enumeration"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t enumeration.Key) {
+				for i3 := range e.Nodes {
+					switch v4 := e.Nodes[i3].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v4.Enumeration != nil && *v4.Enumeration == t {
+							v4.Enumeration = nil
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case SelectNodeConfig:
+						if v4.Enumeration != nil && *v4.Enumeration == t {
+							v4.Enumeration = nil
+						}
+						e.Nodes[i3].Config.Variant = v4
+					case ReadoutNodeConfig:
+						if v4.Enumeration != nil && *v4.Enumeration == t {
+							v4.Enumeration = nil
+						}
+						e.Nodes[i3].Config.Variant = v4
+					}
+				}
+			},
+			Drop: func(e *Schematic, t enumeration.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v10 Node) bool {
+					switch v11 := v10.Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					case SelectNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					case ReadoutNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
+				for i5 := range e.Nodes {
+					switch v6 := e.Nodes[i5].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v6.Enumeration != nil {
+							if t, ok := to[*v6.Enumeration]; ok {
+								*v6.Enumeration = t
+							}
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case SelectNodeConfig:
+						if v6.Enumeration != nil {
+							if t, ok := to[*v6.Enumeration]; ok {
+								*v6.Enumeration = t
+							}
+						}
+						e.Nodes[i5].Config.Variant = v6
+					case ReadoutNodeConfig:
+						if v6.Enumeration != nil {
+							if t, ok := to[*v6.Enumeration]; ok {
+								*v6.Enumeration = t
+							}
+						}
+						e.Nodes[i5].Config.Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
 		nodesConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.channel",
 			Table:    "channel",
@@ -2709,209 +2960,6 @@ func newIndexes() indexes {
 					case TankNodeConfig:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
-						}
-						e.Nodes[i5].Config.Variant = v6
-					}
-				}
-				return nil
-			},
-		}),
-		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
-			Name:     "nodes.config.state_channel",
-			Table:    "channel",
-			OnDelete: gorp.Weak,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Schematic) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Nodes {
-					switch v2 := v1.Config.Variant.(type) {
-					case InputNodeConfig:
-						if v2.StateChannel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Nodes))
-							}
-							targets = append(targets, v2.StateChannel)
-						}
-					case SelectNodeConfig:
-						if v2.StateChannel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Nodes))
-							}
-							targets = append(targets, v2.StateChannel)
-						}
-					case SetpointNodeConfig:
-						if v2.StateChannel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Nodes))
-							}
-							targets = append(targets, v2.StateChannel)
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Schematic, t channel.Key) []string {
-				for i7, v8 := range e.Nodes {
-					switch v9 := v8.Config.Variant.(type) {
-					case InputNodeConfig:
-						if v9.StateChannel == t {
-							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
-						}
-					case SelectNodeConfig:
-						if v9.StateChannel == t {
-							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
-						}
-					case SetpointNodeConfig:
-						if v9.StateChannel == t {
-							return []string{"nodes", strconv.Itoa(i7), "config", "state_channel"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Schematic, t channel.Key) {
-				for i3 := range e.Nodes {
-					switch v4 := e.Nodes[i3].Config.Variant.(type) {
-					case InputNodeConfig:
-						if v4.StateChannel == t {
-							v4.StateChannel = 0
-						}
-						e.Nodes[i3].Config.Variant = v4
-					case SelectNodeConfig:
-						if v4.StateChannel == t {
-							v4.StateChannel = 0
-						}
-						e.Nodes[i3].Config.Variant = v4
-					case SetpointNodeConfig:
-						if v4.StateChannel == t {
-							v4.StateChannel = 0
-						}
-						e.Nodes[i3].Config.Variant = v4
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Schematic,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i5 := range e.Nodes {
-					switch v6 := e.Nodes[i5].Config.Variant.(type) {
-					case InputNodeConfig:
-						if t, ok := to[v6.StateChannel]; ok {
-							v6.StateChannel = t
-						}
-						e.Nodes[i5].Config.Variant = v6
-					case SelectNodeConfig:
-						if t, ok := to[v6.StateChannel]; ok {
-							v6.StateChannel = t
-						}
-						e.Nodes[i5].Config.Variant = v6
-					case SetpointNodeConfig:
-						if t, ok := to[v6.StateChannel]; ok {
-							v6.StateChannel = t
-						}
-						e.Nodes[i5].Config.Variant = v6
-					}
-				}
-				return nil
-			},
-		}),
-		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
-			Name:     "nodes.config.enumeration",
-			Table:    "enumeration",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Targets: func(e *Schematic) []enumeration.Key {
-				var targets []enumeration.Key
-				for _, v1 := range e.Nodes {
-					switch v2 := v1.Config.Variant.(type) {
-					case SelectNodeConfig:
-						if v2.Enumeration != nil {
-							if targets == nil {
-								targets = make([]enumeration.Key, 0, len(e.Nodes))
-							}
-							targets = append(targets, *v2.Enumeration)
-						}
-					case ReadoutNodeConfig:
-						if v2.Enumeration != nil {
-							if targets == nil {
-								targets = make([]enumeration.Key, 0, len(e.Nodes))
-							}
-							targets = append(targets, *v2.Enumeration)
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Schematic, t enumeration.Key) []string {
-				for i7, v8 := range e.Nodes {
-					switch v9 := v8.Config.Variant.(type) {
-					case SelectNodeConfig:
-						if v9.Enumeration != nil && *v9.Enumeration == t {
-							return []string{"nodes", strconv.Itoa(i7), "config", "enumeration"}
-						}
-					case ReadoutNodeConfig:
-						if v9.Enumeration != nil && *v9.Enumeration == t {
-							return []string{"nodes", strconv.Itoa(i7), "config", "enumeration"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Schematic, t enumeration.Key) {
-				for i3 := range e.Nodes {
-					switch v4 := e.Nodes[i3].Config.Variant.(type) {
-					case SelectNodeConfig:
-						if v4.Enumeration != nil && *v4.Enumeration == t {
-							v4.Enumeration = nil
-						}
-						e.Nodes[i3].Config.Variant = v4
-					case ReadoutNodeConfig:
-						if v4.Enumeration != nil && *v4.Enumeration == t {
-							v4.Enumeration = nil
-						}
-						e.Nodes[i3].Config.Variant = v4
-					}
-				}
-			},
-			Drop: func(e *Schematic, t enumeration.Key) {
-				e.Nodes = slices.DeleteFunc(e.Nodes, func(v10 Node) bool {
-					switch v11 := v10.Config.Variant.(type) {
-					case SelectNodeConfig:
-						if v11.Enumeration != nil && *v11.Enumeration == t {
-							return true
-						}
-					case ReadoutNodeConfig:
-						if v11.Enumeration != nil && *v11.Enumeration == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Schematic,
-				to map[enumeration.Key]enumeration.Key,
-			) error {
-				for i5 := range e.Nodes {
-					switch v6 := e.Nodes[i5].Config.Variant.(type) {
-					case SelectNodeConfig:
-						if v6.Enumeration != nil {
-							if t, ok := to[*v6.Enumeration]; ok {
-								*v6.Enumeration = t
-							}
-						}
-						e.Nodes[i5].Config.Variant = v6
-					case ReadoutNodeConfig:
-						if v6.Enumeration != nil {
-							if t, ok := to[*v6.Enumeration]; ok {
-								*v6.Enumeration = t
-							}
 						}
 						e.Nodes[i5].Config.Variant = v6
 					}
@@ -7710,9 +7758,9 @@ func (i indexes) references() []gorp.Reference[Key, *Schematic] {
 		i.nodesConfigStrokeColorKey,
 		i.nodesConfigFillColorKey,
 		i.nodesConfigCommandChannel,
-		i.nodesConfigChannel,
 		i.nodesConfigStateChannel,
 		i.nodesConfigEnumeration,
+		i.nodesConfigChannel,
 		i.nodesConfigLevelColorKey,
 		i.nodesConfigAxisColorKey,
 		i.nodesConfigTextColorKey,
