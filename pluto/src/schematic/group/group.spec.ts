@@ -727,6 +727,26 @@ describe("group", () => {
     });
   });
 
+  describe("wholeOf", () => {
+    const s = { nodes: forestNodes, edges: [] };
+
+    it("should return the group that the keys select as a whole", () => {
+      const keys = Group.withMembers(["outer"], forestParentOf);
+      expect(Group.wholeOf(keys, s)).toBe("outer");
+      expect(Group.wholeOf(["inner1", "s6", "s7"], s)).toBe("inner1");
+    });
+
+    it.each([
+      ["nothing", []],
+      ["a symbol", ["l1"]],
+      ["a member with no group", ["s1"]],
+      ["a group and a loose symbol", ["side", "s8", "s9", "l1"]],
+      ["two groups", ["mid2", "side"]],
+    ])("should return null for %s", (_, keys) => {
+      expect(Group.wholeOf(keys, s)).toBeNull();
+    });
+  });
+
   describe("itemOf", () => {
     it.each<[string, string | null, string]>([
       ["s6", "outer", "mid1"],

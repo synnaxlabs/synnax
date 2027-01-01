@@ -25,7 +25,7 @@ const FRAMED_PADDING = 16;
 export const BORDER_RADIUS = 9;
 
 /** SPACING_BOUNDS are the gaps and the paddings that a person can set, in pixels. */
-export const SPACING_BOUNDS: bounds.Bounds = { lower: 0, upper: 201 };
+export const SPACING_BOUNDS: bounds.Bounds = { lower: 0, upper: 200 };
 
 export type Config = schematic.GroupBoxNodeConfig;
 

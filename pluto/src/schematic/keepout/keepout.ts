@@ -32,9 +32,10 @@ export interface Extent {
   below: number;
   /** label is the size of the label that a group draws inside its frame. */
   label?: dimensions.Dimensions;
+  /** icon is the side that the node keeps free for a control icon that floats. */
+  icon?: IconRoom;
 }
 
-/** IconRoom is the side of a node that stays free for a control icon that floats. */
 export type IconRoom = "top" | "bottom";
 
 /**
@@ -57,9 +58,7 @@ export interface Store {
   subscribeExtents: (onChange: () => void) => () => void;
   /** extents holds the extent of each node. */
   extents: () => ReadonlyMap<string, Extent>;
-  /** iconRoom returns the side that a node keeps free for its control icon. */
-  iconRoom: (node: string) => IconRoom | undefined;
-  /** keepIcon sets the side that a node keeps free, which counts as its extent. */
+  /** keepIcon sets the side that a node keeps free for its control icon. */
   keepIcon: (node: string, side: IconRoom | undefined) => void;
   /** refits counts the reads that refit asked for. Each notifies the subscribers of the
    * items. */
@@ -254,8 +253,11 @@ export const createStore = (
       if (setBox(readouts, node, readout)) itemChanged = true;
       if (setBox(icons, node, icon)) itemChanged = true;
       const extent = extentOf(el);
-      if (extent != null && !deep.equal(extents.get(node), extent))
-        (nextExtents ??= new Map(extents)).set(node, extent);
+      if (extent != null) {
+        extent.icon = rooms.get(node);
+        if (!deep.equal(extents.get(node), extent))
+          (nextExtents ??= new Map(extents)).set(node, extent);
+      }
       const prev = current.get(node);
       if (prev != null && sameParts(prev, parts)) continue;
       next ??= new Map(current);
@@ -283,12 +285,13 @@ export const createStore = (
     icons: () => icons,
     subscribeExtents: (onChange) => extentListeners.onChange(onChange),
     extents: () => extents,
-    iconRoom: (node) => rooms.get(node),
     keepIcon: (node, side) => {
       if (rooms.get(node) === side) return;
       if (side == null) rooms.delete(node);
       else rooms.set(node, side);
-      extents = new Map(extents);
+      const extent = extents.get(node);
+      if (extent == null) return;
+      extents = new Map(extents).set(node, { ...extent, icon: side });
       extentListeners.notify();
     },
     refits: () => refits,
@@ -317,8 +320,7 @@ export const createStore = (
   };
 };
 
-const EMPTY_EXTENTS: ReadonlyMap<string, Extent> = new Map();
-const NO_EXTENTS = (): ReadonlyMap<string, Extent> => EMPTY_EXTENTS;
+const NO_EXTENTS = (): null => null;
 const NO_SUBSCRIPTION = (): destructor.Destructor => destructor.NOOP;
 
 export const Context = createContext<Store | null>(null);
@@ -396,16 +398,15 @@ export const useObserve = (ref: RefObject<HTMLElement | null>): void => {
 };
 
 /**
- * useExtents returns the store and draws its caller again when the extent of a node
+ * useExtents returns the extent of each node, and draws its caller again when one
  * changes. Outside a schematic that routes lines it returns null.
  */
-export const useExtents = (): Pick<Store, "extents" | "iconRoom"> | null => {
+export const useExtents = (): ReadonlyMap<string, Extent> | null => {
   const store = use(Context);
-  useSyncExternalStore(
+  return useSyncExternalStore<ReadonlyMap<string, Extent> | null>(
     store?.subscribeExtents ?? NO_SUBSCRIPTION,
     store?.extents ?? NO_EXTENTS,
   );
-  return store;
 };
 
 /**

@@ -296,6 +296,17 @@ export const unitsOf = (
   });
 };
 
+/** wholeOf returns the key of the one group that the keys select as a whole, or null
+ * when they select anything else. */
+export const wholeOf = (
+  selected: readonly string[],
+  { nodes, edges }: Pick<schematic.Schematic, "nodes" | "edges">,
+): string | null => {
+  const units = unitsOf(selected, buildParentOf(nodes), edges);
+  if (units.length !== 1) return null;
+  return isConfig(nodes.find((n) => n.key === units[0])?.config) ? units[0] : null;
+};
+
 /**
  * pinnedOf returns the keys of the pinned items. An item is pinned when a lock holds it
  * in place: a locked node, a node inside a locked group, or a line that a locked group

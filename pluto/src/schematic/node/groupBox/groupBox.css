@@ -26,7 +26,7 @@
 }
 
 /* The label sits at the top of the padding, over the parts. */
-.pluto-group-box__title {
+.pluto-group-box__label-place {
     position: absolute;
     display: flex;
     flex-direction: column;

@@ -44,9 +44,8 @@ export const useFrame = ({
   name,
 }: UseFrameParams): UseFrameReturn | null => {
   const members = useMembers(nodeKey);
-  const keepout = Keepout.useExtents();
+  const extents = Keepout.useExtents();
   const held = new Set(Held.useMembers().map(String));
-  const extents = keepout?.extents();
   const label = extents?.get(nodeKey)?.label;
   const measuring = extents != null && label == null && labelOf(config, name) !== "";
   const laidOut = isLaidOut(config);
@@ -63,7 +62,7 @@ export const useFrame = ({
         const extent = extents?.get(key);
         // A tee has no extent. It is part of its lines, so a layout gives it no place.
         if (laidOut && extents != null && extent == null) continue;
-        const icon = laidOut ? keepout?.iconRoom(key) : undefined;
+        const icon = laidOut ? extent?.icon : undefined;
         parts.push({ key, box: names ? partBox(body, extent, icon) : body });
       }
       const position = self.internals.positionAbsolute;

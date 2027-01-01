@@ -1,0 +1,610 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import { color, sleep, TimeSpan, xy } from "@synnaxlabs/x";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { assert, beforeAll, describe, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import { Schematic } from "@/schematic";
+import {
+  body,
+  center,
+  copyAndPaste,
+  drag,
+  focusCanvas,
+  frame,
+  glide,
+  type Keys,
+  type NewNode,
+  query,
+  type Rendered,
+  renderSchematic,
+  selectedKeys,
+  step,
+  tap,
+  toScreen,
+  valve,
+} from "@/schematic/editing/testutil";
+import { diagram } from "@/vis/diagram/aether";
+import { canvasTest } from "@/vis/render/testutil";
+
+const { evenly } = Schematic.Node.GroupBox;
+
+const NOZZLES: Record<string, schematic.Nozzle> = {
+  "1": { edge: "top", at: 0.5, blind: true },
+};
+
+/** tile is a tank 60 by 40 pixels with no name, which takes presses on its body. */
+const tile = (key: string, position: xy.XY, parent?: string, height = 40): NewNode => ({
+  key,
+  position,
+  parent,
+  config: { variant: "tank", dimensions: { width: 60, height }, nozzles: NOZZLES },
+});
+
+type Config = Partial<Extract<NewNode["config"], { variant: "group_box" }>>;
+
+const group = (
+  key: string,
+  position: xy.XY,
+  config: Config = {},
+  parent?: string,
+): NewNode => ({ key, position, parent, config: { variant: "group_box", ...config } });
+
+const container = (key: string, position: xy.XY): NewNode => ({
+  key,
+  position,
+  config: {
+    variant: "group_box",
+    wall: {
+      kind: "sealed",
+      outline: { type: "builtin", name: "outline_can" },
+      dimensions: { width: 220, height: 260 },
+    },
+  },
+});
+
+const ROW = { type: "row", gap: 10, align: "start" } as const;
+const COLUMN = { type: "column", gap: 10, align: "start" } as const;
+
+const AT: xy.XY = { x: 100, y: 100 };
+
+/** row is a group g with three tiles side by side, 10 px apart. */
+const row = (config: Config = {}): NewNode[] => {
+  const [a, b, c] = placesOf(3);
+  return [
+    group("g", AT, { layout: ROW, ...config }),
+    tile("a", a, "g"),
+    tile("b", b, "g"),
+    tile("c", c, "g"),
+  ];
+};
+
+/** SETTLED is longer than the time that an edit waits for the sizes it changes. */
+const SETTLED = TimeSpan.milliseconds(700);
+
+/** NAMED is how far a name of one line and the nozzle below it reach above a tile. */
+const NAMED = 58;
+
+/** SIZE is the size of the node of a tile, which has a border of 1 px. */
+const SIZE = { width: 62, height: 42 };
+
+/** placesOf returns the places of tiles in a row from AT. */
+const placesOf = (count: number, gap = 10, from = AT): xy.XY[] =>
+  Array.from({ length: count }, (_, i) =>
+    xy.translate(from, { x: i * (SIZE.width + gap), y: 0 }),
+  );
+
+const nodesOf = async (s: Rendered): Promise<Record<string, schematic.Node>> =>
+  Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n]));
+
+const placeOf = async (s: Rendered): Promise<Record<string, xy.XY>> =>
+  Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.position]));
+
+const expectPlaces = async (
+  s: Rendered,
+  places: Record<string, xy.XY>,
+): Promise<void> =>
+  await waitFor(async () => expect(await placeOf(s)).toMatchObject(places));
+
+const configOf = async (
+  s: Rendered,
+  key = "g",
+): Promise<Schematic.Node.GroupBox.Config> => {
+  const { config } = (await nodesOf(s))[key];
+  assert(config.variant === "group_box");
+  return config;
+};
+
+const nodeEl = (key: string): Element => query(`.react-flow__node[data-id="${key}"]`);
+
+const enter = async (key: string): Promise<void> => {
+  await act(async () => void fireEvent.dblClick(nodeEl(key)));
+  await waitFor(() => expect(selectedKeys()).toEqual([key]));
+};
+
+/** hold presses on a node and moves it, and returns the drop. */
+const hold = async (
+  key: string,
+  by: xy.XY,
+  keys: Keys = {},
+): Promise<() => Promise<void>> => {
+  const from = body(key);
+  const to = xy.translate(from, by);
+  await step("pointerdown", from, 1, keys);
+  await glide(from, to, 1, keys);
+  await act(async () => {
+    await frame();
+    await frame();
+  });
+  return async () => await step("pointerup", to, 0, keys);
+};
+
+const bar = (label: string, i = 0): Element => {
+  const bars = document.querySelectorAll(`[aria-label^="${label}"]`);
+  assert(bars[i] != null, `no bar ${label} ${i}`);
+  return bars[i];
+};
+
+const dragBar = async (el: Element, by: xy.XY, keys?: Keys): Promise<void> => {
+  const from = center(el);
+  await drag(from, xy.translate(from, by), keys);
+};
+
+describe("Schematic editing", () => {
+  beforeAll(async () => {
+    await page.viewport(1200, 1000);
+  });
+
+  describe("layouts", () => {
+    it("should make room for a part while a person drags it, and place it on the drop", async () => {
+      const s = await renderSchematic(row());
+      const [first, second, third] = placesOf(3);
+      await enter("a");
+      const drop = await hold("a", { x: 80, y: 16 });
+      // The held part stays under the pointer, and b takes its place.
+      await expectPlaces(s, { b: first, c: third });
+      const held = (await placeOf(s)).a;
+      expect(held.y).toBeGreaterThan(AT.y + 10);
+      expect(held.x).toBeGreaterThan(first.x + 60);
+      await drop();
+      await expectPlaces(s, { b: first, a: second, c: third, g: AT });
+      s.undo();
+      await expectPlaces(s, { a: first, b: second, c: third });
+      s.redo();
+      await expectPlaces(s, { b: first, a: second, c: third });
+    });
+
+    it("should return a part to its place when a drag ends near it", async () => {
+      const s = await renderSchematic(row());
+      await enter("b");
+      await (
+        await hold("b", { x: 6, y: 12 })
+      )();
+      const [a, b, c] = placesOf(3);
+      await expectPlaces(s, { a, b, c });
+    });
+
+    it("should keep two parts in order when a person drags them together", async () => {
+      const s = await renderSchematic(row());
+      await enter("a");
+      fireEvent.keyDown(document, { key: "Shift", code: "ShiftLeft" });
+      await tap(body("b"), { shiftKey: true });
+      fireEvent.keyUp(document, { key: "Shift", code: "ShiftLeft" });
+      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b"]));
+      const drop = await hold("a", { x: 80, y: 10 });
+      const [first, second, third] = placesOf(3);
+      await expectPlaces(s, { c: first });
+      await drop();
+      await expectPlaces(s, { c: first, a: second, b: third });
+      s.undo();
+      await expectPlaces(s, { a: first, b: second, c: third });
+    });
+
+    it("should take in a loose part that a person drags over the group", async () => {
+      const s = await renderSchematic([...row(), tile("d", { x: 180, y: 300 })]);
+      const drop = await hold("d", { x: 0, y: -220 });
+      const [first, second, third, fourth] = placesOf(4);
+      await waitFor(async () => expect((await nodesOf(s)).d.parent).toBe("g"));
+      await expectPlaces(s, { a: first, b: third, c: fourth });
+      await drop();
+      await expectPlaces(s, { a: first, d: second, b: third, c: fourth });
+      s.undo();
+      await waitFor(async () => expect((await nodesOf(s)).d.parent).toBeUndefined());
+      await expectPlaces(s, { d: { x: 180, y: 300 }, b: second, c: third });
+    });
+
+    it("should let go of a part that a person drags out of the group", async () => {
+      const s = await renderSchematic(row());
+      await enter("a");
+      const drop = await hold("a", { x: 0, y: 200 });
+      const [first, second, third] = placesOf(3);
+      await waitFor(async () => expect((await nodesOf(s)).a.parent).toBeUndefined());
+      // The group keeps its corner, and the parts that stay close the space.
+      await expectPlaces(s, { b: first, c: second, g: AT });
+      const { a } = await placeOf(s);
+      await drop();
+      await expectPlaces(s, { a, b: first, c: second });
+      s.undo();
+      await waitFor(async () => expect((await nodesOf(s)).a.parent).toBe("g"));
+      await expectPlaces(s, { a: first, b: second, c: third });
+    });
+
+    it("should lay out the groups around a group that takes a part", async () => {
+      const inner = { x: AT.x, y: AT.y + SIZE.height + 10 };
+      const [left, right] = placesOf(2, 10, inner);
+      const below = { x: AT.x, y: inner.y + SIZE.height + 10 };
+      const s = await renderSchematic([
+        group("outer", AT, { layout: COLUMN }),
+        tile("top", AT, "outer"),
+        group("inner", inner, { layout: ROW }, "outer"),
+        tile("a", left, "inner"),
+        tile("b", right, "inner"),
+        tile("low", below, "outer"),
+        tile("tall", { x: 500, y: 300 }, undefined, 100),
+      ]);
+      // The drag starts after the first of its steps.
+      const to = xy.translate(inner, { x: 45, y: -25 });
+      await drag(body("tall"), toScreen(to));
+      await waitFor(async () => expect((await nodesOf(s)).tall.parent).toBe("inner"));
+      await expectPlaces(s, {
+        top: AT,
+        inner,
+        a: left,
+        low: { x: AT.x, y: inner.y + 102 + 10 },
+      });
+      s.undo();
+      await expectPlaces(s, { low: below, b: right, tall: { x: 500, y: 300 } });
+    });
+
+    it("should paste a group with its layout as one undo step", async () => {
+      const s = await renderSchematic(
+        row({ padding: evenly(8) }),
+        [],
+        ["a", "b", "c", "g"],
+      );
+      focusCanvas();
+      await copyAndPaste();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(8));
+      const { nodes } = await s.stored();
+      const copy = nodes.find((n) => n.config.variant === "group_box" && n.key !== "g");
+      assert(copy != null);
+      expect(copy.config).toMatchObject({ layout: ROW, padding: evenly(8) });
+      const parts = nodes.filter((n) => n.parent === copy.key);
+      const origin = xy.translate(copy.position, { x: 8, y: 8 });
+      expect(parts.map((p) => p.position)).toEqual(placesOf(3, 10, origin));
+      s.undo();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(4));
+    });
+
+    it("should place a symbol dropped from outside, and undo the add with it", async () => {
+      const s = await renderSchematic(row());
+      const item = Schematic.createHaulItem({
+        key: "new",
+        config: {
+          variant: "tank",
+          label: { hidden: true },
+          dimensions: { width: 60, height: 40 },
+          nozzles: NOZZLES,
+        },
+      });
+      const [first, second, third, fourth] = placesOf(4);
+      await s.haul([item], toScreen({ x: second.x - 5, y: AT.y + 10 }));
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(5));
+      const added = (await s.stored()).nodes.at(-1)!.key;
+      expect((await nodesOf(s))[added].parent).toBe("g");
+      await expectPlaces(s, {
+        a: first,
+        [added]: second,
+        b: third,
+        c: fourth,
+      });
+      await act(async () => await sleep.sleep(SETTLED));
+      s.undo();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(4));
+      await expectPlaces(s, { a: first, b: second, c: third });
+    });
+
+    it("should place a symbol that a click adds, and undo the add with it", async () => {
+      const at = { x: 230, y: 200 };
+      const [first, second, third] = placesOf(3, 10, at);
+      const s = await renderSchematic([
+        tile("near", { x: 0, y: 0 }),
+        group("g", at, { layout: ROW }),
+        tile("a", first, "g"),
+        tile("b", second, "g"),
+        tile("c", third, "g"),
+        tile("far", { x: 600, y: 400 }),
+      ]);
+      await s.add();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(7));
+      await waitFor(async () =>
+        expect((await s.stored()).nodes.at(-1)?.parent).toBe("g"),
+      );
+      await expectPlaces(s, { a: first });
+      expect((await placeOf(s)).c.x).toBeGreaterThan(third.x);
+      await act(async () => await sleep.sleep(SETTLED));
+      s.undo();
+      await waitFor(async () => expect((await s.stored()).nodes).toHaveLength(6));
+      await expectPlaces(s, { a: first, b: second, c: third });
+    });
+
+    it("should lay out the group again after a longer name, as its own undo step", async () => {
+      const first = { x: AT.x, y: AT.y + NAMED };
+      const second = { x: AT.x, y: first.y + SIZE.height + 10 };
+      const s = await renderSchematic([
+        group("g", AT, { layout: COLUMN }),
+        { ...tile("a", first, "g"), name: "A" },
+        tile("b", second, "g"),
+      ]);
+      const label = await screen.findByText("A");
+      fireEvent.doubleClick(label);
+      label.innerText = "A tank with a name that takes two lines";
+      fireEvent.keyDown(label, { key: "Enter" });
+      await waitFor(async () =>
+        expect((await placeOf(s)).a.y).toBeGreaterThan(first.y + 5),
+      );
+      const { a, b, g } = await placeOf(s);
+      expect(b.y - a.y).toBe(second.y - first.y);
+      expect(g).toEqual(AT);
+      await act(async () => await sleep.sleep(SETTLED));
+      s.undo();
+      await expectPlaces(s, { a: first, b: second });
+      expect((await nodesOf(s)).a.name).not.toBe("A");
+      s.undo();
+      await waitFor(async () => expect((await nodesOf(s)).a.name).toBe("A"));
+    });
+
+    it("should lay out the group again after an edit makes a part wider", async () => {
+      const s = await renderSchematic(row());
+      const [first, second, third] = placesOf(3);
+      await enter("a");
+      const grip = query(
+        '.react-flow__node[data-id="a"] .react-flow__resize-control.line.right',
+      );
+      const from = center(grip);
+      await drag(from, xy.translate(from, { x: 30, y: 0 }));
+      const by = { x: 30, y: 0 };
+      await expectPlaces(s, {
+        a: first,
+        b: xy.translate(second, by),
+        c: xy.translate(third, by),
+      });
+    });
+  });
+
+  describe("look", () => {
+    it("should draw the label above the padding, inside the frame", async () => {
+      await renderSchematic([
+        group("g", AT, {
+          label: { text: "Supplies", align: "start" },
+          padding: evenly(8),
+        }),
+        tile("a", xy.translate(AT, { x: 8, y: 8 }), "g"),
+      ]);
+      const label = await screen.findByText("Supplies");
+      const text = label.closest(".pluto-group-box__label")!.getBoundingClientRect();
+      const outline = query(".pluto-group-box__frame").getBoundingClientRect();
+      const part = nodeEl("a").getBoundingClientRect();
+      expect(text.top - outline.top).toBeCloseTo(8, 0);
+      expect(text.left - outline.left).toBeCloseTo(8, 0);
+      expect(part.top - text.bottom).toBeCloseTo(6, 0);
+      expect(outline.right - part.right).toBeCloseTo(
+        Math.max(8, 8 + text.width - part.width),
+        0,
+      );
+      expect(outline.bottom - part.bottom).toBeCloseTo(8, 0);
+    });
+
+    /** fillsOf returns the colors that the canvas under the symbols fills with. */
+    const fillsOf = (recorder: canvasTest.Recorder): unknown[] => {
+      recorder.lower2d.calls.length = 0;
+      recorder.renderLast(diagram.Diagram.TYPE);
+      return recorder.lower2d.calls
+        .filter((c) => c.op === "set:fillStyle")
+        .map((c) => c.args[0]);
+    };
+
+    it("should draw the fill, the border, and the corners that a person sets", async () => {
+      const recorder = canvasTest.record();
+      await renderSchematic(
+        [
+          group("g", AT, {
+            padding: evenly(20),
+            fillColor: { type: "fixed", value: color.construct("#ff0000") },
+            strokeColor: { type: "fixed", value: color.construct("#00ff00") },
+            borderRadius: 4,
+          }),
+          tile("a", xy.translate(AT, { x: 20, y: 20 }), "g"),
+        ],
+        [],
+        [],
+        { recorder },
+      );
+      const style = getComputedStyle(query(".pluto-group-box__frame"));
+      expect(style.borderColor).toBe("rgb(0, 255, 0)");
+      expect(style.borderRadius).toBe("4px");
+      await waitFor(() => expect(fillsOf(recorder)).toContain("#ff0000"));
+    });
+
+    it("should draw no fill, no border, and no label unless a person sets them", async () => {
+      const recorder = canvasTest.record();
+      await renderSchematic(
+        [
+          group("g", AT, {
+            label: { hidden: true },
+            padding: evenly(20),
+            layout: ROW,
+          }),
+          tile("a", xy.translate(AT, { x: 20, y: 20 }), "g"),
+        ],
+        [],
+        [],
+        { recorder },
+      );
+      const outline = await waitFor(() => query(".pluto-group-box__frame"));
+      expect(getComputedStyle(outline).borderColor).toBe("rgba(0, 0, 0, 0)");
+      expect(document.querySelector(".pluto-group-box__label")).toBeNull();
+      expect(fillsOf(recorder)).toEqual([]);
+    });
+
+    it("should fit its frame with no border of its own at no padding", async () => {
+      await renderSchematic([group("g", AT), tile("a", AT, "g")]);
+      const outline = query(".pluto-group-box__frame").getBoundingClientRect();
+      const part = nodeEl("a").getBoundingClientRect();
+      expect([outline.x, outline.y, outline.width, outline.height]).toEqual([
+        part.x,
+        part.y,
+        part.width,
+        part.height,
+      ]);
+    });
+  });
+
+  describe("spacing bars", () => {
+    const ALL = ["a", "b", "c", "g"];
+    const HIT = ".pluto-spacing-bar__hit";
+
+    it("should set the gap by a drag of a bar, as one undo step", async () => {
+      const s = await renderSchematic(row(), [], ALL);
+      await dragBar(bar("Gap"), { x: 14, y: 0 });
+      await waitFor(async () => expect((await configOf(s)).layout?.gap).toBe(24));
+      const [a, b, c] = placesOf(3, 24);
+      await expectPlaces(s, { a, b, c });
+      s.undo();
+      await waitFor(async () => expect((await configOf(s)).layout?.gap).toBe(10));
+      const [first, second, third] = placesOf(3);
+      await expectPlaces(s, { a: first, b: second, c: third });
+    });
+
+    it("should share the drag of a later bar with the gaps before it", async () => {
+      const s = await renderSchematic(row(), [], ALL);
+      await dragBar(bar("Gap", 1), { x: 20, y: 0 });
+      await waitFor(async () => expect((await configOf(s)).layout?.gap).toBe(20));
+    });
+
+    it("should type a gap after a click on a bar", async () => {
+      const s = await renderSchematic(row(), [], ALL);
+      await tap(center(bar("Gap")));
+      const field = await screen.findByRole("textbox", { name: "Gap between columns" });
+      fireEvent.change(field, { target: { value: "32" } });
+      fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+      await waitFor(async () => expect((await configOf(s)).layout?.gap).toBe(32));
+      expect(screen.queryByRole("textbox", { name: "Gap between columns" })).toBeNull();
+      expect(selectedKeys()).toEqual(ALL);
+    });
+
+    it.each([
+      ["one side", {}, { ...evenly(20), right: 32 }],
+      [
+        "both sides across with Alt",
+        { altKey: true },
+        { ...evenly(20), right: 32, left: 32 },
+      ],
+      ["all four with Alt and Shift", { altKey: true, shiftKey: true }, evenly(32)],
+      ["steps of 10 with Shift", { shiftKey: true }, { ...evenly(20), right: 30 }],
+    ] as [string, Keys, schematic.Padding][])(
+      "should set the padding of %s and keep the parts",
+      async (_, keys, padding) => {
+        const at = xy.translate(AT, { x: -20, y: -20 });
+        const nodes = row({ padding: evenly(20) });
+        nodes[0] = { ...nodes[0], position: at };
+        const s = await renderSchematic(nodes, [], ALL);
+        await dragBar(bar("Right padding"), { x: 12, y: 0 }, keys);
+        await waitFor(async () => expect((await configOf(s)).padding).toEqual(padding));
+        const [a, b, c] = placesOf(3);
+        const g = { x: AT.x - padding.left, y: AT.y - padding.top };
+        await expectPlaces(s, { a, b, c, g });
+        s.undo();
+        await waitFor(async () =>
+          expect((await configOf(s)).padding).toEqual(evenly(20)),
+        );
+        await expectPlaces(s, { a, b, c, g: at });
+      },
+    );
+
+    it("should leave the group as it was when Escape ends a drag", async () => {
+      const s = await renderSchematic(row(), [], ALL);
+      const from = center(bar("Left padding"));
+      await step("pointerdown", from, 1);
+      await glide(from, xy.translate(from, { x: -20, y: 0 }), 1);
+      await waitFor(async () => expect((await configOf(s)).padding?.left).toBe(20));
+      await act(async () => void fireEvent.keyDown(document.body, { key: "Escape" }));
+      await waitFor(async () => expect((await configOf(s)).padding).toBeUndefined());
+      expect(selectedKeys()).toEqual(ALL);
+    });
+
+    it("should keep its bars off the connection points at no padding and no gap", async () => {
+      const width = 62;
+      await renderSchematic(
+        [
+          group("g", AT, { layout: { ...ROW, gap: 0 } }),
+          { ...valve("a", AT), parent: "g" },
+          { ...valve("b", xy.translate(AT, { x: width, y: 0 })), parent: "g" },
+        ],
+        [],
+        ["a", "b", "g"],
+      );
+      await waitFor(() => bar("Left padding"));
+      const handles = document.querySelectorAll(".react-flow__handle");
+      expect(handles.length).toBeGreaterThan(0);
+      for (const handle of handles) {
+        const { x, y } = center(handle);
+        for (const el of document.querySelectorAll(HIT)) {
+          const r = el.getBoundingClientRect();
+          expect(x > r.left && x < r.right && y > r.top && y < r.bottom).toBe(false);
+        }
+      }
+    });
+
+    it("should show the padding bars only while the pointer is over the group", async () => {
+      await renderSchematic(row(), [], ALL);
+      const shown = (label: string): string =>
+        getComputedStyle(bar(label), "::before").visibility;
+      await userEvent.hover(document.body, { position: { x: 5, y: 5 } });
+      expect(shown("Gap")).toBe("visible");
+      expect(shown("Right padding")).toBe("hidden");
+      await userEvent.hover(nodeEl("b"), { position: { x: 10, y: 30 } });
+      await waitFor(() => expect(shown("Right padding")).toBe("visible"));
+    });
+
+    it("should show the padding bars alone for a free group", async () => {
+      await renderSchematic(row({ layout: undefined }), [], ALL);
+      expect(document.querySelectorAll(HIT)).toHaveLength(4);
+    });
+
+    it.each([
+      ["a part", row(), ["a"]],
+      [
+        "a group and a loose part",
+        [...row(), tile("d", { x: 400, y: 300 })],
+        ["a", "b", "c", "d", "g"],
+      ],
+      ["a locked group", row().map((n) => ({ ...n, locked: true })), ALL],
+      ["a container", [container("g", AT)], ["g"]],
+      ["an assembly", row({ assembly: true, layout: undefined }), ALL],
+    ] as [string, NewNode[], string[]][])(
+      "should show no bars for %s",
+      async (_, nodes, selected) => {
+        await renderSchematic(nodes, [], selected);
+        expect(selectedKeys()).toEqual(selected);
+        expect(document.querySelector(HIT)).toBeNull();
+      },
+    );
+
+    it("should show no bars while a person views the schematic", async () => {
+      const s = await renderSchematic(row(), [], ALL);
+      expect(document.querySelectorAll(HIT)).toHaveLength(6);
+      await act(async () => s.edit());
+      await waitFor(() => expect(document.querySelector(HIT)).toBeNull());
+    });
+  });
+});

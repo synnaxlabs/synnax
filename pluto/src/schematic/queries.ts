@@ -187,6 +187,12 @@ export const useExistingKeys = Scope.bindHook(
   }, array.equal),
 );
 
+/** useWholeGroup returns the key of the one group that the keys select as a whole, or
+ * null when they select anything else. */
+export const useWholeGroup = Scope.bindHook(
+  createSelector<string | null, KeysParams>((s, { keys }) => Group.wholeOf(keys, s)),
+);
+
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 /** useEnds returns how pipes join a symbol or tank that sets no ends of its own. */

@@ -57,6 +57,7 @@ import {
   NODE_TYPES,
 } from "@/schematic/renderers";
 import { Select } from "@/schematic/select";
+import { Spacing } from "@/schematic/spacing";
 import { Tooltip } from "@/schematic/tooltip";
 import { useDrag } from "@/schematic/useDrag";
 import { useDrop } from "@/schematic/useDrop";
@@ -292,6 +293,7 @@ const Canvas = ({
               onOpenMenu={items == null ? undefined : (keys, at) => open({ keys, at })}
             />
             {editable && <DimensionGrips selected={selection.keys} />}
+            {editable && <Spacing.SpacingBars selected={selection.keys} />}
             {editable && <Select.Clicks selection={selection} />}
             <SelectContext value={selection.select}>
               <Menu.OpenContext value={open}>{children}</Menu.OpenContext>

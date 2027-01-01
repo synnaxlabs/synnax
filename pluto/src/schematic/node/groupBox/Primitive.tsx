@@ -60,7 +60,7 @@ const FrameLabel = ({
   const { top, left, right } = paddingOf(config);
   return (
     <div
-      className={CSS.BE("group-box", "title")}
+      className={CSS.BE("group-box", "label-place")}
       style={{ top: top - BORDER, left: left - BORDER, right: right - BORDER }}
     >
       <Label.Body
