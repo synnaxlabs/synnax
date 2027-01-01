@@ -49,7 +49,7 @@ var _ = Describe("ClientConfig", func() {
 		certPEM, keyPEM = certtestutil.NewPair()
 		_, otherKey = certtestutil.NewPair()
 		var db *gorp.DB
-		db, certs, coreRack = openCertificates(ctx, secret.ServiceConfig{
+		db, _, certs, coreRack = openCertificates(ctx, secret.ServiceConfig{
 			Folder: fstest.MapFS{"other.pem": {Data: []byte(otherKey)}},
 		})
 		tx = DeferClose(db.OpenTx())

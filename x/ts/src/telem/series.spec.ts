@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -597,6 +597,13 @@ describe("Series", () => {
       expect(series.at(2)).toBeUndefined();
       expect(series.at(5)).toBeUndefined();
       expect(() => series.at(2, true)).toThrow("no value at index 2");
+    });
+
+    it("should read a UUID that has no RFC 9562 version or variant", () => {
+      const data = new Uint8Array(16);
+      data[15] = 1;
+      const series = new Series({ data, dataType: DataType.UUID });
+      expect(series.at(0)).toEqual("00000000-0000-0000-0000-000000000001");
     });
 
     it("should return the correct value for a JSON series", () => {
@@ -1677,6 +1684,12 @@ describe("Series", () => {
       const values = [[1, 2], "foo_bar", 3, true];
       const s = new Series({ data: values, dataType: DataType.JSON });
       expect(Array.from(s)).toEqual(values);
+    });
+
+    it("should iterate a UUID that has no RFC 9562 version or variant", () => {
+      const data = new Uint8Array(16).fill(0x11);
+      const s = new Series({ data, dataType: DataType.UUID });
+      expect(Array.from(s)).toEqual(["11111111-1111-1111-1111-111111111111"]);
     });
 
     it("should construct a JS array from a UUID series", () => {

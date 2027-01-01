@@ -11,6 +11,7 @@ package plumber_test
 
 import (
 	"context"
+	"runtime/pprof"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -203,6 +204,45 @@ var _ = Describe("Run", func() {
 			pipe.MustConnect[int]("segment", "sink", 0)
 			Expect(pipe.Run(ctx)).To(Succeed())
 			Expect(received).To(ConsistOf(2, 4, 6))
+		})
+	It("Should label the goroutine of each segment with its address",
+		func(ctx SpecContext) {
+			var label string
+			pipe := New()
+			pipe.SetSource("source", &sliceSource{values: []int{1}})
+			pipe.SetSink("sink", &confluence.UnarySink[int]{
+				Sink: func(ctx context.Context, _ int) error {
+					label, _ = pprof.Label(ctx, "routine")
+					return nil
+				},
+			})
+			pipe.MustConnect[int]("source", "sink", 0)
+			Expect(pipe.Run(ctx)).To(Succeed())
+			Expect(label).To(Equal("sink"))
+		})
+	It("Should put the label of the caller before the address in a nested pipeline",
+		func(ctx SpecContext) {
+			var label string
+			seg := &Segment[int, int]{Pipeline: New()}
+			seg.SetSegment("inner", &confluence.LinearTransform[int, int]{
+				Transform: func(ctx context.Context, v int) (int, bool, error) {
+					label, _ = pprof.Label(ctx, "routine")
+					return v, true, nil
+				},
+			})
+			Expect(seg.RouteInletTo("inner")).To(Succeed())
+			Expect(seg.RouteOutletFrom("inner")).To(Succeed())
+			pipe := New()
+			pipe.SetSource("source", &sliceSource{values: []int{1}})
+			pipe.SetSegment("outer", seg)
+			pipe.SetSink("sink", &confluence.UnarySink[int]{
+				Sink: func(context.Context, int) error { return nil },
+			})
+			pipe.MustConnect[int]("source", "outer", 0)
+			pipe.MustConnect[int]("outer", "sink", 0)
+			labels := pprof.Labels("routine", "frame_writer")
+			Expect(pipe.Run(pprof.WithLabels(ctx, labels))).To(Succeed())
+			Expect(label).To(Equal("frame_writer.outer.inner"))
 		})
 	It("Should return an error for a segment with no Run", func(ctx SpecContext) {
 		pipe := New()
