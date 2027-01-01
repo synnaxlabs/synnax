@@ -37,7 +37,6 @@ type indexes struct {
 	name          *gorp.SortedIndex[Key, *Task, string]
 	rack          *gorp.KeyReference[Key, *Task, rack.Key]
 	project       *gorp.KeyReference[Key, *Task, project.Key]
-	channelGroup  *gorp.KeyReference[Key, *Task, group.Key]
 	taresChannel  *gorp.KeyReference[Key, *Task, channel.Key]
 	search        *gorp.SearchIndex[Key, *Task]
 	sibling       *gorp.UniqueIndex[Key, *Task, group.Sibling]
@@ -99,32 +98,6 @@ func newIndexes() indexes {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
-					}
-				}
-				return nil
-			},
-		}),
-		channelGroup: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Task, group.Key]{
-			Name:     "channel_group",
-			Table:    "group",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Targets: func(e *Task) []group.Key {
-				if e.ChannelGroup == nil {
-					return nil
-				}
-				return []group.Key{*e.ChannelGroup}
-			},
-			Detach: func(e *Task, _ group.Key) { e.ChannelGroup = nil },
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Task,
-				to map[group.Key]group.Key,
-			) error {
-				if e.ChannelGroup != nil {
-					if t, ok := to[*e.ChannelGroup]; ok {
-						*e.ChannelGroup = t
 					}
 				}
 				return nil
@@ -257,7 +230,6 @@ func (i indexes) references() []gorp.Reference[Key, *Task] {
 	return []gorp.Reference[Key, *Task]{
 		i.rack,
 		i.project,
-		i.channelGroup,
 		i.taresChannel,
 	}
 }

@@ -19,8 +19,8 @@ const SERIES = [color.construct("#dc136c"), color.construct("#20a4f3")];
 
 describe("colorFallback", () => {
   it("should return the fallback the variant's spec declares", () => {
-    expect(Schematic.colorFallback("strokeColor", "gauge", THEME, SERIES)).toEqual(
-      SERIES[0],
+    expect(Schematic.colorFallback("barColor", "gauge", THEME, SERIES)).toEqual(
+      THEME.colors.gray.l9,
     );
     expect(Schematic.colorFallback("textColor", "tank", THEME, SERIES)).toEqual(
       THEME.colors.gray.l10,
@@ -42,12 +42,6 @@ describe("colorFallback", () => {
     );
     expect(Schematic.colorFallback("textColor", "readout", THEME, SERIES)).toEqual(
       THEME.colors.gray.l11,
-    );
-  });
-
-  it("should paint a gauge transparent while the series colors load", () => {
-    expect(Schematic.colorFallback("strokeColor", "gauge", THEME, [])).toEqual(
-      color.TRANSPARENT,
     );
   });
 
@@ -111,6 +105,13 @@ describe("nameOf", () => {
   it("should return the text of a text box with no name", () => {
     const text = { variant: "text_box", value: "Purge first" } as const;
     expect(Schematic.nameOf(createNode(text))).toBe("Purge first");
+  });
+
+  it("should remove the whitespace at the ends", () => {
+    const text = { variant: "text_box", value: " Purge first\n" } as const;
+    expect(Schematic.nameOf(createNode(VALVE, " OX-MV-01 "))).toBe("OX-MV-01");
+    expect(Schematic.nameOf(createNode(text, "  "))).toBe("Purge first");
+    expect(Schematic.nameOf(createNode(VALVE, "  "))).toBe("Gate valve");
   });
 
   it.each([

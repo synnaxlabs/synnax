@@ -13,6 +13,7 @@ import type { Flux } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { SCHEMES } from "@/feature/websocket/server/location";
 import {
   formPath,
   type formSchema,
@@ -20,8 +21,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/websocket/server/queries";
-import { INTEGRATION_KEY, MAKE } from "@/feature/websocket/server/types";
-import { Address } from "@/platform/address";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/websocket/server/types";
 import { Device } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
 import { HTTP } from "@/platform/http";
@@ -40,6 +40,8 @@ const useConnectForm = Device.createUseConnectForm({
   name: "WebSocket",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) =>
+    await Device.testDevice(client, SCAN_TYPE, values, HTTP.grantSources(values)),
 });
 
 const REQUEST_PATHS = [formPath.headers, formPath.query];
@@ -61,16 +63,6 @@ const summarizeMessages: Form.OptionalSectionProps["summarize"] = (get) => {
   const size = get(formPath.maxMessageSize).value;
   if (size % MEBIBYTE === 0) return `up to ${size / MEBIBYTE} MiB`;
   return `up to ${strings.count(size, "byte")}`;
-};
-
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(formPath.transport.type);
-  return (
-    <Address.Field
-      path={formPath.address}
-      defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
 };
 
 const SecurityFields = (): ReactElement => {
@@ -99,7 +91,13 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={INTEGRATION_KEY} />
-        <AddressField />
+        <TLS.AddressField
+          path={formPath.address}
+          transport={formPath.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+          urlPath={formPath.path}
+        />
         <Form.TextField
           path={formPath.path}
           label="Path"
@@ -150,9 +148,7 @@ export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KE
 
 const TITLE = "WebSocket server";
 
-const PLAINTEXT_PORT = 80;
-
-const TLS_PORT = 443;
+const PORTS = { plaintext: 80, tls: 443 } as const;
 
 // An empty path requests /.
 const PATH_INPUT_PROPS = { placeholder: "/" } as const;

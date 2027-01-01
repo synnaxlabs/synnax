@@ -135,13 +135,7 @@ func NewLoader(configs ...LoaderConfig) (*Loader, error) {
 // LoadCAPair loads the CA certificate and its private key. If multiple certificates are
 // found in the CA certificate file, the first one is used.
 func (l *Loader) LoadCAPair() (*x509.Certificate, crypto.PrivateKey, error) {
-	c, k, err := l.loadX509(l.cfg.CACertPath, l.cfg.CAKeyPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, errors.Wrap(err, "CA certificate not found")
-	} else if err != nil {
-		return nil, nil, err
-	}
-	return c, k, nil
+	return l.loadX509("CA", l.cfg.CACertPath, l.cfg.CAKeyPath)
 }
 
 // LoadCAs loads every CA certificate in the CA certificate file, in file order. Bytes
@@ -167,24 +161,12 @@ func (l *Loader) LoadCAs() (certs []*x509.Certificate, err error) {
 
 // LoadNodePair loads the node certificate and its private key.
 func (l *Loader) LoadNodePair() (*x509.Certificate, crypto.PrivateKey, error) {
-	c, k, err := l.loadX509(l.cfg.NodeCertPath, l.cfg.NodeKeyPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, errors.Wrap(err, "node certificate not found")
-	} else if err != nil {
-		return nil, nil, err
-	}
-	return c, k, nil
+	return l.loadX509("node", l.cfg.NodeCertPath, l.cfg.NodeKeyPath)
 }
 
 // LoadNodeTLS loads the node TLS certificate. Each error wraps ErrInvalid.
 func (l *Loader) LoadNodeTLS() (*tls.Certificate, error) {
-	c, err := l.loadTLS(l.cfg.NodeCertPath, l.cfg.NodeKeyPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.Wrap(err, "node certificate not found")
-	} else if err != nil {
-		return nil, err
-	}
-	return c, nil
+	return l.loadTLS("node", l.cfg.NodeCertPath, l.cfg.NodeKeyPath)
 }
 
 // TrustAnchorsPEM returns the certificates a client verifies this Core against: the CA
@@ -221,9 +203,9 @@ func (l *Loader) TrustAnchorsPEM() ([]byte, error) {
 }
 
 func (l *Loader) loadX509(
-	certPath, keyPath string,
+	owner, certPath, keyPath string,
 ) (*x509.Certificate, crypto.PrivateKey, error) {
-	c, err := l.loadTLS(certPath, keyPath)
+	c, err := l.loadTLS(owner, certPath, keyPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -234,14 +216,20 @@ func (l *Loader) loadX509(
 	return certParsed, c.PrivateKey, nil
 }
 
-func (l *Loader) loadTLS(certPath, keyPath string) (_ *tls.Certificate, err error) {
+func (l *Loader) loadTLS(
+	owner, certPath, keyPath string,
+) (_ *tls.Certificate, err error) {
 	defer func() { err = errors.Mark(err, ErrInvalid) }()
 	certPEM, err := l.readAll(certPath)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.Wrapf(err, "%s certificate not found", owner)
+	} else if err != nil {
 		return nil, err
 	}
 	keyPEM, err := l.readAll(keyPath)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.Wrapf(err, "%s private key not found", owner)
+	} else if err != nil {
 		return nil, err
 	}
 	c, err := tls.X509KeyPair(certPEM, keyPEM)

@@ -15,7 +15,7 @@ commit in the Parameter Store parameter /runner-agents/commit, so a runner that 
 stopped during a deploy updates when it starts. When the update fails, the installed
 agent runs.
 
-    uv run --project . --frozen --no-dev agent_boot.py --host <address> --secure
+    uv run --no-project --isolated launch.py agent_boot.py --host <address> --secure
 """
 
 import os
@@ -81,11 +81,9 @@ def main() -> int:
             print(f"installed the agent at {commit}", flush=True)
     except Exception as e:
         print(f"update failed: {type(e).__name__}: {e}", flush=True)
-    uv = directory / ("uv.exe" if sys.platform == "win32" else "uv")
-    agent = directory / "agent.py"
-    command = [str(uv), "run", "--project", str(directory), "--locked", "--no-dev"]
-    command.append(str(agent))
-    command.extend(sys.argv[1:])
+    # The update can change the dependencies, so the agent can need a new environment.
+    scripts = (str(directory / name) for name in ("launch.py", "agent.py"))
+    command = [sys.executable, *scripts, *sys.argv[1:]]
     return subprocess.run(command, check=False).returncode
 
 

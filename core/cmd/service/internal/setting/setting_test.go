@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -90,6 +91,8 @@ var _ = Describe("Parse", func() {
 		Entry("a port that is too large", "from 1 to 65535", "port", "65536"),
 		Entry("a negative port", "from 1 to 65535", "port", "-1"),
 		Entry("an address", "from 1 to 65535", "port", "localhost:9091"),
+		Entry("a port that browsers block", "web browsers block port 6000,",
+			"port", "6000"),
 		Entry("encryption that is true", "encryption is on or off",
 			"encryption", "true"),
 		Entry("empty encryption", "encryption is on or off", "encryption", ""),
@@ -174,6 +177,22 @@ var _ = Describe("The contract with the management tool", func() {
 			parsed := MustSucceed(setting.Parse(strings.Fields(line)))
 			Expect(strings.ReplaceAll(parsed.String(), ",", "")).To(Equal(line))
 		}
+	})
+
+	It("Should refuse the same blocked ports, and no other", func() {
+		var blocked []int
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../../../testdata/manager/blocked_ports.json")),
+			&blocked,
+		)).To(Succeed())
+		var refused []int
+		for port := 1; port <= math.MaxUint16; port++ {
+			words := []string{"port", strconv.Itoa(port)}
+			if _, err := setting.Parse(words); err != nil {
+				refused = append(refused, port)
+			}
+		}
+		Expect(refused).To(Equal(blocked))
 	})
 })
 

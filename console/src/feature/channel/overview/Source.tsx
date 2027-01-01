@@ -7,18 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, resource, task } from "@synnaxlabs/client";
+import { type channel, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
+import { Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import type { Source } from "@/feature/channel/sources";
-import { Channel } from "@/platform/channel";
-import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 import { Search } from "@/platform/search";
@@ -166,41 +164,3 @@ export const Records = ({ title, icon, records }: RecordsProps): ReactElement =>
     </div>
   </RecordPage.Section>
 );
-
-interface CalculationProps {
-  ch: channel.Channel;
-}
-
-/** The expression that writes a calculated channel. */
-export const CalculationSection = ({ ch }: CalculationProps): ReactElement | null => {
-  const { calculation: key } = ch.payload;
-  const calculation = Calculation.useResult(key == null ? null : { key }).data;
-  const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
-  const openCalculated = Channel.useCalculatedModal();
-  if (calculation == null) return null;
-  return (
-    <RecordPage.Section
-      title="Calculation"
-      icon={<Icon.Calculation />}
-      actions={
-        canEdit &&
-        channel.isCalculationReadable(ch.payload) && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor={9}
-            tooltip="Edit calculation"
-            tooltipLocation="left"
-            onClick={() => openCalculated({ channelKey: ch.key })}
-          >
-            <Icon.Edit />
-          </Button.Button>
-        )
-      }
-    >
-      <div className={CSS.BE("channel-overview", "code")}>
-        <Code.Preview code={calculation.expression} language={Arc.NAME} />
-      </div>
-    </RecordPage.Section>
-  );
-};

@@ -69,9 +69,8 @@ addEventListener(
 );
 
 const workerURL = new URL(baseWorkerURL, location.href);
-new URLSearchParams(location.search).forEach((v, k) =>
-  workerURL.searchParams.set(k, v),
-);
+for (const [k, v] of new URLSearchParams(location.search))
+  workerURL.searchParams.set(k, v);
 
 const CANVAS_STYLE = { width: box.width(CANVAS), height: box.height(CANVAS) };
 const POLL_MS = 20;

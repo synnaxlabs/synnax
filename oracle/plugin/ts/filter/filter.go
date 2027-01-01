@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -189,17 +189,33 @@ func generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
-	data, err := buildData(where, outputPath, req)
-	if err != nil {
-		return nil, errors.Wrapf(err, "filter %s", where.QualifiedName)
-	}
-	return plugin.Render(fileTemplate, data)
+	content, err := imports.Render(
+		func(aliases map[imports.Key]string) ([]byte, *imports.Manager, error) {
+			data, err := buildData(where, outputPath, req, aliases)
+			if err != nil {
+				return nil, nil, err
+			}
+			content, err := plugin.Render(fileTemplate, data)
+			return content, data.Manager, err
+		},
+		imports.Key{Path: "zod", Name: "z"},
+		imports.Key{Path: xModule(outputPath, "filter"), Name: "filter"},
+		imports.Key{Path: xModule(outputPath, "compare"), Name: "compare"},
+		imports.Key{Path: xModule(outputPath, "telem"), Name: "telem"},
+	)
+	return content, errors.Wrapf(err, "filter %s", where.QualifiedName)
+}
+
+// xModule returns the module of x/ts that exports name.
+func xModule(outputPath, name string) string {
+	return tspaths.CalculateImport(outputPath, "x/ts/src/"+name)
 }
 
 func buildData(
 	where resolution.Type,
 	outputPath string,
 	req *plugin.Request,
+	aliases map[imports.Key]string,
 ) (templateData, error) {
 	table := req.Resolutions
 	record, fields, err := cachedRecord(where, table)
@@ -219,6 +235,7 @@ func buildData(
 			Imports:    data.Manager,
 			Namespace:  where.Namespace,
 			OutputPath: outputPath,
+			Aliases:    aliases,
 			Request:    req,
 		},
 	}
@@ -247,7 +264,7 @@ func buildData(
 	}
 
 	data.AddNamespaceImport("zod", "z")
-	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/filter"), "filter")
+	data.AddImport(xModule(outputPath, "filter"), "filter")
 	data.AddImport(
 		tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",
 		"Where",
@@ -308,14 +325,15 @@ func (b lineBuilder) addLines(
 		field := lo.Must(form.Field(line.Name))
 		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
 		if line.HasType() {
-			ld.Input = b.zodOf(field.Type)
-			if resolution.IsOperator(field.Type) {
-				ld.Input = b.operatorInput(field.Type)
-			}
 			if arrays.IsArray(field.Type, b.table) &&
 				arrays.Size(field.Type, b.table) == nil {
 				elem, _ := arrays.ElementType(field.Type, b.table)
 				ld.Input = "filter.listInputZ(" + b.zodOf(elem) + ")"
+			} else {
+				ld.Input = b.zodOf(field.Type)
+			}
+			if resolution.IsOperator(field.Type) {
+				ld.Input = b.operatorInput(field.Type)
 			}
 			data.Lines = append(data.Lines, ld)
 			continue
@@ -448,7 +466,7 @@ func addCursor(
 		data.ListFields = listFields(targetFields, where.Filter.Lines)
 	}
 	typesPath := tspaths.CalculateImport(outputPath, outputPath) + "/types.gen"
-	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/compare"), "compare")
+	data.AddImport(xModule(outputPath, "compare"), "compare")
 	data.AddImport(typesPath, "Cursor")
 	if len(sorts) > 0 {
 		data.AddImport(typesPath, "Order")
@@ -482,7 +500,7 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 		od.Compare = "compare.text"
 	case sort.Type.Name == "telem.TimeStamp":
 		od.Compare = "telem.TimeStamp.sort"
-		data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/telem"), "telem")
+		data.AddImport(xModule(outputPath, "telem"), "telem")
 	default:
 		od.Compare = "compareNumbers"
 	}

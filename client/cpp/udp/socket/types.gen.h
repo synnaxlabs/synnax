@@ -19,6 +19,7 @@
 
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -132,7 +133,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the socket at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -226,7 +227,7 @@ struct Socket {
     /// @brief rack is the key of the rack whose Driver opens the socket.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the socket.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief local is the local address and port to bind. An absent port is valid only
     /// on a socket with a remote.
     ::x::net::BindAddress local = {};

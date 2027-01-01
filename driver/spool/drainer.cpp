@@ -38,6 +38,11 @@ namespace {
 /// channel. A segment with no units is from before channels had them.
 synnax::framer::Units units_of(const Header &header) {
     synnax::framer::Units units;
+    for (const auto &[channel, text]: header.unit_texts)
+        units.emplace(
+            channel,
+            synnax::channel::Unit{.key = x::unit::NAMED_KEY, .text = text}
+        );
     for (std::size_t i = 0; i < header.channels.size(); i++)
         units.emplace(
             header.channels[i],

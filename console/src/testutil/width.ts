@@ -49,7 +49,9 @@ export const stubWidth = (className: string, initial: number): Width => {
   return {
     set: (next) => {
       width = next;
-      act(() => notifiers.forEach((notify) => notify()));
+      act(() => {
+        for (const notify of notifiers) notify();
+      });
     },
     restore: () => {
       measure.mockRestore();

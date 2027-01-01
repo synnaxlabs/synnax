@@ -63,13 +63,9 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
 
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const range = Ranger.useResult({ key: item.id.key }).data;
-  const resolve = Color.useResolve();
+  const [color] = Color.useValues([range?.color]);
   return (
-    <Search.Row
-      {...rest}
-      name={item.name}
-      icon={<Icon.Range {...Icon.tint(resolve(range?.color))} />}
-    >
+    <Search.Row {...rest} name={item.name} icon={<Icon.Range {...Icon.tint(color)} />}>
       {range != null && <Tree.When range={range} />}
     </Search.Row>
   );
@@ -90,10 +86,10 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: readonly Range.MenuItemKey[] = ["open", "plot"];
+const REPLACED_ITEMS: readonly Range.MenuItemKey[] = ["open", "plot", "rename"];
 
 // The Plot item stays when Alt+Enter adds to the focused plot instead.
-const REPLACED_OVER_PLOT: readonly Range.MenuItemKey[] = ["open"];
+const REPLACED_OVER_PLOT: readonly Range.MenuItemKey[] = ["open", "rename"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);

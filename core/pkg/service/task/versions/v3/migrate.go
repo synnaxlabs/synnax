@@ -132,9 +132,9 @@ func migrateConfigsToRecords(
 	return ontology.DeleteResources(ctx, tx, removed...)
 }
 
-// migrateTask writes the config of t to the record of its store and returns t with
-// the hash of the config in place of the config. ok is false when migrateTask retires
-// or quarantines t instead.
+// migrateTask writes the config of t to the record of its store and returns t with a
+// clean name and the hash of the config in place of the config. ok is false when
+// migrateTask retires or quarantines t instead.
 func migrateTask(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -167,7 +167,10 @@ func migrateTask(
 			ctx, tx, ins, cfg.Status, t, unconvertibleReason(err),
 		)
 	}
-	rec, err := store.Convert(ctx, tx, t.Key, t.Name, converted)
+	// A store can name the records that it makes after the task, so the name must be
+	// clean before the migration that trims the names of all tasks.
+	name := resource.CleanName(t.Name, "Task", t.Key.String())
+	rec, err := store.Convert(ctx, tx, t.Key, name, converted)
 	if err == nil {
 		err = rec.Write(ctx, tx)
 	}
@@ -189,7 +192,7 @@ func migrateTask(
 	if err != nil {
 		return v2.Task{}, false, err
 	}
-	t.Type, t.Config, t.ConfigHash = newType, nil, hash
+	t.Name, t.Type, t.Config, t.ConfigHash = name, newType, nil, hash
 	return t, true, nil
 }
 

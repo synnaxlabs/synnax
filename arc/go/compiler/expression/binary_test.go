@@ -3121,6 +3121,9 @@ var _ = Describe("CompileOperand", func() {
 		Entry("an integer series on the stack by a whole factor",
 			types.Series(in(s)), in(ms), ms,
 			OpI64Const, int64(1000), OpCall, uint32(0), OpLocalGet, 0),
+		Entry("an integer series on the stack by a factor that is not whole",
+			types.Series(in(psi)), in(pa), pa,
+			OpF64Const, float64(6894.76), OpCall, uint32(0), OpLocalGet, 0),
 		Entry("a float series on the stack by a factor that is not whole",
 			types.Series(types.WithUnit(types.F64(), psi)),
 			types.WithUnit(types.F64(), pa), pa,
@@ -3179,24 +3182,6 @@ var _ = Describe("CompileOperand", func() {
 			"operand in ms was not analyzed before a value in s",
 		))
 	})
-
-	It("should reject an integer series on the stack by a factor that is not whole",
-		func(bCtx SpecContext) {
-			Expect(
-				compile(bCtx, "+", types.Series(in(psi)), in(pa), in(pa)),
-			).Error().
-				To(
-					MatchError(ContainSubstring("cannot convert a series of")),
-				)
-		})
-
-	It("should reject an integer series operand by a factor that is not whole",
-		func(bCtx SpecContext) {
-			operand := types.Series(in(psi))
-			Expect(compile(bCtx, "+", in(pa), operand, operand)).Error().To(
-				MatchError(ContainSubstring("cannot convert a series of")),
-			)
-		})
 
 	It("should return the error of the operand", func(bCtx SpecContext) {
 		ctx := NewContext(bCtx)

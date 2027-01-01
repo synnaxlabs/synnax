@@ -459,7 +459,7 @@ describe("CAN.Bus.useConnectModal interface list", () => {
         screen.getByText(`SN 0042002F3033510D35323839 · CH ${ch}`),
       );
       // The number comes last, so a text that does not fit hides it.
-      details.forEach((d) => expect(d.scrollWidth).toBeLessThanOrEqual(d.clientWidth));
+      for (const d of details) expect(d.scrollWidth).toBeLessThanOrEqual(d.clientWidth);
       await driver.answered;
     });
 

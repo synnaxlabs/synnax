@@ -11,8 +11,14 @@ import { context } from "@synnaxlabs/lyra/context";
 import type { destructor } from "@synnaxlabs/x";
 import { useEffect } from "react";
 
-/** Keeps the text that a cell shows, until a call to the function that it returns. */
-export type PublishText = (cellKey: string, text: string) => destructor.Destructor;
+/**
+ * Keeps the text that a cell shows, or null while it loads, until a call to the
+ * function that it returns.
+ */
+export type PublishText = (
+  cellKey: string,
+  text: string | null,
+) => destructor.Destructor;
 
 const [ShownText, usePublish] = context.create<PublishText>({
   defaultValue: () => () => {},
@@ -25,11 +31,12 @@ export { ShownText };
 /**
  * Gives a copy of the table the text that a cell shows. A value that the canvas draws
  * needs none, because the worker has it.
+ * @param text - Null while the cell loads what it shows.
  */
-export const useShownText = (cellKey: string, text?: string): void => {
+export const useShownText = (cellKey: string, text?: string | null): void => {
   const publish = usePublish();
   useEffect(
-    () => (text == null ? undefined : publish(cellKey, text)),
+    () => (text === undefined ? undefined : publish(cellKey, text)),
     [publish, cellKey, text],
   );
 };

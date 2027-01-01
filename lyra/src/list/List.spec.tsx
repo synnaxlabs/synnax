@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { observe, type record } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, type ReactElement, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +58,7 @@ describe("List", () => {
     { name: "non-virtual", virtual: false },
     { name: "virtual", virtual: true },
   ];
-  CONTEXTS.forEach((context) => {
+  for (const context of CONTEXTS) {
     beforeAll(() => mockGeometry(100, 100));
     describe(context.name, () => {
       describe("basic item rendering", () => {
@@ -311,7 +312,7 @@ describe("List", () => {
         });
       });
     });
-  });
+  }
 
   describe("windowing", () => {
     const ITEM_HEIGHT = 27;
@@ -335,14 +336,13 @@ describe("List", () => {
       const rendered = rows(renderWindowed());
       expect(rendered.length).toBeGreaterThan(0);
       expect(rendered.length).toBeLessThan(DATA.length);
-      expect(rendered[0].textContent).toBe("0");
+      expect(mustAt(rendered, 0).textContent).toBe("0");
     });
 
     it("should offset each row by its index", () => {
       const rendered = rows(renderWindowed());
-      rendered.forEach((row, index) =>
-        expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`),
-      );
+      for (const [index, row] of rendered.entries())
+        expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`);
     });
 
     it("should render more rows when overscan grows", () => {
@@ -585,7 +585,7 @@ describe("List", () => {
             scroller.scrollTop = i * 10 * ITEM_HEIGHT;
             fireEvent.scroll(scroller);
           });
-        expect(rows(result)[0].textContent).not.toBe("0");
+        expect(mustAt(rows(result), 0).textContent).not.toBe("0");
         expect(renders).not.toHaveBeenCalled();
       });
 
@@ -651,6 +651,25 @@ describe("List", () => {
     });
   });
 
+  describe("useItem", () => {
+    it("should return no item and not subscribe when the key is undefined", () => {
+      const getItem = vi.fn();
+      const subscribe = vi.fn(() => () => {});
+      const Selected = (): ReactElement => {
+        const item = List.useItem<string, record.KeyedNamed<string>>(undefined);
+        return <div>{item?.name ?? "none"}</div>;
+      };
+      const result = render(
+        <List.Frame data={["1"]} getItem={getItem} subscribe={subscribe}>
+          <Selected />
+        </List.Frame>,
+      );
+      expect(result.getByText("none")).toBeTruthy();
+      expect(getItem).not.toHaveBeenCalled();
+      expect(subscribe).not.toHaveBeenCalled();
+    });
+  });
+
   describe("scroll container", () => {
     const ITEM_HEIGHT = 27;
     const DATA = Array.from({ length: 500 }, (_, i) => `${i}`);
@@ -673,7 +692,7 @@ describe("List", () => {
       );
       const scrolls = result.container.querySelectorAll(".lyra-list__scroll");
       expect(scrolls).toHaveLength(1);
-      expect(scrolls[0].textContent).toBe("fixed12");
+      expect(mustAt(scrolls, 0).textContent).toBe("fixed12");
     });
 
     it("should pass its element to a given ref and still window the items", () => {
@@ -724,9 +743,8 @@ describe("List", () => {
         );
         // A 100px window with 50px of content above the items fits two 27px rows.
         expect(rows).toHaveLength(2);
-        rows.forEach((row, index) =>
-          expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`),
-        );
+        for (const [index, row] of rows.entries())
+          expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`);
         const virtualizer = result.container.querySelector<HTMLElement>(
           ".lyra-list__virtualizer",
         );
@@ -797,7 +815,9 @@ describe("List", () => {
         const rows = () => result.container.querySelectorAll(".lyra-list__item");
         expect(rows()).toHaveLength(4);
         act(() => open(false));
-        act(() => removalObservers.forEach((observer) => observer.notifyRemoved()));
+        act(() => {
+          for (const observer of removalObservers) observer.notifyRemoved();
+        });
         act(() => open(true));
         expect(rows()).toHaveLength(4);
       } finally {

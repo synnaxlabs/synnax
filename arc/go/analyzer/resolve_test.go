@@ -59,6 +59,97 @@ var _ = Describe("ResolveNodeTypes", func() {
 		Expect(nodes[1].Outputs[0].Type).To(Equal(types.F64()))
 	})
 
+	Describe("An output in the unit of its input", func() {
+		psi := types.Unit{Dimensions: types.DimPressure, Scale: 6894.757, Name: "psi"}
+		bar := types.Unit{Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"}
+		smooth := func(key string) ir.Node {
+			constraint := types.NumericConstraint()
+			input := types.Variable(key+"_T", &constraint)
+			return ir.Node{
+				Key:    key,
+				Type:   "smooth",
+				Inputs: types.Params{{Name: "input", Type: input}},
+				Outputs: types.Params{
+					{Name: "output", Type: types.WithUnitOf(types.F64(), input)},
+				},
+			}
+		}
+		sensor := func() ir.Node {
+			output := types.WithUnit(types.I32(), &psi)
+			return ir.Node{
+				Key:     "sensor",
+				Type:    "on",
+				Outputs: types.Params{{Name: "output", Type: output}},
+			}
+		}
+		sink := func(input types.Type) ir.Node {
+			return ir.Node{
+				Key:    "sink",
+				Type:   "sink",
+				Inputs: types.Params{{Name: "input", Type: input}},
+			}
+		}
+		connect := func(source, target string) ir.Edge {
+			return ir.Edge{
+				Source: ir.Handle{Node: source, Param: "output"},
+				Target: ir.Handle{Node: target, Param: "input"},
+			}
+		}
+
+		DescribeTable("Should reach a generic input in each edge order",
+			func(edges ...ir.Edge) {
+				constraint := types.NumericConstraint()
+				nodes := ir.Nodes{
+					sensor(),
+					smooth("first"),
+					smooth("second"),
+					sink(types.Variable("sink_T", &constraint)),
+				}
+				Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
+				expected := types.WithUnit(types.F64(), &psi)
+				Expect(nodes[1].Outputs[0].Type).To(Equal(expected))
+				Expect(nodes[2].Outputs[0].Type).To(Equal(expected))
+				Expect(nodes[3].Inputs[0].Type).To(Equal(expected))
+			},
+			Entry("from the source",
+				connect("sensor", "first"),
+				connect("first", "second"),
+				connect("second", "sink")),
+			Entry("from the sink",
+				connect("second", "sink"),
+				connect("first", "second"),
+				connect("sensor", "first")),
+		)
+
+		DescribeTable("Should refuse an input in another unit in each edge order",
+			func(edges ...ir.Edge) {
+				nodes := ir.Nodes{
+					sensor(),
+					smooth("first"),
+					sink(types.WithUnit(types.F64(), &bar)),
+				}
+				Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"edge from 'smooth' output 'output' to 'sink' input 'input'",
+				))
+			},
+			Entry("from the source",
+				connect("sensor", "first"), connect("first", "sink")),
+			Entry("from the sink",
+				connect("first", "sink"), connect("sensor", "first")),
+		)
+
+		It("Should refuse another number type before its input has a type", func() {
+			nodes := ir.Nodes{sensor(), smooth("first"), sink(types.I32())}
+			edges := ir.Edges{connect("first", "sink"), connect("sensor", "first")}
+			Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"type mismatch: expected i32, got f64",
+			))
+		})
+	})
+
 	It("Should error on missing source node", func() {
 		nodes := ir.Nodes{
 			{

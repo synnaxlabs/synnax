@@ -38,13 +38,13 @@ uv=https://github.com/astral-sh/uv/releases/download/0.12.5
 uv_sha256=68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2
 source=https://raw.githubusercontent.com/synnaxlabs/synnax/$commit/scripts/runners
 
-files=(agent_boot.py pyproject.toml uv.lock)
+files=(agent_boot.py launch.py pyproject.toml uv.lock)
 flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
 else
     files+=(start-runner.sh go-cache-floor.sh job-started.sh disk-floor.sh
-        security_updates.py)
+        security_updates.py updates_install.sh)
     [[ -x $runner/config.sh ]] || {
         echo "no GitHub runner in $runner" >&2
         exit 1
@@ -150,40 +150,11 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 EOF
-    # Ubuntu's own timers fire minutes after the boot of a stopped runner, during a job.
-    systemctl mask --now apt-daily.timer apt-daily-upgrade.timer > /dev/null 2>&1
-    # An apt-get in a job runs needrestart too, and a restart of the runner or Docker
-    # cancels the job. The next boot loads the new libraries. The apt hook of Ubuntu
-    # restarts every service, whatever restart says, unless a UI is set.
-    mkdir -p /etc/needrestart/conf.d
-    cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
-$nrconf{restart} = 'l';
-$nrconf{ui} = 'NeedRestart::UI::stdio';
-EOF
-    # Runs at boot only, so an install during a job never starts it. The GitHub runner
-    # waits until the script reports ready, or until the start times out, such as when
-    # uv hangs. A stop signals uv alone, which passes it to the script, so the package in
-    # progress can finish.
-    cat > /etc/systemd/system/runner-updates.service << EOF
-[Unit]
-Description=Security updates before the GitHub runner starts
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=notify
-NotifyAccess=all
-Environment=UV_CACHE_DIR=$dir/uv-cache DEBIAN_FRONTEND=noninteractive
-ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/security_updates.py
-TimeoutStartSec=170
-TimeoutStopSec=90
-KillMode=mixed
-
-[Install]
-WantedBy=multi-user.target
-EOF
+    updates="$dir/uv run --cache-dir $dir/uv-cache --no-project --isolated"
+    updates+=" $dir/launch.py $dir/security_updates.py"
+    bash "$staging/updates_install.sh" "$updates"
+    rm "$staging/updates_install.sh"
     systemctl daemon-reload
-    systemctl enable runner-updates.service > /dev/null 2>&1
     # A runner that is up keeps its old labels until its next start, and a busy one is
     # never drained, so the labels change now.
     RUNNER_PREFIX=$prefix RUNNER_LABELS=$labels \
@@ -214,7 +185,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$dir
 Environment=UV_CACHE_DIR=$dir/uv-cache
-ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/agent_boot.py \\
+ExecStart=$dir/uv run --no-project --isolated $dir/launch.py $dir/agent_boot.py \\
     $flags
 Restart=always
 RestartSec=15
