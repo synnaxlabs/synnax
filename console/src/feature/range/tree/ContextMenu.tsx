@@ -10,32 +10,27 @@
 import { List } from "@synnaxlabs/lyra/list";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Ranger } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Sift } from "@/feature/sift";
-import { Range } from "@/platform/range";
+import {
+  ContextMenu as Base,
+  type ContextMenuProps as BaseProps,
+} from "@/feature/range/ContextMenu";
 
 export interface ContextMenuProps
-  extends
-    Menu.ContextMenuMenuProps,
-    Pick<Range.ContextMenuProps, "onStartChild" | "onNext"> {}
+  extends Menu.ContextMenuMenuProps, Pick<BaseProps, "onStartChild" | "onNext"> {}
 
 /** The range menu for the items of a range list. */
-export const ContextMenu = (props: ContextMenuProps): ReactElement => {
-  const { keys, target, onStartChild, onNext } = props;
-  const single = Ranger.useResult(keys.length === 1 ? { key: keys[0] } : null).data;
-  return (
-    <Range.ContextMenu
-      keys={keys}
-      onRename={(r) => Text.edit(List.itemNameID(r.key), target)}
-      onStartChild={onStartChild}
-      onNext={onNext}
-      extraMenuItems={
-        single != null && (
-          <Sift.Range.UploadMenuItem rangeKey={single.key} rangeName={single.name} />
-        )
-      }
-    />
-  );
-};
+export const ContextMenu = ({
+  keys,
+  target,
+  onStartChild,
+  onNext,
+}: ContextMenuProps): ReactElement => (
+  <Base
+    keys={keys}
+    onRename={(r) => Text.edit(List.itemNameID(r.key), target)}
+    onStartChild={onStartChild}
+    onNext={onNext}
+  />
+);

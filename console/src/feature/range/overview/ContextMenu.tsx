@@ -9,11 +9,10 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import type { Menu } from "@synnaxlabs/lyra/menu";
-import { Ranger } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Sift } from "@/feature/sift";
-import { Range } from "@/platform/range";
+import { ContextMenu as Base } from "@/feature/range/ContextMenu";
+import type { Range } from "@/platform/range";
 import { RecordPage } from "@/platform/record-page";
 
 export interface ContextMenuProps extends Pick<Menu.ContextMenuMenuProps, "keys"> {
@@ -25,19 +24,13 @@ const REPLACED_ITEMS: Range.MenuItemKey[] = ["open", "plot"];
 
 /** The range menu, for the range of the page or for a parent in its header. */
 export const ContextMenu = ({ keys, pageKey }: ContextMenuProps): ReactElement => {
-  const range = Ranger.useResult({ key: keys[0] }).data;
   const focusName = RecordPage.useFocusName();
   const isPage = keys[0] === pageKey;
   return (
-    <Range.ContextMenu
+    <Base
       keys={keys}
       replacedItems={isPage ? REPLACED_ITEMS : undefined}
       onRename={isPage ? focusName : undefined}
-      extraMenuItems={
-        range != null && (
-          <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
-        )
-      }
     />
   );
 };
