@@ -24,9 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
@@ -69,6 +72,12 @@ var probes = map[string]probe{
 		target:   resource.TypeModbusServer,
 		fromArgs: isType("test_connection"),
 	},
+	mqtt.ScanTaskType: {target: resource.TypeMqttBroker, fromArgs: testOrGrant},
+	rtsp.ScanTaskType: {target: resource.TypeRTSPCamera, fromArgs: testOrGrant},
+	sift.ScanTaskType: {
+		target:   resource.TypeSiftEnvironment,
+		fromArgs: testOrGrant,
+	},
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 	serial.ScanTaskType: {
 		target:   resource.TypeSerialPort,
@@ -84,7 +93,7 @@ var probes = map[string]probe{
 	},
 	websocket.ScanTaskType: {
 		target:   resource.TypeWebsocketServer,
-		fromArgs: websocketFromArgs,
+		fromArgs: testOrGrant,
 	},
 }
 
@@ -147,17 +156,17 @@ func hasGrant(cmd task.Command) bool {
 	return ok
 }
 
+// testOrGrant returns whether cmd is a connection test or carries a grant. The other
+// commands of its scan tasks name a stored record.
+func testOrGrant(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection"
+}
+
 // httpFromArgs returns whether an HTTP scan command sends a request that its arguments
 // give. A sample names a stored server, but its arguments give the method, path, and
 // body.
 func httpFromArgs(cmd task.Command) bool {
-	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
-}
-
-// websocketFromArgs returns whether a WebSocket scan command connects to the server in
-// its arguments or in its grant.
-func websocketFromArgs(cmd task.Command) bool {
-	return hasGrant(cmd) || cmd.Type == "test_connection"
+	return testOrGrant(cmd) || cmd.Type == "sample"
 }
 
 // mayNeedAccess returns whether cmd needs an access check on a task of some type.

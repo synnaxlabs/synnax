@@ -17,6 +17,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -126,7 +128,7 @@ var _ = Describe("Connection test", func() {
 			username: "operator", password: "valve-7",
 		})
 		key := createPassword(ctx, "valve-7")
-		draft := newDraft(broker.port, withPassword("operator", key))
+		draft := newDraft(broker.port, withPassword(key))
 		expectPass(testWith(ctx, draft, key))
 	})
 
@@ -135,7 +137,7 @@ var _ = Describe("Connection test", func() {
 			username: "operator", password: "valve-7",
 		})
 		key := createPassword(ctx, "wrong")
-		draft := newDraft(broker.port, withPassword("operator", key))
+		draft := newDraft(broker.port, withPassword(key))
 		expectFailure(
 			testWith(ctx, draft, key),
 			"Authentication failed",
@@ -146,10 +148,31 @@ var _ = Describe("Connection test", func() {
 	It("Should refuse a password that no grant holds", func(ctx SpecContext) {
 		broker := startBroker()
 		key := createPassword(ctx, "valve-7")
-		stat := testWith(ctx, newDraft(broker.port, withPassword("operator", key)))
+		stat := testWith(ctx, newDraft(broker.port, withPassword(key)))
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Description).To(ContainSubstring("grant does not hold secret"))
 		Expect(broker.connectedIDs()).To(BeEmpty())
+	})
+
+	It("Should refuse a client certificate that no grant holds", func(
+		ctx SpecContext,
+	) {
+		certPEM, keyPEM := certtestutil.NewPair()
+		client := certificate.Certificate{Variant: certificate.StoredCertificate{
+			Base: certificate.Base{Name: uuid.New().String()}, Pem: certPEM,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return certSvc.NewWriter(tx).Create(ctx, &client, []byte(keyPEM))
+		})).To(Succeed())
+		stat := testWith(ctx, newDraft(1, func(b *mqttbroker.Broker) {
+			b.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+				ClientCertificate: new(client.Base().Key),
+			}}}
+		}))
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Description).
+			To(ContainSubstring("grant does not hold client certificate"))
 	})
 
 	It("Should fail for a server that does not use TLS", func(ctx SpecContext) {
@@ -184,6 +207,8 @@ var _ = Describe("Connection test", func() {
 				Variant: mqttbroker.PrimarySparkplugMode{HostID: "synnax"},
 			}
 		})))
+		Expect(broker.connectedIDs()).To(HaveLen(1))
+		Expect(broker.connectedWills()).To(BeEmpty())
 		Expect(broker.collected()).To(BeEmpty())
 	})
 
@@ -206,6 +231,12 @@ var _ = Describe("Connection test", func() {
 			) mqttbroker.Broker {
 				return b
 			}),
+			Entry("for the broker of the task at another name of its host", func(
+				b mqttbroker.Broker,
+			) mqttbroker.Broker {
+				b.Address.Host = "localhost"
+				return b
+			}),
 			Entry("for a new broker at the same address", func(
 				b mqttbroker.Broker,
 			) mqttbroker.Broker {
@@ -226,6 +257,16 @@ var _ = Describe("Connection test", func() {
 				testWith(ctx, stored), "Failed to reach broker", "127.0.0.1:1",
 			)
 			Expect(broker.clientCount()).To(Equal(1))
+		})
+
+		It("Should log in with an edited client ID", func(ctx SpecContext) {
+			broker := startBroker()
+			stored := createBroker(ctx, rackKey, broker.port, withClientID("line-7"))
+			startRead(ctx, stored)
+			Eventually(broker.connectedIDs).Should(Equal([]string{"line-7"}))
+			withClientID("line-8")(&stored)
+			expectPass(testWith(ctx, stored))
+			Expect(broker.connectedIDs()).To(Equal([]string{"line-7", "line-8"}))
 		})
 
 		It("Should log in to another broker with the same ID", func(ctx SpecContext) {

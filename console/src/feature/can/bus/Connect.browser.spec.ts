@@ -223,7 +223,10 @@ describe("CAN.Bus.useConnectModal", () => {
       { name: "gs_usb", found: CANABLE },
     ])("should create a bus on the picked $name interface", async ({ name, found }) => {
       const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
-      const scan = await createScanTask(client, { type: can.SCAN_TYPE, rack: rack.key });
+      const scan = await createScanTask(client, {
+        type: can.SCAN_TYPE,
+        rack: rack.key,
+      });
       const { answered } = await answerCommandsUntil(client, [scan], TEST_CONNECTION, {
         list_interfaces: createListInterfacesReply([found]),
       });

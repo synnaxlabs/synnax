@@ -118,7 +118,10 @@ describe("testDevice", () => {
     const { scanner, scan } = await createScanner();
     const { answered } = await answerNextCommand(client, scan);
     const device = { key: "stored", rack: scanner.rack, address };
-    await Device.testDevice(client, TYPE, { ...device, status: { message: "Connected" } });
+    await Device.testDevice(client, TYPE, {
+      ...device,
+      status: { message: "Connected" },
+    });
     expect((await answered).args).toEqual({ device });
   });
 
@@ -139,6 +142,8 @@ describe("testDevice", () => {
     };
     await answerNextCommand(client, scan, { variant: "error", ...failure });
     const device = { key: "", rack: scanner.rack, address };
-    await expect(Device.testDevice(client, TYPE, device)).rejects.toMatchObject(failure);
+    await expect(Device.testDevice(client, TYPE, device)).rejects.toMatchObject(
+      failure,
+    );
   });
 });
