@@ -27,6 +27,23 @@ class RetrieveRequest;
 }
 
 namespace synnax::channel {
+/// @brief a unit that a channel has or had.
+struct Unit {
+    /// @brief the key of the unit in the units of its channel. A corrected label
+    /// changes the text of a unit and keeps its key.
+    UnitKey key = 0;
+    /// @brief the text of the unit when the caller read it, such as "psi". Empty when
+    /// it has none.
+    std::string text;
+    /// @brief the key of the first unit of the channel, when a writer names it.
+    UnitKey first_key = 0;
+    /// @brief the text of the first unit of the channel, when a writer names it. A
+    /// reader from before the channel had a unit reads in it.
+    std::string first_text;
+
+    bool operator==(const Unit &) const = default;
+};
+
 const std::string SET_CHANNEL = "sy_channel_set";
 const std::string DELETE_CHANNEL = "sy_channel_delete";
 

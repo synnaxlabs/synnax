@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -57,6 +57,10 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before Arc reserved the word struct can use it as a name.
+	if env.Version < v5.Version {
+		a = v5.HoldStructs(a)
+	}
 	// A file written before the paren rule can hold a space before a paren.
 	a = v5.TouchArc(a)
 	// A file written before a variable declared a body has a named top-level body.
@@ -75,8 +79,18 @@ func DecodeImExEnvelope(
 	return a, nil
 }
 
+// DecodeUnits returns the units that the file env names. A file from an older version
+// names none.
+func DecodeUnits(env imex.Envelope) ([]v5.FileUnit, error) {
+	if env.Version <= legacy.LastVersion {
+		return nil, nil
+	}
+	file, err := env.Decode[v5.FileUnits]()
+	return file.Units, err
+}
+
 // withVariantType replaces the file type in env's body with the Arc type it names, or
-// with automation when it names none.
+// with automation when it names none, and removes the units, which DecodeUnits reads.
 func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	t, ok := v4.TypeFromFileType(env.Type)
 	if !ok {
@@ -86,6 +100,7 @@ func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	if err != nil {
 		return imex.Envelope{}, err
 	}
+	delete(body, "units")
 	if body["type"], err = json.Marshal(t); err != nil {
 		return imex.Envelope{}, err
 	}

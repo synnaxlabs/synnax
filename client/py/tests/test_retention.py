@@ -221,6 +221,24 @@ class TestRetentionRules:
             inside.key: near,
         }
 
+    @pytest.mark.parametrize(
+        "target",
+        [sy.project.Project(name="new"), sy.Channel(name="new", data_type="float32")],
+    )
+    def test_refuses_target_with_no_key(
+        self, client: sy.Synnax, target: retention.Target
+    ) -> None:
+        """Should refuse a target that was not created."""
+        with pytest.raises(sy.ValidationError, match="'new' has no key"):
+            client.retention_rules.create(target=target, keep=DAY)
+        with pytest.raises(sy.ValidationError, match="'new' has no key"):
+            client.retention_rules.retrieve(targets=target)
+
+    def test_applied_refuses_channel_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a channel that was not created."""
+        with pytest.raises(sy.ValidationError, match="channel 'new' has no key"):
+            client.retention_rules.applied(sy.Channel(name="new", data_type="float32"))
+
     def test_applied_missing(self, client: sy.Synnax) -> None:
         """Should raise when a channel does not exist."""
         with pytest.raises(sy.NotFoundError):

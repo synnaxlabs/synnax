@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,9 +19,13 @@
 // shapes older than the first export builds the first exported shape and calls
 // liftFirst, so a version bump never edits it. A resource whose file carries more than
 // its record declares `@go imex hand` and gets all of this but Export, which it writes
-// by hand. A type another resource exports declares `@go imex body` and gets an
-// exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst, and
-// Export.
+// by hand. A resource whose record changes before it is encoded, such as a table that
+// names the units of its numbers, declares `@go imex prepare`: Export calls
+// prepareExport of its service. A type another resource exports declares
+// `@go imex body` and gets an exported <Type>Ladder over body blobs instead of the
+// envelope ladder, liftFirst, and Export. A field at any depth that declares
+// `@go imex omit` stays in the Core: Export leaves it out, and a ladder names it in
+// Omit.
 package imex
 
 import (
@@ -38,6 +42,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -90,7 +95,8 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits imex machinery for every output package whose types declare @go imex:
 // a Version constant in each versions/vK package the Core has exported, and Latest in
 // the versions package root. A bare marker adds the autoDecodeEnvelope ladder,
-// liftFirst, and Service.Export; `@go imex hand` adds all of these but Service.Export;
+// liftFirst, and Service.Export; `@go imex prepare` adds a call of prepareExport to
+// Service.Export; `@go imex hand` adds all of these but Service.Export;
 // `@go imex body` adds an exported <Type>Ladder per type instead. It deletes every imex
 // file in a Go output package that this run does not emit, such as Version constants
 // below the earliest exported version or all files of a type that dropped @go imex. It
@@ -114,6 +120,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	var (
 		paths    []string
 		packages = make(map[string][]target)
+		targets  = refdomain.NewTargets(req.Resolutions)
 	)
 	for _, typ := range req.Resolutions.TypesWithDomain("go") {
 		if !domain.HasExprFromType(typ, "go", "imex") {
@@ -123,7 +130,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if outputPath == "" {
 			continue
 		}
-		t, err := newTarget(req, typ)
+		t, err := newTarget(req, typ, targets)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +203,10 @@ type target struct {
 	// body is true for `@go imex body`: another resource exports the type.
 	body bool
 	// hand is true for `@go imex hand`: the service writes Export by hand.
-	hand     bool
+	hand bool
+	// prepare is true for `@go imex prepare`: Export calls prepareExport of the
+	// service.
+	prepare  bool
 	livePath string
 	current  int
 	floor    int
@@ -207,33 +217,22 @@ type target struct {
 	// decodes holds the steps that `@go migrate decodes` marks, which take the decode
 	// options of an import.
 	decodes set.Set[int]
-	// references holds the wire name of every @ref field that Export leaves out.
-	references []string
+	// omit holds the path of every field that an exported file leaves out.
+	omit []string
+	// links holds every field that an exported file keeps and that names a record.
+	links []link
 }
 
 func newTarget(
 	req *plugin.Request,
 	typ resolution.Type,
+	targets refdomain.Targets,
 ) (target, error) {
 	livePath := strings.TrimSuffix(typ.FilePath, ".oracle")
-	var chains map[string]versions.Chain
-	if req.Versions != nil {
-		chains = req.Versions.Chains()
-	}
-	chain, ok := chains[livePath]
-	if !ok {
-		return target{}, errors.Newf(
-			"%s declares @go imex without a version chain", typ.QualifiedName,
-		)
-	}
-	if ended, err := req.Versions.Ended(livePath); err != nil {
+	current, err := currentVersion(req, typ, livePath)
+	if err != nil {
 		return target{}, err
-	} else if ended {
-		return target{}, errors.Newf(
-			"%s declares @go imex, but its version chain ended", typ.QualifiedName,
-		)
 	}
-	current := chain.Current()
 	floor, err := firstImexVersion(req, livePath, typ.Name, current)
 	if err != nil {
 		return target{}, err
@@ -248,19 +247,67 @@ func newTarget(
 		return target{}, err
 	}
 	marker := domain.GetStringFromType(typ, "go", "imex")
+	found, err := pathsOf(typ, req.Resolutions, targets)
+	if err != nil {
+		return target{}, err
+	}
+	omit, links := found.omit, found.links
+	if marker == handMarker && len(omit) > 0 {
+		return target{}, errors.Newf(
+			"%s: @go imex omit at %s has no effect, since its Export is hand-written",
+			typ.QualifiedName, omit[0],
+		)
+	}
+	if marker != bodyMarker {
+		places := referenceNames(typ, req.Resolutions)
+		omit = lo.Uniq(append(places, omit...))
+		links = slices.DeleteFunc(links, func(l link) bool {
+			name, _, _ := strings.Cut(l.Path, ".")
+			return slices.Contains(places, name)
+		})
+	}
 	return target{
-		typ:        typ,
-		goName:     naming.GetGoName(typ),
-		references: referenceNames(typ, req.Resolutions),
-		body:       marker == bodyMarker,
-		hand:       marker == handMarker,
-		livePath:   livePath,
-		current:    current,
-		floor:      floor,
-		exported:   exported,
-		steps:      steps,
-		decodes:    decodes,
+		typ:      typ,
+		goName:   naming.GetGoName(typ),
+		omit:     omit,
+		links:    links,
+		body:     marker == bodyMarker,
+		hand:     marker == handMarker,
+		prepare:  marker == prepareMarker,
+		livePath: livePath,
+		current:  current,
+		floor:    floor,
+		exported: exported,
+		steps:    steps,
+		decodes:  decodes,
 	}, nil
+}
+
+// currentVersion returns the current version in the chain of livePath, the schema that
+// declares typ. It returns an error when that schema has no chain or its chain ended.
+func currentVersion(
+	req *plugin.Request,
+	typ resolution.Type,
+	livePath string,
+) (int, error) {
+	var chains map[string]versions.Chain
+	if req.Versions != nil {
+		chains = req.Versions.Chains()
+	}
+	chain, ok := chains[livePath]
+	if !ok {
+		return 0, errors.Newf(
+			"%s declares @go imex without a version chain", typ.QualifiedName,
+		)
+	}
+	if ended, err := req.Versions.Ended(livePath); err != nil {
+		return 0, err
+	} else if ended {
+		return 0, errors.Newf(
+			"%s declares @go imex, but its version chain ended", typ.QualifiedName,
+		)
+	}
+	return chain.Current(), nil
 }
 
 // decodingSteps returns the steps whose version declares typ with
@@ -322,6 +369,9 @@ const (
 	// handMarker is the @go imex argument that marks a type whose Export is
 	// hand-written.
 	handMarker = "hand"
+	// prepareMarker is the @go imex argument that marks a type whose service changes
+	// the record before Export encodes it.
+	prepareMarker = "prepare"
 	// decodesMarker is the @go migrate argument of a version whose step decodes an
 	// opaque payload, so the ladder passes it the decode options of an import.
 	decodesMarker = "decodes"
@@ -391,18 +441,18 @@ func (p *Plugin) generateVersion(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := versionTemplate.Execute(&buf, &versionData{
+	content, err := plugin.Render(versionTemplate, &versionData{
 		Package: naming.DerivePackageName(dir),
 		Subject: subject,
 		Version: k,
 		Runtime: p.options.RuntimeImportPath,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    dir + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -418,8 +468,7 @@ func (p *Plugin) generateExport(
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := exportTemplate.Execute(&buf, &exportData{
+	content, err := plugin.Render(exportTemplate, &exportData{
 		Package: naming.DerivePackageName(outputPath),
 		Type:    t.goName,
 		Name:    name,
@@ -431,15 +480,17 @@ func (p *Plugin) generateExport(
 			req.RepoRoot,
 			gomod.DefaultModulePrefix,
 		),
-		Runtime:    p.options.RuntimeImportPath,
-		Resource:   p.options.ResourceImportPath,
-		References: t.references,
-	}); err != nil {
+		Runtime:  p.options.RuntimeImportPath,
+		Resource: p.options.ResourceImportPath,
+		Omit:     t.omit,
+		Prepare:  t.prepare,
+	})
+	if err != nil {
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    outputPath + "/" + p.options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return nil
 }
@@ -478,6 +529,7 @@ func (p *Plugin) executeChain(buf *bytes.Buffer, t target, imports []string) err
 		CurrentPkg: versioning.Dir(t.current),
 		Arms:       chainArms(t, envelopeDecode, "env.DecodeOptions()..."),
 		First:      firstLift(t),
+		Links:      t.links,
 		Imports:    imports,
 		Runtime:    p.options.RuntimeImportPath,
 	})
@@ -498,6 +550,8 @@ func (p *Plugin) executeBody(
 			Type:     t.goName,
 			Name:     t.typ.QualifiedName,
 			FirstPkg: versioning.Dir(t.floor),
+			Omit:     t.omit,
+			Links:    t.links,
 			Arms:     chainArms(t, blobDecode(t.typ.QualifiedName), "opts..."),
 		})
 	}
@@ -524,12 +578,14 @@ type exportData struct {
 	Package string
 	Type    string
 	// Name is the selector that reads the exported entry's name.
-	Name       string
-	Versions   string
-	Gorp       string
-	Runtime    string
-	Resource   string
-	References []string
+	Name     string
+	Versions string
+	Gorp     string
+	Runtime  string
+	Resource string
+	Omit     []string
+	// Prepare is true when Export calls prepareExport.
+	Prepare bool
 }
 
 var exportTemplate = template.Must(
@@ -565,10 +621,15 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+{{- if .Prepare}}
+	if err = s.prepareExport(ctx, snap, &v); err != nil {
+		return imex.Envelope{}, err
+	}
+{{- end}}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: {{.Name}},
 	}
-	if err = env.Encode(v{{range .References}}, {{printf "%q" .}}{{end}}); err != nil {
+	if err = env.Encode(v{{range .Omit}}, {{printf "%q" .}}{{end}}); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -822,11 +883,29 @@ type chainData struct {
 	Imports    []string
 	Arms       []chainArm
 	First      liftData
+	Links      []link
 	Runtime    string
 }
 
+// linksTemplate writes the elements of a []imex.Link literal.
+const linksTemplate = `{{define "links"}}
+{{- range .}}
+{{- if .Union}}
+	{
+		Path:     {{printf "%q" .Path}},
+		Type:     {{printf "%q" .Type}},
+		Union:    {{printf "%q" .Union}},
+		Variants: {{printf "%#v" .Variants}},
+	},
+{{- else}}
+	{Path: {{printf "%q" .Path}}, Type: {{printf "%q" .Type}}},
+{{- end}}
+{{- end}}
+{{- end}}`
+
 var chainTemplate = template.Must(
-	template.New("go-imex-chain").Parse(`// Code generated by oracle. DO NOT EDIT.
+	template.New("go-imex-chain").
+		Parse(linksTemplate + `// Code generated by oracle. DO NOT EDIT.
 
 package versions
 
@@ -845,6 +924,11 @@ import (
 // Latest is the portable schema version stamped on exported {{.Type}} envelopes and the
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = {{.CurrentPkg}}.Version
+
+// Links are the fields of an exported {{.Type}} that name other records.
+var Links = []imex.Link{
+{{- template "links" .Links}}
+}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's {{.Type}}
 // shape and lifts it through the per-version migration chain to the current shape. A
@@ -873,6 +957,8 @@ type ladderData struct {
 	Type     string
 	Name     string
 	FirstPkg string
+	Omit     []string
+	Links    []link
 	Arms     []chainArm
 }
 
@@ -884,7 +970,8 @@ type bodyData struct {
 }
 
 var bodyTemplate = template.Must(
-	template.New("go-imex-body").Parse(`// Code generated by oracle. DO NOT EDIT.
+	template.New("go-imex-body").
+		Parse(linksTemplate + `// Code generated by oracle. DO NOT EDIT.
 
 package versions
 
@@ -909,6 +996,14 @@ const Latest = {{.CurrentPkg}}.Version
 var {{.Type}}Ladder = imex.Ladder[{{.Type}}]{
 	First:  {{.FirstPkg}}.Version,
 	Latest: Latest,
+{{- if .Omit}}
+	Omit:   []string{ {{- range $i, $p := .Omit}}{{if $i}}, {{end}}{{printf "%q" $p}}{{end -}} },
+{{- end}}
+{{- if .Links}}
+	Links: []imex.Link{
+{{- template "links" .Links}}
+	},
+{{- end}}
 	Decode: decode{{.Type}},
 }
 

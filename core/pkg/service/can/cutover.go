@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@ package can
 import (
 	"cmp"
 	"context"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -55,31 +54,16 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 	return migrate.New(
 		"v63_can_typed_buses",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, deviceMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := cfg.Legacy.RetrieveMake(ctx, tx, deviceMake)
+			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				if err := moveDevice(
-					ctx, tx, ins, cfg, buses, d, &renames,
-				); err != nil {
-					return err
-				}
-				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, cfg.Status)
+			return cfg.Legacy.Move(
+				ctx, tx, ins, cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					return moveDevice(ctx, tx, ins, cfg, buses, d, renames)
+				},
+			)
 		},
 	)
 }
@@ -96,21 +80,22 @@ func moveDevice(
 	key, err := uuid.Parse(d.Key)
 	if err != nil {
 		return device.Drop(
-			ctx, tx, ins, cfg.Status, d, "the device key is not a UUID",
+			ctx, tx, ins, cfg.Status, d, errors.New("the device key is not a UUID"),
 		)
 	}
 	p := newLegacyProperties()
 	if err = device.Decode(d, &p); err != nil {
-		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err)
 	}
 	next := newBus(key, d, p)
 	if err = buses.NewWriter(tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err)
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
 	if d.Group != nil {

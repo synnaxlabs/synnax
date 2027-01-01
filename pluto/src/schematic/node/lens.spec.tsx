@@ -85,11 +85,10 @@ const isFaded = async (
   const channels = [config.channel, config.stateChannel].filter(
     (key): key is channel.Key => typeof key === "number",
   );
-  await waitFor(() =>
-    channels.forEach((key) =>
-      expect(sources.has(key) || textSources.has(key)).toBe(true),
-    ),
-  );
+  await waitFor(() => {
+    for (const key of channels)
+      expect(sources.has(key) || textSources.has(key)).toBe(true);
+  });
   await settleAfter(() => {
     sources.get(STATE)?.setValue(40);
     textSources.get(STATE)?.setValue("Chilldown");
@@ -144,6 +143,15 @@ describe("Node lens facts", () => {
     "should keep a %s with no data bright under the active lens",
     async (variant) => {
       expect(await isFaded("active", variant, { channel: NO_DATA })).toBe(false);
+    },
+  );
+
+  it.each<Node.Variant>(["gauge", "scale"])(
+    "should keep a %s out of its limits bright under the active lens",
+    async (variant) => {
+      const high = { key: "high", threshold: 30, color: "#ff0000", flashing: false };
+      const redline = { bands: [{ ...high, normal: false }], smooth: false };
+      expect(await isFaded("active", variant, { channel: STATE, redline })).toBe(false);
     },
   );
 });

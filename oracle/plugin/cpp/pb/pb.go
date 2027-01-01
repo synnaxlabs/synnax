@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -226,11 +225,15 @@ func (p *Plugin) generateOutput(
 ) ([]byte, error) {
 	structs := o.structs[outputPath]
 	unions := o.unions[outputPath]
+	distinct := o.distinct[outputPath]
 	var namespace, filePath string
-	if len(structs) > 0 {
+	switch {
+	case len(structs) > 0:
 		namespace, filePath = structs[0].Namespace, structs[0].FilePath
-	} else if len(unions) > 0 {
+	case len(unions) > 0:
 		namespace, filePath = unions[0].Namespace, unions[0].FilePath
+	case len(distinct) > 0:
+		namespace, filePath = distinct[0].Namespace, distinct[0].FilePath
 	}
 	enums := enum.CollectReferenced(structs, req.Resolutions)
 	// Standalone pb enums must translate even when no sibling pb struct references
@@ -245,6 +248,7 @@ func (p *Plugin) generateOutput(
 		outputPath,
 		structs,
 		unions,
+		distinct,
 		enums,
 		namespace,
 		filePath,
@@ -275,6 +279,7 @@ func (p *Plugin) generateProto(
 	outputPath string,
 	structs []resolution.Type,
 	unions []resolution.Type,
+	distinct []resolution.Type,
 	enums []resolution.Type,
 	namespace string,
 	filePath string,
@@ -302,7 +307,7 @@ func (p *Plugin) generateProto(
 	data.AddInternal(data.jsonInclude(outputPath))
 	data.AddInternal("x/cpp/errors/errors.h")
 	data.AddInternal("x/cpp/pb/pb.h")
-	addProtoIncludes(data, append(slices.Clone(structs), unions...))
+	addProtoIncludes(data, slices.Concat(structs, unions, distinct))
 	p.addStructTranslators(data, structs)
 	p.addUnionTranslators(data, unions)
 	if slices.ContainsFunc(data.Translators, func(t translatorData) bool {
@@ -316,11 +321,7 @@ func (p *Plugin) generateProto(
 		len(data.ArrayWrappers) == 0 && len(data.UnionTranslators) == 0 {
 		return nil, nil
 	}
-	var buf bytes.Buffer
-	if err := protoTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(protoTemplate, data)
 }
 
 // addProtoIncludes includes the generated protobuf header of each type's pb output
@@ -1718,15 +1719,50 @@ func (p *Plugin) elementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
+	if toPB, fromPB, ok = primitiveElementConversion(elemType, data); ok {
+		return toPB, fromPB, true
+	}
+	resolved, _, ok := resolution.Dealias(elemType, data.table)
+	if !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
+		omit.IsSkipped(resolved, "cpp") {
+		cppName := handWrittenName(resolved, data)
+		toPB = func(add string) string {
+			return add + "(item.to_proto());"
+		}
+		fromPB = func(dst string) string {
+			return dst + fmt.Sprintf("push_back(%s::from_proto(item));", cppName)
+		}
+		return toPB, fromPB, true
+	}
+	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if resolution.DropsUnknown(resolved) {
+		toPB, fromPB = dropUnknownElementConversion(resolved, data)
+		return toPB, fromPB, true
+	}
+	toPB, fromPB = enumElementConversion(resolved, data)
+	return toPB, fromPB, true
+}
+
+// primitiveElementConversion returns the statements of elementConversion for an element
+// that resolves to a uuid, bytes, a record, or any.
+func primitiveElementConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+) (toPB, fromPB func(string) string, ok bool) {
 	switch key.ResolvePrimitive(elemType, data.table) {
 	case "uuid":
 		toPB = func(add string) string {
 			return add + "(item.to_string());"
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
+			return `auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
-            %spush_back(v);`, dst)
+            ` + dst + "push_back(v);"
 		}
 		return toPB, fromPB, true
 	case "bytes":
@@ -1760,30 +1796,7 @@ func (p *Plugin) elementConversion(
 		}
 		return toPB, fromPB, true
 	}
-	resolved, _, ok := resolution.Dealias(elemType, data.table)
-	if !ok {
-		return narrowElementConversion(elemType, data)
-	}
-	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
-		omit.IsSkipped(resolved, "cpp") {
-		cppName := handWrittenName(resolved, data)
-		toPB = func(add string) string {
-			return add + "(item.to_proto());"
-		}
-		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(%s::from_proto(item));", dst, cppName)
-		}
-		return toPB, fromPB, true
-	}
-	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
-		return narrowElementConversion(elemType, data)
-	}
-	if resolution.DropsUnknown(resolved) {
-		toPB, fromPB = dropUnknownElementConversion(resolved, data)
-		return toPB, fromPB, true
-	}
-	toPB, fromPB = enumElementConversion(resolved, data)
-	return toPB, fromPB, true
+	return nil, nil, false
 }
 
 // narrowElementConversion returns the per-item statements that translate an integer

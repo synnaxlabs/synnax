@@ -20,12 +20,13 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
     tls,
 )
 from synnax.resource import ID
-from x import filter, net
+from x import filter, handle as handle_, net
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -91,6 +92,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
         groups: Matches the cameras in any of the given groups.
@@ -104,6 +106,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
@@ -125,6 +128,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
@@ -144,7 +148,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -177,6 +181,8 @@ class Camera(BaseModel):
 
     Attributes:
         key: Uniquely identifies the camera.
+        handle: Names the camera in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack that connects to the camera.
         name: Is a human-readable name for the camera.
         address: Is the address of the camera. An address with no port takes 554, or 322
@@ -189,8 +195,11 @@ class Camera(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     address: net.Address
     transport: tls.Transport = Field(
         default_factory=lambda: tls.PlaintextTransport(type="plaintext")

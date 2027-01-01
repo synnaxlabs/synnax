@@ -9,7 +9,7 @@ import { Tabs } from "@/components/tabs/Tabs";
 import VersionOutput from "@/components/core/VersionOutput.astro";
 import { Releases } from "@/components/releases";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The `synnax` command starts and manages a Synnax Core. This page lists its commands,
@@ -245,8 +245,16 @@ The folder that holds the file secrets of the Core and its embedded Driver.
 
 <Field.Item name="--debug" env="SYNNAX_DEBUG">
 
-Serves a metrics page and profiling routes to every network with no login, and turns on
-development logging. Do not use it in production. For debug logs, use `--verbose`.
+Sets the log level of the Core and its embedded Driver to debug. For debug logs from the
+Core only, use `--verbose`.
+
+</Field.Item>
+
+<Field.Item name="--profiler-port" type="int" default="0" env="SYNNAX_PROFILER_PORT">
+
+The port on `127.0.0.1` where the Core serves Go profiles under `/debug/pprof/`. The
+profiler has no login, so every program on the computer of the Core can read it, and
+other computers cannot. Zero serves no profiler.
 
 </Field.Item>
 
@@ -291,6 +299,22 @@ A Driver renews a key that it saved in its state file before the key expires, an
 embedded Driver does too. A Driver that reads its key from its configuration file,
 environment, or `--api-key` cannot renew it. See
 [API key renewal](/reference/enterprise/driver/configuration#api-key-renewal).
+
+</Field.Item>
+
+<Field.Item name="--hsts-max-age" type="duration" default='"0s"' env="SYNNAX_HSTS_MAX_AGE">
+
+How long browsers refuse to connect to the host of the Core without TLS, or with a
+certificate that they do not trust. The Core sends it to browsers over TLS as the
+`Strict-Transport-Security` header (HSTS). Zero sends no header. It is not valid with
+`--insecure`.
+
+HSTS can lock users out. A browser that got the header offers no way past a certificate
+error until the time ends, so an expired certificate, or one from a CA that the computer
+does not trust, blocks the Console in that browser. It also applies to every other port
+of the same host. Do not use it with a self-signed certificate. Start with a short time,
+such as `1h`. To take it back, start the Core with `1s` and a certificate that the
+browsers trust, and open the Console in each browser.
 
 </Field.Item>
 
@@ -672,19 +696,21 @@ Fields of a listener:
 
 The `oidc-providers` key lists the OpenID Connect providers that users log in through.
 It works only in a configuration file. A change needs a restart. The Core reads the
-endpoints of each provider from its discovery document at the first login, so the Core
-must reach the provider.
+endpoints of each provider from its discovery document when it starts, so the Core must
+reach the provider. Until it has read them, clients do not offer the provider. After a
+failed read, the Core waits 30 seconds, then tries again when a client asks for the
+login methods.
 
 ```yaml
 oidc-providers:
   - name: company-sso
     issuer: https://sso.example.com
     client-id: synnax
-    client-secret: secret
+    client-secret: your-client-secret
 ```
 
-The first login of an account creates a user with the built-in Viewer role. The Core
-never links an account to an existing user because a name or email matches.
+By default, an account can log in only after a user links it, or redeems an invite with
+it. The Core never links an account to an existing user because a name or email matches.
 
 Register two redirect URIs for the client of the Core at the provider. The desktop
 Console returns to `http://127.0.0.1/callback` on a free port, so the provider must
@@ -713,9 +739,11 @@ Fields of a provider:
   The client secret of the Core. Set it only when the provider requires one.
 </Field.Item>
 
-<Field.Item name="user-creation-disabled" id="oidc-provider-user-creation-disabled">
-  Stops the first login of an account from creating a user. An account can then log in
-  only after its user links it.
+<Field.Item name="user-creation-enabled" id="oidc-provider-user-creation-enabled">
+  Lets the first login of an account create a user with the built-in Viewer role.
+  Default false. Every account that the provider accepts can then read all the data of
+  the Core. Do not set it for a public provider, such as Google, where anyone can create
+  an account.
 </Field.Item>
 
 <Field.Item name="pictures-disabled" id="oidc-provider-pictures-disabled">
@@ -1057,6 +1085,11 @@ These flags are only for `install`:
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
   Default false. With `--delayed-start`, the service starts automatically even with
   `--auto-start=false`.
+- `--copy-data` -> on macOS, give the service a copy of the `--data` folder. The old
+  folder does not change. No Core can use the data during the install, and the folder
+  must be on the same disk as the service. `--certs-dir` then defaults to
+  `/usr/local/synnax/certs`, the folder of a Core that you start in a terminal. Set the
+  data folder with `--data`, or with a full path in the config file.
 
 On Linux, `install` also creates the `synnax` system user. On macOS, it also copies the
 Core into the folder of the service, and makes `/usr/local/bin/synnax` a link to the

@@ -39,7 +39,6 @@
 .pluto-grid__item {
     border: var(--pluto-border);
     border-color: transparent;
-    border-width: 1px;
     width: max-content;
     height: max-content;
     position: absolute;
@@ -55,7 +54,7 @@
 
     /* The padding and the border of a slot, which an item at the start or the end of a
        side reaches past to line up with the edge of the body. */
-    --frame: calc(0.5rem + 1px);
+    --frame: calc(0.5rem + var(--pluto-border-width));
 
     outline: none;
     padding: 0.5rem;

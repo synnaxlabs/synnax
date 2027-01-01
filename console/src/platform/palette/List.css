@@ -16,12 +16,17 @@
     border-bottom: var(--pluto-border-width) solid var(--console-palette-line-color);
 }
 
+/* Every icon takes the same room, so names line up whatever the width of the icon.
+   Facts also show in hover cards outside the palette, so they read it too. */
+.console-palette__body,
+.console-palette__entry,
+.console-palette__entry-detail {
+    --console-palette-icon-width: 13px;
+}
+
 .console-palette__body {
     /* The height of a result, which ITEM_HEIGHT in List.tsx gives the list too. */
     --console-palette-item-height: 36px;
-
-    /* Every icon takes the same room, so names line up whatever the width of the icon. */
-    --console-palette-icon-width: 13px;
 
     /* The height of a body with a pane, the height of a pane under the list, and the
        space at the sides of the pane and under its facts. */
@@ -37,7 +42,6 @@
     position: relative;
     container: palette-list / inline-size;
     flex: 1 1 auto;
-    overflow-y: auto;
 }
 
 .console-palette__body:not(.console-palette__body--paned) > .console-palette__list {

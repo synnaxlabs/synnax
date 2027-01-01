@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -140,6 +140,15 @@ export const pressEscape = async (): Promise<void> => {
     // The import yields to timers, so it runs inside the act scope.
     const { userEvent } = await import("vitest/browser");
     await userEvent.keyboard("{Escape}");
+  });
+};
+
+/** Focuses the field and presses Enter through the browser driver, as a user does. */
+export const pressEnterIn = async (field: HTMLElement): Promise<void> => {
+  await act(async () => {
+    const { userEvent } = await import("vitest/browser");
+    field.focus();
+    await userEvent.keyboard("{Enter}");
   });
 };
 

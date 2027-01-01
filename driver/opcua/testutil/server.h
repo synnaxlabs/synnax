@@ -149,6 +149,20 @@ struct Broken {
     Hidden inner;
 };
 
+/// @brief a value of the Machine structure type of the mock server.
+struct Machine {
+    Motor motor;
+    std::size_t lines_size;
+    void *lines;
+};
+
+/// @brief a value of the Line structure type of the mock server. A Line holds Machines
+/// and a Machine holds Lines, so neither type builds.
+struct Line {
+    std::size_t machines_size;
+    Machine *machines;
+};
+
 /// @brief the numeric IDs, in namespace 1, of the structure data types and of their
 /// binary encodings. Opaque is a DataType node without a definition.
 constexpr UA_UInt32 POINT_TYPE_ID = 4242;
@@ -162,6 +176,10 @@ constexpr UA_UInt32 BROKEN_ENCODING_ID = 4249;
 constexpr UA_UInt32 OPAQUE_TYPE_ID = 4250;
 constexpr UA_UInt32 SENSOR_TYPE_ID = 4251;
 constexpr UA_UInt32 SENSOR_ENCODING_ID = 4252;
+constexpr UA_UInt32 MACHINE_TYPE_ID = 4253;
+constexpr UA_UInt32 MACHINE_ENCODING_ID = 4254;
+constexpr UA_UInt32 LINE_TYPE_ID = 4255;
+constexpr UA_UInt32 LINE_ENCODING_ID = 4256;
 
 /// @brief the open62541 descriptions of the structure types. Types point at the types
 /// of their members, so the descriptions never move.
@@ -171,7 +189,9 @@ class StructureTypes {
     std::array<UA_DataTypeMember, 1> hidden_members{};
     std::array<UA_DataTypeMember, 1> broken_members{};
     std::array<UA_DataTypeMember, 1> sensor_members{};
-    std::array<UA_DataType, 5> types{};
+    std::array<UA_DataTypeMember, 2> machine_members{};
+    std::array<UA_DataTypeMember, 1> line_members{};
+    std::array<UA_DataType, 7> types{};
 
     static void set_member(
         UA_DataTypeMember &m,
@@ -210,12 +230,13 @@ public:
     UA_DataTypeArray array{};
 
     /// @param running the name of the second member of Motor, which this borrows.
-    explicit StructureTypes(const char *running) {
+    /// @param y the name of the second member of Point, which this borrows.
+    StructureTypes(const char *running, const char *y) {
         const auto *f = &UA_TYPES[UA_TYPES_FLOAT];
         set_member(this->point_members[0], "X", f, 0);
         set_member(
             this->point_members[1],
-            "Y",
+            y,
             f,
             offsetof(Point, y) - offsetof(Point, x) - sizeof(UA_Float)
         );
@@ -282,6 +303,36 @@ public:
             this->sensor_members.size()
         );
         this->types[4].pointerFree = false;
+        set_member(this->machine_members[0], "Motor", &this->motor(), 0);
+        set_member(
+            this->machine_members[1],
+            "Lines",
+            &this->types[6],
+            offsetof(Machine, lines_size) - sizeof(Motor)
+        );
+        this->machine_members[1].isArray = true;
+        set_type(
+            this->types[5],
+            "Machine",
+            MACHINE_TYPE_ID,
+            MACHINE_ENCODING_ID,
+            sizeof(Machine),
+            this->machine_members.data(),
+            this->machine_members.size()
+        );
+        this->types[5].pointerFree = false;
+        set_member(this->line_members[0], "Machines", &this->types[5], 0);
+        this->line_members[0].isArray = true;
+        set_type(
+            this->types[6],
+            "Line",
+            LINE_TYPE_ID,
+            LINE_ENCODING_ID,
+            sizeof(Line),
+            this->line_members.data(),
+            this->line_members.size()
+        );
+        this->types[6].pointerFree = false;
         this->array = {
             .next = nullptr,
             .typesSize = this->types.size(),
@@ -300,10 +351,12 @@ public:
     [[nodiscard]] const UA_DataType &motor() const { return this->types[1]; }
     [[nodiscard]] const UA_DataType &broken() const { return this->types[3]; }
     [[nodiscard]] const UA_DataType &sensor() const { return this->types[4]; }
+    [[nodiscard]] const UA_DataType &machine() const { return this->types[5]; }
+    [[nodiscard]] const UA_DataType &line() const { return this->types[6]; }
 };
 
 /// @brief the ApplicationUri of the mock server, which its certificate must carry.
-const std::string SERVER_APPLICATION_URI = "urn:open62541.server.application";
+inline const std::string SERVER_APPLICATION_URI = "urn:open62541.server.application";
 
 /// @brief makes a certificate for the mock server.
 inline std::pair<certificate::Identity, x::errors::Error>
@@ -359,6 +412,8 @@ struct ServerConfig {
     std::optional<Motor> motor;
     /// @brief the name of the running member of the Motor data type.
     std::string motor_running_name = "Running";
+    /// @brief the name of the y member of the Point data type.
+    std::string point_y_name = "Y";
     /// @brief the value of the NS=1;S=TestBroken node, of the Broken data type, which
     /// does not build. The server adds the node, with its child NS=1;S=TestBrokenChild,
     /// only when it is set.
@@ -1094,15 +1149,20 @@ private:
             );
         for (const auto &uri: cfg.namespaces)
             UA_Server_addNamespace(server, uri.c_str());
-        const StructureTypes structures(cfg.motor_running_name.c_str());
+        const StructureTypes structures(
+            cfg.motor_running_name.c_str(),
+            cfg.point_y_name.c_str()
+        );
         server_config->customDataTypes = const_cast<UA_DataTypeArray *>(
             &structures.array
         );
-        const std::array<std::pair<UA_NodeId, const char *>, 5> data_types{{
+        const std::array<std::pair<UA_NodeId, const char *>, 7> data_types{{
             {structures.point().typeId, "Point"},
             {structures.motor().typeId, "Motor"},
             {structures.broken().typeId, "Broken"},
             {structures.sensor().typeId, "Sensor"},
+            {structures.machine().typeId, "Machine"},
+            {structures.line().typeId, "Line"},
             {UA_NODEID_NUMERIC(1, OPAQUE_TYPE_ID), "Opaque"},
         }};
         for (const auto &[id, name]: data_types) {

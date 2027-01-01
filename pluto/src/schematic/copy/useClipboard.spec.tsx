@@ -7,10 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type project, schematic, text } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { project, schematic, type Synnax, text } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
-import { uuid, xy } from "@synnaxlabs/x";
+import { Status } from "@synnaxlabs/lyra/status";
+import { DataType, uuid, xy } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ClipboardEvent, FC, PropsWithChildren } from "react";
 import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -98,19 +102,22 @@ const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildr
 
 interface RenderParams extends Partial<Omit<Copy.UseClipboardParams, "selected">> {
   selected: string[];
+  /** Defaults to a client that can do everything. */
+  as?: Synnax;
 }
 
 // Loads the schematic and renders its clipboard with its nodes and edges.
 const renderClipboard = async (
   schem: schematic.Schematic,
-  { selected, ...rest }: RenderParams,
+  { selected, as = client, ...rest }: RenderParams,
 ) => {
-  const Wrapper = await createAsyncSynnaxWrapper({ client });
+  const Wrapper = await createAsyncSynnaxWrapper({ client: as });
   await loadSchematic(Wrapper, schem.key);
   const params: Copy.UseClipboardParams = {
     selected: { current: selected },
     onSelect: vi.fn(),
     sizeOf: () => null,
+    boxOf: () => null,
     ...rest,
   };
   return renderHook(
@@ -118,6 +125,7 @@ const renderClipboard = async (
       clipboard: Copy.useClipboard(params),
       nodes: Schematic.useAllNodes({ key: schem.key }),
       edges: Schematic.useAllEdges({ key: schem.key }),
+      notifications: Status.useNotifications(),
     }),
     { wrapper: scoped(Wrapper, schem.key) },
   ).result;
@@ -342,7 +350,7 @@ describe("useClipboard", () => {
     expect(result.current.edges.map((e) => e.key)).toEqual(["e1"]);
   });
 
-  it("drops a named color that the Core no longer holds from a pasted node", async () => {
+  it("pastes the last value of a deleted named color", async () => {
     const [kept, deleted] = await client.colors.create([
       { name: `kept_${uuid.create()}`, light: "#00ff00" },
       { name: `deleted_${uuid.create()}`, light: "#ff0000" },
@@ -374,7 +382,159 @@ describe("useClipboard", () => {
     const pasted = result.current.nodes.find((n) => n.key !== "n1");
     assert(pasted?.config.variant === "tank");
     expect(pasted.config.strokeColor).toEqual({ type: "named", key: kept.key });
-    expect(pasted.config.fillColor).toBeUndefined();
+    expect(pasted.config.fillColor).toEqual({ type: "fixed", value: deleted.light });
+  });
+
+  it("pastes the value of a named color of another project", async () => {
+    const from = await client.projects.create({ name: `from_${uuid.create()}` });
+    const owned = await client.colors.create({
+      name: `owned_${uuid.create()}`,
+      light: "#ff0000",
+      project: from.key,
+    });
+    const source = await createSchematic(
+      {
+        nodes: [
+          {
+            key: "n1",
+            position: xy.ZERO,
+            config: { variant: "tank", fillColor: { type: "named", key: owned.key } },
+          },
+        ],
+        edges: [],
+      },
+      from.key,
+    );
+    const copied = await renderClipboard(source, { selected: ["n1"] });
+    const data = createDataTransfer();
+    act(() => copied.current.clipboard.onCopy(createClipboardEvent(data), xy.ZERO));
+    const schem = await createSchematic({ nodes: [], edges: [] });
+    const result = await renderClipboard(schem, { selected: [] });
+    const event = createClipboardEvent(
+      createDataTransfer({ [MIME]: data.getData(MIME) }),
+    );
+    await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
+    await waitFor(async () => {
+      const saved = await createTestClient().schematics.retrieve(schem.key);
+      expect(saved.nodes).toHaveLength(1);
+      assert(saved.nodes[0].config.variant === "tank");
+      expect(saved.nodes[0].config.fillColor).toEqual({
+        type: "fixed",
+        value: owned.light,
+      });
+    });
+  });
+
+  it.each([
+    { name: "project", otherCore: false },
+    // The key names a channel that the target can use, but not the same one.
+    { name: "Core", otherCore: true },
+  ])("pastes a symbol without the channel of another $name", async ({ otherCore }) => {
+    const from = await client.projects.create({ name: `from_${uuid.create()}` });
+    const channel = await client.channels.create({
+      name: `channel_${uuid.create().replaceAll("-", "_")}`,
+      dataType: DataType.UINT8,
+      virtual: true,
+      project: from.key,
+    });
+    const button = { variant: "button", commandChannel: channel.key } as const;
+    const nodes = [{ key: "n1", position: xy.ZERO, config: button }];
+    const source = await createSchematic({ nodes, edges: [] }, from.key);
+    const copied = await renderClipboard(source, { selected: ["n1"] });
+    const data = createDataTransfer();
+    act(() => copied.current.clipboard.onCopy(createClipboardEvent(data), xy.ZERO));
+    const payload = JSON.parse(data.getData(MIME));
+    const { clusterKey } = (await client.connect()).details;
+    const names = { [channel.key]: channel.name };
+    expect(payload).toMatchObject({ version: 2, clusterKey, names });
+    if (otherCore) payload.clusterKey = uuid.create();
+
+    const into = otherCore ? from.key : undefined;
+    const schem = await createSchematic({ nodes: [], edges: [] }, into);
+    const result = await renderClipboard(schem, { selected: [] });
+    const event = createClipboardEvent(
+      createDataTransfer({ [MIME]: JSON.stringify(payload) }),
+    );
+    await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
+    await waitFor(async () => {
+      const saved = await createTestClient().schematics.retrieve(schem.key);
+      expect(saved.nodes).toHaveLength(1);
+      expect(saved.nodes[0].config).toMatchObject({ ...button, commandChannel: 0 });
+    });
+    expect(result.current.notifications.statuses).toMatchObject([
+      { variant: "warning", message: "Pasted without 1 channel" },
+    ]);
+  });
+
+  it("names a record that the user cannot read when the Core refuses it", async () => {
+    const { key } = await client.projects.create({ name: `project_${uuid.create()}` });
+    const channel = await client.channels.create({
+      name: `channel_${uuid.create().replaceAll("-", "_")}`,
+      dataType: DataType.UINT8,
+      virtual: true,
+      project: key,
+    });
+    const editor = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [schematic.resourceID(""), project.resourceID("")],
+      actions: ["retrieve", "create", "update"],
+    });
+    const config = { variant: "button", commandChannel: channel.key } as const;
+    const nodes = [{ key: "n1", position: xy.ZERO, config }];
+    const source = await createSchematic({ nodes, edges: [] }, key);
+    const copied = await renderClipboard(source, { selected: ["n1"], as: editor });
+    const data = createDataTransfer();
+    act(() => copied.current.clipboard.onCopy(createClipboardEvent(data), xy.ZERO));
+    const schem = await createSchematic({ nodes: [], edges: [] }, key);
+    const result = await renderClipboard(schem, { selected: [], as: editor });
+    const event = createClipboardEvent(data);
+    await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
+    await waitFor(() =>
+      expect(result.current.notifications.statuses).toMatchObject([
+        {
+          variant: "error",
+          message: "Failed to apply changes",
+          description: expect.stringContaining(
+            `cannot retrieve channel:${channel.key}`,
+          ),
+        },
+      ]),
+    );
+    expect((await client.schematics.retrieve(schem.key)).nodes).toEqual([]);
+  });
+
+  it("does not warn of the channel of a line that it leaves behind", async () => {
+    const line = pipe("e1", "n1", "n2");
+    const source = { type: "channel", key: 1 } as const;
+    const config = { ...line.config, states: [{ key: "active", source }] };
+    const schem = await createSchematic({ nodes: GRAPH.nodes, edges: [] });
+    const items = { nodes: schem.nodes?.slice(0, 1), edges: [{ ...line, config }] };
+    const payload = JSON.stringify({ version: 2, anchor: xy.ZERO, ...items });
+    const result = await renderClipboard(schem, { selected: [] });
+    const event = createClipboardEvent(createDataTransfer({ [MIME]: payload }));
+    await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
+    await waitFor(() => expect(result.current.nodes).toHaveLength(4));
+    expect(result.current.edges).toEqual([]);
+    expect(result.current.notifications.statuses).toEqual([]);
+  });
+
+  it("pastes nothing before the schematic loads", async () => {
+    const { nodes, edges, key } = await createSchematic();
+    // This client did not read the schematic.
+    const Wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
+    const wrapper = scoped(Wrapper, key);
+    const params = {
+      selected: { current: [] },
+      onSelect: vi.fn(),
+      sizeOf: () => null,
+      boxOf: () => null,
+    };
+    const { result } = renderHook(() => Copy.useClipboard(params), { wrapper });
+    const payload = JSON.stringify({ version: 2, anchor: xy.ZERO, nodes, edges });
+    const event = createClipboardEvent(createDataTransfer({ [MIME]: payload }));
+    await act(async () => result.current.onPaste(event, xy.ZERO));
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(params.onSelect).not.toHaveBeenCalled();
   });
 
   describe("text styles", () => {
@@ -494,7 +654,7 @@ describe("useClipboard", () => {
     it("pastes the default for a style that nothing knows", async () => {
       const style = await createStyle();
       const payload = JSON.parse(await copyAll(await createStyled(style)));
-      delete payload.looks;
+      delete payload.inlines;
       const raw = JSON.stringify(payload).replaceAll(style.key, uuid.create());
       const box = schematic.textBoxNodeConfigZ.parse({ variant: "text_box" });
       const line = schematic.pipeEdgeConfigZ.parse({ variant: "pipe" });
@@ -571,7 +731,13 @@ describe("useClipboard", () => {
       const clipboards = new Map<string, Copy.UseClipboardReturn>();
       const Probe = ({ of }: { of: string }): null => {
         const selected = { current: ["n1"] };
-        const params = { selected, onSelect: vi.fn(), sizeOf: () => null, container };
+        const params = {
+          selected,
+          onSelect: vi.fn(),
+          sizeOf: () => null,
+          boxOf: () => null,
+          container,
+        };
         clipboards.set(of, Copy.useClipboard(params));
         return null;
       };

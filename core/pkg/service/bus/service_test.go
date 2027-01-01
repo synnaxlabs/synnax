@@ -425,7 +425,7 @@ var _ = Describe("Service", func() {
 				},
 			}))
 			Expect(svc.Read.Slots(ctx, db, key)).To(
-				HaveExactElements(HaveField("Name", "Main_PLC_2_level")),
+				HaveExactElements(HaveField("Default", "Main_PLC_2_level")),
 			)
 		})
 
@@ -724,7 +724,7 @@ var _ = Describe("Service", func() {
 						"entries.1.messages.0.bindings.0.channel: a field of a message "+
 							"that the ICD Pump does not have and field valve of message "+
 							"Command both use channel channel_%d. Give each its own "+
-							"channel",
+							"channel.",
 						level,
 					)),
 				))
@@ -736,7 +736,9 @@ var _ = Describe("Service", func() {
 			gone := uuid.New()
 			e["messages"] = []any{map[string]any{"message": gone}}
 			data := MustSucceed(MustSucceed(svc.Read.Decode(
-				ctx, svc.Read.Version(), msgpack.EncodedJSON{"entries": []any{e}},
+				ctx,
+				svc.Read.Format().Version,
+				msgpack.EncodedJSON{"entries": []any{e}},
 			)).Normalize(ctx, db))
 			Expect(data["entries"]).To(HaveExactElements(HaveKeyWithValue(
 				"messages",
@@ -764,7 +766,7 @@ var _ = Describe("Service", func() {
 				MatchError(fmt.Sprintf(
 					"entries.1.messages.0.bindings.0.channel: field level of message "+
 						"Reading and field valve of message Command both use channel "+
-						"channel_%d. Give each its own channel",
+						"channel_%d. Give each its own channel.",
 					level,
 				)),
 			))
@@ -940,8 +942,8 @@ var _ = Describe("Service", func() {
 					"device": plc, "targets": []any{target(nil), target(nil)},
 				}))
 				Expect(svc.Write.Slots(ctx, db, key)).To(HaveExactElements(
-					HaveField("Name", "Main_PLC_1_valve_cmd"),
-					HaveField("Name", "Main_PLC_2_valve_cmd"),
+					HaveField("Default", "Main_PLC_1_valve_cmd"),
+					HaveField("Default", "Main_PLC_2_valve_cmd"),
 				))
 			},
 		)

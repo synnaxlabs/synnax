@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
 import {
   afterEach,
   assert,
@@ -690,10 +690,25 @@ const renderMenuEntry = Component.renderProp((props: List.ItemProps<string>) => 
   </Select.Item>
 ));
 
+const entryMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
+  <Menu.Menu>
+    <Menu.Item itemKey="edit">{`menu for ${keys.join(",")}`}</Menu.Item>
+  </Menu.Menu>
+);
+
+interface MenuSingleProps extends Pick<
+  Select.SingleProps<string, MenuEntry>,
+  "hasMenu" | "closeOnMenuItem"
+> {
+  searchable?: boolean;
+}
+
 const MenuSingle = ({
   hasMenu,
-}: Pick<Select.SingleProps<string, MenuEntry>, "hasMenu">): ReactElement => {
-  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+  closeOnMenuItem,
+  searchable = false,
+}: MenuSingleProps): ReactElement => {
+  const { data, getItem, search } = List.useStaticData<string, MenuEntry>({
     data: MENU_ENTRIES,
   });
   const [value, setValue] = useState<string>();
@@ -706,12 +721,10 @@ const MenuSingle = ({
         onChange={setValue}
         resourceName="Entry"
         initialHover={1}
+        onSearch={searchable ? search : undefined}
         hasMenu={hasMenu}
-        menu={({ keys }) => (
-          <Menu.Menu>
-            <Menu.Item itemKey="edit">{`menu for ${keys.join(",")}`}</Menu.Item>
-          </Menu.Menu>
-        )}
+        closeOnMenuItem={closeOnMenuItem}
+        menu={entryMenu}
       >
         {renderMenuEntry}
       </Select.Single>
@@ -719,15 +732,199 @@ const MenuSingle = ({
   );
 };
 
-const openMenuSingle = async (
-  props: Pick<Select.SingleProps<string, MenuEntry>, "hasMenu"> = {},
-): Promise<void> => {
+interface ChosenSingleProps extends Pick<
+  Select.SingleProps<string, MenuEntry>,
+  "value" | "preview" | "triggerProps"
+> {}
+
+const ChosenSingle = ({
+  value,
+  preview,
+  triggerProps,
+}: ChosenSingleProps): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: MENU_ENTRIES,
+  });
+  return (
+    <Shortcut.Provider>
+      <Select.Single<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value={value}
+        onChange={() => {}}
+        resourceName="Entry"
+        preview={preview}
+        triggerProps={{ menu: entryMenu, ...triggerProps }}
+      >
+        {renderMenuEntry}
+      </Select.Single>
+    </Shortcut.Provider>
+  );
+};
+
+const ChosenMultiple = (): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: MENU_ENTRIES,
+  });
+  return (
+    <Shortcut.Provider>
+      <Select.Multiple<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value={["1", "2"]}
+        onChange={() => {}}
+        resourceName="Entry"
+        style={{ width: 600 }}
+        triggerProps={{ menu: entryMenu }}
+      >
+        {renderMenuEntry}
+      </Select.Multiple>
+    </Shortcut.Provider>
+  );
+};
+
+const LABEL_ENTRIES: MenuEntry[] = [
+  { key: "a", name: "Passed" },
+  { key: "b", name: "Aborted" },
+];
+
+const renderLabelEntry = Component.renderProp((props: List.ItemProps<string>) => (
+  <Select.Item {...props}>
+    <Text.Text>{LABEL_ENTRIES.find((e) => e.key === props.itemKey)?.name}</Text.Text>
+  </Select.Item>
+));
+
+interface LabelMenuProps {
+  onLabel: (key: string) => void;
+}
+
+const LabelMenu = ({ onLabel }: LabelMenuProps): ReactElement => {
+  const { data, getItem, search } = List.useStaticData<string, MenuEntry>({
+    data: LABEL_ENTRIES,
+  });
+  return (
+    <Menu.Menu>
+      <Menu.Sub itemKey="labels" textValue="Labels">
+        <Menu.SubTrigger>Labels</Menu.SubTrigger>
+        <Select.Frame<string, MenuEntry>
+          data={data}
+          getItem={getItem}
+          value={undefined}
+          onChange={onLabel}
+          initialHover={0}
+        >
+          <Select.Dialog surface="menu" filtered aria-label="Labels">
+            <Select.Body<string> resourceName="label" onSearch={search}>
+              {renderLabelEntry}
+            </Select.Body>
+          </Select.Dialog>
+        </Select.Frame>
+      </Menu.Sub>
+    </Menu.Menu>
+  );
+};
+
+interface LabeledSingleProps extends LabelMenuProps {
+  onChange: (key: string) => void;
+}
+
+const LabeledSingle = ({ onChange, onLabel }: LabeledSingleProps): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: MENU_ENTRIES,
+  });
+  const menu = (): ReactElement => <LabelMenu onLabel={onLabel} />;
+  return (
+    <Shortcut.Provider>
+      <Select.Single<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value="1"
+        onChange={onChange}
+        resourceName="Entry"
+        initialHover={1}
+        menu={menu}
+        triggerProps={{ menu }}
+      >
+        {renderMenuEntry}
+      </Select.Single>
+    </Shortcut.Provider>
+  );
+};
+
+const openMenuSingle = async (props: MenuSingleProps = {}): Promise<void> => {
   await renderThemed(<MenuSingle {...props} />);
   await userEvent.click(page.getByRole("button", { name: "Entry" }));
   await expect.element(page.getByRole("option", { name: "Second" })).toBeVisible();
 };
 
+const LONG_ENTRIES: MenuEntry[] = [
+  { key: "long", name: "A name wider than its field" },
+];
+
+const LongMultiple = ({ style }: { style: CSSProperties }): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: LONG_ENTRIES,
+  });
+  return (
+    <div data-testid="field" style={style}>
+      <Select.Multiple<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value={["long"]}
+        onChange={() => {}}
+        resourceName="entry"
+      >
+        {renderMenuEntry}
+      </Select.Multiple>
+    </div>
+  );
+};
+
+// A field too narrow for the name, with a select that fits its content.
+const NARROW: CSSProperties = { display: "flex", width: 160 };
+
+const renderLongMultiple = async (
+  style: CSSProperties,
+): Promise<{ field: HTMLElement; group: HTMLElement; count: HTMLElement }> => {
+  const { container } = await renderThemed(<LongMultiple style={style} />);
+  const field = container.querySelector<HTMLElement>("[data-testid=field]");
+  const group = container.querySelector<HTMLElement>(`.${CSS.B("tags")}`);
+  const count = container.querySelector<HTMLElement>(`.${CSS.BE("tags", "more")}`);
+  assert(field != null && group != null && count != null);
+  return { field, group, count };
+};
+
 describe("Select", () => {
+  describe("multiple select of one long name", () => {
+    it("should count the item, not go blank, when its name does not fit", async () => {
+      const { field, group, count } = await renderLongMultiple(NARROW);
+      await expect.poll(() => count.dataset.count).toBe("1");
+      // A group that shrinks to its count does so after the count shows.
+      await scheduler.nextFrame();
+      await scheduler.nextFrame();
+      expect(computed(count, "visibility")).toBe("visible");
+      const text = getComputedStyle(count, "::after").content;
+      expect(text.replace(/"\s*"/g, "")).toBe('"1 entry"');
+      expect(group.offsetWidth).toBe(field.offsetWidth);
+    });
+
+    it("should show the name again when its field widens", async () => {
+      const { field, count } = await renderLongMultiple(NARROW);
+      await expect.poll(() => count.dataset.count).toBe("1");
+      field.style.width = "400px";
+      await expect.poll(() => count.dataset.count).toBeUndefined();
+    });
+
+    it("should fill a field wider than its tag", async () => {
+      const { field, group } = await renderLongMultiple({ width: 400 });
+      // The group fills its field until its fit sets the width it asks for.
+      await expect
+        .poll(() => group.style.getPropertyValue("--lyra-tags-full"))
+        .not.toBe("");
+      expect(group.offsetWidth).toBe(field.offsetWidth);
+    });
+  });
+
   describe("described options", () => {
     it("should put the icon beside the name and the description under it", async () => {
       const [{ icon, name, description }] = await renderDescribedOptions();
@@ -837,6 +1034,13 @@ describe("Select", () => {
         .querySelector(".lyra-dialog-views")
         ?.classList.contains("lyra--pack");
 
+    it("should give its name to its list", async () => {
+      await openStage("dialog");
+      await expect
+        .element(page.getByRole("listbox", { name: "Stage", exact: true }))
+        .toBeVisible();
+    });
+
     it("should pick with the arrow keys and Enter, and not filter as the user types", async () => {
       const onChange = await openStage("menu");
       await userEvent.keyboard("b");
@@ -898,6 +1102,37 @@ describe("Select", () => {
       expect(computed(surface, "background-color")).toBe(
         resolve("color-mix(in srgb, var(--pluto-gray-l0) 94%, transparent)"),
       );
+    });
+
+    it("should cap a modal at the height of a dropdown", async () => {
+      const keys = Array.from({ length: 30 }, (_, i) => String(i));
+      const heightOf = async (variant: Dialog.Variant): Promise<number> => {
+        const { unmount } = await renderThemed(
+          <Select.Simple<string>
+            resourceName="level"
+            value="0"
+            onChange={vi.fn()}
+            variant={variant}
+          >
+            {keys.map((key) => (
+              <Select.Item key={key} itemKey={key}>
+                Level {key}
+              </Select.Item>
+            ))}
+          </Select.Simple>,
+        );
+        await userEvent.click(page.getByRole("button", { name: /^Level/ }));
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        const surface = document.querySelector<HTMLElement>(
+          `.${CSS.BE("dialog", "dialog")}`,
+        );
+        assert(surface != null);
+        await placed(surface);
+        const { offsetHeight } = surface;
+        await unmount();
+        return offsetHeight;
+      };
+      expect(await heightOf("modal")).toBe(await heightOf("floating"));
     });
   });
 
@@ -1847,6 +2082,20 @@ describe("Select", () => {
         .toBeVisible();
     });
 
+    it("should keep the focus in the search after a right click and Escape", async () => {
+      await openMenuSingle({ searchable: true });
+      const search = page.getByRole("textbox");
+      await expect.element(search).toHaveFocus();
+      await userEvent.click(page.getByRole("option", { name: "Second" }), {
+        button: "right",
+      });
+      const item = page.getByRole("menuitem", { name: "menu for 2" });
+      await expect.element(item).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(search).toHaveFocus();
+    });
+
     it("should leave an option that hasMenu refuses to the platform", async () => {
       const prevented = vi.fn();
       const record = (e: MouseEvent): void => prevented(e.defaultPrevented);
@@ -1861,6 +2110,272 @@ describe("Select", () => {
       // With no menu open, Escape closes the dialog.
       await userEvent.keyboard("{Escape}");
       await expect.element(second).not.toBeInTheDocument();
+    });
+  });
+
+  describe("menu of a chosen item", () => {
+    it("should open over the trigger of a single select and leave the options closed", async () => {
+      await renderThemed(<ChosenSingle value="1" />);
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 1" }))
+        .toBeVisible();
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
+    });
+
+    it("should give a single select with no value no menu", async () => {
+      await renderThemed(<ChosenSingle />);
+      await userEvent.click(page.getByRole("button", { name: "Entry" }), {
+        button: "right",
+      });
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should open over the tag that the pointer is on", async () => {
+      await renderThemed(<ChosenMultiple />);
+      await userEvent.click(page.getByText("Second", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 2" }))
+        .toBeVisible();
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a trigger with a menu", () => {
+    it("should open the menu of the chosen item while it is read-only", async () => {
+      await renderThemed(<ChosenSingle value="1" preview />);
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 1" }))
+        .toBeVisible();
+    });
+
+    it("should open no menu when it shows only an icon", async () => {
+      await renderThemed(
+        <ChosenSingle
+          value="1"
+          triggerProps={{ iconOnly: true, icon: <Icon.Device /> }}
+        />,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Entry" }), {
+        button: "right",
+      });
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should close its open options after an item of the menu acts", async () => {
+      await renderThemed(<ChosenSingle value="1" />);
+      const trigger = page.getByRole("button", { name: /First/ });
+      await userEvent.click(trigger);
+      const option = page.getByRole("option", { name: "Second" });
+      await expect.element(option).toBeVisible();
+      await userEvent.click(trigger, { button: "right" });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await expect.element(item).toBeVisible();
+      await expect.element(option).toBeVisible();
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(option).not.toBeInTheDocument();
+    });
+  });
+
+  describe("keys in a select of a menu", () => {
+    it.each(["the options", "the trigger"])(
+      "should not reach the open options from a menu over %s",
+      async (over) => {
+        const onChange = vi.fn();
+        const onLabel = vi.fn();
+        await renderThemed(<LabeledSingle onChange={onChange} onLabel={onLabel} />);
+        const trigger = page.getByRole("button", { name: /First/ });
+        await userEvent.click(trigger);
+        const option = page.getByRole("option", { name: "Second" });
+        await expect.element(option).toBeVisible();
+        await userEvent.click(over === "the trigger" ? trigger : option, {
+          button: "right",
+        });
+        await userEvent.click(page.getByRole("menuitem", { name: "Labels" }));
+        await userEvent.fill(page.getByPlaceholder("Search labels..."), "abort");
+        await expect
+          .element(page.getByRole("option", { name: "Passed" }))
+          .not.toBeInTheDocument();
+        await userEvent.keyboard("{Enter}");
+        await expect.poll(() => onLabel.mock.calls.map(([key]) => key)).toEqual(["b"]);
+        expect(onChange).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should reach the options again once the menu closes", async () => {
+      const onChange = vi.fn();
+      await renderThemed(<LabeledSingle onChange={onChange} onLabel={() => {}} />);
+      await userEvent.click(page.getByRole("button", { name: /First/ }));
+      const option = page.getByRole("option", { name: "Second" });
+      await expect.element(option).toBeVisible();
+      await userEvent.click(option, { button: "right" });
+      const item = page.getByRole("menuitem", { name: "Labels" });
+      await expect.element(item).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => onChange.mock.calls.map(([key]) => key)).toEqual(["2"]);
+    });
+  });
+
+  // A select in a list item would otherwise select that item too.
+  describe("a click on an item of a menu", () => {
+    it("should not reach the elements around a trigger", async () => {
+      const handleClick = vi.fn();
+      await renderThemed(
+        <div onClick={handleClick}>
+          <ChosenSingle value="1" />
+        </div>,
+      );
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+
+    it("should not reach the elements around the select of an option", async () => {
+      const handleClick = vi.fn();
+      await renderThemed(
+        <div onClick={handleClick}>
+          <MenuSingle />
+        </div>,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Entry" }));
+      await expect.element(page.getByRole("option", { name: "Second" })).toBeVisible();
+      handleClick.mockClear();
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      const item = page.getByRole("menuitem", { name: "menu for 2" });
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("closeOnMenuItem", () => {
+    it.each([
+      { closeOnMenuItem: true, open: 0 },
+      { closeOnMenuItem: false, open: 1 },
+    ])(
+      "should leave $open dialogs open after an item acts with $closeOnMenuItem",
+      async ({ closeOnMenuItem, open }) => {
+        await openMenuSingle({ closeOnMenuItem });
+        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+        await userEvent.click(page.getByRole("menuitem", { name: "menu for 2" }));
+        await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+        await expect
+          .poll(() => page.getByRole("option", { name: "Second" }).elements())
+          .toHaveLength(open);
+      },
+    );
+  });
+});
+
+describe("trigger with a status", () => {
+  const single = (
+    value: string,
+    triggerProps?: Select.SingleTriggerProps,
+  ): ReactElement => (
+    <Select.Simple<string>
+      value={value}
+      onChange={() => {}}
+      resourceName="port"
+      triggerProps={{ icon: <Icon.Device />, ...triggerProps }}
+    >
+      <Select.Item itemKey="1">Port 1</Select.Item>
+    </Select.Simple>
+  );
+
+  const multiple = (value: string[]): ReactElement => (
+    <Select.Simple<string>
+      multiple
+      value={value}
+      onChange={() => {}}
+      resourceName="port"
+    >
+      <Select.Item itemKey="1">Port 1</Select.Item>
+    </Select.Simple>
+  );
+
+  /** @returns the trigger of the control in a field that shows the status, if any. */
+  const renderTrigger = async (
+    control: ReactElement,
+    status?: "error" | "warning",
+  ): Promise<HTMLElement> => {
+    const { container } = await renderThemed(
+      <Input.Item showLabel={false} showHelpText={false} status={status} helpText="Bad">
+        {control}
+      </Input.Item>,
+    );
+    const trigger = container.querySelector<HTMLElement>(".lyra-dialog__trigger");
+    assert(trigger != null);
+    return trigger;
+  };
+
+  /** @returns the text color of the trigger and of each part in it. */
+  const colors = (trigger: HTMLElement): string[] =>
+    [trigger, ...trigger.querySelectorAll("*")].map((el) => computed(el, "color"));
+
+  describe.each(["error", "warning"] as const)("%s", (status) => {
+    it.each([
+      ["a select", single("1")],
+      ["an empty select", single("")],
+      ["a multiple select", multiple(["1"])],
+      ["an empty multiple select", multiple([])],
+    ])("should show on the border of %s, not on its value", async (_, control) => {
+      const plain = colors(await renderTrigger(control));
+      const trigger = await renderTrigger(control, status);
+      expect(colors(trigger)).toEqual(plain);
+      const border = (): string => computed(trigger, "border-top-color");
+      expect(border()).toBe(resolve(`var(--pluto-${status}-z)`));
+      await userEvent.hover(trigger);
+      expect(colors(trigger)).toEqual(plain);
+      expect(border()).toBe(resolve(`var(--pluto-${status}-p1)`));
+    });
+
+    it("should dim a disabled select", async () => {
+      const trigger = await renderTrigger(single("1", { disabled: true }), status);
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-disabled)"));
+    });
+
+    it("should color a shadow select, which has no border", async () => {
+      const control = single("1", { variant: "shadow" });
+      const plain = computed(await renderTrigger(control), "color");
+      const marked = computed(await renderTrigger(control, status), "color");
+      expect(marked).not.toBe(plain);
+    });
+
+    it("should keep the text color of a custom trigger that is a field", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger field status={status}>
+            Port 1
+          </Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-color)"));
+      expect(computed(trigger, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-z)`),
+      );
+    });
+
+    it("should color a trigger that is only a button", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger status={status}>Menu</Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).not.toBe(resolve("var(--pluto-text-color)"));
     });
   });
 });

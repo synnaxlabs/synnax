@@ -43,24 +43,22 @@ const CONTENT: Record<Variant, ReactElement> = {
   switch: <Input.Switch value onChange={noop} />,
   setpoint: (
     <Command.NumberField
-      value={25}
+      draft={Command.previewDraft(25)}
       units="°C"
       onSend={send}
       size="small"
       level="h5"
       className={FIELD}
-      compact
     />
   ),
   select: (
     <Command.SelectField
-      value="auto"
+      draft={Command.previewDraft("auto")}
       options={OPTIONS}
       onSend={send}
       size="small"
       level="h5"
       className={FIELD}
-      compact
     />
   ),
 };

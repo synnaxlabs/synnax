@@ -1,0 +1,72 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/telem"
+
+@cpp output "client/cpp/defaults"
+
+Key = uuid
+
+Units enum {
+    volts = "Volts"
+    amps  = "Amps"
+}
+
+Mode enum {
+    off = 0
+    on  = 1
+}
+
+Param struct {
+    name string
+}
+
+Params Param[]
+
+Signal union on kind {
+    none {}
+    level {
+        value float64
+    }
+}
+
+Point struct {
+    x float64 = 0
+    y float64 = 0
+}
+
+Port uint16
+
+Label string
+
+Config struct {
+    key       uuid = create
+    parent    Key = create
+    id        string = create
+    enabled   bool = false
+    units     Units = volts
+    mode      Mode = off
+    name      string = ""
+    label     Label = "a"
+    port      Port = 5
+    params    Params = []
+    metadata  map<string, string> = {}
+    args      record = {}
+    data      bytes = ""
+    sep       string = "\u0001F"
+    count     int32 = 7
+    limit     telem.Size = 1024
+    data_type telem.DataType = "float32"
+    origin    Point = {}
+    corner    Point = { x = 1, y = 2 }
+    signal    Signal = none
+    tolerance float64 = 0.0000001
+    duration  telem.TimeSpan = 0
+    time      telem.TimeStamp = now
+}

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, serial, type Synnax } from "@synnaxlabs/client";
-import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -21,8 +20,8 @@ import {
   setFraming,
   setPrefix,
 } from "./icd";
-import { type Connection, connectServerScript } from "./server";
-import { fieldItem, recordTask, setText, type TaskShot } from "./task";
+import { type Connection, connectServerScript, type Server } from "./server";
+import { recordTask, setText, type TaskShot } from "./task";
 
 /**
  * The integrations of the serial, TCP, and UDP devices. A video enables only these, so
@@ -30,51 +29,57 @@ import { fieldItem, recordTask, setText, type TaskShot } from "./task";
  */
 export const INTEGRATIONS = ["serial", "tcp", "udp"];
 
-/** section returns the form section with the given title. */
-const section = (scope: Locator, title: string): Locator =>
-  scope
-    .locator(".lyra-form-section")
-    .filter({ has: scope.page().getByRole("heading", { name: title, exact: true }) })
-    .first();
+/**
+ * The simulated serial device's link. The rack row shows it, and serial entries record
+ * one at a time, so one fixed path is safe.
+ */
+const SERIAL_PORT = "/tmp/ttyUSB0";
 
-/** The scale of the serial docs, on the port that the docs name. */
-export const SCALE: Connection = {
+/** The port of the simulated TCP device, which the TCP docs name. */
+const TCP_PORT = 4001;
+
+/** The scale of the serial docs, on a simulated port. */
+export const SCALE: Server = {
+  server: { protocol: "serial", path: SERIAL_PORT },
   command: "Connect serial device",
   title: "Serial device",
   name: "Scale",
   treePrefix: "serial_port:",
   fill: async (session, modal) => {
-    await setText(session, modal, "Port", "/dev/ttyUSB0");
+    await setText(session, modal, "Serial port", SERIAL_PORT);
     await setText(session, modal, "Baud rate", "115200");
   },
 };
 
-/** The gas analyzer of the TCP docs, at the address that the docs name. */
-export const GAS_ANALYZER: Connection = {
+/** The gas analyzer of the TCP docs, on the port that the docs name. */
+export const GAS_ANALYZER: Server = {
+  server: { protocol: "tcp", port: TCP_PORT },
   command: "Connect TCP device",
   title: "TCP device",
   name: "Gas analyzer",
   treePrefix: "tcp_server:",
   fill: async (session, modal) => {
-    await setText(session, modal, "Host", "192.168.1.20");
-    await setText(session, modal, "Port", "4001");
+    await setText(session, modal, "Host", "127.0.0.1");
+    await setText(session, modal, "Port", String(TCP_PORT));
   },
 };
 
-/** The flow controller of the UDP docs, at the addresses that the docs name. */
+/**
+ * The flow controller of the UDP docs, at the addresses that the docs name. Its
+ * connection test passes with no device.
+ */
 export const FLOW_CONTROLLER: Connection = {
   command: "Connect UDP device",
   title: "UDP device",
   name: "Flow controller",
   treePrefix: "udp_socket:",
   fill: async (session, modal) => {
-    await setText(session, section(modal, "Local"), "Port", "5006");
-    await session.click(fieldItem(modal, "Remote address").getByRole("checkbox"));
-    const remote = section(modal, "Remote");
-    await session.waitFor(fieldItem(remote, "Host"));
-    await session.hold(400);
-    await setText(session, remote, "Host", "192.168.1.30");
-    await setText(session, remote, "Port", "5005");
+    await setText(session, modal, "Port", "5006");
+    await setText(session, modal, "Send to", "192.168.1.30");
+    // The second port is on the line of the address that the socket sends to.
+    await session.click(modal.getByLabel(/^Port/).nth(1));
+    await session.type("5005");
+    await session.hold(300);
   },
 };
 
@@ -90,7 +95,7 @@ const openWide = async (session: capture.CaptureSession): Promise<void> => {
  * wide enough to show the full name and address of the new device.
  */
 export const connectScript = (
-  connection: Connection,
+  connection: Connection | Server,
   options?: { palette?: boolean },
 ): ((session: capture.CaptureSession) => Promise<void>) =>
   connectServerScript(connection, openWide, options);
@@ -112,12 +117,6 @@ export interface Device {
   }>;
 }
 
-/**
- * The simulated serial device's link. The rack row shows it, and serial entries record
- * one at a time, so one fixed path is safe.
- */
-const SERIAL_PORT = "/tmp/ttyUSB0";
-
 /** serialDevice returns a serial port on a simulated serial device. */
 export const serialDevice = (name: string): Device => ({
   make: "serial",
@@ -138,9 +137,6 @@ export const serialDevice = (name: string): Device => ({
     };
   },
 });
-
-/** The port of the simulated TCP device, which the TCP docs name. */
-const TCP_PORT = 4001;
 
 /** tcpDevice returns a TCP server on a simulated TCP device. */
 export const tcpDevice = (name: string): Device => ({

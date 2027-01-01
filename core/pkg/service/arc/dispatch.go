@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -37,14 +36,15 @@ import (
 // a burst of edits produces one rewrite instead of one per edit. A text edit moves the
 // Arc's last edit time only when the transaction commits.
 //
-// A move into another directory takes the Arc into the project of the directory, and a
-// new project alone moves it to the root directory. Apply attaches that change as a
+// A move into another folder takes the Arc into the project of the folder, and a
+// new project alone moves it to the root folder. Apply attaches that change as a
 // batch with an empty dispatch key too. In the same transaction, it moves the Arc's
 // task into the new project and drops from the Arc's channel lists each channel that
 // the new project does not see.
 //
 // Apply returns a validation error when the reduced Arc fails Arc.Validate, or when a
-// rename or a move leaves a name that the directory of the Arc cannot hold.
+// rename, a new handle, or a move leaves a name or a handle that the folder of the
+// Arc cannot hold.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var (
 		sweep, added []Action
@@ -108,34 +108,32 @@ func (w Writer) placeArc(
 	a *Arc,
 ) ([]Action, bool, error) {
 	next := a.Base()
-	from := placement{directory: lo.FromPtr(prev.Directory), project: prev.Project}
-	to := placement{directory: lo.FromPtr(next.Directory), project: next.Project}
-	renamed := next.Name != prev.Name
-	if !renamed && to.directory == from.directory &&
-		sameProject(to.project, from.project) {
+	was, is := baseEntry(prev), baseEntry(next)
+	from, to := was.placement(), is.placement()
+	pathChanged := is.handle != was.handle || to.folder != from.folder ||
+		!sameProject(to.project, from.project)
+	if !pathChanged && is.name == was.name {
 		return nil, false, nil
 	}
-	if next.Directory == nil {
+	if next.Folder == nil {
 		return nil, true, nil
 	}
-	at, err := w.placeEntry(
-		ctx, from, to, renamed, a.ResourceID(), next.Name, a.Type() == TypeModule,
-	)
+	at, err := w.placeEntry(ctx, was, is)
 	if err != nil {
 		return nil, false, err
 	}
 	var added []Action
-	if at.directory != to.directory {
-		added = append(added, NewSetDirectoryAction(
-			SetDirectoryPayload{Directory: at.directory},
+	if at.folder != to.folder {
+		added = append(added, NewSetFolderAction(
+			SetFolderPayload{Folder: at.folder},
 		))
 	}
 	if !sameProject(at.project, to.project) {
 		added = append(added, newArcProjectAction(at.project))
 	}
-	next.Directory, next.Project = &at.directory, at.project
+	next.Folder, next.Project = &at.folder, at.project
 	a.SetBase(next)
-	return added, true, nil
+	return added, pathChanged, nil
 }
 
 func newArcProjectAction(p *project.Key) Action {
@@ -169,7 +167,7 @@ func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
 		w.pathChanges.Add(w.tx, struct{}{})
 		return
 	}
-	if module && containsTextEdit(acts) {
+	if module && (containsTextEdit(acts) || followsUnit(acts)) {
 		w.editedModules.Add(w.tx, key)
 	}
 }
@@ -203,11 +201,16 @@ type syncKey struct {
 }
 
 // resync stores the channel lists of an Arc's compile and, unless k is a fill, rewrites
-// an automation's task config or a module's compile status from its content. It runs on
-// the task-sync debouncer and compiles the stored Arc before its transaction opens.
+// an automation's task config or a module's compile status from its content. It then
+// also makes an Arc that does the same with the units it ignores follow them. It runs
+// on the task-sync debouncer and compiles the stored Arc before its transaction opens.
 func (s *Service) resync(ctx context.Context, k syncKey) {
+	settle := s.settle
+	if k.fill {
+		settle = nil
+	}
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
-		b, err := s.Build(ctx, k.arc)
+		b, err := s.build(ctx, k.arc, settle)
 		if errors.Is(err, resolver.ErrLookupsChanged) {
 			trigger(s.cfg.L, s.taskSync, k)
 			return nil
@@ -238,6 +241,27 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			return s.NewWriter(tx).sync(ctx, a, b)
 		})
 	})
+}
+
+// StoreLists stores the channel lists of every Arc in tx from its stored text. An Arc
+// that does not compile keeps its lists.
+func (s *Service) StoreLists(ctx context.Context, tx gorp.Tx) error {
+	var arcs []Arc
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, a := range arcs {
+		base := a.Base()
+		b, err := s.buildIn(ctx, tx, new(resolver.Lookups), base.Key)
+		if err != nil {
+			return err
+		}
+		if err = w.syncKeys(ctx, base, b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FillLists schedules a fill of the channel lists of every stored Arc from its stored

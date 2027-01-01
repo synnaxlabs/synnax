@@ -7,6 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+Name = string {
+    @doc value   """
+        is the name that a person gives a record. The Core refuses to store one that is
+        empty, that is only whitespace, or that has whitespace at its start or end.
+    """
+    @go validate pattern "^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$" "Name must contain text and must not start or end with a space"
+}
+
 Type enum {
     arc              = "arc" {
         @doc value "identifies an Arc module."
@@ -85,7 +93,6 @@ Type enum {
     ni_chassis       = "ni_chassis"
     ni_device        = "ni_device"
     opcua_server     = "opcua_server"
-    arc_directory    = "arc_directory"
     secret           = "secret" {
         @doc value "identifies a secret."
     }
@@ -152,9 +159,13 @@ Type enum {
     text_style       = "text_style" {
         @doc value "identifies a text style."
     }
+    arc_folder       = "arc_folder" {
+        @doc value "identifies a folder of Arcs."
+    }
 
-    @doc value           "is the type of the resource."
-    @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
+    @doc value             "is the type of the resource."
+    @removed arc_directory "v63_rename_arc_directory_statuses" "v63_rename_arc_directory_policy_objects" "v63_rename_arc_directory_tabs" "v63_rename_arc_directory_view_owners"
+    @removed range_alias   "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
 }
 
 ID struct {

@@ -64,12 +64,30 @@ cc_test(
 )
 
 cc_test(
+    name = "message_limit_test",
+    size = "small",
+    srcs = ["message_limit_test.cpp"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":grpc",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "tls_test",
     size = "small",
     srcs = ["tls_test.cpp"],
     data = [
+        "//freighter/cpp/grpc/testutil:test_both_cas_cert.pem",
         "//freighter/cpp/grpc/testutil:test_ca_cert.pem",
         "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_cross_signed_chain_cert.pem",
         "//freighter/cpp/grpc/testutil:test_invalid_utf8_cert.pem",
         "//freighter/cpp/grpc/testutil:test_key.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
@@ -79,6 +97,11 @@ cc_test(
         "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_key.pem",
         "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_cert.pem",
         "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_new_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_new_ca_chain_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_old_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_old_ca_chain_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_replaced_ca_leaf_key.pem",
         "//freighter/cpp/grpc/testutil:test_rsa_ca_cert.pem",
         "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_cert.pem",
         "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_key.pem",

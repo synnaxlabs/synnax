@@ -20,7 +20,7 @@ import {
   reconnectEdge,
   removeEdge,
   removeNode,
-  setDirectory,
+  setFolder,
   setNode,
   setNodeInputs,
   setNodePosition,
@@ -44,7 +44,7 @@ const sameEndpoints = (a: ir.Edge, source: ir.Handle, target: ir.Handle): boolea
 
 const wrongMode = (state: Draft<Arc>, edit: string): Error =>
   new Error(
-    `${state.name} is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
+    `"${state.name}" is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
   );
 
 // graphSourceOf returns the source of a graph-mode Arc, throwing for a text-mode one.
@@ -139,14 +139,14 @@ const handlers: Handlers = {
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldNode = actions.snapshotDraft(graph.nodes[idx]);
     const oldInputs = actions.snapshotDraft(graph.inputs[payload.key]);
+    const touches = (e: ir.Edge): boolean =>
+      e.source.node === payload.key || e.target.node === payload.key;
     const removedEdges = graph.edges
-      .filter((e) => e.source.node === payload.key || e.target.node === payload.key)
+      .filter(touches)
       .map((e) => actions.snapshotDraft(e));
     graph.nodes.splice(idx, 1);
     delete graph.inputs[payload.key];
-    graph.edges = graph.edges.filter(
-      (e) => e.source.node !== payload.key && e.target.node !== payload.key,
-    );
+    graph.edges = graph.edges.filter((e) => !touches(e));
     const inverse: Action[] = [setNode({ node: oldNode })];
     if (oldInputs != null)
       inverse.push(setNodeInputs({ key: payload.key, inputs: oldInputs }));
@@ -208,13 +208,18 @@ const handlers: Handlers = {
     text.doc.deletes = text.doc.deletes.filter((d) => !forget.has(idToString(d.id)));
     return { inverse: [], targets: [] };
   },
-  setDirectory: (state, payload) => {
-    const oldDirectory = state.directory;
-    state.directory = payload.directory;
+  setFolder: (state, payload) => {
+    const oldFolder = state.folder;
+    state.folder = payload.folder;
     return {
-      inverse: oldDirectory == null ? [] : [setDirectory({ directory: oldDirectory })],
+      inverse: oldFolder == null ? [] : [setFolder({ folder: oldFolder })],
       targets: [state.key],
     };
+  },
+  // No inverse: an undo would change what each number means with nothing on screen.
+  followUnit: (state, payload) => {
+    state.units = state.units.filter((u) => u.channel !== payload.channel);
+    return { inverse: [], targets: [state.key] };
   },
   ...actions.createPathHandlers(applyPath),
 };
@@ -245,11 +250,12 @@ export const createOf = (action: Action) =>
 // isUndoable reports whether an action should push onto the undo stack. Graph mutations
 // are user-driven and undoable; collaborative text edits are not (they carry no inverse
 // and belong to the CRDT, not the graph undo stack), nor is the server's tombstone
-// reclamation.
+// reclamation, nor a change of the unit that numbers are in.
 export const isUndoable = (action: Action): boolean =>
   action.type !== "insert_char" &&
   action.type !== "delete_char" &&
-  action.type !== "forget_chars";
+  action.type !== "forget_chars" &&
+  action.type !== "follow_unit";
 
 /** Drops each move of a node that a later one replaces. */
 export const compact = (list: Action[]): Action[] =>
@@ -264,9 +270,7 @@ export const compact = (list: Action[]): Action[] =>
 // gesture; classifying them all as "move" collapses them into one undoable.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
-  const hasMove = actions.some((a) => a.type === "set_node_position");
-  const onlyMove = actions.every((a) => a.type === "set_node_position");
-  if (hasMove && onlyMove) return "move";
+  if (actions.every((a) => a.type === "set_node_position")) return "move";
   if (actions.length === 1) return actions[0].type;
   return "transaction";
 };

@@ -59,7 +59,9 @@ const createStreamedClient = async (recordCap?: number) => {
     framer: frames,
     cache,
     channels: cache.createTable({ name: "channels" }),
+    groups: cache.createTable({ name: "folders" }),
     statuses,
+    lookUpChannels: async () => [],
   });
   await cache.ensureStreaming();
   return { stream, tasks, statuses };
@@ -146,6 +148,7 @@ describe("task.Client", () => {
     const untyped = (tasks: task.Client, config: record.Unknown): task.Task =>
       tasks.sugar({
         key: KEY,
+        handle: "alert",
         name: "alert",
         type: "pagerduty_alert",
         config,
@@ -197,6 +200,7 @@ describe("task.Client", () => {
     const createSlots = async () => {
       let stored: task.Payload = {
         key: KEY,
+        handle: "read",
         name: "read",
         type: "test",
         configHash: "1",
@@ -227,7 +231,9 @@ describe("task.Client", () => {
         framer: {} as framer.Client,
         cache,
         channels,
+        groups: cache.createTable({ name: "folders" }),
         statuses: new status.Client({ unary, cache }),
+        lookUpChannels: async () => [],
       });
       await cache.ensureStreaming();
       vi.useFakeTimers();
@@ -324,6 +330,7 @@ describe("Task", () => {
   it("should carry every stored field in its payload", () => {
     const payload: task.Payload = {
       key: "0a7d3c2e-6f1b-4c5d-9e8f-1a2b3c4d5e6f",
+      handle: "t",
       rack: 1,
       project: "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b",
       name: "t",
@@ -352,6 +359,7 @@ describe("Task", () => {
       const tsk = new task.Task(
         {
           key: "1",
+          handle: "t",
           rack: 1,
           name: "t",
           type: "x",

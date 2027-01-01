@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,20 +136,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Chassis, err = chassis.OpenService(ctx, hardware.Config{
+	hw := hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Chassis) {
+	}
+	if s.Chassis, err = chassis.OpenService(ctx, hw); !ok(err, s.Chassis) {
 		return nil, err
 	}
-	if s.Devices, err = device.OpenService(ctx, hardware.Config{
-		DB:              cfg.DB,
-		Status:          cfg.Status,
-		Signals:         cfg.Signals,
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Devices) {
+	if s.Devices, err = device.OpenService(ctx, hw); !ok(err, s.Devices) {
 		return nil, err
 	}
 	s.Chassis.OnProjectSet(s.Devices.FollowChassis)
@@ -241,7 +237,12 @@ func (s *Service) analogReadServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 			analogReadSamplesMigration,
 		},
-		Points:          analogReadPoints,
+		Points: analogReadPoints,
+		Placement: &config.Placement[*AnalogReadConfig]{
+			Place:   placer{s}.analogRead,
+			Beside:  placer{s}.beside,
+			Sharing: config.SharedAcrossTasks,
+		},
 		Slots:           s.analogReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_read",
@@ -276,14 +277,17 @@ func (s *Service) analogReadServiceConfig(
 				ctx, snap, cfg.Instrumentation, name, list, analogInputs(c),
 			)
 		},
-		UpgradeEntry: fitAnalogRead,
-		ValidateEntry: func(c *AnalogReadConfig) error {
-			v := validate.New()
-			v.Exec(c.Validate)
-			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-			return v.Error()
-		},
+		UpgradeEntry:  fitAnalogRead,
+		ValidateSave:  (*AnalogReadConfig).ValidateSave,
+		ValidateEntry: validateAnalogRead,
 	}
+}
+
+func validateAnalogRead(c *AnalogReadConfig) error {
+	v := validate.New()
+	v.Exec(c.Validate)
+	v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+	return v.Error()
 }
 
 // analogWriteServiceConfig returns the config of the store of analog write tasks.
@@ -299,7 +303,12 @@ func (s *Service) analogWriteServiceConfig(
 			v4.AnalogWriteMigration,
 			gorp.DanglingMigration(danglingDevices),
 		},
-		Points:          analogWritePoints,
+		Points: analogWritePoints,
+		Placement: &config.Placement[*AnalogWriteConfig]{
+			Place:   placer{s}.analogWrite,
+			Beside:  placer{s}.beside,
+			Sharing: config.NotShared,
+		},
 		Slots:           s.analogWriteSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_write",
@@ -356,7 +365,12 @@ func (s *Service) counterReadServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 			counterReadSamplesMigration,
 		},
-		Points:          counterReadPoints,
+		Points: counterReadPoints,
+		Placement: &config.Placement[*CounterReadConfig]{
+			Place:   placer{s}.counterRead,
+			Beside:  placer{s}.beside,
+			Sharing: config.SharedAcrossTasks,
+		},
 		Slots:           s.counterReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_counter_read",
@@ -392,14 +406,17 @@ func (s *Service) counterReadServiceConfig(
 				ctx, snap, cfg.Instrumentation, name, list, counterInputs(c),
 			)
 		},
-		UpgradeEntry: fitCounterRead,
-		ValidateEntry: func(c *CounterReadConfig) error {
-			v := validate.New()
-			v.Exec(c.Validate)
-			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-			return v.Error()
-		},
+		UpgradeEntry:  fitCounterRead,
+		ValidateSave:  (*CounterReadConfig).ValidateSave,
+		ValidateEntry: validateCounterRead,
 	}
+}
+
+func validateCounterRead(c *CounterReadConfig) error {
+	v := validate.New()
+	v.Exec(c.Validate)
+	v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+	return v.Error()
 }
 
 // digitalReadServiceConfig returns the config of the store of digital read tasks, whose
@@ -416,7 +433,12 @@ func (s *Service) digitalReadServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 			digitalReadSamplesMigration,
 		},
-		Points:          digitalReadPoints,
+		Points: digitalReadPoints,
+		Placement: &config.Placement[*DigitalReadConfig]{
+			Place:   placer{s}.digitalRead,
+			Beside:  placer{s}.beside,
+			Sharing: config.SharedAcrossTasks,
+		},
 		Slots:           s.digitalReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_read",
@@ -436,6 +458,7 @@ func (s *Service) digitalReadServiceConfig(
 		),
 		HashedTables: device.HashedTables(),
 		UpgradeEntry: fitDigitalRead,
+		ValidateSave: (*DigitalReadConfig).ValidateSave,
 		ValidateEntry: func(c *DigitalReadConfig) error {
 			v := validate.New()
 			v.Exec(c.Validate)
@@ -458,7 +481,12 @@ func (s *Service) digitalWriteServiceConfig(
 			v4.DigitalWriteMigration,
 			gorp.DanglingMigration(danglingDevices),
 		},
-		Points:          digitalWritePoints,
+		Points: digitalWritePoints,
+		Placement: &config.Placement[*DigitalWriteConfig]{
+			Place:   placer{s}.digitalWrite,
+			Beside:  placer{s}.beside,
+			Sharing: config.NotShared,
+		},
 		Slots:           s.digitalWriteSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_write",

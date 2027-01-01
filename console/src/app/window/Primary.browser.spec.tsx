@@ -7,14 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { project, Synnax } from "@synnaxlabs/client";
-import { createTestClient, TEST_CREDENTIALS } from "@synnaxlabs/client/testutil";
+import { type channel, type project, type Synnax, video } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  newVirtualChannel,
+  TEST_CREDENTIALS,
+} from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
-import { Project } from "@synnaxlabs/pluto";
+import { Modal } from "@synnaxlabs/lyra/modal";
+import { Channel, Project } from "@synnaxlabs/pluto";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as z from "zod";
 
 // The full-width top bar is macOS only, so the engine stays the sole variable
 // across host platforms, Linux CI included.
@@ -36,13 +43,21 @@ import { Command } from "@/app/command";
 import { item, mockMenus } from "@/app/menu/testutil";
 import { Panel } from "@/app/panel";
 import { Settings } from "@/app/settings";
+import { Tree } from "@/app/tree";
 import { Window } from "@/app/window";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { Modals } from "@/platform/modals";
+import { focusResource } from "@/platform/panel/testutil";
+import { createTestRange } from "@/platform/range/testutil";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   clickAndSettle,
   type ConsolePreloadedState,
   createConsoleWrapper,
+  getBySelector,
   installPortalRoot,
+  openContextMenu,
   renderSuspended,
   renderWithConsole,
   type TestStore,
@@ -128,8 +143,79 @@ const renderConnected = async (engine: "web" | "tauri"): Promise<Connected> => {
   return { proj, store };
 };
 
+const videoStateZ = z.looseObject({});
+
+// The real worker of a video needs a canvas.
+class VideoStub extends aether.Leaf<typeof videoStateZ> {
+  static readonly TYPE = "video";
+  override schema = videoStateZ;
+}
+
+const REGISTRY = { [VideoStub.TYPE]: VideoStub, ...POINTER_REGISTRY };
+
+const WindowInPointer = inPointer(Window.Window);
+
+const ChannelModal: Modals.Content<{ channelKey: channel.Key }, void> = ({
+  channelKey,
+}) => (
+  <Modal.Frame aria-label="Pick a channel">
+    <Channel.SelectSingle value={channelKey} onChange={vi.fn()} />
+  </Modal.Frame>
+);
+
+const useChannelModal = Modals.create(ChannelModal);
+
+const OpenChannelModal = ({ channelKey }: { channelKey: channel.Key }): ReactNode => {
+  const open = useChannelModal();
+  return <button onClick={() => open({ channelKey })}>Open modal</button>;
+};
+
 describe("Window in the main window", () => {
   installPortalRoot();
+
+  describe("channel selects", () => {
+    it("should open the channel menu in a toolbar and not in a modal", async () => {
+      const ch = await newVirtualChannel(client);
+      const proj = await client.projects.create({ name: uniqueName("select") });
+      const { key } = await client.videos.create({
+        project: proj.key,
+        name: uniqueName("video"),
+        channel: ch.key,
+      });
+      const { wrapper, store } = await createConsoleWrapper({
+        client,
+        preloadedState: withWorkspace(proj.key),
+        additionalRegistry: REGISTRY,
+      });
+      await focusResource(client, store, video.resourceID(key), proj.key);
+      store.dispatch(Session.Nav.showBottom({}));
+      await renderSuspended(
+        <Panel.Context>
+          <Tree.Context>
+            <WindowInPointer />
+            <OpenChannelModal channelKey={ch.key} />
+          </Tree.Context>
+        </Panel.Context>,
+        { wrapper },
+      );
+      const toolbar = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(".console-video-toolbar");
+        assert(el != null);
+        return el;
+      });
+      fireEvent.contextMenu(await within(toolbar).findByText(ch.name));
+      const menu = await screen.findByRole("menu");
+      expect(await within(menu).findByText("Delete")).toBeTruthy();
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      fireEvent.click(screen.getByText("Open modal"));
+      const modal = await screen.findByRole("dialog", { name: "Pick a channel" });
+      fireEvent.contextMenu(await within(modal).findByText(ch.name));
+      await act(async () => {});
+      expect(screen.queryByText("Delete")).toBeNull();
+    });
+  });
 
   // A rail placed outside the grid silently loses its inset.
   it.each(["web", "tauri"] as const)(
@@ -140,6 +226,27 @@ describe("Window in the main window", () => {
       expect(workspace.querySelector(`:scope > ${RAIL}`)).not.toBeNull();
     },
   );
+
+  it("should give the range menu of the search palette the items of the integrations", async () => {
+    await createSiftEnvironment(client);
+    const range = await createTestRange(client);
+    await renderConnected("web");
+    fireEvent.click(getBySelector<HTMLElement>(document, ".console-palette__btn"));
+    const input = await waitFor(() =>
+      getBySelector<HTMLInputElement>(document, ".console-palette__input input"),
+    );
+    fireEvent.change(input, { target: { value: range.name } });
+    await openContextMenu(() => {
+      const result = screen
+        .getAllByRole("option")
+        .find(({ textContent }) => textContent?.includes(range.name));
+      assert(result != null);
+      return result;
+    });
+    expect(
+      await screen.findByRole("menuitem", { name: "Upload to Sift" }),
+    ).toBeTruthy();
+  });
 
   it("should span the top bar across the window on macOS desktop", async () => {
     const workspace = await renderPrimary("tauri");
@@ -271,7 +378,7 @@ describe("Window in the main window", () => {
 
     // The project stays selected when the guard shows the login screen again, as it
     // does after an auth error.
-    it("should not offer to change the keys on the login screen", async () => {
+    it("should not offer to edit the shortcuts on the login screen", async () => {
       const { container } = await renderMenus(null, {
         [Session.Project.SLICE_NAME]: {
           ...Session.Project.ZERO_SLICE_STATE,
@@ -281,10 +388,10 @@ describe("Window in the main window", () => {
       expect(container.querySelector(WORKSPACE)).toBeNull();
       act(toggleSheet);
       expect(await screen.findByPlaceholderText("Search shortcuts")).toBeTruthy();
-      expect(screen.queryByText("Change keys")).toBeNull();
+      expect(screen.queryByText("Edit shortcuts")).toBeNull();
     });
 
-    it("should change the keys from the shortcut sheet with no menu bar", async () => {
+    it("should edit the shortcuts from the shortcut sheet with no menu bar", async () => {
       setEngine("web");
       const proj = await client.projects.create({ name: uniqueName("sheet") });
       const { wrapper } = await createConsoleWrapper({
@@ -300,7 +407,7 @@ describe("Window in the main window", () => {
       );
       expect(await screen.findByText("No panels open")).toBeTruthy();
       act(toggleSheet);
-      await clickAndSettle("Change keys");
+      await clickAndSettle("Edit shortcuts");
       expect(
         await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
       ).toBeTruthy();

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type rack, sift, type task } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -14,7 +15,9 @@ import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment } from "@/feature/sift/testutil";
+import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -24,6 +27,13 @@ const client = createTestClient();
 
 // The modal saves only on a rack with a running Driver, and a heartbeat lasts one test.
 const createRack = async () => await createRunningRack(client, "sift");
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: sift.SCAN_TYPE, rack }),
+  );
 
 describe("Sift.Environment.useConnectModal", () => {
   it("should populate the form from an existing environment", async () => {
@@ -66,7 +76,7 @@ describe("Sift.Environment.useConnectModal", () => {
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", apiKey.name));
-    pressSubmit();
+    expect((await submitAndPass(rack.key)).args).toEqual({ grant: expect.any(String) });
     await waitFor(async () => {
       const [env] = await client.sift.environments.retrieve({
         where: { name: { eq: name } },
@@ -96,7 +106,7 @@ describe("Sift.Environment.useConnectModal", () => {
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", apiKey.name));
-    pressSubmit();
+    await submitAndPass(rack.key);
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
         integration: "sift",
@@ -161,8 +171,8 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("TLS", "Plaintext");
-    pressSubmit();
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    await submitAndPass(rack.key);
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         name: env.name,
@@ -184,8 +194,8 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("System roots", "No validation");
-    pressSubmit();
+    await selectFromDropdown("System roots", "Any server");
+    await submitAndPass(rack.key);
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         name: env.name,
@@ -208,7 +218,7 @@ describe("Sift.Environment.useConnectModal", () => {
     await screen.findByDisplayValue(env.name);
     fireEvent.click(await findDialogTriggerByText(rack.name));
     fireEvent.click(await findOption("Driver", other.name));
-    pressSubmit();
+    await submitAndPass(other.key);
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         rack: other.key,
@@ -218,4 +228,16 @@ describe("Sift.Environment.useConnectModal", () => {
       }),
     );
   });
+
+  it.each(["http://sift.example.com:80", "http://sift.example.com"])(
+    "should show port 80 for the pasted %s, since an empty port is 443",
+    async (url) => {
+      await renderModalOpener(Sift.Environment.useConnectModal, [{}], { client });
+      await screen.findByText("Trust");
+      pasteHost(url);
+      await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
+      expect(screen.getByLabelText(/^Host/)).toHaveValue("sift.example.com");
+      expect(screen.getByLabelText(/^Port/)).toHaveValue("80");
+    },
+  );
 });

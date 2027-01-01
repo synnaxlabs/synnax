@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, type dimensions, id, xy } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -21,6 +20,7 @@ import { userEvent } from "vitest/browser";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
+import { at, get, nextFrame, POINTER, scrollTo, view } from "@/table/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
@@ -32,35 +32,11 @@ const COLUMN = 100;
 const INSET = Indicator.SIZE;
 const VIEW = { width: 420, height: 320 };
 
-const get = <E extends Element = HTMLElement>(selector: string): E => {
-  const el = document.querySelector<E>(selector);
-  assertDefined(el, `${selector} did not render`);
-  return el;
-};
-const view = (): Element => get(".pluto-table-surface__scroll");
 const parts = (): Element[] => [...document.querySelectorAll(".pluto-table-part")];
 
 // Where an element is in the space that shows the table.
 const placeOf = (selector: string): xy.XY =>
   xy.sub(box.topLeft(box.construct(get(selector))), box.topLeft(box.construct(view())));
-
-const nextFrame = async (): Promise<void> =>
-  await new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
-
-const scrollTo = async (x: number, y: number): Promise<void> => {
-  view().scrollTo(x, y);
-  await nextFrame();
-};
-
-const POINTER = { pointerId: 1, button: 0, buttons: 1, isPrimary: true };
-
-/** A point in the space that shows the table, for a pointer event. */
-const at = (left: number, top: number): { clientX: number; clientY: number } => {
-  const { x, y } = box.topLeft(box.construct(view()));
-  return { clientX: x + left, clientY: y + top };
-};
 
 interface SetupOptions extends Pick<Partial<table.New>, "frozenRow" | "frozenColumn"> {
   start?: string[];

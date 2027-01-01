@@ -34,7 +34,7 @@
 namespace driver::ni {
 /// @brief the largest difference between the configured and the actual sample rate
 /// that a read task accepts, as a fraction of the configured rate.
-const double MAX_RATE_ERROR = 1e-3;
+inline constexpr double MAX_RATE_ERROR = 1e-3;
 
 /// @returns the shortest span of samples that the input buffer of a continuous DAQmx
 /// task at rate keeps. DAQmx sizes the buffer to samples_per_chan or to the default
@@ -119,13 +119,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         )) {
         if (this->channels.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
-            return;
-        }
-        if (this->sample_rate < this->stream_rate) {
-            cfg.field_err(
-                "sample_rate",
-                "sample rate must be greater than or equal to stream rate"
-            );
             return;
         }
         check_read_size(cfg, this->samples_per_chan, this->channels.size());

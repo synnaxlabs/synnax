@@ -42,6 +42,7 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
+import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -93,18 +94,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 const B = "channel-tree-item";
 
 const addressOf = (addresses: string[]): string =>
-  addresses.length > 1 ? `${addresses.length} ports` : (addresses.at(0) ?? "");
+  addresses.length > 1 ? `${addresses.length} addresses` : (addresses.at(0) ?? "");
 
-interface PortProps {
+interface PlaceProps {
   place: Tree.Place;
 }
 
 /**
- * Where a channel sits on the device above it. Several ports show as their count. A
- * tooltip gives what the line leaves out: each port, a long address, or that the port
- * is disabled.
+ * Where a channel sits on the device above it. Several addresses show as their count. A
+ * tooltip gives what the line leaves out: each address, a long one, or that the channel
+ * is disabled there.
  */
-const Port = ({ place: { addresses, disabled, wide } }: PortProps): ReactElement => {
+const Place = ({ place: { addresses, disabled, wide } }: PlaceProps): ReactElement => {
   const address = addressOf(addresses);
   const names = addresses.join(", ");
   const shown = (
@@ -137,7 +138,7 @@ interface NewestProps {
 const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
   const { data: ch } = PChannel.useResult({ key });
   if (ch == null) return null;
-  // As gray as the port, so the names are what stands out in a long list.
+  // As gray as the address, so the names are what stands out in a long list.
   return <Channel.Value channel={ch} color={9} className={CSS.BE(B, "value")} />;
 };
 
@@ -154,14 +155,14 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
   const highlight = Tree.useHighlight();
   const { place } = resource;
   const address = addressOf(place?.addresses ?? []);
-  // Ports line up in front of the names. A longer address would push the names away.
+  // Addresses line up in front of the names. A long one would push the names away.
   const leads = address !== "" && !Channel.isLongAddress(address);
   return (
     <PTree.Item
       {...rest}
       className={CSS.cls(className, place != null && CSS.BM(B, "placed"))}
     >
-      {place != null && leads ? <Port place={place} /> : <DataTypeIcon color={10} />}
+      {place != null && leads ? <Place place={place} /> : <DataTypeIcon color={10} />}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
         allowDoubleClick={false}
@@ -177,7 +178,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         highlight={highlight}
       />
       <Tree.MatchGroup id={resource.id} />
-      {place != null && Channel.isLongAddress(address) && <Port place={place} />}
+      {place != null && Channel.isLongAddress(address) && <Place place={place} />}
       {statusVariant != null && (
         <Tooltip.Dialog location="right">
           <Status.Summary
@@ -233,33 +234,32 @@ export const GROUP_MEMBER: Group.Member = {
 };
 
 /**
- * Lists the top level of the channel tree: the folders of the open project, the global
- * folders, and the channels in no folder.
+ * Lists the top level of the channels of a tier: its folders and its channels in no
+ * folder.
  */
-export const listTreeRoot = (
-  client: Synnax,
-  projectKey?: project.Key,
-): Tree.Source[] => [
-  ...(projectKey == null
-    ? []
-    : [
-        Tree.createSource(
-          client.groups,
-          { scope: "channel", parents: [project.resourceID(projectKey)] },
-          Tree.toResource("group"),
-        ),
-      ]),
-  Tree.createSource(
-    client.groups,
-    { scope: "channel", nested: false },
-    Tree.toResource("group"),
-  ),
-  Tree.createSource(
-    client.channels,
-    { where: { grouped: false, builtin: { eq: false } } },
-    toResource,
-  ),
-];
+export const createListTier =
+  (tier: Tree.Tier) =>
+  (client: Synnax): Tree.Source[] => [
+    Tree.createSource(
+      client.groups,
+      tier == null
+        ? { scope: "channel", nested: false }
+        : { scope: "channel", parents: [project.resourceID(tier)] },
+      Tree.toResource("group"),
+    ),
+    Tree.createSource(
+      client.channels,
+      {
+        where: {
+          grouped: false,
+          ...(tier == null
+            ? { global: true, builtin: { eq: false } }
+            : { projects: [tier] }),
+        },
+      },
+      toResource,
+    ),
+  ];
 
 const TreeItem = Tree.createItem({
   linkable: true,
@@ -273,16 +273,17 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-// A calculation has no page, so its editor opens.
+// A calculation has no page of its own, so the page of the channel it writes opens.
 const useOpenCalculation = () => {
   const client = PSynnax.use();
   const handleError = Status.useErrorHandler();
-  const openCalculated = Channel.useCalculatedModal();
+  const openInProject = Panel.useOpenInProject();
   return ({ id: { key }, name }: Tree.Resource) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const { output } = await client.calculations.retrieve({ key });
-      openCalculated({ channelKey: output });
+      const { project } = await client.channels.retrieve(output);
+      openInProject({ resource: channel.resourceID(output), project });
     }, `Failed to open ${name}`);
 };
 

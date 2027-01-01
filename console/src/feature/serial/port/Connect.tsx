@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { serial } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -75,18 +74,23 @@ const StopBitsField = Form.buildSelectField<serial.port.StopBits>({
   },
 });
 
-const FlowControlField = Form.buildSelectField<serial.port.FlowControl>({
-  fieldProps: { label: "Flow control", padHelpText: false },
-  inputProps: {
-    resourceName: "flow control",
-    allowNone: false,
-    children: serial.port.FLOW_CONTROLS.map((flow) => (
-      <Select.Item<serial.port.FlowControl> key={flow} itemKey={flow}>
-        {FLOW_CONTROL_NAMES[flow]}
-      </Select.Item>
-    )),
-  },
-});
+const FlowControlField = (): ReactElement => (
+  <Form.Field<serial.port.FlowControl>
+    path={linePath.flowControl}
+    label="Flow control"
+    padHelpText={false}
+  >
+    {({ value, onChange }) => (
+      <Select.Buttons<serial.port.FlowControl> value={value} onChange={onChange}>
+        {serial.port.FLOW_CONTROLS.map((flow) => (
+          <Select.Item<serial.port.FlowControl> key={flow} itemKey={flow}>
+            {FLOW_CONTROL_NAMES[flow]}
+          </Select.Item>
+        ))}
+      </Select.Buttons>
+    )}
+  </Form.Field>
+);
 
 const useConnectForm = Device.createUseConnectForm({
   useForm,
@@ -94,6 +98,8 @@ const useConnectForm = Device.createUseConnectForm({
   name: "Serial",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) =>
+    await Device.testDevice(client, serial.SCAN_TYPE, values),
 });
 
 /** The connect form of a typed serial port. Closes with the key of the port. */
@@ -103,35 +109,33 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     <Device.ConnectForm
       {...result}
       icon={<Icon.Serial />}
-      header={HEADER}
+      title={TITLE}
       namePlaceholder="Device name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
-      <Form.Section title="Port">
-        <Flex.Box x>
-          <Serial.PortField path={formPath.path} label="Port" />
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <Serial.PortField path={formPath.path} label="Serial port" />
+      </Form.Section>
+      <Form.Section title="Line">
+        <Form.Pair>
           <Form.NumericField
             path={linePath.baudRate}
             label="Baud rate"
             padHelpText={false}
           />
-        </Flex.Box>
-        <Device.RackField integration={INTEGRATION_KEY} />
-      </Form.Section>
-      <Form.Section title="Line">
-        <Flex.Box x>
           <Form.NumericField
             path={linePath.dataBits}
             label="Data bits"
             padHelpText={false}
           />
+        </Form.Pair>
+        <Form.Pair>
           <ParityField path={linePath.parity} />
-        </Flex.Box>
-        <Flex.Box x>
           <StopBitsField path={linePath.stopBits} />
-          <FlowControlField path={linePath.flowControl} />
-        </Flex.Box>
+        </Form.Pair>
+        <FlowControlField />
       </Form.Section>
     </Device.ConnectForm>
   );
@@ -139,12 +143,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
 
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Device", "Connect", "Serial device"];
+const TITLE = "Serial device";
 
 export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "Serial",
-  title: "Serial device",
+  title: TITLE,
   description: "Read and write ICD messages on a serial port.",
   icon: <Icon.Serial />,
   make: MAKE,

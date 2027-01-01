@@ -10,9 +10,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Kafka integration moves records between an [Apache Kafka](https://kafka.apache.org/)
@@ -47,15 +47,16 @@ Kafka tasks run inside the Synnax Core, not in a Driver. The Core uses the rack 
    <Icon.Add /> (**Connect device**), then select **Kafka cluster**. You can also run
    the "Connect Kafka cluster" command.
 2. Enter a name for the cluster.
-3. Under **Connection**, enter the **Host** and **Port** of a broker, such as
-   `localhost` and `9092`. To add more brokers, click **Add broker**.
-4. In **Connect from**, keep **Node 1**. The Console selects it for you.
-5. Under **Security**, set the [transport](#tls) and the
-   [authentication](#authentication) that the brokers use.
+3. In **Connect from**, keep **Node 1**. The Console selects it for you.
+4. Enter the **Host** and **Port** of a broker, such as `localhost` and `9092`. To add
+   more brokers, click **Add broker**.
+5. Under **Security**, set the [authentication](#authentication) and the
+   [encryption](#tls) that the brokers use.
 6. Click **Connect**.
 
-The Console saves the cluster. The Core checks the connection within 5 seconds, and the
-status of the cluster shows the result.
+Before it saves, the Console has the Core connect to the cluster. If the test fails, the
+dialog shows the reason and keeps your entries. To save a cluster that is off, click
+**Save anyway**.
 
 <Video
   id="hardware/kafka/connect-cluster"
@@ -69,7 +70,7 @@ status of the cluster shows the result.
 from synnax import kafka
 from x import net
 
-rack = client.racks.retrieve(integration="kafka", one=True)
+rack = client.racks.retrieve_embedded("kafka")
 cluster = client.kafka.clusters.create(
     kafka.cluster.Cluster(
         name="Plant cluster",
@@ -86,7 +87,7 @@ cluster status shows the result.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("kafka");
 const cluster = await client.kafka.clusters.create({
   name: "Plant cluster",
   rack: rack.key,
@@ -104,17 +105,16 @@ cluster status shows the result.
 
 ## TLS
 
-Set **Transport** to **TLS** when every broker listener uses TLS. Then set **Server
-trust**:
+Set **Encryption** to **TLS** when every broker listener uses TLS. Then set **Trust**:
 
 - **System roots** -> the default. The Core checks the certificate of each broker
   against the system roots.
 - **Certificate authority** -> for brokers with certificates from a private certificate
   authority. Select the certificate of the authority, or create one.
-- **No validation** -> the Core accepts any certificate. Use this only to troubleshoot.
+- **Any server** -> the Core accepts any certificate. Use this only to troubleshoot.
 
-When the brokers require a client certificate, turn on **Client certificate** and select
-a certificate that has a private key.
+When the brokers require a client certificate, select one that has a private key in
+**Client certificate**.
 
 In code, `transport` is `kafka.cluster.TLSTransport()`, which trusts the system roots.
 To trust one authority, pass
@@ -232,7 +232,7 @@ TLS or SASL settings do not match the listener.
 </Problem.Cause>
 <Problem.Fix>
 
-Match **Transport** and **Authentication** to the listener on that port.
+Match **Encryption** and **Authentication** to the listener on that port.
 
 </Problem.Fix>
 </Problem.Item>
@@ -246,8 +246,8 @@ date.
 </Problem.Cause>
 <Problem.Fix>
 
-Set **Server trust** to **Certificate authority** and select the authority that signed
-the certificate, or replace the certificate of the broker.
+Set **Trust** to **Certificate authority** and select the authority that signed the
+certificate, or replace the certificate of the broker.
 
 </Problem.Fix>
 </Problem.Item>
@@ -269,12 +269,12 @@ Connect with a host name that the certificate names.
 <Problem.Item message={["Server does not use TLS", "TLS handshake failed"]}>
 <Problem.Cause>
 
-**Transport** is **TLS**, but the listener on that port does not use TLS.
+**Encryption** is **TLS**, but the listener on that port does not use TLS.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set **Transport** to **Plaintext**, or connect to the TLS port of the broker.
+Set **Encryption** to **None**, or connect to the TLS port of the broker.
 
 </Problem.Fix>
 </Problem.Item>

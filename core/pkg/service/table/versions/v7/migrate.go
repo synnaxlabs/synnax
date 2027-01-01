@@ -19,7 +19,9 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
@@ -84,7 +86,8 @@ func migrateAlign(a v6.FlexAlignment) *spatial.LocationXY {
 }
 
 // MigrateCellConfig lifts a v6 cell config to v7. Each color becomes a fixed color, and
-// an absent color stays absent. A value cell becomes a readout; see migrateValue.
+// an absent color stays absent. The level and the weight of a text become a fixed size
+// and weight. A value cell becomes a readout; see migrateValue.
 func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, error) {
 	if o, ok := old.Variant.(v6.ValueCellConfig); ok {
 		readout, err := migrateValue(ctx, o)
@@ -100,9 +103,21 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 	if o, ok := old.Variant.(v6.TextCellConfig); ok {
 		v := as[TextCellConfig](c.Variant)
 		v.TextColor = fixed(o.TextColor)
+		v.TextStyle = migrateTextStyle(o)
 		c.Variant = v
 	}
 	return c, nil
+}
+
+// migrateTextStyle returns the size at which v6 drew the level of a text cell, with the
+// weight that the cell stored, rounded. A weight that is not in 1 through 1000 becomes
+// 400.
+func migrateTextStyle(old v6.TextCellConfig) text.Ref {
+	f := as[text.FixedRef](text.FromCanvasLevel(old.Level).Variant)
+	if old.Weight >= 1 && old.Weight <= 1000 {
+		f.Weight = uint16(math.Round(old.Weight))
+	}
+	return text.Ref{Variant: f}
 }
 
 // migrateValue lifts a v6 value cell to a readout. A staleness timeout in seconds
@@ -128,7 +143,7 @@ func migrateValue(
 		Units:            old.Units,
 		Redline:          redline,
 		TextColor:        fixed(old.TextColor),
-		Level:            old.Level,
+		TextStyle:        text.FromCanvasLevel(old.Level),
 	}
 	r.Sparkline.SetDefaults()
 	return r, nil
@@ -170,3 +185,11 @@ func migrateStalenessTimeout(seconds float64) telem.TimeSpan {
 		telem.TimeSpan(min(ns, float64(maxStalenessTimeout))),
 	)
 }
+
+// NameMigration corrects the name of each stored table that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Table",
+	func(t *Table) string { return t.Name },
+	func(t *Table, name string) { t.Name = name },
+)

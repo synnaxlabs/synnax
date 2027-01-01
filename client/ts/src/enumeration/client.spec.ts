@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color as xcolor, id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
@@ -148,10 +149,12 @@ describe("enumeration.Client", () => {
 
     it("should retrieve enumerations by where", async () => {
       const prefix = `where-${id.create()}`;
-      const [kept, dropped] = await client.enumerations.create([
+      const created = await client.enumerations.create([
         { name: `${prefix}-kept` },
         { name: `${prefix}-dropped` },
       ]);
+      const kept = mustAt(created, 0);
+      const dropped = mustAt(created, 1);
       const retrieved = await createTestClient().enumerations.retrieve({
         where: { name: { regex: `^${prefix}` }, not: { key: { eq: dropped.key } } },
       });
@@ -242,7 +245,7 @@ describe("enumeration.Client", () => {
         enumeration.set({ path: ["entries", "open", "color"], value: ref }),
       );
       const stored = await createTestClient().enumerations.retrieve(created.key);
-      expect(stored.entries[1].color).toEqual(ref);
+      expect(mustAt(stored.entries, 1).color).toEqual(ref);
     });
   });
 
@@ -264,10 +267,10 @@ describe("enumeration.Client", () => {
         name,
         entries: [{ key: "open", value: 1, name: "Open" }],
       });
-      const [{ key }] = create.payload.enumerations;
+      const { key } = mustAt(create.payload.enumerations, 0);
       const icdName = `Valves ${id.create()}`;
       const icdCreate = client.icds.createRequest({ name: icdName, messages: [] });
-      const [{ key: icdKey }] = icdCreate.payload.icds;
+      const { key: icdKey } = mustAt(icdCreate.payload.icds, 0);
       await client.batch.send([create, icdCreate]);
       for (const c of [client, createTestClient()]) {
         expect((await c.enumerations.retrieve(key)).name).toEqual(name);
@@ -281,7 +284,7 @@ describe("enumeration.Client", () => {
         { name, entries: [] },
         { renameIfTaken: true },
       );
-      const [{ key }] = create.payload.enumerations;
+      const { key } = mustAt(create.payload.enumerations, 0);
       await client.batch.send([create]);
       for (const c of [client, createTestClient()])
         expect((await c.enumerations.retrieve(key)).name).toBe(`${name} (1)`);
@@ -293,7 +296,7 @@ describe("enumeration.Client", () => {
         messages: [],
       });
       const create = client.enumerations.createRequest({ name: "Discarded" });
-      const [{ key }] = create.payload.enumerations;
+      const { key } = mustAt(create.payload.enumerations, 0);
       const err = await client.batch
         .send([
           create,
@@ -307,9 +310,7 @@ describe("enumeration.Client", () => {
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(
-          /^requests\.1: \[key\]: the path names no editable field/,
-        ),
+        message: expect.stringMatching(/^\[key\]: the path names no editable field/),
       });
       for (const c of [client, createTestClient()])
         await expect(c.enumerations.retrieve(key)).rejects.toThrow(
@@ -326,7 +327,7 @@ describe("enumeration.Client", () => {
           name: id.create(),
           entries: [],
         });
-        const [{ key }] = create.payload.enumerations;
+        const { key } = mustAt(create.payload.enumerations, 0);
         await client.batch.send([create], {
           onOptimistic: async () =>
             await expect
@@ -349,7 +350,7 @@ describe("enumeration.Client", () => {
     });
 
     it("should refuse to delete a built-in enumeration", async () => {
-      const [valve] = await client.enumerations.retrieveBuiltins();
+      const valve = mustAt(await client.enumerations.retrieveBuiltins(), 0);
       await expect(client.enumerations.delete(valve.key)).rejects.toThrow(
         "cannot delete built-in enumeration Valve",
       );
@@ -376,7 +377,7 @@ describe("enumeration.Client", () => {
     });
 
     it("should refuse to replace a built-in enumeration", async () => {
-      const [valve] = await client.enumerations.retrieveBuiltins();
+      const valve = mustAt(await client.enumerations.retrieveBuiltins(), 0);
       const to = await createEnumeration();
       await expect(client.enumerations.replace(valve.key, to.key)).rejects.toThrow(
         "cannot delete built-in enumeration Valve",
@@ -395,7 +396,7 @@ describe("enumeration.Client", () => {
         "Light",
         "Line contents",
       ]);
-      expect(builtins[0].entries.map((e) => [e.value, e.name])).toEqual([
+      expect(mustAt(builtins, 0).entries.map((e) => [e.value, e.name])).toEqual([
         [0, "Closed"],
         [1, "Open"],
       ]);
@@ -550,7 +551,7 @@ describe("enumeration.Client", () => {
       await expect
         .poll(() => {
           const cached = client.enumerations.watch(created.key).getCached();
-          return query.isLive(cached) ? cached.entries[1].name : undefined;
+          return query.isLive(cached) ? mustAt(cached.entries, 1).name : undefined;
         })
         .toBe("Opened");
     });
@@ -571,7 +572,7 @@ describe("enumeration.Client", () => {
       await expect
         .poll(() => {
           const cached = client.enumerations.watch(created.key).getCached();
-          return query.isLive(cached) ? cached.entries[0].color : undefined;
+          return query.isLive(cached) ? mustAt(cached.entries, 0).color : undefined;
         })
         .toEqual({ type: "fixed", value: xcolor.construct("#00ff00") });
     });

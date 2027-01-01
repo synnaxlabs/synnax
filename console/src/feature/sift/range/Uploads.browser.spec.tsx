@@ -209,7 +209,7 @@ describe("Sift.Range.Uploads", () => {
     expect(await client.statuses.retrieve({ key: [upload.key] })).toHaveLength(1);
   });
 
-  it("should leave a rejected repeat to the reply of the scan task", async () => {
+  it("should report a rejected repeat", async () => {
     const rng = await createRange();
     const { scan } = await createFailedUpload(rng);
     const statuses = await renderUploads(rng.key);
@@ -223,7 +223,14 @@ describe("Sift.Range.Uploads", () => {
     fireEvent.click(again);
     await answered;
     await waitFor(() => expect(again.getAttribute("aria-disabled")).toBeNull());
-    expect(statuses()).toEqual([]);
+    expect(statuses()).toMatchObject([
+      {
+        variant: "error",
+        name: rng.name,
+        message: "Failed to upload to Sift",
+        description: "range has no data",
+      },
+    ]);
   });
 
   it("should report a repeat whose environment was deleted", async () => {
@@ -276,7 +283,7 @@ describe("Sift.Range.Uploads", () => {
     const rng = await createRange();
     await createUpload(rng, "error", [], "Check `SIFT_API_KEY`.");
     await renderUploads(rng.key);
-    expect((await screen.findByText("SIFT_API_KEY")).tagName).toBe("CODE");
+    expect((await screen.findByRole("code")).textContent).toBe("SIFT_API_KEY");
   });
 
   it("should show an upload that starts while the section is open", async () => {

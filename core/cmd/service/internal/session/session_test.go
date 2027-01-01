@@ -20,10 +20,12 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/exit"
@@ -75,10 +77,20 @@ var _ = Describe("Run", func() {
 		return *MustSucceed(installation.ReadState(state))
 	}
 
-	run := func(ctx context.Context, cfgs ...session.Config) <-chan error {
+	// newStop returns a value for Config.Stop, and the function that closes it.
+	newStop := func() (stopped <-chan struct{}, stop func()) {
+		c := make(chan struct{})
+		return c, sync.OnceFunc(func() { close(c) })
+	}
+	run := func(
+		ctx context.Context,
+		stop <-chan struct{},
+		cfgs ...session.Config,
+	) <-chan error {
 		cfg := session.Config{
 			Path:        config,
 			StateDir:    state,
+			Stop:        stop,
 			StopTimeout: time.Minute,
 			Starting:    func() error { return nil },
 			Ready:       func(context.Context) error { return nil },
@@ -121,9 +133,9 @@ var _ = Describe("Run", func() {
 
 	It("Should run the Core of the config file until the stop", func(ctx SpecContext) {
 		write(valid)
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx)
+		errs := run(ctx, stopped)
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		Expect(read().Version).To(Equal(version.Get()))
 		Expect(read().Data).To(BeEmpty())
@@ -140,9 +152,9 @@ var _ = Describe("Run", func() {
 		// The crash log in this folder stays open until the process ends.
 		DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
 		write(valid + "log-file-path: '" + path + "'\n")
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx)
+		errs := run(ctx, stopped)
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		stop()
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
@@ -154,9 +166,9 @@ var _ = Describe("Run", func() {
 	It("Should copy the log and the config file for each user", func(ctx SpecContext) {
 		// The Core has no log file here, and the copy does not need one.
 		write(valid)
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx)
+		errs := run(ctx, stopped)
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		copies := MustSucceed(installation.FindCopies(state))
 		Expect(os.ReadFile(copies.Config)).To(And(
@@ -176,9 +188,9 @@ var _ = Describe("Run", func() {
 
 	It("Should report the settings of the config file", func(ctx SpecContext) {
 		write(valid + "verbose: true\ndisk-reserve: 2000\n")
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx)
+		errs := run(ctx, stopped)
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		Expect(read().Settings).To(HaveValue(And(
 			HaveField("Listener", HaveValue(HaveField("Networks", "all"))),
@@ -199,9 +211,9 @@ var _ = Describe("Run", func() {
 			[]byte("panic: synnax-password\n"),
 			0o600,
 		)).To(Succeed())
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx)
+		errs := run(ctx, stopped)
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		copies := MustSucceed(installation.FindCopies(state))
 		Expect(os.ReadFile(copies.CrashLog)).To(BeEquivalentTo("panic: <removed>\n"))
@@ -213,10 +225,10 @@ var _ = Describe("Run", func() {
 		ctx SpecContext,
 	) {
 		write(valid)
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
 		requests, restarts := make(chan struct{}), make(chan struct{}, 2)
-		errs := run(runCtx, session.Config{
+		errs := run(ctx, stopped, session.Config{
 			Restarts: requests,
 			Restart: func() error {
 				restarts <- struct{}{}
@@ -253,7 +265,7 @@ var _ = Describe("Run", func() {
 			ctx SpecContext,
 		) {
 			write(valid)
-			errs := run(ctx)
+			errs := run(ctx, nil)
 			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 			logIn().Post("installation/restart", struct{}{})
 			var err error
@@ -269,10 +281,10 @@ var _ = Describe("Run", func() {
 			ctx SpecContext,
 		) {
 			write(valid)
-			runCtx, stop := context.WithCancel(ctx)
+			stopped, stop := newStop()
 			defer stop()
 			restarts := make(chan struct{}, 1)
-			errs := run(runCtx, session.Config{
+			errs := run(ctx, stopped, session.Config{
 				Restart: func() error { restarts <- struct{}{}; return nil },
 			})
 			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
@@ -287,9 +299,9 @@ var _ = Describe("Run", func() {
 			ctx SpecContext,
 		) {
 			write(valid)
-			runCtx, stop := context.WithCancel(ctx)
+			stopped, stop := newStop()
 			defer stop()
-			errs := run(runCtx, session.Config{Updater: &installation.Updater{
+			errs := run(ctx, stopped, session.Config{Updater: &installation.Updater{
 				Check:  func() error { return nil },
 				Update: func(string, bool) (uint32, error) { return 0, nil },
 				Resume: func() (uint32, error) { return 0, nil },
@@ -341,9 +353,9 @@ var _ = Describe("Run", func() {
 			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
 			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
 			write(valid + "log-file-path: '" + path + "'\n")
-			runCtx, stop := context.WithCancel(ctx)
+			stopped, stop := newStop()
 			defer stop()
-			errs := run(runCtx)
+			errs := run(ctx, stopped)
 			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 			var files zip.Files
 			Expect(zip.Codec.Decode(
@@ -372,9 +384,9 @@ var _ = Describe("Run", func() {
 			write("listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
 				"verbose: true\nlog-file-path: '" + path + "'\n" +
 				strings.ReplaceAll(content, "SECRET", secret) + "\n")
-			runCtx, stop := context.WithCancel(ctx)
+			stopped, stop := newStop()
 			defer stop()
-			errs := run(runCtx)
+			errs := run(ctx, stopped)
 			Eventually(phase).WithContext(ctx).Should(Or(
 				Equal(installation.PhaseRunning),
 				Equal(installation.PhaseFailed),
@@ -415,9 +427,9 @@ var _ = Describe("Run", func() {
 
 	It("Should stop a Core that still starts", func(ctx SpecContext) {
 		write(valid)
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		stop()
-		Eventually(run(runCtx)).WithContext(ctx).Should(Receive(BeNil()))
+		Eventually(run(ctx, stopped)).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
 		Expect(read().Cause).To(BeNil())
 	}, SpecTimeout(2*time.Minute))
@@ -427,10 +439,10 @@ var _ = Describe("Run", func() {
 	) {
 		Expect(os.WriteFile(state, nil, 0o600)).To(Succeed())
 		write(valid)
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
 		ready := make(chan struct{})
-		errs := run(runCtx, session.Config{
+		errs := run(ctx, stopped, session.Config{
 			StateDir: filepath.Join(state, "below"),
 			Ready: func(context.Context) error {
 				close(ready)
@@ -447,19 +459,23 @@ var _ = Describe("Run", func() {
 		ctx SpecContext,
 	) {
 		write(valid)
-		runCtx, stop := context.WithCancel(ctx)
+		before := gleak.Goroutines()
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx, session.Config{
+		errs := run(ctx, stopped, session.Config{
 			StopTimeout: time.Nanosecond,
 			Ready:       func(context.Context) error { stop(); return nil },
 		})
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		// Run gave up on the Core, which stops cleanly only while ctx is live.
+		Eventually(gleak.Goroutines).WithContext(ctx).
+			ShouldNot(gleak.HaveLeaked(before))
 	}, SpecTimeout(2*time.Minute))
 
 	Describe("Errors that need a person", func() {
 		It("Should report a config file that does not exist", func(ctx SpecContext) {
-			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Eventually(run(ctx, nil)).WithContext(ctx).Should(Receive(BeNil()))
 			Expect(read().Phase).To(Equal(installation.PhaseFailed))
 			Expect(read().Step).To(Equal(installation.StepConfig))
 			Expect(read().Data).To(BeEmpty())
@@ -474,8 +490,19 @@ var _ = Describe("Run", func() {
 
 		It("Should report a config that is not valid", func(ctx SpecContext) {
 			write(onDisk + "session-idle-timeout: never\ndata: synnax-data\n")
-			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Eventually(run(ctx, nil)).WithContext(ctx).Should(Receive(BeNil()))
 			Expect(read().Data).To(Equal(MustSucceed(filepath.Abs("synnax-data"))))
+			Expect(read().Cause.Variant).
+				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
+		})
+
+		It("Should report no settings that it cannot read", func(ctx SpecContext) {
+			// The timeout stops the start, whatever the Core does with the reserve.
+			write(onDisk + "disk-reserve: plenty\nsession-idle-timeout: never\n" +
+				"data: synnax-data\n")
+			Eventually(run(ctx, nil)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Data).To(Equal(MustSucceed(filepath.Abs("synnax-data"))))
+			Expect(read().Settings).To(BeNil())
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 		})
@@ -489,7 +516,7 @@ var _ = Describe("Run", func() {
 				0o600,
 			)).To(Succeed())
 			write(onDisk + "data: '" + data + "'\n")
-			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Eventually(run(ctx, nil)).WithContext(ctx).Should(Receive(BeNil()))
 			Expect(read().Phase).To(Equal(installation.PhaseFailed))
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.DataRefusedCause{}))
@@ -503,9 +530,9 @@ var _ = Describe("Run", func() {
 	) {
 		data := filepath.Join(GinkgoT().TempDir(), "data")
 		write(onDisk + "data: '" + data + "'\n")
-		runCtx, stop := context.WithCancel(ctx)
+		stopped, stop := newStop()
 		defer stop()
-		errs := run(runCtx)
+		errs := run(ctx, stopped)
 		Eventually(func() (*installation.GoBack, error) {
 			state, err := installation.ReadState(state)
 			if err != nil || state == nil {
@@ -528,7 +555,7 @@ var _ = Describe("Run", func() {
 	It("Should return an error that a new start can fix", func(ctx SpecContext) {
 		port := holdPort()
 		write(strings.Replace(valid, ":0", ":"+port, 1))
-		Eventually(run(ctx)).WithContext(ctx).
+		Eventually(run(ctx, nil)).WithContext(ctx).
 			Should(Receive(MatchError(ContainSubstring("port " + port + " is in use"))))
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
@@ -542,7 +569,7 @@ var _ = Describe("Run", func() {
 		data := filepath.Join(disk, "data")
 		write(onDisk + "data: '" + data + "'\n")
 		missing := "the data folder " + data + " is not there"
-		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Eventually(run(ctx, nil)).WithContext(ctx).Should(Receive(MatchError(missing)))
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).To(Equal(installation.DataMissingCause{
 			Message: missing,
@@ -553,7 +580,7 @@ var _ = Describe("Run", func() {
 		Expect(installation.WriteMove(state, installation.Move{
 			From: "/old", To: data, Phase: installation.MovePhaseDone,
 		})).To(Succeed())
-		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Eventually(run(ctx, nil)).WithContext(ctx).Should(Receive(MatchError(missing)))
 		Expect(data).ToNot(BeAnExistingFile())
 	}, SpecTimeout(time.Minute))
 
@@ -562,7 +589,7 @@ var _ = Describe("Run", func() {
 	) {
 		write(strings.Replace(valid, ":0", ":"+holdPort(), 1))
 		starts := make(chan struct{}, 1)
-		Eventually(run(ctx, session.Config{Starting: func() error {
+		Eventually(run(ctx, nil, session.Config{Starting: func() error {
 			starts <- struct{}{}
 			return errors.New("no rights")
 		}})).WithContext(ctx).

@@ -48,6 +48,8 @@ class TestError:
             "sy.auth",
             "sy.auth.invalid-credentials",
             "sy.auth.invalid_token",
+            "sy.auth.invalid_token.session_revoked",
+            "sy.auth.invalid_token.password_changed",
             "sy.auth.expired_token",
             "sy.auth.session_ended",
             "sy.auth.access_denied",
@@ -115,10 +117,12 @@ class TestError:
         [
             ("sy.validation.provider_linked", sy.ProviderLinked),
             ("sy.validation.account_linked", sy.AccountLinked),
+            ("sy.validation.crossed_link", sy.CrossedLinkError),
+            ("sy.validation.crossed_link.global", sy.GlobalLinkError),
         ],
     )
     def test_decode_link_refused(self, type_: str, exc: type[sy.Error]) -> None:
-        """Should decode a refused provider link as its own ValidationError."""
+        """Should decode a refused link as its own ValidationError."""
         err = create_registry().decode(ExceptionPayload(type=type_, data="refused"))
         assert type(err) is exc
         assert isinstance(err, sy.ValidationError)

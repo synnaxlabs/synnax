@@ -20,12 +20,14 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { bounds, deep, type location, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Ends } from "@/schematic/ends";
 import { Form } from "@/schematic/node/common/form";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps } from "@/schematic/node/spec";
 import { Coil } from "@/schematic/node/vessels/coil";
+import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
@@ -258,9 +260,12 @@ const NozzlesSection = (): ReactElement | null => {
 
 const FillForm = (): ReactElement => {
   const channel = Base.useFieldValue(path.channel);
+  const strokeColor =
+    Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
+  const [stroke] = Color.useValues([strokeColor]);
   return (
     <Base.Sections x>
-      <Scale.TelemForm allowNone />
+      <Scale.TelemForm />
       {primitive.isNonZero(channel) && (
         <>
           <Base.Section title="Display">
@@ -278,7 +283,7 @@ const FillForm = (): ReactElement => {
             </Scale.DisplayFields>
           </Base.Section>
           <Base.Section title="Appearance">
-            <Scale.StyleFields />
+            <Scale.StyleFields levelFallback={(t) => autoLevelColor(t, stroke)} />
           </Base.Section>
         </>
       )}

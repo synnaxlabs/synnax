@@ -40,7 +40,7 @@ const STORED: secret.Where = { source: { eq: "stored" } };
 export const whereOnRack = (rack: rack.Key): secret.Where =>
   primitive.isZero(rack) ? STORED : { or: [STORED, { racks: [rack] }] };
 
-export interface SelectProps extends Input.Control<secret.Key> {
+interface SelectProps extends Input.Control<secret.Key> {
   /** The name a created secret starts with. */
   defaultName: string;
   /** The rack of the device. The select lists only the file items of this rack. */
@@ -54,7 +54,7 @@ export interface SelectProps extends Input.Control<secret.Key> {
  * Selects a secret, or creates one that starts with the default name and selects it.
  * With allowNone, a cleared selection is the zero key.
  */
-export const Select = ({
+const Select = ({
   value,
   onChange,
   defaultName,
@@ -88,10 +88,12 @@ export const Select = ({
         result={result}
         onCreate={
           canCreate
-            ? (name) => openCreate({ name: name === "" ? defaultName : name, rack })
+            ? (name) =>
+                openCreate({ name: name === "" ? defaultName.trim() : name, rack })
             : undefined
         }
         preview={preview}
+        status={onOtherRack ? OTHER_RACK_DESCRIPTION.status : undefined}
         {...selection}
       />
       {onOtherRack && (
@@ -105,12 +107,15 @@ export const Select = ({
   );
 };
 
-export interface FieldProps extends Omit<Form.FieldProps<secret.Key>, "children"> {
+export interface FieldProps extends Omit<
+  Form.FieldProps<secret.Key | undefined>,
+  "children"
+> {
   /** The name a created secret starts with, such as "Line 2 alerts routing key". */
   defaultName: string;
   /** The rack of the device. The field lists only the file items of this rack. */
   rack: rack.Key;
-  /** Whether the user may clear the field, which then holds no secret. */
+  /** Whether the user may clear the field, which removes its value from the form. */
   allowNone?: boolean;
 }
 
@@ -119,21 +124,25 @@ export interface FieldProps extends Omit<Form.FieldProps<secret.Key>, "children"
  * starts with the default name and selects it.
  */
 export const Field = ({
+  path,
   defaultName,
   rack,
   allowNone = false,
   ...rest
-}: FieldProps): ReactElement => (
-  <Form.Field<secret.Key> {...rest}>
-    {({ value, onChange, preview }) => (
-      <Select
-        value={value}
-        onChange={onChange}
-        defaultName={defaultName}
-        rack={rack}
-        preview={preview}
-        allowNone={allowNone}
-      />
-    )}
-  </Form.Field>
-);
+}: FieldProps): ReactElement => {
+  const { remove } = Form.useContext();
+  return (
+    <Form.Field<secret.Key | undefined> path={path} {...rest}>
+      {({ value, onChange, preview }) => (
+        <Select
+          value={value ?? ""}
+          onChange={(key) => (primitive.isZero(key) ? remove(path) : onChange(key))}
+          defaultName={defaultName}
+          rack={rack}
+          preview={preview}
+          allowNone={allowNone}
+        />
+      )}
+    </Form.Field>
+  );
+};

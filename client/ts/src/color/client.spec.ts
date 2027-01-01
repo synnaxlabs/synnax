@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color as xcolor, id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { color } from "@/color";
@@ -79,10 +80,12 @@ describe("color.Client", () => {
 
     it("should retrieve named colors by where", async () => {
       const prefix = `where-${id.create()}`;
-      const [kept, dropped] = await client.colors.create([
+      const created = await client.colors.create([
         { name: `${prefix}-kept`, light: "#00ff00" },
         { name: `${prefix}-dropped`, light: "#00ff00" },
       ]);
+      const kept = mustAt(created, 0);
+      const dropped = mustAt(created, 1);
       const retrieved = await createTestClient().colors.retrieve({
         where: { name: { regex: `^${prefix}` }, not: { key: { eq: dropped.key } } },
       });
@@ -134,8 +137,8 @@ describe("color.Client", () => {
     it("should return the shipped values of the built-in colors", async () => {
       const builtins = await client.colors.retrieveBuiltins();
       expect(builtins).toHaveLength(16);
-      expect(builtins[0].name).toEqual("Series 1");
-      expect(xcolor.hex(builtins[0].light)).toEqual("#dc136c");
+      expect(mustAt(builtins, 0).name).toEqual("Series 1");
+      expect(xcolor.hex(mustAt(builtins, 0).light)).toEqual("#dc136c");
     });
   });
 

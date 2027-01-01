@@ -45,7 +45,9 @@ func (cv *Connection) Patch(c patch.Cursor) error {
 			cv.SessionTimeout = def.SessionTimeout
 		})
 	case "read_node_timeout":
-		return patch.OptionalValue(&cv.ReadNodeTimeout, c.Next())
+		return patch.Defaulted(&cv.ReadNodeTimeout, c.Next(), func(def *Connection) {
+			cv.ReadNodeTimeout = def.ReadNodeTimeout
+		})
 	default:
 		return c.UnknownField()
 	}
@@ -54,6 +56,8 @@ func (cv *Connection) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (s *Server) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&s.Handle, c.Next())
 	case "rack":
 		return patch.Value(&s.Rack, c.Next())
 	case "name":

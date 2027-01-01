@@ -34,7 +34,6 @@ import {
   type ConsolePreloadedState,
   createConsoleWrapper,
   getIconButton,
-  openContextMenu,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -84,6 +83,17 @@ describe("User.ProfileSettings", () => {
     const input = await screen.findByRole("textbox", { name: "Name" });
     const name = uniqueName("renamed");
     fireEvent.change(input, { target: { value: name } });
+    fireEvent.blur(input);
+    await expect.poll(async () => (await client.users.retrieve(u.key)).name).toBe(name);
+  });
+
+  it("should remove the spaces at the ends of a new name", async () => {
+    const { u, as } = await logInAs("Owner");
+    await awaitGranted(as, user.resourceID(u.key), "update");
+    await renderAs(as, <User.ProfileSettings />);
+    const input = await screen.findByRole("textbox", { name: "Name" });
+    const name = uniqueName("spaced");
+    fireEvent.change(input, { target: { value: ` ${name} ` } });
     fireEvent.blur(input);
     await expect.poll(async () => (await client.users.retrieve(u.key)).name).toBe(name);
   });
@@ -349,7 +359,12 @@ describe("User.KeySettings", () => {
         <Modals.Stack />
       </>,
     );
-    await openContextMenu(key.name);
+    const more = await screen.findByRole("button", {
+      name: `More actions for ${key.name}`,
+    });
+    await act(async () => {
+      fireEvent.click(more);
+    });
     await clickAndSettle("Delete");
     const confirm = await screen.findByRole("button", { name: "Delete" });
     await act(async () => {

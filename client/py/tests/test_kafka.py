@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -23,7 +23,7 @@ from x.strings import random_name
 @pytest.fixture
 def kafka_cluster(client: sy.Synnax) -> Iterator[sy.kafka.cluster.Cluster]:
     """Creates a Kafka cluster on the embedded rack that runs Kafka."""
-    rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
+    rack = client.racks.retrieve_embedded("kafka")
     cluster = client.kafka.clusters.create(
         sy.kafka.cluster.Cluster(
             rack=rack.key,
@@ -137,11 +137,7 @@ class TestKafkaReadTask:
                 )
             ],
         )
-        created = task_targets.create(task, "test-kafka-read-task")
-        parsed = sy.kafka.ReadTask(created)
-        assert parsed.config.data_saving_disabled is True
-        assert parsed.config.start_offset == "earliest"
-        assert parsed.config.topics == task.config.topics
+        task_targets.assert_round_trip(task, "test-kafka-read-task")
 
 
 @pytest.mark.kafka
@@ -182,8 +178,7 @@ class TestKafkaWriteTask:
                 )
             ],
         )
-        created = task_targets.create(task, "test-kafka-write-task")
-        assert sy.kafka.WriteTask(created).config.targets == task.config.targets
+        task_targets.assert_round_trip(task, "test-kafka-write-task")
 
 
 @pytest.mark.kafka

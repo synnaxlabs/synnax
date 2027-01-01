@@ -51,7 +51,7 @@ func (c *itemCounter) EnterBodyItem(*parser.BodyItemContext) { c.count++ }
 func countItems(src string) int {
 	GinkgoHelper()
 	c := &itemCounter{BaseArcParserListener: &parser.BaseArcParserListener{}}
-	antlr.ParseTreeWalkerDefault.Walk(c, MustSucceed(parser.Parse(src)))
+	antlr.ParseTreeWalkerDefault.Walk(c, MustSucceed(parser.Parse(src, freeLines)))
 	return c.count
 }
 
@@ -154,32 +154,35 @@ type entry struct {
 	parser func(*parser.ArcParser) antlr.ParseTree
 }
 
+// freeLines reads a line end as a space, as exactParse does.
+var freeLines = parser.Config{FreeLines: true}
+
 var entries = []entry{
 	{
 		name: "program",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.Parse(src)
+			return parser.Parse(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Program() },
 	},
 	{
 		name: "expression",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.ParseExpression(src)
+			return parser.ParseExpression(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Expression() },
 	},
 	{
 		name: "statement",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.ParseStatement(src)
+			return parser.ParseStatement(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Statement() },
 	},
 	{
 		name: "block",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.ParseBlock(src)
+			return parser.ParseBlock(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Block() },
 	},
@@ -346,6 +349,11 @@ func expectSameAsExact(e entry, src string) {
 		return
 	}
 	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
+		return
+	}
+	// A reserved word that is a name has an error in place of the ones of the grammar.
+	if diag != nil && strings.Contains((*diag)[0].Message, "is a reserved word") {
+		Expect(wantErrs).ToNot(BeEmpty(), "%s: %q", e.name, src)
 		return
 	}
 	if diag != nil {

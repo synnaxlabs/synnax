@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form } from "@synnaxlabs/lyra/form";
+import type { ReactElement } from "react";
 
-export type RateProps = Form.NumericFieldProps;
+import { Numeric, type NumericProps } from "@/platform/task/fields/Numeric";
 
-export const Rate = ({ inputProps, ...rest }: RateProps) => (
-  <Form.NumericField
-    inputProps={{ endContent: "Hz", unit: "Hz", ...inputProps }}
-    {...rest}
-  />
+export type RateProps = NumericProps;
+
+export const Rate = ({ inputProps, ...rest }: RateProps): ReactElement => (
+  <Numeric inputProps={{ endContent: "Hz", unit: "Hz", ...inputProps }} {...rest} />
 );

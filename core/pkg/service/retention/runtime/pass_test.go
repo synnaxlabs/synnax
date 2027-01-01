@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -877,7 +878,7 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, key)).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to delete old data"),
-				HaveField("Description", ContainSubstring("no answer")),
+				HaveField("Description", HaveSuffix("The error was: No answer.")),
 			))
 			broken = false
 			advance(telem.Hour)
@@ -922,7 +923,7 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, keys[0])).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to delete old data"),
-				HaveField("Description", ContainSubstring("disk fault")),
+				HaveField("Description", MatchRegexp(`(?i)disk fault\.$`)),
 			))
 			f.broken, failing = 0, false
 			advance(telem.Hour)
@@ -961,6 +962,55 @@ var _ = Describe("Run", func() {
 		Expect(stored(ctx, held)).To(Equal(from(29, 1)))
 		Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
 	})
+
+	It("Should delete from a time channel of v0.62 with the many channels of its rule",
+		func(ctx SpecContext) {
+			// A delete takes from at most 500 channels at once.
+			chs := make([]channel.Channel, 501)
+			for i := range chs {
+				chs[i] = channel.Channel{
+					Name: UniqueChannelName(), DataType: telem.Int64T,
+				}
+			}
+			chs[0].DataType = telem.TimestampT
+			f.write(ctx, func(tx gorp.Tx) error {
+				return f.services.Channel.NewWriter(tx).CreateMany(ctx, &chs)
+			})
+			clock, data := chs[0], chs[500]
+			f.write(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[channel.Key, *channel.RetiredClock](tx).
+					Set(ctx, &channel.RetiredClock{
+						Key:   clock.Key(),
+						Path:  clock.Name,
+						Users: channel.Keys{data.Key()},
+					})
+			})
+			// v0.62 stored the stamps of data as the samples of clock.
+			keys := []cesium.ChannelKey{uint32(clock.Key()), uint32(data.Key())}
+			w := MustSucceed(f.node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					keys[0]: telem.TimestampT, keys[1]: telem.Int64T,
+				},
+				Clock: keys[0],
+				Start: f.ago(40),
+			}))
+			stamps, values := make([]telem.TimeStamp, 40*24), make([]int64, 40*24)
+			for i := range stamps {
+				stamps[i] = f.ago(40).Add(telem.TimeSpan(i) * telem.Hour)
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps), telem.NewSeries(values),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			key := f.createRules(ctx, retention.Rule{Keep: new(30 * day)})[0]
+			start()
+			advance(day)
+			Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
+			Expect(f.sizeOf(ctx, upTo(f.ago(29)), clock, data)).To(BeZero())
+			Expect(stored(ctx, data)).To(Equal(from(29, 1)))
+		})
 
 	It("Should try again when every channel refuses", func(ctx SpecContext) {
 		var (

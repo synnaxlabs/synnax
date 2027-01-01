@@ -53,17 +53,33 @@ struct Value {
 
 class State;
 
-/// @brief multiplies v by up, or divides it by down. A whole factor keeps an integer
-/// exact.
+/// @brief multiplies v by up, or divides it by down. A whole factor that T holds keeps
+/// an integer exact, and a product that does not fit T wraps. For another factor, an
+/// integer stops at the bounds of T.
 template<typename T>
 T scale_input(const T v, const double up, const double down) {
-    const auto whole = [](const double factor) {
-        return std::trunc(factor) == factor &&
-               factor <= static_cast<double>(std::numeric_limits<T>::max());
+    constexpr bool integral = std::is_integral_v<T>;
+    // The first power of two above an integer T, which a double holds exactly.
+    const double limit = integral ? std::ldexp(1.0, std::numeric_limits<T>::digits)
+                                  : std::numeric_limits<double>::infinity();
+    const auto whole = [limit](const double factor) {
+        return std::trunc(factor) == factor && factor < limit;
     };
-    if (whole(up)) return v * static_cast<T>(up);
+    if (whole(up)) {
+        // Signed overflow is undefined, so an integer multiplies as unsigned.
+        if constexpr (integral)
+            return static_cast<T>(static_cast<uint64_t>(v) * static_cast<uint64_t>(up));
+        else
+            return v * static_cast<T>(up);
+    }
     if (whole(down)) return v / static_cast<T>(down);
-    return static_cast<T>(static_cast<double>(v) * up);
+    const double product = static_cast<double>(v) * up;
+    if constexpr (integral) {
+        using Limits = std::numeric_limits<T>;
+        if (product >= limit) return Limits::max();
+        if (product <= static_cast<double>(Limits::min())) return Limits::min();
+    }
+    return static_cast<T>(product);
 }
 
 /// @brief returns the period of the rate v, which an integer rounds, or 0 for 0.
@@ -83,6 +99,22 @@ T convert_input(const T v, const types::Type &type) {
     const auto [up, down] = types::input_scale(type);
     return scale_input(v, up, down);
 }
+
+/// @brief the arguments of a node that other nodes compute. The State must outlive it.
+class Arguments {
+    const State &state;
+    std::vector<size_t> sources;
+
+public:
+    Arguments(const State &state, std::vector<size_t> sources):
+        state(state), sources(std::move(sources)) {}
+
+    [[nodiscard]] bool empty() const { return this->sources.empty(); }
+
+    /// @brief reports whether each argument has a value. An argument has none after a
+    /// runtime error in the node that computes it.
+    [[nodiscard]] bool ready() const;
+};
 
 class Node {
     friend class State;
@@ -110,6 +142,9 @@ class Node {
         /// @brief marks a channel or variable reference. It carries no data series and
         /// never gates execution.
         bool reference = false;
+        /// @brief marks a reference to a node that computes the argument of a call, not
+        /// to a variable.
+        bool computed = false;
         /// @brief marks an input fed by a configured value rather than an edge. A
         /// configured value has no time of its own.
         bool literal = false;
@@ -226,9 +261,10 @@ public:
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const;
 
     /// @brief Checks if a series is truthy by examining its last element.
-    /// Empty series are falsy. A series with a last element of zero is falsy.
+    /// Empty series are falsy. A series with a last element of zero is falsy. A series
+    /// of bytes is falsy, since a value that is a series is never a condition.
     [[nodiscard]] static bool is_series_truthy(const x::telem::Series &series) {
-        if (series.empty()) return false;
+        if (series.empty() || series.data_type() == x::telem::BYTES_T) return false;
         const auto last_value = series.at(-1);
         return std::visit(
             []<typename T0>(const T0 &v) -> bool {
@@ -246,6 +282,9 @@ public:
     /// Used to seed optional inputs (e.g., reset signals) so that
     /// refresh_inputs does not block on them before they receive real data.
     void init_input(size_t param_index, const Series &data, const Series &time);
+
+    /// @brief returns the arguments of this node that other nodes compute.
+    [[nodiscard]] Arguments computed_arguments() const;
 
     /// @brief reports whether the reference input at param_index is edge-fed.
     [[nodiscard]] bool ref_sourced(size_t param_index) const;
@@ -286,8 +325,9 @@ public:
     /// @brief reports whether input i has unconsumed data, without consuming it.
     [[nodiscard]] bool input_fresh(size_t i) const;
 
-    /// @brief returns the series of the most-recently-changed input, marking it
-    /// consumed for last-write-wins. ok is false when no input has new data.
+    /// @brief returns the series of the most-recently-changed input and marks every
+    /// input consumed, so an older write never follows a newer one. ok is false when no
+    /// input has new data.
     [[nodiscard]] std::pair<Series, bool> last_changed();
 
     /// @brief returns the position of the named input, or a NOT_FOUND error if
@@ -329,6 +369,7 @@ public:
 };
 
 class State {
+    friend class Arguments;
     friend class Node;
     ir::IR prog;
     std::vector<Value> values;
@@ -358,6 +399,8 @@ class State {
     [[nodiscard]] size_t source_of(const ir::Handle &handle) const;
     [[nodiscard]] bool
     has_edge(const std::string &source, const std::string &target) const;
+    /// @brief reports whether the node at key holds a variable.
+    [[nodiscard]] bool is_variable(const std::string &key) const;
     /// @brief selects the rearm rule of an input of the node at key that source feeds.
     /// Register reads re-arm on fresh values; deref reads on post-entry values;
     /// self-write feeders on Reset only.

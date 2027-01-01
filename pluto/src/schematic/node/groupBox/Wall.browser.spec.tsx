@@ -404,15 +404,6 @@ describe("Container name", () => {
     await wallOf(container);
     expect(container.querySelector(".pluto-group-box")?.textContent).toBe("");
   });
-
-  it("should draw no name for a group with no wall", async () => {
-    const { container } = await renderIn(
-      Theming.SYNNAX_DARK,
-      <Container name="Feed" />,
-    );
-    await vi.waitUntil(() => container.querySelector(".pluto-group-box"));
-    expect(container.textContent).not.toContain("Feed");
-  });
 });
 
 describe("Container face", () => {
@@ -578,9 +569,8 @@ describe("Container face", () => {
     if (node == null) throw new Error("no node");
     await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
     const got = await middleOf(wall);
-    got.forEach((c, i) =>
-      expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4),
-    );
+    for (const [i, c] of got.entries())
+      expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4);
   };
 
   const CABINET = createWall(

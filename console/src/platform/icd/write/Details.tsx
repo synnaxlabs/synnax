@@ -20,6 +20,7 @@ import { DataType, deep, type payload } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { ChannelField } from "@/platform/icd/ChannelField";
 import { defaultDataType, encodes, valueKind } from "@/platform/icd/dataType";
 import {
   BinaryField,
@@ -32,6 +33,7 @@ import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
+import { useInheritFolders } from "@/platform/icd/useInheritFolders";
 import { ValueField } from "@/platform/icd/ValueField";
 import { hasWords } from "@/platform/icd/words";
 import {
@@ -92,21 +94,21 @@ const FIELD_SECTIONS: Record<
   ),
 };
 
-const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel.";
+const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel";
 
 const UNSENT_HELP =
-  "A fixed multiplexor does not select this field, so the task does not send it.";
+  "A fixed multiplexor does not select this field, so the task does not send it";
 
 const UNSELECTED_CHANNEL_HELP =
-  "A fixed multiplexor does not select this field, so it cannot take a channel.";
+  "A fixed multiplexor does not select this field, so it cannot take a channel";
 
-const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits.";
+const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits";
 
-const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}.`;
 
-const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}.`;
 
-const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value.";
+const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value";
 
 interface MultiplexorValueProps {
   value: string;
@@ -176,6 +178,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
+  const inheritFolders = useInheritFolders();
   const format = formatOf(formats, icdKey);
   const payloadPath = ICD.formPath.messages[message].payload;
   const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
@@ -225,7 +228,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       return;
     }
     setRefused(null);
-    set(path, selected);
+    set(path, inheritFolders(write, selected, key));
   };
   const put = (next: icd.WriteBinding) => setWrite(withBinding(write, next));
   const handleMode = (mode: Mode) => {
@@ -318,8 +321,9 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           )}
           {!unsent && current?.type === "channel" && (
             <>
-              <Task.ChannelField
+              <ChannelField
                 path={deep.variant(bindingPath, "type", "channel").channel}
+                namePath={deep.variant(bindingPath, "type", "channel").name}
                 skipped={skipped}
                 shared
               />
@@ -385,7 +389,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 ) : (
                   String(field.default)
                 )}
-                .
               </Text.Text>
             ))}
         </Form.Section>
@@ -412,17 +415,19 @@ export const ChannelError = ({
 }: ChannelErrorProps): ReactElement | null => {
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
+  const inheritFolders = useInheritFolders();
   const write = Form.useFieldValue(path);
   if (message == null || channeled(message, write.bindings)) return null;
   const first = channelField(message, write.bindings);
   if (first == null) return null;
-  const handleClick = () => set(path, select(message, withChannel(write, first.key)));
+  const handleClick = () =>
+    set(path, inheritFolders(write, select(message, withChannel(write, first.key))));
   return (
     <Flex.Box x align="center" justify="between">
       <Status.Summary
         variant="error"
         message="This message sends no field on a channel"
-        description={`${ONLY_CHANNEL_HELP} The task cannot start until one is.`}
+        description={`${ONLY_CHANNEL_HELP}. The task cannot start until one is.`}
         center={false}
       />
       {!isPreview && (

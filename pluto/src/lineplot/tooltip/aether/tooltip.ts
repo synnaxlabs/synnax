@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,11 +78,7 @@ const rows = (results: line.FindResult[], hovered: Hovered | null): Row[] => {
   });
   if (!results.some((r) => r.tooltipGroup != null))
     return results.map((r) => entry(r, r.label));
-  const groups = new Map<string, line.FindResult[]>();
-  results.forEach((r) => {
-    const key = r.tooltipGroup ?? r.key;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
-  });
+  const groups = Map.groupBy(results, (r) => r.tooltipGroup ?? r.key);
   return [...groups.values()].flatMap((members) => [
     { label: members[0].label ?? "", bold: true },
     ...[...members].sort(byValue).map((r) => entry(r, r.tooltipLabel)),
@@ -271,10 +267,11 @@ export class Tooltip
     const start = new TimeStamp(hidden.lower);
     const end = new TimeStamp(hidden.upper);
     const span = new TimeSpan(hidden.upper - hidden.lower);
+    const now = TimeStamp.now();
     const listed: Row[] = [
       { label: "Hidden", value: span.toString("semantic"), bold: true },
-      { label: "From", value: start.toString("dateTime", "local") },
-      { label: "To", value: end.toString("dateTime", "local") },
+      { label: "From", value: start.toString("dateTime", "local", now) },
+      { label: "To", value: end.toString("dateTime", "local", now) },
       { label: "Click to show", color: this.internal.hintColor },
     ];
     this.drawList(listed, region, cursor);
@@ -342,11 +339,14 @@ export class Tooltip
 
 const MILLISECOND = 1e6;
 
-const formatValue = ({ value: { y }, bounds }: line.FindResult): string => {
+const formatNumber = ({ value: { y }, bounds }: line.FindResult): string => {
   if (y === Infinity) return "∞";
   if (y === -Infinity) return "-∞";
   return math.smartRound(y, bounds).toString();
 };
+
+const formatValue = (result: line.FindResult): string =>
+  `${formatNumber(result)} ${result.units}`.trimEnd();
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Tooltip.TYPE]: Tooltip,

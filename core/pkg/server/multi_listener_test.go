@@ -26,6 +26,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -48,15 +49,8 @@ import (
 var _ = Describe("MultiListener", func() {
 	It("Should present each listener's own certificate", func() {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
+		prov := secureProvider(fs)
+		ca := newCA(fs)
 		srcA := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostA"}))
 		srcB := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostB"}))
 		s := run(server.Config{
@@ -87,18 +81,12 @@ var _ = Describe("MultiListener", func() {
 
 	It("Should serve certificates a client verifies with the trust anchor", func() {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
+		prov := secureProvider(fs)
+		ca := newCA(fs)
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		autoSrc := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		fileSrc := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),
@@ -153,6 +141,7 @@ var _ = Describe("MultiListener", func() {
 			Insecure: new(false),
 		}))
 		src := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),
@@ -180,13 +169,11 @@ var _ = Describe("MultiListener", func() {
 		// A first server holds the port on every interface, the same way the second
 		// binds it.
 		occupier := run(server.Config{
-			Debug:     new(false),
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{Address: localhost}},
 		})
 		occupiedAddr := occupier.Addresses()[0]
 		Expect(server.Open(ctx, server.Config{
-			Debug:    new(false),
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{
 				{Address: localhost},
@@ -219,7 +206,6 @@ var _ = Describe("MultiListener", func() {
 					Skip("no non-loopback IPv4 interface")
 				}
 				s := run(server.Config{
-					Debug:    new(false),
 					Security: server.SecurityConfig{Insecure: new(true)},
 					Listeners: []server.Listener{
 						{Address: localhost, Loopback: loopback},
@@ -236,7 +222,6 @@ var _ = Describe("MultiListener", func() {
 		serveLoopback := func(addr xnet.Address, rec *listenRecorder) *server.Server {
 			GinkgoHelper()
 			return run(server.Config{
-				Debug:    new(false),
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{
 					{Address: addr, Loopback: true},
@@ -249,15 +234,8 @@ var _ = Describe("MultiListener", func() {
 			"host localhost", func(ctx SpecContext) {
 			skipWithoutIPv6()
 			fs := xfs.NewMem()
-			testutil.GenerateCerts(fs)
-			prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-				FS:       fs,
-				Insecure: new(false),
-			}))
-			ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-				FS:      fs,
-				KeySize: testutil.SmallKeySize,
-			}))
+			prov := secureProvider(fs)
+			ca := newCA(fs)
 			src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 			rec := &listenRecorder{}
 			r := MustSucceed(fhttp.NewRouter(
@@ -268,7 +246,6 @@ var _ = Describe("MultiListener", func() {
 					return req + 1, nil
 				})
 			s := run(server.Config{
-				Debug:    new(false),
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Listeners: []server.Listener{{
 					Address:  localhost,

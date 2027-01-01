@@ -15,19 +15,26 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a Sift environment.
 type Key = uuid.UUID
@@ -187,10 +194,13 @@ type Status = status.Status[StatusDetails]
 type Environment struct {
 	// Key uniquely identifies the environment.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the environment in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack that connects to the environment.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the environment.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Address is the address of the Sift gRPC API. Absent port takes 443.
 	Address net.Address `json:"address" msgpack:"address"`
 	// Transport is the transport that the Core connects to the Sift API over.
@@ -238,7 +248,12 @@ func (e *Environment) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (e Environment) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", e.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(e.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", e.Name)
+	if e.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(e.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(e.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(e.Transport.Validate(), "transport") })
 	return v.Error()

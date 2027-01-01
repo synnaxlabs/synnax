@@ -41,7 +41,7 @@ struct Fixture {
             .args = std::move(args),
         };
         this->browser_task.exec(cmd, this->breaker);
-        return this->ctx->statuses.back();
+        return this->ctx->last_status();
     }
 };
 }
@@ -68,7 +68,7 @@ TEST(FileTask, ListFailed) {
     const auto status = f.exec(LIST_CMD_TYPE, {{"path", "relative"}});
     ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     ASSERT_EQ(status.message, "Failed to list files");
-    ASSERT_EQ(status.description, "relative is not an absolute path.");
+    ASSERT_EQ(status.description, "The path relative is not absolute.");
     ASSERT_TRUE(status.details.running);
     ASSERT_EQ(status.details.cmd, "cmd");
 }

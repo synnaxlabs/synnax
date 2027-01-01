@@ -9,13 +9,25 @@
 
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
 
 Entry = v0.Entry
 
 Enumeration struct extends v0.Enumeration {
-    project project.Key? {
+    key
+    handle  handle.Handle = "" {
+        @doc value """
+            names the enumeration in files, links, and scripts. It is unique in its
+            project.
+        """
+    }
+    name    resource.Name {
+        @doc value           "is the name of the enumeration."
+        @validate min_length 1
+    }
+    project project.Key?  {
         @doc value "is the project that holds the enumeration. Absent when global."
     }
 }

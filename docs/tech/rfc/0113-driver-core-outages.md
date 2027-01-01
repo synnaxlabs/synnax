@@ -114,8 +114,11 @@ closes both.
   backlog ends. The Core can then refuse the frames of the drainer, which it counts. The
   live writer never waits.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
-  of the same cluster, task, and channels that no reader has open, such as those of a
-  run before a Driver restart, and sends them through its backlog writer.
+  of the same cluster, task, and channels, in the same data types and units, that no
+  reader has open, such as those of a run before a Driver restart, and sends them
+  through its backlog writer. The drainer sends the segments in another type or unit,
+  also while the task runs, since the live writer claims no time before its first frame.
+  The backlog waits for them, as for the earlier frames of any other writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
   by default. The live writer commits once `commit_interval` (1 s) passes and it has
   sent the frames it took from its queue, or once 1,024 frames, or 512 KB in at least 16

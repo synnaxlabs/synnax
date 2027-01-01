@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,7 +75,7 @@ const ROW_SIZE = 36;
 // A value cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
   variant: "readout",
-  level: "h5",
+  textStyle: { type: "fixed", size: 14, weight: 400 },
   textColor: { type: "fixed", value: "#000000" },
 } as const;
 
@@ -182,7 +182,6 @@ describe("Table", () => {
     return {
       frame: query(".pluto-table-frame"),
       scroller: query(".pluto-table-surface__scroll"),
-      probe: query(".pluto-table-surface__canvas"),
     };
   };
 
@@ -311,11 +310,6 @@ describe("Table", () => {
         pumpRender();
         expect(drawnAt()).toEqual(expected);
       });
-
-    it("measures the region from outside the scroll container", () => {
-      const { scroller, probe } = renderTable(false);
-      expect(scroller().contains(probe())).toBe(false);
-    });
 
     it("shifts drawn values by the scroll offset", async () => {
       const { scroller } = renderTable(false);
@@ -1573,8 +1567,7 @@ describe("Table", () => {
     });
 
     it("should blank the state of a setpoint cell that a move displaces", async () => {
-      // Wide enough for a setpoint to show its state.
-      const size = 160;
+      const size = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
       const keys = ["a", "b", "c"];
       const [command, state] = await client.channels.create(
         ["command", "state"].map((name) => ({

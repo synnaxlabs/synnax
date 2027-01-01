@@ -9,10 +9,11 @@
 
 import "@/schematic/node/general/readout/readout.css";
 
+import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, type location } from "@synnaxlabs/x";
+import { color, type location, math } from "@synnaxlabs/x";
 import type {
   ComponentPropsWithRef,
   CSSProperties,
@@ -29,24 +30,21 @@ import type { text } from "@/text/aether";
 import { value } from "@/vis/value/aether";
 
 const FILL = CSS.variable("readout-fill");
-const STATE = CSS.variable("readout-state");
-const STRIP_HEIGHT = CSS.variable("readout-strip-height");
 
 /** The width of the border of a readout. */
 const BORDER = 1;
 
+/** The height of the box by font size: a control of each size, at its text level. */
+const HEIGHTS = [
+  [12, Component.HEIGHTS.tiny],
+  [14, Component.HEIGHTS.small],
+  [16, Component.HEIGHTS.medium],
+  [21, Component.HEIGHTS.large],
+  [27, Component.HEIGHTS.huge],
+] as const;
+
 /** The width inside the border of a readout whose content sets none. */
 export const DEFAULT_WIDTH = 70;
-
-interface StateStripProps {
-  /** The color of the state. A state with no color leaves the strip empty. */
-  value?: color.Crude;
-}
-
-/** StateStrip fills the strip of a readout with the color of a state. */
-export const StateStrip = ({ value }: StateStripProps): ReactElement => (
-  <div className={CSS.BE("readout", "state")} style={{ [STATE]: color.hex(value) }} />
-);
 
 /** @returns the radius of the corners of a readout's content, inside its border. */
 export const contentRadius = (t: theme.Theme): number =>
@@ -99,7 +97,7 @@ export const Box = ({
 }: BoxProps): ReactElement => {
   const t = Theming.use();
   const symbolColor = color.rgbaString(strokeColor);
-  const height = value.boxHeight(look.size);
+  const height = Math.round(math.interpolate(HEIGHTS, look.size));
   const nameProps = PText.usePageProps(look);
   const unitsProps = PText.usePageProps(value.unitsLook(look.size));
   const readingStyle: CSSProperties = { [FILL]: color.hex(fillColor), minWidth };
@@ -114,12 +112,13 @@ export const Box = ({
         CSS.symbolColored,
         CSS.B("symbol-readout"),
         symbolColor != null && CSS.M("colored"),
-        strip != null && CSS.BM("readout", "stripped"),
+        strip != null && Primitive.STRIPPED_CLASS,
         className,
       )}
       style={{
         [Primitive.SYMBOL_COLOR]: symbolColor,
-        height: strip == null ? height : `calc(${height}px + var(${STRIP_HEIGHT}))`,
+        height:
+          strip == null ? height : `calc(${height}px + var(${Primitive.STRIP_HEIGHT}))`,
         ...style,
       }}
       {...rest}

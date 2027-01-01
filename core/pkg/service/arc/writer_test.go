@@ -52,6 +52,39 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		DescribeTable("Should refuse a name that breaks the rule of names",
+			func(ctx SpecContext, name string) {
+				tx := DeferClose(db.OpenTx())
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("name: Name must contain text and must "+
+							"not start or end with a space"),
+					),
+				)
+				base := arc.Base{
+					Name: name, Source: arc.Source{Variant: arc.TextSource{}},
+				}
+				bad := newAutomation(base)
+				Expect(svc.NewWriter(tx).Create(ctx, &bad)).To(refused)
+				base.Name = "Pump control"
+				good := newAutomation(base)
+				Expect(svc.NewWriter(tx).Create(ctx, &good)).To(Succeed())
+				Expect(svc.NewWriter(tx).Apply(
+					ctx,
+					good.Base().Key,
+					arc.NewSetAction(
+						arc.SetPayload{Path: []string{"name"}, Value: name},
+					),
+				)).To(refused)
+			},
+			Entry("only spaces", "  "),
+			Entry("a space at the start", " Pump"),
+			Entry("a space at the end", "Pump "),
+			Entry("a tab at the end", "Pump\t"),
+			Entry("a non-breaking space at the start", "\u00A0Pump"),
+		)
+
 		It("Should reject a decoded Arc whose source is null", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			var a arc.Arc
@@ -92,7 +125,7 @@ var _ = Describe("Writer", func() {
 			Expect(a.Base().Key).To(Equal(key))
 		})
 
-		It("Should put the Arc in the root directory", func(ctx SpecContext) {
+		It("Should put the Arc in the root folder", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			a := newAutomation(
 				arc.Base{
@@ -101,9 +134,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
-			root := rootDirectory(ctx, tx)
+			root := rootFolder(ctx, tx)
 			Expect(root.Name).To(Equal("Arcs"))
-			Expect(a.Base().Directory).To(HaveValue(Equal(root.Key)))
+			Expect(a.Base().Folder).To(HaveValue(Equal(root.Key)))
 		})
 
 		It("Should reject an Arc that is neither an automation nor a module", func(

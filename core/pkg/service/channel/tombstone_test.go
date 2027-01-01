@@ -131,6 +131,15 @@ var _ = Describe("Tombstone", Ordered, func() {
 		Expect(t.Group).To(Equal(&g.Key))
 	})
 
+	It("Should keep the units of the deleted channel", func(ctx SpecContext) {
+		ch := deleteHeld(ctx, channel.Channel{
+			Unit: 7, Units: map[channel.UnitKey]string{0: "psi", 7: "bar"},
+		})
+		t := MustBeOK(tombstoneOf(ctx, ch.Key()))
+		Expect(t.Unit).To(Equal(channel.UnitKey(7)))
+		Expect(t.Units).To(Equal(ch.Units))
+	})
+
 	It("Should keep no path of a deleted channel that nothing holds", func(
 		ctx SpecContext,
 	) {

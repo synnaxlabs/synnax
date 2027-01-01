@@ -122,6 +122,13 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
+// React Flow adds the element of a line before the line is laid out. Until then, it
+// draws nothing, and an edit of its path leaves it as it is.
+const waitForDrawn = async (...keys: string[]): Promise<void> =>
+  await waitFor(() =>
+    keys.forEach((k) => expect(getElement(k).querySelector("path")).not.toBeNull()),
+  );
+
 await preloadTab();
 
 describe("Schematic tab content", () => {
@@ -211,6 +218,7 @@ describe("Schematic tab content", () => {
       await waitFor(() =>
         nodes.forEach(({ key }) => expect(getElement(key)).toBeVisible()),
       );
+      await waitForDrawn(...edges.map(({ key }) => key));
       return rendered;
     };
 
@@ -570,7 +578,6 @@ describe("Schematic tab content", () => {
 
     it("should act on one line", async () => {
       const { key } = await renderMenu(["ab"]);
-      await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Copy properties"],
@@ -595,7 +602,6 @@ describe("Schematic tab content", () => {
 
     it("should act on several lines", async () => {
       await renderMenu(["ab", "bc"]);
-      await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
@@ -761,6 +767,7 @@ describe("Schematic tab content", () => {
         visible: true,
       });
       await waitForMeasured("b");
+      await waitForDrawn("ab");
       await open(getElement("b"));
       clickItem("Arrange");
       fireEvent.click(
@@ -805,6 +812,56 @@ describe("Schematic tab content", () => {
           b: { x: 200, y: 12 },
         }),
       );
+    });
+
+    it("should take back a straighten of several lines in one undo step", async () => {
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+        bends: xy.XY[] = [],
+      ): schematic.Edge =>
+        schematic.edgeZ.parse({
+          key,
+          source: { node: source, param: "8" },
+          target: { node: target, param: "7" },
+          config: { variant: "pipe", bends },
+        });
+      const { key } = await renderMenu(["ab", "bc"], {
+        nodes: [
+          tank("a", 0),
+          { ...tank("b", 200), position: { x: 200, y: 12 } },
+          { ...tank("c", 400), position: { x: 400, y: 4 } },
+        ],
+        edges: [
+          line("ab", "a", "b", [
+            { x: 150, y: 40 },
+            { x: 150, y: 52 },
+          ]),
+          line("bc", "b", "c"),
+        ],
+      });
+      const read = async () => {
+        const { nodes, edges } = await client.schematics.retrieve(key);
+        return {
+          ys: nodes.map(({ position }) => position.y),
+          bends: edges.map(({ config }) => "bends" in config && config.bends),
+        };
+      };
+      const before = await read();
+      await open(getElement("ab"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(async () => {
+        const { ys, bends } = await read();
+        expect(new Set(ys).size).toBe(1);
+        expect(bends).toEqual([[], []]);
+      });
+      await open(getPane());
+      clickItem("Undo");
+      await waitFor(async () => expect(await read()).toEqual(before));
     });
 
     describe("properties", () => {
@@ -886,7 +943,7 @@ describe("Schematic tab content", () => {
         });
         await copyFromA(key, store, ["b"]);
         const { copied } = store.getState()[Session.Schematic.SLICE_NAME];
-        expect(copied?.looks).toMatchObject({
+        expect(copied?.inlines).toMatchObject({
           [style.key]: { type: "fixed", size: 31, weight: 650 },
         });
         await client.textStyles.delete(style.key);
@@ -913,11 +970,11 @@ describe("Schematic tab content", () => {
         const { config } = tank("a", 0, {
           label: { textStyle: { type: "named", key: styleKey } },
         });
-        const looks = {
+        const inlines = {
           [styleKey]: { type: "fixed" as const, size: 31, weight: 650 },
         };
         act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config, looks }));
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines }));
         });
         await open(getElement("b"));
         clickItem("Paste properties");
@@ -926,7 +983,35 @@ describe("Schematic tab content", () => {
         );
         await waitFor(async () => {
           const { b } = await retrieveConfigs(key);
-          expect(b).toMatchObject({ label: { textStyle: looks[styleKey] } });
+          expect(b).toMatchObject({ label: { textStyle: inlines[styleKey] } });
+        });
+      });
+
+      it("should paste the value of a copied color of another project", async () => {
+        const project = await client.projects.create({ name: uniqueName("project") });
+        const owned = await client.colors.create({
+          name: uniqueName("color"),
+          light: "#00FF00",
+          project: project.key,
+        });
+        const { key, store } = await renderMenu(["b"], {
+          nodes: [tank("b", 200)],
+          edges: [],
+        });
+        const { config } = tank("a", 0, {
+          fillColor: { type: "named", key: owned.key },
+        });
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines: {} }));
+        });
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Style", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({ fillColor: { type: "fixed", value: owned.light } });
         });
       });
 
@@ -1069,7 +1154,7 @@ describe("Schematic tab content", () => {
           states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
         });
         act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config, looks: {} }));
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines: {} }));
         });
         getCanvas().focus();
         await act(async () => {
@@ -2443,7 +2528,7 @@ describe("Schematic tab content", () => {
         visible: true,
       });
       await waitForMeasured("a", "b");
-      await waitFor(() => getElement("line"));
+      await waitForDrawn("line");
       return rendered;
     };
 

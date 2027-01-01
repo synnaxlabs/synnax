@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,11 +15,13 @@ export * from "@/select/Dialog";
 export * from "@/select/flex";
 export * from "@/select/Frame";
 export * from "@/select/Item";
+export { ItemName, type ItemNameProps } from "@/select/ItemName";
 export * from "@/select/Items";
 export * from "@/select/Label";
 export * from "@/select/List";
 export * from "@/select/Multiple";
 export * from "@/select/MultipleTrigger";
+export { type NameEdit, NameEditor } from "@/select/NameEditor";
 export { useKeyboard } from "@/select/scope";
 export * from "@/select/Search";
 export * from "@/select/Simple";

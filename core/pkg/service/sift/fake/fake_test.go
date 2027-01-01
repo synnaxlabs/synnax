@@ -59,7 +59,7 @@ var _ = Describe("Server", func() {
 		runs = runsv2.NewRunServiceClient(conn)
 	}
 
-	createConfig := func(ctx context.Context, clientKey string) string {
+	createConfigIn := func(ctx context.Context, clientKey, unit string) string {
 		GinkgoHelper()
 		res := MustSucceed(configs.CreateIngestionConfig(
 			ctx,
@@ -71,11 +71,17 @@ var _ = Describe("Server", func() {
 					Channels: []*ingestionconfigsv2.ChannelConfig{{
 						Name:     "pressure",
 						DataType: typev1.ChannelDataType_CHANNEL_DATA_TYPE_DOUBLE,
+						Unit:     unit,
 					}},
 				}},
 			},
 		))
 		return res.IngestionConfig.IngestionConfigId
+	}
+
+	createConfig := func(ctx context.Context, clientKey string) string {
+		GinkgoHelper()
+		return createConfigIn(ctx, clientKey, "")
 	}
 
 	at := time.Unix(10, 0).UTC()
@@ -122,6 +128,20 @@ var _ = Describe("Server", func() {
 			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(FreePort())))
 			open(fake.Config{Address: address})
 			Expect(server.Address()).To(Equal(address))
+		})
+	})
+
+	Describe("PointsIn", func() {
+		It("Should keep the samples of one name apart by unit", func(ctx SpecContext) {
+			open(fake.Config{})
+			Expect(sendAll(ctx,
+				request(createConfig(ctx, "plain"), at, double(1)),
+				request(createConfigIn(ctx, "bar", "bar"), at, double(2)),
+			)).To(Succeed())
+			Expect(server.Points("stand", "pressure")).
+				To(Equal([]fake.Point{{Time: at, Value: 1.0}}))
+			Expect(server.PointsIn("stand", "pressure", "bar")).
+				To(Equal([]fake.Point{{Time: at, Value: 2.0}}))
 		})
 	})
 

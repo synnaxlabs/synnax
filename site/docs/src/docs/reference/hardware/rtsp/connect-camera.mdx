@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The RTSP integration reads live video from an IP camera into a channel. Most IP cameras
@@ -52,14 +52,20 @@ Set these options on the web page of the camera before you connect it:
    <Icon.Add /> (**Connect device**), then select **RTSP camera**. You can also run the
    "Connect RTSP camera" command.
 2. Enter a name for the camera.
-3. In **Host**, enter the address without `rtsp://`, such as `192.168.1.64`. Enter the
-   port in **Port**. An empty port is 554 for plain text and 322 for TLS.
-4. In **Connect from**, select the Core that connects to the camera.
-5. In **Transport**, keep **Plaintext** for a URL that starts with `rtsp://`. For a URL
-   that starts with `rtsps://`, select **TLS**.
-6. If the camera needs a login, set **Authentication** to **Username**. Enter the
+3. In **Connect from**, select the Core that connects to the camera.
+4. In **Host**, paste the RTSP URL of the camera. The Console fills **Host**, **Port**,
+   and **Encryption**, and leaves out the login and the path. You can also enter the
+   address, such as `192.168.1.64`, and the **Port**. An empty port is 554, or 322 with
+   TLS.
+5. If the camera needs a login, set **Authentication** to **Username**. Enter the
    **Username**, and select or create a secret for the **Password**.
+6. In **Encryption**, keep **None** for a URL that starts with `rtsp://`. For a URL that
+   starts with `rtsps://`, select **TLS**.
 7. Click **Connect**.
+
+Before it saves, the Console has the Core connect to the camera and log in once. If the
+test fails, the dialog shows the reason and keeps your entries. To save a camera that is
+off, click **Save anyway**.
 
   </Fragment>
   <Fragment slot="python">
@@ -68,7 +74,7 @@ Set these options on the web page of the camera before you connect it:
 from synnax import rtsp
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("rtsp")
+rack = client.racks.retrieve_embedded("rtsp")
 password = client.secrets.create(name="Test stand camera password", value="<password>")
 camera = client.rtsp.cameras.create(
     rtsp.camera.Camera(
@@ -84,7 +90,7 @@ camera = client.rtsp.cameras.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("rtsp");
 const password = await client.secrets.create({
   name: "Test stand camera password",
   source: "stored",
@@ -101,8 +107,8 @@ const camera = await client.rtsp.cameras.create({
   </Fragment>
 </Client.Tabs>
 
-The Core checks that the camera answers and shows the result in the status of the
-camera. It does not test the login, because many cameras lock out a client after a few
+The Core checks that a saved camera answers and shows the result in the status of the
+camera. This check does not log in, because many cameras lock out a client after a few
 wrong logins. The read task shows a login that fails.
 
 <Divider.Divider x />
@@ -125,6 +131,23 @@ RTSP port open.
 
 <Problem.List>
 
+<Problem.Item message={["Camera needs a login", "Camera refused the login"]}>
+<Problem.Cause>
+
+The camera answers, but it does not accept the login of the dialog.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Set **Authentication** to **Username**.
+2. Match the **Username** and the **Password** to a user of the camera. Use a user that
+   can view video.
+3. If the login is correct, wait a few minutes. Some cameras lock a user out after a few
+   wrong logins.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Failed to reach camera"}>
 <Problem.Cause>
 
@@ -136,7 +159,7 @@ The camera does not answer at its address.
 1. Make sure that the camera has power and that the Core can reach it on the network.
 2. Right-click the camera and select **Edit connection**.
 3. Make sure that **Host** has no `rtsp://` and no path, and that **Port** and
-   **Transport** match the camera.
+   **Encryption** match the camera.
 
 </Problem.Fix>
 </Problem.Item>

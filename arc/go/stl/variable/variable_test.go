@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,23 +27,23 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// registerState builds a variable node "v" with a value-carrying param and a
+// registerState builds a variable node "v" of t with a param that carries value, and a
 // feeder node "f" edged into its second param.
-func registerState(ctx SpecContext) *node.ProgramState {
+func registerState(ctx SpecContext, t types.Type, value any) *node.ProgramState {
 	GinkgoHelper()
 	g := graph.Graph{
 		Functions: []ir.Function{
 			{
 				Key:     "feeder",
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
 			},
 			{
 				Key: "variable",
 				Inputs: types.Params{
-					{Name: "value", Type: types.I64(), Value: int64(42)},
-					{Name: "f1", Type: types.I64()},
+					{Name: "value", Type: t, Value: value},
+					{Name: "f1", Type: t},
 				},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
 			},
 		},
 		Nodes: []graph.Node{{Key: "f"}, {Key: "v"}},
@@ -152,7 +152,9 @@ var _ = Describe("Variable", func() {
 
 	Describe("Create", func() {
 		var s *node.ProgramState
-		BeforeEach(func(ctx SpecContext) { s = registerState(ctx) })
+		BeforeEach(
+			func(ctx SpecContext) { s = registerState(ctx, types.I64(), int64(42)) },
+		)
 
 		It("Should return NotFound for an unknown node type", func() {
 			cfg := node.Config{Node: ir.Node{Type: "unknown"}, State: s.Node("v")}
@@ -242,7 +244,7 @@ var _ = Describe("Variable", func() {
 			return MustSucceed(factory.Create(cfg))
 		}
 		BeforeEach(func(ctx SpecContext) {
-			s = registerState(ctx)
+			s = registerState(ctx, types.I64(), int64(42))
 			v, f = s.Node("v"), s.Node("f")
 		})
 
@@ -283,6 +285,15 @@ var _ = Describe("Variable", func() {
 				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 			},
 		)
+
+		It("Should drop the pending values that a newer one replaces", func() {
+			n := mk("stateful_variable")
+			emit(f, int64(7), 10)
+			n.Next(nodeCtx)
+			n.Next(nodeCtx)
+			Expect(marked).To(ConsistOf(0))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
+		})
 
 		It("Should stamp each sample of a feeder's value", func() {
 			n := mk("variable")
@@ -405,38 +416,7 @@ var _ = Describe("Variable", func() {
 				sf *node.State
 			)
 			BeforeEach(func(ctx SpecContext) {
-				g := graph.Graph{
-					Functions: []ir.Function{
-						{
-							Key: "feeder",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.String()},
-							},
-						},
-						{
-							Key: "variable",
-							Inputs: types.Params{
-								{Name: "value", Type: types.String(), Value: "hello"},
-								{Name: "f1", Type: types.String()},
-							},
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.String()},
-							},
-						},
-					},
-					Nodes: []graph.Node{{Key: "f"}, {Key: "v"}},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"f": {"type": "feeder"},
-						"v": {"type": "variable"},
-					},
-					Edges: graph.Edges{{
-						Source: ir.Handle{Node: "f", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "v", Param: "f1"},
-					}},
-				}
-				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics).To(HaveNoDiagnostics())
-				ss = MustSucceed(node.New(analyzed))
+				ss = registerState(ctx, types.String(), "hello")
 				sv, sf = ss.Node("v"), ss.Node("f")
 			})
 

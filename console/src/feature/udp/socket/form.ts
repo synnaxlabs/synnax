@@ -22,7 +22,7 @@ export const formSchema = z
   .object({
     key: udp.socket.keyZ.or(z.literal("")),
     rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
-    name: z.string().min(1, "Name is required"),
+    name: resource.nameZ.min(1, "Name is required"),
     localAddress: z.string(),
     localPort: zod.uint16,
     remote: z.object({ host: z.string(), port: Address.portZ }).optional(),
@@ -34,7 +34,7 @@ export const formSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["localAddress"],
-        message: "Local address must be an IP address",
+        message: "Listen address must be an IP address",
       });
     if (remote != null) {
       const parsed = net.hostZ.safeParse(remote.host.trim());
@@ -49,7 +49,7 @@ export const formSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["localPort"],
-        message: "Local port is required when the device has no remote",
+        message: Address.PORT_REQUIRED_MESSAGE,
       });
   });
 
@@ -75,7 +75,14 @@ const toForm = ({ key, rack, name, local, remote, status }: udp.socket.Socket) =
   status,
 });
 
-const toSocket = ({ rack, name, localAddress, localPort, remote }: FormValues) => {
+/** @returns the fields of the socket that the form describes. */
+export const toSocket = ({
+  rack,
+  name,
+  localAddress,
+  localPort,
+  remote,
+}: FormValues) => {
   const host = localAddress.trim();
   return {
     rack,

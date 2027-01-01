@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -80,6 +80,8 @@ class WriterConfig(BaseModel):
     time_groups: list[list[channel.Key]] | None = None
     arrival_timed: bool = False
     time_of: channel.Key | None = None
+    # The unit of the samples of each channel, as text.
+    units: dict[channel.Key, str] = {}
 
 
 class WriterRequest(BaseModel):
@@ -189,6 +191,7 @@ def open_config(
         time_groups=adapter.time_groups,
         arrival_timed=arrival_timed,
         time_of=adapter.time_of,
+        units=adapter.units,
     )
 
 
@@ -505,27 +508,26 @@ class Writer:
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
         operation. A writer MUST be closed after use, and this method should probably
-        be placed in a 'finally' block.
+        be placed in a 'finally' block. Samples that no commit stored are lost, with no
+        error.
         """
-        if self._close_exc is not None:
-            if isinstance(self._close_exc, WriterClosed):
-                return
+        try:
+            if self._close_exc is None:
+                self._stream.close_send()
+            while self._close_exc is None:
+                try:
+                    res = self._stream.receive()
+                except EOF:
+                    self._close_exc = WriterClosed()
+                    continue
+                except Exception as recv_exc:
+                    self._close_exc = recv_exc
+                    continue
+                self._close_exc = self._registry.decode(res.err)
+        finally:
+            self._stream.close()
+        if not isinstance(self._close_exc, WriterClosed):
             raise self._close_exc
-        self._stream.close_send()
-        while True:
-            if self._close_exc is not None:
-                if isinstance(self._close_exc, WriterClosed):
-                    return
-                raise self._close_exc
-            try:
-                res = self._stream.receive()
-            except EOF:
-                self._close_exc = WriterClosed()
-                continue
-            except Exception as recv_exc:
-                self._close_exc = recv_exc
-                continue
-            self._close_exc = self._registry.decode(res.err)
 
     def _exec(self, req: WriterRequest, timeout: int | None = None) -> WriterResponse:
         try:
@@ -741,7 +743,7 @@ class AsyncWriter:
         """Closes the writer, raising any accumulated error encountered during
         operation. A writer MUST be closed after use, also after a canceled call. We
         recommend using the writer as an async context manager to ensure that it is
-        closed properly.
+        closed properly. Samples that no commit stored are lost, with no error.
 
         It is safe to close while another task waits in a call: the close waits until
         that call ends. The connection is always freed, also when the close raises or is

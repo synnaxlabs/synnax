@@ -25,7 +25,8 @@ const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const HORIZONTAL = box.construct({ x: 0, y: 0 }, { width: 200, height: 60 });
 
-const GUTTER = scale.gutter({ showScale: true });
+// The room beside the bar for the ticks and their labels.
+const GUTTER = 26;
 
 const ACCENT = color.construct("#00ff00");
 
@@ -117,12 +118,12 @@ interface Segment {
 const segments = (recorder: canvasTest.Recorder): Segment[] => {
   const out: Segment[] = [];
   let from: xy.XY | null = null;
-  recorder.upper2d.calls.forEach(({ op, args }) => {
-    if (op !== "moveTo" && op !== "lineTo") return;
+  for (const { op, args } of recorder.upper2d.calls) {
+    if (op !== "moveTo" && op !== "lineTo") continue;
     const point = xy.construct(args[0] as number, args[1] as number);
     if (op === "moveTo") from = point;
     else if (from != null) out.push({ from, to: point });
-  });
+  }
   return out;
 };
 
@@ -137,11 +138,25 @@ const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
   const { draws, depth } = canvasTest.replayTransforms(calls);
-  draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+  for (const { op, transform } of draws) expect(transform, op).toEqual(ZOOMED);
   expect(depth).toEqual(0);
 };
 
 describe("scale/aether/Scale", () => {
+  describe("units", () => {
+    it("should draw a number whose unit does not convert, and no level", () => {
+      const shown = { showScale: true, units: "bar" };
+      const { recorder, source, draw } = setup(shown);
+      expect(texts(recorder)).toContain("bar");
+      recorder.clear();
+      source.setShown({ unit: "°C", mismatched: true });
+      draw();
+      expect(texts(recorder)).toEqual(expect.arrayContaining(["50.00", "°C"]));
+      expect(texts(recorder)).not.toContain("bar");
+      expect(fillRegions(recorder)).toEqual(fillRegions(setup(shown, NaN).recorder));
+    });
+  });
+
   describe("caret", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
@@ -536,10 +551,14 @@ describe("scale/aether/Scale", () => {
   });
 
   describe("gutter", () => {
-    it("should reserve room only for a scale drawn inside the box", () => {
-      expect(GUTTER).toBeGreaterThan(0);
-      expect(scale.gutter({ showScale: false })).toEqual(0);
-      expect(scale.gutter({ showScale: true, externalScale: true })).toEqual(0);
+    it("should give the bar the whole box when the scale is outside it", () => {
+      const { recorder } = setup({
+        externalScale: true,
+        showCaret: false,
+        color: ACCENT,
+      });
+      const [, , width] = fillRegions(recorder)[0] as number[];
+      expect(width).toEqual(box.width(BOX));
     });
 
     it("should shrink the bar by the gutter beside it", () => {

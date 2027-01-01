@@ -11,8 +11,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <future>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -21,13 +24,18 @@
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/loop/loop.h"
+#include "x/cpp/loop/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
+#include "driver/common/factory.h"
+#include "driver/common/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/status/status.h"
+#include "driver/task/task.h"
 
 namespace driver::rack::status {
 /// @brief returns true when owner owns status.
@@ -146,6 +154,25 @@ public:
         else if (this->beats++ == 0)
             return this->err;
         return x::errors::NIL;
+    }
+};
+
+/// @brief a status set transport that fails each rack heartbeat with the next error of
+/// script, where NIL echoes it, and echoes every other write and each later heartbeat.
+class OutageSetClient final : public EchoSetClient {
+    const synnax::resource::ID rack;
+    const std::vector<x::errors::Error> script;
+
+public:
+    std::atomic<int> beats = 0;
+
+    OutageSetClient(synnax::resource::ID rack, std::vector<x::errors::Error> script):
+        rack(std::move(rack)), script(std::move(script)) {}
+
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
+        if (!owns(this->rack, req.statuses(0))) return x::errors::NIL;
+        const auto beat = static_cast<size_t>(this->beats++);
+        return beat < this->script.size() ? this->script[beat] : x::errors::NIL;
     }
 };
 
@@ -464,6 +491,40 @@ TEST(stateTests, ResendsTaskStatusesOnlyWhenTheCoreCancelsAHeartbeat) {
         );
         EXPECT_EQ(transport->task_writes.load(), writes) << err;
     }
+}
+
+/// @brief it should log failed heartbeats 1, 2, 4, 8, and so on, and each one whose
+/// error has another type, and count from 1 again after a heartbeat that succeeds.
+TEST(stateTests, LogsFewerHeartbeatErrorsDuringAnOutage) {
+    std::vector script(9, freighter::UNREACHABLE);
+    script.push_back(x::errors::VALIDATION);
+    script.push_back(x::errors::NIL);
+    script.insert(script.end(), 3, freighter::UNREACHABLE);
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto transport = route_statuses<OutageSetClient>(*client, rack.key, script);
+    common::ErrorSink errors;
+    Task hb(
+        rack,
+        state_task(),
+        create_context(client, rack.key),
+        {},
+        {},
+        {},
+        {},
+        x::loop::fake_clock()
+    );
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    // The heartbeat after the script starts once the last failure is logged.
+    ASSERT_NO_FATAL_FAILURE(
+        await_beats(transport->beats, static_cast<int>(script.size()) + 1)
+    );
+    EXPECT_EQ(errors.count("error updating status"), 7);
+    EXPECT_EQ(errors.count("failure 1 in a row"), 2);
+    EXPECT_EQ(errors.count("failure 2 in a row"), 2);
+    EXPECT_EQ(errors.count("failure 4 in a row"), 1);
+    EXPECT_EQ(errors.count("failure 8 in a row"), 1);
+    EXPECT_EQ(errors.count("failure 10 in a row"), 1);
 }
 
 /// @brief it should send task statuses again after a heartbeat that succeeds more than
@@ -825,6 +886,212 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
     );
+}
+
+/// @brief a clock whose sleeps end only when released is set, so a heartbeat that
+/// waits for the clock is never sent.
+x::loop::HostClock held_clock(const std::shared_future<void> &released) {
+    return x::loop::HostClock(
+        x::loop::Clock{
+            .now = hs_clock::now,
+            .sleep = [released](x::telem::TimeSpan) { released.wait(); },
+        }
+    );
+}
+
+/// @brief it should send no heartbeat after a stop, so a stopped Driver never reports
+/// that it runs.
+TEST(stateTests, SendsNoHeartbeatAfterAStop) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto transport = route_statuses<BeatRecorder>(*client, rack.key);
+    std::promise<Task *> built;
+    const auto task = built.get_future().share();
+    std::atomic<int> beats_at_stop = -1;
+    // The stop comes during the first wait between two heartbeats.
+    const x::loop::HostClock clock(
+        x::loop::Clock{
+            .now = hs_clock::now,
+            .sleep = [&, task](x::telem::TimeSpan) {
+                task.get()->stop(false);
+                beats_at_stop = transport->beats.load();
+            },
+        }
+    );
+    Task
+        hb(rack, state_task(), create_context(client, rack.key), {}, {}, {}, {}, clock);
+    built.set_value(&hb);
+    ASSERT_EVENTUALLY_GE(beats_at_stop.load(), 0);
+    hb.stop(false);
+    EXPECT_EQ(transport->beats.load(), beats_at_stop.load());
+}
+
+/// @brief fails the first stream that the client opens, as an unreachable Core does.
+class RefuseFirstStream final : public freighter::Middleware {
+    std::atomic<bool> refused = false;
+
+public:
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &next) override {
+        if (context.variant == freighter::TransportVariant::STREAM &&
+            !this->refused.exchange(true))
+            return {context, freighter::UNREACHABLE};
+        return next(context);
+    }
+};
+
+/// @brief a status set transport that calls on_running before the Core takes the first
+/// heartbeat, and echoes every write.
+class FirstBeatHook final : public EchoSetClient {
+    const synnax::resource::ID rack;
+    const std::function<void()> on_running;
+
+public:
+    std::atomic<int> beats = 0;
+
+    FirstBeatHook(synnax::resource::ID rack, std::function<void()> on_running):
+        rack(std::move(rack)), on_running(std::move(on_running)) {}
+
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
+        if (owns(this->rack, req.statuses(0)) && this->beats++ == 0) this->on_running();
+        return x::errors::NIL;
+    }
+};
+
+/// @brief builds the status task of its rack on clock, and tasks of
+/// SYNTHETIC_TASK_TYPE that count the commands they get.
+class CommandCounterFactory final : public task::Factory {
+    class Counter final : public task::Task {
+        std::atomic<int> &commands;
+
+    public:
+        explicit Counter(std::atomic<int> &commands): commands(commands) {}
+        void exec(synnax::task::Command &, x::breaker::Breaker &) override {
+            ++this->commands;
+        }
+        void stop(bool) override {}
+    };
+
+    const synnax::rack::Rack rack;
+    const x::loop::HostClock clock;
+
+public:
+    std::atomic<int> commands = 0;
+
+    CommandCounterFactory(synnax::rack::Rack rack, x::loop::HostClock clock):
+        rack(std::move(rack)), clock(std::move(clock)) {}
+
+    std::pair<std::unique_ptr<task::Task>, bool> configure_task(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type == SYNTHETIC_TASK_TYPE)
+            return {std::make_unique<Counter>(this->commands), true};
+        if (task.type != TASK_TYPE) return {nullptr, false};
+        return {
+            std::make_unique<status::Task>(
+                this->rack,
+                task,
+                ctx,
+                Health{},
+                std::vector<std::shared_ptr<Alert>>{},
+                std::vector<std::shared_ptr<Alert>>{},
+                Hold{},
+                this->clock
+            ),
+            true
+        };
+    }
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::rack::Rack &rack,
+        x::breaker::Breaker &cancel
+    ) override {
+        return common::configure_initial_factory_tasks(
+            this,
+            ctx,
+            rack,
+            TASK_NAME,
+            TASK_TYPE,
+            INTEGRATION_NAME,
+            cancel
+        );
+    }
+};
+
+/// @brief creates a task on rack and sends a start for it.
+void start_new_task(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    synnax::task::Task task{
+        .rack = rack.key,
+        .name = make_unique_name("started"),
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    const auto ch = ASSERT_NIL_P(client.channels.retrieve(synnax::task::CMD_CHANNEL));
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        {.channels = {ch.key}, .start = x::telem::Timestamp::now()}
+    ));
+    const synnax::task::Command cmd{
+        .task = task.key,
+        .type = synnax::task::START_CMD_TYPE,
+        .key = make_unique_name("start"),
+    };
+    ASSERT_NIL(writer.write(x::telem::Frame(ch.key, x::telem::Series(cmd.to_json()))));
+    ASSERT_NIL(writer.close());
+}
+
+/// @brief it should report nothing while the command stream of the Driver does not
+/// open. Once it opens, it should report that the Driver runs with no wait, and the
+/// Driver should run a command sent at that moment. The rack has no other task.
+TEST(stateTests, RunsACommandSentAtTheFirstHeartbeat) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("first_beat_rack"));
+    const auto managed = std::make_shared<synnax::Synnax>(
+        test_client_config(),
+        std::vector<std::shared_ptr<freighter::Middleware>>{
+            std::make_shared<RefuseFirstStream>()
+        }
+    );
+    const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
+    const auto transport = std::make_shared<FirstBeatHook>(
+        synnax::rack::resource_id(rack.key),
+        [&] { start_new_task(*client, rack); }
+    );
+    managed->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    std::promise<void> release;
+    auto factory = std::make_unique<CommandCounterFactory>(
+        managed_rack,
+        held_clock(release.get_future().share())
+    );
+    const auto &commands = factory->commands;
+    task::Manager manager(
+        managed_rack,
+        managed,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
+    );
+    std::thread run;
+    x::defer::defer stop([&] {
+        release.set_value();
+        manager.stop();
+        if (run.joinable()) run.join();
+        manager.close();
+    });
+    ASSERT_OCCURRED_AS(manager.run(), freighter::UNREACHABLE);
+    EXPECT_EQ(transport->beats.load(), 0);
+    run = std::thread([&] { EXPECT_NIL(manager.run()); });
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 1));
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        commands.load(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(transport->beats.load(), 1);
 }
 
 /// @brief it should refuse to configure a status task that is not on a rack, and say

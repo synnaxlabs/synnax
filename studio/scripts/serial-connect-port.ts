@@ -14,7 +14,6 @@ export const integrations = INTEGRATIONS;
 
 /**
  * Docs `reference/hardware/serial/connect-port` (Connect a serial port): connect the
- * scale on `/dev/ttyUSB0` at 115200 baud from the devices toolbar. The Console saves
- * the device without opening the port.
+ * scale on a simulated port at 115200 baud from the devices toolbar.
  */
 export default connectScript(SCALE);

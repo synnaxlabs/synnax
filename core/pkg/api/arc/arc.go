@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package arc exposes Arc programs and their directories to clients of the Core API.
+// Package arc exposes Arc programs and their folders to clients of the Core API.
 // Clients also compile programs and connect to the Arc language server through it.
 package arc
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	arclang "github.com/synnaxlabs/arc"
 	arctransport "github.com/synnaxlabs/arc/lsp/transport"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -94,6 +95,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Stopper *task.Stopper
+	// Provision knows which channels a deploy of a task changes.
+	//
+	// [REQUIRED]
+	Provision *provision.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -109,6 +114,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.DispatchChannel = override.Nil(c.DispatchChannel, other.DispatchChannel)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
+	c.Provision = override.Nil(c.Provision, other.Provision)
 	return c
 }
 
@@ -123,6 +129,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("dispatch_channel", c.DispatchChannel)
 	v.NotNil("stopper", c.Stopper)
+	v.NotNil("provision", c.Provision)
 	return v.Error()
 }
 
@@ -137,7 +144,8 @@ type Service struct {
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]
-	stopper *task.Stopper
+	stopper   *task.Stopper
+	provision *provision.Service
 	alamos.Instrumentation
 }
 
@@ -156,6 +164,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		rbac:            cfg.RBAC,
 		dispatchChannel: cfg.DispatchChannel,
 		stopper:         cfg.Stopper,
+		provision:       cfg.Provision,
 	}, nil
 }
 
@@ -295,6 +304,9 @@ type (
 		Performance *arctask.Performance `json:"performance,omitempty"`
 		// AutoStart sets whether the task starts when its Driver starts.
 		AutoStart *bool `json:"auto_start,omitempty"`
+		// UseUnits makes the arc read each channel in the unit of the channel, also one
+		// that got its unit after the arc first used it.
+		UseUnits bool `json:"use_units,omitempty"`
 	}
 	// UpdateTaskResponse carries the arc's task, or a null Task after an unbind.
 	UpdateTaskResponse struct {
@@ -304,14 +316,20 @@ type (
 
 // PrepareUpdateTask compiles the arc of req before UpdateTask opens its transaction, as
 // resolver.RetryChanged does. An unbind compiles nothing. It returns the error of
-// arc.TaskUpdate.Validate, and compiles nothing, when req is malformed. It returns
+// arc.TaskUpdate.Validate, or an error wrapping validate.ErrValidation when an unbind
+// sets UseUnits, and compiles nothing, when req is malformed. It returns
 // access.ErrDenied, and compiles nothing, when the subject cannot retrieve the arc. It
-// returns query.ErrNotFound when the arc to compile does not exist.
+// returns query.ErrNotFound when the arc to compile does not exist, and an error
+// wrapping validate.ErrValidation when the arc must use units with which it does not
+// compile.
 func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
 ) (arc.Build, error) {
-	if err := req.update(arc.Build{}).Validate(); err != nil || req.Unbind {
+	v := validate.New()
+	v.Exec(req.update(arc.Build{}).Validate)
+	v.Ternary("use_units", req.Unbind && req.UseUnits, "must be empty when unbinding")
+	if err := v.Error(); err != nil || req.Unbind {
 		return arc.Build{}, err
 	}
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -324,6 +342,9 @@ func (s *Service) PrepareUpdateTask(
 		return arc.Build{}, err
 	}
 	return resolver.RetryChanged(ctx, func() (arc.Build, error) {
+		if req.UseUnits {
+			return s.internal.BuildWithUnits(ctx, req.Key)
+		}
 		return s.internal.Build(ctx, req.Key)
 	})
 }
@@ -538,24 +559,25 @@ func (s *Service) compile(ctx context.Context, a *Arc) error {
 	if !ok {
 		return nil
 	}
-	prog, err := s.program(ctx, automation)
+	compiled, err := s.compiled(ctx, automation)
 	if err != nil {
 		return err
 	}
-	automation.Program = &prog
+	automation.Program = compiled.Program
+	automation.ProgramUnits = compiled.ProgramUnits
 	a.Variant = automation
 	return nil
 }
 
-// program compiles the program of automation by the one rule that every caller takes. A
-// rack's fetch is its Driver taking the program to run, which records the program's
-// channels for the task that the rack holds. A failure that holds diagnostics returns
-// as a CompileError with its whole text: the diagnostics of each module that fails,
-// named by its path, then those of the automation.
-func (s *Service) program(
+// compiled returns automation with its program, by the one rule that every caller
+// takes. A rack's fetch is its Driver taking the program to run, which records the
+// program's channels for the task that the rack holds. A failure that holds diagnostics
+// returns as a CompileError with its whole text: the diagnostics of each module that
+// fails, named by its path, then those of the automation.
+func (s *Service) compiled(
 	ctx context.Context,
 	automation arc.AutomationArc,
-) (arclang.Program, error) {
+) (arc.AutomationArc, error) {
 	var (
 		compiled arc.AutomationArc
 		err      error
@@ -563,19 +585,19 @@ func (s *Service) program(
 	if subject := auth.GetSubject(ctx); subject.Type == resource.TypeRack {
 		var driver rack.Key
 		if driver, err = rack.KeyFromResourceID(subject); err != nil {
-			return arclang.Program{}, err
+			return arc.AutomationArc{}, err
 		}
 		compiled, err = s.internal.DeployProgram(ctx, automation.Key, driver)
 	} else {
 		compiled, err = s.internal.CompileProgram(ctx, automation.Key)
 	}
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
-		return arclang.Program{}, CompileError{Diagnostics: err.Error()}
+		return arc.AutomationArc{}, CompileError{Diagnostics: err.Error()}
 	}
 	if err != nil {
-		return arclang.Program{}, err
+		return arc.AutomationArc{}, err
 	}
-	return *compiled.Program, nil
+	return compiled, nil
 }
 
 // CalculationsRequest selects the calculated channels that a program reads.
@@ -737,13 +759,27 @@ func (s *Service) compileCalculations(
 	}
 	for _, m := range g.CalculateFlat() {
 		res.Calculations = append(res.Calculations, arc.Calculation{
-			Channel:    m.Channel.Key(),
-			Primary:    m.Primary,
-			Cumulative: cumulative.Contains(m.Channel.Key()),
-			Program:    m.Program,
+			Channel:      m.Channel.Key(),
+			Primary:      m.Primary,
+			Cumulative:   cumulative.Contains(m.Channel.Key()),
+			Program:      m.Program,
+			ProgramUnits: unitUses(m.Dependencies.Units),
 		})
 	}
 	slices.Sort(res.Channels)
 	slices.Sort(res.Omitted)
 	return res, nil
+}
+
+// unitUses returns units, the key of a unit by channel, as a list in the order of its
+// channels.
+func unitUses(units map[channel.Key]uint16) []channel.UnitUse {
+	uses := make([]channel.UnitUse, 0, len(units))
+	for _, key := range slices.Sorted(maps.Keys(units)) {
+		uses = append(uses, channel.UnitUse{
+			Channel: key,
+			Unit:    channel.UnitKey(units[key]),
+		})
+	}
+	return uses
 }

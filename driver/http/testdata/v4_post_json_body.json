@@ -45,7 +45,8 @@
             "bindings": [
               {
                 "field": "00000000-0000-0000-0000-000000000008",
-                "channel": 1
+                "channel": 1,
+                "name": ""
               }
             ],
             "disabled_bindings": []
@@ -59,6 +60,7 @@
   "icds": [
     {
       "key": "00000000-0000-0000-0000-000000000002",
+      "handle": "plant_status",
       "name": "Plant status",
       "messages": [
         {

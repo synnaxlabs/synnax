@@ -120,26 +120,14 @@ interface Layout extends render.BoxedLayout {
 
 const GUTTER = 26;
 
-/**
- * Pixels reserved alongside the bar for the ticks and their labels. A symbol sizing
- * itself around a scale takes this on top of the bar it wants.
- */
-export const gutter = ({
+/** @returns the pixels reserved alongside the bar for the ticks and their labels. */
+const gutter = ({
   showScale,
   externalScale = false,
 }: {
   showScale: boolean;
   externalScale?: boolean;
 }): number => (showScale && !externalScale ? GUTTER : 0);
-
-/**
- * @returns the level color a scale paints while its color is absent: the first series
- * color, or transparent while the series colors load.
- */
-export const levelColorFallback = (
-  _theme: baseTheme.Theme,
-  colors: color.Color[],
-): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
 /** @returns the axis and tick color a scale paints while its axis color is absent. */
 export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
@@ -233,7 +221,7 @@ export class Scale
     const { theme } = i.live;
     const { axisColor, look, backgroundColor, faded } = this.state;
     const fill =
-      this.state.color ?? levelColorFallback(theme, aetherColor.useSeries(ctx));
+      this.state.color ?? aetherColor.useSeries(ctx).at(0) ?? color.TRANSPARENT;
     const surface = this.state.surfaceColor ?? surfaceColor(fill);
     i.fillColor = fade.ink(fill, faded);
     i.surfaceColor = fade.ink(surface, faded);
@@ -374,11 +362,14 @@ export class Scale
   layout({ viewportScale }: LayoutContext): Layout {
     const { live } = this.internal;
     live.fade.step();
-    const { data: value, status } = live.source.value();
+    const { data: value, status, unit: units, mismatched } = live.source.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
+    // The bounds are in the unit that the source was asked for, so a number in another
+    // unit has no level.
+    const leveled = !Number.isNaN(value) && mismatched !== true;
     const ratio =
-      range === 0 || Number.isNaN(value)
+      range === 0 || !leveled
         ? 0
         : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
     // A deleted channel has no value to point at.
@@ -386,10 +377,11 @@ export class Scale
     const caret = this.state.showCaret && !deleted;
     // With no value, a deleted channel, or bounds of no span, the fill has no level,
     // and a surface at the bottom would read as an empty tank.
-    const surface =
-      this.state.showSurface && range !== 0 && !Number.isNaN(value) && !deleted;
+    const surface = this.state.showSurface && range !== 0 && leveled && !deleted;
     const bar = this.barRegion;
-    const readout = caret ? this.readoutOf(bar, ratio, this.valueText(value)) : null;
+    const readout = caret
+      ? this.readoutOf(bar, ratio, this.valueText(value), units ?? this.state.units)
+      : null;
     return {
       box: viewportScale.box(this.drawnBox(readout)),
       transform: viewportScale,
@@ -404,10 +396,14 @@ export class Scale
     const { live, ticks } = this.internal;
     const parts: Array<box.Box | xy.XY> = [bar];
     if (this.state.extent != null) parts.push(this.state.extent.box);
-    ticks?.forEach(({ line: [start, end], label }) => {
-      parts.push(start, end);
-      if (label != null) parts.push(draw2d.textBox(live.renderCtx.text, label));
-    });
+    if (ticks != null)
+      for (const {
+        line: [start, end],
+        label,
+      } of ticks) {
+        parts.push(start, end);
+        if (label != null) parts.push(draw2d.textBox(live.renderCtx.text, label));
+      }
     return box.bound(parts);
   }
 
@@ -419,7 +415,7 @@ export class Scale
     if (readout != null) {
       parts.push(...this.caretPoints(readout.tip));
       if (readout.region != null) parts.push(readout.region);
-      readout.texts.forEach((t) => parts.push(draw2d.textBox(live.renderCtx.text, t)));
+      for (const t of readout.texts) parts.push(draw2d.textBox(live.renderCtx.text, t));
     }
     // Each stroke is centered on its path, so half of it falls outside the parts.
     const b = box.bound(parts);
@@ -543,7 +539,12 @@ export class Scale
    * caret sits against the bar edge it is offset from, or on the bar's center line when
    * it is offset along the bar and so has no edge to sit against.
    */
-  private readoutOf(bar: box.Box, ratio: number, valueText: string): Readout {
+  private readoutOf(
+    bar: box.Box,
+    ratio: number,
+    valueText: string,
+    units: string,
+  ): Readout {
     const { x, y } = box.center(bar);
     const acrossCenter = this.state.direction === "y" ? x : y;
     const across = this.caretAlongBar
@@ -551,7 +552,6 @@ export class Scale
       : this.edgeOf(bar, this.state.caretSide);
     const tip = this.point(this.valuePosition(bar, ratio), across);
     if (valueText.length === 0) return { tip, region: null, texts: [] };
-    const { units } = this.state;
     const { live, tickFont } = this.internal;
     const { theme, renderCtx } = live;
     const measure = (t: string): dimensions.Dimensions =>
@@ -606,7 +606,7 @@ export class Scale
     const [point, ...base] = this.caretPoints(tip);
     canvas.beginPath();
     canvas.moveTo(point.x, point.y);
-    base.forEach(({ x, y }) => canvas.lineTo(x, y));
+    for (const { x, y } of base) canvas.lineTo(x, y);
     canvas.closePath();
     canvas.fillStyle = color.hex(this.caretColor);
     canvas.fill();
@@ -620,7 +620,7 @@ export class Scale
       strokeWidth: LINE_WIDTH,
       radius: 2,
     });
-    texts.forEach((t) => canvas.text(t));
+    for (const t of texts) canvas.text(t);
   }
 
   /**
@@ -678,10 +678,9 @@ export class Scale
         ],
         label: null,
       });
-    minorTicks.forEach(({ position }) =>
-      marks.push({ line: tick(position, MINOR_TICK_LENGTH), label: null }),
-    );
-    ticks.forEach(({ position, label }) =>
+    for (const { position } of minorTicks)
+      marks.push({ line: tick(position, MINOR_TICK_LENGTH), label: null });
+    for (const { position, label } of ticks)
       marks.push({
         line: tick(position, TICK_LENGTH),
         label: {
@@ -696,14 +695,16 @@ export class Scale
           justify: vertical ? (dir > 0 ? "left" : "right") : "center",
           useAtlas: true,
         },
-      }),
-    );
+      });
     return marks;
   }
 
   private renderTicks(canvas: draw2d.Canvas, ticks: Mark[]): void {
     const { axisColor } = this.internal;
-    ticks.forEach(({ line: [start, end], label }) => {
+    for (const {
+      line: [start, end],
+      label,
+    } of ticks) {
       canvas.line({
         stroke: axisColor,
         lineWidth: LINE_WIDTH,
@@ -712,7 +713,7 @@ export class Scale
         end,
       });
       if (label != null) canvas.text(label);
-    });
+    }
   }
 
   afterDraw(): void {

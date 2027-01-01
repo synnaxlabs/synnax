@@ -278,45 +278,48 @@ message Settings {
 
 // Slave is an EtherCAT slave: one module on the bus of a master.
 message Slave {
-  reserved 18;
+  reserved 19;
   // key uniquely identifies the slave.
   string key = 1;
+  // handle names the slave in files, links, and scripts. It is unique among the devices
+  // of its project.
+  string handle = 2;
   // rack is the key of the rack the slave is connected to.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the slave.
-  string name = 3;
+  string name = 4;
   // serial is the serial number of the slave. 0 when the slave reports none. At most
   // 2^53 - 1, so that TypeScript reads it exactly.
-  uint64 serial = 4;
+  uint64 serial = 5;
   // vendor_id is the EtherCAT vendor ID of the slave.
-  uint32 vendor_id = 5;
+  uint32 vendor_id = 6;
   // product_code is the product code of the slave.
-  uint32 product_code = 6;
+  uint32 product_code = 7;
   // revision is the revision number of the slave.
-  uint32 revision = 7;
+  uint32 revision = 8;
   // master is the master on whose bus the slave sits.
-  string master = 8;
+  string master = 9;
   // pdos are the PDO entries that the scan found on the slave.
-  PDOs pdos = 9;
+  PDOs pdos = 10;
   // op_modes are the synchronization modes that the slave lists in its SII.
-  repeated OpMode op_modes = 10;
+  repeated OpMode op_modes = 11;
   // switched_at is when the Driver last switched the slave to Synnax only. Absent when
   // it never has.
-  optional int64 switched_at = 11;
+  optional int64 switched_at = 12;
   // settings are the settings that the catalog describes, read at the last scan.
-  optional Settings settings = 12;
+  optional Settings settings = 13;
   // identifier is the prefix of the slave's channel names. The slave is unconfigured
   // while it is empty.
-  string identifier = 13;
+  string identifier = 14;
   // disabled is whether the Driver leaves the slave out of the tasks it runs.
-  bool disabled = 14;
+  bool disabled = 15;
   // op_mode is the synchronization mode the Driver sets up. Absent lets the Driver pick
   // it.
-  optional OpModeChoice op_mode = 15;
+  optional OpModeChoice op_mode = 16;
   // startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
-  repeated StartupParameter startup_parameters = 16;
+  repeated StartupParameter startup_parameters = 17;
   // status is the current operational status of the slave.
-  optional .service.status.pb.Status status = 17;
+  optional .service.status.pb.Status status = 18;
 }
 message WhereList {
   repeated Where values = 1;
@@ -388,7 +391,7 @@ message RackKeySet {
 
 // Where is a filter that selects EtherCAT slaves.
 message Where {
-  reserved 11;
+  reserved 12;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -397,18 +400,20 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // serial selects by serial.
-  optional Uint64Ordered serial = 6;
+  optional Uint64Ordered serial = 7;
   // vendor_id selects by vendor_id.
-  optional Uint32Ordered vendor_id = 7;
+  optional Uint32Ordered vendor_id = 8;
   // product_code selects by product_code.
-  optional Uint32Ordered product_code = 8;
+  optional Uint32Ordered product_code = 9;
   // master selects by master.
-  optional UuidSet master = 9;
+  optional UuidSet master = 10;
   // rack selects by rack.
-  optional RackKeySet rack = 10;
+  optional RackKeySet rack = 11;
 }
 
 // Identity holds the slave fields that the scanner owns.

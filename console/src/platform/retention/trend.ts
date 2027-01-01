@@ -8,15 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, framer, Synnax as Client } from "@synnaxlabs/client";
-import { useNow } from "@synnaxlabs/lyra/hooks";
+import { useClock } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import {
   compare,
+  map,
   math,
   type Size,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  type TimeStamp,
   unique,
 } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -32,6 +33,7 @@ import {
 } from "@/platform/retention/rule";
 import { ruleOf, type Tree } from "@/platform/retention/tree";
 import { SavedData } from "@/platform/saved-data";
+import { Session } from "@/session";
 
 const DAY = Number(TimeSpan.DAY.valueOf());
 
@@ -83,8 +85,8 @@ interface Flow {
 
 const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
   const flows = new Map<string, Flow>();
-  channels.forEach(({ key, stored }) => {
-    if (stored == null) return;
+  for (const { key, stored } of channels) {
+    if (stored == null) continue;
     const { start, end } = SavedData.viewOf(stored);
     const rule = ruleOf(tree, { type: "channel", key: key.toString() })?.rule;
     const draft = rule == null ? KEEP_ALL : draftOf(rule);
@@ -92,12 +94,12 @@ const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
     const flow = flows.get(id);
     if (flow == null) {
       flows.set(id, { draft, channels: [key], stored: { start, end } });
-      return;
+      continue;
     }
     flow.channels.push(key);
     flow.stored.start = Math.min(flow.stored.start, start);
     flow.stored.end = Math.max(flow.stored.end, end);
-  });
+  }
   // Flows that tie in a range stay in this order there, so most rules need one order.
   return [...flows.values()].sort((a, b) => LONGEST_FIRST(a.draft, b.draft));
 };
@@ -110,26 +112,27 @@ const keepsOf = (draft: Draft): Array<Pick<Exception, "id" | "keep">> => [
 
 const ALL_TIME = SavedData.viewOf(TimeRange.MAX);
 
-/** The flows from the one that keeps its data longest. */
+/** An order of the flows, with the one that keeps its data longest first. */
 interface Order {
-  flows: Flow[];
+  /** The index of each flow. */
+  flows: number[];
   /** The times when the flows have another order. */
   except: SavedData.View[];
 }
 
 /** An exception can put a flow before another in some ranges only. */
 const ordersOf = (flows: Flow[], ranges: SavedData.LabeledRange[]): Order[] => {
-  const kept = flows.map((flow) => {
-    const keeps = new Map(keepsOf(flow.draft).map(({ id, keep }) => [id, keep]));
-    const exceptions = longerIn(flow.draft).map(({ id, ranges }) => ({ id, ranges }));
-    const draft = { keep: TimeSpan.ZERO, exceptions };
-    return { flow, keeps, pieces: split(draft, ALL_TIME.end, ALL_TIME, ranges) };
+  const kept = flows.map(({ draft }, flow) => {
+    const keeps = new Map(keepsOf(draft).map(({ id, keep }) => [id, keep]));
+    const exceptions = longerIn(draft).map(({ id, ranges }) => ({ id, ranges }));
+    const never = { keep: TimeSpan.ZERO, exceptions };
+    return { flow, keeps, pieces: split(never, ALL_TIME.end, ALL_TIME, ranges) };
   });
   const starts = unique
     .unique(kept.flatMap(({ pieces }) => pieces.map(({ start }) => start)))
     .sort(compare.numbers);
-  const orders = new Map<string, { flows: Flow[]; views: SavedData.View[] }>();
-  starts.forEach((start, i) => {
+  const orders = new Map<string, { flows: number[]; views: SavedData.View[] }>();
+  for (const [i, start] of starts.entries()) {
     const view = { start, end: starts[i + 1] ?? ALL_TIME.end };
     const sorted = kept
       .map(({ flow, keeps, pieces }) => ({
@@ -138,11 +141,9 @@ const ordersOf = (flows: Flow[], ranges: SavedData.LabeledRange[]): Order[] => {
       }))
       .sort(LONGEST_FIRST)
       .map(({ flow }) => flow);
-    const id = sorted.map((flow) => flows.indexOf(flow)).join();
-    const order = orders.get(id);
-    if (order == null) orders.set(id, { flows: sorted, views: [view] });
-    else order.views.push(view);
-  });
+    const id = sorted.join();
+    map.getOrInsert(orders, id, () => ({ flows: sorted, views: [] })).views.push(view);
+  }
   return [...orders.values()].map(({ flows, views }) => ({
     flows,
     except: SavedData.without([ALL_TIME], views),
@@ -158,38 +159,29 @@ interface Rate {
   known: boolean;
 }
 
-interface FlowTrend {
-  rates: Rate[];
-  /** The bytes of old data that are gone by each of {@link DAYS}, and in the end. */
-  gone: number[];
+/** New data to measure, which gives a {@link Rate}. */
+interface Fresh extends Omit<Rate, "size"> {
+  /** How many days the data comes from. */
+  days: number;
+  views: SavedData.View[];
 }
 
-/**
- * Measures what the channels add to those that keep their data longer. The Core keeps
- * the timestamps that channels share until the last one lets go of them.
- */
-const loadSizes = async (
-  client: Client,
-  channels: channel.Key[],
-  longer: channel.Key[],
-  times: TimeRange[],
-): Promise<number[]> => {
-  if (times.length === 0) return [];
-  const [all, before] = await Promise.all([
-    client.diskUsage([...longer, ...channels], times),
-    client.diskUsage(longer, times),
-  ]);
-  return all.timeRanges.map((size, i) => size.sub(before.timeRanges[i]).valueOf());
-};
+/** What to measure of a flow, whatever its place among the other flows. */
+interface Plan {
+  /** The new data, by how long it stays. */
+  fresh: Fresh[];
+  /**
+   * The old data that goes by each of {@link DAYS}, and in the end. Each step leaves
+   * out what went before it.
+   */
+  old: SavedData.View[][];
+}
 
-const loadFlow = async (
-  client: Client,
-  { draft, channels, stored }: Flow,
-  longer: channel.Key[],
-  except: SavedData.View[],
+const planOf = (
+  { draft, stored }: Flow,
   ranges: SavedData.LabeledRange[],
   now: number,
-): Promise<FlowTrend> => {
+): Plan => {
   const saved = (now - stored.start) / DAY;
   const age = Math.min(Math.max(saved, 1), RECENT_DAYS);
   // New data stays as long as the exception that takes it does, or else as the rule.
@@ -200,12 +192,16 @@ const loadFlow = async (
     { start: now - age * DAY, end: now },
     ranges,
   );
-  const fresh = keepsOf(draft).map(({ id, keep }) => {
-    const days = Math.min(age, daysOf(keep));
+  const fresh = keepsOf(draft).map(({ id, keep: span }) => {
+    const keep = daysOf(span);
+    const days = Math.min(age, keep);
     const window = { start: now - days * DAY, end: now };
     return {
       days,
-      keep: daysOf(keep),
+      keep,
+      // A rule that keeps less than a day never leaves a day of data. After it deletes,
+      // the oldest sample is a little newer than the time that it keeps.
+      known: saved >= Math.min(1, keep * 0.9),
       views: inside(recent, window).filter(({ kind }) => kind === id),
     };
   });
@@ -224,32 +220,75 @@ const loadFlow = async (
     taken = goes;
     return views;
   });
-  const views = [...fresh.map(({ views }) => views), ...old].map((views) =>
-    SavedData.without(views, except),
-  );
-  const measured = await loadSizes(
-    client,
-    channels,
-    longer,
-    views.flat().map(SavedData.toTimeRange),
-  );
-  let next = 0;
-  const sizes = views.map(({ length }) => {
-    const from = next;
-    next += length;
-    return math.sum(measured.slice(from, next));
-  });
-  let gone = 0;
-  return {
-    rates: fresh.map(({ days, keep }, i) => ({
-      size: sizes[i] / days,
-      keep,
-      // A rule that keeps less than a day never leaves a day of data. After it deletes,
-      // the oldest sample is a little newer than the time that it keeps.
-      known: saved >= Math.min(1, keep * 0.9),
-    })),
-    gone: sizes.slice(fresh.length).map((size) => (gone += size)),
+  return { fresh, old };
+};
+
+/** What to ask the Core about the channels of some flows. */
+interface Question {
+  channels: channel.Key[];
+  times: TimeRange[];
+  /** Takes the size of the data in each of the times. */
+  answers: Array<(size: number) => void>;
+}
+
+const ask = (
+  { times, answers }: Question,
+  views: SavedData.View[],
+  answer: (size: number) => void,
+): void => {
+  for (const view of views) {
+    times.push(SavedData.toTimeRange(view));
+    answers.push(answer);
+  }
+};
+
+/**
+ * Measures what each flow adds to those that keep their data longer. The Core keeps the
+ * timestamps that channels share until the last one lets go of them.
+ * @returns for each flow, the size of each part of its plan: the new data, then the
+ * old.
+ */
+const loadSizes = async (
+  client: Client,
+  flows: Flow[],
+  plans: Plan[],
+  orders: Order[],
+): Promise<number[][]> => {
+  const steps = plans.map(({ fresh, old }) => [
+    ...fresh.map(({ views }) => views),
+    ...old,
+  ]);
+  const sizes = steps.map((views) => views.map(() => 0));
+  // The orders share most of their sets of flows, and each set is one question.
+  const questions = new Map<string, Question>();
+  const questionOf = (set: number[]): Question => {
+    const id = set.toSorted(compare.numbers).join();
+    let question = questions.get(id);
+    if (question == null) {
+      const channels = set.flatMap((flow) => flows[flow].channels);
+      question = { channels, times: [], answers: [] };
+      questions.set(id, question);
+    }
+    return question;
   };
+  for (const { flows, except } of orders)
+    for (const [i, flow] of flows.entries()) {
+      const longer = questionOf(flows.slice(0, i));
+      const all = questionOf(flows.slice(0, i + 1));
+      for (const [step, times] of steps[flow].entries()) {
+        const views = SavedData.without(times, except);
+        ask(all, views, (size) => (sizes[flow][step] += size));
+        ask(longer, views, (size) => (sizes[flow][step] -= size));
+      }
+    }
+  await Promise.all(
+    [...questions.values()].map(async ({ channels, times, answers }) => {
+      if (times.length === 0) return;
+      const { timeRanges } = await client.diskUsage(channels, times);
+      for (const [i, size] of timeRanges.entries()) answers[i](size.valueOf());
+    }),
+  );
+  return sizes;
 };
 
 const sizeOf = (rates: Rate[]): number => math.sum(rates.map(({ size }) => size));
@@ -263,20 +302,21 @@ const loadTrend = async (
 ): Promise<Trend> => {
   const at = Number(now.valueOf());
   const flows = flowsOf(tree, usage);
-  const loaded = await Promise.all(
-    ordersOf(flows, ranges).flatMap(({ flows, except }) =>
-      flows.map(async (flow, i) => {
-        const longer = flows.slice(0, i).flatMap(({ channels }) => channels);
-        return await loadFlow(client, flow, longer, except, ranges, at);
-      }),
-    ),
+  const plans = flows.map((flow) => planOf(flow, ranges, at));
+  const sizes = await loadSizes(client, flows, plans, ordersOf(flows, ranges));
+  const rates = plans.flatMap(({ fresh }, flow) =>
+    fresh.map(({ days, ...rest }, i): Rate => ({
+      ...rest,
+      size: sizes[flow][i] / days,
+    })),
   );
-  const rates = loaded.flatMap(({ rates }) => rates);
+  // The old data that goes in each step.
+  const gone = plans.map(({ fresh }, flow) => sizes[flow].slice(fresh.length));
   const limited = rates.filter(({ keep }) => Number.isFinite(keep));
   const total = sizeOf(rates);
   const known = rates.filter(({ known }) => known);
   const goneBy = (step: number): number =>
-    math.sum(loaded.map(({ gone }) => gone[step]));
+    math.sum(gone.flatMap((sizes) => sizes.slice(0, step + 1)));
   return {
     days: (at - Math.min(at, ...flows.map(({ stored }) => stored.start))) / DAY,
     growth: sizeOf(known),
@@ -304,27 +344,27 @@ export interface TrendResult {
   error?: Error;
 }
 
-/** Works out how the size of the saved data goes on from the data of the last days. */
+/**
+ * Works out how the size of the saved data goes on from the data of the last days. A
+ * change to the ranges counts from the next refresh.
+ */
 export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => {
   const client = Synnax.use();
-  const now = useNow((now) => now.add(REFRESH));
+  const clock = useClock();
+  const visible = Session.Panel.useSelectIsSurfaceVisible();
   const rules = [...(tree?.rules.values() ?? [])];
   const stored = usage == null ? undefined : SavedData.storedIn(usage);
   const excepts = rules.some(({ keepLonger }) => keepLonger.length > 0);
-  // With no end, the query stays the same while the newest data comes in.
-  const { ranges, error } = SavedData.useRangesIn(
-    stored == null || !excepts ? undefined : new TimeRange(stored.start, TimeStamp.MAX),
-  );
+  const { ranges, error } = SavedData.useRangesIn(excepts ? stored : undefined);
   const ready = client != null && usage != null && (ranges != null || !excepts);
   const key = [
-    now.toString(),
     tree?.shape,
     ...rules.map((rule) => `${rule.key} ${hash(draftOf(rule))}`),
-    SavedData.hashRanges(ranges ?? []),
   ].join();
   const loaded = SavedData.useLoaded(
     ready && tree != null ? key : null,
-    async () => await loadTrend(client!, tree!, usage!, ranges ?? [], now),
+    async () => await loadTrend(client!, tree!, usage!, ranges ?? [], clock()),
+    { refresh: visible ? REFRESH : undefined },
   );
   return { trend: loaded.value, error: error ?? loaded.error };
 };

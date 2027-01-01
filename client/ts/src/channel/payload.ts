@@ -18,6 +18,7 @@ import {
   payloadZ,
 } from "@/channel/types.gen";
 import { project } from "@/project";
+import { util } from "@/util";
 
 /**
  * Zod schema for {@link New}. It refuses a field that the Core sets, and any other
@@ -49,9 +50,12 @@ export const lookupZ = z.union([z.uint32(), nameZ]);
 /** One or many channels, each named by key or by path. */
 export type PrimitiveParams = Lookup | Lookup[];
 
-/** Zod schema for {@link Params}, resolving every form to an array of lookups. */
+/**
+ * Zod schema for {@link Params}, resolving every form to an array of lookups. A parse
+ * throws a ValidationError for a payload with no key.
+ */
 export const paramsZ = zod.toArray(
-  z.union([lookupZ, payloadZ.transform((p) => p.key)]),
+  z.union([lookupZ, payloadZ.transform((p) => util.keyOf("channel", p))]),
 );
 /** Anything that names one or many channels. */
 export type Params = Lookup | Payload | (Lookup | Payload)[];
@@ -92,13 +96,6 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
 };
 
 /**
- * @returns whether the caller can retrieve the calculation that writes the channel. The
- * Core sends the key of the calculation only to such a caller.
- */
-export const isCalculationReadable = ({ calculation }: Payload): boolean =>
-  calculation != null;
-
-/**
  * @returns the lookup that a property of a record names. JavaScript makes a number
  * property a string, so text that holds only digits and fits a key is a key, and any
  * other text is a path. Outside a record, a string is always a path.
@@ -119,6 +116,11 @@ export const MIN_KEY = 2 ** 20;
 export const isCalculationClock = (clock: number): boolean =>
   clock > 0 && clock < MIN_KEY;
 
-/** @returns the lookup of each channel of params, in order. A payload gives its key. */
+/**
+ * @returns the lookup of each channel of params, in order. A payload gives its key.
+ * @throws {ValidationError} if a payload has no key.
+ */
 export const lookups = (params: Params): Lookup[] =>
-  array.toArray(params).map((p) => (typeof p === "object" ? p.key : p));
+  array
+    .toArray(params)
+    .map((p) => (typeof p === "object" ? util.keyOf("channel", p) : p));

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,6 +71,11 @@ var _ = Describe("Formatter", func() {
 			"sequence main() {\n    a := 1\n    stage s {\n        x := 1\n        wait(1s) -> done\n    }\n    stage t {\n        wait(1s)\n    }\n}",
 		),
 		Entry(
+			"keeps a variable of a body in a stage and hoists inside its body",
+			"stage main() {\n    a -> b\n    x := stage {\n        c -> d\n        y := 1\n    }\n    z := 2\n}",
+			"stage main() {\n    z := 2\n    a -> b\n    x := stage {\n        y := 1\n        c -> d\n    }\n}",
+		),
+		Entry(
 			"moves a trailing comment with its declaration",
 			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1 // start\n    stage t {\n        wait(1s)\n    }\n}",
 			"sequence main() {\n    a := 1 // start\n    stage s {\n        true => next\n    }\n    stage t {\n        wait(1s)\n    }\n}",
@@ -97,8 +102,8 @@ var _ = Describe("Formatter", func() {
 		),
 		Entry(
 			"moves a multi-line declaration with its trailing block comment",
-			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1 +\n        2 /* sum\n       of both */\n    stage t {\n        wait(1s)\n    }\n}",
-			"sequence main() {\n    a := 1 +\n        2 /* sum\n       of both */\n    stage s {\n        true => next\n    }\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := (1 +\n        2) /* sum\n       of both */\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := (1 +\n        2) /* sum\n       of both */\n    stage s {\n        true => next\n    }\n    stage t {\n        wait(1s)\n    }\n}",
 		),
 		Entry(
 			"moves a leading block comment with its declaration",
@@ -275,7 +280,7 @@ var _ = Describe("Formatter", func() {
 		),
 		Entry(
 			"a multi-line declaration moves as a block",
-			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1 +\n        2\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := (1 +\n        2)\n    stage t {\n        wait(1s)\n    }\n}",
 			[]formatter.LineMove{{Start: 4, End: 6, Anchor: 1}},
 		),
 		Entry(
@@ -354,7 +359,8 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"SplitBodyLines",
 		func(input, split, hoisted string) {
-			Expect(formatter.SplitBodyLines(input, nil)).To(Equal(split))
+			cfg := parser.Config{FreeLines: true}
+			Expect(formatter.SplitBodyLines(input, nil, cfg)).To(Equal(split))
 			Expect(formatter.HoistDeclarations(split, nil)).To(Equal(hoisted))
 		},
 		Entry(
@@ -1912,6 +1918,43 @@ start_cmd == 1 => fill()
 			"single output no parens",
 			"func foo() f64{return 0}",
 			"func foo() f64 {\n    return 0\n}\n",
+		),
+	)
+
+	DescribeTable(
+		"An item after a closing brace on its line",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry(
+			"starts a function on a new line",
+			"func a() {} func b() {}",
+			"func a() {}\nfunc b() {}\n",
+		),
+		Entry(
+			"starts a sequence on a new line",
+			"func a() {} sequence s {}",
+			"func a() {}\nsequence s {}\n",
+		),
+		Entry(
+			"starts an exported function on a new line",
+			"func a() {} export func b() {}",
+			"func a() {}\nexport func b() {}\n",
+		),
+		Entry(
+			"starts a struct on a new line",
+			"func a() {} struct t { x f32 }",
+			"func a() {}\nstruct t {x f32}\n",
+		),
+		Entry(
+			"keeps a space before a flow",
+			"stage s { a -> b } start -> s",
+			"stage s {\n    a -> b\n} start -> s\n",
+		),
+		Entry(
+			"keeps a space before a statement",
+			"func f() i32 { if true { return 1 } return 2 }",
+			"func f() i32 {\n    if true {\n        return 1\n    } return 2\n}\n",
 		),
 	)
 

@@ -5,9 +5,9 @@ npmVersion: "0.44.1"
 date: "Aug 11, 2025"
 ---
 
-import { Hero } from "@/components/hero";
-import Image from "@/components/media/Image.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Hero } from "@synnaxlabs/site-common/hero";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Keys } from "@/components/keys/Keys";
@@ -89,7 +89,8 @@ values written to one or more channels.
 
 ##### Python
 
-In Python, simply [call `read_latest`](/reference/python-client/read-data) with the
+In Python, simply
+[call `read_latest`](/reference/client/read-data#read-the-latest-samples) with the
 channels and the number of values you want to read.
 
 ```python
@@ -107,8 +108,8 @@ print(client.read_latest(["daq_time", "ox_pt_1"], 1))
 ##### TypeScript
 
 The TypeScript client has a
-[`readLatest` method](/reference/typescript-client/read-data) that works in the same
-way.
+[`readLatest` method](/reference/client/read-data#read-the-latest-samples) that works in
+the same way.
 
 ```typescript
 import { Synnax } from "@synnaxlabs/client";

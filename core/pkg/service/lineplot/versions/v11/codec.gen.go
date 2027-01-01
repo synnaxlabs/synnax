@@ -14,7 +14,7 @@ package v11
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -306,6 +306,7 @@ func (lv *Line) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lp LinePlot) EncodeOrc(w *orc.Writer) error {
 	w.Write(lp.Key[:])
+	w.String(lp.Handle)
 	w.String(lp.Name)
 	if err := lp.Title.EncodeOrc(w); err != nil {
 		return err
@@ -365,6 +366,9 @@ func (lp LinePlot) EncodeOrc(w *orc.Writer) error {
 func (lp *LinePlot) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(lp.Key[:]); err != nil {
+		return err
+	}
+	if lp.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if lp.Name, err = r.String(); err != nil {
@@ -598,6 +602,7 @@ func (xa XAxis) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Float64(float64(xa.TickSpacing))
+	w.String(xa.Units)
 	if err := xa.Kind.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -660,6 +665,9 @@ func (xa *XAxis) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if xa.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if xa.Units, err = r.String(); err != nil {
 		return err
 	}
 	if err = xa.Kind.DecodeOrc(r); err != nil {
@@ -735,6 +743,7 @@ func (ya YAxis) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Float64(float64(ya.TickSpacing))
+	w.String(ya.Units)
 	return nil
 }
 
@@ -794,6 +803,9 @@ func (ya *YAxis) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if ya.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if ya.Units, err = r.String(); err != nil {
 		return err
 	}
 	return nil

@@ -55,9 +55,11 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		resource.TypeNIChassis,
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Chassis]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Migrations:      []gorp.Migration{v1.Migration, pending},
+		DB:   cfg.DB,
+		Name: tableName,
+		Migrations: []gorp.Migration{
+			v1.Migration, pending, v1.NewNameMigration(cfg.Status),
+		},
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
@@ -98,6 +100,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:     s.cfg.Status,
 		table:        s.table,
 		named:        s.indexes.named(s.table),
+		handled:      s.handled(),
 		dispatcher:   s.state.Dispatcher(),
 		onProjectSet: s.onProjectSet,
 	}
@@ -113,6 +116,22 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// On a clash, the name of the rack goes into the handle.
+func (s *Service) handled() group.HandledTable[Key, *Chassis] {
+	t := s.indexes.handled(s.table)
+	t.SourceOf = HandleSource
+	t.OrderOf = func(c *Chassis) string {
+		return hardware.HandleOrder(c.Rack, c.Alias)
+	}
+	return t
+}
+
+// FillHandles gives each stored chassis with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // NewRetrieve opens a query over the stored chassis.

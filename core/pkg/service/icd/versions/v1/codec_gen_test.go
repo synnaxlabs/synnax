@@ -260,63 +260,66 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v1.ICD{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle:  "test_2",
+				Name:    "test_3",
+				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Messages: []v1.Message{
 					{
-						Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
-						Name: "test_5",
+						Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+						Name: "test_9",
 						Payload: v1.Payload{Variant: v1.BinaryPayload{
-							Length: new(uint16(8)),
+							Length: new(uint16(12)),
 							Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
-								ID:              10,
+								ID:              14,
 								Extended:        false,
 								Fd:              true,
 								BitrateSwitched: false,
-								Mask:            new(uint32(14)),
+								Mask:            new(uint32(18)),
 								Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 							}}),
 							Fields: []v1.BinaryField{
 								{Variant: v1.FloatBinaryField{
 									BinaryBaseField: fullyPopulatedBinaryBaseField,
-									Default:         new(payload.Float(16.5)),
+									Default:         new(payload.Float(20.5)),
 								}},
 							},
 						}},
-						CycleTime: new(telem.TimeSpan(18)),
-						Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
-						ReplyTime: new(telem.TimeSpan(20)),
+						CycleTime: new(telem.TimeSpan(22)),
+						Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816")},
+						ReplyTime: new(telem.TimeSpan(24)),
 						HTTP: new(v1.HTTPRequest{
 							Method: http.Method("GET"),
-							Path:   "test_22",
+							Path:   "test_26",
 							Parameters: []v1.HTTPParameter{
 								{
-									Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
-									Name:     "test_25",
+									Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"),
+									Name:     "test_29",
 									Location: v1.HTTPParameterLocation("header"),
-									Default:  new(string("test_27")),
+									Default:  new(string("test_31")),
 								},
 							},
 							Idempotent: false,
 						}),
 					},
 				},
-				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 			}),
 			Entry("zero values", v1.ICD{
 				Key:      uuid.Nil(),
+				Handle:   "",
 				Name:     "",
-				Messages: []v1.Message{},
 				Framing:  nil,
 				Project:  nil,
+				Messages: []v1.Message{},
 			}),
 			Entry("empty collections", v1.ICD{
 				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:     "test_2",
-				Messages: []v1.Message{},
+				Handle:   "test_2",
+				Name:     "test_3",
 				Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
 				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Messages: []v1.Message{},
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -617,6 +620,7 @@ var _ = Describe("Codec", func() {
 				DataType: new(telem.DataType("test_3")),
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
+				Name:     "test_7",
 			}),
 			Entry("zero values", v1.ReadBinding{
 				Field:    uuid.Nil(),
@@ -624,6 +628,7 @@ var _ = Describe("Codec", func() {
 				DataType: nil,
 				Scale:    nil,
 				Raw:      nil,
+				Name:     "",
 			}),
 		)
 	})
@@ -648,15 +653,17 @@ var _ = Describe("Codec", func() {
 						DataType: new(telem.DataType("test_6")),
 						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 						Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
+						Name:     "test_10",
 					},
 				},
 				DisabledBindings: []v1.ReadBinding{
 					{
-						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-						Channel:  channel.Key(13),
-						DataType: new(telem.DataType("test_13")),
-						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-						Raw:      new(scale.RawReadings{Channel: channel.Key(17)}),
+						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
+						Channel:  channel.Key(14),
+						DataType: new(telem.DataType("test_14")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(18)}),
+						Name:     "test_18",
 					},
 				},
 			}),
@@ -828,6 +835,7 @@ var _ = Describe("Codec", func() {
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 				Channel:          channel.Key(2),
 				DataType:         new(telem.DataType("test_2")),
+				Name:             "test_3",
 			}}),
 			Entry("value variant", v1.WriteBinding{Variant: v1.ValueWriteBinding{
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
@@ -853,13 +861,15 @@ var _ = Describe("Codec", func() {
 						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 						Channel:          channel.Key(4),
 						DataType:         new(telem.DataType("test_4")),
+						Name:             "test_5",
 					}},
 				},
 				DisabledBindings: []v1.WriteBinding{
 					{Variant: v1.ChannelWriteBinding{
 						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-						Channel:          channel.Key(7),
-						DataType:         new(telem.DataType("test_7")),
+						Channel:          channel.Key(8),
+						DataType:         new(telem.DataType("test_8")),
+						Name:             "test_9",
 					}},
 				},
 			}),
@@ -1026,49 +1036,50 @@ func BenchmarkEncodeDecodeHTTPRequest(b *testing.B) {
 
 func BenchmarkEncodeDecodeICD(b *testing.B) {
 	seed := v1.ICD{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle:  "test_2",
+		Name:    "test_3",
+		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 		Messages: []v1.Message{
 			{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
-				Name: "test_5",
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				Name: "test_9",
 				Payload: v1.Payload{Variant: v1.BinaryPayload{
-					Length: new(uint16(8)),
+					Length: new(uint16(12)),
 					Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
-						ID:              10,
+						ID:              14,
 						Extended:        false,
 						Fd:              true,
 						BitrateSwitched: false,
-						Mask:            new(uint32(14)),
+						Mask:            new(uint32(18)),
 						Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 					}}),
 					Fields: []v1.BinaryField{
 						{Variant: v1.FloatBinaryField{
 							BinaryBaseField: fullyPopulatedBinaryBaseField,
-							Default:         new(payload.Float(16.5)),
+							Default:         new(payload.Float(20.5)),
 						}},
 					},
 				}},
-				CycleTime: new(telem.TimeSpan(18)),
-				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
-				ReplyTime: new(telem.TimeSpan(20)),
+				CycleTime: new(telem.TimeSpan(22)),
+				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816")},
+				ReplyTime: new(telem.TimeSpan(24)),
 				HTTP: new(v1.HTTPRequest{
 					Method: http.Method("GET"),
-					Path:   "test_22",
+					Path:   "test_26",
 					Parameters: []v1.HTTPParameter{
 						{
-							Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
-							Name:     "test_25",
+							Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"),
+							Name:     "test_29",
 							Location: v1.HTTPParameterLocation("header"),
-							Default:  new(string("test_27")),
+							Default:  new(string("test_31")),
 						},
 					},
 					Idempotent: false,
 				}),
 			},
 		},
-		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1263,6 +1274,7 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 		DataType: new(telem.DataType("test_3")),
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
+		Name:     "test_7",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1290,15 +1302,17 @@ func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 				DataType: new(telem.DataType("test_6")),
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 				Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
+				Name:     "test_10",
 			},
 		},
 		DisabledBindings: []v1.ReadBinding{
 			{
-				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-				Channel:  channel.Key(13),
-				DataType: new(telem.DataType("test_13")),
-				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-				Raw:      new(scale.RawReadings{Channel: channel.Key(17)}),
+				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
+				Channel:  channel.Key(14),
+				DataType: new(telem.DataType("test_14")),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(18)}),
+				Name:     "test_18",
 			},
 		},
 	}
@@ -1463,6 +1477,7 @@ func BenchmarkEncodeDecodeWriteBinding(b *testing.B) {
 		WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 		Channel:          channel.Key(2),
 		DataType:         new(telem.DataType("test_2")),
+		Name:             "test_3",
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1487,13 +1502,15 @@ func BenchmarkEncodeDecodeWriteMessage(b *testing.B) {
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 				Channel:          channel.Key(4),
 				DataType:         new(telem.DataType("test_4")),
+				Name:             "test_5",
 			}},
 		},
 		DisabledBindings: []v1.WriteBinding{
 			{Variant: v1.ChannelWriteBinding{
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-				Channel:          channel.Key(7),
-				DataType:         new(telem.DataType("test_7")),
+				Channel:          channel.Key(8),
+				DataType:         new(telem.DataType("test_8")),
+				Name:             "test_9",
 			}},
 		},
 	}
@@ -1895,49 +1912,50 @@ func FuzzDecodeHTTPRequest(f *testing.F) {
 func FuzzDecodeICD(f *testing.F) {
 	{
 		seed := v1.ICD{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle:  "test_2",
+			Name:    "test_3",
+			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			Messages: []v1.Message{
 				{
-					Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
-					Name: "test_5",
+					Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+					Name: "test_9",
 					Payload: v1.Payload{Variant: v1.BinaryPayload{
-						Length: new(uint16(8)),
+						Length: new(uint16(12)),
 						Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
-							ID:              10,
+							ID:              14,
 							Extended:        false,
 							Fd:              true,
 							BitrateSwitched: false,
-							Mask:            new(uint32(14)),
+							Mask:            new(uint32(18)),
 							Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 						}}),
 						Fields: []v1.BinaryField{
 							{Variant: v1.FloatBinaryField{
 								BinaryBaseField: fullyPopulatedBinaryBaseField,
-								Default:         new(payload.Float(16.5)),
+								Default:         new(payload.Float(20.5)),
 							}},
 						},
 					}},
-					CycleTime: new(telem.TimeSpan(18)),
-					Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
-					ReplyTime: new(telem.TimeSpan(20)),
+					CycleTime: new(telem.TimeSpan(22)),
+					Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816")},
+					ReplyTime: new(telem.TimeSpan(24)),
 					HTTP: new(v1.HTTPRequest{
 						Method: http.Method("GET"),
-						Path:   "test_22",
+						Path:   "test_26",
 						Parameters: []v1.HTTPParameter{
 							{
-								Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
-								Name:     "test_25",
+								Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"),
+								Name:     "test_29",
 								Location: v1.HTTPParameterLocation("header"),
-								Default:  new(string("test_27")),
+								Default:  new(string("test_31")),
 							},
 						},
 						Idempotent: false,
 					}),
 				},
 			},
-			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1948,10 +1966,11 @@ func FuzzDecodeICD(f *testing.F) {
 	{
 		seed := v1.ICD{
 			Key:      uuid.Nil(),
+			Handle:   "",
 			Name:     "",
-			Messages: []v1.Message{},
 			Framing:  nil,
 			Project:  nil,
+			Messages: []v1.Message{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1962,10 +1981,11 @@ func FuzzDecodeICD(f *testing.F) {
 	{
 		seed := v1.ICD{
 			Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:     "test_2",
-			Messages: []v1.Message{},
+			Handle:   "test_2",
+			Name:     "test_3",
 			Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
 			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Messages: []v1.Message{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2514,6 +2534,7 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			DataType: new(telem.DataType("test_3")),
 			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
+			Name:     "test_7",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2528,6 +2549,7 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			DataType: nil,
 			Scale:    nil,
 			Raw:      nil,
+			Name:     "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2569,15 +2591,17 @@ func FuzzDecodeReadMessage(f *testing.F) {
 					DataType: new(telem.DataType("test_6")),
 					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 					Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
+					Name:     "test_10",
 				},
 			},
 			DisabledBindings: []v1.ReadBinding{
 				{
-					Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-					Channel:  channel.Key(13),
-					DataType: new(telem.DataType("test_13")),
-					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-					Raw:      new(scale.RawReadings{Channel: channel.Key(17)}),
+					Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
+					Channel:  channel.Key(14),
+					DataType: new(telem.DataType("test_14")),
+					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+					Raw:      new(scale.RawReadings{Channel: channel.Key(18)}),
+					Name:     "test_18",
 				},
 			},
 		}
@@ -2986,6 +3010,7 @@ func FuzzDecodeWriteBinding(f *testing.F) {
 			WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 			Channel:          channel.Key(2),
 			DataType:         new(telem.DataType("test_2")),
+			Name:             "test_3",
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3035,13 +3060,15 @@ func FuzzDecodeWriteMessage(f *testing.F) {
 					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 					Channel:          channel.Key(4),
 					DataType:         new(telem.DataType("test_4")),
+					Name:             "test_5",
 				}},
 			},
 			DisabledBindings: []v1.WriteBinding{
 				{Variant: v1.ChannelWriteBinding{
 					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-					Channel:          channel.Key(7),
-					DataType:         new(telem.DataType("test_7")),
+					Channel:          channel.Key(8),
+					DataType:         new(telem.DataType("test_8")),
+					Name:             "test_9",
 				}},
 			},
 		}

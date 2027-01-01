@@ -9,11 +9,18 @@
 
 import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/ranger/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/color/v2"
 
 Key = v0.Key
 
-Base = v3.Base
+Base struct extends v3.Base {
+    name resource.Name {
+        @doc value           "is a human-readable name for the view."
+        @validate min_length 1
+    }
+}
 
 Type = v3.Type
 

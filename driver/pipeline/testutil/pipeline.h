@@ -61,20 +61,30 @@ struct Clock {
     void reset() const { this->offset->store(0); }
 };
 
-/// @brief the channels of each set_channels() call on a mock Streamer.
+/// @brief the channels and units of each set_channels() call on a mock Streamer.
 class ChannelSets {
     std::mutex mu;
     std::vector<std::vector<synnax::channel::Key>> calls;
+    std::vector<synnax::framer::Units> unit_calls;
 
 public:
-    void push(const std::vector<synnax::channel::Key> &channels) {
+    void push(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) {
         std::lock_guard lock(this->mu);
         this->calls.push_back(channels);
+        this->unit_calls.push_back(units);
     }
 
     std::vector<std::vector<synnax::channel::Key>> snapshot() {
         std::lock_guard lock(this->mu);
         return this->calls;
+    }
+
+    std::vector<synnax::framer::Units> units() {
+        std::lock_guard lock(this->mu);
+        return this->unit_calls;
     }
 };
 
@@ -143,10 +153,12 @@ public:
         this->config.read_errors->push_back(freighter::STREAM_CLOSED);
     }
 
-    x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) override {
         if (this->config.channel_sets != nullptr)
-            this->config.channel_sets->push(channels);
+            this->config.channel_sets->push(channels, units);
         return this->config.set_channels_err;
     }
 
@@ -271,6 +283,9 @@ public:
     /// a failure. -1 means no write fails.
     int return_false_ok_on;
 
+    /// @brief when valid, write blocks until it is ready.
+    std::shared_future<void> write_gate;
+
     explicit Writer(
         std::shared_ptr<x::sync::List<x::telem::Frame>> writes,
         const x::errors::Error &close_err = x::errors::NIL,
@@ -289,6 +304,7 @@ public:
         return_false_ok_on(return_false_ok_on) {}
 
     x::errors::Error write(const x::telem::Frame &fr) override {
+        if (this->write_gate.valid()) this->write_gate.wait();
         this->ops->push_back(OpType::Write);
         if (this->return_false_ok_on != -1 &&
             this->writes->size() == static_cast<size_t>(this->return_false_ok_on))
@@ -345,8 +361,9 @@ public:
 };
 
 class WriterFactory final : public pipeline::WriterFactory {
-    std::mutex mu;
+    mutable std::mutex mu;
     std::shared_ptr<WriterStream> last_stream;
+    synnax::framer::WriterConfig config;
 
 public:
     /// Stores all frames written through this factory's writers.
@@ -376,20 +393,20 @@ public:
     /// A queue of indices at which writers should return false for write operations.
     std::vector<int> return_false_ok_on;
 
-    /// Stores the most recent writer configuration passed to open_writer.
-    synnax::framer::WriterConfig config;
-
     /// When valid, open_writer blocks until it is ready.
     std::shared_future<void> open_gate;
 
+    /// @brief when valid, each write blocks until it is ready.
+    std::shared_future<void> write_gate;
+
     /// Counts how many times open_writer has been called.
-    /// Atomic with release semantics so that readers who observe the incremented
-    /// value are guaranteed to see the config assignment that precedes it.
+    /// Once a reader sees a count, last_config returns the config of that open or of a
+    /// later one.
     std::atomic<size_t> writer_opens;
 
     /// @brief the frames of synnax::framer::PersistOnly writers, which a Core stores
     /// and does not stream. Such a writer takes no entry of the queues above, and
-    /// writer_opens, config and end_stream leave it out.
+    /// writer_opens, last_config and end_stream leave it out.
     std::shared_ptr<x::sync::List<x::telem::Frame>>
         persisted = std::make_shared<x::sync::List<x::telem::Frame>>();
 
@@ -411,7 +428,6 @@ public:
         close_errors(std::move(close_errors)),
         set_authority_errors(std::move(set_authority_errors)),
         return_false_ok_on(std::move(return_false_ok_on)),
-        config(),
         writer_opens(0) {}
 
     std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
@@ -455,8 +471,15 @@ public:
             this->ops,
             set_auth_err
         );
+        writer->write_gate = this->write_gate;
         if (!err) this->last_stream = writer->stream;
         return {std::move(writer), err};
+    }
+
+    /// @brief returns the config of the writer that opened last. Thread-safe.
+    [[nodiscard]] synnax::framer::WriterConfig last_config() const {
+        std::lock_guard lock(this->mu);
+        return this->config;
     }
 
     /// @brief ends the stream of the writer that opened last with err, as the Core does
@@ -598,7 +621,10 @@ public:
 
     void close_send() override { this->backlog->close(); }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };

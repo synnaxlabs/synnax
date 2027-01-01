@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,16 +10,16 @@
 package marshal
 
 import (
-	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
@@ -159,16 +159,18 @@ func renderEncoderCodecFile(
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse encoder template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, fo); err != nil {
+	content, err := plugin.Render(tmpl, fo)
+	if err != nil {
 		return nil, errors.Wrap(err, "failed to execute encoder template")
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // addFlex adds the flex methods for distinct scalar types, in sorted order.
 func (fo *encoderFileOutput) addFlex(flex []flexCodec) error {
-	sort.Slice(flex, func(i, j int) bool { return flex[i].GoName < flex[j].GoName })
+	slices.SortFunc(flex, func(a, b flexCodec) int {
+		return cmp.Compare(a.GoName, b.GoName)
+	})
 	var flexBuf strings.Builder
 	for _, fc := range flex {
 		methods, err := generateFlexMethods(fc)
@@ -404,9 +406,7 @@ func (b *encoderBuilder) processFields(
 		// the type param has no default. Defaulted type params (e.g. V extends Variant
 		// = Variant) are substituted with their default and encoded concretely.
 		if f.Type.IsTypeParam() && b.hasTypeParams {
-			if f.Type.TypeParam.HasDefault() {
-				f.Type = *f.Type.TypeParam.Default
-			} else {
+			if !f.Type.TypeParam.HasDefault() {
 				// An optional field holds a *T, which takes the EncodeOrc of T but
 				// whose address, a **T, has no DecodeOrc, so it goes as JSON both ways.
 				if err := b.processTypeParamField(
@@ -418,6 +418,7 @@ func (b *encoderBuilder) processFields(
 				}
 				continue
 			}
+			f.Type = *f.Type.TypeParam.Default
 		}
 
 		switch {

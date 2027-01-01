@@ -39,9 +39,20 @@ describe("Rename", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
+  it.each(["  renamed ", "\trenamed", "renamed\u00A0"])(
+    "should resolve with %j without the spaces at its ends",
+    async (value) => {
+      const handle = await openRename({ initialValue: "original" });
+      fireEvent.change(await screen.findByRole("textbox"), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await expect(handle.result()).resolves.toEqual("renamed");
+    },
+  );
+
   it.each([
     ["an empty name", ""],
     ["a name of only spaces", "   "],
+    ["a name of only a next line character", "\u0085"],
   ])("should refuse to save %s until a name is entered", async (_, initialValue) => {
     const handle = await openRename({ allowEmpty: false, initialValue });
     const save = await screen.findByRole("button", { name: "Save" });
@@ -70,6 +81,16 @@ describe("Rename", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await expect(handle.result()).resolves.toEqual("good_name");
+  });
+
+  it("should validate the text that it saves", async () => {
+    const validate = vi.fn((name: string) =>
+      name.includes(" ") ? "Identifier cannot have spaces" : undefined,
+    );
+    const handle = await openRename({ initialValue: " dev_1 ", validate });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual("dev_1");
+    expect(validate).toHaveBeenCalledWith("dev_1");
   });
 
   it("should resolve null when empty values are allowed and saved empty", async () => {
@@ -105,5 +126,22 @@ describe("Rename", () => {
     await openRename({ title: "Rename Range", label: "Range name" });
     await waitFor(() => expect(screen.getByText("Rename Range")).toBeTruthy());
     expect(screen.getByText("Range name")).toBeTruthy();
+  });
+});
+
+const useAskRangeName = (): ((name: string) => Promise<string | null>) =>
+  Modals.useAskName("Range");
+
+describe("useAskName", () => {
+  it.each([
+    ["the new name", "renamed", "renamed"],
+    ["null when the name stays the same", "original", null],
+  ])("should resolve with %s", async (_, value, expected) => {
+    const handle = await renderModalOpener(useAskRangeName, ["original"]);
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue("original");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual(expected);
   });
 });

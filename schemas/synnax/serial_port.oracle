@@ -10,8 +10,10 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/serial/port"
@@ -119,41 +121,49 @@ Port struct {
         @doc value "uniquely identifies the port."
         @key
     }
-    rack    rack.Key     {
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the port in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack    rack.Key      {
         @doc value         "is the key of the rack whose Driver opens the port."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name    string       {
-        @doc value         "is a human-readable name for the port."
+    name    resource.Name {
+        @doc value     "is a human-readable name for the port."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
-    path    string       {
+    path    string        {
         @doc value           """
             is the path that opens the port, such as /dev/ttyUSB0 or COM3.
         """
         @patch
         @validate min_length 1
     }
-    line    Line         {
+    line    Line          {
         @doc value "is the framing and speed of the characters on the port."
         @patch
     }
-    status  Status?      {
+    status  Status?       {
         @doc value  "is the current status of the port."
         @go marshal omit
         @include
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @cpp omit
         @doc value     "is the group the port sits in, if any."
         @group pinned
@@ -162,7 +172,7 @@ Port struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the port. Absent when the port is global.
@@ -202,6 +212,7 @@ Port struct {
 
 Where filter Port {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

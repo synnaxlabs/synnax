@@ -1,0 +1,290 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Installs the Console "Synnax" of the last stable release, updates it to "Synnax
+# Console" in each way that a person can, and fails when Windows then shows two
+# Consoles, a dead shortcut, or a Console in another folder.
+#
+# Run it in an administrator Windows PowerShell, on a throwaway computer that never had
+# a Console. Each folder holds one *-setup.exe and one *.msi. $Later needs only an
+# *.msi, with a higher version than the one in $New.
+#
+#   test_console_installer.ps1 -Stable C:\stable -New C:\new -Later C:\later
+
+param(
+    [Parameter(Mandatory)]
+    [string]$Stable,
+    [Parameter(Mandatory)]
+    [string]$New,
+    [Parameter(Mandatory)]
+    [string]$Later
+)
+
+$ErrorActionPreference = "Stop"
+
+$name = "Synnax Console"
+$program = "synnax-console.exe"
+$default = "$env:LOCALAPPDATA\Synnax"
+$custom = "C:\Test programs\My Synnax"
+$other = "C:\Test programs\Another"
+$machineDefault = "$env:ProgramFiles\Synnax"
+$data = "$env:APPDATA\com.synnaxlabs.dev"
+$uninstall = "Microsoft\Windows\CurrentVersion\Uninstall"
+$session = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager"
+$lists = "HKCU:\Software\$uninstall", "HKLM:\SOFTWARE\$uninstall"
+$desktops = [Environment]::GetFolderPath("Desktop"),
+    [Environment]::GetFolderPath("CommonDesktopDirectory")
+$menus = [Environment]::GetFolderPath("Programs"),
+    [Environment]::GetFolderPath("CommonPrograms")
+$shell = New-Object -ComObject WScript.Shell
+$failed = @()
+
+function Assert([bool]$condition, [string]$message) {
+    if (-not $condition) { throw $message }
+}
+
+function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
+    Write-Host "> $(Split-Path $path -Leaf) $arguments"
+    $code = (Start-Process $path $arguments -Wait -PassThru).ExitCode
+    Assert ($code -in $codes) "$(Split-Path $path -Leaf) exited with $code"
+}
+
+function Install-Setup([string]$folder, [string]$arguments) {
+    Invoke-Program (Resolve-Path "$folder\*-setup.exe").Path $arguments
+}
+
+function Install-Msi([string]$folder, [string]$arguments) {
+    $msi = (Resolve-Path "$folder\*.msi").Path
+    $before = @((Get-ItemProperty $session).PendingFileRenameOperations)
+    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments" (0, 3010)
+    # 3010 is a success, but Windows can wait for a restart to replace a file in use.
+    $waiting = (Get-ItemProperty $session).PendingFileRenameOperations |
+        Where-Object { $_ -like "*Synnax*" -and $_ -notin $before }
+    Assert (-not $waiting) "a restart must replace: $($waiting -join ', ')"
+}
+
+# Returns the Consoles in the list of installed programs.
+function Get-Entries {
+    Get-ChildItem $lists | Get-ItemProperty |
+        Where-Object { $_.DisplayName -in "Synnax", $name }
+}
+
+# Returns the shortcuts of a Console in these folders.
+function Get-Shortcuts([string[]]$folders) {
+    Get-ChildItem $folders -Recurse -Filter "*Synnax*.lnk"
+}
+
+# Fails unless Windows shows one Console with the new name, which runs from the folder.
+function Assert-Console([string]$folder, [bool]$desktop = $true) {
+    # Without @, one entry has no count.
+    $found = @(Get-Entries)
+    $shown = ($found | ForEach-Object {
+        "$($_.DisplayName) $($_.DisplayVersion)"
+    }) -join ", "
+    Assert ($found.Count -eq 1) "Windows lists: $shown"
+    Assert ($found[0].DisplayName -eq $name) "Windows lists: $shown"
+    $at = $found[0].InstallLocation.Trim('"').TrimEnd('\')
+    Assert ($at -eq $folder) "$name is in $at, not $folder"
+    Assert (Test-Path "$folder\$program") "$folder has no $program"
+    foreach ($place in $default, "$env:LOCALAPPDATA\$name", $custom, $other,
+        $machineDefault, "$env:ProgramFiles\$name") {
+        if ($place -eq $folder) { continue }
+        Assert (-not (Test-Path $place)) "$place is left"
+    }
+
+    $links = @(Get-Shortcuts $menus)
+    Assert ($links.Count -ge 1) "the Start menu has no Console"
+    if ($desktop) {
+        $icons = @(Get-Shortcuts $desktops)
+        Assert ($icons.Count -ge 1) "the desktop has no Console"
+        $links += $icons
+    } else {
+        Assert (@(Get-Shortcuts $desktops).Count -eq 0) "the desktop has a Console"
+    }
+    Assert ($links.Count -le 2) "there are $($links.Count) shortcuts"
+    foreach ($link in $links) {
+        Assert ($link.BaseName -eq $name) "$($link.FullName) has the old name"
+        $target = $shell.CreateShortcut($link.FullName).TargetPath
+        Assert ($target -eq "$folder\$program") "$($link.FullName) opens $target"
+    }
+    Assert (-not (Test-Path "$folder\Uninstall Synnax.lnk")) "an old shortcut is left"
+    Assert (Test-Path "$data\marker") "the data is gone"
+}
+
+# Makes a shortcut with the old name to another program, as Core 0.40 to 0.43 did.
+function New-OtherShortcut([string]$folder) {
+    $link = $shell.CreateShortcut("$folder\Synnax.lnk")
+    $link.TargetPath = "$env:windir\notepad.exe"
+    $link.Save()
+}
+
+# Fails unless the shortcut is still there and still opens the other program.
+function Remove-OtherShortcut([string]$folder) {
+    $path = "$folder\Synnax.lnk"
+    Assert (Test-Path $path) "the shortcut of the other program is gone"
+    Assert ($shell.CreateShortcut($path).TargetPath -like "*\notepad.exe") `
+        "the shortcut of the other program changed"
+    Remove-Item $path
+}
+
+function Uninstall-Consoles {
+    foreach ($entry in Get-Entries) {
+        if ($entry.PSChildName -like "{*}") {
+            Invoke-Program "msiexec.exe" "/x $($entry.PSChildName) /qn /norestart"
+        } else {
+            $folder = $entry.InstallLocation.Trim('"')
+            Invoke-Program "$folder\uninstall.exe" "/S _?=$folder"
+            # With _? the uninstaller cannot delete itself.
+            Remove-Item "$folder\uninstall.exe"
+            if (-not (Get-ChildItem $folder)) { Remove-Item $folder }
+            if ($entry.DisplayName -ne $name) { continue }
+            Assert (-not (Test-Path "HKCU:\Software\synnaxlabs\Synnax")) `
+                "the uninstaller left the folder for the last stable release"
+        }
+    }
+}
+
+# Runs one check on a computer with no Console, then uninstalls the Console. A failed
+# check does not stop the ones after it.
+function Test-Check([string]$title, [scriptblock]$body) {
+    Write-Host ""
+    Write-Host "CHECK $title"
+    try {
+        New-Item -Force "$data\marker" | Out-Null
+        & $body | Out-Host
+        Uninstall-Consoles
+        Assert (@(Get-Entries).Count -eq 0) "the list of programs still has a Console"
+        Assert (@(Get-Shortcuts ($menus + $desktops)).Count -eq 0) `
+            "the uninstaller left a shortcut"
+        Write-Host "PASS $title"
+    } catch {
+        Write-Host "FAIL $title`: $_"
+        if ($env:GITHUB_ACTIONS) { Write-Host "::error title=$title::$_" }
+        Get-Entries | Format-List DisplayName, DisplayVersion, InstallLocation, PSPath |
+            Out-Host
+        Get-Shortcuts ($menus + $desktops) | Select-Object -ExpandProperty FullName |
+            Out-Host
+        $script:failed += $title
+        try { Uninstall-Consoles } catch { Write-Host "cannot uninstall: $_" }
+    }
+    Get-Shortcuts ($menus + $desktops) | Remove-Item
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+        "HKCU:\Software\synnaxlabs", "C:\Test programs", $default, $machineDefault,
+        $data
+}
+
+# The arguments of the updater in the Console.
+$update = "/P /UPDATE"
+
+Test-Check "The updater keeps the folder of a setup file" {
+    Install-Setup $Stable "/S"
+    Install-Setup $New $update
+    Assert-Console $default
+}
+
+Test-Check "The updater keeps a folder that a person picked" {
+    Install-Setup $Stable "/S /D=$custom"
+    Install-Setup $New $update
+    Assert-Console $custom
+}
+
+Test-Check "The updater makes no desktop shortcut that a person deleted" {
+    Install-Setup $Stable "/S"
+    Get-Shortcuts $desktops | Remove-Item
+    Install-Setup $New $update
+    Assert-Console $default $false
+}
+
+Test-Check "A new setup file replaces the old Console" {
+    Install-Setup $Stable "/S /D=$custom"
+    Install-Setup $New "/P"
+    Assert-Console $custom
+}
+
+Test-Check "A silent setup file replaces the old Console" {
+    Install-Setup $Stable "/S /D=$custom"
+    Install-Setup $New "/S"
+    Assert-Console $custom
+}
+
+Test-Check "A setup file with another folder moves the Console" {
+    Install-Setup $Stable "/S"
+    Install-Setup $New "/P /D=$other"
+    Assert-Console $other
+}
+
+Test-Check "The shortcut of another program stays" {
+    Install-Setup $Stable "/S"
+    New-OtherShortcut $desktops[0]
+    Install-Setup $New $update
+    Remove-OtherShortcut $desktops[0]
+    Assert-Console $default $false
+}
+
+Test-Check "A Console that goes back to the last stable release stays in its folder" {
+    Install-Setup $New "/S /D=$custom"
+    Install-Setup $Stable $update
+    Assert (-not (Test-Path $default)) "the last stable release is in a second folder"
+    Install-Setup $New $update
+    Assert-Console $custom
+}
+
+Test-Check "An MSI replaces the old MSI" {
+    Install-Msi $Stable
+    Install-Msi $New
+    Assert-Console $machineDefault
+}
+
+Test-Check "An MSI keeps a folder that a person picked" {
+    Install-Msi $Stable "INSTALLDIR=`"$custom`""
+    Install-Msi $New
+    Assert-Console $custom
+}
+
+Test-Check "An MSI makes no desktop shortcut that a person deleted" {
+    Install-Msi $Stable
+    Get-Shortcuts $desktops | Remove-Item
+    Install-Msi $New
+    Assert-Console $machineDefault $false
+}
+
+Test-Check "A later MSI leaves the shortcut of another program" {
+    Install-Msi $New
+    Get-Shortcuts $desktops | Remove-Item
+    New-OtherShortcut $desktops[1]
+    Install-Msi $Later
+    Remove-OtherShortcut $desktops[1]
+    Assert-Console "$env:ProgramFiles\$name" $false
+}
+
+Test-Check "A setup file replaces the old MSI" {
+    Install-Msi $Stable
+    Install-Setup $New "/P"
+    Assert-Console "$env:LOCALAPPDATA\$name"
+}
+
+Test-Check "A silent setup file replaces the old MSI" {
+    Install-Msi $Stable
+    Install-Setup $New "/S"
+    Assert-Console "$env:LOCALAPPDATA\$name"
+}
+
+Test-Check "An MSI goes in the folder of the old setup file" {
+    Install-Setup $Stable "/S /D=$custom"
+    Install-Msi $New
+    # The entry of the setup file stays, as between two releases with one name.
+    Assert (Test-Path "$custom\$program") "$custom has no $program"
+    Assert (-not (Test-Path "$env:ProgramFiles\$name")) "there is a second folder"
+}
+
+if ($failed) {
+    Write-Host "Failed checks: $($failed -join '; ')"
+    exit 1
+}
+Write-Host "All checks passed."

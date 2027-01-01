@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
@@ -51,8 +52,8 @@ func (p RenamePayload) Handle(c Channel) (Channel, error) {
 	return c, nil
 }
 
-// Handle gives new samples of the channel the unit of p. It returns an error
-// wrapping validate.ErrValidation when the channel has another unit.
+// Handle gives new samples of the channel the unit of p. It returns an error wrapping
+// validate.ErrValidation when the text of the unit is not valid.
 func (p SetUnitPayload) Handle(c Channel) (Channel, error) {
 	return setUnit(c, p.Unit)
 }
@@ -92,7 +93,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 
 func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
 
-// normalizeActions returns acts with each name in NFC and each unit as normalizeUnit
+// normalizeActions returns acts with each name in NFC and each unit as unit.Normalize
 // gives it, so the Core stores and broadcasts one form. Each action keeps its Type.
 func normalizeActions(acts []Action) []Action {
 	out := slices.Clone(acts)
@@ -101,12 +102,12 @@ func normalizeActions(acts []Action) []Action {
 			out[i].Rename = &RenamePayload{Name: normalizeName(a.Rename.Name)}
 		}
 		if a.SetUnit != nil {
-			out[i].SetUnit = &SetUnitPayload{Unit: normalizeUnit(a.SetUnit.Unit)}
+			out[i].SetUnit = &SetUnitPayload{Unit: unit.Normalize(a.SetUnit.Unit)}
 		}
 		if a.LabelUnit != nil {
 			out[i].LabelUnit = &LabelUnitPayload{
 				Key:  a.LabelUnit.Key,
-				Unit: normalizeUnit(a.LabelUnit.Unit),
+				Unit: unit.Normalize(a.LabelUnit.Unit),
 			}
 		}
 	}

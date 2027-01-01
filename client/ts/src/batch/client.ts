@@ -52,6 +52,17 @@ const applyAll = (requests: Request[]): destructor.Destructor[] => {
   return rollbacks;
 };
 
+/**
+ * Takes the position of the failed request, such as "requests.0", off the start of the
+ * message of e. The position means nothing to the person who reads the message, and a
+ * path error keeps it in its path.
+ */
+const withoutPosition = (e: unknown): Error => {
+  const err = errors.fromUnknown(e);
+  err.message = err.message.replace(/^requests\.\d+(?:: |\.)/, "");
+  return err;
+};
+
 /** Runs several write requests against the Core as one transaction. */
 export class Client {
   private readonly unary: UnaryClient;
@@ -76,8 +87,18 @@ export class Client {
     const res = await query.optimistic({
       rollbacks: applyAll(requests),
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.unary.send("/batch", { requests: wire }, sendReqZ, sendResZ),
+      commit: async () => {
+        try {
+          return await this.unary.send(
+            "/batch",
+            { requests: wire },
+            sendReqZ,
+            sendResZ,
+          );
+        } catch (e) {
+          throw withoutPosition(e);
+        }
+      },
     });
     // The batch committed, so every request writes its response, and a request that
     // holds something in its cache write releases it, even when another one throws.
@@ -89,10 +110,9 @@ export class Client {
         failure ??= e;
       }
     };
-    requests.forEach(({ apply }) => attempt(() => apply?.()));
-    requests.forEach(({ applyResponse }, i) =>
-      attempt(() => applyResponse?.(res.responses[i])),
-    );
+    for (const { apply } of requests) attempt(() => apply?.());
+    for (const [i, { applyResponse }] of requests.entries())
+      attempt(() => applyResponse?.(res.responses[i]));
     if (failure != null) throw errors.fromUnknown(failure);
     return res.responses;
   }

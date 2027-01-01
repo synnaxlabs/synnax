@@ -49,7 +49,7 @@ func newClient(cfg outbound.ClientConfig) *http.Client {
 // get returns the body that c reads at u. An empty token sends no Authorization header.
 func get(ctx context.Context, c *http.Client, u, token string) (string, error) {
 	GinkgoHelper()
-	req := MustSucceed(http.NewRequestWithContext(ctx, http.MethodGet, u, nil))
+	req := MustSucceed(http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody))
 	if token != "" {
 		req.Header.Set("Authorization", token)
 	}
@@ -107,7 +107,7 @@ var _ = Describe("Client", func() {
 			Expect(get(ctx, c, "https://localhost:"+serve(hello).Port(), "")).Error().
 				To(SatisfyAll(
 					MatchError(ContainSubstring("request refused")),
-					MatchError(ContainSubstring("is not a public address")),
+					MatchError(ContainSubstring("is not public")),
 				))
 		})
 		It("Should refuse plain HTTP to an origin that is not trusted with it", func(
@@ -150,7 +150,7 @@ var _ = Describe("Client", func() {
 				).Error().
 					To(SatisfyAll(
 						MatchError(ContainSubstring("request refused")),
-						MatchError(ContainSubstring("is not a public address")),
+						MatchError(ContainSubstring("is not public")),
 					))
 			},
 			Entry("loopback", "127.0.0.1"),

@@ -34,7 +34,7 @@ const userZSchema = z.object({
   /** key is the unique identifier for this user. */
   key: keyZ.default(uuid.create),
   /** name is the user's display name. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * rootUser is true if this is a root/admin user with full system access. Root users
    * cannot be deleted.
@@ -44,6 +44,11 @@ const userZSchema = z.object({
   role: role.keyZ
     .min(1, "Role is required")
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Role is required"),
+  /**
+   * disabled is true if the user cannot log in with any method. A root user is never
+   * disabled.
+   */
+  disabled: z.boolean().default(false),
 });
 type UserZSchema = typeof userZSchema;
 export interface UserZ extends UserZSchema {}
@@ -75,7 +80,7 @@ const cursorZSchema = z.object({
   /** key is the key of the user at the position. */
   key: keyZ,
   /** name is the name of the user at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

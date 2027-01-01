@@ -5,14 +5,14 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Arc standard library has modules and built-in functions. To use a module, import it
 at the top of the file, then call its functions by their qualified name. A qualified
 name without an `import` is an error.
 
-```arc channels="heartbeat"
+```arc channels="heartbeat" types="heartbeat u8"
 import time
 
 time.interval(period=1s) -> heartbeat
@@ -22,15 +22,15 @@ time.interval(period=1s) -> heartbeat
 
 ## Modules
 
-| Module                                                       | Functions                                                                      | Use                                                                        |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| [`control`](/reference/control/arc/standard-library/control) | `set_authority`                                                                | Change control authority while it runs.                                    |
-| [`math`](/reference/control/arc/standard-library/math)       | `avg`, `min`, `max`, `derivative`, `abs`, `is_nan`, `is_infinite`, `is_finite` | Get running statistics, rates of change, and absolute values. Test floats. |
-| [`program`](/reference/control/arc/standard-library/program) | `exit`                                                                         | Stop the task of the automation, with a final status.                      |
-| [`ranges`](/reference/control/arc/standard-library/ranges)   | `create`, `end`                                                                | Mark a period of time as a range.                                          |
-| [`stable`](/reference/control/arc/standard-library/stable)   | `for`                                                                          | Pass a value only after it holds steady.                                   |
-| [`status`](/reference/control/arc/standard-library/status)   | `set`                                                                          | Set an alarm, a warning, or a state.                                       |
-| [`time`](/reference/control/arc/standard-library/time)       | `interval`, `wait`, `now`, `format`                                            | Fire timers and read or print the time.                                    |
+| Module                                                       | Members                                                                                      | Use                                                                                              |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [`control`](/reference/control/arc/standard-library/control) | `set_authority`                                                                              | Change control authority while it runs.                                                          |
+| [`math`](/reference/control/arc/standard-library/math)       | `avg`, `min`, `max`, `derivative`, `abs`, `is_nan`, `is_infinite`, `is_finite`, `nan`, `inf` | Get running statistics, rates of change, and absolute values. Test floats. Get NaN and infinity. |
+| [`program`](/reference/control/arc/standard-library/program) | `exit`                                                                                       | Stop the task of the automation, with a final status.                                            |
+| [`ranges`](/reference/control/arc/standard-library/ranges)   | `create`, `end`                                                                              | Mark a period of time as a range.                                                                |
+| [`stable`](/reference/control/arc/standard-library/stable)   | `for`                                                                                        | Pass a value only after it holds steady.                                                         |
+| [`status`](/reference/control/arc/standard-library/status)   | `set`                                                                                        | Set an alarm, a warning, or a state.                                                             |
+| [`time`](/reference/control/arc/standard-library/time)       | `interval`, `wait`, `now`, `of`, `format`                                                    | Fire timers. Read or print the current time or the time of a sample.                             |
 
 <Divider.Divider x />
 
@@ -60,7 +60,7 @@ The comparison functions take two numeric values, `a` and `b`, of the same type,
 give a `bool`. A flow value fills the trigger `a`, and `()` sets `b`. In this example,
 `tank_high` is a `boolean` channel:
 
-```arc channels="tank_pt, tank_high"
+```arc channels="tank_pt, tank_high" types="tank_high bool"
 tank_pt -> gt(b=300.0) -> tank_high
 ```
 

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -214,8 +215,42 @@ TEST_F(LogixReadTest, Converts) {
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        narrow.name + " (Count): its value does not fit in a uint8 channel."
+        "Channel " + narrow.name +
+            " (Count): its value does not fit in a uint8 channel."
     );
+}
+
+/// @brief it should name an integer channel that drops the fraction of a REAL, in each
+/// read, and still write its value.
+TEST_F(LogixReadTest, NamesChannelsThatDropFractions) {
+    this->controller.set<float>("Rate", 2.75F);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT32_T);
+    const auto real = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    this->bind("Rate", whole);
+    this->bind("Rate", real);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    for (int i = 0; i < 2; i++) {
+        const auto res = source->read(this->breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_EQ(fr.at<std::int32_t>(whole.key, 0), 2);
+        EXPECT_TRUE(res.warning.empty());
+        EXPECT_EQ(res.truncated, std::set{whole.name + " (int32)"});
+    }
+}
+
+/// @brief it should not name an integer channel when the value does not fit in it.
+TEST_F(LogixReadTest, NamesNoChannelOfABadValue) {
+    this->controller.set<float>("Rate", 1e12F);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT32_T);
+    this->bind("Rate", whole);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    const auto res = source->read(this->breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_FALSE(fr.contains(whole.key));
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_TRUE(res.truncated.empty());
 }
 
 /// @brief it should read a BOOL and one bit of an integer into boolean channels.
@@ -263,7 +298,7 @@ TEST_F(LogixReadTest, BadValueSkips) {
     EXPECT_EQ(fr.at<float>(live.key, 0), 2.5F);
     EXPECT_EQ(
         res.warning.description,
-        missing.name +
+        "Channel " + missing.name +
             " (Missing): the controller has no tag or array element of this name."
     );
 }

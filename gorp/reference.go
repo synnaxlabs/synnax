@@ -305,8 +305,10 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// entries with none, and an entry with no owner may hold only entries with none.
 	// Gorp checks each link when a write adds it, and the links that a change of owner
 	// affects when the transaction commits. A failed check returns an OwnerError. An
-	// owner can have an owner itself: the last one of the chain counts. A table has at
-	// most one Owner reference, which holds at most one target and has kind Place.
+	// owner can have an owner itself: the last one of the chain counts. A chain cannot
+	// return to its own table: a table whose Owner reference closes a loop of owners
+	// fails to open. A table has at most one Owner reference, which holds at most one
+	// target and has kind Place.
 	Owner bool
 	// Unique allows at most one entry to hold each target.
 	Unique bool
@@ -936,14 +938,19 @@ func (r *reference[K, E, T]) check(
 	}
 	stored, known := r.store.Held(scopeOf(tx), k)
 	current := r.store.Current(scopeOf(tx), k, held)
-	var added []T
+	var (
+		added []T
+		// An entry can hold one target many times.
+		checked = make(set.Set[T])
+	)
 	for i, v := range held {
-		if current || (known && indexedAt(stored, i, v)) {
+		if current || (known && indexedAt(stored, i, v)) || checked.Contains(v) {
 			continue
 		}
 		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
 		}
+		checked.Add(v)
 		if checksOwner {
 			added = append(added, v)
 		}

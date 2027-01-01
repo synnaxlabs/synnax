@@ -284,6 +284,7 @@ import {
   TbBorderNone,
   TbBorderOuter,
   TbBorderRight,
+  TbBorderSides,
   TbBorderTop,
   TbBorderVertical,
   TbBoxAlignTopLeft,
@@ -315,6 +316,8 @@ import {
   TbRowRemove,
   TbRuler2,
   TbShape,
+  TbSpacingHorizontal,
+  TbSpacingVertical,
   TbStack2,
   TbStack2Filled,
   TbStrokeStraight,
@@ -636,6 +639,11 @@ export const Border = {
   Bottom: wrapSVGIcon(TbBorderBottom, "border-bottom"),
   Left: wrapSVGIcon(TbBorderLeft, "border-left"),
   Right: wrapSVGIcon(TbBorderRight, "border-right"),
+};
+export const Padding = {
+  Vertical: wrapSVGIcon(TbSpacingVertical, "padding-vertical"),
+  Horizontal: wrapSVGIcon(TbSpacingHorizontal, "padding-horizontal"),
+  Each: wrapSVGIcon(TbBorderSides, "padding-each"),
 };
 export const Insert = {
   Row: {

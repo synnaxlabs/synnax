@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -174,7 +174,8 @@ var _ = Describe("Completion", func() {
 			openDoc(ctx, "file:///go-domain.oracle", "  @go \n")
 			list := completionFor(ctx, "file:///go-domain.oracle", 6)
 			Expect(labels(list.Items)).To(ContainElements(
-				"output", "omit", "marshal", "wire", "to_any", "request_output",
+				"output", "omit", "marshal", "wire", "imex", "to_any",
+				"request_output",
 			))
 		})
 	})
@@ -538,6 +539,17 @@ var _ = Describe("SemanticTokensFull", func() {
 		data := tokensFor(ctx, "file:///comments.oracle").Data
 		Expect(tokenTypeAt(ctx, data, 0, 0)).To(Equal("comment"))
 	})
+
+	DescribeTable(
+		"should split a block comment into one token per line",
+		func(ctx SpecContext, text string) {
+			openDoc(ctx, "file:///block.oracle", text)
+			data := tokensFor(ctx, "file:///block.oracle").Data
+			Expect(data[:10]).To(Equal([]uint32{0, 0, 5, 7, 0, 1, 0, 4, 7, 0}))
+		},
+		Entry("LF line endings", "/* ab\nc */\nUser struct {}\n"),
+		Entry("CRLF line endings", "/* ab\r\nc */\r\nUser struct {}\r\n"),
+	)
 
 	It("should tokenize string literals", func(ctx SpecContext) {
 		openDoc(ctx, "file:///strings.oracle", "import \"common.oracle\"\n")

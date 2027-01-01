@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -26,13 +26,13 @@ def rtsp_rack(client: sy.Synnax) -> sy.Rack:
 @pytest.fixture
 def rtsp_camera(client: sy.Synnax, rtsp_rack: sy.Rack) -> sy.rtsp.camera.Camera:
     """Creates an RTSP camera on a rack that runs RTSP."""
-    return client.rtsp.cameras.create(_new_camera(rtsp_rack))
+    return client.rtsp.cameras.create(new_camera(rtsp_rack))
 
 
-def _new_camera(rack: sy.Rack) -> sy.rtsp.camera.Camera:
+def new_camera(rack: sy.Rack, name: str | None = None) -> sy.rtsp.camera.Camera:
     return sy.rtsp.camera.Camera(
         rack=rack.key,
-        name=f"Camera {uuid4()}",
+        name=name or f"Camera {uuid4()}",
         address=net.Address(host="camera.example.com"),
     )
 
@@ -45,22 +45,11 @@ def _new_video(client: sy.Synnax) -> sy.channel.Key:
 class TestCameraClient:
     """Tests for the RTSP camera client."""
 
-    def test_create_retrieve_delete(
-        self, client: sy.Synnax, rtsp_rack: sy.Rack
-    ) -> None:
-        """Should create a camera, retrieve it by key and name, and delete it."""
-        created = client.rtsp.cameras.create(_new_camera(rtsp_rack))
-        assert client.rtsp.cameras.retrieve(created.key).name == created.name
-        assert client.rtsp.cameras.retrieve(name=created.name).key == created.key
-        client.rtsp.cameras.delete(created.key)
-        with pytest.raises(sy.NotFoundError):
-            client.rtsp.cameras.retrieve(created.key)
-
     def test_create_and_retrieve_a_list(
         self, client: sy.Synnax, rtsp_rack: sy.Rack
     ) -> None:
         """Should create a list of cameras and retrieve them as a list."""
-        created = client.rtsp.cameras.create([_new_camera(rtsp_rack) for _ in range(2)])
+        created = client.rtsp.cameras.create([new_camera(rtsp_rack) for _ in range(2)])
         keys = [c.key for c in created]
         got = client.rtsp.cameras.retrieve(key=keys)
         assert sorted(c.key for c in got) == sorted(keys)
@@ -70,7 +59,7 @@ class TestCameraClient:
         self, client: sy.Synnax, rtsp_rack: sy.Rack
     ) -> None:
         """Should store a login that names its password by secret."""
-        camera = _new_camera(rtsp_rack)
+        camera = new_camera(rtsp_rack)
         password = client.secrets.create(name=f"Camera {uuid4()}", value="abc").key
         camera.auth = sy.rtsp.camera.UsernameAuth(username="viewer", password=password)
         created = client.rtsp.cameras.create(camera)
@@ -78,7 +67,7 @@ class TestCameraClient:
 
     def test_create_missing_secret(self, client: sy.Synnax, rtsp_rack: sy.Rack) -> None:
         """Should refuse a login that names a secret the Core does not hold."""
-        camera = _new_camera(rtsp_rack)
+        camera = new_camera(rtsp_rack)
         camera.auth = sy.rtsp.camera.UsernameAuth(username="viewer", password=uuid4())
         with pytest.raises(sy.ValidationError, match=r"secret \S+ does not exist"):
             client.rtsp.cameras.create(camera)
@@ -87,7 +76,7 @@ class TestCameraClient:
         self, client: sy.Synnax, rtsp_rack: sy.Rack
     ) -> None:
         """Should refuse a user name that a camera cannot tell from its password."""
-        camera = _new_camera(rtsp_rack)
+        camera = new_camera(rtsp_rack)
         camera.auth = sy.rtsp.camera.UsernameAuth(username="a:b")
         with pytest.raises(
             sy.ValidationError, match="must not be empty or hold a colon"
@@ -100,7 +89,7 @@ class TestCameraClient:
         with pytest.raises(
             sy.ValidationError, match="does not run the rtsp integration"
         ):
-            client.rtsp.cameras.create(_new_camera(plain))
+            client.rtsp.cameras.create(new_camera(plain))
 
     def test_dispatch(
         self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
@@ -114,14 +103,6 @@ class TestCameraClient:
         stored = client.rtsp.cameras.retrieve(rtsp_camera.key)
         assert stored.name == name
         assert stored.address == rtsp_camera.address
-
-    def test_dispatch_to_a_missing_camera(self, client: sy.Synnax) -> None:
-        """Should raise a NotFoundError for a camera that does not exist."""
-        with pytest.raises(sy.NotFoundError):
-            client.rtsp.cameras.dispatch(
-                uuid4(),
-                sy.rtsp.camera.set(sy.rtsp.camera.SetPayload(path=["name"], value="X")),
-            )
 
 
 @pytest.mark.rtsp

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -297,7 +297,7 @@ protected:
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
     std::shared_ptr<hardware::mock::Reader<T>> mock_hw;
-    std::size_t make_hw_calls = 0;
+    std::atomic<std::size_t> make_hw_calls = 0;
     synnax::channel::Channel data_channel;
     /// @brief takes the readings of data_channel when the spec of the task says so.
     synnax::channel::Channel raw_channel;
@@ -385,6 +385,146 @@ protected:
             mock_factory
         );
     }
+
+    /// @brief expects status to be a status of the task for the command cmd.
+    void expect_status(
+        const synnax::task::Status &status,
+        const std::string &cmd,
+        const std::string &variant,
+        const std::string &message
+    ) const {
+        EXPECT_EQ(status.owner, synnax::task::resource_id(this->task.key));
+        EXPECT_EQ(status.details.cmd, cmd);
+        EXPECT_EQ(status.variant, variant);
+        EXPECT_EQ(status.message, message);
+    }
+
+    /// @brief runs a task on hardware that reads value, and expects the task to report
+    /// its start and stop and to write value in one frame.
+    void expect_reads(const T value) {
+        const auto rt = this->create_task(
+            std::make_unique<hardware::mock::Reader<T>>(
+                std::vector{x::errors::NIL},
+                std::vector{x::errors::NIL},
+                std::vector<typename hardware::mock::Reader<T>::ReadResponse>{
+                    {{value}, x::errors::NIL}
+                }
+            )
+        );
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 1);
+        this->expect_status(
+            this->ctx->snapshot()[0],
+            "start_cmd",
+            synnax::status::VARIANT_SUCCESS,
+            "Started task"
+        );
+        ASSERT_EVENTUALLY_GE(this->mock_factory->writes->size(), 1);
+        rt->stop("stop_cmd", true);
+        ASSERT_EQ(this->ctx->snapshot().size(), 2);
+        this->expect_status(
+            this->ctx->snapshot()[1],
+            "stop_cmd",
+            synnax::status::VARIANT_SUCCESS,
+            "Stopped task"
+        );
+        const auto &fr = this->mock_factory->writes->at(0);
+        ASSERT_EQ(fr.size(), 1);
+        ASSERT_EQ(fr.length(), 1);
+        ASSERT_TRUE(fr.contains(this->data_channel.key));
+        ASSERT_EQ(fr.times->size(), 1);
+        EXPECT_EQ(fr.times->at(0).group, 0);
+        EXPECT_EQ(fr.times->at(0).series.size(), 1);
+        EXPECT_EQ(fr.template at<T>(this->data_channel.key, 0), value);
+    }
+
+    /// @brief runs a task on hardware that fails to start with description, and
+    /// expects the task to report the failure.
+    void expect_start_error(const std::string &description) {
+        const auto rt = this->create_task(
+            std::make_unique<hardware::mock::Reader<T>>(std::vector{
+                x::errors::Error(errors::CRITICAL_HARDWARE_ERROR, description)
+            })
+        );
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop(false); });
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 1);
+        const auto state = this->ctx->snapshot()[0];
+        this->expect_status(
+            state,
+            "start_cmd",
+            synnax::status::VARIANT_ERROR,
+            "Failed to start task"
+        );
+        EXPECT_EQ(state.description, description);
+    }
+
+    /// @brief runs a task on hardware that fails to stop with description, and expects
+    /// the task to report the failure.
+    void expect_stop_error(const std::string &description) {
+        const auto rt = this->create_task(
+            std::make_unique<hardware::mock::Reader<T>>(
+                std::vector{x::errors::NIL},
+                std::vector{
+                    x::errors::Error(errors::CRITICAL_HARDWARE_ERROR, description)
+                }
+            )
+        );
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 1);
+        EXPECT_EQ(this->ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+        rt->stop("stop_cmd", true);
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 2);
+        const auto state = this->ctx->snapshot()[1];
+        this->expect_status(
+            state,
+            "stop_cmd",
+            synnax::status::VARIANT_ERROR,
+            "Failed to stop task"
+        );
+        EXPECT_EQ(state.description, description);
+    }
+
+    /// @brief runs a task on hardware that fails to read with description, and expects
+    /// the task to report the failure until it stops.
+    void expect_read_error(const std::string &description) {
+        const auto rt = this->create_task(
+            std::make_unique<hardware::mock::Reader<T>>(
+                std::vector{x::errors::NIL},
+                std::vector{x::errors::NIL},
+                std::vector<typename hardware::mock::Reader<T>::ReadResponse>{
+                    {{}, x::errors::Error(errors::CRITICAL_HARDWARE_ERROR, description)}
+                }
+            )
+        );
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 1);
+        this->expect_status(
+            this->ctx->snapshot()[0],
+            "start_cmd",
+            synnax::status::VARIANT_SUCCESS,
+            "Started task"
+        );
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 2);
+        const auto read_state = this->ctx->snapshot()[1];
+        EXPECT_EQ(read_state.owner, synnax::task::resource_id(this->task.key));
+        EXPECT_EQ(read_state.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_EQ(read_state.message, "Failed to read data");
+        EXPECT_EQ(read_state.description, description);
+        rt->stop("stop_cmd", true);
+        ASSERT_EVENTUALLY_GE(this->ctx->snapshot().size(), 3);
+        const auto stop_state = this->ctx->snapshot()[2];
+        this->expect_status(
+            stop_state,
+            "stop_cmd",
+            synnax::status::VARIANT_ERROR,
+            "Failed to read data"
+        );
+        EXPECT_EQ(stop_state.description, description);
+    }
 };
 
 class AnalogReadTest : public MockReadTest<double> {
@@ -413,118 +553,25 @@ protected:
 /// @brief it should run a basic analog read task using a mock hardware implementation.
 TEST_F(AnalogReadTest, testBasicAnalogRead) {
     parse_config();
-    auto rt = create_task(std::make_unique<hardware::mock::Reader<double>>());
-
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
-    EXPECT_EQ(first_state.details.cmd, "start_cmd");
-    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-    rt->stop("stop_cmd", true);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
-    EXPECT_EQ(second_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(second_state.message, "Stopped task");
-    ASSERT_GE(mock_factory->writes->size(), 1);
-    const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 1);
-    ASSERT_EQ(fr.length(), 1);
-    ASSERT_EQ(fr.contains(data_channel.key), true);
-    ASSERT_EQ(fr.times->size(), 1);
-    EXPECT_EQ(fr.times->at(0).group, 0);
-    EXPECT_EQ(fr.times->at(0).series.size(), 1);
-    ASSERT_EQ(fr.at<double>(data_channel.key, 0), 0.5);
+    expect_reads(0.5);
 }
 
 /// @brief it should communicate an error when the hardware fails to start.
 TEST_F(AnalogReadTest, testErrorOnStart) {
     parse_config();
-    const auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(std::vector{x::errors::Error(
-            errors::CRITICAL_HARDWARE_ERROR,
-            "Failed to start hardware"
-        )})
-    );
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop(false); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto state = ctx->statuses[0];
-    EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(state.details.cmd, "start_cmd");
-    EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(state.message, "Failed to start task");
-    EXPECT_EQ(state.description, "Failed to start hardware");
+    expect_start_error("Failed to start hardware");
 }
 
 /// @brief it should communicate an error when the hardware fails to stop.
 TEST_F(AnalogReadTest, testErrorOnStop) {
     parse_config();
-    const auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(
-            std::vector{x::errors::NIL},
-            std::vector{x::errors::Error(
-                errors::CRITICAL_HARDWARE_ERROR,
-                "Failed to stop hardware"
-            )}
-        )
-    );
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto start_state = ctx->statuses[0];
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
-    rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(stop_state.message, "Failed to stop task");
-    EXPECT_EQ(stop_state.description, "Failed to stop hardware");
+    expect_stop_error("Failed to stop hardware");
 }
 
 /// @brief it should communicate an error when the hardware fails to read.
 TEST_F(AnalogReadTest, testErrorOnRead) {
     parse_config();
-    const auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(
-            std::vector{x::errors::NIL},
-            std::vector{x::errors::NIL},
-            std::vector<hardware::mock::Reader<double>::ReadResponse>{
-                {{},
-                 x::errors::Error(
-                     errors::CRITICAL_HARDWARE_ERROR,
-                     "Failed to read hardware"
-                 )}
-            }
-        )
-    );
-
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto start_state = ctx->statuses[0];
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
-
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto read_err_state = ctx->statuses[1];
-    EXPECT_EQ(read_err_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(read_err_state.message, "Failed to read data");
-    EXPECT_EQ(read_err_state.description, "Failed to read hardware");
-    rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
-    const auto stop_state = ctx->statuses[2];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(stop_state.message, "Failed to read data");
-    EXPECT_EQ(stop_state.description, "Failed to read hardware");
+    expect_read_error("Failed to read hardware");
 }
 
 /// @brief it should abort a read that waits for samples when the task stops, and report
@@ -548,9 +595,9 @@ TEST_F(AnalogReadTest, testStopAbortsBlockedRead) {
     rt->stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
     EXPECT_EQ(mock_hw->abort_call_count.load(), 1);
-    EXPECT_EQ(make_hw_calls, 1);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
+    EXPECT_EQ(make_hw_calls.load(), 1);
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
@@ -573,14 +620,14 @@ TEST_F(AnalogReadTest, testDataTypeCoercion) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto start_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
 
@@ -625,9 +672,9 @@ TEST_F(AnalogReadTest, testDoubleStart) {
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     rt->start("start_cmd", this->cancel);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses.size(), 2);
-    for (auto &state: ctx->statuses) {
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot().size(), 2);
+    for (auto &state: ctx->snapshot()) {
         EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
         EXPECT_EQ(state.details.cmd, "start_cmd");
         EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
@@ -642,20 +689,20 @@ TEST_F(AnalogReadTest, testDoubleStop) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd1", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     rt->stop("stop_cmd1", true);
     rt->stop("stop_cmd2", true); // Second stop should be ignored
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
-    EXPECT_EQ(ctx->statuses.size(), 3);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot().size(), 3);
     // Should only have two state messages (start + stop)
-    const auto stop_state = ctx->statuses[1];
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd1");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
-    const auto stop_state_2 = ctx->statuses[2];
+    const auto stop_state_2 = ctx->snapshot()[2];
     EXPECT_EQ(stop_state_2.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state_2.details.cmd, "stop_cmd2");
     EXPECT_EQ(stop_state_2.variant, synnax::status::VARIANT_SUCCESS);
@@ -671,20 +718,20 @@ TEST_F(AnalogReadTest, testStartClaimsFreshHardware) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(make_hw_calls, 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     // The fixture and the running source both hold the mock.
     EXPECT_EQ(mock_hw.use_count(), 2);
 
     rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     // The stop released the source's claim on the hardware.
     EXPECT_EQ(mock_hw.use_count(), 1);
 
     rt->start("start_cmd_2", this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
-    EXPECT_EQ(make_hw_calls, 2);
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
+    EXPECT_EQ(make_hw_calls.load(), 2);
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     rt->stop("stop_cmd_2", true);
 }
 
@@ -715,16 +762,16 @@ TEST_F(AnalogReadTest, testHardwareBuildFailureRetriesOnNextStart) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto failed = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto failed = ctx->snapshot()[0];
     EXPECT_EQ(failed.details.cmd, "start_cmd");
     EXPECT_EQ(failed.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(failed.message, "Failed to start task");
     EXPECT_EQ(failed.description, "device not found");
 
     rt->start("start_cmd_2", this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto recovered = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    const auto recovered = ctx->snapshot()[1];
     EXPECT_EQ(recovered.details.cmd, "start_cmd_2");
     EXPECT_EQ(recovered.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(recovered.message, "Started task");
@@ -743,7 +790,7 @@ TEST_F(AnalogReadTest, testFailedInLoopRestartReclaimsOnNextRead) {
             {.data = {0.5}}
         }
     );
-    size_t calls = 0;
+    std::atomic<size_t> calls = 0;
     const auto rt = create_task(
         [&](
             const ni::ReadTaskConfig &
@@ -761,7 +808,7 @@ TEST_F(AnalogReadTest, testFailedInLoopRestartReclaimsOnNextRead) {
     // Read 1 hits RESOURCE_RESERVED and triggers an in-loop restart whose build
     // fails, releasing the hardware. The retried read claims build 3 and recovers.
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        calls,
+        calls.load(),
         3,
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
@@ -797,7 +844,7 @@ TEST_F(AnalogReadTest, testTemporaryReadErrorRebuildsHardware) {
         std::chrono::milliseconds(10)
     );
     rt->stop("stop_cmd", true);
-    EXPECT_EQ(make_hw_calls, 2);
+    EXPECT_EQ(make_hw_calls.load(), 2);
 }
 
 /// @brief it should write no frame for a temporary read error, so the first frame
@@ -852,7 +899,7 @@ TEST_F(AnalogReadTest, testReadAfterErrorWritesNoFrame) {
         std::chrono::milliseconds(10)
     );
     rt->stop("stop_cmd", true);
-    EXPECT_EQ(make_hw_calls, 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     const auto &first = mock_factory->writes->at(0);
     ASSERT_EQ(first.size(), 1);
     ASSERT_EQ(first.length(), 1);
@@ -877,16 +924,16 @@ TEST_F(AnalogReadTest, testRestartReportsReadError) {
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         2,
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    const auto read_err_state = ctx->statuses[1];
+    const auto read_err_state = ctx->snapshot()[1];
     EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(read_err_state.message, "Failed to read data");
     rt->stop("stop_cmd", true);
-    EXPECT_LE(make_hw_calls, 3);
+    EXPECT_LE(make_hw_calls.load(), 3);
 }
 
 /// @brief it should stop the hardware on a read error that needs a restart and
@@ -906,16 +953,16 @@ TEST_F(AnalogReadTest, testRestartErrorStopsHardwareDuringWait) {
     );
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(make_hw_calls, 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         mock_factory->writes->size(),
         1,
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
     );
-    EXPECT_EQ(make_hw_calls, 2);
+    EXPECT_EQ(make_hw_calls.load(), 2);
 }
 
 /// @brief it should make no read with hardware that a read rebuilt after the task
@@ -957,7 +1004,7 @@ TEST_F(AnalogReadTest, testStopDuringRebuildSkipsRead) {
     );
     rt->stop("stop_cmd", true);
     EXPECT_EQ(mock_hw->read_call_count, 1);
-    const auto stop_state = ctx->statuses.back();
+    const auto stop_state = ctx->last_status();
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
@@ -1036,43 +1083,7 @@ protected:
 /// @brief it should run a basic digital read task using a mock hardware implementation.
 TEST_F(DigitalReadTest, testBasicDigitalRead) {
     parse_config();
-    auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<uint8_t>>(
-            std::vector{x::errors::NIL},
-            std::vector{x::errors::NIL},
-            std::vector<hardware::mock::Reader<uint8_t>::ReadResponse>{
-                {{1}, x::errors::NIL}
-            } // Digital high
-        )
-    );
-
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
-    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(first_state.details.cmd, "start_cmd");
-    EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
-    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(second_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(second_state.message, "Stopped task");
-
-    ASSERT_GE(mock_factory->writes->size(), 1);
-    const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 1);
-    ASSERT_EQ(fr.length(), 1);
-    ASSERT_TRUE(fr.contains(data_channel.key));
-    ASSERT_EQ(fr.times->size(), 1);
-    EXPECT_EQ(fr.times->at(0).group, 0);
-    EXPECT_EQ(fr.times->at(0).series.size(), 1);
-    ASSERT_EQ(fr.at<uint8_t>(data_channel.key, 0), 1); // Verify digital high
+    expect_reads(1);
 }
 
 /// @brief digital read tasks without a timing source are software-timed. On real
@@ -1090,15 +1101,15 @@ TEST_F(DigitalReadTest, testNoSkewWarningsDuringNormalOperation) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop(false); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 
     // Let a few read cycles execute
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 3);
 
     // Digital reads don't track skew (DigitalReader doesn't extend
     // SkewTrackingReader), so no warnings should be emitted.
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.variant == synnax::status::VARIANT_WARNING) {
             FAIL() << "Unexpected warning for digital read task: " << s.message;
         }
@@ -1173,133 +1184,25 @@ protected:
 /// implementation.
 TEST_F(CounterReadTest, testBasicCounterFrequencyRead) {
     parse_config();
-    auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(
-            std::vector{x::errors::NIL},
-            std::vector{x::errors::NIL},
-            std::vector<hardware::mock::Reader<double>::ReadResponse>{
-                {{100.5}, x::errors::NIL} // 100.5 Hz frequency reading
-            }
-        )
-    );
-
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
-    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(first_state.details.cmd, "start_cmd");
-    EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
-    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(second_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(second_state.message, "Stopped task");
-
-    ASSERT_GE(mock_factory->writes->size(), 1);
-    const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 1);
-    ASSERT_EQ(fr.length(), 1);
-    ASSERT_TRUE(fr.contains(data_channel.key));
-    ASSERT_EQ(fr.times->size(), 1);
-    EXPECT_EQ(fr.times->at(0).group, 0);
-    EXPECT_EQ(fr.times->at(0).series.size(), 1);
-    ASSERT_DOUBLE_EQ(
-        fr.at<double>(data_channel.key, 0),
-        100.5
-    ); // Verify frequency value
+    expect_reads(100.5);
 }
 
 /// @brief it should communicate an error when the counter hardware fails to start.
 TEST_F(CounterReadTest, testCounterErrorOnStart) {
     parse_config();
-    const auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(std::vector{
-            x::errors::Error(errors::CRITICAL_HARDWARE_ERROR, "Counter failed to start")
-        })
-    );
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop(false); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto state = ctx->statuses[0];
-    EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(state.details.cmd, "start_cmd");
-    EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(state.message, "Failed to start task");
-    EXPECT_EQ(state.description, "Counter failed to start");
+    expect_start_error("Counter failed to start");
 }
 
 /// @brief it should communicate an error when the counter hardware fails to stop.
 TEST_F(CounterReadTest, testCounterErrorOnStop) {
     parse_config();
-    const auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(
-            std::vector{x::errors::NIL},
-            std::vector{x::errors::Error(
-                errors::CRITICAL_HARDWARE_ERROR,
-                "Counter failed to stop"
-            )}
-        )
-    );
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto start_state = ctx->statuses[0];
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
-    rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(stop_state.message, "Failed to stop task");
-    EXPECT_EQ(stop_state.description, "Counter failed to stop");
+    expect_stop_error("Counter failed to stop");
 }
 
 /// @brief it should communicate an error when the counter hardware fails to read.
 TEST_F(CounterReadTest, testCounterErrorOnRead) {
     parse_config();
-    const auto rt = create_task(
-        std::make_unique<hardware::mock::Reader<double>>(
-            std::vector{x::errors::NIL},
-            std::vector{x::errors::NIL},
-            std::vector<hardware::mock::Reader<double>::ReadResponse>{
-                {{},
-                 x::errors::Error(
-                     errors::CRITICAL_HARDWARE_ERROR,
-                     "Counter read failed"
-                 )}
-            }
-        )
-    );
-
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto start_state = ctx->statuses[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(start_state.details.cmd, "start_cmd");
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
-
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto read_err_state = ctx->statuses[1];
-    EXPECT_EQ(read_err_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(read_err_state.message, "Failed to read data");
-    EXPECT_EQ(read_err_state.description, "Counter read failed");
-    rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
-    const auto stop_state = ctx->statuses[2];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(stop_state.message, "Failed to read data");
-    EXPECT_EQ(stop_state.description, "Counter read failed");
+    expect_read_error("Counter read failed");
 }
 
 /// @brief it should write the scaled value of each reading of a counter.
@@ -1338,8 +1241,8 @@ TEST_F(CounterReadTest, testMultipleCounterReadings) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto start_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(start_state.details.cmd, "start_cmd");
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -1372,8 +1275,8 @@ TEST_F(CounterReadTest, testMultipleCounterReadings) {
     );
 
     rt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -1761,13 +1664,13 @@ TEST_F(AnalogReadTest, testSkewWarningFiresForAnalogRead) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop(false); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 
     // Wait for a read cycle to produce the skew warning
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     bool found_warning = false;
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.variant == synnax::status::VARIANT_WARNING &&
             s.message == common::SKEW_WARNING.message) {
             found_warning = true;
@@ -1793,14 +1696,14 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop(false); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 
     // Let a few read cycles execute
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 3);
 
     // Verify no skew warnings were emitted
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.variant == synnax::status::VARIANT_WARNING) {
             FAIL() << "Unexpected skew warning for counter read task: " << s.message;
         }

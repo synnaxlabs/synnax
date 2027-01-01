@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,11 +14,12 @@ package testutil
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"math"
-	"sort"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
@@ -88,8 +89,8 @@ func (r *Runtime) Passthrough(ctx context.Context, hostModuleName string) {
 			results: def.ResultTypes(),
 		})
 	}
-	sort.Slice(imports, func(i, j int) bool {
-		return imports[i].name < imports[j].name
+	slices.SortFunc(imports, func(a, b funcImport) int {
+		return cmp.Compare(a.name, b.name)
 	})
 
 	wasmBytes := buildPassthroughWASM(hostModuleName, imports)
@@ -304,7 +305,7 @@ func VarOf[T telem.Sample](value T) *VarInput[T] {
 	return v
 }
 
-// varBinding is the type-erased view InputsConfig uses to wire a VarInput.
+// varBinding is the type-erased view NodeSpec.Config uses to wire a VarInput.
 type varBinding interface {
 	initialValue() any
 	elemType() types.Type

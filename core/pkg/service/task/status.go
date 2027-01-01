@@ -11,10 +11,9 @@ package task
 
 import (
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -37,32 +36,29 @@ func Describe(err error) string {
 	if !errors.Is(err, validate.ErrValidation) {
 		return err.Error()
 	}
-	return Sentences(err) + " Change the config, then deploy the task."
+	return sentences(err) + " Change the config, then deploy the task."
 }
 
-// Sentences returns err as a sentence with no config path and no validation suffix, one
+// ErrorText returns the message of err with no validation suffix. Use it for a task
+// status that shows the message as it is or inside a longer text.
+func ErrorText(err error) string {
+	return errors.MessageWithout(err, validate.ErrValidation)
+}
+
+// sentences returns err as a sentence with no config path and no validation suffix, one
 // line for each member of a joined err.
-func Sentences(err error) string {
+func sentences(err error) string {
 	if members := errors.UnwrapMulti(err); members != nil {
 		lines := make([]string, len(members))
 		for i, m := range members {
-			lines[i] = Sentences(m)
+			lines[i] = sentences(m)
 		}
 		return strings.Join(lines, "\n")
 	}
-	text := errors.MessageWithout(err, validate.ErrValidation)
+	text := ErrorText(err)
 	if p, ok := errors.AsType[validate.PathError](err); ok {
 		// The text that wraps p, such as the target it names, stays.
 		text = strings.Replace(text, strings.Join(p.Path, ".")+": ", "", 1)
 	}
-	return sentence(text)
-}
-
-// sentence returns s with an upper case first letter and a period at its end.
-func sentence(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + strings.TrimSuffix(s[n:], ".") + "."
+	return stringer.Sentence(text)
 }

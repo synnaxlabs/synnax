@@ -149,6 +149,15 @@ var _ = Describe("Service", func() {
 			To(MatchError(ContainSubstring("db: must be non-nil")))
 	})
 	Describe("Create", func() {
+		It("Should refuse a name with a space at an end", func(ctx SpecContext) {
+			sub := subject()
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.NewWriter(tx).
+				Create(ctx, sub, "laptop ", apikey.Expiry{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("name: Name must contain text")),
+			))
+		})
 		It("Should return a key that starts with syk_", func(ctx SpecContext) {
 			sub := subject()
 			k, token := create(ctx, svc, sub, "ci")
@@ -287,10 +296,78 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(validate.ErrValidation))
 		})
 	})
-	Describe("Version", func() {
-		It("Should return when the key was created", func(ctx SpecContext) {
+	Describe("MarkUsed", func() {
+		mark := func(ctx SpecContext, key apikey.Key, at telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.MarkUsed(ctx, tx, map[apikey.Key]telem.TimeStamp{key: at})
+			})).To(Succeed())
+		}
+		It("Should leave a new key with no last use", func(ctx SpecContext) {
 			k, _ := create(ctx, svc, subject(), "ci")
-			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Created))
+			Expect(retrieve(ctx, svc, k.Key).LastUsed).To(BeNil())
+		})
+		It("Should store the first use at once", func(ctx SpecContext) {
+			k, _ := create(ctx, svc, subject(), "ci")
+			mark(ctx, k.Key, 5)
+			Expect(retrieve(ctx, svc, k.Key).LastUsed).
+				To(HaveValue(Equal(telem.TimeStamp(5))))
+		})
+		DescribeTable(
+			"Should store a later use at most once an hour",
+			func(ctx SpecContext, after, stored telem.TimeSpan) {
+				k, _ := create(ctx, svc, subject(), "ci")
+				first := k.Created
+				mark(ctx, k.Key, first)
+				mark(ctx, k.Key, first.Add(after))
+				Expect(retrieve(ctx, svc, k.Key).LastUsed).
+					To(HaveValue(Equal(first.Add(stored))))
+			},
+			Entry("skips a use before the hour", telem.Hour-1, telem.TimeSpan(0)),
+			Entry("stores a use at the hour", telem.Hour, telem.Hour),
+			Entry("skips a use before the stored one", -telem.Hour, telem.TimeSpan(0)),
+		)
+		It("Should ignore a credential that is no API key", func(ctx SpecContext) {
+			key := uuid.New()
+			mark(ctx, key, 5)
+			Expect(svc.NewRetrieve().Where(apikey.MatchKeys(key)).Exists(ctx, db)).
+				To(BeFalse())
+		})
+	})
+	Describe("By", func() {
+		createBy := func(ctx SpecContext, creator resource.ID) apikey.APIKey {
+			GinkgoHelper()
+			sub := subject()
+			var k apikey.APIKey
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				k, _, err = svc.NewWriter(tx).
+					By(creator).
+					Create(ctx, sub, "ci", apikey.Expiry{})
+				return err
+			})).To(Succeed())
+			return k
+		}
+		It("Should record the creator of a key", func(ctx SpecContext) {
+			creator := subject()
+			k := createBy(ctx, creator)
+			Expect(retrieve(ctx, svc, k.Key).CreatedBy).To(HaveValue(Equal(creator)))
+		})
+		It("Should record no creator without it", func(ctx SpecContext) {
+			k, _ := create(ctx, svc, subject(), "ci")
+			Expect(retrieve(ctx, svc, k.Key).CreatedBy).To(BeNil())
+		})
+		It("Should keep a key whose creator is deleted", func(ctx SpecContext) {
+			creator := subject()
+			k := createBy(ctx, creator)
+			deleteSubject(ctx, creator)
+			Expect(retrieve(ctx, svc, k.Key).CreatedBy).To(BeNil())
+		})
+	})
+	Describe("Version", func() {
+		It("Should return when the secret of the key was set", func(ctx SpecContext) {
+			k, _ := create(ctx, svc, subject(), "ci")
+			Expect(k.Rotated).To(Equal(k.Created))
+			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Rotated))
 		})
 		It("Should return a not found error for an unknown key", func(ctx SpecContext) {
 			Expect(svc.Version(ctx, db, uuid.New())).Error().
@@ -454,7 +531,9 @@ var _ = Describe("Service", func() {
 			clock.Advance(time.Hour)
 			k, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
 			Expect(k.Key).To(Equal(old.Key))
-			Expect(k.Created).To(Equal(old.Created.Add(telem.Hour)))
+			Expect(k.Created).To(Equal(old.Created))
+			Expect(k.Rotated).To(Equal(old.Rotated.Add(telem.Hour)))
+			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Rotated))
 			Expect(k.Subject).To(Equal(old.Subject))
 			Expect(k.Name).To(Equal("rotated"))
 			Expect(k.Expires).To(Equal(telem.TimeStampMax))
@@ -470,7 +549,7 @@ var _ = Describe("Service", func() {
 				To(Equal(auth.Identity{
 					Subject:    k.Subject,
 					Credential: k.Key,
-					Version:    k.Created,
+					Version:    k.Rotated,
 				}))
 			MustSucceed(svc.Authenticate(ctx, proof(token)))
 			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
@@ -548,8 +627,11 @@ var _ = Describe("Service", func() {
 				)
 				clock.Advance(20 * 24 * time.Hour)
 				k, _ := MustSucceed2(rotate(ctx, old.Key, token))
-				Expect(k.Created).To(Equal(telem.NewTimeStamp(clock.Now())))
-				Expect(k.Expires).To(Equal(k.Created.Add(30 * telem.Day)))
+				Expect(k.Rotated).To(Equal(telem.NewTimeStamp(clock.Now())))
+				Expect(k.Expires).To(Equal(k.Rotated.Add(30 * telem.Day)))
+				clock.Advance(20 * 24 * time.Hour)
+				k, _ = MustSucceed2(rotate(ctx, old.Key, token))
+				Expect(k.Expires).To(Equal(k.Rotated.Add(30 * telem.Day)))
 			},
 		)
 		It("Should refuse an expired key", func(ctx SpecContext) {
@@ -592,6 +674,7 @@ var _ = Describe("Service", func() {
 				Hash:    hash,
 				Name:    "unchecked",
 				Created: telem.NewTimeStamp(clock.Now()),
+				Rotated: telem.NewTimeStamp(clock.Now()),
 				Expires: telem.TimeStampMax,
 			}
 			Expect(gorp.NewCreate[apikey.Key, *apikey.APIKey]().
@@ -662,6 +745,7 @@ var _ = Describe("Service with a maximum lifetime", func() {
 				Name:    "rotated",
 				Hash:    hash,
 				Created: created,
+				Rotated: created,
 				Expires: expires,
 			}
 			Expect(gorp.NewCreate[apikey.Key, *apikey.APIKey]().
@@ -672,7 +756,7 @@ var _ = Describe("Service with a maximum lifetime", func() {
 				k, _, err = svc.NewWriter(tx).Rotate(ctx, old.Key, token)
 				return err
 			})).To(Succeed())
-			Expect(k.Expires).To(Equal(k.Created.Add(renewed)))
+			Expect(k.Expires).To(Equal(k.Rotated.Add(renewed)))
 		},
 		Entry("for a key with a shorter lifetime", telem.Hour, telem.Hour),
 		Entry("for a key with a longer lifetime", 2*telem.Day, telem.Day),

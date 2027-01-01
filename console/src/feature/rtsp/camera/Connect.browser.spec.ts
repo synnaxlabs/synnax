@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rtsp, type secret } from "@synnaxlabs/client";
+import { type rack, rtsp, type secret, type task } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -15,10 +15,11 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { RTSP } from "@/feature/rtsp";
 import { createCamera } from "@/feature/rtsp/testutil";
+import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
@@ -29,6 +30,13 @@ const createOnRunningRack = async (
   const rack = await createRunningRack(client, "rtsp");
   return await createCamera(client, rack.key, fields);
 };
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: RTSP.Camera.SCANNER.scanType, rack }),
+  );
 
 const fill = async (name: string, host: string): Promise<void> => {
   fireEvent.change(await screen.findByPlaceholderText("Camera name"), {
@@ -55,7 +63,9 @@ describe("RTSP.Camera.useConnectModal", () => {
     );
     const name = uniqueName("camera");
     await fill(name, " camera.example.com\n");
-    pressSubmit();
+    expect((await submitAndPass(rack.key)).args).toMatchObject({
+      camera: { name, rack: rack.key, address: { host: "camera.example.com" } },
+    });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a camera");
     cameras.push(key);
@@ -81,12 +91,12 @@ describe("RTSP.Camera.useConnectModal", () => {
       { client },
     );
     await fill(uniqueName("camera"), "camera.example.com");
-    await selectFromDropdown("None", "Username");
+    fireEvent.click(screen.getByRole("button", { name: "Username" }));
     fireEvent.change(await screen.findByLabelText(/^Username/, { selector: "input" }), {
       target: { value: "viewer" },
     });
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
-    pressSubmit();
+    await submitAndPass(rack.key);
     const key = await result();
     if (key == null) throw new Error("the modal closed without a camera");
     cameras.push(key);
@@ -117,7 +127,9 @@ describe("RTSP.Camera.useConnectModal", () => {
       rtsp.camera.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    expect((await submitAndPass(camera.rack)).args).toEqual({
+      grant: expect.any(String),
+    });
     expect(await result()).toBe(camera.key);
     const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
     expect(stored).toMatchObject({
@@ -157,8 +169,8 @@ describe("RTSP.Camera.useConnectModal", () => {
     fireEvent.change(screen.getByDisplayValue("viewer"), {
       target: { value: "operator" },
     });
-    await selectFromDropdown("Plaintext", "TLS");
-    pressSubmit();
+    fireEvent.click(screen.getByRole("button", { name: "TLS" }));
+    await submitAndPass(camera.rack);
     expect(await result()).toBe(camera.key);
     const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
     expect(stored).toMatchObject({
@@ -184,7 +196,17 @@ describe("RTSP.Camera.useConnectModal", () => {
       client,
     });
     expect(await screen.findByPlaceholderText("554")).toBeTruthy();
-    await selectFromDropdown("Plaintext", "TLS");
+    fireEvent.click(screen.getByRole("button", { name: "TLS" }));
     expect(await screen.findByPlaceholderText("322")).toBeTruthy();
+  });
+
+  it("should turn TLS on from a pasted URL and leave out the stream", async () => {
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{}], { client });
+    await screen.findByPlaceholderText("554");
+    pasteHost("rtsps://camera.example.com/stream1");
+    await screen.findByPlaceholderText("322");
+    screen.getByText("Trust");
+    screen.getByText("Left out the path of the URL");
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("camera.example.com");
   });
 });

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -268,6 +268,38 @@ class TestImpact:
         )
         assert client.groups.retrieve(g.key).parent == sy.group.resource_id(parent.key)
 
+    def test_move_to_tier(self, client: sy.Synnax) -> None:
+        """Should move a channel and a folder to a project and back to Global"""
+        project = client.projects.create(name=f"stand {uuid4()}")
+        g = client.groups.create(str(uuid4()), scope="channel")
+        top, inner = create_stored(client), create_stored(client, g.key)
+        ids = [top.resource_id, sy.group.resource_id(g.key)]
+        for to, parent in (
+            (project.key, sy.project.resource_id(project.key)),
+            (None, None),
+        ):
+            change = sy.impact.move_to_tier(
+                channels=[top.key], groups=[g.key], project=to
+            )
+            plan_and_apply(client, change, ids)
+            assert client.groups.retrieve(g.key).parent == parent
+            for key in (top.key, inner.key):
+                assert client.channels.retrieve(key).project == to
+
+    def test_move_to_tier_crosses_a_link(self, client: sy.Synnax) -> None:
+        """Should refuse a move that takes a channel away from its calculation"""
+        source = client.channels.create(
+            name=f"test_{random_name()}", data_type="float32", virtual=True
+        )
+        client.calculations.create(
+            name=f"test_{random_name()}", expression=f"return {source.name} * 2"
+        )
+        project = client.projects.create(name=f"stand {uuid4()}")
+        change = sy.impact.move_to_tier(channels=[source.key], project=project.key)
+        with pytest.raises(sy.GlobalLinkError, match=source.name):
+            client.impact.apply(change)
+        assert client.channels.retrieve(source.key).project is None
+
     def test_rename_group_stale_name(self, client: sy.Synnax) -> None:
         """Should refuse the token of a folder rename to another name"""
         g = client.groups.create(str(uuid4()), scope="channel")
@@ -350,40 +382,44 @@ class TestImpact:
         imported = client.logs.retrieve(key=UUID(applied.records[0].key))
         assert imported.name == f"{name} (1)"
 
+    @staticmethod
+    def _plan_import(
+        client: sy.Synnax, path: Path, kept: sy.Channel, filename: str | None = None
+    ) -> tuple[sy.impact.ImportChange, sy.impact.Plan]:
+        """Plans the import of path into a new project, and asserts that the plan keeps
+        only the kept channel."""
+        proj = client.projects.create(name=str(uuid4()))
+        change = sy.impact.import_file(
+            path, filename, parent=sy.project.resource_id(proj.key)
+        )
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        return change, plan
+
     def test_import_file_larger_than_a_request_as_text(
-        self, client: sy.Synnax, tmp_path: Path
+        self, client: sy.Synnax, virtual_channel: sy.Channel, tmp_path: Path
     ) -> None:
         """Should plan and import a file whose text, escaped as a JSON string, is
         larger than a request takes"""
-        kept = client.channels.create(
-            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
-        )
         # Each newline escapes to two characters, so the text of the file escaped as a
         # JSON string is about 7.8 MB, and the file is 3.9 MB.
-        path = self._log_file(tmp_path, kept.key, padding="\n" * 3_900_000)
+        path = self._log_file(tmp_path, virtual_channel.key, padding="\n" * 3_900_000)
         assert path.stat().st_size < 4 * 1024 * 1024
-        proj = client.projects.create(name=str(uuid4()))
-        change = sy.impact.import_file(path, parent=sy.project.resource_id(proj.key))
-        plan = client.impact.plan(change)
-        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        change, plan = self._plan_import(client, path, virtual_channel)
         applied = client.impact.apply(change, token=plan.token)
         assert len(applied.records) == 1
 
     def test_import_file_with_no_json_extension(
-        self, client: sy.Synnax, tmp_path: Path
+        self, client: sy.Synnax, virtual_channel: sy.Channel, tmp_path: Path
     ) -> None:
         """Should plan and import a file whose path has no .json extension, by the
         filename it is given"""
-        kept = client.channels.create(
-            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        path = self._log_file(tmp_path, virtual_channel.key).rename(
+            tmp_path / "Pressures.log"
         )
-        path = self._log_file(tmp_path, kept.key).rename(tmp_path / "Pressures.log")
-        proj = client.projects.create(name=str(uuid4()))
-        change = sy.impact.import_file(
-            path, "Pressures.json", parent=sy.project.resource_id(proj.key)
+        change, plan = self._plan_import(
+            client, path, virtual_channel, "Pressures.json"
         )
-        plan = client.impact.plan(change)
-        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
         applied = client.impact.apply(change, token=plan.token)
         assert len(applied.records) == 1
 
@@ -397,17 +433,13 @@ class TestImpact:
         return path
 
     def test_import_file_of_the_most_bytes(
-        self, client: sy.Synnax, tmp_path: Path
+        self, client: sy.Synnax, virtual_channel: sy.Channel, tmp_path: Path
     ) -> None:
         """Should plan a file of the most bytes that an import takes"""
-        kept = client.channels.create(
-            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        path = self._sized_file(
+            tmp_path, freighter.REQUEST_SIZE_LIMIT, virtual_channel.key
         )
-        proj = client.projects.create(name=str(uuid4()))
-        path = self._sized_file(tmp_path, freighter.REQUEST_SIZE_LIMIT, kept.key)
-        change = sy.impact.import_file(path, parent=sy.project.resource_id(proj.key))
-        plan = client.impact.plan(change)
-        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        self._plan_import(client, path, virtual_channel)
 
     def test_import_file_too_large(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should refuse a file one byte larger than an import takes, before it sends

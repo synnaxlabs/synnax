@@ -22,6 +22,7 @@ import (
 	ingestionconfigsv2 "github.com/sift-stack/sift/go/gen/sift/ingestion_configs/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -66,9 +67,20 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 		cfg.Channels[i] = &ingestionconfigsv2.ChannelConfig{
 			Name:     ch.Name,
 			DataType: dataTypes[ch.DataType],
+			Unit:     laterUnit(ch),
 		}
 	}
 	return cfg
+}
+
+// laterUnit returns the unit of ch, or "" while ch is in its first one. Sift documents
+// that data goes to the same channel only while its name, data type, and unit stay the
+// same, so a channel that gets its first unit must not state it.
+func laterUnit(ch channel.Channel) string {
+	if channel.IsFirstUnit(ch, ch.Unit) {
+		return ""
+	}
+	return ch.UnitText()
 }
 
 // buildFlows returns one flow for each of groups, named after its first channel. The
@@ -117,14 +129,16 @@ func sortChannels(channels []channel.Channel) {
 }
 
 // widen sets the data type of each channel of flows to the one type that holds its
-// declared type and the type of each of its stored samples in tr, by telem.Widen. A
-// channel whose time in since is before tr starts there instead. widen leaves out each
-// channel that has no such type, such as one with text and numbers, and each flow that
-// then has no channel, and returns a validation error that names each channel left out.
-// It returns that error as err when no flow is left.
+// declared type and the type of each of its stored samples in tr, by telem.Widen, once
+// units has converted them. A channel whose time in since is before tr starts there
+// instead. widen leaves out each channel that has no such type, such as one with text
+// and numbers, each channel with samples that do not convert to its unit, and each flow
+// that then has no channel. It returns a validation error that names each channel left
+// out, and returns that error as err when no flow is left.
 func widen(
 	ctx context.Context,
 	svc *channel.Service,
+	units *framer.UnitReader,
 	flows []flow,
 	tr telem.TimeRange,
 	since Positions,
@@ -135,9 +149,13 @@ func widen(
 		for _, ch := range f.channels {
 			sent := tr
 			sent.Start = min(sent.Start, since[ch.Key()])
-			stored, err := svc.DataTypes(ctx, ch.Key(), sent)
+			stored, mixed, err := storedTypes(ctx, svc, units, ch.Key(), sent)
 			if err != nil {
 				return nil, nil, err
+			}
+			if len(mixed) > 0 {
+				dropped = append(dropped, validate.Errorf("%s", mixed[0].Error()))
+				continue
 			}
 			dt, ok := ch.DataType, true
 			for _, t := range stored {
@@ -167,6 +185,43 @@ func widen(
 		return nil, nil, errors.Join(dropped...)
 	}
 	return widened, dropped, nil
+}
+
+// storedTypes returns the data types that the stored samples of key in tr have once
+// units has converted them, and the units that do not convert.
+func storedTypes(
+	ctx context.Context,
+	svc *channel.Service,
+	units *framer.UnitReader,
+	key channel.Key,
+	tr telem.TimeRange,
+) ([]telem.DataType, []framer.MixedUnitsError, error) {
+	types, err := svc.DataTypes(ctx, key, tr)
+	if err != nil {
+		return nil, nil, err
+	}
+	stored, err := svc.StoredUnits(ctx, key, tr)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A series with no samples converts as any other, and shows the type that it gets.
+	fr := framer.Frame{}
+	for _, dt := range types {
+		for _, u := range stored {
+			fr = fr.Append(key, telem.Series{DataType: dt, Unit: uint16(u)})
+		}
+	}
+	fr, mixed, err := units.ConvertStrict(ctx, fr)
+	if err != nil {
+		return nil, nil, err
+	}
+	converted := make([]telem.DataType, 0, len(types))
+	for _, s := range fr.Get(key).Series {
+		if !slices.Contains(converted, s.DataType) {
+			converted = append(converted, s.DataType)
+		}
+	}
+	return converted, mixed, nil
 }
 
 // typeList returns declared and each type of stored that differs from it, joined by
@@ -234,7 +289,7 @@ func validateNames(
 		}
 		return validate.Errorf(
 			"channels %s and %s have one name, and Sift would store them as one "+
-				"channel. Rename one of them, or send only one",
+				"channel. Rename one of them, or send only one.",
 			texts[0],
 			texts[1],
 		)
@@ -255,7 +310,11 @@ func clientKey(asset string, flows []flow) string {
 		write(f.name)
 		for _, ch := range f.channels {
 			write(ch.Name)
-			write(string(ch.DataType))
+			schema := string(ch.DataType)
+			if unit := laterUnit(ch); unit != "" {
+				schema += " " + unit
+			}
+			write(schema)
 		}
 	}
 	return "synnax-" + hex.EncodeToString(h.Sum(nil))[:32]

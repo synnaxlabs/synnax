@@ -18,10 +18,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -56,6 +60,56 @@ var _ = Describe("Service", func() {
 		Expect(svc.Write.Type()).To(Equal("serial_write"))
 		Expect(svc.Scan.Type()).To(Equal("serial_scan"))
 		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
+	})
+
+	It("Should name a new channel after the port, the entry, and the field", func(
+		ctx SpecContext,
+	) {
+		devices := openDevices(ctx)
+		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+			DB:     services.DB,
+			Status: services.Status,
+			Rack:   services.Rack,
+			Stores: devices.Stores,
+		}))
+		weight := icd.UnsignedBinaryField{
+			Key:       uuid.New(),
+			Name:      "weight",
+			Scale:     1,
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		}
+		reading := icd.Message{
+			Key:  uuid.New(),
+			Name: "Reading",
+			Payload: icd.Payload{Variant: icd.BinaryPayload{
+				Fields: []icd.BinaryField{{Variant: weight}},
+			}},
+		}
+		ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{reading}}
+		key := uuid.New()
+		Expect(services.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := services.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
+				return err
+			}
+			return devices.Create(ctx, tx, key, services.Rack.EmbeddedKey)
+		})).To(Succeed())
+		read := devices.Stores[0]
+		task := MustSucceed(tasks.Create(ctx, read, msgpack.EncodedJSON{
+			"device": key,
+			// A read that a task does not skip needs a framing.
+			"entries": []any{map[string]any{
+				"icd":      ic.Key,
+				"disabled": true,
+				"messages": []any{map[string]any{
+					"message":  reading.Key,
+					"bindings": []any{map[string]any{"field": weight.Key}},
+				}},
+			}},
+		}))
+		Expect(read.Slots(ctx, services.DB, task)).To(HaveExactElements(
+			HaveField("Default", channel.EscapeName("Scale "+key.String())+"_1_weight"),
+		))
 	})
 })
 

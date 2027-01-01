@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  lineplot,
   NotFoundError,
   panel,
   type project,
@@ -453,6 +454,105 @@ describe("Panel queries", () => {
         await client.panels.delete(target.key);
       });
       await waitFor(() => expect(result.current).not.toContain(target.key));
+    });
+  });
+
+  describe("useResultKeysByResource", () => {
+    let me: user.Key;
+    let projectKey: project.Key;
+    beforeAll(async () => {
+      me = (await client.users.current.retrieve()).key;
+    });
+    beforeEach(async () => {
+      projectKey = (await client.projects.create({ name: `holding-${uuid.create()}` }))
+        .key;
+    });
+
+    const createPlotID = async (): Promise<resource.ID> =>
+      lineplot.resourceID(
+        (
+          await client.linePlots.create({
+            name: `plot-${uuid.create()}`,
+            project: projectKey,
+          })
+        ).key,
+      );
+
+    const createHolding = async (...ids: resource.ID[]): Promise<panel.Panel> =>
+      await client.panels.create({
+        name: `holding-${uuid.create()}`,
+        project: projectKey,
+        root: { variant: "leaf", tabs: ids.map(newResourceTab) },
+      });
+
+    const renderHolding = async (id: resource.ID) => {
+      const rendered = renderHook(
+        () =>
+          Panel.useResultKeysByResource({
+            project: projectKey,
+            user: me,
+            resource: id,
+          }),
+        { wrapper },
+      );
+      await waitFor(() => expect(rendered.result.current.variant).toEqual("success"));
+      return rendered;
+    };
+
+    it("should answer the panels of the project that hold the resource", async () => {
+      const plot = await createPlotID();
+      const holding = await createHolding(plot);
+      await createHolding(await createPlotID());
+      const { result } = await renderHolding(plot);
+      expect(result.current.data).toEqual([holding.key]);
+    });
+
+    it("should follow a tab that opens and closes", async () => {
+      const plot = await createPlotID();
+      const other = await createPlotID();
+      const p = await createHolding(other);
+      const { result } = await renderHolding(plot);
+      expect(result.current.data).toEqual([]);
+      const tab = newResourceTab(plot);
+      await act(async () => {
+        await client.panels.dispatch(
+          p.key,
+          panel.insertTabs({ tabs: [tab], targetLeaf: panel.ROOT_NODE_KEY }),
+        );
+      });
+      await waitFor(() => expect(result.current.data).toEqual([p.key]));
+      await act(async () => {
+        await client.panels.dispatch(p.key, panel.removeTab({ key: tab.key }));
+      });
+      await waitFor(() => expect(result.current.data).toEqual([]));
+    });
+
+    it("should drop a deleted panel", async () => {
+      const plot = await createPlotID();
+      const p = await createHolding(plot);
+      const { result } = await renderHolding(plot);
+      expect(result.current.data).toEqual([p.key]);
+      await act(async () => {
+        await client.panels.delete(p.key);
+      });
+      await waitFor(() => expect(result.current.data).toEqual([]));
+    });
+
+    it("should hand back the same array across a rename", async () => {
+      const plot = await createPlotID();
+      const p = await createHolding(plot);
+      const { result } = await renderHolding(plot);
+      const before = result.current.data;
+      await act(async () => {
+        await client.panels.rename(p.key, "renamed");
+      });
+      await waitFor(() => {
+        const window = client.panels
+          .watch({ where: panel.visibleTo(projectKey, me) })
+          .getCached();
+        expect(window?.records.map(({ name }) => name)).toContain("renamed");
+      });
+      expect(result.current.data).toBe(before);
     });
   });
 

@@ -15,14 +15,20 @@ import (
 	"regexp"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern2 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies a LabJack device.
 type Key = uuid.UUID
@@ -90,10 +96,13 @@ type Status = status.Status[StatusDetails]
 type Device struct {
 	// Key uniquely identifies the device.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the device in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack the device is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Serial is the serial number of the device.
 	Serial uint32 `json:"serial" msgpack:"serial"`
 	// Connection is the connection the scanner last found the device on.
@@ -117,8 +126,13 @@ func (d Device) Validate() error {
 	v := validate.New()
 	v.Ternaryf("connection", !d.Connection.IsValid(), "invalid connection: %v", d.Connection)
 	v.Ternaryf("model", !d.Model.IsValid(), "invalid model: %v", d.Model)
+	v.MaxLength("handle", d.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(d.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", d.Name)
+	if d.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(d.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.NonZero("serial", d.Serial)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	v.Ternary("identifier", !validatePattern2.MatchString(string(d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	return v.Error()
 }

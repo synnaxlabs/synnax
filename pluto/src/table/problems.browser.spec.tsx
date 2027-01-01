@@ -88,7 +88,6 @@ interface Options {
   /** What each channel reads. The others send nothing. */
   values?: Record<number, number>;
   fills?: Record<string, color.Color>;
-  editable?: boolean;
   held?: Held[];
   /** The width of each column, in px. */
   size?: number;
@@ -117,7 +116,6 @@ const setup = async (
   {
     values,
     fills = {},
-    editable = false,
     held = [],
     size = 200,
     viewer = client,
@@ -188,14 +186,16 @@ const setup = async (
     Problem.useFocus(parts);
     return null;
   };
-  const drawn = (
+  const createTable = (editable: boolean): ReactElement => (
     <div style={{ width: 900, height: 300 }}>
       <Table.Suspended tableKey={tableKey}>
         <Table.Table visible centered={false} editable={editable} />
       </Table.Suspended>
     </div>
   );
-  const view = (focus: ReadonlySet<string> | null): ReactElement => (
+  // The same element each time, so a new focus draws only what reads it.
+  const drawn = createTable(false);
+  const view = (focus: ReadonlySet<string> | null, editable = false): ReactElement => (
     <Wrapper>
       <Tooltip.Config delay={TimeSpan.ZERO}>
         <Tooltip.Overflow />
@@ -203,7 +203,7 @@ const setup = async (
           <Suspense>
             {explains ? (
               <Problem.Provider visible editable={editable}>
-                {drawn}
+                {editable ? createTable(true) : drawn}
                 <Causes />
                 <Focus parts={focus} />
               </Problem.Provider>
@@ -237,6 +237,8 @@ const setup = async (
       await expect.poll(() => causes.length, TIMEOUT).toBe(count),
     focus: async (...keys: string[]) =>
       await rerender(view(keys.length === 0 ? null : new Set(keys))),
+    /** Starts an edit of the table. */
+    edit: async () => await rerender(view(null, true)),
     /** Sends a sample from the given time, or from now. */
     send: async (channel: channel.Key, sample: number, end?: TimeStamp) => {
       await expect.poll(() => sources.has(channel)).toBe(true);
@@ -254,9 +256,6 @@ const setup = async (
 
 const reasons = (): string[] =>
   [...document.querySelectorAll(REASON)].map((el) => el.textContent);
-
-const rest = async (ms = 400): Promise<void> =>
-  await new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("problems of a table", () => {
   // The pointer can rest where a table mounts, from the spec before this one.
@@ -325,13 +324,12 @@ describe("problems of a table", () => {
 
     it("should not show while a person edits", async () => {
       const { key: channel } = await createChannel();
-      const s = await setup(
-        { lost: { variant: "readout", channel } },
-        { editable: true },
-      );
+      const s = await setup({ lost: { variant: "readout", channel } });
+      await s.waitForCauses(1);
       await userEvent.hover(s.cell("lost"));
-      await rest(1500);
-      expect(reasons()).toEqual([]);
+      await expect.poll(reasons).toHaveLength(1);
+      await s.edit();
+      await expect.poll(reasons).toEqual([]);
     });
 
     it("should leave the control icon to its own tooltip", async () => {
@@ -344,7 +342,10 @@ describe("problems of a table", () => {
             stateChannel: state.key,
           },
         },
-        { held: [{ channel: command.key, key: "purge", name: "Purge sequence" }] },
+        {
+          held: [{ channel: command.key, key: "purge", name: "Purge sequence" }],
+          size: Cell.minWidthOf(Cell.defaultConfig("setpoint")),
+        },
       );
       await s.waitForCauses(1);
       await userEvent.hover(s.cell("valve"), { position: { x: 5, y: 35 } });
@@ -357,28 +358,42 @@ describe("problems of a table", () => {
     });
 
     it("should stay away after a press, until the pointer comes back", async () => {
-      const [command, state] = [await createChannel(), await createChannel()];
+      const [command, state, lost] = await Promise.all(
+        Array.from({ length: 3 }, async () => await createChannel()),
+      );
+      const writer = await createFailedTask(lost);
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Slow", 1),
       ]);
-      const s = await setup({
-        mode: {
-          variant: "select",
-          commandChannel: command.key,
-          stateChannel: state.key,
-          enumeration,
+      const s = await setup(
+        {
+          mode: {
+            variant: "select",
+            commandChannel: command.key,
+            stateChannel: state.key,
+            enumeration,
+          },
+          name: { variant: "text", value: "Mode" },
+          lost: { variant: "readout", channel: lost.key },
         },
-        name: { variant: "text", value: "Mode" },
-      });
-      await s.waitForCauses(1);
+        { size: Cell.MIN_WIDTHS.select },
+      );
+      await s.waitForCauses(2);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
       await userEvent.click(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toEqual([]);
+      const seen: string[] = [];
+      const observer = new MutationObserver(() => seen.push(...reasons()));
+      observer.observe(document.body, { childList: true, subtree: true });
+      onTestFinished(() => observer.disconnect());
       await userEvent.hover(s.cell("mode"), { position: { x: 8, y: 30 } });
-      await rest();
-      expect(reasons()).toEqual([]);
+      await userEvent.hover(s.cell("lost"));
+      await expect.poll(reasons).toHaveLength(1);
+      // Only the other cell gave a reason.
+      expect(seen.every((reason) => reason.includes(writer.name))).toBe(true);
       await userEvent.hover(s.cell("name"));
+      await expect.poll(reasons).toEqual([]);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
     });
@@ -503,7 +518,7 @@ describe("problems of a table", () => {
       await viewer.close();
       await settle();
       const drawnFor = async (...keys: string[]): Promise<string[]> => {
-        contents.forEach((spy) => spy.mockClear());
+        for (const spy of contents) spy.mockClear();
         await s.focus(...keys);
         await settle();
         return [...new Set(draws().map(([{ cellKey }]) => cellKey))].sort();
@@ -538,8 +553,9 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const plain = await setup(cells, { explains: false, size: 180 });
-    const explained = await setup(cells, { size: 180 });
+    const size = Cell.minWidthOf(Cell.defaultConfig("setpoint"));
+    const plain = await setup(cells, { explains: false, size });
+    const explained = await setup(cells, { size });
     // The causes name a cell only after it started its reads. The plain table mounted
     // before, so its reads are complete too.
     await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);

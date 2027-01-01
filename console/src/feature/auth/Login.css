@@ -18,10 +18,12 @@
 }
 
 .console-login__form {
+    --pluto-status-inset: 0rem;
+
     width: 100%;
     min-height: 0;
-    padding: 7rem 8rem;
-    overflow-y: auto;
+    padding: 7rem calc(8rem - var(--pluto-scrollbar-width)) 7rem 8rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 /* never shrinks below its content, so a long provider list scrolls instead of being cut

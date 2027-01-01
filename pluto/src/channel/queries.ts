@@ -15,6 +15,8 @@ import {
   channel,
   DataType,
   group,
+  PathError,
+  project,
   query,
   type status as _status,
   type Synnax as Client,
@@ -26,6 +28,7 @@ import {
   primitive,
   scheduler,
   TimeSpan,
+  unit,
   verbs,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
@@ -61,6 +64,7 @@ export const formSchema = channel.payloadZ
     virtual: true,
     concurrency: true,
     group: true,
+    project: true,
     description: true,
   })
   .extend({
@@ -91,7 +95,9 @@ export const calculatedFormSchema = z.object({
   calculation: calculation.keyZ.optional(),
   name: channel.nameZ,
   group: group.keyZ.optional(),
+  project: project.keyZ.optional(),
   description: descriptionZ,
+  units: channel.unitUseZ.array(),
   expression: z
     .string()
     .min(1, "Expression must not be empty")
@@ -99,6 +105,12 @@ export const calculatedFormSchema = z.object({
       error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
+  /** The one channel whose samples time the output, or 0 when the user names none. */
+  primary: channel.keyZ,
+  /** Whether the expression does not read primary, so that a save names no primary. */
+  primaryUnread: z.boolean(),
+  /** The channels that the stored expression reads, as its last compile found them. */
+  reads: channel.keyZ.array(),
 });
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
@@ -113,6 +125,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 }: channel.Channel): z.infer<typeof formSchema> => ({
   key,
@@ -122,6 +135,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 });
 
@@ -162,6 +176,21 @@ export const useResultDataType = createResultSelector(
   ({ dataType }) => dataType,
   (a, b) => a.equals(b),
 );
+
+const unitOf = (ch: channel.Channel): string =>
+  unit.measures(ch.dataType) ? ch.unit : "";
+
+/** The unit of the numbers in the channel, empty when it has none. */
+export const useResultUnit = createResultSelector(unitOf);
+
+/**
+ * @returns the unit of the numbers in the channel, empty when it has none or the client
+ * does not hold the channel.
+ */
+export const cachedUnit = (client: Client, key: channel.Key): string => {
+  const ch = client.channels.watch(key).getCached();
+  return query.isLive(ch) ? unitOf(ch) : "";
+};
 
 /**
  * The icon of the channel, and whether it is built-in or virtual. Compared by value.
@@ -229,6 +258,13 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: { key: channel.Key }): boolean => primitive.isZero(key);
 
+/** The project that a create names. A channel in a folder takes its project. */
+const projectOfNew = ({
+  group,
+  project,
+}: Pick<channel.New, "group" | "project">): project.Key | undefined =>
+  group == null ? project : undefined;
+
 const updateForm = async ({
   client,
   set,
@@ -240,7 +276,10 @@ const updateForm = async ({
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const { key: _, ...created } = values;
-    const ch = await client.channels.create(created);
+    const ch = await client.channels.create({
+      ...created,
+      project: projectOfNew(values),
+    });
     set(formPath.key, ch.key);
     return;
   }
@@ -277,9 +316,20 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   key: 0,
   name: "",
   description: "",
+  units: [],
   expression: "",
   operations: [ZERO_OPERATION],
+  primary: 0,
+  primaryUnread: false,
+  reads: [],
 };
+
+/**
+ * @returns the primary that a save of values names, or 0 for none. The Core refuses a
+ * named primary that the expression does not read.
+ */
+const namedPrimary = ({ primary, primaryUnread }: CalculatedFormValues): channel.Key =>
+  primaryUnread ? 0 : primary;
 
 /** @returns the form's operations, one for each operation of the calculation. */
 const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
@@ -322,8 +372,12 @@ const toCalculatedFormValues = (
   name: ch.name,
   group: ch.group,
   description: ch.description,
+  units: calc.units,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
+  primary: calc.primary ?? 0,
+  primaryUnread: false,
+  reads: calc.reads,
 });
 
 /**
@@ -364,8 +418,36 @@ const cachedCalculatedFormValues = (
 };
 
 /**
- * @returns the actions that save the expression and the operations of values to the
- * calculation.
+ * Creates the calculation of values.
+ * @throws the Core's error. A refusal that names no field throws without its path, as
+ * that holds only the place of the calculation in the request.
+ */
+const createCalculation = async (
+  client: Client,
+  values: CalculatedFormValues,
+): Promise<calculation.Calculation> => {
+  const primary = namedPrimary(values);
+  try {
+    return await client.calculations.create({
+      name: values.name,
+      group: values.group,
+      project: projectOfNew(values),
+      description: descriptionZ.parse(values.description),
+      expression: values.expression,
+      operations: fromFormOperations(values.operations),
+      primary: primary === 0 ? undefined : primary,
+    });
+  } catch (e) {
+    // The status shows each cause, so e as the cause would show the same text twice.
+    if (PathError.matchExact(e) && deep.equal(e.path, ["calculations", "0"]))
+      throw e.error;
+    throw errors.fromUnknown(e);
+  }
+};
+
+/**
+ * @returns the actions that save the expression, the operations, and the primary of
+ * values to the calculation.
  */
 const calculationEdits = (
   stored: CalculatedFormValues | undefined,
@@ -374,12 +456,22 @@ const calculationEdits = (
   const edits: calculation.Action[] = [];
   if (stored?.expression !== values.expression)
     edits.push(calculation.setExpression({ expression: values.expression }));
+  for (const { channel } of stored?.units ?? [])
+    if (!values.units.some((u) => u.channel === channel))
+      edits.push(calculation.followUnit({ channel }));
   if (!sameOperations(stored?.operations ?? [], values.operations))
     edits.push(
       calculation.set({
         path: ["operations"],
         value: fromFormOperations(values.operations),
       }),
+    );
+  const primary = namedPrimary(values);
+  if ((stored?.primary ?? 0) !== primary)
+    edits.push(
+      primary === 0
+        ? calculation.remove({ key: "primary" })
+        : calculation.set({ path: ["primary"], value: primary }),
     );
   return edits;
 };
@@ -391,27 +483,13 @@ const updateCalculatedForm = async ({
   stored,
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
-  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const calc = await client.calculations.create({
-      name: values.name,
-      group: values.group,
-      description: values.description,
-      expression: values.expression,
-      operations: fromFormOperations(values.operations),
-    });
+    const calc = await createCalculation(client, values);
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
     return;
   }
   const edits = calculationEdits(stored, values);
-  const channelEdits: channel.Action[] = actions.diffFields(
-    channel.payloadZ,
-    stored,
-    values,
-    ["description"],
-  );
-  if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
   if (edits.length === 0) return;
   const key = calculationOf(values.calculation);
   try {
@@ -422,8 +500,8 @@ const updateCalculatedForm = async ({
 };
 
 /**
- * A form that creates a calculated channel or edits one. The save of an edit leaves the
- * name, so the caller can show what a rename changes before it renames the channel.
+ * A form that creates a calculated channel or edits its calculation. The save of an
+ * edit leaves the name, the folder, and the description of the channel.
  */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
@@ -555,34 +633,44 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-export interface EditParams {
+export type EditParams = {
   key: channel.Key;
   /** The new description. An empty one removes it. Absent, the description stays. */
   description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
-  /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
+  /** The unit of new samples. Stored samples keep theirs. Absent, the unit stays. */
   unit?: string;
   /** The right text of units that the channel has had, for every sample in them. */
   unitLabels?: channel.LabelUnitPayload[];
-}
+};
+
+/** @returns the actions of an edit, in the order that the Core applies them. */
+export const editActions = ({
+  description,
+  dataType,
+  unit,
+  unitLabels,
+}: Omit<EditParams, "key">): channel.Action[] => {
+  const actions: channel.Action[] = [];
+  if (description != null)
+    actions.push(
+      channel.set({ path: ["description"], value: descriptionZ.parse(description) }),
+    );
+  if (dataType != null)
+    actions.push(channel.set({ path: ["data_type"], value: dataType }));
+  if (unit != null) actions.push(channel.setUnit({ unit }));
+  if (unitLabels != null) actions.push(...unitLabels.map(channel.labelUnit));
+  return actions;
+};
 
 /** Edits the properties of one channel together, so a refused edit changes none. */
 export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
   name: RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, description, dataType, unit, unitLabels } = data;
-    const edits: channel.Action[] = [];
-    if (description != null)
-      edits.push(
-        channel.set({ path: ["description"], value: descriptionZ.parse(description) }),
-      );
-    if (dataType != null)
-      edits.push(channel.set({ path: ["data_type"], value: dataType }));
-    if (unit != null) edits.push(channel.setUnit({ unit }));
-    if (unitLabels != null) edits.push(...unitLabels.map(channel.labelUnit));
-    if (edits.length > 0) await client.channels.dispatch(key, edits);
+    const actions = editActions(data);
+    if (actions.length > 0) await client.channels.dispatch(data.key, actions);
     return data;
   },
 });

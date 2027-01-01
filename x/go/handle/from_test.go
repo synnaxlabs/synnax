@@ -64,7 +64,7 @@ var _ = Describe("Check", func() {
 		func(h handle.Handle) {
 			Expect(handle.Check(h)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("%s is a reserved word", h)),
+				MatchError(ContainSubstring("%q is a reserved word", h)),
 			))
 		},
 		Entry("the file of a folder", handle.Handle("folder")),
@@ -90,5 +90,79 @@ var _ = Describe("Numbered", func() {
 		numbered := handle.Numbered(long, 10)
 		Expect(numbered).To(Equal(strings.Repeat("a", 60) + "_10"))
 		Expect(numbered).To(beValid())
+	})
+})
+
+var _ = Describe("FromCased", func() {
+	DescribeTable("Should make a handle that keeps capitals",
+		func(name string, expected handle.Handle) {
+			made := handle.FromCased(name, "arc")
+			Expect(made).To(Equal(expected))
+			Expect(handle.FitsCased(made)).To(BeTrue())
+			Expect(handle.Check(made)).To(Succeed())
+			Expect(handle.FromCased(made, "arc")).To(Equal(expected))
+		},
+		Entry("with a space", "DAQ Read", handle.Handle("DAQ_Read")),
+		Entry("that is a handle", "DAQ__Read_", handle.Handle("DAQ__Read_")),
+		Entry("that starts with a digit", "2nd stage", handle.Handle("_2nd_stage")),
+		Entry("with an accent", "Café É", handle.Handle("Cafe_E")),
+		Entry("that is a device name of Windows", "Com1", handle.Handle("_Com1")),
+		Entry("that is the file of a folder", "Folder", handle.Handle("_Folder")),
+		Entry("in another script", "压力", handle.Handle("arc")),
+		Entry("that is empty", "", handle.Handle("arc")),
+		Entry(
+			"that is too long",
+			strings.Repeat("A", 127)+" b",
+			strings.Repeat("A", 127),
+		),
+	)
+})
+
+var _ = Describe("FitsCased", func() {
+	DescribeTable("Should report whether a name can be a handle",
+		func(name string, fits bool) {
+			Expect(handle.FitsCased(name)).To(Equal(fits))
+		},
+		Entry("with capitals", "DAQ_Read2", true),
+		Entry("of the most bytes", strings.Repeat("A", 128), true),
+		Entry("that is too long", strings.Repeat("A", 129), false),
+		Entry("with a space", "DAQ Read", false),
+		Entry("that starts with a digit", "2nd", false),
+		Entry("that is empty", "", false),
+	)
+})
+
+var _ = Describe("CheckChange", func() {
+	DescribeTable("Should accept a change",
+		func(prev, next handle.Handle) {
+			Expect(handle.CheckChange(prev, next)).To(Succeed())
+		},
+		Entry("to another handle", handle.Handle("daq"), handle.Handle("daq_2")),
+		Entry("from no handle", handle.Handle(""), handle.Handle("daq")),
+		Entry("that keeps a reserved word", handle.Handle("con"), handle.Handle("con")),
+		Entry("that keeps no handle", handle.Handle(""), handle.Handle("")),
+	)
+
+	DescribeTable("Should refuse a change",
+		func(next handle.Handle, message string) {
+			Expect(handle.CheckChange("daq", next)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+			))
+		},
+		Entry("to no handle", handle.Handle(""), "it cannot be empty"),
+		Entry("to a reserved word", handle.Handle("Con"), `"Con" is a reserved word`),
+	)
+})
+
+var _ = Describe("NumberedCased", func() {
+	It("Should put the number after the handle", func() {
+		Expect(handle.NumberedCased("DAQ_Read", 2)).
+			To(Equal(handle.Handle("DAQ_Read_2")))
+	})
+
+	It("Should cut a handle that leaves no room for the number", func() {
+		Expect(handle.NumberedCased(strings.Repeat("A", 125)+"_bc", 10)).
+			To(Equal(strings.Repeat("A", 125) + "_10"))
 	})
 })

@@ -95,6 +95,18 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 	return nil
 }
 
+// MoveToTop moves each channel with keys out of any group to the top of the project p,
+// or of Global for nil, as Apply does.
+func (w Writer) MoveToTop(ctx context.Context, p *project.Key, keys ...Key) error {
+	out := NewSetAction(SetPayload{Path: []string{"group"}, Value: (*group.Key)(nil)})
+	for _, k := range keys {
+		if _, err := w.Apply(ctx, k, out, projectAction(p)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w, with any actions it computes, which it returns. A rename writes
 // only the channel record. A move into a group also moves the channel into the project
@@ -156,12 +168,50 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	return computed, nil
+	return computed, w.unitsEdited(ctx, prev, next, acts)
 }
 
-// claimUnit makes the commit of w fail while a writer has c open, since that writer
-// stores its next samples in the old unit. A writer that opens during the commit waits
-// for it.
+// unitsEdited runs unitsChanged for each of acts, the edits that made prev into next,
+// that changes the units. The hooks read the channel in the transaction, so each step
+// of several is stored before its hooks run. A label that a later edit leaves then
+// still reaches the numbers that it names.
+func (w Writer) unitsEdited(
+	ctx context.Context,
+	prev, next Channel,
+	acts []Action,
+) error {
+	acts = lo.Filter(acts, func(a Action, _ int) bool {
+		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
+	})
+	first, moved := prev, false
+	for _, act := range acts {
+		edited, err := Reduce(prev, act)
+		if err != nil {
+			return err
+		}
+		step := next
+		step.Unit, step.Units = edited.Unit, edited.Units
+		if len(acts) > 1 {
+			if err = w.svc.table.NewCreate().Entry(&step).Exec(ctx, w.tx); err != nil {
+				return err
+			}
+		}
+		if err = w.unitsChanged(ctx, prev, step); err != nil {
+			return err
+		}
+		_, left := unitMoveOf(prev, step)
+		moved = moved || left
+		prev = step
+	}
+	if f := w.svc.cfg.CheckUnit; f != nil && next.Unit != first.Unit {
+		return validate.PathedError(f(ctx, w.tx, next, moved), "unit")
+	}
+	return nil
+}
+
+// claimUnit makes the commit of w fail while a writer that names no unit for c has it
+// open, since that writer stores its next samples in the old unit. A writer that opens
+// during the commit waits for it.
 func (w Writer) claimUnit(c Channel) {
 	if !isStored(c) {
 		return
@@ -291,10 +341,6 @@ func (w Writer) setProject(
 	if len(moving) == 0 {
 		return nil
 	}
-	act := newRemoveAction(patch.Remove{Key: "project"})
-	if p != nil {
-		act = newSetAction(patch.Set{Path: []string{"project"}, Value: *p})
-	}
 	for i := range moving {
 		moving[i].Project = p
 	}
@@ -304,9 +350,18 @@ func (w Writer) setProject(
 		return err
 	}
 	for _, c := range moving {
-		w.dispatcher.Attach(w.tx, c.Key(), act)
+		w.dispatcher.Attach(w.tx, c.Key(), projectAction(p))
 	}
 	return nil
+}
+
+// projectAction returns the action that moves a channel into the project p, or makes it
+// global when p is nil.
+func projectAction(p *project.Key) Action {
+	if p == nil {
+		return newRemoveAction(patch.Remove{Key: "project"})
+	}
+	return newSetAction(patch.Set{Path: []string{"project"}, Value: *p})
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.
@@ -546,7 +601,7 @@ func (w Writer) create(
 	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
-	return w.attachCreates(ctx, written)
+	return w.attachCreates(ctx, channels, written)
 }
 
 // validateDescription returns a validation error when the description of ch is not
@@ -715,8 +770,13 @@ func sameGroup(a, b *group.Key) bool {
 	return *a == *b
 }
 
-// attachCreates attaches a create action that holds the stored channel for each key.
-func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
+// attachCreates attaches a create action that holds the stored channel for each key,
+// and gives each of channels the units that its stored channel has.
+func (w Writer) attachCreates(
+	ctx context.Context,
+	channels []Channel,
+	keys Keys,
+) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -728,6 +788,13 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 	}
 	for _, c := range stored {
 		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{Channel: c}))
+	}
+	// A heal can give a channel the units of the one that it replaces.
+	byKey := lo.KeyBy(stored, Channel.Key)
+	for i, c := range channels {
+		if now, ok := byKey[c.Key()]; ok {
+			channels[i].Units = now.Units
+		}
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -91,14 +91,14 @@ var _ = Describe("Enumeration references", func() {
 		}))
 	})
 
-	It("Should list and hold the enumeration that a select sends", func(
-		ctx SpecContext,
+	DescribeTable("Should list and hold the enumeration of a control", func(
+		ctx SpecContext, config func(*enumeration.Key) table.CellConfigVariant,
 	) {
 		commands := defaults.Fill(table.Table{
 			Project: &proj.Key,
 			Name:    "commands",
 			Rows: []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
-				Variant: table.SelectCellConfig{Enumeration: &other.Key},
+				Variant: config(&other.Key),
 			}), "a")},
 			Columns: []table.Column{{Key: "c0", Size: 80}},
 		})
@@ -119,7 +119,14 @@ var _ = Describe("Enumeration references", func() {
 			Holder:    gorp.NewTarget("table", commands.Key),
 			Reference: "rows.cells.config.enumeration",
 		}))
-	})
+	},
+		Entry("a button", func(k *enumeration.Key) table.CellConfigVariant {
+			return table.ButtonCellConfig{Enumeration: k}
+		}),
+		Entry("a select", func(k *enumeration.Key) table.CellConfigVariant {
+			return table.SelectCellConfig{Enumeration: k}
+		}),
+	)
 
 	It("Should move a readout to the replacing enumeration", func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -133,7 +140,8 @@ var _ = Describe("Enumeration references", func() {
 		func(ctx SpecContext, held bool) {
 			named := createEnumeration(ctx, "Exported")
 			exported := t
-			exported.Key, exported.Name = uuid.Nil(), uuid.New().String()
+			exported.Key, exported.Handle = uuid.Nil(), ""
+			exported.Name = uuid.New().String()
 			exported.Rows = []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
 				Variant: table.ReadoutCellConfig{Enumeration: &named.Key},
 			}), "a")}
