@@ -21,7 +21,7 @@ namespace driver::labjack::device {
 /// UINT32. A T7 has it from firmware 1.0071.
 constexpr auto TIMER_REGISTER = "SYSTEM_TIMER_20HZ";
 /// @brief the period of TIMER_REGISTER.
-const auto TIMER_TICK = 50 * x::telem::MILLISECOND;
+inline constexpr auto TIMER_TICK = 50 * x::telem::MILLISECOND;
 
 /// @brief one read of TIMER_REGISTER.
 struct TimerReading {

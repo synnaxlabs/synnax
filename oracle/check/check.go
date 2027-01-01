@@ -24,10 +24,11 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"encoding"
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/pipeline"
 	"github.com/synnaxlabs/x/set"
@@ -220,13 +221,11 @@ func Run(
 }
 
 func sortFindings(f []Finding) {
-	sort.Slice(f, func(i, j int) bool {
-		if f[i].Path != f[j].Path {
-			return f[i].Path < f[j].Path
-		}
-		if f[i].Line != f[j].Line {
-			return f[i].Line < f[j].Line
-		}
-		return f[i].Message < f[j].Message
+	slices.SortFunc(f, func(a, b Finding) int {
+		return cmp.Or(
+			cmp.Compare(a.Path, b.Path),
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Message, b.Message),
+		)
 	})
 }

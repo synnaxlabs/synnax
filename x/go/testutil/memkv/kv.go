@@ -21,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	pebblekvtestutil "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 )
 
 // New opens a new in-memory key-value store implementing the kv.DB interface.
@@ -29,7 +30,7 @@ func New() kv.DB { return NewHooked(pebblekv.Config{}) }
 // NewHooked opens a new in-memory key-value store that runs the hooks of cfg. It sets
 // the Logger of cfg.
 func NewHooked(cfg pebblekv.Config) kv.DB {
-	cfg.Logger = pebblekv.NewNoopLogger()
+	cfg.Logger = pebblekvtestutil.NewNoopLogger()
 	return pebblekv.Wrap(lo.Must(pebble.Open("", &pebble.Options{
 		FS:     vfs.NewMem(),
 		Logger: cfg.Logger,

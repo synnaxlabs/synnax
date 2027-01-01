@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { deep } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -56,7 +57,7 @@ describe("setChanged", () => {
     const { form, set } = renderForm();
     const next = createValues().config;
     next.rate = 20;
-    next.channels[1].port = 3;
+    mustAt(next.channels, 1).port = 3;
     act(() => Form.setChanged(form, path.config, createValues().config, next));
     expect(set.mock.calls).toEqual([
       ["config.rate", 20],
@@ -71,7 +72,7 @@ describe("setChanged", () => {
     act(() => form.set(path.config.rate, 30));
     set.mockClear();
     const next = createValues().config;
-    next.channels[0].port = 4;
+    mustAt(next.channels, 0).port = 4;
     act(() => Form.setChanged(form, path.config, base, next));
     expect(set.mock.calls).toEqual([["config.channels.a.port", 4]]);
     expect(form.value().config.rate).toBe(30);

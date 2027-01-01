@@ -31,6 +31,15 @@ type Source interface {
 	GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error)
 }
 
+// Reloader is a Source that keeps its last certificate while a changed one does not
+// load.
+type Reloader interface {
+	Source
+	// ReloadError returns why the last GetCertificate call did not load the changed
+	// certificate, or nil when the Source presents the newest one.
+	ReloadError() error
+}
+
 // Leaf returns the parsed leaf certificate of c. It returns an error if c holds no
 // certificate.
 func Leaf(c *tls.Certificate) (*x509.Certificate, error) {
