@@ -120,7 +120,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // update applies change to the slave stored under key and broadcasts acts, the actions
-// that change applies. A rename or rack move updates the status.
+// that change applies. A rename or rack move updates the status. With no acts, a new
+// name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -137,10 +138,10 @@ func (w Writer) update(
 		ChangeErr(func(_ gorp.Context, s *Slave) (*Slave, error) {
 			prev = *s
 			updated, err := change(*s)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				handled, err = w.handled.Follow(ctx, w.tx, s, &updated)
 			}
-			if handled, err = w.handled.Follow(ctx, w.tx, s, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			proj, err := w.follow(ctx, updated, s.Project)

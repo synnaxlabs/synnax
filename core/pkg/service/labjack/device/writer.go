@@ -106,7 +106,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 
 // update applies change to the device stored under key and broadcasts acts, the actions
 // that change applies. A rename or rack move updates the status, or writes a pending
-// one when it is missing.
+// one when it is missing. With no acts, a new name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -121,10 +121,10 @@ func (w Writer) update(
 		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
 			prev = *d
 			updated, err := change(*d)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, d, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, d, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(

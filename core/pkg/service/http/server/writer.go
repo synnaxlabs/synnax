@@ -119,7 +119,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 
 // update applies change to the server stored under key and broadcasts acts, the actions
 // that change applies. A rename or rack move updates the status, or writes a pending
-// one when it is missing.
+// one when it is missing. With no acts, a new name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -134,10 +134,10 @@ func (w Writer) update(
 		ChangeErr(func(_ gorp.Context, s *Server) (*Server, error) {
 			prev = *s
 			updated, err := change(*s)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, s, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, s, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(

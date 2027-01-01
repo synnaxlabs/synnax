@@ -148,7 +148,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 
 // update applies change to the cluster stored under key and broadcasts acts, the
 // actions that change applies. A rename or rack move updates the status, or writes a
-// pending one when it is missing.
+// pending one when it is missing. With no acts, a new name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -163,10 +163,10 @@ func (w Writer) update(
 		ChangeErr(func(_ gorp.Context, c *Cluster) (*Cluster, error) {
 			prev = *c
 			updated, err := change(*c)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, c, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, c, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
