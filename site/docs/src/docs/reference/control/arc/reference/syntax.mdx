@@ -259,9 +259,10 @@ with one item can go on one line, such as `stage hold { 0 -> press_vlv_cmd }`.
 
 To use more than one line for a statement, break it inside `( )` or `[ ]`, or inside the
 `{ }` of a list, such as a struct value or a routing table. End each line there with an
-operator, a comma, or the open bracket. The closing bracket can go on its own line:
+operator, a comma, or the open bracket. The closing bracket can go on its own line. In
+this example, `low_pt` is a `boolean` channel:
 
-```arc channels="tank_pt, ox_pt, press_vlv_cmd, tank_error"
+```arc channels="tank_pt, ox_pt, low_pt, tank_error" types="low_pt bool"
 import stable
 
 (tank_pt -
@@ -269,7 +270,7 @@ import stable
 
 tank_pt < 300 -> stable.for(
     duration=500ms
-) -> press_vlv_cmd
+) -> low_pt
 ```
 
 The `{` of a body and an `else` go on the line above:
