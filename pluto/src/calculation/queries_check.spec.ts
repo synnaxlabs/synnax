@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -175,15 +175,14 @@ describe("Check: calculation queries", () => {
           });
           expect(saved).toBe(true);
         };
-        const stored = async () => {
-          const { operations } = await root.calculations.retrieve({ key: calc.key });
-          return operations;
-        };
+        // The save is not in the cache of root until its change stream delivers it.
+        const stored = async () =>
+          await createTestClient().calculations.retrieve({ key: calc.key });
         return { calc, reset: reset.key, result, save, src, stored };
       };
 
       it("should keep each operation when the expression alone changes", async () => {
-        const { calc, reset, result, save, src, stored } = await openForm([
+        const { reset, result, save, src, stored } = await openForm([
           { type: "min", ...WINDOW },
           { type: "derivative" },
           { type: "avg", ...WINDOW },
@@ -191,11 +190,11 @@ describe("Check: calculation queries", () => {
         expect(result.current.form.get(PATH.operations).value).toHaveLength(3);
         act(() => result.current.form.set(PATH.expression, `return ${src.name} * 4`));
         await save();
-        const [min, derivative, avg] = await stored();
+        const { expression, operations } = await stored();
+        const [min, derivative, avg] = operations;
         expect(min).toEqual({ type: "min", ...WINDOW, reset });
         expect(derivative).toEqual({ type: "derivative" });
         expect(avg).toEqual({ type: "avg", ...WINDOW });
-        const { expression } = await root.calculations.retrieve({ key: calc.key });
         expect(expression).toEqual(`return ${src.name} * 4`);
       });
 
@@ -207,7 +206,7 @@ describe("Check: calculation queries", () => {
         ]);
         act(() => result.current.form.set(PATH.operations[0].type, "max"));
         await save();
-        expect(await stored()).toEqual([
+        expect((await stored()).operations).toEqual([
           { type: "max", ...WINDOW, reset },
           { type: "derivative" },
           { type: "avg", ...WINDOW },
@@ -221,7 +220,7 @@ describe("Check: calculation queries", () => {
         ]);
         act(() => result.current.form.set(PATH.operations[0].type, "none"));
         await save();
-        expect(await stored()).toEqual([{ type: "derivative" }]);
+        expect((await stored()).operations).toEqual([{ type: "derivative" }]);
         // The form stays open when the rename that follows the save fails. A form with
         // no operation here hides the derivative, and the next type that the user picks
         // replaces it.
@@ -236,7 +235,7 @@ describe("Check: calculation queries", () => {
       });
 
       it("should keep the operations after the Core refuses a save", async () => {
-        const { calc, result, save, src, stored } = await openForm([
+        const { result, save, src, stored } = await openForm([
           { type: "avg", ...WINDOW },
           { type: "derivative" },
         ]);
@@ -247,7 +246,7 @@ describe("Check: calculation queries", () => {
         await act(async () => {
           expect(await result.current.saveAsync()).toBe(false);
         });
-        expect(await stored()).toEqual([
+        expect((await stored()).operations).toEqual([
           { type: "avg", ...WINDOW },
           { type: "derivative" },
         ]);
@@ -257,8 +256,8 @@ describe("Check: calculation queries", () => {
         const next = `return ${src.name} * 4`;
         act(() => result.current.form.set(PATH.expression, next));
         await save();
-        expect(await stored()).toEqual([{ type: "derivative" }]);
-        const { expression } = await root.calculations.retrieve({ key: calc.key });
+        const { expression, operations } = await stored();
+        expect(operations).toEqual([{ type: "derivative" }]);
         expect(expression).toEqual(next);
       });
 
@@ -283,7 +282,7 @@ describe("Check: calculation queries", () => {
           ).toEqual(["derivative", "max", "derivative"]),
         );
         await save();
-        expect(await stored()).toEqual(next);
+        expect((await stored()).operations).toEqual(next);
       });
     });
   });

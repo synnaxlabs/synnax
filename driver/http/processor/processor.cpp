@@ -118,6 +118,7 @@ x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
                 );
             [[fallthrough]];
         case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
             return x::errors::Error(
                 http::errors::TEMPORARY_ERROR.sub(code_str),
                 curl_easy_strerror(code)
@@ -291,6 +292,16 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     else if (result_code != CURLE_OK)
         // A server that sent a challenge has accepted the client certificate.
         err = parse_curl_error(result_code, tls && !t.logged_in);
+    // A refusal stays a refusal when its response ends early.
+    if (result_code == CURLE_PARTIAL_FILE)
+        if (const auto refusal = http::errors::from_status(
+                static_cast<int>(status_code)
+            ))
+            err = x::errors::Error(
+                refusal,
+                "returned " + std::to_string(status_code) +
+                    ", and the connection closed mid-response"
+            );
     return {
         Response{
             .status_code = static_cast<int>(status_code),

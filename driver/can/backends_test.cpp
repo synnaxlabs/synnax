@@ -78,6 +78,16 @@ TEST_F(BackendsTest, OpensBusWithBackendOfItsAdapter) {
     EXPECT_EQ(this->kvaser->opens(), 0U);
 }
 
+/// @brief it should verify a bus with the backend of its adapter only.
+TEST_F(BackendsTest, VerifiesBusWithBackendOfItsAdapter) {
+    synnax::can::bus::Bus bus;
+    bus.adapter = CANABLE;
+    this->kvaser->fail_verify(transport::CRITICAL_ERROR);
+    ASSERT_NIL(this->backends.verify(bus));
+    this->gs_usb->fail_verify(MISSING_ERROR);
+    ASSERT_OCCURRED_AS(this->backends.verify(bus), MISSING_ERROR);
+}
+
 /// @brief it should refuse a bus whose adapter none of its backends opens.
 TEST_F(BackendsTest, RefusesAdapterOfNoBackend) {
     synnax::can::bus::Bus bus;
@@ -90,5 +100,8 @@ TEST_F(BackendsTest, RefusesAdapterOfNoBackend) {
         "This Driver opens Kvaser and gs_usb adapters, but the bus uses can0. Edit the "
         "bus, and pick an interface that this Driver finds."
     );
+    const auto verify_err = this->backends.verify(bus);
+    ASSERT_OCCURRED_AS(verify_err, transport::CONFIG_ERROR);
+    EXPECT_EQ(verify_err.data(), err.data());
 }
 }
