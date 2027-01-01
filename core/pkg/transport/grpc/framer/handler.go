@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/control"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -92,48 +93,11 @@ func (t frameWriterRequestTranslator) Backward(
 		if err != nil {
 			return framer.WriterRequest{}, err
 		}
-		keys := channel.KeysFromUint32(msg.Config.Keys)
-		r.Config = framer.WriterConfig{
-			Keys:             keys,
-			Start:            telem.TimeStamp(msg.Config.Start),
-			Mode:             framer.WriterMode(msg.Config.Mode),
-			Authorities:      msg.Config.Authorities,
-			EnableAutoCommit: msg.Config.EnableAutoCommit,
-			AutoIndexPersistInterval: telem.TimeSpan(
-				msg.Config.AutoIndexPersistInterval,
-			),
-			ControlSubject:    subj,
-			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
-			ArrivalTimed:      msg.Config.ArrivalTimed,
-			TimeOf:            channel.Key(msg.Config.TimeOf),
-			SkipsLate:         msg.Config.SkipsLate,
-		}
-		if len(msg.Config.TimeGroups) > 0 {
-			r.Config.TimeGroups = make([]channel.Keys, len(msg.Config.TimeGroups))
-			for i, g := range msg.Config.TimeGroups {
-				r.Config.TimeGroups[i] = channel.KeysFromUint32(g.GetKeys())
-			}
-		}
-		if len(msg.Config.DataTypes) > 0 {
-			r.Config.DataTypes = make(
-				map[channel.Key]telem.DataType,
-				len(msg.Config.DataTypes),
-			)
-			for k, dt := range msg.Config.DataTypes {
-				r.Config.DataTypes[channel.Key(k)] = telem.DataType(dt)
-			}
-		}
-		if len(msg.Config.Units) > 0 {
-			r.Config.Units = make(map[channel.Key]string, len(msg.Config.Units))
-			for k, u := range msg.Config.Units {
-				r.Config.Units[channel.Key(k)] = u
-			}
-		}
-		r.Config.UnitKeys = unitKeysFromPB(msg.Config.UnitKeys)
+		r.Config = writerConfigFromPB(msg.Config, subj)
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
 		if r.Command == framer.WriterCommandOpen {
-			if err = t.codec.UpdateDecodeOnly(keys); err != nil {
+			if err = t.codec.UpdateDecodeOnly(r.Config.Keys); err != nil {
 				return framer.WriterRequest{}, err
 			}
 		}
@@ -152,6 +116,52 @@ func (t frameWriterRequestTranslator) Backward(
 	}
 	r.Frame = framer.Frame{Frame: frm}
 	return r, nil
+}
+
+// writerConfigFromPB returns the config that pb holds, with subject in place of the
+// control subject of pb.
+func writerConfigFromPB(
+	pb *WriterConfig,
+	subject control.WriterSubject,
+) framer.WriterConfig {
+	cfg := framer.WriterConfig{
+		Keys:             channel.KeysFromUint32(pb.Keys),
+		Start:            telem.TimeStamp(pb.Start),
+		Mode:             framer.WriterMode(pb.Mode),
+		Authorities:      pb.Authorities,
+		EnableAutoCommit: pb.EnableAutoCommit,
+		AutoIndexPersistInterval: telem.TimeSpan(
+			pb.AutoIndexPersistInterval,
+		),
+		ControlSubject:    subject,
+		ErrOnUnauthorized: pb.ErrOnUnauthorized,
+		ArrivalTimed:      pb.ArrivalTimed,
+		TimeOf:            channel.Key(pb.TimeOf),
+		SkipsLate:         pb.SkipsLate,
+	}
+	if len(pb.TimeGroups) > 0 {
+		cfg.TimeGroups = make([]channel.Keys, len(pb.TimeGroups))
+		for i, g := range pb.TimeGroups {
+			cfg.TimeGroups[i] = channel.KeysFromUint32(g.GetKeys())
+		}
+	}
+	if len(pb.DataTypes) > 0 {
+		cfg.DataTypes = make(
+			map[channel.Key]telem.DataType,
+			len(pb.DataTypes),
+		)
+		for k, dt := range pb.DataTypes {
+			cfg.DataTypes[channel.Key(k)] = telem.DataType(dt)
+		}
+	}
+	if len(pb.Units) > 0 {
+		cfg.Units = make(map[channel.Key]string, len(pb.Units))
+		for k, u := range pb.Units {
+			cfg.Units[channel.Key(k)] = u
+		}
+	}
+	cfg.UnitKeys = unitKeysFromPB(pb.UnitKeys)
+	return cfg
 }
 
 func (frameWriterResponseTranslator) Forward(
@@ -394,57 +404,73 @@ func New(
 	newCodec := func() *codec.Codec {
 		return codec.NewDynamic(channelResolver, codec.WithDecodeLimit(decodeLimit))
 	}
-	var (
-		ws = &writerServer{
-			framerWriterServerCore: &framerWriterServerCore{
-				CreateTranslators: func() (
-					fgrpc.BackwardTranslator[framer.WriterRequest, *WriterRequest],
-					fgrpc.ForwardTranslator[framer.WriterResponse, *WriterResponse],
-				) {
-					codec := newCodec()
-					return frameWriterRequestTranslator{codec: codec},
-						frameWriterResponseTranslator{}
-				},
-				ServiceDesc: &FrameWriterService_ServiceDesc,
-				Errors:      errs,
-			},
-		}
-		is = &iteratorServer{
-			frameIteratorServerCore: &frameIteratorServerCore{
-				CreateTranslators: func() (
-					fgrpc.BackwardTranslator[framer.IteratorRequest, *IteratorRequest],
-					fgrpc.ForwardTranslator[framer.IteratorResponse, *IteratorResponse],
-				) {
-					codec := newCodec()
-					return frameIteratorRequestTranslator{codec: codec},
-						frameIteratorResponseTranslator{codec: codec, errs: errs}
-				},
-				ServiceDesc: &FrameIteratorService_ServiceDesc,
-				Errors:      errs,
-			},
-		}
-		ss = &streamerServer{
-			frameStreamerServerCore: &frameStreamerServerCore{
-				CreateTranslators: func() (
-					fgrpc.BackwardTranslator[framer.StreamerRequest, *StreamerRequest],
-					fgrpc.ForwardTranslator[framer.StreamerResponse, *StreamerResponse],
-				) {
-					codec := newCodec()
-					return frameStreamerRequestTranslator{
-							codec:  codec,
-							opened: new(bool),
-						},
-						frameStreamerResponseTranslator{
-							codec: codec,
-						}
-				},
-				ServiceDesc: &FrameStreamerService_ServiceDesc,
-				Errors:      errs,
-			},
-		}
-	)
+	ws := newWriterServer(newCodec, errs)
+	is := newIteratorServer(newCodec, errs)
+	ss := newStreamerServer(newCodec, errs)
 	t.FrameStreamer = ss
 	t.FrameWriter = ws
 	t.FrameIterator = is
 	return fgrpc.CompoundBindableTransport{ws, is, ss}
+}
+
+func newWriterServer(newCodec func() *codec.Codec, errs *errors.Codec) *writerServer {
+	return &writerServer{
+		framerWriterServerCore: &framerWriterServerCore{
+			CreateTranslators: func() (
+				fgrpc.BackwardTranslator[framer.WriterRequest, *WriterRequest],
+				fgrpc.ForwardTranslator[framer.WriterResponse, *WriterResponse],
+			) {
+				codec := newCodec()
+				return frameWriterRequestTranslator{codec: codec},
+					frameWriterResponseTranslator{}
+			},
+			ServiceDesc: &FrameWriterService_ServiceDesc,
+			Errors:      errs,
+		},
+	}
+}
+
+func newIteratorServer(
+	newCodec func() *codec.Codec,
+	errs *errors.Codec,
+) *iteratorServer {
+	return &iteratorServer{
+		frameIteratorServerCore: &frameIteratorServerCore{
+			CreateTranslators: func() (
+				fgrpc.BackwardTranslator[framer.IteratorRequest, *IteratorRequest],
+				fgrpc.ForwardTranslator[framer.IteratorResponse, *IteratorResponse],
+			) {
+				codec := newCodec()
+				return frameIteratorRequestTranslator{codec: codec},
+					frameIteratorResponseTranslator{codec: codec, errs: errs}
+			},
+			ServiceDesc: &FrameIteratorService_ServiceDesc,
+			Errors:      errs,
+		},
+	}
+}
+
+func newStreamerServer(
+	newCodec func() *codec.Codec,
+	errs *errors.Codec,
+) *streamerServer {
+	return &streamerServer{
+		frameStreamerServerCore: &frameStreamerServerCore{
+			CreateTranslators: func() (
+				fgrpc.BackwardTranslator[framer.StreamerRequest, *StreamerRequest],
+				fgrpc.ForwardTranslator[framer.StreamerResponse, *StreamerResponse],
+			) {
+				codec := newCodec()
+				return frameStreamerRequestTranslator{
+						codec:  codec,
+						opened: new(bool),
+					},
+					frameStreamerResponseTranslator{
+						codec: codec,
+					}
+			},
+			ServiceDesc: &FrameStreamerService_ServiceDesc,
+			Errors:      errs,
+		},
+	}
 }

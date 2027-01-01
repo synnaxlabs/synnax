@@ -15,7 +15,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
@@ -2734,7 +2734,14 @@ func (sic *ScaleIndicatorConfig) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Schematic) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.String(s.Name)
+	if s.Ends != nil {
+		w.Bool(true)
+		w.String(string(*s.Ends))
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(s.Nodes != nil)
 	if s.Nodes != nil {
 		w.Uint32(uint32(len(s.Nodes)))
@@ -2765,12 +2772,6 @@ func (s Schematic) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if s.Ends != nil {
-		w.Bool(true)
-		w.String(string(*s.Ends))
-	} else {
-		w.Bool(false)
-	}
 	return nil
 }
 
@@ -2780,8 +2781,28 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(s.Key[:]); err != nil {
 		return err
 	}
+	if s.Handle, err = r.String(); err != nil {
+		return err
+	}
 	if s.Name, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Ends
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = Ends(rawV)
+			}
+			s.Ends = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -2843,23 +2864,6 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Project = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv Ends
-			{
-				rawV, err := r.String()
-				if err != nil {
-					return err
-				}
-				hv = Ends(rawV)
-			}
-			s.Ends = &hv
 		}
 	}
 	return nil

@@ -15,13 +15,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
@@ -29,6 +30,7 @@ import (
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -36,6 +38,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a schematic, represented as a UUID.
 type Key = v13.Key
@@ -2788,8 +2792,14 @@ func (v VesselSupports) IsValid() bool {
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the schematic in files, links, and scripts. It is unique in its
+	// folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the schematic.
 	Name string `json:"name" msgpack:"name"`
+	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
+	// draws plain ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Nodes contains all diagram nodes in the schematic.
 	Nodes []Node `json:"nodes" msgpack:"nodes"`
 	// Edges contains all connections between nodes.
@@ -2798,9 +2808,6 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
-	// draws plain ends.
-	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2810,6 +2817,8 @@ func (s Schematic) Validate() error {
 	if s.Ends != nil {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
 	}
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })

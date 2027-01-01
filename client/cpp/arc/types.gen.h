@@ -91,6 +91,9 @@ struct Calculation {
     ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, as program_units of an automation.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief cumulative is true when a value of the channel depends on every sample
     /// since the calculation started, so a read of stored samples cannot give a live
     /// value.
@@ -352,6 +355,11 @@ struct AutomationArc : public Base {
     /// @brief program is the compiled module output including IR and WebAssembly
     /// bytecode.
     std::optional<::arc::program::Program> program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, and is empty without program. A stream or a writer of the program
+    /// names these units, so a later unit of a channel does not change the numbers of a
+    /// running program.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
 

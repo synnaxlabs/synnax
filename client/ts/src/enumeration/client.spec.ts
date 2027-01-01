@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color as xcolor, id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
@@ -148,10 +149,12 @@ describe("enumeration.Client", () => {
 
     it("should retrieve enumerations by where", async () => {
       const prefix = `where-${id.create()}`;
-      const [kept, dropped] = await client.enumerations.create([
+      const created = await client.enumerations.create([
         { name: `${prefix}-kept` },
         { name: `${prefix}-dropped` },
       ]);
+      const kept = mustAt(created, 0);
+      const dropped = mustAt(created, 1);
       const retrieved = await createTestClient().enumerations.retrieve({
         where: { name: { regex: `^${prefix}` }, not: { key: { eq: dropped.key } } },
       });

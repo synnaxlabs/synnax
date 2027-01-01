@@ -454,11 +454,13 @@ var _ = Describe("ImEx", func() {
 						Exec(ctx, db),
 				).
 					To(Succeed())
-				// Import mints a fresh key and numbers the taken name. All else must
-				// round-trip intact.
+				// Import mints a fresh key and numbers the taken name and handle. All
+				// else must round-trip intact.
 				Expect(res.Key).ToNot(Equal(original.Key))
 				Expect(res.Name).To(Equal("round-trip (1)"))
+				Expect(res.Handle).To(Equal("round_trip_2"))
 				original.Key, original.Name = res.Key, res.Name
+				original.Handle = res.Handle
 				Expect(res).To(Equal(original))
 			},
 		)

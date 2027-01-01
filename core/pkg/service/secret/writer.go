@@ -56,7 +56,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // carries a create action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 	if s.Variant != nil {
-		if err := w.handled.Take(ctx, w.tx, s); err != nil {
+		if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 			return err
 		}
 	}
@@ -103,6 +103,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				next Secret
 				err  error
 			)
+			prev := *s
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
@@ -120,6 +121,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return nil, err
 				}
 				*s = next
+			}
+			if err := w.handled.CheckChange(&prev, s); err != nil {
+				return nil, err
 			}
 			if err := s.Validate(); err != nil {
 				return nil, err

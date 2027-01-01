@@ -159,7 +159,7 @@ const dropOverflow = (el: HTMLElement, maxLength: number): void => {
   const end = Math.max(caret, overflow);
   let kept = end - overflow;
   // Keep a surrogate pair whole, or the cut leaves half of an emoji.
-  if (kept > 0 && HIGH_SURROGATE.test(text[kept - 1])) kept--;
+  if (kept > 0 && HIGH_SURROGATE.test(text.charAt(kept - 1))) kept--;
   el.textContent = text.slice(0, kept) + text.slice(end);
   if (el.firstChild != null) selection?.collapse(el.firstChild, kept);
 };

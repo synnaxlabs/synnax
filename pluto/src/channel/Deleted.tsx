@@ -92,7 +92,9 @@ export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> =>
         }),
       ),
     );
-    return () => stops.forEach((stop) => stop());
+    return () => {
+      for (const stop of stops) stop();
+    };
   }, [client, watched]);
   // The answers for keys that left stay in deleted.
   return new Set(watched.filter((key) => deleted.has(key)));

@@ -263,8 +263,9 @@ type pacerConfig struct {
 	// storedTimes holds the timestamp channels that the stored read sends. One can be
 	// the clock of a calculation, and the pacer does not send its samples again.
 	storedTimes channel.Keys
-	// inputUnits converts the inputs of each of modules.
-	inputUnits *framer.UnitReader
+	// inputUnits converts the inputs of each of modules, by the position of the module.
+	// Modules can share one.
+	inputUnits []*framer.UnitReader
 	// outputUnits converts the output of the calculations in keep.
 	outputUnits *framer.UnitReader
 	bounds      telem.TimeRange
@@ -1116,7 +1117,7 @@ func (p *pacer) openCalculators(ctx context.Context, end telem.TimeStamp) error 
 		calc, err := calculator.Open(ctx, calculator.Config{
 			Module: m.Module,
 			Load:   p.load,
-			Units:  p.cfg.inputUnits,
+			Units:  p.cfg.inputUnits[i],
 			History: &calculator.History{
 				Numbering: p.numbering,
 				From:      m.from,

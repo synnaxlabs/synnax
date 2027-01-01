@@ -712,8 +712,8 @@ sample_once(const std::shared_ptr<synnax::Synnax> &client, const x::json::json &
     cmd.key = "cmd-1";
     cmd.args = args;
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    return ctx->statuses.back();
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    return ctx->last_status();
 }
 
 /// @returns a draft request message that sends method to path, with no body.
@@ -1063,8 +1063,8 @@ synnax::task::Status exec_once(
     const auto ctx = std::make_shared<task::MockContext>(client);
     Scanner scanner(ctx, task, std::make_shared<Processor>(), reader);
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    return ctx->statuses.back();
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    return ctx->last_status();
 }
 
 /// @brief runs a test connection command with args on a scanner that reaches no Core.

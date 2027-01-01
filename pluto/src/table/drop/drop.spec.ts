@@ -163,7 +163,7 @@ describe("a drop of channels on a table", () => {
         [NOTE, TEXT],
         [NOTE, TEXT],
       ]);
-      t.rows[1].cells.forEach((cell) => (cell.borders.bottom = line));
+      for (const cell of t.rows[1].cells) cell.borders.bottom = line;
       const { next } = drop(t, [PRESSURE, FLOW], null);
       const drawn = next.rows.map(({ cells }) =>
         cells.map(({ borders }) => borders.bottom != null),
@@ -189,11 +189,11 @@ describe("a drop of channels on a table", () => {
         drop(t, [VALVE_CMD, VALVE_STATE, PRESSURE], null),
         drop(t, [PRESSURE, HEATER_CMD, HEATER], "b1", ["a1", "b1"]),
       ];
-      plans.forEach(({ grown, next }) => {
+      for (const { grown, next } of plans) {
         const sizesOf = ({ rows, columns }: table.Table) =>
           [rows, columns].map((items) => items.map(({ key, size }) => [key, size]));
         expect(sizesOf(grown)).toEqual(sizesOf(next));
-      });
+      }
     });
 
     it("should clear the units of the cells that it adds and does not fill", () => {

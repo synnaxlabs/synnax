@@ -13,7 +13,6 @@
 package telem
 
 import (
-	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
@@ -455,24 +454,6 @@ var AlignmentBoundsZero = AlignmentBounds{}
 
 // MultiSeries is a collection of ordered Series, which can hold different data types.
 type MultiSeries struct{ Series []Series }
-
-func sortSeriesByAlignment(s1, s2 Series) int {
-	return cmp.Compare(s1.Alignment, s2.Alignment)
-}
-
-// NewMultiSeries constructs a new MultiSeries from the given set of Series, sorted by
-// their alignment.
-func NewMultiSeries(series []Series) MultiSeries {
-	if len(series) == 0 {
-		return MultiSeries{}
-	}
-	slices.SortFunc(series, sortSeriesByAlignment)
-	return MultiSeries{Series: series}
-}
-
-// NewMultiSeriesV constructs a new MultiSeries from the given variadic Series, sorted
-// by their alignment.
-func NewMultiSeriesV(series ...Series) MultiSeries { return NewMultiSeries(series) }
 
 // AlignmentBounds returns the alignment bounds of the MultiSeries.
 func (m MultiSeries) AlignmentBounds() AlignmentBounds {

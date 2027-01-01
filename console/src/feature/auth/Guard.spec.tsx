@@ -705,7 +705,7 @@ describe("auth guard", () => {
       pinLocationOrigin(`http://${host}:${port}`, "?code=abc&state=state");
       const { store } = await renderReturn(server);
       expect(await screen.findByText(/^The provider refused the login\./)).toBeTruthy();
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined();
+      expect(Session.Core.selectSelected(store.getState())).toBeUndefined();
     });
 
     it("should explain a refused code and open no session", async () => {

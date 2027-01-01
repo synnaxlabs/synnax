@@ -74,14 +74,17 @@ class Workflow:
 
 # The workflows to rerun. Each reads the pull request live before it acts, or works only
 # on the head of its run. The runs of a dispatch name no commit, so their title ends
-# with the number of the pull request. Relay - Pull request and Relay - Review do
-# different work for each event, so each of their runs counts.
+# with the number of the pull request. Relay - Pull request, Relay - Review, and Relay -
+# Review comment do different work for each event, so each of their runs counts.
 WORKFLOWS = {
     "ci.yaml": Workflow(event="pull_request", cancels=True),
     "codeql.yaml": Workflow(event="pull_request", cancels=True),
     "check.classify.yaml": Workflow(event="pull_request", cancels=True),
     "relay.pull-request.yaml": Workflow(event="pull_request", newest=False),
     "relay.review.yaml": Workflow(event="pull_request_review", newest=False),
+    "relay.review-comment.yaml": Workflow(
+        event="pull_request_review_comment", newest=False
+    ),
     "check.review.yaml": Workflow(event="workflow_dispatch"),
     "label.classify.yaml": Workflow(event="workflow_dispatch"),
     "merge.auto.yaml": Workflow(event="workflow_dispatch"),

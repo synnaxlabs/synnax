@@ -401,6 +401,33 @@ describe("auth", () => {
   });
 
   describe("redeemInviteWithPassword", () => {
+    it("should log the invited user in, and work one time", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const invited = await client.users.create({ name: id.create(), role });
+      const { token } = await client.auth.oidc.invites.create(invited.key);
+      const tokenless = auth.createTokenlessClient({
+        host: testClientParams().host,
+        port: Number(testClientParams().port),
+        insecure: true,
+      });
+      const credentials = { username: id.create(), password: "invited-password" };
+      const res = await auth.redeemInviteWithPassword(tokenless, {
+        token,
+        credentials,
+      });
+      expect(res.token).toMatch(/^sys_/);
+      expect(res.session.subject).toEqual(user.resourceID(invited.key));
+      const { session } = await auth.createSession(tokenless, {
+        method: "password",
+        ...credentials,
+      });
+      expect(session.subject).toEqual(user.resourceID(invited.key));
+      await expect(
+        auth.redeemInviteWithPassword(tokenless, { token, credentials }),
+      ).rejects.toThrow(InvalidCredentialsError);
+    });
+
     it("should refuse a short password before it sends the invite", async () => {
       await expect(
         auth.redeemInviteWithPassword(

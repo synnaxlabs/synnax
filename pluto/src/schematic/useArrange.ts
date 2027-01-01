@@ -33,16 +33,16 @@ const layoutOf: Arrange.SelectParams["layoutOf"] = (key, position, labels) => {
   if (!labels) return symbol;
   const rect = el.getBoundingClientRect();
   let { top, bottom } = rect;
-  el.querySelectorAll(LABEL_SLOT).forEach((slot) => {
+  for (const slot of el.querySelectorAll(LABEL_SLOT)) {
     // A selected symbol shows empty label slots, which take space but draw nothing.
-    if (slot.childElementCount === 0) return;
+    if (slot.childElementCount === 0) continue;
     // A nudged item leaves its slot.
-    [slot, ...slot.children].forEach((item) => {
+    for (const item of [slot, ...slot.children]) {
       const itemRect = item.getBoundingClientRect();
       top = Math.min(top, itemRect.top);
       bottom = Math.max(bottom, itemRect.bottom);
-    });
-  });
+    }
+  }
   // The handles are relative to the lifted box.
   const lift = (rect.top - top) / zoom;
   const handles = symbol.handles.map(

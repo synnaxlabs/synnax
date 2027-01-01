@@ -24,6 +24,7 @@ LISTING_START = "<!-- sedosaur_findings "
 LISTING_END = " -->"
 RULES = "<!-- sedosaur_rules:2 -->"
 """Marks a check run whose review counts every finding against the score."""
+_PASSED = re.compile(r"<!-- sedosaur_passed:[0-9a-f]{40} -->\n")
 # Comments on pull requests reviewed before every finding blocked mark some titles
 # " (follow-up)".
 _OUTSIDE_ITEM = re.compile(
@@ -180,6 +181,12 @@ def splice(body: str, block: str) -> str:
     if start == -1 or end == -1:
         return f"{body.rstrip()}\n\n{block}\n" if body.strip() else f"{block}\n"
     return body[:start] + block + body[end + len(SUMMARY_END) :]
+
+
+def passed(block: str, head: str) -> str:
+    """Marks a summary with a head that scores 5/5 without a new summary."""
+    block = _PASSED.sub("", block).removesuffix(SUMMARY_END)
+    return f"{block}<!-- sedosaur_passed:{head} -->\n{SUMMARY_END}"
 
 
 def check(review: Review) -> dict[str, str]:

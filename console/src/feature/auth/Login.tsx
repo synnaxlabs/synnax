@@ -300,7 +300,7 @@ const ProvidersFailure = ({
       <Status.Indicator variant="error" />
       Failed to retrieve the login providers
     </Text.Text>
-    <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+    <Text.Text level="p" color={9}>
       {error.message}
     </Text.Text>
     <Button.Button
@@ -753,7 +753,7 @@ export const Login = (): ReactElement => {
                           <Status.Indicator variant="warning" />
                           No way to log in
                         </Text.Text>
-                        <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+                        <Text.Text level="p" color={9}>
                           This Core accepts neither a password nor a provider login. Ask
                           an administrator to turn on password login or to add a
                           provider.

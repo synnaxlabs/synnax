@@ -158,6 +158,44 @@ var _ = Describe("Runner", func() {
 		)
 	})
 
+	Describe("RunRecovered", func() {
+		boom := errors.New("boom")
+		recovered := func(ctx context.Context, run func(context.Context) error) error {
+			return open(waitRun).RunRecovered(ctx, run)
+		}
+
+		It("Should return the error of the run", func(ctx SpecContext) {
+			Expect(recovered(ctx, func(context.Context) error { return boom })).
+				To(BeIdenticalTo(boom))
+		})
+
+		It("Should return no error for a run that succeeds", func(ctx SpecContext) {
+			Expect(recovered(ctx, func(context.Context) error { return nil })).
+				To(Succeed())
+		})
+
+		It("Should wrap the error that the run panics with", func(ctx SpecContext) {
+			Expect(recovered(ctx, func(context.Context) error { panic(boom) })).
+				To(And(MatchError(boom), MatchError("task panicked: boom")))
+		})
+
+		It("Should name any other value that the run panics with", func(
+			ctx SpecContext,
+		) {
+			Expect(recovered(ctx, func(context.Context) error { panic(42) })).
+				To(MatchError("task panicked: 42"))
+		})
+
+		It("Should check a panic with the fault guard", func(ctx SpecContext) {
+			exits := &ExitRecorder{}
+			r := openGuarded(exits.Guard("windows"), waitRun)
+			Expect(r.RunRecovered(ctx, func(context.Context) error {
+				panic(HardwareFault)
+			})).To(MatchError(HavePrefix("task panicked")))
+			Expect(exits.Codes()).To(Equal([]int{2}))
+		})
+	})
+
 	Describe("Run", func() {
 		// openIdle returns a Runner whose Run the spec starts itself.
 		openIdle := func(run func(context.Context) error) *driver.Runner {

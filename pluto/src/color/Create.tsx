@@ -146,6 +146,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
   const methods = Form.use<typeof createFormSchema>({
     schema: createFormSchema,
     values: {
+      handle: "",
       name: "",
       light: xcolor.construct(linked?.light ?? value),
       dark: !dark

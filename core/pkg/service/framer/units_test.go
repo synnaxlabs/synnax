@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -184,16 +185,43 @@ var _ = Describe("Units", func() {
 			}
 		}
 	}
-	calculate := func(ctx context.Context, expression string) channel.Key {
+	calculateWith := func(
+		ctx context.Context,
+		calc calctestutil.Calculation,
+	) channel.Key {
 		GinkgoHelper()
 		creator := calctestutil.Creator{
 			DB: n.DB, Channel: cfg.Channel, Calculation: cfg.Calculation,
 		}
-		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
+		calc.Name = UniqueChannelName()
+		return MustSucceed(creator.Create(ctx, calc)).Key()
+	}
+	calculate := func(
+		ctx context.Context,
+		expression string,
+		uses ...channel.UnitUse,
+	) channel.Key {
+		GinkgoHelper()
+		return calculateWith(ctx, calctestutil.Calculation{
 			Expression: expression,
-		})).Key()
+			Units:      uses,
+		})
+	}
+	// change stores the calculation of output after edit.
+	change := func(
+		ctx context.Context,
+		output channel.Key,
+		edit func(calc *calculation.Calculation),
+	) {
+		GinkgoHelper()
+		var calc calculation.Calculation
+		Expect(cfg.Calculation.NewRetrieve().
+			Where(calculation.MatchOutputs(output)).
+			Entry(&calc).
+			Exec(ctx, n.DB)).To(Succeed())
+		edit(&calc)
+		Expect(gorp.WrapWriter[calculation.Key, *calculation.Calculation](n.DB).
+			Set(ctx, &calc)).To(Succeed())
 	}
 
 	Describe("Writer", func() {
@@ -408,6 +436,135 @@ var _ = Describe("Units", func() {
 			Expect(w.Close()).To(Succeed())
 			Expect(values(MustSucceed(read(ctx, ch.Key(), framer.UnitSelection{})))).
 				To(HaveExactElements(about(100), about(100)))
+		})
+	})
+
+	Describe("Calculations of one channel in two units", func() {
+		var inPSI, inBar channel.Key
+		// double creates the channel with dataType, in bar after psi, and a calculation
+		// in each unit that doubles it.
+		double := func(ctx context.Context, dataType telem.DataType) {
+			GinkgoHelper()
+			ch = channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: dataType,
+				Units:    units{0: "psi", 1: "bar"},
+				Unit:     1,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			expression := fmt.Sprintf("return %s * 2", ch.Name)
+			inPSI = calculate(ctx, expression, channel.UnitUse{Channel: ch.Key()})
+			inBar = calculate(ctx, expression)
+		}
+
+		It("Should give each stored result from samples in its unit", func(
+			ctx SpecContext,
+		) {
+			double(ctx, telem.Float64T)
+			write(ctx, 1, 10, "psi")
+			write(ctx, 2, 1, "bar")
+			iter := MustSucceed(svc.OpenIterator(ctx, framer.IteratorConfig{
+				Keys:   channel.Keys{inPSI, inBar},
+				Bounds: telem.TimeRangeMax,
+			}))
+			psi, bar := []telem.Series{}, []telem.Series{}
+			for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
+				psi = append(psi, iter.Value().Get(inPSI).Series...)
+				bar = append(bar, iter.Value().Get(inBar).Series...)
+			}
+			Expect(iter.Close()).To(Succeed())
+			Expect(values(psi)).To(HaveExactElements(about(20), about(2*barInPSI)))
+			Expect(values(bar)).To(HaveExactElements(about(20/barInPSI), about(2)))
+		})
+
+		It("Should keep the fractions of whole numbers that it converts", func(
+			ctx SpecContext,
+		) {
+			double(ctx, telem.Int16T)
+			next := stream(ctx, inPSI, framer.UnitSelection{})
+			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.SecondTS,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1),
+					telem.NewSeriesV[int16](1),
+				},
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Expect(next().Unmarshal[float64]()).
+				To(HaveExactElements(about(2 * barInPSI)))
+			Expect(values(MustSucceed(read(ctx, inPSI, framer.UnitSelection{})))).
+				To(HaveExactElements(about(2 * barInPSI)))
+		})
+
+		It("Should give each live result from samples in its unit", func(
+			ctx SpecContext,
+		) {
+			double(ctx, telem.Float64T)
+			nextPSI := stream(ctx, inPSI, framer.UnitSelection{})
+			nextBar := stream(ctx, inBar, framer.UnitSelection{})
+			write(ctx, 1, 1, "bar")
+			Expect(nextPSI().Unmarshal[float64]()).
+				To(HaveExactElements(about(2 * barInPSI)))
+			Expect(nextBar().Unmarshal[float64]()).To(HaveExactElements(about(2)))
+		})
+
+		It("Should read a live input in the unit that the calculation gets while it "+
+			"is streamed", func(ctx SpecContext) {
+			double(ctx, telem.Float64T)
+			next := stream(ctx, inBar, framer.UnitSelection{})
+			write(ctx, 1, 1, "bar")
+			Expect(next().Unmarshal[float64]()).To(HaveExactElements(about(2)))
+			change(ctx, inBar, func(calc *calculation.Calculation) {
+				calc.Units = []channel.UnitUse{{Channel: ch.Key()}}
+			})
+			second := telem.TimeStamp(1)
+			Eventually(func(g Gomega) {
+				second++
+				write(ctx, second, 1, "bar")
+				g.Expect(next().Unmarshal[float64]()).
+					To(HaveExactElements(about(2 * barInPSI)))
+			}).Should(Succeed())
+		})
+
+		It("Should keep a running result when its input gets its first unit", func(
+			ctx SpecContext,
+		) {
+			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			highest := calculateWith(ctx, calctestutil.Calculation{
+				Expression: "return " + ch.Name,
+				Operations: []calculation.Operation{{Variant: calculation.MaxOperation{
+					Window: calculation.Window{Duration: new(telem.Hour)},
+				}}},
+			})
+			later := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			nextHighest := stream(ctx, highest, framer.UnitSelection{})
+			nextLater := stream(ctx, later, framer.UnitSelection{})
+			write(ctx, 1, 10, "")
+			Expect(nextHighest().Unmarshal[float64]()).To(HaveExactElements(10.0))
+			Expect(nextLater().Unmarshal[float64]()).To(HaveExactElements(20.0))
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}))
+			// The other calculation changes after the unit, so its result shows that
+			// the running calculations took the unit.
+			change(ctx, later, func(calc *calculation.Calculation) {
+				calc.Expression = fmt.Sprintf("return %s * 3", ch.Name)
+			})
+			second := telem.TimeStamp(1)
+			Eventually(func(g Gomega) {
+				second++
+				write(ctx, second, 1, "psi")
+				Expect(nextHighest().Unmarshal[float64]()).To(HaveExactElements(10.0))
+				g.Expect(nextLater().Unmarshal[float64]()).To(HaveExactElements(3.0))
+			}).Should(Succeed())
 		})
 	})
 

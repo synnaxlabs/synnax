@@ -73,7 +73,9 @@ var _ = Describe("ClockGroups", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		disk, faults = WrapFaultyFS(xfs.NewMem()), make(chan error, 64)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		lease = &clockLease{}
 		start(ctx)

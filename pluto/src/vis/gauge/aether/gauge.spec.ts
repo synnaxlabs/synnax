@@ -172,7 +172,7 @@ describe("gauge/aether/Gauge", () => {
       const { draws, depth } = canvasTest.replayTransforms(recorder.upper2d.calls);
       expect(draws.filter(({ op }) => op === "fillText")).toHaveLength(4);
       expect(draws.filter(({ op }) => op === "arc")).toHaveLength(2);
-      draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+      for (const { op, transform } of draws) expect(transform, op).toEqual(ZOOMED);
       expect(depth).toEqual(0);
     });
 

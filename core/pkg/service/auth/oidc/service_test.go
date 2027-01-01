@@ -11,6 +11,7 @@ package oidc_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -563,6 +565,51 @@ var _ = Describe("Service", func() {
 				svc.Logins()
 				return requests()
 			}, 200*time.Millisecond).Should(BeEquivalentTo(1))
+		})
+		It("Should read a failed provider again after 30 seconds", func(
+			ctx SpecContext,
+		) {
+			var (
+				requests atomic.Int32
+				up       atomic.Bool
+				recovers *httptest.Server
+			)
+			recovers = httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					defer GinkgoRecover()
+					requests.Add(1)
+					if !up.Load() {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					Expect(json.NewEncoder(w).Encode(map[string]string{
+						"issuer":                 recovers.URL,
+						"authorization_endpoint": recovers.URL + "/authorize",
+						"token_endpoint":         recovers.URL + "/token",
+						"jwks_uri":               recovers.URL + "/keys",
+					})).To(Succeed())
+				},
+			))
+			DeferCleanup(recovers.Close)
+			clock := timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+			svc := openFresh(ctx, oidc.ServiceConfig{
+				Clock: clock,
+				Providers: []oidc.Provider{
+					{Name: "recovers", Issuer: recovers.URL, ClientID: "r"},
+				},
+			})
+			failure := MatchError(ContainSubstring(`discover provider "recovers"`))
+			creds := credentials("recovers", "c", "v")
+			Expect(svc.Verify(ctx, creds)).Error().To(failure)
+			up.Store(true)
+			clock.Advance(30*time.Second - time.Nanosecond)
+			Expect(svc.Logins()).To(BeEmpty())
+			Expect(svc.Verify(ctx, creds)).Error().To(failure)
+			Expect(requests.Load()).To(BeEquivalentTo(1))
+			clock.Advance(time.Nanosecond)
+			Eventually(svc.Logins).Should(ConsistOf(HaveField("Provider", "recovers")))
+			Expect(requests.Load()).To(BeEquivalentTo(2))
 		})
 		It("Should not wait on a login stalled in discovery", func(ctx SpecContext) {
 			stalled, requests := stall()

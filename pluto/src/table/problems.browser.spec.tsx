@@ -255,9 +255,6 @@ const setup = async (
 const reasons = (): string[] =>
   [...document.querySelectorAll(REASON)].map((el) => el.textContent);
 
-const rest = async (ms = 400): Promise<void> =>
-  await new Promise((resolve) => setTimeout(resolve, ms));
-
 describe("problems of a table", () => {
   // The pointer can rest where a table mounts, from the spec before this one.
   beforeEach(async () => await userEvent.unhover(document.body));
@@ -330,7 +327,9 @@ describe("problems of a table", () => {
         { editable: true },
       );
       await userEvent.hover(s.cell("lost"));
-      await rest(1500);
+      // A table that opens later finds its cause, so this one had the time to.
+      const later = await setup({ later: { variant: "readout", channel } });
+      await later.waitForCauses(1);
       expect(reasons()).toEqual([]);
     });
 
@@ -360,7 +359,10 @@ describe("problems of a table", () => {
     });
 
     it("should stay away after a press, until the pointer comes back", async () => {
-      const [command, state] = [await createChannel(), await createChannel()];
+      const [command, state, lost] = await Promise.all(
+        Array.from({ length: 3 }, async () => await createChannel()),
+      );
+      const writer = await createFailedTask(lost);
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Slow", 1),
       ]);
@@ -372,16 +374,24 @@ describe("problems of a table", () => {
           enumeration,
         },
         name: { variant: "text", value: "Mode" },
+        lost: { variant: "readout", channel: lost.key },
       });
-      await s.waitForCauses(1);
+      await s.waitForCauses(2);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
       await userEvent.click(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toEqual([]);
+      const seen: string[] = [];
+      const observer = new MutationObserver(() => seen.push(...reasons()));
+      observer.observe(document.body, { childList: true, subtree: true });
+      onTestFinished(() => observer.disconnect());
       await userEvent.hover(s.cell("mode"), { position: { x: 8, y: 30 } });
-      await rest();
-      expect(reasons()).toEqual([]);
+      await userEvent.hover(s.cell("lost"));
+      await expect.poll(reasons).toHaveLength(1);
+      // Only the other cell gave a reason.
+      expect(seen.every((reason) => reason.includes(writer.name))).toBe(true);
       await userEvent.hover(s.cell("name"));
+      await expect.poll(reasons).toEqual([]);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
     });
@@ -506,7 +516,7 @@ describe("problems of a table", () => {
       await viewer.close();
       await settle();
       const drawnFor = async (...keys: string[]): Promise<string[]> => {
-        contents.forEach((spy) => spy.mockClear());
+        for (const spy of contents) spy.mockClear();
         await s.focus(...keys);
         await settle();
         return [...new Set(draws().map(([{ cellKey }]) => cellKey))].sort();

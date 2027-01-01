@@ -95,7 +95,7 @@ interface Drawn {
 const teardowns: Array<() => void> = [];
 
 afterEach(() => {
-  teardowns.forEach((t) => t());
+  for (const t of teardowns) t();
   teardowns.length = 0;
 });
 
@@ -244,7 +244,7 @@ describe("line", () => {
           for (let py = 0; py < drawn.height; py++) band += drawn.coverage(column, py);
           return band;
         });
-        bands.forEach((band) => expect(band).toBeCloseTo(2.5, 1));
+        for (const band of bands) expect(band).toBeCloseTo(2.5, 1);
       });
     });
 

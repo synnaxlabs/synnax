@@ -64,7 +64,7 @@ export const place = (ranges: DrawnRange[]): Strip => {
     .map((r) => ({ ...r, ...viewOf(r.timeRange), lane: 0, enclosing: false }))
     .sort((a, b) => a.start - b.start || b.end - a.end);
   const lanes: View[] = [];
-  placed.forEach((r, i) => {
+  for (const [i, r] of placed.entries()) {
     const holder = lanes.findLastIndex((l) => l.start <= r.start && l.end >= r.end);
     let lane = lanes.findIndex((l, j) => j > holder && l.end <= r.start);
     if (lane === -1) lane = lanes.length;
@@ -75,7 +75,7 @@ export const place = (ranges: DrawnRange[]): Strip => {
         r.enclosing = true;
         break;
       }
-  });
+  }
   return { ranges: placed, height: stripHeight(Math.min(lanes.length, LANES)) };
 };
 

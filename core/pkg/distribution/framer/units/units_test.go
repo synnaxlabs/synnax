@@ -171,7 +171,7 @@ var _ = Describe("Units", func() {
 				"psi",
 			),
 			Entry("for a channel that no longer has a unit",
-				pressure(0), units.Selection{}, []uint16{0, 1, 2}, "psi", "bar",
+				pressure(4), units.Selection{}, []uint16{0, 1, 2}, "psi", "bar",
 			),
 		)
 
@@ -508,6 +508,27 @@ var _ = Describe("Units", func() {
 				Expect(got.Get(pt1).Series).To(Equal(fr.Get(pt1).Series))
 			})
 
+			DescribeTable("Should convert to the first unit of a channel that had none",
+				func(ctx SpecContext, after map[uint16]string, first uint16) {
+					r := newRecords(channelWith(0, nil))
+					reader := open(ctx, r, units.Selection{}, pt1)
+					r.channels[pt1] = channelWith(2, after)
+					again := open(ctx, r, reader.Selection(), pt1)
+					for _, reader := range []*units.Reader{reader, again} {
+						got := MustSucceed(
+							reader.Convert(ctx, frame.NewUnary(pt1, seriesIn(2, 2.5))),
+						)
+						Expect(got.Get(pt1).Series).To(Equal(
+							[]telem.Series{seriesIn(first, 2500)},
+						))
+					}
+				},
+				Entry("when samples from before the unit keep none",
+					map[uint16]string{0: "", 1: "kPa", 2: "MPa"}, uint16(1)),
+				Entry("when a person labels those samples",
+					map[uint16]string{0: "kPa", 2: "MPa"}, uint16(0)),
+			)
+
 			It("Should return the error of the resolver", func(ctx SpecContext) {
 				r := newRecords(channelWith(0, map[uint16]string{0: "kPa"}))
 				reader := open(ctx, r, units.Selection{}, pt1)
@@ -676,7 +697,10 @@ var _ = Describe("Units", func() {
 					RawKey: 3, Unit: 1, Units: map[uint16]string{1: "psi"},
 				}
 				second := open(ctx, r, first.Selection(), pt1, pt2, 3)
-				Expect(second.Selection()).To(Equal(first.Selection()))
+				By("Naming the first unit of the channel that had none")
+				want := first.Selection()
+				want.Keys[3] = 1
+				Expect(second.Selection()).To(Equal(want))
 			})
 
 			It("Should keep the stored units", func(ctx SpecContext) {

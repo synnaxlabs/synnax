@@ -13,6 +13,7 @@ import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/text"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/notation"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -73,6 +74,13 @@ Log struct {
     key                  Key = create {
         @doc value "is the unique identifier for this log."
         @key
+    }
+    handle               handle.Handle = "" {
+        @doc value     """
+            names the log in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @search
     }
     name                 string         {
         @doc value         "is a human-readable name for the log."
@@ -306,6 +314,7 @@ Log struct {
 
 Where filter Log {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the logs in any of the given groups."
     }

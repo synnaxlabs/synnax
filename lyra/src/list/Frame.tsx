@@ -166,17 +166,17 @@ export const useItem = <
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
 >(
-  key: K,
+  key: K | undefined,
 ): E | undefined => {
   const { getItem, subscribe } = useUtilCtx(
     "List.useItem",
   ) as unknown as UtilContextValue<K, E>;
   return useSyncExternalStore(
     (callback) => {
-      if (subscribe == null) return () => {};
+      if (subscribe == null || key == null) return () => {};
       return subscribe(callback, key);
     },
-    () => getItem?.(key),
+    () => (key == null ? undefined : getItem?.(key)),
     () => undefined as E | undefined,
   );
 };
@@ -271,7 +271,7 @@ const useIntersectionFetchMore = (
 
     observerRef.current = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isFetchingRef.current) {
+        if (entries[0]?.isIntersecting === true && !isFetchingRef.current) {
           isFetchingRef.current = true;
           onFetchMoreRef.current?.();
         }
@@ -308,7 +308,7 @@ const useDataReader = <K extends record.Key>(
   // React cleans up every effect of a commit before it runs any, so a listener that
   // changes in the same commit as the keys never runs with its old closure.
   useEffect(() => {
-    listenersRef.current.forEach((listener) => listener());
+    for (const listener of listenersRef.current) listener();
   }, [data]);
   return {
     getData: () => dataRef.current,
@@ -432,7 +432,7 @@ const VirtualFrame = <
       // push it out of the window before a scroll to it lands, such as during a rename.
       const focused = focusedKey(elementsRef.current);
       if (focused != null) addPinned(focused);
-      pinned?.forEach(addPinned);
+      if (pinned != null) for (const key of pinned) addPinned(key);
       if (outside != null) indexes = [...indexes, ...outside].sort((a, b) => a - b);
       pinnedOutsideRef.current = outside ?? NO_INDEXES;
       indexesRef.current = indexes;
@@ -503,7 +503,7 @@ const VirtualFrame = <
       data,
       totalSize,
       items: virtualItems.map(({ index, start }) => ({
-        key: data[index],
+        key: data.at(index)!,
         index,
         translate: start - scrollMargin,
       })),

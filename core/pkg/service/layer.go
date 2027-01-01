@@ -1277,46 +1277,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// The RBAC migrations give each stored user a role, so the root user is provisioned
 	// after them.
-	var (
-		root                user.User
-		rootPasswordChanged bool
-	)
-	if !cfg.RootCredentials.IsZero() {
-		creds := cfg.RootCredentials
-		if creds.Password == "" {
-			if creds.Password, err = generateRootPassword(
-				ctx,
-				cfg.Distribution.DB,
-				l.Password,
-				creds.Username,
-			); !ok(err, nil) {
-				return nil, err
-			}
-			if creds.Password != "" {
-				if err = publishRootPassword(cfg, creds); !ok(err, nil) {
-					return nil, err
-				}
-				l.RootPasswordGenerated = true
-			}
-		}
-		if root, rootPasswordChanged, err = user.ProvisionRoot(
-			ctx,
-			l.User,
-			l.Password,
-			creds,
-			roles.Builtin.OwnerKey,
-		); !ok(err, nil) {
-			return nil, err
-		}
-		if rootPasswordChanged && cfg.RootCredentials.Password != "" {
-			cfg.L.Info(
-				"rotated root user password to match the start settings",
-				zap.String("username", cfg.RootCredentials.Username),
-			)
-		}
-		if err = warnSharedRootPassword(ctx, cfg.L, l.Password, creds); !ok(err, nil) {
-			return nil, err
-		}
+	root, rootPasswordChanged, err := l.provisionRoot(ctx, cfg, roles.Builtin.OwnerKey)
+	if !ok(err, nil) {
+		return nil, err
 	}
 	if l.Invite, err = invite.OpenService(ctx, invite.ServiceConfig{
 		Instrumentation: cfg.Child("invite"),
@@ -1407,16 +1370,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.RangeMetadata) {
 		return nil, err
 	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[string, metadata.Action]{
-			Name:     metadata.ActionChannelName,
-			Actions:  l.RangeMetadata.Actions(),
-			Resource: metadata.RangeOf,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
 	// The visualization migrations read the projects converted from workspaces, so the
 	// project table opens first.
 	if l.Project, err = project.OpenService(ctx, project.ServiceConfig{
@@ -1459,26 +1412,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Retention, err = retention.OpenService(ctx, retention.ServiceConfig{
 		Instrumentation: cfg.Child("retention"),
 		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
 	}); !ok(err, l.Retention) {
-		return nil, err
-	}
-	if err = l.Signals.PublishTable(
-		ctx,
-		signals.TableConfig[retention.Key, *retention.Rule]{
-			Changes:  l.Retention.Changes,
-			Resource: retention.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[retention.Key, retention.Action]{
-			Name:     "sy_retention_rule_action_set",
-			Actions:  l.Retention.Actions(),
-			Resource: retention.ResourceID,
-		},
-	); !ok(err, nil) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -2120,6 +2055,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Arc,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
+			structArcMigration,
 			dashedArcMigration,
 			moduleClashMigration,
 			arcTextMigration,
@@ -2181,11 +2117,44 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			),
 			newHandleMigration(
 				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Scale,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
 				l.Label,
 				l.RBAC.Role,
 				l.RBAC.Policy,
 				l.Secret,
 				l.Certificate,
+				// The handle of a module takes that of its chassis into account, and
+				// the handle of a slave starts with that of its master.
+				l.NI.Chassis,
+				l.NI.Devices,
+				l.EtherCAT.Masters,
+				l.EtherCAT.Slaves,
+				l.LabJack.Devices,
+				l.OPCUA.Servers,
+				l.Modbus.Servers,
+				l.HTTP.Servers,
+				l.MQTT.Brokers,
+				l.Kafka.Clusters,
+				l.Sift.Environments,
+				l.CAN.Buses,
+				l.Serial.Ports,
+				l.TCP.Servers,
+				l.UDP.Sockets,
+				l.WebSocket.Servers,
+				l.RTSP.Cameras,
+				l.Logix.Controllers,
 			),
 			newArcListMigration(l.Arc),
 		),
@@ -2417,14 +2386,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Every built-in channel is declared now, so the count holds only the channels
 	// that the limit counts.
-	reportLimit := func(ctx context.Context) {
-		if err := l.Channel.ReportLimit(ctx); err != nil {
-			cfg.L.Error("failed to report the channel limit", zap.Error(err))
-		}
+	if err := l.Channel.ReportLimit(ctx); err != nil {
+		cfg.L.Error("failed to report the channel limit", zap.Error(err))
 	}
-	reportLimit(ctx)
 	ok(nil, xio.NoFailCloserFunc(l.License.OnChange(
-		func(ctx context.Context, _ string) { reportLimit(ctx) },
+		func(context.Context, string) { l.Channel.RecheckLimit() },
 	)))
 	return l, nil
 }
@@ -2800,6 +2766,59 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 		return nil, errors.Newf("secrets folder %s is not a folder", dir)
 	}
 	return os.DirFS(dir), nil
+}
+
+// provisionRoot creates or updates the root user with the credentials of cfg and the
+// role owner, and generates its password when it has none. It returns the user, and
+// whether its password changed. It does nothing when cfg has no root credentials.
+// When ctx ends, it returns the error of ctx before the next step.
+func (l *Layer) provisionRoot(
+	ctx context.Context,
+	cfg LayerConfig,
+	owner role.Key,
+) (root user.User, passwordChanged bool, err error) {
+	if cfg.RootCredentials.IsZero() {
+		return user.User{}, false, nil
+	}
+	creds := cfg.RootCredentials
+	if creds.Password == "" {
+		creds.Password, err = generateRootPassword(
+			ctx,
+			cfg.Distribution.DB,
+			l.Password,
+			creds.Username,
+		)
+		if err = errors.Combine(err, ctx.Err()); err != nil {
+			return user.User{}, false, err
+		}
+		if creds.Password != "" {
+			err = publishRootPassword(cfg, creds)
+			if err = errors.Combine(err, ctx.Err()); err != nil {
+				return user.User{}, false, err
+			}
+			l.RootPasswordGenerated = true
+		}
+	}
+	root, passwordChanged, err = user.ProvisionRoot(
+		ctx,
+		l.User,
+		l.Password,
+		creds,
+		owner,
+	)
+	if err = errors.Combine(err, ctx.Err()); err != nil {
+		return user.User{}, false, err
+	}
+	if passwordChanged && cfg.RootCredentials.Password != "" {
+		cfg.L.Info(
+			"rotated root user password to match the start settings",
+			zap.String("username", cfg.RootCredentials.Username),
+		)
+	}
+	if err = warnSharedRootPassword(ctx, cfg.L, l.Password, creds); err != nil {
+		return user.User{}, false, err
+	}
+	return root, passwordChanged, nil
 }
 
 // generateRootPassword returns a random password when no password holds username in any

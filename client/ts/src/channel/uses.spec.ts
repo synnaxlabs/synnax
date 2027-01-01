@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
@@ -332,7 +333,9 @@ describe("Uses", () => {
       it("should follow a channel that moves to another device", async () => {
         const ch = await createChannel();
         const { dev, other, move } = await createTask([ch]);
-        const [from, to] = await watchDevices(dev.key, other.key);
+        const devices = await watchDevices(dev.key, other.key);
+        const from = mustAt(devices, 0);
+        const to = mustAt(devices, 1);
         expect(from()?.map(({ key }) => key)).toEqual([ch.key]);
         expect(to()).toEqual([]);
         await move("AIN0", other.key);

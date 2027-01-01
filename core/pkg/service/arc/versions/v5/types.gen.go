@@ -152,6 +152,11 @@ type AutomationArc struct {
 	Base
 	// Program is the compiled module output including IR and WebAssembly bytecode.
 	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
+	// ProgramUnits is the unit that program reads and writes each of its channels in,
+	// and is empty without program. A stream or a writer of the program names these
+	// units, so a later unit of a channel does not change the numbers of a running
+	// program.
+	ProgramUnits []channel.UnitUse `json:"program_units" msgpack:"program_units"`
 	// Changes is what changed in the automation since its task was deployed.
 	Changes []Change `json:"changes" msgpack:"changes"`
 }

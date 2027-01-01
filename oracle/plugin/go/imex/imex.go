@@ -222,24 +222,10 @@ func newTarget(
 	targets refdomain.Targets,
 ) (target, error) {
 	livePath := strings.TrimSuffix(typ.FilePath, ".oracle")
-	var chains map[string]versions.Chain
-	if req.Versions != nil {
-		chains = req.Versions.Chains()
-	}
-	chain, ok := chains[livePath]
-	if !ok {
-		return target{}, errors.Newf(
-			"%s declares @go imex without a version chain", typ.QualifiedName,
-		)
-	}
-	if ended, err := req.Versions.Ended(livePath); err != nil {
+	current, err := currentVersion(req, typ, livePath)
+	if err != nil {
 		return target{}, err
-	} else if ended {
-		return target{}, errors.Newf(
-			"%s declares @go imex, but its version chain ended", typ.QualifiedName,
-		)
 	}
-	current := chain.Current()
 	floor, err := firstImexVersion(req, livePath, typ.Name, current)
 	if err != nil {
 		return target{}, err
@@ -287,6 +273,33 @@ func newTarget(
 		steps:    steps,
 		decodes:  decodes,
 	}, nil
+}
+
+// currentVersion returns the current version in the chain of livePath, the schema that
+// declares typ. It returns an error when that schema has no chain or its chain ended.
+func currentVersion(
+	req *plugin.Request,
+	typ resolution.Type,
+	livePath string,
+) (int, error) {
+	var chains map[string]versions.Chain
+	if req.Versions != nil {
+		chains = req.Versions.Chains()
+	}
+	chain, ok := chains[livePath]
+	if !ok {
+		return 0, errors.Newf(
+			"%s declares @go imex without a version chain", typ.QualifiedName,
+		)
+	}
+	if ended, err := req.Versions.Ended(livePath); err != nil {
+		return 0, err
+	} else if ended {
+		return 0, errors.Newf(
+			"%s declares @go imex, but its version chain ended", typ.QualifiedName,
+		)
+	}
+	return chain.Current(), nil
 }
 
 // decodingSteps returns the steps whose version declares typ with

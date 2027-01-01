@@ -133,12 +133,12 @@ const keepInstances = (original: unknown, copy: unknown): void => {
     else keepInstances(v, next);
   };
   if (Array.isArray(original) && Array.isArray(copy))
-    original.forEach((v, i) => keep(v, (c) => (copy[i] = c), copy[i]));
+    for (const [i, v] of original.entries()) keep(v, (c) => (copy[i] = c), copy[i]);
   else if (narrow.isPlainObject(original) && narrow.isPlainObject(copy))
-    Object.entries(original).forEach(([k, v]) => {
-      if (k === "__proto__" || k === "constructor" || k === "prototype") return;
+    for (const [k, v] of Object.entries(original)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
       keep(v, (c) => (copy[k] = c), copy[k]);
-    });
+    }
 };
 
 const copyConfig = <T,>(config: T): T => {
@@ -250,22 +250,22 @@ const useFieldErrors = <Z extends z.ZodType>(
     shown.current.push({ target, message });
   };
   const clear = () => {
-    shown.current.forEach(({ target, message }) => {
+    for (const { target, message } of shown.current) {
       const state = form.get(target, { optional: true });
       if (state == null || state.status.message === message) form.clearStatus(target);
-    });
+    }
     shown.current = [];
   };
   useEffect(() => {
     clear();
     const data = status?.details.data;
     if (!narrow.isObject(data) || !("errors" in data)) return;
-    fieldErrorsZ.parse(data).errors.forEach(({ path, message }) => {
+    for (const { path, message } of fieldErrorsZ.parse(data).errors) {
       const converted = caseconv.snakeToCamelPath(path.split(deep.SEPARATOR), {
         schema: configZ,
       });
       show(converted.path.join(deep.SEPARATOR), message);
-    });
+    }
   }, [status, form, configZ, clear, show]);
   return { clear, show };
 };

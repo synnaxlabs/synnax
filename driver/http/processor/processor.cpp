@@ -248,6 +248,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     else if (req.method != Method::GET)
         curl_easy_setopt(handle, CURLOPT_CUSTOMREQUEST, to_string(req.method));
 
+    curl_easy_setopt(handle, CURLOPT_USERAGENT, curl::user_agent().c_str());
     for (const auto &hdr: req.headers)
         t.headers = curl_slist_append(t.headers, hdr.c_str());
 

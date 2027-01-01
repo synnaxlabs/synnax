@@ -165,14 +165,15 @@ describe("Schematic editing", () => {
     const workOf = async (act: () => Promise<void>): Promise<Work> => {
       const changed = new Set<string>();
       const elements = new Set<Node>();
-      const note = (records: MutationRecord[]): void =>
-        records.forEach(({ target }) => {
+      const note = (records: MutationRecord[]): void => {
+        for (const { target } of records) {
           elements.add(target);
           const el = target instanceof Element ? target : target.parentElement;
           const part = el?.closest(".react-flow__node, .react-flow__edge");
           const key = part?.getAttribute("data-id");
           if (key != null) changed.add(key);
-        });
+        }
+      };
       const observer = new MutationObserver(note);
       observer.observe(query(".react-flow"), {
         subtree: true,

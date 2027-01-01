@@ -11,6 +11,7 @@ import "schemas/synnax/versions/ethercat_master/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -446,6 +447,12 @@ Slave struct {
     key                Key = create {
         @doc value "uniquely identifies the slave."
         @key
+    }
+    handle             handle.Handle = "" {
+        @doc value """
+            names the slave in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
     }
     rack               rack.Key            {
         @doc value "is the key of the rack the slave is connected to."

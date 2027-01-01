@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
@@ -94,6 +95,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	DiscoveryTimeout time.Duration
+	// Clock tells the time, for the wait after a failed discovery.
+	//
+	// [OPTIONAL] - Defaults to the system clock.
+	Clock xtime.Clock
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -107,6 +112,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Providers = override.Slice(c.Providers, other.Providers)
 	c.CopyPicture = override.Nil(c.CopyPicture, other.CopyPicture)
 	c.DiscoveryTimeout = override.Numeric(c.DiscoveryTimeout, other.DiscoveryTimeout)
+	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
 
@@ -117,6 +123,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("user", c.User)
 	v.Ternary("new_user_role", c.NewUserRole == uuid.Nil(), "must be set")
 	v.Positive("discovery_timeout", c.DiscoveryTimeout)
+	v.NotNil("clock", c.Clock)
 	names := make(set.Set[string], len(c.Providers))
 	for _, p := range c.Providers {
 		v.Ternary("providers", p.Name == "", "name must be set")
@@ -166,7 +173,8 @@ const retryAfter = 30 * time.Second
 // retryAfter.
 type provider struct {
 	Provider
-	mu struct {
+	clock xtime.Clock
+	mu    struct {
 		sync.Mutex
 		discovered *gooidc.Provider
 		err        error
@@ -184,7 +192,7 @@ func (p *provider) state() (*gooidc.Provider, error) {
 	if p.mu.err == nil {
 		return p.mu.discovered, nil
 	}
-	if time.Since(p.mu.failed) >= retryAfter {
+	if p.clock.Now().Sub(p.mu.failed) >= retryAfter {
 		return nil, nil
 	}
 	return nil, p.mu.err
@@ -248,7 +256,7 @@ func (p *provider) end(d *gooidc.Provider, err error) {
 	close(p.mu.reading)
 	p.mu.reading = nil
 	if err != nil {
-		p.mu.err, p.mu.failed = err, time.Now()
+		p.mu.err, p.mu.failed = err, p.clock.Now()
 		return
 	}
 	p.mu.discovered, p.mu.err = d, nil
@@ -282,7 +290,10 @@ func (s *Service) discover(
 
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{DiscoveryTimeout: 5 * time.Second}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{DiscoveryTimeout: 5 * time.Second, Clock: xtime.Real},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +315,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s.reads = make(chan *provider, len(cfg.Providers))
 	for _, p := range cfg.Providers {
 		s.issuers.Add(p.Issuer)
-		pr := &provider{Provider: p}
+		pr := &provider{Provider: p, clock: cfg.Clock}
 		s.providers[p.Name] = pr
 		s.read(pr)
 	}

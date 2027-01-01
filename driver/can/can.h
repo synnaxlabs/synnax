@@ -19,26 +19,26 @@
 
 namespace driver::can {
 /// @brief INTEGRATION_NAME is the name of the CAN integration.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_CAN;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_CAN;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from the
 /// frames of a CAN bus.
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 
 /// @brief WRITE_TASK_TYPE is the type of the task that sends ICD messages as frames on
 /// a CAN bus.
-const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
+inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
 /// @brief SCAN_TASK_TYPE is the type of the task that lists the CAN interfaces of the
 /// host.
-const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+inline const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 
 /// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
-const std::string SCAN_TASK_NAME = "CAN Scanner";
+inline const std::string SCAN_TASK_NAME = "CAN Scanner";
 
 /// @brief LIST_INTERFACES_CMD_TYPE is the command that makes the scan task list the
 /// interfaces that the backend finds.
-const std::string LIST_INTERFACES_CMD_TYPE = "list_interfaces";
+inline const std::string LIST_INTERFACES_CMD_TYPE = "list_interfaces";
 
 /// @brief creates the factory of the CAN tasks, and adds the scan task to the rack.
 /// The tasks that read and send ICD messages on one bus share one session, which opens

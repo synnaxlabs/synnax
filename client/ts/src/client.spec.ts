@@ -48,6 +48,7 @@ import {
   InvalidCredentialsError,
   NoTLS,
   Synnax,
+  TooLargeError,
   Unreachable,
   UnsupportedRuntimeError,
   UntrustedCertificate,
@@ -1022,8 +1023,8 @@ describe("large requests", () => {
   it("should refuse a request of the same size to another route", async () => {
     const client = createTestClient();
     await client.connect();
-    await expect(client.projects.create({ name: value })).rejects.toThrow(
-      RequestTooLarge,
-    );
+    const create = client.projects.create({ name: value });
+    await expect(create).rejects.toBeInstanceOf(TooLargeError);
+    await expect(create).rejects.toHaveProperty("cause", expect.any(RequestTooLarge));
   });
 });

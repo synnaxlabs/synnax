@@ -49,6 +49,7 @@ import {
   type Grants,
   pickOption,
   resizePage,
+  uniqueToken,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -787,6 +788,9 @@ describe("useRuleModal", () => {
   });
 
   it("should not save an exception until its label is picked", async () => {
+    const { name } = await createTestLabel(client, {
+      name: `any range ${uniqueToken()}`,
+    });
     const { ch } = await createTestSavedData(client);
     const target = targetOf(ch);
     await createRule(target, {
@@ -806,11 +810,9 @@ describe("useRuleModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Search labels..."), {
       target: { value: "any range" },
     });
-    await waitFor(() =>
-      expect(within(screen.getByRole("listbox")).queryAllByRole("option")).toHaveLength(
-        0,
-      ),
-    );
+    const list = within(screen.getByRole("listbox"));
+    expect(await list.findByRole("option", { name })).toBeTruthy();
+    expect(list.queryByRole("option", { name: "Any range" })).toBeNull();
   });
 
   it("should change the rule of the target, and only when the user changes it", async () => {

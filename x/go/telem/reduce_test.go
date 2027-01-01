@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 )
 
 // reduce returns the series ReduceCut reduces s to.
@@ -375,7 +376,7 @@ var _ = Describe("Reduce", func() {
 
 		DescribeTable("Should reduce a group cut into parts once",
 			func(agg telem.Aggregation, parts ...telem.Series) {
-				whole := telem.NewMultiSeries(parts)
+				whole := NewMultiSeries(parts)
 				size := uint32(whole.Len())
 				expected := reduce(telem.Series{
 					DataType: parts[0].DataType,

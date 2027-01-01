@@ -281,15 +281,17 @@ func (s *Service) analogReadServiceConfig(
 				ctx, snap, cfg.Instrumentation, name, list, analogInputs(c),
 			)
 		},
-		UpgradeEntry: fitAnalogRead,
-		ValidateSave: (*AnalogReadConfig).ValidateSave,
-		ValidateEntry: func(c *AnalogReadConfig) error {
-			v := validate.New()
-			v.Exec(c.Validate)
-			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-			return v.Error()
-		},
+		UpgradeEntry:  fitAnalogRead,
+		ValidateSave:  (*AnalogReadConfig).ValidateSave,
+		ValidateEntry: validateAnalogRead,
 	}
+}
+
+func validateAnalogRead(c *AnalogReadConfig) error {
+	v := validate.New()
+	v.Exec(c.Validate)
+	v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+	return v.Error()
 }
 
 // analogWriteServiceConfig returns the config of the store of analog write tasks.
@@ -408,15 +410,17 @@ func (s *Service) counterReadServiceConfig(
 				ctx, snap, cfg.Instrumentation, name, list, counterInputs(c),
 			)
 		},
-		UpgradeEntry: fitCounterRead,
-		ValidateSave: (*CounterReadConfig).ValidateSave,
-		ValidateEntry: func(c *CounterReadConfig) error {
-			v := validate.New()
-			v.Exec(c.Validate)
-			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-			return v.Error()
-		},
+		UpgradeEntry:  fitCounterRead,
+		ValidateSave:  (*CounterReadConfig).ValidateSave,
+		ValidateEntry: validateCounterRead,
 	}
+}
+
+func validateCounterRead(c *CounterReadConfig) error {
+	v := validate.New()
+	v.Exec(c.Validate)
+	v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+	return v.Error()
 }
 
 // digitalReadServiceConfig returns the config of the store of digital read tasks, whose

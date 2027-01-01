@@ -599,27 +599,33 @@ describe("activate", () => {
     });
 
     it("should sign scheme 1 for a seat stored before the scheme column", async () => {
-      const old = await openMemory();
-      await old.query.execute(
+      const lic = await createLicense(store, { organization: org.key });
+      const key = uuid.create();
+      await store.query.execute(
         sql`ALTER TABLE activation DROP COLUMN fingerprint_scheme`,
       );
-      const oldOrg = await createOrganization(old, { kind: "team" });
-      const lic = await createLicense(old, { organization: oldOrg.key });
-      const key = uuid.create();
-      await old.query.execute(
-        sql`INSERT INTO activation (key, license, fingerprint)
-          VALUES (${key}, ${lic.key}, ARRAY[${HASH_A}])`,
-      );
-      await old.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
-      const result = await reissue(old, signer, {
-        activationKey: key,
-        actor: "user_a",
-        now: NOW,
-      });
-      expect(readKey(result.key)).toMatchObject({
-        fingerprints: [HASH_A],
-        fingerprint_scheme: 1,
-      });
+      try {
+        await store.query.execute(
+          sql`INSERT INTO activation (key, license, fingerprint)
+            VALUES (${key}, ${lic.key}, ARRAY[${HASH_A}])`,
+        );
+        await store.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
+        const result = await reissue(store, signer, {
+          activationKey: key,
+          actor: "user_a",
+          now: NOW,
+        });
+        expect(readKey(result.key)).toMatchObject({
+          fingerprints: [HASH_A],
+          fingerprint_scheme: 1,
+        });
+      } finally {
+        // Later specs share the table, also when a step above fails.
+        await store.query.execute(
+          sql`ALTER TABLE activation
+            ADD COLUMN IF NOT EXISTS fingerprint_scheme integer DEFAULT 1 NOT NULL`,
+        );
+      }
     });
 
     it("should record nothing when signing fails", async () => {

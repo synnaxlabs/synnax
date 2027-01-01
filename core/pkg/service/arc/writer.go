@@ -417,7 +417,9 @@ func (w Writer) hash(
 	hashes := drift.Hashes{Text: text, Modules: modules}
 	var hash string
 	if b.err == nil {
-		hash, err = HashProgram(b.program)
+		if hash, err = HashProgram(b.program); err == nil {
+			hash, err = hashUnits(hash, b.units.later)
+		}
 	} else {
 		hash, err = HashContent(hashes)
 	}

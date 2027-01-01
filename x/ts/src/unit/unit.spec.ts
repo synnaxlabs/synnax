@@ -166,7 +166,7 @@ describe("unit", () => {
       const conversion = unit.Conversion.between(shown, stored);
       const sample = Math.fround(conversion?.value(value) ?? NaN);
       const back = conversion?.invert();
-      expect(back?.float32Setting(sample)).toBe(value);
+      expect(back?.storedSetting(sample, DataType.FLOAT32)).toBe(value);
       expect(back?.setting(sample)).not.toBe(value);
     });
 
@@ -178,10 +178,54 @@ describe("unit", () => {
       const back = conversion?.invert();
       const samples = Array.from({ length: 1000 }, (_, i) => Math.fround(i * 1.37));
       const stored = samples.map((sample) => {
-        const shown = conversion?.float32Setting(sample) ?? NaN;
+        const shown = conversion?.storedSetting(sample, DataType.FLOAT32) ?? NaN;
         return Math.fround(back?.value(shown) ?? NaN);
       });
       expect(stored).toEqual(samples);
+    });
+
+    it.each([
+      [10, "bar", "psi", 145],
+      [6.9, "bar", "psi", 100],
+      [298, "K", "°C", 25],
+      [0, "bar", "psi", 0],
+      [-40, "°F", "°C", -40],
+    ])(
+      "should give %d %s back from a whole number of %s",
+      (value, shown, stored, n) => {
+        const conversion = unit.Conversion.between(stored, shown);
+        expect(conversion?.storedSetting(n, DataType.INT32)).toBe(value);
+      },
+    );
+
+    it.each([
+      [14.5, "psi", "bar", 1],
+      [43.5, "psi", "bar", 3],
+      [11, "lb", "kg", 5],
+      [145, "psi", "MPa", 1],
+      [0, "°C", "K", 273],
+    ])(
+      "should give %d %s, near what a coarse whole number of %s holds",
+      (value, shown, stored, n) => {
+        const conversion = unit.Conversion.between(stored, shown);
+        expect(conversion?.storedSetting(n, DataType.INT32)).toBe(value);
+      },
+    );
+
+    it("should give a whole number a setting that stores as it", () => {
+      const conversion = unit.Conversion.between("psi", "bar");
+      const samples = Array.from({ length: 1000 }, (_, i) => i - 500);
+      const stored = samples.map((sample) => {
+        const shown = conversion?.storedSetting(sample, DataType.INT16) ?? NaN;
+        return Math.round(conversion?.invert().value(shown) ?? NaN);
+      });
+      expect(stored.map((v) => v + 0)).toEqual(samples);
+    });
+
+    it("should give a float64 the setting that a person set", () => {
+      const conversion = unit.Conversion.between("bar", "psi");
+      const sample = conversion?.value(0.1) ?? NaN;
+      expect(conversion?.invert().storedSetting(sample, DataType.FLOAT64)).toBe(0.1);
     });
 
     it("should give a line with its slope and its offset", () => {

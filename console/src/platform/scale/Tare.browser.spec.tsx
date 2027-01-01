@@ -16,6 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
+import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { deep } from "@synnaxlabs/x";
@@ -50,6 +51,7 @@ interface RenderOptions extends Partial<Pick<opcua.ReadChannel, "raw">> {
   tareable?: boolean;
   skipped?: boolean;
   mode?: Form.Mode;
+  clock?: Clock;
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
 
@@ -65,11 +67,12 @@ const renderSection = async (
     skipped,
     mode,
     raw,
+    clock = () => TimeStamp.now(),
     onStatuses = () => {},
   }: RenderOptions = {},
 ) =>
   await renderInTaskFormWithClient(
-    <>
+    <ClockProvider value={clock}>
       <Scale.Section
         path={input0.scale}
         rawPath={input0.raw}
@@ -80,7 +83,7 @@ const renderSection = async (
         skipped={skipped}
       />
       <CaptureStatuses onStatuses={onStatuses} />
-    </>,
+    </ClockProvider>,
     {
       client,
       mode,
@@ -121,7 +124,12 @@ describe("Scale.Section tare", () => {
     const tsk = await createTask();
     const { answered } = await answerNextCommand(client, tsk, { type: "clear_tare" });
     const time = TimeStamp.now();
-    await renderSection(ch, { taskKey: tsk.key, tare: { offset: 0.4123, time } });
+    // Midnight can pass after the tare, so the clock stays at its time.
+    await renderSection(ch, {
+      taskKey: tsk.key,
+      tare: { offset: 0.4123, time },
+      clock: () => time,
+    });
     const clock = Telem.Text.formatTime(time, TimeSpan.MINUTE);
     expect(
       await screen.findByText(`0.4123 kN reads as 0, tared at ${clock}`),
@@ -157,9 +165,13 @@ describe("Scale.Section tare", () => {
   });
 
   it("should give the day of a tare from another day", async () => {
-    const time = TimeStamp.now().sub(TimeSpan.days(3));
-    await renderSection(await createChannel(), { tare: { offset: 12, time } });
-    const day = Telem.Text.formatDate(time, TimeStamp.now());
+    const now = TimeStamp.now();
+    const time = now.sub(TimeSpan.days(3));
+    await renderSection(await createChannel(), {
+      tare: { offset: 12, time },
+      clock: () => now,
+    });
+    const day = Telem.Text.formatDate(time, now);
     const clock = Telem.Text.formatTime(time, TimeSpan.MINUTE);
     expect(
       await screen.findByText(`12.00 kN reads as 0, tared on ${day} at ${clock}`),

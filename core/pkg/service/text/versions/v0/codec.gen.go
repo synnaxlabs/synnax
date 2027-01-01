@@ -65,6 +65,7 @@ func (rv *Ref) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Style) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.String(s.Name)
 	w.Uint8(uint8(s.Size))
 	w.Uint16(uint16(s.Weight))
@@ -89,6 +90,9 @@ func (s Style) EncodeOrc(w *orc.Writer) error {
 func (s *Style) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(s.Key[:]); err != nil {
+		return err
+	}
+	if s.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if s.Name, err = r.String(); err != nil {

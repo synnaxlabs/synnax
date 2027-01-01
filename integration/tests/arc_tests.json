@@ -79,6 +79,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/not_finite",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/program_exit",
           "parameters": { "rack_key": [65537, 65538] }
         },
@@ -87,11 +91,19 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/nested_sequence",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/stage_entry_samples",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
           "case": "arc/stale_batch_abort",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/output_batches",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
@@ -127,11 +139,23 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/transition_order",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/conversion",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/number_edges",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/variables",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/function_state",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {

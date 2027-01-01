@@ -13,10 +13,10 @@
 package imports
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/synnaxlabs/x/set"
@@ -123,7 +123,7 @@ func (m *Manager) Conflicts() map[string][]string {
 			out = make(map[string][]string)
 		}
 		s := paths.Slice()
-		sort.Strings(s)
+		slices.Sort(s)
 		out[ident] = s
 	}
 	return out
@@ -180,6 +180,9 @@ func (m *Manager) filter(keep func(string) bool) []NamedImport {
 			out = append(out, NamedImport{Path: path, Namespace: ident})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	slices.SortFunc(
+		out,
+		func(a, b NamedImport) int { return cmp.Compare(a.Path, b.Path) },
+	)
 	return out
 }
