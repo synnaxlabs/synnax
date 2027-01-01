@@ -55,12 +55,6 @@ describe("feedback", () => {
     expect(screen.getByRole("dialog", { name: "Feedback" })).toBeDefined();
   });
 
-  it("underlines the link in its text", () => {
-    open();
-    const link = screen.getByRole("link", { name: "Formspree" });
-    expect(getComputedStyle(link).textDecorationLine).toBe("underline");
-  });
-
   it("disables send until every field is filled", () => {
     const send = open();
     expect(disabled(send)).toBe(true);
@@ -102,6 +96,12 @@ describe("feedback", () => {
     await waitFor(() => expect(alert).toHaveBeenCalledOnce());
     await waitFor(() => expect(disabled(send)).toBe(false));
     error.mockRestore();
+  });
+
+  it("underlines the link in its text", () => {
+    open();
+    const link = screen.getByRole("link", { name: "Formspree" });
+    expect(getComputedStyle(link).textDecorationLine).toBe("underline");
   });
 
   describe("after a successful send", () => {
