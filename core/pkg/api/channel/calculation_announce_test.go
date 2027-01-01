@@ -432,7 +432,11 @@ var _ = Describe("Calculation announcements", func() {
 	Describe("A create that retypes an existing output", func() {
 		// framesOf returns the batches of key in each frame that the stream receives
 		// before the batch of witness.
-		framesOf := func(key channel.Key, witness channel.Channel) [][]batch {
+		framesOf := func(
+			ctx SpecContext,
+			key channel.Key,
+			witness channel.Channel,
+		) [][]batch {
 			GinkgoHelper()
 			var out [][]batch
 			for {
@@ -482,7 +486,7 @@ var _ = Describe("Calculation announcements", func() {
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
 			rename(ctx, witness)
-			frames := framesOf(output.Key(), witness)
+			frames := framesOf(ctx, output.Key(), witness)
 			out := make([][][]string, 0, len(frames))
 			for _, frame := range frames {
 				batches := make([][]string, 0, len(frame))

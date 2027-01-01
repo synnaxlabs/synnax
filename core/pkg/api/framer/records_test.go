@@ -111,7 +111,7 @@ var _ = Describe("Change channels", func() {
 		return u
 	}
 	// received returns the record of each sample in the next frame.
-	received := func() []resource.ID {
+	received := func(ctx SpecContext) []resource.ID {
 		GinkgoHelper()
 		return lo.Map(
 			receiveSamples(ctx, client, ch.Key()),
@@ -229,7 +229,7 @@ var _ = Describe("Change channels", func() {
 			readable, makeChange := prepare(ctx)
 			stream(ctx, name, readable)
 			makeChange(ctx)
-			Expect(received()).To(Equal([]resource.ID{readable}))
+			Expect(received(ctx)).To(Equal([]resource.ID{readable}))
 		},
 		Entry(
 			"a label set",
@@ -813,7 +813,7 @@ var _ = Describe("Change channels", func() {
 		// The policy that stream grants the user can reach the stream after it opens.
 		var records []resource.ID
 		Eventually(func() []resource.ID {
-			records = received()
+			records = received(ctx)
 			return records
 		}).WithTimeout(5 * time.Second).Should(ContainElement(own.ResourceID()))
 		Expect(records).ToNot(ContainElement(denied.ResourceID()))
@@ -847,7 +847,7 @@ var _ = Describe("Change channels", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, own.Key, denied.Key)
 		})).To(Succeed())
-		Expect(received()).To(Equal([]resource.ID{own.ResourceID()}))
+		Expect(received(ctx)).To(Equal([]resource.ID{own.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
 	It("Should send the delete of a policy that a role held at an earlier check", func(
@@ -885,7 +885,7 @@ var _ = Describe("Change channels", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, held.Key)
 		})).To(Succeed())
-		Expect(received()).To(Equal([]resource.ID{held.ResourceID()}))
+		Expect(received(ctx)).To(Equal([]resource.ID{held.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
 	It("Should send the total after a frame of records that it drops", func(
@@ -896,7 +896,7 @@ var _ = Describe("Change channels", func() {
 		open(ctx, newUser(ctx, label.ResourceID(readable.Key)))
 		// A create before open can reach the stream after it, in place of the ack.
 		createLabels(ctx, readable)
-		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
+		Expect(received(ctx)).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
 		// With no keys, no frame of ch passes until the next key update applies.
 		Expect(
 			client.Send(ctx, apiframer.StreamerRequest{AckRequested: true}),
@@ -962,7 +962,7 @@ var _ = Describe("Change channels", func() {
 		))
 		// A create before open can reach the stream after it, in place of the ack.
 		createLabels(ctx, readable)
-		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
+		Expect(received(ctx)).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
 		Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys:         channel.Keys{ch.Key(), deletes.Key()},
 			AckRequested: true,
@@ -990,7 +990,7 @@ var _ = Describe("Change channels", func() {
 				),
 			)
 		})).To(Succeed())
-		Expect(received()).To(Equal([]resource.ID{heading.ResourceID()}))
+		Expect(received(ctx)).To(Equal([]resource.ID{heading.ResourceID()}))
 	})
 
 	It("Should stop sending a record once a policy no longer allows it", func(
@@ -1008,7 +1008,7 @@ var _ = Describe("Change channels", func() {
 		))
 		first := newLabel()
 		createLabels(ctx, first)
-		Expect(received()).To(Equal([]resource.ID{label.ResourceID(first.Key)}))
+		Expect(received(ctx)).To(Equal([]resource.ID{label.ResourceID(first.Key)}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, p.Key)
 		})).To(Succeed())
@@ -1024,7 +1024,7 @@ var _ = Describe("Change channels", func() {
 		))
 		createLabels(ctx, removed)
 		createLabels(ctx, granted)
-		Expect(received()).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
+		Expect(received(ctx)).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
 	})
 
 	Describe("Calculations", func() {
@@ -1055,7 +1055,7 @@ var _ = Describe("Change channels", func() {
 			Text   string
 		}
 		// changes returns each sample in the next frame.
-		changes := func() []changeSample {
+		changes := func(ctx SpecContext) []changeSample {
 			GinkgoHelper()
 			return lo.Map(
 				receiveSamples(ctx, client, ch.Key()),
@@ -1101,7 +1101,7 @@ var _ = Describe("Change channels", func() {
 			})).To(Succeed())
 			open(ctx, u)
 			edit(ctx, c, times(createVirtual(ctx, telem.Float32T), 3))
-			Expect(received()).To(Equal(
+			Expect(received(ctx)).To(Equal(
 				[]resource.ID{calculation.ResourceID(c.Key)},
 			))
 		}, SpecTimeout(30*time.Second))
@@ -1118,7 +1118,7 @@ var _ = Describe("Change channels", func() {
 				stream(ctx, name, links(secret, readable, denied)...)
 				edit(ctx, denied, times(secret, 3))
 				edit(ctx, readable, times(open, 3))
-				Expect(received()).To(Equal(
+				Expect(received(ctx)).To(Equal(
 					[]resource.ID{calculation.ResourceID(readable.Key)},
 				))
 			},
@@ -1146,7 +1146,7 @@ var _ = Describe("Change channels", func() {
 				stream(ctx, name, links(secret, c, witness)...)
 				edit(ctx, c, times(secret, 2))
 				edit(ctx, witness, times(open, 5))
-				got := changes()
+				got := changes(ctx)
 				// A sample of the edit of c leaks the hidden read. A sample of the
 				// create of c means the create reached the stream.
 				for _, s := range got {
@@ -1198,7 +1198,7 @@ var _ = Describe("Change channels", func() {
 				return svc.Status.NewWriter(tx).Set(ctx, st)
 			})).To(Succeed())
 			Expect(st.Key).To(Equal(key), "the calculation already holds a status")
-			Expect(received()).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
+			Expect(received(ctx)).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
 		})
 
 		It("Should send a missed marker to a stream that lags past the checks of its "+
@@ -1270,7 +1270,7 @@ var _ = Describe("Change channels", func() {
 			// before it. The stream can receive the batches of a commit from before it
 			// opened, such as the create of witness, so only a rename marks a point in
 			// the stream.
-			through := func(witness channel.Channel) []batch {
+			through := func(ctx SpecContext, witness channel.Channel) []batch {
 				GinkgoHelper()
 				var out []batch
 				for {
@@ -1303,7 +1303,7 @@ var _ = Describe("Change channels", func() {
 					append(granted, channel.ResourceID(witness.Key()))...,
 				)
 				rename(ctx, witness)
-				through(witness)
+				through(ctx, witness)
 			}
 
 			It(
@@ -1325,7 +1325,7 @@ var _ = Describe("Change channels", func() {
 					})).To(Succeed())
 					rename(ctx, witness)
 					var calculated []any
-					for _, b := range through(witness) {
+					for _, b := range through(ctx, witness) {
 						Expect(setsCalculation(b)).To(BeFalse())
 						if b.Key != output.Key() {
 							continue
@@ -1357,7 +1357,7 @@ var _ = Describe("Change channels", func() {
 					)
 					createOn(ctx, output, in)
 					rename(ctx, witness)
-					Expect(through(witness)).To(ContainElement(SatisfyAll(
+					Expect(through(ctx, witness)).To(ContainElement(SatisfyAll(
 						HaveField("Key", output.Key()),
 						Satisfy(setsCalculation),
 					)))
@@ -1374,7 +1374,7 @@ var _ = Describe("Change channels", func() {
 					streamPast(ctx, witness, resource.ID{Type: resource.TypeChannel})
 					c := calculate(ctx, times(in, 2))
 					rename(ctx, witness)
-					received := through(witness)
+					received := through(ctx, witness)
 					Expect(received).To(ContainElement(SatisfyAll(
 						HaveField("Key", c.Output),
 						HaveField(
@@ -1429,7 +1429,7 @@ var _ = Describe("Change channels", func() {
 		}
 		// missed expects the next response to be a missed marker that maps every record
 		// channel to the zero range.
-		missed := func() {
+		missed := func(ctx SpecContext) {
 			GinkgoHelper()
 			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Missed).To(BeTrue())
@@ -1445,12 +1445,12 @@ var _ = Describe("Change channels", func() {
 		) {
 			open(ctx, u)
 			first := createLabel(ctx)
-			Expect(received()).To(Equal([]resource.ID{first}))
+			Expect(received(ctx)).To(Equal([]resource.ID{first}))
 			next := newLabel()
 			set(ctx, "objects", []resource.ID{first, label.ResourceID(next.Key)})
 			createLabel(ctx)
 			createLabels(ctx, next)
-			Expect(received()).To(Equal([]resource.ID{label.ResourceID(next.Key)}))
+			Expect(received(ctx)).To(Equal([]resource.ID{label.ResourceID(next.Key)}))
 		}, SpecTimeout(10*time.Second))
 
 		Context("When the stream asks for missed markers", func() {
@@ -1461,17 +1461,17 @@ var _ = Describe("Change channels", func() {
 			) {
 				open(ctx, u)
 				first := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{first}))
+				Expect(received(ctx)).To(Equal([]resource.ID{first}))
 				// The edit keeps the key of the policy.
 				set(ctx, "objects", []resource.ID{first})
 				createLabel(ctx)
-				missed()
+				missed(ctx)
 				set(ctx, "objects", []resource.ID{{Type: resource.TypeLabel}})
 				back := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{back}))
-				missed()
+				Expect(received(ctx)).To(Equal([]resource.ID{back}))
+				missed(ctx)
 				again := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{again}))
+				Expect(received(ctx)).To(Equal([]resource.ID{again}))
 			}, SpecTimeout(10*time.Second))
 
 			It("Should send no missed marker for a change that keeps access", func(
@@ -1480,9 +1480,9 @@ var _ = Describe("Change channels", func() {
 				open(ctx, u)
 				set(ctx, "name", "renamed")
 				first := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{first}))
+				Expect(received(ctx)).To(Equal([]resource.ID{first}))
 				second := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{second}))
+				Expect(received(ctx)).To(Equal([]resource.ID{second}))
 			}, SpecTimeout(10*time.Second))
 
 			It("Should send a missed marker once the role of the subject changes", func(
@@ -1497,7 +1497,7 @@ var _ = Describe("Change channels", func() {
 					return userSvc.NewWriter(tx).SetRole(ctx, other.Key, u.Key)
 				})).To(Succeed())
 				createLabel(ctx)
-				missed()
+				missed(ctx)
 			}, SpecTimeout(10*time.Second))
 
 			It("Should send no missed marker while a role holds many policies", func(
@@ -1517,9 +1517,9 @@ var _ = Describe("Change channels", func() {
 				}
 				open(ctx, u)
 				first := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{first}))
+				Expect(received(ctx)).To(Equal([]resource.ID{first}))
 				second := createLabel(ctx)
-				Expect(received()).To(Equal([]resource.ID{second}))
+				Expect(received(ctx)).To(Equal([]resource.ID{second}))
 			}, SpecTimeout(10*time.Second))
 		})
 	})

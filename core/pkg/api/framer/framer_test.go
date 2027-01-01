@@ -868,7 +868,7 @@ var _ = Describe("Framer", func() {
 
 		// openedClock receives the reply to an open command, and returns the one clock
 		// that it holds.
-		openedClock := func(client freighter.ClientStream[
+		openedClock := func(ctx SpecContext, client freighter.ClientStream[
 			apiframer.WriterRequest,
 			apiframer.WriterResponse,
 		],
@@ -941,7 +941,7 @@ var _ = Describe("Framer", func() {
 					ControlSubject: testWriter,
 				},
 			})).To(Succeed())
-			clock := openedClock(client)
+			clock := openedClock(ctx, client)
 			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: apiframer.WriterCommandWrite,
 				Frame: frame.NewMulti(
@@ -977,7 +977,7 @@ var _ = Describe("Framer", func() {
 					SkipsLate:      true,
 				},
 			})).To(Succeed())
-			clock := openedClock(client)
+			clock := openedClock(ctx, client)
 			for _, stamps := range []telem.Series{
 				telem.NewSeriesSecondsTSV(3), telem.NewSeriesSecondsTSV(2, 4),
 			} {
@@ -1038,7 +1038,7 @@ var _ = Describe("Framer", func() {
 					Start:          telem.SecondTS,
 				}}),
 			).To(Succeed())
-			clock := openedClock(client)
+			clock := openedClock(ctx, client)
 			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: svcframer.WriterCommandWrite,
 				Frame: frame.NewMulti(channel.Keys{clock, data.Key()}, []telem.Series{
@@ -1188,7 +1188,7 @@ var _ = Describe("Framer", func() {
 						Start:          telem.SecondTS,
 					},
 				})).To(Succeed())
-				clock := openedClock(client)
+				clock := openedClock(ctx, client)
 				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Command: svcframer.WriterCommandWrite,
 					Frame: frame.NewMulti(
@@ -1576,7 +1576,7 @@ var _ = Describe("Framer", func() {
 			}
 			return series
 		}
-		received := func() []string {
+		received := func(ctx SpecContext) []string {
 			GinkgoHelper()
 			res := MustSucceed(client.Receive(ctx))
 			var out []string
@@ -1639,7 +1639,7 @@ var _ = Describe("Framer", func() {
 				Expect(writer.Write(frame.NewUnary(
 					records.Key(), samples(denied, readable, denied),
 				))).To(BeTrue())
-				Expect(received()).To(Equal([]string{readable.String()}))
+				Expect(received(ctx)).To(Equal([]string{readable.String()}))
 			},
 		)
 
@@ -1653,7 +1653,7 @@ var _ = Describe("Framer", func() {
 			Expect(writer.Write(frame.NewUnary(
 				records.Key(), samples(readable),
 			))).To(BeTrue())
-			Expect(received()).To(Equal([]string{readable.String()}))
+			Expect(received(ctx)).To(Equal([]string{readable.String()}))
 		})
 
 		It("Should keep the other channels of a frame", func(ctx SpecContext) {

@@ -127,7 +127,7 @@ var _ = Describe("Writer time groups", func() {
 		return client, done
 	}
 	// opened checks that the open succeeded and returns its reply.
-	opened := func(client clientStream) apiframer.WriterResponse {
+	opened := func(ctx SpecContext, client clientStream) apiframer.WriterResponse {
 		GinkgoHelper()
 		return MustSucceed(client.Receive(ctx))
 	}
@@ -136,14 +136,19 @@ var _ = Describe("Writer time groups", func() {
 		Expect(client.CloseSend()).To(Succeed())
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 	}
-	write := func(client clientStream, keys channel.Keys, series ...telem.Series) {
+	write := func(
+		ctx SpecContext,
+		client clientStream,
+		keys channel.Keys,
+		series ...telem.Series,
+	) {
 		GinkgoHelper()
 		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: apiframer.WriterCommandWrite,
 			Frame:   frame.NewMulti(keys, series),
 		})).To(Succeed())
 	}
-	commit := func(client clientStream) {
+	commit := func(ctx SpecContext, client clientStream) {
 		GinkgoHelper()
 		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: apiframer.WriterCommandCommit,
@@ -161,14 +166,15 @@ var _ = Describe("Writer time groups", func() {
 			Keys:  channel.Keys{c.Key()},
 			Start: s[0] * telem.SecondTS,
 		}, []channel.Channel{c})
-		clock := opened(client).Clocks[0]
+		clock := opened(ctx, client).Clocks[0]
 		write(
+			ctx,
 			client,
 			channel.Keys{clock, c.Key()},
 			telem.NewSeriesSecondsTSV(s...),
 			telem.NewSeries(make([]int64, len(s))),
 		)
-		commit(client)
+		commit(ctx, client)
 		closeWriter(client, done)
 		return clock
 	}
@@ -185,12 +191,13 @@ var _ = Describe("Writer time groups", func() {
 			Keys:       channel.Keys{a.Key(), b.Key(), c.Key()},
 			TimeGroups: []channel.Keys{{b.Key()}, {c.Key()}, {a.Key()}},
 		}, []channel.Channel{a, b, c})
-		clocks := opened(client).Clocks
+		clocks := opened(ctx, client).Clocks
 		Expect(clocks).To(HaveLen(3))
 		Expect(clocks.Unique()).To(HaveLen(3))
 		// Each group has a length of its own, so time under the clock of another group
 		// fails the write.
 		write(
+			ctx,
 			client,
 			channel.Keys{clocks[0], b.Key(), clocks[1], c.Key(), clocks[2], a.Key()},
 			telem.NewSeriesSecondsTSV(10),
@@ -200,7 +207,7 @@ var _ = Describe("Writer time groups", func() {
 			telem.NewSeriesSecondsTSV(30, 31, 32),
 			telem.NewSeriesV[int64](4, 5, 6),
 		)
-		commit(client)
+		commit(ctx, client)
 		closeWriter(client, done)
 		Expect(stored(ctx, clocks[0])).To(Equal(telem.NewSeriesSecondsTSV(10).Data))
 		Expect(stored(ctx, clocks[1])).To(Equal(
@@ -218,9 +225,10 @@ var _ = Describe("Writer time groups", func() {
 			Keys:       channel.Keys{a.Key(), b.Key(), c.Key()},
 			TimeGroups: []channel.Keys{{a.Key(), b.Key(), c.Key()}},
 		}, []channel.Channel{a, b, c})
-		clocks := opened(client).Clocks
+		clocks := opened(ctx, client).Clocks
 		Expect(clocks).To(HaveLen(1))
 		write(
+			ctx,
 			client,
 			channel.Keys{clocks[0], a.Key(), b.Key(), c.Key()},
 			telem.NewSeriesSecondsTSV(10, 11),
@@ -228,7 +236,7 @@ var _ = Describe("Writer time groups", func() {
 			telem.NewSeriesV[int64](3, 4),
 			telem.NewSeriesV[int64](5, 6),
 		)
-		commit(client)
+		commit(ctx, client)
 		closeWriter(client, done)
 		Expect(stored(ctx, clocks[0])).
 			To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
@@ -243,8 +251,9 @@ var _ = Describe("Writer time groups", func() {
 			Keys:       channel.Keys{a.Key(), b.Key(), c.Key()},
 			TimeGroups: []channel.Keys{{a.Key(), b.Key()}, {c.Key()}},
 		}, []channel.Channel{a, b, c})
-		clocks := opened(client).Clocks
+		clocks := opened(ctx, client).Clocks
 		write(
+			ctx,
 			client,
 			channel.Keys{clocks[0], a.Key()},
 			telem.NewSeriesSecondsTSV(10),
@@ -303,7 +312,7 @@ var _ = Describe("Writer time groups", func() {
 			"Should open a writer for a subject that may create only its channels",
 			func(ctx SpecContext, cfg func() apiframer.WriterConfig) {
 				client, done := open(ctx, cfg(), []channel.Channel{a})
-				Expect(opened(client).Clocks).To(HaveLen(1))
+				Expect(opened(ctx, client).Clocks).To(HaveLen(1))
 				closeWriter(client, done)
 			},
 			Entry("with no groups", func() apiframer.WriterConfig {
@@ -343,14 +352,15 @@ var _ = Describe("Writer time groups", func() {
 					TimeOf: c.Key(),
 					Start:  11 * telem.SecondTS,
 				}, []channel.Channel{b}, c)
-				clock := opened(client).Clocks[0]
+				clock := opened(ctx, client).Clocks[0]
 				write(
+					ctx,
 					client,
 					channel.Keys{clock, b.Key()},
 					telem.NewSeriesSecondsTSV(11, 12),
 					telem.NewSeriesV[int64](1, 2),
 				)
-				commit(client)
+				commit(ctx, client)
 				closeWriter(client, done)
 				key := cesium.ChannelKey(b.Key())
 				series := MustSucceed(st.TS.Read(ctx, telem.TimeRangeMax, key)).
@@ -375,8 +385,9 @@ var _ = Describe("Writer time groups", func() {
 				EnableAutoCommit: true,
 			}, []channel.Channel{c})
 			write(
+				ctx,
 				client,
-				channel.Keys{opened(client).Clocks[0], c.Key()},
+				channel.Keys{opened(ctx, client).Clocks[0], c.Key()},
 				telem.NewSeriesSecondsTSV(9, 11),
 				telem.NewSeriesV[int64](1, 2),
 			)
@@ -420,8 +431,9 @@ var _ = Describe("Writer time groups", func() {
 				Keys:         channel.Keys{a.Key()},
 				ArrivalTimed: true,
 			}, []channel.Channel{a})
-			clock := opened(client).Clocks[0]
+			clock := opened(ctx, client).Clocks[0]
 			write(
+				ctx,
 				client,
 				channel.Keys{clock, a.Key()},
 				telem.NewSeriesSecondsTSV(10),
@@ -473,7 +485,7 @@ var _ = Describe("Writer time groups", func() {
 					Keys:   channel.Keys{b.Key()},
 					TimeOf: c.Key(),
 				}, []channel.Channel{b}, c)
-				clocks := opened(client).Clocks
+				clocks := opened(ctx, client).Clocks
 				Expect(clocks).To(HaveLen(1))
 				fr := frame.NewUnary(b.Key(), telem.NewSeriesV[int64](1, 2))
 				if withTime {
@@ -513,10 +525,10 @@ var _ = Describe("Writer time groups", func() {
 				Keys:         channel.Keys{a.Key()},
 				ArrivalTimed: true,
 			}, []channel.Channel{a})
-			clock := opened(client).Clocks[0]
+			clock := opened(ctx, client).Clocks[0]
 			before := telem.Now()
-			write(client, channel.Keys{a.Key()}, telem.NewSeriesV[int64](1, 2))
-			commit(client)
+			write(ctx, client, channel.Keys{a.Key()}, telem.NewSeriesV[int64](1, 2))
+			commit(ctx, client)
 			after := telem.Now()
 			closeWriter(client, done)
 			stamps := telem.Series{DataType: telem.TimestampT, Data: stored(ctx, clock)}
