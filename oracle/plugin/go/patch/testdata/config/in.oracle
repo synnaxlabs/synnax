@@ -1,0 +1,88 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/config"
+
+Mode enum {
+    fast = "fast"
+    slow = "slow"
+}
+
+Rate float64
+
+Range struct {
+    min float64
+    max float64
+}
+
+Scale struct {
+    scale float64
+}
+
+Span struct<T extends numeric = float64> {
+    lower T
+    upper T
+}
+
+Base struct {
+    key  string
+    port string
+}
+
+Channel union on type extends Base {
+    analog extends Range, Scale {
+        port string = "AIN0"
+        gain float64
+    }
+    digital {
+        line int32
+    }
+}
+
+Entry struct {
+    key   string
+    name  string
+    modes Mode[]
+}
+
+Point struct {
+    x float64
+}
+
+Config struct {
+    key      uuid
+    rate     Rate
+    mode     Mode
+    label    string?
+    channels Channel[]
+    entries  Entry[]
+    points   Point[]
+    payload  any
+    fill     any?
+    id       uuid
+    tags     string[]
+    ids      uuid[]
+    modes    Mode[]
+    counts   int32[]
+    span     Span
+
+    @patch
+}
+
+GraphOverlay struct {
+    labels string[]
+
+    @patch
+}
+
+LabelEntryName struct {
+    labels string[]
+
+    @patch
+}
