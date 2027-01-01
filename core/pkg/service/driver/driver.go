@@ -540,7 +540,7 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 			)
 			d.ackFailure(
 				ctx, task.Task{Key: cmd.Task}, cmd, "Failed to start task",
-				stringer.Sentence(err.Error()),
+				stringer.Sentences(err.Error()),
 			)
 		}
 		return
@@ -706,7 +706,7 @@ func (d *Driver) refuseCommand(
 	}
 	description := "The task is not running on this Driver. Start the task first."
 	if deployErr != nil {
-		description = stringer.Sentence(task.ErrorText(deployErr))
+		description = stringer.Sentences(task.ErrorText(deployErr))
 	}
 	if err := d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) bool {
 		// The task moved here while another driver still runs it.
@@ -769,7 +769,7 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 	if err == nil || ctx.Err() != nil {
 		return
 	}
-	description := stringer.Sentence(task.ErrorText(err))
+	description := stringer.Sentences(task.ErrorText(err))
 	switch {
 	case errors.Is(err, ErrUnsupportedCommand):
 		d.cfg.L.Warn(

@@ -205,7 +205,7 @@ func dispatchSet(
 	if err != nil {
 		report(
 			ctx, status.VariantWarning, setFailed,
-			stringer.Sentence(task.ErrorText(err)),
+			stringer.Sentences(task.ErrorText(err)),
 		)
 		return ""
 	}

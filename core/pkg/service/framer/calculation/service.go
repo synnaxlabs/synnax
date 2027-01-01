@@ -276,7 +276,7 @@ func (s *Service) rejectDefinition(
 		Name:    ch.Name,
 		Variant: status.VariantError,
 		Message: message,
-		Description: stringer.Sentence(
+		Description: stringer.Sentences(
 			errors.MessageWithout(err, validate.ErrValidation),
 		),
 		Time: telem.Now(),

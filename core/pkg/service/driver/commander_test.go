@@ -217,6 +217,21 @@ var _ = Describe("Commander", func() {
 				Expect(stat.Description).To(Equal("Disk read failed."))
 			})
 
+		It(
+			"Should answer joined errors with a sentence for each",
+			func(ctx SpecContext) {
+				c := open(
+					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+						return nil, errors.Join(
+							errors.New("topic is empty"), errors.New("broker is down"),
+						)
+					},
+				)
+				Expect(answer(ctx, run(ctx, c, "list")).Description).
+					To(Equal("Topic is empty.\nBroker is down."))
+			},
+		)
+
 		It("Should answer a command that exec does not support with an error",
 			func(ctx SpecContext) {
 				c := open(

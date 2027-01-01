@@ -102,7 +102,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, driver.Failure{
 				Message:     "Failed to upload to Sift",
-				Description: stringer.Sentence(err.Error()),
+				Description: stringer.Sentences(err.Error()),
 			}
 		}
 		return msgpack.NewEncodedJSON(uploadResult{Status: key})

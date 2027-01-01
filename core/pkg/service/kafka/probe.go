@@ -164,7 +164,7 @@ func settingsFailure(err error) error {
 	reason := errors.MessageWithout(err, validate.ErrValidation)
 	return driver.Failure{
 		Message:     "Invalid cluster settings",
-		Description: stringer.Sentence(reason) + " Edit the cluster settings.",
+		Description: stringer.Sentences(reason) + " Edit the cluster settings.",
 	}
 }
 

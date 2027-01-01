@@ -295,7 +295,7 @@ func dispatchCreate(
 	}); err != nil {
 		report(
 			ctx, status.VariantWarning, createFailed,
-			stringer.Sentence(task.ErrorText(err)),
+			stringer.Sentences(task.ErrorText(err)),
 		)
 		return ""
 	}
@@ -347,7 +347,7 @@ func dispatchEnd(
 	}); err != nil {
 		report(
 			ctx, status.VariantWarning, endFailed,
-			stringer.Sentence(task.ErrorText(err)),
+			stringer.Sentences(task.ErrorText(err)),
 		)
 		return ""
 	}

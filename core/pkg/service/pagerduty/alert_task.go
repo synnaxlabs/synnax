@@ -271,7 +271,7 @@ func (t *alertTask) sendEvent(
 			zap.Error(err),
 		)
 		t.ReportError(
-			ctx, "Failed to send PagerDuty event", stringer.Sentence(err.Error()),
+			ctx, "Failed to send PagerDuty event", stringer.Sentences(err.Error()),
 		)
 		return
 	}

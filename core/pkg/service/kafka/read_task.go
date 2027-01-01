@@ -562,7 +562,7 @@ func (t *readTask) consume(ctx context.Context) error {
 			t.disconnected = true
 			t.Report(ctx, "", driver.Warning{
 				Message: "Lost connection to cluster",
-				Description: stringer.Sentence(transient.Error()) +
+				Description: stringer.Sentences(transient.Error()) +
 					" The task retries until the cluster is reachable.",
 			}.Degraded())
 		}

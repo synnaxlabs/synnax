@@ -405,7 +405,7 @@ func (t *resourceScan[K, R, P, D]) check(ctx context.Context, resources []R) []h
 				results[i] = health{
 					variant:     status.VariantWarning,
 					message:     t.cfg.UnreachableMessage,
-					description: stringer.Sentence(task.ErrorText(err)),
+					description: stringer.Sentences(task.ErrorText(err)),
 				}
 				return
 			}

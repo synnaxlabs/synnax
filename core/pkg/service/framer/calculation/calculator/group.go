@@ -116,7 +116,7 @@ func (g Group) Next(
 				Name:    m.Channel().Name,
 				Variant: status.VariantError,
 				Message: "Failed to run calculation",
-				Description: stringer.Sentence(
+				Description: stringer.Sentences(
 					errors.MessageWithout(err, validate.ErrValidation),
 				),
 			})

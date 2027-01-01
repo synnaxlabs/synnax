@@ -258,7 +258,7 @@ func (c *Commander) answer(ctx context.Context, res result) {
 	case err != nil:
 		variant = status.VariantError
 		message = failureMessage(cmd.Type)
-		description = stringer.Sentence(task.ErrorText(err))
+		description = stringer.Sentences(task.ErrorText(err))
 	}
 	if rErr := c.cfg.Status.Reply(
 		ctx, cmd.Key, variant, message, description, data,

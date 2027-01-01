@@ -26,7 +26,7 @@ func StatusFromError(key Key, name string, err error) *Status {
 		Name:    name,
 		Variant: status.VariantError,
 		Message: "Failed to compile calculation",
-		Description: stringer.Sentence(
+		Description: stringer.Sentences(
 			errors.MessageWithout(err, validate.ErrValidation),
 		),
 		Time: telem.Now(),
