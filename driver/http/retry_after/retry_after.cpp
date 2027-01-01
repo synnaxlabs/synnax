@@ -20,9 +20,9 @@
 #include "absl/strings/numbers.h"
 #include <curl/curl.h>
 
-#include "driver/http/retryafter/retryafter.h"
+#include "driver/http/retry_after/retry_after.h"
 
-namespace driver::http::retryafter {
+namespace driver::http::retry_after {
 namespace {
 /// @returns the Unix seconds of an HTTP date, or nullopt when value is not one.
 std::optional<std::int64_t> parse_date(const std::string_view value) {
