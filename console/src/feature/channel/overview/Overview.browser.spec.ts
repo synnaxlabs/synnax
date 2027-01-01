@@ -28,6 +28,7 @@ import { userEvent } from "vitest/browser";
 
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
+import { createIntegerCopier } from "@/platform/arc/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findButton, isModalDrawn } from "@/platform/modals/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
@@ -154,6 +155,11 @@ const typeTrigger = (type: string): HTMLElement =>
 const pickType = async (from: string, to: string): Promise<void> => {
   fireEvent.click(typeTrigger(from));
   fireEvent.click(await screen.findByText(to));
+};
+
+/** Clicks the button with the name once it is enabled. */
+const choose = async (name: string): Promise<void> => {
+  await userEvent.click(await screen.findByRole("button", { name }));
 };
 
 /** @returns a function that lets the next change of the client get its answer. */
@@ -592,7 +598,7 @@ describe("Channel.Overview", () => {
         await pickType("float32", label);
         await screen.findByText(note);
         expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
-        fireEvent.click(screen.getByRole("button", { name: "Change data type" }));
+        await choose("Change data type");
         await waitFor(async () => {
           const stored = await read(ch.key);
           expect(stored.dataType.equals(type)).toBe(true);
@@ -602,6 +608,15 @@ describe("Channel.Overview", () => {
         expect(screen.queryByText(note)).toBeNull();
       },
     );
+
+    it("should list the automations that a new type stops from starting", async () => {
+      const { arc: a, input } = await createIntegerCopier();
+      await renderOverview(input.key);
+      await within(await findSection("Used by")).findByText(a.name);
+      await pickType("int16", "float64");
+      await screen.findByText(/will not start again until you fix them:$/);
+      await within(await findSection("Details")).findByText(a.name);
+    });
 
     it("should keep the data type when the change is cancelled", async () => {
       const ch = await createChannel();
@@ -620,7 +635,7 @@ describe("Channel.Overview", () => {
       await renderOverview(ch.key, { as });
       await findSection("Details");
       await pickType("float32", "float64");
-      fireEvent.click(await screen.findByRole("button", { name: "Change data type" }));
+      await choose("Change data type");
       await waitFor(() => expect(typeTrigger("float64")).toBeVisible());
       await waitFor(() =>
         expect(screen.queryByRole("button", { name: "Change data type" })).toBeNull(),
@@ -646,6 +661,7 @@ describe("Channel.Overview", () => {
       await findSection("Details");
       await pickType("float32", "float64");
       const change = await screen.findByRole("button", { name: "Change data type" });
+      await waitFor(() => expect(change).toBeEnabled());
       fireEvent.click(change);
       await waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
       await waitFor(() => expect(change).toBeEnabled());
@@ -698,10 +714,6 @@ describe("Channel.Overview", () => {
 
     const findUnit = async (): Promise<HTMLInputElement> =>
       await screen.findByRole<HTMLInputElement>("textbox", { name: "Unit" });
-
-    const choose = async (name: string): Promise<void> => {
-      await userEvent.click(await screen.findByRole("button", { name }));
-    };
 
     const pick = async (label: string): Promise<void> => {
       await userEvent.click(await screen.findByText(label));
@@ -919,7 +931,7 @@ describe("Channel.Overview", () => {
     it("should say that it did not find the automations, and still save", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       const as = createTestClient();
-      vi.spyOn(as.arcs, "retrieveUnitChanges").mockRejectedValue(
+      vi.spyOn(as.arcs, "retrieveAffectedPrograms").mockRejectedValue(
         new Error("no answer"),
       );
       await renderOverview(ch.key, { as });

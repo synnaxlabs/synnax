@@ -481,6 +481,29 @@ var _ = Describe("Output", func() {
 			},
 		)
 
+		It("Should run on when an input takes a type that it refuses", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Int16T)
+			output := calculate(ctx, "x i16 := %s\nreturn x", input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, telem.NewSeriesV[int16](3))
+			out.expect(output, telem.NewSeriesV[int16](3))
+			commit(ctx, func(tx gorp.Tx) error {
+				_, err := svcs.Channel.NewWriter(tx).Apply(ctx, input.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path: []string{"data_type"}, Value: telem.Float64T,
+					}))
+				return err
+			})
+			settle(ctx)
+			w = openSource(ctx, []channel.Channel{input})
+			w.writeOnce(input, telem.NewSeriesV[float64](7.5))
+			out.expect(output, telem.NewSeriesV[int16](7))
+		})
+
 		It("Should follow a label of an input while it runs", func(ctx SpecContext) {
 			input := virtual(ctx, telem.Float32T)
 			label(ctx, input, "psi")

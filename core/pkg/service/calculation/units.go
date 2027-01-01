@@ -131,12 +131,12 @@ func checkOutput(output channel.Channel, units []channel.UnitUse) error {
 func outputRefusal(
 	output channel.Channel,
 	units []channel.UnitUse,
-) []channel.UnitChange {
+) []channel.ProgramChange {
 	err := checkOutput(output, units)
 	if err == nil {
 		return nil
 	}
-	return []channel.UnitChange{{Message: err.Error(), Refused: true}}
+	return []channel.ProgramChange{{Message: err.Error(), Refused: true}}
 }
 
 // checkUnit returns an error wrapping validate.ErrValidation when the results of a
@@ -197,71 +197,84 @@ func (w Writer) setUnits(ctx context.Context, key Key, units []channel.UnitUse) 
 // valuesChange is the message of a calculation that gives other numbers.
 const valuesChange = "the calculation gives other numbers"
 
-// ChannelChanges returns the calculations that give other numbers when a corrected unit
-// gives the channel of next, in place of the one in snap, the units that next holds.
-// Those are calculations that read the channel, and the one that writes it. With
-// another unit for its new samples, it returns the calculations that cannot take the
-// channel as they did, and the one for which KeepUnits refuses the change. The others
-// convert those samples, or keep the unit that they had. It only counts the ones that
-// Denied refuses with allowed. It compiles each calculation, so snap must not be an
-// open snapshot, which blocks every write.
-func (s *Service) ChannelChanges(
+// Retype returns changes with the change of each calculated channel that then gets
+// another data type, from a channel of changes or from another calculation. It compiles
+// calculations, so snap must not be an open snapshot, which blocks every write.
+func (s *Service) Retype(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	next channel.Channel,
-	allowed func(resource.ID) bool,
-) (effects []channel.UnitEffect, hidden int, err error) {
-	var prev channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(channel.MatchKeys(next.Key())).
-		Entry(&prev).
-		Exec(ctx, snap); err != nil {
-		return nil, 0, err
-	}
-	move, moved := channel.UnitMoveOf(prev, next)
-	corrects := prev.Unit == next.Unit
-	return s.unitEffects(ctx, snap, next.Key(), allowed, func(
-		c Calculation, output channel.Channel,
-	) (changes []channel.UnitChange, err error) {
-		reads := slices.Contains(c.Reads, next.Key())
-		uses := move.Uses(c.Units, next.Key())
-		if reads {
-			changes = channel.SampleChanges(prev, next, c.Units, uses)
+	changes channel.Changes,
+) (channel.Changes, error) {
+	changes = slices.Clone(changes)
+	for next := changes.Keys(); len(next) > 0; {
+		var readers []Calculation
+		if err := s.NewRetrieve().
+			Where(MatchReads(next...)).
+			Entries(&readers).
+			Exec(ctx, snap); err != nil {
+			return nil, err
 		}
-		if c.Output == next.Key() {
-			// KeepUnits refuses only a move.
-			if !moved {
-				writes := channel.WriteChanges(prev, next, c.Units, uses)
-				changes = append(changes, writes...)
-			} else if refused := outputRefusal(next, uses); len(refused) > 0 {
-				return append(changes, refused...), nil
+		next = nil
+		for _, c := range readers {
+			if !retypes(c, changes) {
+				continue
 			}
+			output, err := s.output(ctx, snap, c)
+			if err != nil {
+				return nil, err
+			}
+			cfg, err := s.compilerConfig(ctx, snap, output, c)
+			if err != nil {
+				return nil, err
+			}
+			cfg = after(cfg, changes)
+			mod, err := compiler.CompileIn(ctx, snap, cfg)
+			if refusesCalculation(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if mod.Channel.DataType == cfg.Channel.DataType {
+				continue
+			}
+			changes = changes.With(output, mod.Channel)
+			next = append(next, c.Output)
 		}
-		retyped := channel.TypeOf(prev, c.Units) != channel.TypeOf(next, uses)
-		if !corrects && (!reads || !retyped) {
-			return changes, nil
-		}
-		same, refused, err := s.compare(ctx, snap, output, c, next, uses)
-		if corrects && !same && len(refused) == 0 {
-			refused = []channel.UnitChange{{Message: valuesChange}}
-		}
-		return append(changes, refused...), err
+	}
+	return changes, nil
+}
+
+// retypes returns whether changes give c a channel that it reads in another data type.
+func retypes(c Calculation, changes channel.Changes) bool {
+	return slices.ContainsFunc(changes, func(ch channel.Change) bool {
+		return slices.Contains(c.Reads, ch.Next.Key()) && ch.Retypes(c.Units)
 	})
 }
 
-// unitEffects returns the effect of each calculation that reads or writes the channel
-// with key and that changesOf returns a change for, by the rules of ChannelChanges.
-// changesOf gets the calculation and the channel that it writes.
-func (s *Service) unitEffects(
+// AffectedBy returns the calculations that give other numbers after changes, which
+// Retype returned. For a corrected unit, those are the calculations that read or write
+// the channel and do something else with the new text. For another unit of the new
+// samples, or another data type, it returns the calculations that cannot take the
+// channel as they did, and the one for which KeepUnits refuses the change. The others
+// convert those samples, or keep the unit that they had. It only counts the ones that
+// Denied refuses with allowed. It compiles calculations, so snap must not be an open
+// snapshot, which blocks every write.
+func (s *Service) AffectedBy(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	key channel.Key,
+	changes channel.Changes,
 	allowed func(resource.ID) bool,
-	changesOf func(Calculation, channel.Channel) ([]channel.UnitChange, error),
-) (effects []channel.UnitEffect, hidden int, err error) {
-	var calcs []Calculation
+) (programs []channel.AffectedProgram, hidden int, err error) {
+	if len(changes) == 0 {
+		return nil, 0, nil
+	}
+	var (
+		calcs []Calculation
+		keys  = changes.Keys()
+	)
 	if err := s.NewRetrieve().
-		Where(Or(MatchReads(key), MatchOutputs(key))).
+		Where(Or(MatchReads(keys...), MatchOutputs(keys...))).
 		Entries(&calcs).
 		Exec(ctx, snap); err != nil {
 		return nil, 0, err
@@ -271,69 +284,119 @@ func (s *Service) unitEffects(
 		if err != nil {
 			return nil, 0, err
 		}
-		changes, err := changesOf(c, output)
+		found, err := s.channelChanges(ctx, snap, output, c, changes)
 		if err != nil {
 			return nil, 0, err
 		}
-		if len(changes) == 0 {
+		if len(found) == 0 {
 			continue
 		}
 		if _, refused := s.Denied(c, allowed); refused {
 			hidden++
 			continue
 		}
-		effects = append(effects, channel.UnitEffect{
-			Record:  output.ResourceID(),
-			Name:    output.Name,
-			Changes: changes,
+		programs = append(programs, channel.AffectedProgram{
+			Record: output.ResourceID(), Name: output.Name, Changes: found,
 		})
 	}
-	return effects, hidden, nil
+	return programs, hidden, nil
 }
 
-// compare returns whether c, which writes output, does the same once it has uses and
-// the units of ch are the ones that ch holds, and why it does not compile then. A
-// calculation that does not compile now gives no numbers, so it does the same.
+// channelChanges returns what changes in c, which writes output, after changes.
+func (s *Service) channelChanges(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	output channel.Channel,
+	c Calculation,
+	changes channel.Changes,
+) (found []channel.ProgramChange, err error) {
+	corrected := false
+	for _, ch := range changes {
+		key := ch.Next.Key()
+		if slices.Contains(c.Reads, key) {
+			found = append(found, ch.SampleChanges(c.Units)...)
+			corrected = corrected || ch.Corrects()
+		}
+		if c.Output != key {
+			continue
+		}
+		corrected = corrected || ch.Corrects()
+		// KeepUnits refuses only a move.
+		if !ch.Moves() {
+			found = append(found, ch.WriteChanges(c.Units)...)
+		} else if refused := outputRefusal(
+			ch.Next, changes.Uses(c.Units),
+		); len(refused) > 0 {
+			return append(found, refused...), nil
+		}
+	}
+	if !corrected && !retypes(c, changes) {
+		return found, nil
+	}
+	same, refused, err := s.compare(ctx, snap, output, c, changes)
+	if corrected && !same && len(refused) == 0 {
+		refused = []channel.ProgramChange{{Message: valuesChange}}
+	}
+	return append(found, refused...), err
+}
+
+// compilerConfig returns the config that compiles c, which writes output.
+func (s *Service) compilerConfig(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	output channel.Channel,
+	c Calculation,
+) (compiler.Config, error) {
+	clocks, err := s.Clocks(ctx, snap, c.Reads)
+	return compiler.Config{
+		ChannelService: s.channels,
+		Channel:        output,
+		Calculation:    c,
+		Clocks:         clocks,
+	}, err
+}
+
+// after returns cfg as it is after changes.
+func after(cfg compiler.Config, changes channel.Changes) compiler.Config {
+	cfg.Changes = changes
+	cfg.Calculation.Units = changes.Uses(cfg.Calculation.Units)
+	if change, ok := changes.Of(cfg.Channel.Key()); ok {
+		cfg.Channel = change.Next
+	}
+	return cfg
+}
+
+// compare returns whether c, which writes output, does the same after changes, and why
+// it does not compile then. A calculation that does not compile now gives no numbers,
+// so it does the same.
 func (s *Service) compare(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	output channel.Channel,
 	c Calculation,
-	ch channel.Channel,
-	uses []channel.UnitUse,
-) (same bool, refused []channel.UnitChange, err error) {
-	clocks, err := s.Clocks(ctx, snap, c.Reads)
+	changes channel.Changes,
+) (same bool, refused []channel.ProgramChange, err error) {
+	cfg, err := s.compilerConfig(ctx, snap, output, c)
 	if err != nil {
 		return false, nil, err
 	}
-	cfg := compiler.Config{
-		ChannelService: s.channels,
-		Channel:        output,
-		Calculation:    c,
-		Clocks:         clocks,
-	}
-	before, err := compiler.CompileIn(ctx, snap, cfg)
+	now, err := compiler.CompileIn(ctx, snap, cfg)
 	if refusesCalculation(err) {
 		return true, nil, nil
 	}
 	if err != nil {
 		return false, nil, err
 	}
-	cfg.Relabeled = &ch
-	cfg.Calculation.Units = uses
-	if output.Key() == ch.Key() {
-		cfg.Channel = ch
-	}
-	after, err := compiler.CompileIn(ctx, snap, cfg)
+	then, err := compiler.CompileIn(ctx, snap, after(cfg, changes))
 	if refusesCalculation(err) {
-		return false, []channel.UnitChange{
+		return false, []channel.ProgramChange{
 			{Message: firstMessage(err), Refused: true},
 		}, nil
 	}
 	if err != nil {
 		return false, nil, err
 	}
-	return after.SameCode(before), nil, nil
+	return then.SameCode(now), nil, nil
 }
 
 // firstMessage returns the message of the first error in the diagnostics of err, or the

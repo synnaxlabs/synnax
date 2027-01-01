@@ -554,12 +554,12 @@ class TestArcTask:
             [sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="bar"))],
         )
         assert len(client.arcs.retrieve(key=arc.key).units) == 1
-        changes = client.arcs.retrieve_unit_changes(arc=arc.key)
+        changes = client.arcs.retrieve_affected_programs(arc=arc.key)
         assert changes.hidden == 0
-        assert [(e.name, e.changes) for e in changes.effects] == [
+        assert [(e.name, e.changes) for e in changes.programs] == [
             (
                 arc.name,
-                [sy.channel.UnitChange(line=1, message="50psi is 3.44738 bar")],
+                [sy.channel.ProgramChange(line=1, message="50psi is 3.44738 bar")],
             )
         ]
         client.arcs.update_task(arc.key, use_units=True)
@@ -594,7 +594,7 @@ class TestArcTask:
         )
         assert client.arcs.retrieve(key=arc.key).units == []
 
-    def test_retrieve_unit_changes_of_label(self, client: sy.Synnax) -> None:
+    def test_retrieve_affected_programs_of_channel(self, client: sy.Synnax) -> None:
         """Should name the automation whose numbers a corrected label changes."""
         pressure = client.channels.create(
             name=f"p_{uuid4().hex}",
@@ -610,22 +610,82 @@ class TestArcTask:
             mode="text",
             text=sy.Text(raw=f"{pressure.name} > 60psi -> {high.name}"),
         )
-        labels = [sy.channel.LabelUnitPayload(key=0, unit="bar")]
         while not client.arcs.retrieve(key=arc.key).reads:
             sy.sleep(0.05)
-        changes = client.arcs.retrieve_unit_changes(channel=pressure.key, labels=labels)
-        assert [e.record.key for e in changes.effects] == [str(arc.key)]
-        assert changes.effects[0].changes[0].message == "60psi is 4.13685 bar"
-        changes = client.arcs.retrieve_unit_changes(channel=pressure.key, unit="V")
-        assert [e.changes[0].message for e in changes.effects] == [
+        changes = client.arcs.retrieve_affected_programs(
+            channel=pressure.key,
+            actions=[
+                sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="bar"))
+            ],
+        )
+        assert [e.record.key for e in changes.programs] == [str(arc.key)]
+        assert changes.programs[0].changes[0].message == "60psi is 4.13685 bar"
+        changes = client.arcs.retrieve_affected_programs(
+            channel=pressure.key,
+            actions=[sy.channel.set_unit(sy.channel.SetUnitPayload(unit="V"))],
+        )
+        assert [e.changes[0].message for e in changes.programs] == [
             "skips each new sample, since V does not convert to psi"
         ]
         assert client.channels.retrieve(pressure.key).unit == "psi"
 
-    def test_retrieve_unit_changes_of_missing_arc(self, client: sy.Synnax) -> None:
+    def test_retrieve_affected_programs_of_data_type(self, client: sy.Synnax) -> None:
+        """Should name the automation that an edit or a deploy stops from starting."""
+        level, copy = (
+            client.channels.create(
+                name=f"{name}_{uuid4().hex}", data_type=sy.DataType.INT16, virtual=True
+            )
+            for name in ("level", "copy")
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-copy-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{level.name} -> {copy.name}"),
+        )
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        rack = client.racks.create(name=f"test-arc-copy-{uuid4()}")
+        device = client.labjack.devices.create(
+            sy.labjack.device.Device(
+                rack=rack.key,
+                name=f"T7 {uuid4()}",
+                serial=uuid4().int % (2**32 - 1) + 1,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T7,
+            )
+        )
+        task = client.tasks.create(
+            name=f"test-arc-copy-{uuid4()}",
+            type="labjack_read",
+            rack=rack.key,
+            config={
+                "device": str(device.key),
+                "channels": [
+                    {
+                        "key": "a",
+                        "type": "analog",
+                        "port": "AIN0",
+                        "range": 10,
+                        "channel": level.key,
+                    }
+                ],
+            },
+        )
+        edit = sy.channel.set(
+            sy.channel.SetPayload(path=["data_type"], value=sy.DataType.FLOAT64)
+        )
+        for programs in (
+            client.arcs.retrieve_affected_programs(channel=level.key, actions=[edit]),
+            client.arcs.retrieve_affected_programs(tasks=[task.key]),
+        ):
+            assert [p.record.key for p in programs.programs] == [str(arc.key)]
+            assert [c.refused for c in programs.programs[0].changes] == [True]
+        assert client.channels.retrieve(level.key).data_type == sy.DataType.INT16
+
+    def test_retrieve_affected_programs_of_missing_arc(self, client: sy.Synnax) -> None:
         """Should raise when the Arc does not exist."""
         with pytest.raises(sy.NotFoundError):
-            client.arcs.retrieve_unit_changes(arc=uuid4())
+            client.arcs.retrieve_affected_programs(arc=uuid4())
 
     def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
         """Should turn on auto start and keep the performance level."""

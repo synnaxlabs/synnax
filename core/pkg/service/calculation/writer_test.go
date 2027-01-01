@@ -915,23 +915,42 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		Describe("ChannelChanges with a corrected unit", func() {
+		// affected returns the calculations that the change of a stored channel to next
+		// affects, and the number of them that allowed hides.
+		affected := func(
+			ctx SpecContext, allowed bool, next channel.Channel,
+		) ([]channel.AffectedProgram, int) {
+			GinkgoHelper()
+			var prev channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(next.Key())).
+				Entry(&prev).
+				Exec(ctx, node.DB)).To(Succeed())
+			changes := channel.Changes{{Prev: prev, Next: next}}
+			return MustSucceed2(svc.AffectedBy(
+				ctx,
+				node.DB,
+				MustSucceed(svc.Retype(ctx, node.DB, changes)),
+				func(resource.ID) bool { return allowed },
+			))
+		}
+
+		Describe("AffectedBy with a corrected unit", func() {
 			// changes returns what changes once the unit of ch has the label text.
 			changes := func(
 				ctx SpecContext, ch channel.Key, text string,
-			) []channel.UnitEffect {
+			) []channel.AffectedProgram {
 				GinkgoHelper()
 				var stored channel.Channel
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(ch)).
 					Entry(&stored).
 					Exec(ctx, node.DB)).To(Succeed())
-				effects, hidden := MustSucceed2(svc.ChannelChanges(
+				effects, hidden := affected(
 					ctx,
-					node.DB,
+					true,
 					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
-					func(resource.ID) bool { return true },
-				))
+				)
 				Expect(hidden).To(BeZero())
 				return effects
 			}
@@ -941,7 +960,7 @@ var _ = Describe("Writer", func() {
 					HaveField("Changes", ConsistOf(matcher)),
 				))
 			}
-			otherNumbers := Equal(channel.UnitChange{
+			otherNumbers := Equal(channel.ProgramChange{
 				Message: "the calculation gives other numbers",
 			})
 
@@ -963,7 +982,7 @@ var _ = Describe("Writer", func() {
 				MustSucceed(output(ctx, "kept", "return in + 50"))
 				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
 				Expect(changes(ctx, in.Key(), "kPa")).To(effect("kept", Equal(
-					channel.UnitChange{
+					channel.ProgramChange{
 						Message: "converts each new sample from kPa to psi",
 					},
 				)))
@@ -983,7 +1002,7 @@ var _ = Describe("Writer", func() {
 				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
 					Set(ctx, &unknown)).To(Succeed())
 				Expect(changes(ctx, in.Key(), "V")).To(effect("plain", Equal(
-					channel.UnitChange{
+					channel.ProgramChange{
 						Message: "skips each new sample, since V does not convert to psi",
 					},
 				)))
@@ -1019,7 +1038,53 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		Describe("ChannelChanges with another unit", func() {
+		Describe("Another data type", func() {
+			decimals := func(ch channel.Channel) channel.Channel {
+				ch.DataType = telem.Float64T
+				return ch
+			}
+			var whole channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				whole = createChannel(ctx, channel.Channel{
+					Name: "whole", DataType: telem.Int16T, Virtual: true,
+				})
+			})
+
+			It("Should give each calculation after the channel its new type", func(
+				ctx SpecContext,
+			) {
+				once := MustSucceed(output(ctx, "once", "return whole * 2"))
+				twice := MustSucceed(output(ctx, "twice", "return once * 2"))
+				MustSucceed(output(ctx, "hot", "return twice > 5"))
+				changes := MustSucceed(svc.Retype(ctx, node.DB, channel.Changes{
+					{Prev: whole, Next: decimals(whole)},
+				}))
+				Expect(changes.Keys()).
+					To(Equal([]channel.Key{whole.Key(), once.Output, twice.Output}))
+				for _, c := range changes {
+					Expect(c.Prev.DataType).To(Equal(telem.Int16T))
+					Expect(c.Next.DataType).To(Equal(telem.Float64T))
+				}
+				Expect(affected(ctx, true, decimals(whole))).To(BeEmpty())
+			})
+
+			It("Should name a calculation that does not compile with it", func(
+				ctx SpecContext,
+			) {
+				once := MustSucceed(output(ctx, "once", "return whole * 2"))
+				MustSucceed(output(
+					ctx, "typed", "x i16 := once\nreturn x",
+				))
+				effects, _ := affected(ctx, true, decimals(whole))
+				Expect(effects).To(ConsistOf(SatisfyAll(
+					HaveField("Name", "typed"),
+					HaveField("Changes", ConsistOf(HaveField("Refused", BeTrue()))),
+				)))
+				Expect(stored(ctx, once.Key).Units).To(BeEmpty())
+			})
+		})
+
+		Describe("AffectedBy with another unit", func() {
 			var whole channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				whole = createChannel(ctx, channel.Channel{
@@ -1038,13 +1103,10 @@ var _ = Describe("Writer", func() {
 			// whole are in the unit that text names.
 			changes := func(
 				ctx SpecContext, text string, allowed bool,
-			) (map[string][]channel.UnitChange, int) {
+			) (map[string][]channel.ProgramChange, int) {
 				GinkgoHelper()
-				effects, hidden := MustSucceed2(svc.ChannelChanges(
-					ctx, node.DB, to(whole, text),
-					func(resource.ID) bool { return allowed },
-				))
-				byName := make(map[string][]channel.UnitChange, len(effects))
+				effects, hidden := affected(ctx, allowed, to(whole, text))
+				byName := make(map[string][]channel.ProgramChange, len(effects))
 				for _, e := range effects {
 					byName[e.Name] = e.Changes
 				}
@@ -1056,7 +1118,7 @@ var _ = Describe("Writer", func() {
 			) {
 				c := MustSucceed(output(ctx, "skips", "return whole + whole"))
 				byName, _ := changes(ctx, "V", true)
-				Expect(byName).To(Equal(map[string][]channel.UnitChange{"skips": {
+				Expect(byName).To(Equal(map[string][]channel.ProgramChange{"skips": {
 					{Message: "skips each new sample, since V does not convert to psi"},
 				}}))
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
@@ -1077,12 +1139,9 @@ var _ = Describe("Writer", func() {
 							Key: 1, Old: "V",
 						}, nil)
 					})).To(Succeed())
-					effects, _ := MustSucceed2(svc.ChannelChanges(
-						ctx, node.DB, to(back, "psi"),
-						func(resource.ID) bool { return true },
-					))
+					effects, _ := affected(ctx, true, to(back, "psi"))
 					Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
-						channel.UnitChange{
+						channel.ProgramChange{
 							Message: "skips each new sample, since psi " +
 								"does not convert to V",
 						},
@@ -1099,19 +1158,16 @@ var _ = Describe("Writer", func() {
 				label(ctx, out, "", "psi", nil)
 				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
 				Expect(out.UnitText()).To(Equal("psi"))
-				changesTo := func(text string) []channel.UnitChange {
+				changesTo := func(text string) []channel.ProgramChange {
 					GinkgoHelper()
-					effects, _ := MustSucceed2(svc.ChannelChanges(
-						ctx, node.DB, to(out, text),
-						func(resource.ID) bool { return true },
-					))
+					effects, _ := affected(ctx, true, to(out, text))
 					return lo.FlatMap(effects, func(
-						e channel.UnitEffect, _ int,
-					) []channel.UnitChange {
+						e channel.AffectedProgram, _ int,
+					) []channel.ProgramChange {
 						return e.Changes
 					})
 				}
-				Expect(changesTo("V")).To(ConsistOf(channel.UnitChange{
+				Expect(changesTo("V")).To(ConsistOf(channel.ProgramChange{
 					Message: `the calculation of channel "written" gives its results in ` +
 						"psi, which does not convert to V. Change the calculation, or " +
 						"correct the unit",
@@ -1141,11 +1197,9 @@ var _ = Describe("Writer", func() {
 				next := MustSucceed(channel.LabelUnitPayload{
 					Key: out.Unit, Unit: "V",
 				}.Handle(out))
-				effects, _ := MustSucceed2(svc.ChannelChanges(
-					ctx, node.DB, next, func(resource.ID) bool { return true },
-				))
+				effects, _ := affected(ctx, true, next)
 				Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
-					channel.UnitChange{
+					channel.ProgramChange{
 						Message: "writes each sample in psi, which does not convert to V",
 					},
 				))))

@@ -156,41 +156,42 @@ var _ = Describe("Units of a program", func() {
 		)
 
 		DescribeTable("SampleChanges with another unit",
-			func(prev, next string, before, after []channel.UnitUse, want string) {
-				var changes []channel.UnitChange
+			func(prev, next string, uses []channel.UnitUse, want string) {
+				var changes []channel.ProgramChange
 				if want != "" {
-					changes = []channel.UnitChange{{Message: want}}
+					changes = []channel.ProgramChange{{Message: want}}
 				}
-				Expect(channel.SampleChanges(in(prev), in(next), before, after)).
-					To(Equal(changes))
+				Expect(channel.Change{Prev: in(prev), Next: in(next)}.
+					SampleChanges(uses)).To(Equal(changes))
 			},
-			Entry("a unit that does not convert", "psi", "V", follows, psi,
+			Entry("a unit that does not convert", "psi", "V", follows,
 				"skips each new sample, since V does not convert to psi"),
-			Entry("a unit that converts", "psi", "bar", follows, psi, ""),
-			Entry("no unit", "psi", "", follows, psi, ""),
-			Entry("a program that follows the unit", "psi", "V", follows, follows, ""),
-			Entry("a program that skipped the samples before", "A", "V", psi, psi, ""),
+			Entry("a unit that converts", "psi", "bar", follows, ""),
+			Entry("no unit", "psi", "", follows, ""),
+			Entry("a program that names the unit", "psi", "V", psi,
+				"skips each new sample, since V does not convert to psi"),
+			Entry("a program that skipped the samples before", "A", "V", psi, ""),
 			Entry("a program from before the unit", "psi", "V",
-				[]channel.UnitUse{{Channel: a, Unit: ignored}},
 				[]channel.UnitUse{{Channel: a, Unit: ignored}},
 				"skips each new sample, since V does not convert to psi"),
 		)
 
 		DescribeTable("WriteChanges",
-			func(prev, next string, before, after []channel.UnitUse, want string) {
-				var changes []channel.UnitChange
+			func(prev, next string, uses []channel.UnitUse, want string) {
+				var changes []channel.ProgramChange
 				if want != "" {
-					changes = []channel.UnitChange{{Message: want}}
+					changes = []channel.ProgramChange{{Message: want}}
 				}
-				Expect(channel.WriteChanges(in(prev), in(next), before, after)).
-					To(Equal(changes))
+				Expect(channel.Change{Prev: in(prev), Next: in(next)}.
+					WriteChanges(uses)).To(Equal(changes))
 			},
-			Entry("a unit that does not convert", "psi", "V", follows, psi,
+			Entry("a unit that does not convert", "psi", "V", follows,
 				"writes each sample in psi, which does not convert to V"),
-			Entry("a unit that converts", "psi", "bar", follows, psi, ""),
-			Entry("no unit", "psi", "", follows, psi, ""),
-			Entry("a program that follows the unit", "psi", "V", follows, follows, ""),
-			Entry("a program that did not convert before", "A", "V", psi, psi, ""),
+			Entry("a unit that converts", "psi", "bar", follows, ""),
+			Entry("no unit", "psi", "", follows, ""),
+			Entry("a program that names the unit", "psi", "V", psi,
+				"writes each sample in psi, which does not convert to V"),
+			Entry("a program that did not convert before", "A", "V", psi, ""),
 		)
 
 		DescribeTable("SampleChanges with a corrected unit",
@@ -206,12 +207,12 @@ var _ = Describe("Units of a program", func() {
 						},
 					}
 				}
-				var changes []channel.UnitChange
+				var changes []channel.ProgramChange
 				if want != "" {
-					changes = []channel.UnitChange{{Message: want}}
+					changes = []channel.ProgramChange{{Message: want}}
 				}
-				Expect(channel.SampleChanges(in(has), in(corrected), uses, uses)).
-					To(Equal(changes))
+				Expect(channel.Change{Prev: in(has), Next: in(corrected)}.
+					SampleChanges(uses)).To(Equal(changes))
 			},
 			Entry("another unit of the program", [2]string{"psi", "bar"},
 				[2]string{"kPa", "bar"}, psi,
@@ -252,8 +253,8 @@ var _ = Describe("Units of a program", func() {
 				later:      "",
 				volts.Unit: "V",
 			}
-			uses := []channel.UnitUse{{Channel: a, Unit: later}}
-			Expect(channel.SampleChanges(none, volts, follows, uses)).To(BeNil())
+			Expect(channel.Change{Prev: none, Next: volts}.
+				SampleChanges([]channel.UnitUse{{Channel: a, Unit: later}})).To(BeNil())
 		})
 	})
 

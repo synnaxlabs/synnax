@@ -162,15 +162,17 @@ func (s *Service) retrieveChannels(
 	keys []channel.Key,
 ) ([]channel.Channel, error) {
 	var channels []channel.Channel
-	err := s.cfg.Channel.NewRetrieve().
+	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(lo.Uniq(keys)...)).
 		SkipMissingKeys().
 		Entries(&channels).
-		Exec(ctx, snap)
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
 	slices.SortFunc(channels, func(a, b channel.Channel) int {
 		return cmp.Compare(a.Key(), b.Key())
 	})
-	return channels, err
+	return channels, nil
 }
 
 // differs reports whether the numbers of u and other can differ.
