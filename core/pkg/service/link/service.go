@@ -227,9 +227,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // Connected notifies with the key of a link each time a connection of the link comes
-// up,
-// whichever Core opened it. Calls over the link work by then. The link waits for the
-// handler, so a handler must not block.
+// up, whichever Core opened it. Calls over the link work by then. The link waits for
+// the handler, so a handler must not block.
 func (s *Service) Connected() observe.Observable[Key] { return s.connected }
 
 // Changes returns the changes that c made to links.

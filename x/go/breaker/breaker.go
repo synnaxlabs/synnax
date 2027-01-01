@@ -110,8 +110,7 @@ func NewBreaker(configs ...Config) (Breaker, error) {
 func (b *Breaker) Wait(ctx context.Context) bool { return b.WaitOr(ctx, nil) }
 
 // WaitOr waits as Wait does, but no longer than until wake closes. It then returns
-// true,
-// and the next wait starts at the base interval again. A nil wake never closes.
+// true, and the next wait starts at the base interval again. A nil wake never closes.
 func (b *Breaker) WaitOr(ctx context.Context, wake <-chan struct{}) bool {
 	if ctx.Err() != nil ||
 		b.cfg.MaxRetries != InfiniteRetries && b.retryCount == b.cfg.MaxRetries {
