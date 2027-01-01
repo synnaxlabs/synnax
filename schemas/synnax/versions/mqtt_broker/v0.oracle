@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -148,6 +148,7 @@ Broker struct {
 
     @doc value     "is an MQTT broker that a rack connects to."
     @go entry      "mqtt_broker"
+    @go imex
     @go marshal
     @go migrate
     @resource type "mqtt_broker"
