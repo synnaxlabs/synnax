@@ -134,6 +134,12 @@ describe("Schematic editing", () => {
             color.set({ path: ["light"], value: xcolor.construct("#445566") }),
           ),
       );
+      // The schematic reads its colors from the cache of this client.
+      await waitFor(() =>
+        expect(client.colors.watch(key).getCached()).toMatchObject({
+          light: xcolor.construct("#445566"),
+        }),
+      );
       expect(drawn()).toEqual({});
     });
 
