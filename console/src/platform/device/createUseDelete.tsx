@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { task } from "@synnaxlabs/client";
+import { type resource, task } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { type Flux, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
@@ -20,6 +20,10 @@ export interface CreateUseDeleteParams {
   /** What the header of the dialog calls a device, such as "NI device". */
   type: string;
   icon: Icon.ReactElement;
+  /** What the dialog says that the delete does. */
+  description?: string;
+  /** Reads the tasks that use the devices. Defaults to those that name one of them. */
+  useTasks?: (devices: resource.ID[]) => Flux.Result<task.Task[]>;
   useUpdate: Flux.UseUpdate<string | string[]>;
 }
 
@@ -27,18 +31,25 @@ interface DeleteParams {
   devices: Tree.Resource[];
 }
 
+const useDirectTasks = (devices: resource.ID[]): Flux.Result<task.Task[]> =>
+  Task.useResultMultiple({ where: { devices } });
+
 /**
  * Returns a hook whose function opens a dialog that deletes devices. While a task uses
  * one of them, the dialog names the tasks and disables Delete.
  */
-export const createUseDelete = ({ type, icon, useUpdate }: CreateUseDeleteParams) => {
+export const createUseDelete = ({
+  type,
+  icon,
+  description,
+  useTasks = useDirectTasks,
+  useUpdate,
+}: CreateUseDeleteParams) => {
   const Delete = ({
     devices,
     close,
   }: Modals.ContentProps<DeleteParams, void>): ReactElement => {
-    const tasks = Task.useResultMultiple({
-      where: { devices: devices.map(({ id }) => id) },
-    });
+    const tasks = useTasks(devices.map(({ id }) => id));
     const { update: remove, variant } = useUpdate({ afterSuccess: () => close() });
     return (
       <UsedBy.DeleteLayout
@@ -48,6 +59,7 @@ export const createUseDelete = ({ type, icon, useUpdate }: CreateUseDeleteParams
         items={devices}
         users={(tasks.data ?? []).map(({ key }) => task.resourceID(key))}
         read={tasks}
+        description={description}
         remedy="Pick another device in each of these tasks first."
         busy={variant === "loading"}
         onDelete={() => remove(devices.map(({ id }) => id.key))}
