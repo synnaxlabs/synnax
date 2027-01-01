@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,6 +58,16 @@ var _ = Describe("ExpectGolden", func() {
 		write("in.oracle", "User struct {}")
 	})
 
+	It("Should let the schema import the other schemas of its folder", func() {
+		write(
+			"in.oracle",
+			"import \"schemas/unit\"\n\nUser struct {\n    u unit.Unit\n}",
+		)
+		write("unit.oracle", "Unit struct {}")
+		write("out.golden", golden)
+		ExpectGolden(dir, goldenPlugin)
+	})
+
 	It("Should fail with the lines that differ when the golden file is stale", func() {
 		write("out.golden", strings.Replace(golden, "var A = 1", "var A = 2", 1))
 		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, goldenPlugin) })).
@@ -72,6 +82,15 @@ var _ = Describe("ExpectGolden", func() {
 	It("Should fail when there is no golden file", func() {
 		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, goldenPlugin) })).
 			To(MatchError(ContainSubstring("out.golden is stale")))
+	})
+
+	It("Should fail when a generated Go file does not parse", func() {
+		broken := &mockPlugin{files: []plugin.File{
+			{Path: "out/a.go", Content: []byte("package a\n\nvar A =\n")},
+		}}
+		write("out.golden", "-- out/a.go --\npackage a\n\nvar A =\n")
+		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, broken) })).
+			To(MatchError(ContainSubstring("expected operand")))
 	})
 
 	It("Should write the golden file with the update flag", func() {

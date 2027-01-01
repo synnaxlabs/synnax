@@ -1865,6 +1865,48 @@ var _ = Describe("Read", func() {
 		})
 
 		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"a lost block took the last stamps of a group of equal stamps",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 0, 0))
+				root.pointers(1, old{7, 8, 1, 0, 32})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c", "d"))
+				root.pointers(2, old{7, 8, 1, 0, 20})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(10)),
+				)))
+			},
+		)
+
+		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"the index lost an uncounted number of stamps after its last good one",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 9))
+				root.pointers(1, old{7, 8, 1, 0, 24})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c"))
+				root.pointers(2, old{7, 8, 1, 0, 15})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(5)),
+				)))
+			},
+		)
+
+		It(
 			"Should count the samples of a variable-type pointer whose bytes are too few "+
 				"for the stamps of its index pointer",
 			func() {
@@ -1980,6 +2022,21 @@ var _ = Describe("Read", func() {
 					HaveField("Samples", uint32(6)),
 				)))
 			})
+
+		It("Should not count a data record from an end that its index does not reach, "+
+			"where a sector edge tore its start", func() {
+			root.channel(idx(1))
+			// The index record is from before the write that added the stamp at 344.
+			root.file(1, 1, stamps(342, 344))
+			root.pointers(1, old{341, 343, 1, 0, 8})
+			root.channel(data(telem.Int64T))
+			root.file(2, 1, telem.NewSeriesV[int64](342, 344).Data)
+			// A sector of zeros holds the first 59 records, and a sector edge splits
+			// the start of the last one.
+			root.pointers(2, append(make([]old, 59), old{341, 345, 1, 0, 16})...)
+			s, _ := read()
+			Expect(s.Channels).To(HaveLen(1))
+		})
 
 		It("Should log each record that a power cut left as zeros", func() {
 			root.channel(idx(1))

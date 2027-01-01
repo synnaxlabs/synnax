@@ -397,6 +397,37 @@ TEST_F(SessionsTest, RefusesSecondBusOnInterface) {
     ASSERT_NIL_P(this->open(other));
 }
 
+/// @brief it should verify a bus that a task has open, and refuse one on the interface
+/// of another bus, without a port.
+TEST_F(SessionsTest, VerifiesBusWithoutPort) {
+    const auto other = props("brakes");
+    ASSERT_NIL(this->sessions.verify(this->bus));
+    ASSERT_NIL(this->sessions.verify(other));
+    ASSERT_EQ(this->backend->opens(), 0U);
+    const auto session = this->acquire();
+    ASSERT_NIL(this->sessions.verify(this->bus));
+    const auto err = this->sessions.verify(other);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The CAN bus 'engine' has interface can0 open. Two buses cannot share one "
+        "interface. Change the interface of one of them."
+    );
+    ASSERT_EQ(this->backend->opens(), 1U);
+    this->backend->fail_verify(MISSING_ERROR);
+    ASSERT_OCCURRED_AS(this->sessions.verify(this->bus), MISSING_ERROR);
+}
+
+/// @brief it should let a task on another bus open the interface during a verify.
+TEST_F(SessionsTest, VerifyRefusesNoTaskOfOtherBus) {
+    std::shared_ptr<Session> session;
+    this->backend->on_verify([this, &session] {
+        session = ASSERT_NIL_P(this->open(props("brakes")));
+    });
+    ASSERT_NIL(this->sessions.verify(this->bus));
+    ASSERT_NE(session, nullptr);
+}
+
 /// @brief it should tell the interfaces of one Kvaser adapter apart, and refuse a
 /// second bus on one of them.
 TEST_F(SessionsTest, RefusesSecondBusOnKvaserInterface) {

@@ -45,15 +45,19 @@ import { Panel } from "@/app/panel";
 import { Settings } from "@/app/settings";
 import { Tree } from "@/app/tree";
 import { Window } from "@/app/window";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { Modals } from "@/platform/modals";
 import { focusResource } from "@/platform/panel/testutil";
+import { createTestRange } from "@/platform/range/testutil";
 import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   clickAndSettle,
   type ConsolePreloadedState,
   createConsoleWrapper,
+  getBySelector,
   installPortalRoot,
+  openContextMenu,
   renderSuspended,
   renderWithConsole,
   type TestStore,
@@ -222,6 +226,27 @@ describe("Window in the main window", () => {
       expect(workspace.querySelector(`:scope > ${RAIL}`)).not.toBeNull();
     },
   );
+
+  it("should give the range menu of the search palette the items of the integrations", async () => {
+    await createSiftEnvironment(client);
+    const range = await createTestRange(client);
+    await renderConnected("web");
+    fireEvent.click(getBySelector<HTMLElement>(document, ".console-palette__btn"));
+    const input = await waitFor(() =>
+      getBySelector<HTMLInputElement>(document, ".console-palette__input input"),
+    );
+    fireEvent.change(input, { target: { value: range.name } });
+    await openContextMenu(() => {
+      const result = screen
+        .getAllByRole("option")
+        .find(({ textContent }) => textContent?.includes(range.name));
+      assert(result != null);
+      return result;
+    });
+    expect(
+      await screen.findByRole("menuitem", { name: "Upload to Sift" }),
+    ).toBeTruthy();
+  });
 
   it("should span the top bar across the window on macOS desktop", async () => {
     const workspace = await renderPrimary("tauri");

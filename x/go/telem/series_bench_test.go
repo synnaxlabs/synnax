@@ -119,3 +119,34 @@ func loopValidate(b *testing.B, s telem.Series) {
 		}
 	}
 }
+
+func BenchmarkDownsample(b *testing.B) {
+	for _, dataType := range []telem.DataType{
+		telem.Uint8T,
+		telem.Int16T,
+		telem.Float32T,
+		telem.Float64T,
+		telem.UUIDT,
+	} {
+		density := int(dataType.Density())
+		for _, samples := range []int{10, 1000, 100000} {
+			for _, factor := range []uint32{2, 10} {
+				for _, offset := range []int{0, 1} {
+					// One extra byte leaves the samples unaligned, as in a decoded
+					// frame.
+					data := make([]byte, samples*density+offset)[offset:]
+					s := telem.Series{DataType: dataType, Data: data}
+					b.Run(fmt.Sprintf(
+						"%s/samples=%d/factor=%d/offset=%d",
+						dataType, samples, factor, offset,
+					), func(b *testing.B) {
+						b.ReportAllocs()
+						for b.Loop() {
+							s.Downsample(factor)
+						}
+					})
+				}
+			}
+		}
+	}
+}

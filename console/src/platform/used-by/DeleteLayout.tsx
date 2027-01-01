@@ -26,6 +26,8 @@ export interface DeleteLayoutProps {
   users: resource.ID[];
   /** The read of the users. Delete waits until it succeeds. */
   read: { variant: status.Variant; status: status.Status };
+  /** What the delete does, which shows while no record uses the items. */
+  description?: string;
   /** How the user ends the uses, which shows while there are any. */
   remedy: string;
   /** The delete is on its way. */
@@ -45,6 +47,7 @@ export const DeleteLayout = ({
   items,
   users,
   read,
+  description = "This action cannot be undone.",
   remedy,
   busy,
   onDelete,
@@ -62,7 +65,7 @@ export const DeleteLayout = ({
       title={title}
       icon={icon}
       message={message}
-      description={inUse ? remedy : "This action cannot be undone."}
+      description={inUse ? remedy : description}
       confirm={{
         label: "Delete",
         variant: busy ? "loading" : "error",

@@ -7,35 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type http, type secret, type Synnax, TimeSpan } from "@synnaxlabs/client";
+import { type Synnax, TimeSpan } from "@synnaxlabs/client";
+import * as z from "zod";
 
 import { SCAN_TYPE } from "@/feature/http/device/scan";
 import type { FormValues } from "@/feature/http/server/queries";
 import { Device } from "@/platform/device";
-import type { Secret } from "@/platform/secret";
-
-const authSecret = (auth: http.auth.Auth): secret.Key | undefined => {
-  switch (auth.type) {
-    case "bearer":
-      return auth.token;
-    case "basic":
-      return auth.password;
-    case "api_key_header":
-    case "api_key_query_param":
-      return auth.key;
-    default:
-      return undefined;
-  }
-};
-
-/**
- * @returns the secrets and certificates that the Driver reads to connect to server:
- * the secret of its login, and the client certificate of its TLS transport.
- */
-const grantSources = ({ auth, transport }: FormValues): Secret.GrantSources => ({
-  secrets: [authSecret(auth)],
-  certificates: [transport.type === "tls" ? transport.clientCertificate : undefined],
-});
+import { HTTP } from "@/platform/http";
 
 // The Driver waits at most this long for the health check, as its scan task runs one
 // command at a time.
@@ -58,6 +36,18 @@ export const testConnection = async (
   await Device.testConnection(
     client,
     { type: SCAN_TYPE, rack: server.rack },
-    { timeout: wait.add(MARGIN), args: { server }, sources: grantSources(values) },
+    { timeout: wait.add(MARGIN), args: { server }, sources: HTTP.grantSources(values) },
   );
 };
+
+const healthCheckFailureZ = z.object({
+  cause: z.object({
+    details: z.object({ data: z.object({ healthCheckFailed: z.literal(true) }) }),
+  }),
+});
+
+/**
+ * @returns whether the server answered and took the login, but failed the health check.
+ */
+export const isHealthCheckFailure = (error: unknown): boolean =>
+  healthCheckFailureZ.safeParse(error).success;

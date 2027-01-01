@@ -39,8 +39,8 @@ func (w Writer) By(creator resource.ID) Writer {
 // Create stores a new API key for subject and returns it with the full key, which is
 // the only copy of its secret. A lifetime counts from the key's Created time, and an
 // expiry with no variant is the longest the service allows. It returns a validation
-// error when name is empty, subject is invalid, a lifetime is not positive, a time is
-// not in the future, or either is past the maximum lifetime.
+// error when name is empty or has whitespace at an end, subject is invalid, a lifetime
+// is not positive, a time is not in the future, or either is past the maximum lifetime.
 func (w Writer) Create(
 	ctx context.Context,
 	subject resource.ID,
