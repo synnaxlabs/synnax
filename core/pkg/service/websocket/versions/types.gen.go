@@ -20,3 +20,6 @@ type ReadConfig = v0.ReadConfig
 // WriteConfig configures a WebSocket write task, which sends ICD messages on a
 // WebSocket connection from the commands of channels.
 type WriteConfig = v0.WriteConfig
+
+// ScanConfig configures the WebSocket scan task, which carries no settings.
+type ScanConfig = v0.ScanConfig

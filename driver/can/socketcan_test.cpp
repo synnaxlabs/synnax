@@ -897,6 +897,30 @@ synnax::can::bus::Bus bus_at(const std::uint32_t bitrate) {
 }
 }
 
+/// @brief it should verify an interface that it can set up, and change nothing.
+TEST_F(SetupTest, VerifiesInterfaceThatItCanSetUp) {
+    ASSERT_NIL(this->backend->verify(bus_at(250000)));
+    EXPECT_TRUE(this->changes.empty());
+    ASSERT_NIL(this->open_bus(bus_at(250000)));
+    this->changes.clear();
+    ASSERT_NIL(this->backend->verify(bus_at(500000)));
+    EXPECT_TRUE(this->changes.empty());
+}
+
+/// @brief it should give the error of check for an interface that someone else set up
+/// with other settings, or took down.
+TEST_F(SetupTest, VerifyGivesErrorOfCheck) {
+    this->link.bitrate = 250000;
+    for (const bool up: {true, false}) {
+        this->link.up = up;
+        const auto expected = check(this->link, bus_at(500000));
+        const auto err = this->backend->verify(bus_at(500000));
+        ASSERT_OCCURRED_AS(err, expected);
+        EXPECT_EQ(err.data(), expected.data());
+    }
+    EXPECT_TRUE(this->changes.empty());
+}
+
 /// @brief it should give an interface that nobody set up the settings of the bus, and
 /// bring it up once.
 TEST_F(SetupTest, SetsUpUntouchedInterface) {

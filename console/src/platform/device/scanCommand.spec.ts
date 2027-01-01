@@ -32,10 +32,10 @@ const createScanner = async (): Promise<{
   return { scanner: { type: TYPE, rack: rack.key }, scan };
 };
 
-describe("sendScanCommand", () => {
-  const secrets: secret.Key[] = [];
-  afterAll(async () => await client.secrets.delete(secrets));
+const secrets: secret.Key[] = [];
+afterAll(async () => await client.secrets.delete(secrets));
 
+describe("sendScanCommand", () => {
   it("should send the args and return the reply, a failure included", async () => {
     const { scanner, scan } = await createScanner();
     const { answered } = await answerNextCommand(client, scan, {
@@ -99,5 +99,51 @@ describe("testConnection", () => {
       message: "Failed to connect to server",
       description: "The server refused the connection.",
     });
+  });
+});
+
+describe("testDevice", () => {
+  const address = { host: "10.0.0.7", port: 5030 };
+
+  it("should test a new device with no key", async () => {
+    const { scanner, scan } = await createScanner();
+    const { answered } = await answerNextCommand(client, scan);
+    const device = { name: "Stand 3 PLC", rack: scanner.rack, address };
+    await Device.testDevice(client, TYPE, { key: "", ...device });
+    expect(await answered).toMatchObject({ type: "test_connection", args: { device } });
+    expect((await answered).args?.device).not.toHaveProperty("key");
+  });
+
+  it("should test a stored device with its key and no status", async () => {
+    const { scanner, scan } = await createScanner();
+    const { answered } = await answerNextCommand(client, scan);
+    const device = { key: "stored", rack: scanner.rack, address };
+    await Device.testDevice(client, TYPE, {
+      ...device,
+      status: { message: "Connected" },
+    });
+    expect((await answered).args).toEqual({ device });
+  });
+
+  it("should send a grant when the connection reads a secret", async () => {
+    const { scanner, scan } = await createScanner();
+    const { key } = await createSecret(client, secrets);
+    const { answered } = await answerNextCommand(client, scan);
+    const device = { key: "", rack: scanner.rack, address };
+    await Device.testDevice(client, TYPE, device, { secrets: [key] });
+    expect((await answered).args).toEqual({ grant: expect.any(String) });
+  });
+
+  it("should throw the reason that the connection fails", async () => {
+    const { scanner, scan } = await createScanner();
+    const failure = {
+      message: "Failed to connect to server",
+      description: "The server refused the connection.",
+    };
+    await answerNextCommand(client, scan, { variant: "error", ...failure });
+    const device = { key: "", rack: scanner.rack, address };
+    await expect(Device.testDevice(client, TYPE, device)).rejects.toMatchObject(
+      failure,
+    );
   });
 });
