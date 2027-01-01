@@ -38,13 +38,17 @@ func firstOperandHint[N, T antlr.ParserRuleContext](
 	if !ok {
 		return ctx.Hint
 	}
+	for i, op := range operatorTokens(ctx.AST) {
+		if (op == "*" || op == "/") &&
+			ctx.TypeMap[operands[i+1]].Unwrap().Unit != nil {
+			// The unit of the product is not the unit of a factor.
+			own := ctx.TypeMap[operands[0]].Unwrap().Unit
+			resolved = types.WithUnit(resolved, own)
+		}
+	}
 	if resolved.Kind == types.KindVariable ||
 		lo.EveryBy(operands[1:], func(op T) bool { return literalOnly(ctx, op) }) {
-		hint := ctx.Hint
-		if hint.IsNumeric() {
-			hint.Unit = resolved.Unit
-		}
-		return hint
+		return types.WithUnit(ctx.Hint, resolved.Unit)
 	}
 	return resolved
 }

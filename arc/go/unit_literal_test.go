@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -231,18 +231,21 @@ var _ = Describe("Unit literals in arithmetic", func() {
 		),
 	)
 
-	DescribeTable(
-		"Should scale a float expression one time",
-		func(ctx SpecContext, body string, expected float64) {
-			got := run(ctx, `
+	expectF64 := func(ctx SpecContext, body string, expected float64) {
+		GinkgoHelper()
+		got := run(ctx, `
 			func check() {v f64} f64 {
 				`+body+`
 			}
 			x -> check() -> out`, telem.Float64T)
-			Expect(
-				got.Unmarshal[float64](),
-			).To(HaveExactElements(BeNumerically("~", expected, 1e-3)))
-		},
+		Expect(
+			got.Unmarshal[float64](),
+		).To(HaveExactElements(BeNumerically("~", expected, 1e-3)))
+	}
+
+	DescribeTable(
+		"Should scale a float expression one time",
+		expectF64,
 		Entry("a time", "s f64 ms := 1s * 2\nreturn f64(s)", 2000.0),
 		Entry("a quotient of a time", "s f64 ms := 1s / 2\nreturn f64(s)", 500.0),
 		Entry("a pressure", "s f64 kPa := 1MPa * 2\nreturn f64(s)", 2000.0),
@@ -255,6 +258,34 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"s series f64 ms := [1ms]\ns = s + [2] * 1s\nreturn f64(s[0])",
 			2001.0,
 		),
+	)
+
+	DescribeTable(
+		"Should read a factor in its own unit",
+		expectF64,
+		Entry("a percent of a percent", "return f64(50pct * 50pct)", 2500.0),
+		Entry("a mass times an angle", "return f64(10.0kg * 2.5rev)", 25.0),
+		Entry("a count over an angle", "return f64(0.5count / -3.0rev)", -0.5/3),
+		Entry("a product in parentheses",
+			"return f64(2 * (50pct * 50pct))", 5000.0),
+		Entry("a percent of a variable",
+			"p := 50.0pct\nreturn f64(50pct * p)", 2500.0),
+		Entry("a percent of a series",
+			"xs := 50pct * [50.0pct]\nreturn f64(xs[0])", 2500.0),
+		Entry("a power", "return f64(50pct ^ 2)", 2500.0),
+		Entry("a power in a product", "return f64(50pct ^ 2 * 2)", 5000.0),
+		Entry("a power of a product in a series",
+			"xs := (2kg * 50pct) ^ 2 * [1.0m]\nreturn f64(xs[0])", 10000.0),
+		Entry("a power beside a product",
+			"p := 50.0pct\nreturn f64(p * p + 50pct ^ 2)", 5000.0),
+	)
+
+	DescribeTable(
+		"Should read a literal in the unit of its chain",
+		expectF64,
+		Entry("a remainder and a factor with no unit",
+			"return f64(2bar % 3 * 10 % 100kPa)", 20.0),
+		Entry("a sum", "return f64(2bar + 50kPa)", 250.0),
 	)
 
 	It("Should scale a top-level variable one time", func(ctx SpecContext) {
