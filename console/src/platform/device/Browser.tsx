@@ -261,28 +261,39 @@ export const Browser = <N extends BrowserNode>({
       store.setItem(result.nodes);
       if (result.children != null)
         for (const nodes of result.children.values()) store.setItem(nodes);
-      const additions = createTreeNodes(result.nodes, result.children);
+      let additions = createTreeNodes(result.nodes, result.children);
       if (parent == null) {
         loadedRef.current = new Set(result.children?.keys());
         setLoading(false);
         setTreeNodes(additions);
         return;
       }
-      // A new child replaces the old one and what was under it. A node with a warning
-      // stays unloaded, so opening it again tries the missing children again.
-      const added = new Set(result.nodes.map(({ key }) => key));
-      const replaced = new Set<string>();
-      collectKeys(
-        Tree.findNode({
-          tree: treeNodesRef.current,
-          key: parent.key,
-        })?.children?.filter(({ key }) => added.has(key)),
-        replaced,
+      // Only a node with a warning loads again. A child that is already there keeps
+      // what is under it, since the user can have it open. A warning leaves the
+      // parent unloaded, so opening it again tries the missing children again.
+      const previous = new Map(
+        Tree.findNode({ tree: treeNodesRef.current, key: parent.key })?.children?.map(
+          (child) => [child.key, child],
+        ),
       );
+      const kept = new Set<string>();
+      const replaced = new Set<string>();
+      additions = additions.map((node) => {
+        const old = previous.get(node.key);
+        if (old == null) return node;
+        const loaded =
+          loadedRef.current.has(old.key) || (old.children?.length ?? 0) > 0;
+        if (node.children != null && old.children != null && loaded) {
+          kept.add(node.key);
+          return { ...node, children: old.children };
+        }
+        collectKeys([old], replaced);
+        return node;
+      });
       loadedRef.current = new Set([
         ...[...loadedRef.current].filter((key) => !replaced.has(key)),
         ...(result.warning == null ? [parent.key] : []),
-        ...(result.children?.keys() ?? []),
+        ...[...(result.children?.keys() ?? [])].filter((key) => !kept.has(key)),
       ]);
       // A new load of a node above can drop the parent before its children load.
       const tree = Tree.setNode({

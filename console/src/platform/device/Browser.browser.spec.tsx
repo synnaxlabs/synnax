@@ -205,6 +205,40 @@ describe("Browser", () => {
     expect(items()).toEqual(["Tank", "Valve", "Pump"]);
   });
 
+  it("should keep what is under a child when a node with a warning loads again", async () => {
+    const answers: Record<string, Result[]> = {
+      "": [{ nodes: [{ key: "tank", name: "Tank" }] }],
+      tank: [
+        { nodes: [{ key: "valve", name: "Valve" }], warning: "Partial" },
+        {
+          nodes: [
+            { key: "valve", name: "Valve" },
+            { key: "pump", name: "Pump" },
+          ],
+        },
+      ],
+      valve: [{ nodes: [{ key: "seal", name: "Seal", leaf: true }] }],
+    };
+    const browsed: string[] = [];
+    await renderBrowser(async (_, parent) => {
+      browsed.push(parent?.key ?? "");
+      return answers[parent?.key ?? ""].shift()!;
+    });
+    fireEvent.click(await screen.findByText("Tank"));
+    fireEvent.click(await screen.findByText("Valve"));
+    await screen.findByText("Seal");
+    fireEvent.click(screen.getByText("Tank"));
+    await waitFor(() => expect(screen.queryByText("Valve")).toBeNull());
+    fireEvent.click(screen.getByText("Tank"));
+    await screen.findByText("Pump");
+    expect(items()).toEqual(["Tank", "Valve", "Seal", "Pump"]);
+    fireEvent.click(screen.getByText("Valve"));
+    await waitFor(() => expect(screen.queryByText("Seal")).toBeNull());
+    fireEvent.click(screen.getByText("Valve"));
+    await screen.findByText("Seal");
+    expect(browsed).toEqual(["", "tank", "valve", "tank"]);
+  });
+
   it("should load a node once when it opens again before it loads", async () => {
     const tank = Promise.withResolvers<Result>();
     const browsed: string[] = [];
