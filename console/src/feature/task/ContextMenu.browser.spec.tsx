@@ -63,7 +63,7 @@ describe("Task.ContextMenu", () => {
 
   it("should copy a link to the task", async () => {
     const writeText = stubClipboardWriteText();
-    const core = createCore("Alpha", { clusterKey: "cluster-1" });
+    const core = createCore("Alpha");
     const t = await createTask();
     const { wrapper } = await createConsoleWrapper({
       client,
@@ -78,9 +78,7 @@ describe("Task.ContextMenu", () => {
     const copy = await openSubmenu("Copy");
     fireEvent.click(within(copy).getByRole("menuitem", { name: "Link" }));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(
-        Link.create("cluster-1", task.resourceID(t.key)),
-      ),
+      expect(writeText).toHaveBeenCalledWith(Link.create(core, task.resourceID(t.key))),
     );
   });
 
