@@ -26,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Style]
 	named      group.NamedTable[Key, *Style]
+	handled    group.HandledTable[Key, *Style]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -48,6 +49,9 @@ func (w Writer) create(ctx context.Context, s *Style) error {
 		s.Key = uuid.New()
 	}
 	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
@@ -81,6 +85,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, s *Style) (*Style, error) {
 			next, err := Reduce(*s, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

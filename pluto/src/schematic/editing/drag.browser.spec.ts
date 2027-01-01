@@ -41,6 +41,7 @@ import {
   tank,
   tap,
   toFlow,
+  toScreen,
   valve,
   zoomOut,
 } from "@/schematic/editing/testutil";
@@ -158,6 +159,48 @@ describe("Schematic editing", () => {
       expect(toFlow(port("b", "1")).y).toBeCloseTo(target);
       await waitFor(async () => expect((await positionOf(s, "b")).y).not.toBe(300));
     });
+
+    it.each([BOX, HANDLES, PARTNER])(
+      "should keep the label of a symbol in place through a drag in $mode mode",
+      async (snap) => {
+        const s = await renderSchematic(
+          [
+            valve("a", { x: 100, y: 100 }),
+            { ...valve("b", { x: 400, y: 300 }), name: "Main valve" },
+          ],
+          [pipe("e", ["a", "2"], ["b", "1"])],
+          [],
+          { snap },
+        );
+        const LABEL = `.react-flow__node[data-id="b"] .${CSS.BE("symbol", "label")}`;
+        await waitFor(() => expect(query(LABEL).textContent).toBe("Main valve"));
+        const offset = (): xy.XY =>
+          xy.sub(toFlow(center(query(LABEL))), toFlow(port("b", "1")));
+        const before = offset();
+        const from = body("b");
+        const lead = { x: 0, y: 6 };
+        // The port of b ends 4 px off the line through the port of a.
+        const to = toScreen(
+          xy.translate(toFlow(xy.translate(from, lead)), {
+            x: 17,
+            y: toFlow(port("a", "2")).y - toFlow(port("b", "1")).y + 4,
+          }),
+        );
+        await step("pointerdown", from, 1);
+        await step("pointermove", xy.translate(from, lead), 1);
+        await glide(xy.translate(from, lead), to, 1);
+        const guide = document.querySelector(".pluto-diagram__snap-guide--x");
+        expect(guide != null).toBe(snap.mode === "partner");
+        expect(xy.distance(offset(), before)).toBeLessThan(0.1);
+        await step("pointerup", to, 0);
+        await waitFor(async () => {
+          const { x } = await positionOf(s, "b");
+          expect(x).not.toBe(400);
+          expect(onGrid(x)).toBe(true);
+        });
+        expect(xy.distance(offset(), before)).toBeLessThan(0.1);
+      },
+    );
 
     it("should snap through three tees to the far port and keep each pipe straight", async () => {
       const s = await renderSchematic(

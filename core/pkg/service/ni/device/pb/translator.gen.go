@@ -31,6 +31,7 @@ import (
 // DeviceToPB converts Device to Device.
 func DeviceToPB(r device.Device) (*Device, error) {
 	pb := &Device{
+		Handle:       r.Handle,
 		Rack:         uint32(r.Rack),
 		Name:         r.Name,
 		ResourceName: r.ResourceName,
@@ -84,6 +85,7 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	if err != nil {
 		return device.Device{}, err
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.ResourceName = pb.ResourceName
@@ -311,6 +313,13 @@ func WhereToPB(r device.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -405,6 +414,13 @@ func WhereFromPB(pb *Where) (device.Where, error) {
 			return device.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return device.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

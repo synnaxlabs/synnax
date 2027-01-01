@@ -31,6 +31,7 @@ type Writer struct {
 	tx         gorp.Tx
 	tbl        *gorp.Table[Key, *Table]
 	named      group.NamedTable[Key, *Table]
+	handled    group.HandledTable[Key, *Table]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -57,19 +58,26 @@ func (w Writer) Create(ctx context.Context, t *Table) error {
 		t.Key = uuid.New()
 	}
 	return w.write(ctx, t, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, t, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, t)
 	})
 }
 
-// replace gives t the key of the stored table id and writes t in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives t the key and the handle of the stored table id and writes t in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, t *Table) (err error) {
 	if t.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	return group.SiblingError(w.write(ctx, t, w.tbl.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Table](t.Key)).
-		Change(func(gorp.Context, *Table) *Table { return t }).
+		Change(func(_ gorp.Context, stored *Table) *Table {
+			t.Handle = stored.Handle
+			return t
+		}).
 		Exec))
 }
 
@@ -213,6 +221,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
 			next, err := reduceBatch(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement

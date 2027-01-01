@@ -42,7 +42,7 @@ export const stack = (def: DiagramDef): DiagramDef => {
   const contentWidth = Math.max(...rankWidths);
   const nodes: NodeDef[] = [];
   let top = PADDING;
-  ranks.forEach((rank, i) => {
+  for (const [i, rank] of ranks.entries()) {
     const height = Math.max(...rank.map(({ h, narrowHeight }) => narrowHeight ?? h));
     let left = PADDING + (contentWidth - rankWidths[i]) / 2;
     for (const node of rank) {
@@ -51,7 +51,7 @@ export const stack = (def: DiagramDef): DiagramDef => {
       left += w + SIBLING_GAP;
     }
     top += height + RANK_GAP;
-  });
+  }
   return {
     ...def,
     viewBox: `0 0 ${contentWidth + 2 * PADDING} ${top - RANK_GAP + PADDING}`,

@@ -172,11 +172,12 @@ func PortToPB(r port.Port) (*Port, error) {
 		return nil, err
 	}
 	pb := &Port{
-		Rack: uint32(r.Rack),
-		Name: r.Name,
-		Path: r.Path,
-		Key:  r.Key.String(),
-		Line: lineVal,
+		Handle: r.Handle,
+		Rack:   uint32(r.Rack),
+		Name:   r.Name,
+		Path:   r.Path,
+		Key:    r.Key.String(),
+		Line:   lineVal,
 	}
 	if r.Status != nil {
 		var err error
@@ -213,6 +214,7 @@ func PortFromPB(pb *Port) (port.Port, error) {
 			return port.Port{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Path = pb.Path
@@ -418,6 +420,13 @@ func WhereToPB(r port.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -474,6 +483,13 @@ func WhereFromPB(pb *Where) (port.Where, error) {
 			return port.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return port.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
