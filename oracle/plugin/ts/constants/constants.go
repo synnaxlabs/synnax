@@ -65,8 +65,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		req,
 		"ts",
 		p.Options.FilenamePattern,
-		fileTemplate,
-		func(path string, constants []resolution.Constant) any {
+		func(path string, constants []resolution.Constant) ([]byte, error) {
 			w := writer{
 				Manager: imports.NewManager(),
 				table:   req.Resolutions,
@@ -76,7 +75,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			for _, k := range constants {
 				data.Constants = append(data.Constants, w.constant(k))
 			}
-			return data
+			return plugin.Render(fileTemplate, data)
 		},
 	)
 }

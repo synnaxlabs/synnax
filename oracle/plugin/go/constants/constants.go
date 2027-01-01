@@ -61,8 +61,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		req,
 		"go",
 		p.Options.FilenamePattern,
-		fileTemplate,
-		func(path string, constants []resolution.Constant) any {
+		func(path string, constants []resolution.Constant) ([]byte, error) {
 			data := templateData{
 				Package: naming.DerivePackageName(path),
 				Constants: lo.Map(
@@ -72,7 +71,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 					},
 				),
 			}
-			return data
+			return plugin.Render(fileTemplate, data)
 		},
 	)
 }

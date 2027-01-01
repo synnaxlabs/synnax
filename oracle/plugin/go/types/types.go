@@ -12,6 +12,7 @@
 package types
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"math"
@@ -600,11 +601,13 @@ func (f *goFile) render(
 		}
 		data.Decls = append(data.Decls, decl)
 	}
-	content, err := plugin.Render(fileTemplate, data)
-	if err != nil {
+	// A direct Execute lets the exports check see that the template calls the import
+	// methods, which plugin.Render hides behind any.
+	var buf bytes.Buffer
+	if err := fileTemplate.Execute(&buf, data); err != nil {
 		return nil, nil, err
 	}
-	return content, data.Conflicts(), nil
+	return buf.Bytes(), data.Conflicts(), nil
 }
 
 // templateData returns the template data of the file, with no declarations yet.

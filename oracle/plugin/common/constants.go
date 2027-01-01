@@ -12,7 +12,6 @@ package common
 import (
 	"cmp"
 	"slices"
-	"text/template"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -20,13 +19,12 @@ import (
 )
 
 // GenerateConstants returns a file named filename in each lang output path that holds
-// a constant of req, sorted by path. The file is tmpl executed with the data that
-// data returns for the path and its constants.
+// a constant of req, sorted by path. render returns the content of the file of the
+// path and its constants.
 func GenerateConstants(
 	req *plugin.Request,
 	lang, filename string,
-	tmpl *template.Template,
-	data func(path string, constants []resolution.Constant) any,
+	render func(path string, constants []resolution.Constant) ([]byte, error),
 ) (*plugin.Response, error) {
 	resp := &plugin.Response{}
 	byPath := lo.GroupBy(
@@ -35,7 +33,7 @@ func GenerateConstants(
 	)
 	delete(byPath, "")
 	for path, constants := range byPath {
-		content, err := plugin.Render(tmpl, data(path, constants))
+		content, err := render(path, constants)
 		if err != nil {
 			return nil, err
 		}

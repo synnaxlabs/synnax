@@ -12,6 +12,7 @@
 package constants
 
 import (
+	"bytes"
 	"cmp"
 	"text/template"
 
@@ -61,8 +62,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		req,
 		"cpp",
 		p.Options.FilenamePattern,
-		fileTemplate,
-		func(path string, constants []resolution.Constant) any {
+		func(path string, constants []resolution.Constant) ([]byte, error) {
 			f := file{
 				path:     path,
 				table:    req.Resolutions,
@@ -76,7 +76,13 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				),
 				Manager: f.includes,
 			}
-			return data
+			// A direct Execute lets the exports check see that the template calls the
+			// include methods, which plugin.Render hides behind any.
+			var buf bytes.Buffer
+			if err := fileTemplate.Execute(&buf, data); err != nil {
+				return nil, err
+			}
+			return buf.Bytes(), nil
 		},
 	)
 }
