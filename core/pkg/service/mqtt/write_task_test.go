@@ -804,6 +804,8 @@ var _ = Describe("Write task", func() {
 			// heldCallTimeout.
 			Eventually(held.returned).Should(BeClosed())
 			Eventually(stopped).Should(Receive(BeNil()))
+			Eventually(func() []string { return payloads("plant/held") }).
+				Should(ContainElement(`{"v":1}`))
 		},
 	)
 

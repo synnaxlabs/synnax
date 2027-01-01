@@ -41,9 +41,10 @@ const (
 	maxReconnectInterval = 30 * time.Second
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
 	disconnectQuiesce = 250 * time.Millisecond
-	// stateTimeout bounds the offline STATE message of a connection that stops, and the
-	// NDEATH message of an edge node that stops. A session ends this time after its
-	// context, so a blocked client cannot hold a stop or an edit of the broker longer.
+	// stateTimeout bounds the offline STATE message of a connection that stops, the
+	// NDEATH message of an edge node that stops, and the drain of a session. A session
+	// ends this time after its context, so a blocked client cannot hold a stop or an
+	// edit of the broker longer.
 	stateTimeout = time.Second
 )
 
@@ -995,9 +996,9 @@ func (s *session) startSend() bool {
 	return true
 }
 
-// drain blocks until the client holds each message that Publish took, or until the
-// session ends. A client that disconnects while it takes a message drops the message,
-// and blocks that call for its write timeout.
+// drain blocks until the client holds each message that Publish took, until the session
+// ends, or for stateTimeout. A client that disconnects while it takes a message drops
+// the message, and blocks that call for its write timeout.
 func (s *session) drain() {
 	s.mu.Lock()
 	s.mu.drained = true
@@ -1010,6 +1011,9 @@ func (s *session) drain() {
 	select {
 	case <-held:
 	case <-s.ended:
+	case <-time.After(stateTimeout):
+		// No timer ends the session of a connection that failed before its context
+		// ended.
 	}
 }
 
