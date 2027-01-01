@@ -100,12 +100,12 @@ func (c *Coverage) Track(keys channel.Keys) {
 
 // Deliver notes the commit with number seq. changes is true when it can change which
 // deletes the policies let cross. Commits come in order, and a commit that is left out
-// must
-// be older than any delete that Lose gets. After a change, the other Core keeps what is
-// deleted here until a Set that read the commit: it can still be deleted there later,
-// and what is deleted there cannot come back. Such a delete then crosses where that Set
-// allows it, unless the Set also read a later change, since no Set saw the policies of
-// the delete then. Deliver returns true when a delete that waited now crosses.
+// must be older than any delete that Lose gets. After a change, the other Core keeps
+// what is deleted here until a Set that read the commit: it can still be deleted there
+// later, and what is deleted there cannot come back. Such a delete then crosses where
+// that Set allows it, unless the Set also read a later change, since no Set saw the
+// policies of the delete then. Deliver returns true when a delete that waited now
+// crosses.
 func (c *Coverage) Deliver(seq uint64, changes bool) (crosses bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

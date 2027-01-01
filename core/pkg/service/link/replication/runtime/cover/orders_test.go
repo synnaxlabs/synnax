@@ -43,9 +43,8 @@ type world struct {
 	// taken holds the commit of each snapshot, or -1, and isRead which ones were set.
 	taken  []int
 	isRead []bool
-	// at is the newest commit that the Coverage can know of when a person deletes,
-	// which
-	// decides the delete. It is -1 before the delete.
+	// at is the newest commit that the Coverage can know of when a person deletes. It
+	// decides the delete, and is -1 before it.
 	at int
 	// crosses is the right answer up to now.
 	crosses bool
