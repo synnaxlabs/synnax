@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -119,8 +119,8 @@ const selected = (
 
 /** The pass of the range strip and its fills. */
 export const STRIPS: render.Pass = { key: "strips", canvas: "upper2d" };
-/** The pass of the range tooltip, which draws over the bands of the breaks. */
-export const TOOLTIP: render.Pass = { key: "rangeTooltip", canvas: "upper2d" };
+/** The pass of the range tooltip, which draws over the legend. */
+export const TOOLTIP: render.Pass = { key: "rangeTooltip", canvas: "overlay2d" };
 const PASSES = [STRIPS, TOOLTIP];
 
 // A timer does not count the time that the computer sleeps, so a long wait draws again,
@@ -231,13 +231,13 @@ export class Provider
 
   draw(layout: Layout, { pass, hit }: render.DrawContext<Hit>): void {
     if (!this.state.visible) return;
-    const { upper2d, text } = this.internal.render;
+    const { upper2d, overlay2d, text } = this.internal.render;
     const { theme } = this.internal;
     const { bars, lanes, height, now, props } = layout;
     const { region } = props;
     if (pass === TOOLTIP) {
       if (hit != null && !this.state.menuOpen)
-        strip.drawTooltip(upper2d, text, theme, hit.bar, hit.cursor, region, now);
+        strip.drawTooltip(overlay2d, text, theme, hit.bar, hit.cursor, region, now);
       return;
     }
     const hovered = this.hovered(layout, hit);

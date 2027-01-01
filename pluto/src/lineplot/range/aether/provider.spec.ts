@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,18 @@ const renderProps = (
   timeRange,
 });
 
-const UPPER = ["upper2d"] as const;
+const UPPER = ["upper2d", "overlay2d"] as const;
+
+/** @returns the calls that frame makes, to the upper canvas and then the overlay. */
+const callsIn = (
+  { upper2d, overlay2d }: canvasTest.Recorder,
+  frame: () => void,
+): canvasTest.RecordingCanvas["calls"] => {
+  upper2d.calls.length = 0;
+  overlay2d.calls.length = 0;
+  frame();
+  return [...upper2d.calls, ...overlay2d.calls];
+};
 
 // The pointer that point gives each provider, as the plot does.
 const pointers = new WeakMap<range.Provider, xy.XY | null>();
@@ -222,13 +233,10 @@ describe("Provider", () => {
       const recorder = canvasTest.record();
       const { provider, point } = mount(recorder);
       point({ x: 500, y: -14 });
-      const texts = (): string[] => {
-        recorder.upper2d.calls.length = 0;
-        draw(provider, renderProps(timeRange));
-        return recorder.upper2d.calls
+      const texts = (): string[] =>
+        callsIn(recorder, () => draw(provider, renderProps(timeRange)))
           .filter((c) => c.op === "fillText")
           .map((c) => c.args[0] as string);
-      };
       return { ...timeRange, texts };
     };
     const dateOf = (t: TimeStamp): string =>
@@ -306,13 +314,10 @@ describe("Provider", () => {
     const { provider, point } = mount(recorder);
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
     await pollRendered(provider, props).toEqual(1);
-    const names = (): number => {
-      recorder.upper2d.calls.length = 0;
-      draw(provider, props);
-      return recorder.upper2d.calls.filter(
+    const names = (): number =>
+      callsIn(recorder, () => draw(provider, props)).filter(
         (c) => c.op === "fillText" && c.args[0] === rng.name,
       ).length;
-    };
     point({ x: 500, y: -14 });
     // The bar label and the tooltip.
     expect(names()).toEqual(2);
@@ -598,13 +603,10 @@ describe("Provider", () => {
       const recorder = canvasTest.record();
       const { provider, point } = mount(recorder);
       const props = lastMinute(now);
-      const texts = (): string[] => {
-        recorder.upper2d.calls.length = 0;
-        draw(provider, props);
-        return recorder.upper2d.calls
+      const texts = (): string[] =>
+        callsIn(recorder, () => draw(provider, props))
           .filter((c) => c.op === "fillText")
           .map((c) => c.args[0] as string);
-      };
       await pollDrawn(texts).toContain(rng.name);
       expect(texts()).toContain("T+0:01:30");
       expect(canvasTest.fontOf(recorder, "T+0:01:30")).toContain("Inter Tabular");
@@ -844,10 +846,8 @@ describe("Provider", () => {
         [3600, 3610],
       ]);
       await pollRendered(provider, props).toEqual(1);
-      const names = (): number =>
-        recorder.upper2d.calls.filter(
-          (c) => c.op === "fillText" && c.args[0] === rng.name,
-        ).length;
+      const names = ({ calls }: canvasTest.RecordingCanvas): number =>
+        calls.filter((c) => c.op === "fillText" && c.args[0] === rng.name).length;
       const pointer = { x: 250, y: -14 };
       recorder.upper2d.calls.length = 0;
       const en = render.entry(
@@ -857,9 +857,11 @@ describe("Provider", () => {
       en.hit(pointer, range.STRIPS);
       en.draw(range.STRIPS);
       // The bar label.
-      expect(names()).toEqual(1);
+      expect(names(recorder.upper2d)).toEqual(1);
+      expect(names(recorder.overlay2d)).toEqual(0);
       en.draw(range.TOOLTIP);
-      expect(names()).toEqual(2);
+      expect(names(recorder.upper2d)).toEqual(1);
+      expect(names(recorder.overlay2d)).toEqual(1);
     });
 
     it("should take a hit only in the pass of its bars", async () => {

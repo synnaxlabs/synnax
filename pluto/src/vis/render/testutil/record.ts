@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,12 +70,12 @@ export interface DrawnText {
   align: CanvasTextAlign;
 }
 
-/** @returns each text drawn on the upper canvas, in the order it was drawn. */
+/** @returns each text drawn on the upper canvas, then each one on the overlay. */
 const drawnTexts = (recorder: Recorder): DrawnText[] => {
   let font = "";
   let align: CanvasTextAlign = "start";
   const drawn: DrawnText[] = [];
-  for (const { op, args } of recorder.upper2d.calls)
+  for (const { op, args } of [...recorder.upper2d.calls, ...recorder.overlay2d.calls])
     if (op === "set:font") font = String(args[0]);
     else if (op === "set:textAlign") align = args[0] as CanvasTextAlign;
     else if (op === "fillText")

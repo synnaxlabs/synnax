@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -192,6 +192,7 @@ export class Recorder {
    * {@link TEXT_HEIGHT} tall, unless the constructor took another measure context. */
   readonly text: text.Service;
   readonly upper2d: RecordingCanvas;
+  readonly overlay2d: RecordingCanvas;
   readonly lower2d: RecordingCanvas;
   readonly gl: RecordedContext;
 
@@ -257,6 +258,7 @@ export class Recorder {
   constructor(newMeasureContext: () => text.MeasureContext = createMeasureContext) {
     this.text = new text.Service(newMeasureContext);
     this.upper2d = new RecordingCanvas(this.text);
+    this.overlay2d = new RecordingCanvas(this.text);
     this.lower2d = new RecordingCanvas(this.text);
     this.gl = recordContext();
     const gl = new Proxy({} as WebGL2RenderingContext, {
@@ -302,6 +304,7 @@ export class Recorder {
    * about calls made since `clear`. */
   clear(): void {
     this.upper2d.calls.length = 0;
+    this.overlay2d.calls.length = 0;
     this.lower2d.calls.length = 0;
     this.gl.calls.length = 0;
     this.scissorCalls.length = 0;
@@ -312,7 +315,7 @@ export class Recorder {
   scissor(
     region: box.Box,
     overScan: xy.XY = xy.ZERO,
-    canvases: render.CanvasVariant[] = ["upper2d", "lower2d", "gl"],
+    canvases: render.CanvasVariant[] = ["overlay2d", "upper2d", "lower2d", "gl"],
   ): destructor.Destructor {
     this.scissorCalls.push({ region, overScan, canvases });
     return () => {};

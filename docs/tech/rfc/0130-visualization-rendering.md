@@ -497,6 +497,13 @@ As built in phase 11 (PR #10695, 2026-12-09, decided in the build, not by the au
 the plot draws nine passes, with annotations split into rules, range strips, and breaks,
 and tools into the tooltip and the measure.
 
+As built for issue #15417 (2027-01-01, decided in the build, not by the author): a
+fourth canvas, `overlay2d`, is above the legend and the rule labels, which the page
+draws. It holds the range tooltip, the list of the tooltip, and the labels of the
+measure. The crosshair, the dots, and the lines of the measure stay on `upper2d`, under
+the legend. A tool frame draws both canvases. §4.0 kept three layers, but no order of
+three puts a tooltip over the legend and a rule under it.
+
 As built in PR #11037 (2026-12-10, decided in the build): `hit` takes the pass it is
 asked in, and the view asks each element once in each of its passes. The x axis hits its
 break marks in the axes pass and the band of each closed break in the breaks pass, above

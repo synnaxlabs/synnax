@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,6 +70,7 @@ interface Mount {
   calls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
   upper2d: canvasTest.Recorder["upper2d"];
+  overlay2d: canvasTest.Recorder["overlay2d"];
   stats: canvasTest.Recorder["stats"];
 }
 
@@ -196,6 +197,7 @@ describe("YAxis", () => {
       calls,
       lower2d: recorder.lower2d,
       upper2d: recorder.upper2d,
+      overlay2d: recorder.overlay2d,
       stats: recorder.stats,
     };
   };

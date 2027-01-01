@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -103,6 +103,7 @@ describe("Canvas", () => {
         glCanvas: new OffscreenCanvas(0, 0),
         lower2dCanvas: new OffscreenCanvas(0, 0),
         upper2dCanvas: new OffscreenCanvas(0, 0),
+        overlay2dCanvas: new OffscreenCanvas(0, 0),
         region: box.ZERO,
         dpr: 1,
         os: "macOS",
@@ -114,7 +115,11 @@ describe("Canvas", () => {
     };
 
     const expectMeasureToMatchDraw = (renderCtx: render.Context): void => {
-      for (const c of [renderCtx.lower2dCanvas, renderCtx.upper2dCanvas]) {
+      for (const c of [
+        renderCtx.lower2dCanvas,
+        renderCtx.upper2dCanvas,
+        renderCtx.overlay2dCanvas,
+      ]) {
         const drawn = c.getContext("2d");
         if (drawn == null) throw new Error("no 2d context");
         drawn.font = PROSE;
@@ -170,6 +175,7 @@ describe("Canvas", () => {
       glCanvas: new OffscreenCanvas(0, 0),
       lower2dCanvas,
       upper2dCanvas: new OffscreenCanvas(0, 0),
+      overlay2dCanvas: new OffscreenCanvas(0, 0),
       region: box.construct(0, 0, WIDTH, HEIGHT),
       dpr: 1,
       os: "macOS",

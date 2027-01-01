@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,7 +45,11 @@ const teardowns: (() => void)[] = [];
 const openBitmap = (webgl: boolean) => {
   const { gl, calls } = canvasTest.createGL();
   const recorder = canvasTest.record();
-  const surfaces2D = [recorder.lower2d.raw, recorder.upper2d.raw];
+  const surfaces2D = [
+    recorder.lower2d.raw,
+    recorder.upper2d.raw,
+    recorder.overlay2d.raw,
+  ];
   const ports = canvasTest.stubHandoff(webgl ? [gl, ...surfaces2D] : surfaces2D);
   const { port1, port2 } = new MessageChannel();
   const frames: render.Frame[] = [];
@@ -88,7 +92,7 @@ const mountBitmap = () => {
   return { ...rest, renderCtx, lose, restore };
 };
 
-const ALL = ["gl", "lower2d", "upper2d"];
+const ALL = ["gl", "lower2d", "overlay2d", "upper2d"];
 
 const glRequest = (): render.Request => ({
   key: "plot",
@@ -214,7 +218,7 @@ describe("render.Context", () => {
       posted();
       lose();
       renderCtx.resize(box.construct(0, 0, 200, 100), 1);
-      expect(posted().at(-1)).toEqual(["lower2d", "upper2d"]);
+      expect(posted().at(-1)).toEqual(["lower2d", "overlay2d", "upper2d"]);
     });
 
     it("should post every canvas from a new back buffer after a restore", () => {
@@ -226,19 +230,19 @@ describe("render.Context", () => {
       expect(calls.filter((c) => c.op === "createFramebuffer")).toHaveLength(2);
     });
 
-    it("should post both canvases of a context with no WebGL", () => {
+    it("should post every canvas of a context with no WebGL", () => {
       const { calls, posted } = openBitmap(false);
-      expect(posted()).toEqual([["lower2d", "upper2d"]]);
+      expect(posted()).toEqual([["lower2d", "overlay2d", "upper2d"]]);
       expect(calls).toEqual([]);
     });
 
-    it("should post both canvases of a context with no WebGL after a restore", () => {
+    it("should post every canvas of a context with no WebGL after a restore", () => {
       const { renderCtx, posted } = openBitmap(false);
       posted();
       renderCtx.restore2D();
       expect(posted()).toEqual([
-        ["lower2d", "upper2d"],
-        ["lower2d", "upper2d"],
+        ["lower2d", "overlay2d", "upper2d"],
+        ["lower2d", "overlay2d", "upper2d"],
       ]);
     });
   });
@@ -533,7 +537,7 @@ describe("render.Context", () => {
       lose();
       recorder.clear();
       restore();
-      for (const { calls } of [recorder.lower2d, recorder.upper2d])
+      for (const { calls } of [recorder.lower2d, recorder.upper2d, recorder.overlay2d])
         expect(calls).toEqual([
           { op: "set:width", args: [0] },
           { op: "set:width", args: [200] },

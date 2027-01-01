@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,6 +66,7 @@ const mountNested = () => {
     webgl: false,
     lower2dCanvas: surface(recorder.lower2d.raw),
     upper2dCanvas: surface(recorder.upper2d.raw),
+    overlay2dCanvas: surface(recorder.overlay2d.raw),
     region: REGION,
     dpr: 2,
     os: "macOS",
@@ -104,15 +105,15 @@ describe("Canvas", () => {
   describe("without WebGL", () => {
     it("should ask only for 2D contexts, and report no missing GPU", () => {
       const { inner, getContext } = mountNested();
-      expect(getContext.mock.calls).toEqual([["2d"], ["2d"]]);
+      expect(getContext.mock.calls).toEqual([["2d"], ["2d"], ["2d"]]);
       expect(inner.state).toMatchObject({ bootstrapped: true, gpuMissing: false });
     });
 
     it("should size its canvases to its own region", () => {
       const { renderCtx } = mountNested();
       expect(renderCtx.region).toEqual(REGION);
-      const { lower2dCanvas, upper2dCanvas } = renderCtx;
-      for (const c of [lower2dCanvas, upper2dCanvas])
+      const { lower2dCanvas, upper2dCanvas, overlay2dCanvas } = renderCtx;
+      for (const c of [lower2dCanvas, upper2dCanvas, overlay2dCanvas])
         expect([c.width, c.height]).toEqual([120, 80]);
     });
 
@@ -131,6 +132,7 @@ describe("Canvas", () => {
         webgl: false,
         lower2dCanvas: { getContext: () => recorder.lower2d.raw },
         upper2dCanvas: { getContext: () => recorder.upper2d.raw },
+        overlay2dCanvas: { getContext: () => recorder.overlay2d.raw },
         region: REGION,
         dpr: 1,
         os: "macOS",

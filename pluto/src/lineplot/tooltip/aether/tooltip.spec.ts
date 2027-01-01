@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,7 @@ const strokeStyles = (recorder: canvasTest.Recorder): string[] =>
     .map((c) => String(c.args[0]));
 
 const texts = (recorder: canvasTest.Recorder): string[] =>
-  recorder.upper2d.calls
+  recorder.overlay2d.calls
     .filter((c) => c.op === "fillText")
     .map((c) => String(c.args[0]));
 
@@ -68,7 +68,7 @@ const frame = (
   props: Omit<tooltip.LayoutContext, "canvases" | "pointer">,
   pointer: xy.XY | null = CURSOR,
 ): void => {
-  canvasTest.frame(t, { ...props, canvases: ["upper2d"], pointer });
+  canvasTest.frame(t, { ...props, canvases: ["upper2d", "overlay2d"], pointer });
 };
 
 const mount = (
@@ -289,6 +289,20 @@ describe("Tooltip", () => {
     expect(canvasTest.fontOf(recorder, "far")).not.toContain("700");
   });
 
+  it("should draw its list over the legend, and its line and dots under it", () => {
+    const { recorder, component } = mount();
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => [found("a", 1), found("b", 2)],
+      region: REGION,
+    });
+    const ops = (canvas: canvasTest.RecordingCanvas) => canvas.calls.map((c) => c.op);
+    expect(ops(recorder.upper2d)).toEqual(expect.arrayContaining(["lineTo", "arc"]));
+    expect(ops(recorder.upper2d)).not.toContain("fillText");
+    expect(ops(recorder.overlay2d)).toContain("fillText");
+    expect(ops(recorder.overlay2d)).not.toContain("arc");
+  });
+
   it("should stop growing at a label wider than its cap", () => {
     const widthOf = (label: string): number => {
       const { recorder, component } = mount();
@@ -297,7 +311,7 @@ describe("Tooltip", () => {
         findByXDecimal: () => [{ ...found(label, 2) }],
         region: box.construct(0, 0, 4000, 200),
       });
-      const call = recorder.upper2d.calls.find((c) => c.op === "roundRect");
+      const call = recorder.overlay2d.calls.find((c) => c.op === "roundRect");
       if (call == null) throw new Error("the tooltip drew no container");
       return Number(call.args[2]);
     };

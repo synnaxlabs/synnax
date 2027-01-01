@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,14 +19,14 @@ import { draw2d } from "@/vis/draw2d";
 import { Loop } from "@/vis/render/loop";
 import { Stats } from "@/vis/render/stats";
 
-export type Canvas2DVariant = "upper2d" | "lower2d";
+export type Canvas2DVariant = "overlay2d" | "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
 export type CanvasVariant = Canvas2DVariant | CanvasGLVariant;
 
 /** A frame of bitmaps, holding only the canvases that changed since the last frame. */
 export type Frame = Partial<Record<CanvasVariant, ImageBitmap>>;
 
-const CANVAS_2D_VARIANTS: Canvas2DVariant[] = ["lower2d", "upper2d"];
+const CANVAS_2D_VARIANTS: Canvas2DVariant[] = ["lower2d", "upper2d", "overlay2d"];
 
 const createMeasureContext = (): OffscreenCanvasRenderingContext2D => {
   const ctx = new OffscreenCanvas(1, 1).getContext("2d");
@@ -47,6 +47,7 @@ interface Frames {
 export interface ContextProps {
   lower2dCanvas: OffscreenCanvas;
   upper2dCanvas: OffscreenCanvas;
+  overlay2dCanvas: OffscreenCanvas;
   /**
    * When set, the context posts each frame to it as a {@link Frame} instead of drawing
    * on canvases shown on the page.
@@ -55,12 +56,14 @@ export interface ContextProps {
 }
 
 /**
- * A rendering context that draws on two 2D canvases, one above the other. Implements
+ * A rendering context that draws on three 2D canvases, one above the other. Implements
  * several utility methods for correctly scaling the canvases, restricting drawing to a
  * region, and erasing portions of them. A {@link GLContext} also draws on a WebGL
- * canvas between the two.
+ * canvas between the lower two.
  */
 export class Context {
+  /** The canvas of the overlay 2D context. */
+  readonly overlay2dCanvas: OffscreenCanvas;
   /** The canvas of the upper 2D context. */
   readonly upper2dCanvas: OffscreenCanvas;
   /** The canvas of the lower 2D context. */
@@ -69,7 +72,12 @@ export class Context {
   readonly lower2d: draw2d.Canvas;
   /** Draws on the upper 2D canvas. */
   readonly upper2d: draw2d.Canvas;
-  /** Measures text, and holds the glyph atlases that both 2D canvases draw with. */
+  /**
+   * Draws on the overlay 2D canvas, which is above the parts of a view that the page
+   * draws, such as the legend of a plot.
+   */
+  readonly overlay2d: draw2d.Canvas;
+  /** Measures text, and holds the glyph atlases that the 2D canvases draw with. */
   readonly text = new text.Service(createMeasureContext);
   /** The region the canvas occupies in pixel space */
   region: box.Box = box.ZERO;
@@ -88,10 +96,11 @@ export class Context {
 
   constructor(
     ctx: aether.Context,
-    { lower2dCanvas, upper2dCanvas, framePort }: ContextProps,
+    { lower2dCanvas, upper2dCanvas, overlay2dCanvas, framePort }: ContextProps,
   ) {
     this.upper2dCanvas = upper2dCanvas;
     this.lower2dCanvas = lower2dCanvas;
+    this.overlay2dCanvas = overlay2dCanvas;
 
     const countText = (): void => this.stats.addText();
     const lowerCtx = this.lower2dCanvas.getContext("2d");
@@ -100,6 +109,9 @@ export class Context {
     const upperCtx = this.upper2dCanvas.getContext("2d");
     if (upperCtx == null) throw new Error("Could not get 2D context");
     this.upper2d = new draw2d.Canvas(upperCtx, this.text, countText);
+    const overlayCtx = this.overlay2dCanvas.getContext("2d");
+    if (overlayCtx == null) throw new Error("Could not get 2D context");
+    this.overlay2d = new draw2d.Canvas(overlayCtx, this.text, countText);
 
     if (framePort != null) {
       const copy = new OffscreenCanvas(0, 0).getContext("2d");
@@ -170,6 +182,7 @@ export class Context {
     this.text.clear();
     this.upper2dCanvas.width = 0;
     this.lower2dCanvas.width = 0;
+    this.overlay2dCanvas.width = 0;
     if (this.frames != null) this.frames.copy.canvas.width = 0;
     this.reset2D();
     this.markDirty(CANVAS_2D_VARIANTS);
@@ -179,9 +192,11 @@ export class Context {
   private reset2D(): void {
     this.resizeCanvas(this.upper2dCanvas);
     this.resizeCanvas(this.lower2dCanvas);
+    this.resizeCanvas(this.overlay2dCanvas);
     // A size change clears a canvas's state, but not the state its wrapper caches.
     this.lower2d.reset(this.dpr);
     this.upper2d.reset(this.dpr);
+    this.overlay2d.reset(this.dpr);
   }
 
   /**
@@ -242,7 +257,7 @@ export class Context {
   protected toBitmap(variant: CanvasVariant): ImageBitmap | null {
     if (this.frames == null || variant === "gl") return null;
     const { copy } = this.frames;
-    const canvas = variant === "lower2d" ? this.lower2dCanvas : this.upper2dCanvas;
+    const canvas = this[`${variant}Canvas`];
     const { width, height } = canvas;
     if (copy.canvas.width !== width || copy.canvas.height !== height) {
       copy.canvas.width = width;
@@ -294,24 +309,22 @@ export class Context {
     canvases: CanvasVariant[],
   ): destructor.Destructor {
     const destructor: destructor.Destructor[] = [];
-    if (canvases.includes("upper2d"))
-      destructor.push(this.upper2d.scissor(region, overScan));
-    if (canvases.includes("lower2d"))
-      destructor.push(this.lower2d.scissor(region, overScan));
+    for (const c of CANVAS_2D_VARIANTS)
+      if (canvases.includes(c)) destructor.push(this[c].scissor(region, overScan));
     return () => destructor.forEach((d) => d());
   }
 
   /** Draws on each of canvases only inside boxes until the returned destructor runs. */
   clip(boxes: readonly box.Box[], canvases: CanvasVariant[]): destructor.Destructor {
     const destructor: destructor.Destructor[] = [];
-    if (canvases.includes("upper2d")) destructor.push(this.upper2d.clip(boxes));
-    if (canvases.includes("lower2d")) destructor.push(this.lower2d.clip(boxes));
+    for (const c of CANVAS_2D_VARIANTS)
+      if (canvases.includes(c)) destructor.push(this[c].clip(boxes));
     return () => destructor.forEach((d) => d());
   }
 
   protected clearRegion(region: box.Box, canvases: CanvasVariant[]): void {
-    if (canvases.includes("upper2d")) this.clearCanvas(this.upper2d, region);
-    if (canvases.includes("lower2d")) this.clearCanvas(this.lower2d, region);
+    for (const c of CANVAS_2D_VARIANTS)
+      if (canvases.includes(c)) this.clearCanvas(this[c], region);
     this.markDirty(canvases);
   }
 

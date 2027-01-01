@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,12 +22,13 @@ export const canvasStateZ = z.object({
   bootstrap: z.boolean().default(false),
   bootstrapped: z.boolean().default(false),
   gpuMissing: z.boolean().default(false),
-  // False for a canvas that has only the two 2D canvases, and never asks for WebGL.
+  // False for a canvas that has only the 2D canvases, and never asks for WebGL.
   webgl: z.boolean().default(true),
   // Node.js cannot identify OffscreenCanvas, and a polyfill causes more problems.
   glCanvas: z.any().optional(),
   upper2dCanvas: z.any().optional(),
   lower2dCanvas: z.any().optional(),
+  overlay2dCanvas: z.any().optional(),
   // Set in place of the canvases for the bitmap handoff, which posts frames to it.
   framePort: z.custom<MessagePort>().optional(),
   os: runtime.osZ,
@@ -37,12 +38,14 @@ interface Canvases {
   glCanvas?: OffscreenCanvas;
   lower2dCanvas?: OffscreenCanvas;
   upper2dCanvas?: OffscreenCanvas;
+  overlay2dCanvas?: OffscreenCanvas;
 }
 
 const createCanvases = (webgl: boolean): Canvases => ({
   glCanvas: webgl ? new OffscreenCanvas(0, 0) : undefined,
   lower2dCanvas: new OffscreenCanvas(0, 0),
   upper2dCanvas: new OffscreenCanvas(0, 0),
+  overlay2dCanvas: new OffscreenCanvas(0, 0),
 });
 
 export const canvasMethodsZ = {
@@ -122,12 +125,17 @@ export class Canvas
   private createRenderContext(ctx: aether.Context): render.Context | null {
     const { os, framePort, webgl } = this.state;
     const canvases: Canvases = framePort == null ? this.state : createCanvases(webgl);
-    const { glCanvas, lower2dCanvas, upper2dCanvas } = canvases;
-    if (lower2dCanvas == null || upper2dCanvas == null || (webgl && glCanvas == null))
+    const { glCanvas, lower2dCanvas, upper2dCanvas, overlay2dCanvas } = canvases;
+    if (
+      lower2dCanvas == null ||
+      upper2dCanvas == null ||
+      overlay2dCanvas == null ||
+      (webgl && glCanvas == null)
+    )
       throw new UnexpectedError(
         "[vis.worker.Canvas] - expected render context bootstrap to include all canvases",
       );
-    const props = { lower2dCanvas, upper2dCanvas, framePort };
+    const props = { lower2dCanvas, upper2dCanvas, overlay2dCanvas, framePort };
     if (!webgl || glCanvas == null) return this.create2DContext(ctx, props);
     const renderCtx = render.GLContext.create(ctx, { ...props, glCanvas, os });
     if (renderCtx != null) line.Context.create(ctx, renderCtx);

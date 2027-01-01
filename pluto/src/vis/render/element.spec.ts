@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -237,6 +237,7 @@ describe("render.Element", () => {
         return {
           lower2d: r.lower2d,
           upper2d: r.upper2d,
+          overlay2d: r.overlay2d,
           stats: new render.Stats(clock),
         };
       };

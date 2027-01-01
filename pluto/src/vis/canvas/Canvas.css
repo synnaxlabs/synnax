@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -32,5 +32,11 @@
         /* pass through all user events */
         pointer-events: none;
         z-index: 2;
+    }
+
+    /* Above the legend and the rule labels of a plot, below its floating controls. */
+    .pluto-canvas--overlay2d {
+        pointer-events: none;
+        z-index: 5;
     }
 }

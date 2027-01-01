@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -219,7 +219,7 @@ describe("LinePlot", () => {
     const TOOL_RENDER = expect.objectContaining({
       key: `${lineplot.LinePlot.TYPE}-plot`,
       priority: "high",
-      canvases: ["upper2d"],
+      canvases: ["overlay2d", "upper2d"],
     });
 
     it("should draw its tools again as the pointer moves over it or a child", () => {
@@ -317,7 +317,10 @@ describe("LinePlot", () => {
       const m = mount(false);
       m.setContainer(CONTAINER, xy.ZERO);
       const req = m.recorder.loopCalls.at(-1)?.args[0];
-      expect(req).toMatchObject({ key: KEY, canvases: ["upper2d", "lower2d", "gl"] });
+      expect(req).toMatchObject({
+        key: KEY,
+        canvases: ["overlay2d", "upper2d", "lower2d", "gl"],
+      });
       expect(req?.overscan).toBeUndefined();
       expect(edges(req!.region)).toEqual(edges(CONTAINER));
     });
@@ -363,7 +366,7 @@ describe("LinePlot", () => {
       expect(m.recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
         priority: "low",
         reason: "tool",
-        canvases: ["upper2d"],
+        canvases: ["overlay2d", "upper2d"],
       });
     });
   });
@@ -377,7 +380,7 @@ describe("LinePlot", () => {
         expect.objectContaining({
           key: `${lineplot.LinePlot.TYPE}-plot`,
           priority: "high",
-          canvases: ["upper2d", "lower2d", "gl"],
+          canvases: ["overlay2d", "upper2d", "lower2d", "gl"],
           reason: "layout",
         }),
       ]);
@@ -502,6 +505,7 @@ const mountGLPlot = (teardowns: (() => void)[], core = false): GLPlot => {
       )?.region,
     render: () => {
       recorder.upper2d.calls.length = 0;
+      recorder.overlay2d.calls.length = 0;
       recorder.scissorCalls.length = 0;
       const before = recorder.loopCalls.length;
       recorder.renderLast(lineplot.LinePlot.TYPE);
@@ -509,7 +513,7 @@ const mountGLPlot = (teardowns: (() => void)[], core = false): GLPlot => {
     },
     asked: () => asked,
     texts: () =>
-      recorder.upper2d.calls
+      [...recorder.upper2d.calls, ...recorder.overlay2d.calls]
         .filter((c) => c.op === "fillText")
         .map((c) => String(c.args[0])),
     lines: () => recorder.upper2d.calls.filter((c) => c.op === "lineTo").length,
@@ -1459,8 +1463,10 @@ describe("LinePlot frames", () => {
       "range strips",
       "x axis breaks",
       "range rangeTooltip",
-      "tooltip tooltips",
-      "measure measures",
+      "tooltip tooltipMarks",
+      "measure measureMarks",
+      "tooltip tooltipCards",
+      "measure measureCards",
     ]);
   });
 

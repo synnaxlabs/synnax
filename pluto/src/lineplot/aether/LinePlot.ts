@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -150,8 +150,13 @@ interface InternalState {
 
 type Children = XAxis | tooltip.Tooltip | measure.Measure;
 
-const RENDER_CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d", "gl"] as const;
-const TOOL_RENDER_CANVASES: render.CanvasVariant[] = ["upper2d"];
+const RENDER_CANVASES: render.CanvasVariant[] = [
+  "overlay2d",
+  "upper2d",
+  "lower2d",
+  "gl",
+] as const;
+const TOOL_RENDER_CANVASES: render.CanvasVariant[] = ["overlay2d", "upper2d"];
 
 // Only the x axis keyed x1 collapses its gaps: the x axes share one viewport, and a
 // break change maps it through one layout.
@@ -171,8 +176,10 @@ const PASSES: readonly render.Pass[] = [
   range.STRIPS,
   BREAKS,
   range.TOOLTIP,
-  tooltip.PASS,
-  measure.PASS,
+  tooltip.MARKS,
+  measure.MARKS,
+  tooltip.CARDS,
+  measure.CARDS,
 ];
 
 interface Axis {
@@ -522,7 +529,7 @@ export class LinePlot
   ): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
-    // Tooltips, measures, and other tools render only the upper2d canvas.
+    // Tooltips, measures, and other tools render only the canvases above the lines.
     if (reason === "tool") canvases = TOOL_RENDER_CANVASES;
     ctx.loop.set({
       key: this.renderKey,
