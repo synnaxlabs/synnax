@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { combineReducers } from "@reduxjs/toolkit";
-import type { panel } from "@synnaxlabs/client";
+import type { panel, resource } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { deep, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -51,10 +51,14 @@ const overlaid = (state: TestState): boolean => activeWindow(state).isOverlaid;
 
 const flashing = (state: TestState) => activeWindow(state).flashing;
 
+const marked = (state: TestState) => activeWindow(state).marked;
+
 const PANEL = uuid.create();
 const OTHER_PANEL = uuid.create();
 const TAB = uuid.create();
 const OTHER_TAB = uuid.create();
+const PLOT: resource.ID = { type: "lineplot", key: uuid.create() };
+const OTHER_PLOT: resource.ID = { type: "lineplot", key: uuid.create() };
 
 describe("Panel Slice", () => {
   describe("schemas", () => {
@@ -345,6 +349,59 @@ describe("Panel Slice", () => {
       ["panel", Panel.select({ key: PANEL })],
     ])("should keep the flash when the %s in focus is selected again", (_, action) => {
       expect(flashing(run(...FLASHING, action))?.tabKey).toEqual(TAB);
+    });
+  });
+
+  describe("mark / clearMarked", () => {
+    it("should mark the resource in the active window alone", () => {
+      const state = run(
+        Panel.select({ windowKey: "other", key: PANEL }),
+        Panel.mark({ id: PLOT }),
+      );
+      expect(marked(state)).toEqual(PLOT);
+      expect(state[Panel.SLICE_NAME].windows.other.marked).toBeUndefined();
+    });
+
+    it("should replace the mark of another resource", () => {
+      expect(
+        marked(run(Panel.mark({ id: PLOT }), Panel.mark({ id: OTHER_PLOT }))),
+      ).toEqual(OTHER_PLOT);
+    });
+
+    it("should clear its own mark", () => {
+      expect(
+        marked(run(Panel.mark({ id: PLOT }), Panel.clearMarked({ id: PLOT }))),
+      ).toBeUndefined();
+    });
+
+    // The pointer can enter the next item before it leaves the last one.
+    it("should keep the mark when another resource clears", () => {
+      const state = run(
+        Panel.mark({ id: PLOT }),
+        Panel.mark({ id: OTHER_PLOT }),
+        Panel.clearMarked({ id: PLOT }),
+      );
+      expect(marked(state)).toEqual(OTHER_PLOT);
+    });
+
+    it("should match the resource by its value, not its object", () => {
+      const state = run(
+        Panel.mark({ id: PLOT }),
+        Panel.clearMarked({ id: { ...PLOT } }),
+      );
+      expect(marked(state)).toBeUndefined();
+    });
+
+    it.each<[string, Panel.Action]>([
+      ["another panel is selected", Panel.select({ key: OTHER_PANEL })],
+      [
+        "a tab is selected",
+        Panel.internalSelectTab({ key: PANEL, tabKey: TAB, otherTabKeys: [TAB] }),
+      ],
+      ["a tab flashes", Panel.flashTab({ tabKey: TAB })],
+    ])("should keep the mark when %s", (_, action) => {
+      const state = run(Panel.select({ key: PANEL }), Panel.mark({ id: PLOT }), action);
+      expect(marked(state)).toEqual(PLOT);
     });
   });
 
@@ -788,6 +845,14 @@ describe("Panel Slice", () => {
       )[Panel.SLICE_NAME];
       expect(Object.values(slice.windows).map((win) => win.flashing)).toEqual([
         undefined,
+        undefined,
+      ]);
+      expect(deep.equal(slice, JSON.parse(JSON.stringify(slice)))).toBe(true);
+    });
+
+    it("should drop a mark and its key", () => {
+      const slice = purge(Panel.mark({ id: PLOT }))[Panel.SLICE_NAME];
+      expect(Object.values(slice.windows).map((win) => win.marked)).toEqual([
         undefined,
       ]);
       expect(deep.equal(slice, JSON.parse(JSON.stringify(slice)))).toBe(true);

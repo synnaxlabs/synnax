@@ -662,8 +662,34 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should time a message with no time field by the midpoint of the request.
-TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
+/// @brief it should time a message with no time field by the request that read it, not
+/// by a slow redirect before it.
+TEST(HTTPReadTask, TimesMessageAfterRedirect) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .path = "/api/data",
+                    .status_code = 302,
+                    .delay = delay,
+                    .redirect_to = "/api/new",
+                },
+                route("/api/new", R"({"value": 42.0})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto client = new_test_client();
+    const auto ep = create_float_endpoint(client, "/api/data");
+    const auto before = x::telem::Timestamp::now();
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_GE(group_time(fr, 0), (before + delay).nanoseconds());
+}
+
+/// @brief it should time a message with no time field within the request.
+TEST(HTTPReadTask, TimesMessageWithinRequest) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );

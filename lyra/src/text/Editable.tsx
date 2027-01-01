@@ -11,8 +11,10 @@ import "@/text/Editable.css";
 
 import { type destructor, strings } from "@synnaxlabs/x";
 import {
+  type InputEvent,
   type KeyboardEvent,
   type ReactElement,
+  type SyntheticEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -26,8 +28,10 @@ import { Text, type TextProps } from "@/text/Text";
 import { isComposing, triggerReflow } from "@/util";
 
 /** Props for {@link Editable}. */
-export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
+export type EditableProps = Omit<TextProps<"p">, "children" | "onChange" | "el"> &
   Omit<Input.Control<string>, "onChange"> & {
+    /** Defaults to p. A span takes the font of the text around it. */
+    el?: "p" | "span";
     /** Receives the committed text. Return false to reject it, reverting the field to
      * the last pending commit, or to value when none is pending; the field otherwise
      * holds the committed text until value catches up. Return a promise to decide
@@ -41,6 +45,9 @@ export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
     outline?: boolean;
     /** The most characters the field takes. Typed or pasted text past it is dropped. */
     maxLength?: number;
+    /** Whether the keys and clicks of an edit stay in the field, for a name inside an
+     * element that acts on them, such as a button. Defaults to false. */
+    isolated?: boolean;
   };
 
 const NOMINAL_EXIT_KEYS = ["Escape", "Enter"];
@@ -199,6 +206,7 @@ export const Editable = ({
   style,
   outline = true,
   maxLength,
+  isolated = false,
   onInput,
   highlight,
   ...rest
@@ -298,7 +306,12 @@ export const Editable = ({
     }
   };
 
+  const isolate = (e: SyntheticEvent): void => {
+    if (isolated && editable) e.stopPropagation();
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    isolate(e);
     if (ref.current == null) return;
     reflowVertical(ref.current);
     if (!editable || !NOMINAL_EXIT_KEYS.includes(e.key)) return;
@@ -313,7 +326,10 @@ export const Editable = ({
     if (document.activeElement === el) el.blur();
   };
 
-  const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>): void => e.preventDefault();
+  const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>): void => {
+    isolate(e);
+    e.preventDefault();
+  };
 
   useLayoutEffect(() => {
     if (ref.current == null || !editable) return;
@@ -381,7 +397,8 @@ export const Editable = ({
       }}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
-      onInput={(e) => {
+      onClick={isolate}
+      onInput={(e: InputEvent<HTMLParagraphElement>) => {
         if (maxLength != null && !e.nativeEvent.isComposing)
           dropOverflow(e.currentTarget, maxLength);
         onInput?.(e);

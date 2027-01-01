@@ -39,6 +39,7 @@ const SelectList = Device.createTypedList<
 // A server holds its whole address, so it is always configured.
 const SOURCE: Device.SelectSource = {
   List: SelectList,
+  resourceID: tcp.server.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.tcp.servers.retrieve({ key });
     return { rack, configured: true };

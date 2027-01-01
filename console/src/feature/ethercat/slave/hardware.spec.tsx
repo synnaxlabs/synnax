@@ -63,7 +63,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
     await renderMenuItem(
       <>
         <ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
-        <ChangeIdentifierMenuItem selection={selection} handleError={() => {}} />
+        <ChangeIdentifierMenuItem selection={selection} />
       </>,
       { client },
     );
