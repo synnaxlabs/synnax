@@ -173,9 +173,8 @@ export const cross = (runs: Run[]): Crossings => {
       if (v.at >= h.hi - TOUCH) break;
       if (h.key !== v.key && inside(h.at, v)) crossed.push(down[j]);
     }
-    crossed
-      .sort((a, b) => a.i - b.i)
-      .forEach(({ v }) => add(h, v, { x: v.at, y: h.at }));
+    crossed.sort((a, b) => a.i - b.i);
+    for (const { v } of crossed) add(h, v, { x: v.at, y: h.at });
   }
   // Few parts slant, so only they take the general test.
   for (let i = 0; i < slants.length; i++) {
@@ -185,8 +184,8 @@ export const cross = (runs: Run[]): Crossings => {
       const at = meet(s, q);
       if (at != null) add(s, q, at);
     };
-    horizontal.forEach(test);
-    vertical.forEach(test);
+    for (const h of horizontal) test(h);
+    for (const v of vertical) test(v);
     for (let j = i + 1; j < slants.length; j++) test(slants[j]);
   }
   return out;

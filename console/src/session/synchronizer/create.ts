@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -108,10 +108,11 @@ export const createRemover = <S, A extends Action, K extends record.Key = string
   remove,
 }: RemoverParams<S, A, K>): Synchronizer<S, A> => {
   const callbacks: Callbacks<S, A> = {
-    reconcile: async ({ client, store }) => {
+    reconcile: async ({ client, store, ended }) => {
       const keys = selectKeys(store.getState());
       if (keys.length === 0) return;
       const found = await domain(client).retrieve({ key: keys });
+      if (ended()) return;
       const existing = new Set(found.map(({ key }) => key));
       const missing = keys.filter((key) => !existing.has(key));
       if (missing.length > 0) store.dispatch(remove(missing));

@@ -191,6 +191,10 @@ struct Response {
     std::string body;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
+    /// @brief best estimate of when the server read the values in the body: halfway
+    /// between the send of the last request, after any connect, TLS handshake, or
+    /// redirect, and the start of its response. Always within time_range.
+    x::telem::Timestamp sample_time;
     /// @brief true when any byte of the request reached the wire, so the server may
     /// have acted on it even when the request failed.
     bool sent = false;
