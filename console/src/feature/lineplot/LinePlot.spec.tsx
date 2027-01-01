@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import {
   createStubRegistry,
   dragSelect,
   openPlotMenu,
+  openRangeStripMenu,
   renderLinePlot,
   STUB_REGISTRY,
   type WorkerAnswers,
@@ -216,6 +217,13 @@ describe("LinePlot tab content", () => {
       openPlotMenu({ x: 50, y: 110 });
       expectNoSelectionItems();
       await waitFor(() => expect(selected()).toBe(false));
+    });
+
+    it("should keep the selection on a right click on the range strip", async () => {
+      await select();
+      openRangeStripMenu();
+      openPlotMenu(INSIDE);
+      expect(screen.getByText(CREATE_RANGE)).toBeDefined();
     });
 
     it("should not offer the selection after a right click outside it while the worker is busy", async () => {

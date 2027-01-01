@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { type bounds, box, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
@@ -594,6 +595,39 @@ describe("viewport/use", () => {
       openMenu(frame, { x: 50, y: 110 });
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
       expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it.each([
+      ["a context target", Menu.CONTEXT_TARGET],
+      ["a part with its own menu", Menu.CONTEXT_MENU_CONTAINER],
+    ])("should keep the selection on a right click on %s in the frame", (_, cls) => {
+      const frame = document.createElement("div");
+      const h = setup({ frameRef: { current: frame } });
+      document.body.appendChild(frame);
+      onTestFinished(() => frame.remove());
+      const part = document.createElement("div");
+      part.className = cls;
+      const child = document.createElement("span");
+      part.appendChild(child);
+      frame.append(h.canvas, part);
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      const mask = h.result.current.maskBox;
+      const calls = h.onChange.mock.calls.length;
+      openMenu(child, OUTSIDE);
+      expect(h.result.current.maskBox).toEqual(mask);
+      expect(h.onChange.mock.calls).toHaveLength(calls);
+    });
+
+    it("should clear the selection when the menu belongs to an element around the frame", () => {
+      const h = setup();
+      const around = document.createElement("div");
+      around.className = Menu.CONTEXT_MENU_CONTAINER;
+      document.body.appendChild(around);
+      onTestFinished(() => around.remove());
+      around.appendChild(h.canvas);
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      openMenu(h.canvas, OUTSIDE);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
     it("should keep the selection on a right click outside the frame", () => {

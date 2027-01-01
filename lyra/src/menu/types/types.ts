@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,8 @@ export const CONTEXT_SELECTED = CSS.BM("context", "selected");
 export const CONTEXT_TARGET = CSS.BE("context", "target");
 /** Class on the rendered context menu itself. */
 export const CONTEXT_MENU_CLASS = CSS.B("menu-context");
+/** Class on an element that opens a context menu for what is inside it. */
+export const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
 
 /**
  * Attribute stamped on the context target a menu opened over, for as long as the menu

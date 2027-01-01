@@ -9,6 +9,7 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useStateRef } from "@synnaxlabs/lyra/hooks";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { findParent } from "@synnaxlabs/lyra/util";
 import { bounds, box, type dimensions, location, scale, xy } from "@synnaxlabs/x";
@@ -89,7 +90,8 @@ export interface UseProps {
   selectBound?: (x: number) => Promise<bounds.Bounds>;
   /**
    * The element around the canvas that opens the same context menu. A right click in it
-   * but outside the mask clears the selection. Defaults to the canvas.
+   * but outside the mask clears the selection, except on a part that has its own menu.
+   * Defaults to the canvas.
    */
   frameRef?: RefObject<HTMLElement | null>;
 }
@@ -289,6 +291,9 @@ const buttonsOf = (gestures: Gestures): number[] =>
       ? [i]
       : [],
   );
+
+// Matches the elements that have a context menu of their own.
+const MENU_OWNERS = `.${Menu.CONTEXT_TARGET}, .${Menu.CONTEXT_MENU_CONTAINER}`;
 
 const D = box.construct(0, 0, 1, 1, location.TOP_LEFT);
 
@@ -510,7 +515,9 @@ export const use = ({
       const mask = maskBoxRef.current;
       if (canvas == null || box.areaIsZero(mask)) return;
       const frame = frameRef?.current ?? canvas;
-      if (!(e.target instanceof Node) || !frame.contains(e.target)) return;
+      if (!(e.target instanceof Element) || !frame.contains(e.target)) return;
+      const owner = e.target.closest(MENU_OWNERS);
+      if (owner != null && owner !== frame && frame.contains(owner)) return;
       const canvasBox = box.construct(canvas);
       const at = xy.translate(xy.construct(e), {
         x: -box.left(canvasBox),

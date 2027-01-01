@@ -311,6 +311,24 @@ describe("LinePlot legend menu", () => {
     expect(within(menu).queryByText("Isolate in this range")).toBeNull();
   });
 
+  it("should keep the selection of the plot on a right click on a channel", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    const canvas = box.construct(
+      getBySelector(document, ".pluto-viewport-mask__container"),
+    );
+    const center = box.center(canvas);
+    const quarter = { x: box.width(canvas) / 4, y: box.height(canvas) / 4 };
+    dragSelect(
+      document.body,
+      xy.translate(center, xy.scale(quarter, -1)),
+      xy.translate(center, quarter),
+    );
+    const selection = getBySelector(document, ".pluto-viewport-mask__selection");
+    await waitFor(() => expect(selection.clientWidth).toBeGreaterThan(0));
+    await openEntryMenu(data.name);
+    expect(selection.clientWidth).toBeGreaterThan(0);
+  });
+
   it("should put the items of the plot first on a channel in relative time", async () => {
     const data = await renderPlot("relative", TIME_WINDOW);
     const menu = await openEntryMenu(data.name);
