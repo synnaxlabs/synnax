@@ -330,10 +330,12 @@ creates at its start.
   at a time inside that kept stretch does not reach the other Core, and no status says
   so. A person then deletes the whole stretch on the other Core and copies again. To
   delete only the time of the new sample there is not enough.
-- For about 1 s after a change of any rule, or of the settings of a link such as
-  `keep_deleted`, the Core does not yet know which deletes cross. Samples that a person
-  deletes here in that time stay on the other Core. A person then deletes them there
-  too.
+- For about 1 s after a change of any rule, of the settings of a link such as
+  `keep_deleted`, or of any channel or folder, the Core does not yet know which deletes
+  cross. Samples that a person deletes here in that time stay on the other Core when,
+  within that time, the Core stops or somebody makes another such change. A person then
+  deletes them there too. When somebody imports samples at the times of such a delete,
+  and a retention rule erases them here, all in that time, neither Core has them.
 - When the session on the other Core ends in the moment between its check and the
   handshake of a stream, the client gets the reason of the other Core, and does not log
   in again by itself.

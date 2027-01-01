@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,6 +66,8 @@ type registry struct {
 	unread map[uuid.UUID]error
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore map[uuid.UUID]*progress
+	// commits holds what deliver got, for the coverage of a new progress.
+	commits cover.Commits
 }
 
 // openRegistry returns a registry with each saved progress. When it cannot read one,
@@ -144,7 +146,7 @@ func (r *registry) at(there uuid.UUID) *progress {
 	defer r.mu.Unlock()
 	p, ok := r.byCore[there]
 	if !ok {
-		p = newProgress(r.cfg, r.memories, there)
+		p = newProgress(r.cfg, r.memories, there, r.commits)
 		r.byCore[there] = p
 	}
 	return p
@@ -228,8 +230,8 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 }
 
 // onCommit makes the next save look whether the link of each progress is gone, once c
-// deleted a link. After a change of a rule or a destination, no delete crosses until
-// the Runtime has read them. It runs in the commit, and a save waits in its own commit
+// deleted a link. After a change of what the policies cover, no delete crosses until
+// the Runtime has read it. It runs in the commit, and a save waits in its own commit
 // for this one, so it takes no lock that anything holds over a transaction.
 func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Link.Changes(c) {
@@ -239,9 +241,18 @@ func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 			}
 		}
 	}
-	if r.cfg.changesPolicies(c) {
-		for _, p := range r.all() {
-			p.coverage.Doubt(c.Seq)
+	r.deliver(c.Seq, r.cfg.changesCoverage(c))
+}
+
+// deliver gives the commit with number seq to each progress. changes is true when it
+// can change which deletes cross.
+func (r *registry) deliver(seq uint64, changes bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.commits.Deliver(seq, changes)
+	for _, p := range r.byCore {
+		if p.coverage.Deliver(seq, changes) {
+			p.unsaved.Store(true)
 		}
 	}
 }
@@ -317,6 +328,7 @@ func newProgress(
 	cfg Config,
 	memories *gorp.Table[uuid.UUID, *Memory],
 	there uuid.UUID,
+	commits cover.Commits,
 ) *progress {
 	deletes := engine.NewDeletes()
 	return &progress{
@@ -325,7 +337,7 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
-		coverage:  cover.New(deletes),
+		coverage:  cover.New(deletes, commits),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
@@ -751,13 +763,15 @@ func (p *progress) cover(from *placement) {
 	if p.memory.Link != from.destination.Link {
 		return
 	}
-	p.coverage.Set(cover.Policies{
+	if p.coverage.Set(cover.Policies{
 		Seq: from.seq,
 		Covered: set.New(lo.Map(
 			from.here, func(c copied, _ int) channel.Key { return c.Key() },
 		)...),
 		KeepsDeleted: from.destination.KeepDeleted,
-	})
+	}) {
+		p.unsaved.Store(true)
+	}
 }
 
 // findDeleted finds the copied channels whose copy is not among copies any more.

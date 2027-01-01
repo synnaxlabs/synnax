@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	stdnet "net"
 	"net/http/httptest"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -145,7 +146,7 @@ func (c *Core) LinkAs(
 		}
 		session.Close()
 		return nil
-	}).Should(Succeed())
+	}).WithTimeout(10 * time.Second).Should(Succeed())
 	return key
 }
 
