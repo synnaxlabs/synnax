@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,6 +46,25 @@ var _ = Describe("Derived New from @create", func() {
 			ExpectContent(resp, "types.gen.ts").ToNotContain("export const newZ")
 		},
 	)
+
+	It("Should omit the @output fields that a New inherits", func() {
+		source := `
+			@ts output "client/ts/src/thing"
+
+			Base struct {
+				key    uuid @key
+				author uuid @output
+			}
+			Thing struct extends Base {
+				name string
+				@create
+			}
+		`
+		resp := MustGenerate(source, "thing", loader, typesPlugin)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`export interface New extends Omit<z.input<typeof thingZ>, "author"> {}`,
+		)
+	})
 
 	It(
 		"Should derive a generic factory New that partials defaulted fields and keeps non-defaulted keys required",

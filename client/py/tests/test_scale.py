@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -90,8 +90,15 @@ class TestScaleClient:
             datetime.fromisoformat("2027-03-03T23:30"),
             datetime(2027, 3, 3, 23, 30, tzinfo=timezone(timedelta(hours=-7))),
             sy.Timestamp(datetime(2027, 3, 3, 23, 30, tzinfo=UTC)),
+            _midnight_utc(2027, 3, 4) - sy.TimeSpan.NANOSECOND,
         ],
-        ids=["date", "naive datetime", "aware datetime", "timestamp"],
+        ids=[
+            "date",
+            "naive datetime",
+            "aware datetime",
+            "timestamp",
+            "last nanosecond of the day",
+        ],
     )
     def test_create_keeps_the_day_of_a_date(
         self, client: sy.Synnax, day: date | sy.Timestamp
