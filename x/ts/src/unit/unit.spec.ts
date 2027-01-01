@@ -157,6 +157,24 @@ describe("unit", () => {
     });
 
     it.each([
+      ["°C", 5, "°F", 9],
+      ["°F", 9, "°C", 5],
+      ["°C", 5, "K", 5],
+      ["ft", 0.1, "in", 1.2],
+    ])(
+      "should give a difference of %s %d in %s by the ratio alone",
+      (from, v, to, w) => {
+        expect(unit.Conversion.between(from, to)?.difference(v)).toBe(w);
+      },
+    );
+
+    it("should give a difference back after a pass through another unit", () => {
+      const conversion = unit.Conversion.between("psi", "bar");
+      const passed = conversion?.invert().difference(conversion.difference(50));
+      expect(passed).toBe(50);
+    });
+
+    it.each([
       [4.2, "bar", "psi"],
       [1000.5, "psi", "bar"],
       [25.3, "°C", "K"],

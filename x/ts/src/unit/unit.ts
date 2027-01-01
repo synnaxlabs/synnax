@@ -124,6 +124,13 @@ const shorten = (value: number, isSame: (short: number) => boolean): number => {
   return value;
 };
 
+// Returns value with no stray digits that a conversion of a number of that size adds.
+const tidy = (value: number, size: number): number => {
+  const stray = TOLERANCE * size;
+  if (!Number.isFinite(stray)) return value;
+  return shorten(value, (short) => Math.abs(short - value) <= stray);
+};
+
 // Returns how a data type rounds a number, or undefined when it keeps every digit.
 const roundingOf = (dataType: DataType): ((value: number) => number) | undefined => {
   if (dataType.equals(DataType.FLOAT32)) return Math.fround;
@@ -176,9 +183,17 @@ export class Conversion {
    */
   setting(value: number): number {
     const next = this.value(value);
-    const stray = TOLERANCE * this.sizeOf(next);
-    if (!Number.isFinite(stray)) return next;
-    return shorten(next, (short) => Math.abs(short - next) <= stray);
+    return tidy(next, this.sizeOf(next));
+  }
+
+  /**
+   * @returns a difference that a person set, such as a step, in the new unit. The ratio
+   * alone converts it, so 5 °C is 9 °F and not 41 °F. A round answer has no stray
+   * digits.
+   */
+  difference(value: number): number {
+    const next = (value * this.up) / this.down;
+    return tidy(next, Math.abs(next));
   }
 
   /**

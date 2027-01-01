@@ -15,6 +15,8 @@ export interface Settings {
   units?: string;
   bounds?: bounds.Bounds;
   redline?: color.Scale;
+  /** How much one press of a step button changes a number. */
+  step?: number;
 }
 
 /**
@@ -48,6 +50,8 @@ const convert = <S extends Settings>(settings: S, from: string, to: string): S =
         threshold: conversion.setting(b.threshold),
       })),
     };
+  // A step is a difference, so the zero of a temperature does not move it.
+  if (settings.step != null) next.step = conversion.difference(settings.step);
   return next;
 };
 

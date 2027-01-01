@@ -19,8 +19,3 @@
     flex: 1 1 auto;
     min-width: 0;
 }
-
-/* The select draws its trigger inside a frame, which must not add to the border. */
-.pluto-command-select .pluto-command-field__control {
-    border-width: 1px;
-}

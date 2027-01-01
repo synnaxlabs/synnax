@@ -16,3 +16,9 @@
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
+
+/* The strip closes the button. */
+.pluto-symbol--stripped > .lyra-btn.lyra-btn--filled.pluto-symbol-button {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}

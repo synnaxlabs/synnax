@@ -15,7 +15,7 @@ import { rect } from "@/schematic/rect";
 /** SIZE is the side of an icon at a scale of one. */
 const SIZE = 20;
 
-const GAP = 3;
+const GAP = 4;
 // A touch is not a cover.
 const SLACK = 1.5;
 
