@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,12 +75,12 @@ func importItems(tokens []antlr.Token) []importItem {
 		for isImportHead(typeAt(vi + 1)) {
 			vi++
 			first, last := tokens[shown[vi].idx], tokens[shown[vi].idx]
-			path := first.GetText()
+			path := []string{first.GetText()}
 			for typeAt(vi+1) == parser.ArcLexerDOT &&
 				typeAt(vi+2) == parser.ArcLexerIDENTIFIER {
 				vi += 2
 				last = tokens[shown[vi].idx]
-				path += "." + last.GetText()
+				path = append(path, last.GetText())
 			}
 			complete := typeAt(vi+1) != parser.ArcLexerDOT
 			if !complete {
@@ -95,7 +95,7 @@ func importItems(tokens []antlr.Token) []importItem {
 			}
 			if complete {
 				items = append(items, importItem{
-					path:    path,
+					path:    strings.Join(path, "."),
 					start:   first.GetStart(),
 					end:     last.GetStop() + 1,
 					aliased: aliased,
