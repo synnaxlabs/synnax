@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,6 +40,13 @@ describe("grammar", () => {
     const includes = grammarRaw.matchAll(/"include":\s*"#([\w-]+)"/g);
     // The pattern has one capture group and no optional parts, so it always matches.
     for (const match of includes) expect(grammar.repository).toHaveProperty(match[1]!);
+  });
+
+  it("should color a name after a number as its unit", () => {
+    const [unit] = JSON.parse(grammarRaw).repository.numbers.patterns;
+    const pattern = new RegExp(`^${unit.match}$`);
+    for (const text of ["5ms", "2.5gpm", "1_000degC"]) expect(text).toMatch(pattern);
+    for (const text of ["5", "1e5", "0x1F", "0b11"]) expect(text).not.toMatch(pattern);
   });
 
   it("should color every scope it emits except meta scopes", () => {
