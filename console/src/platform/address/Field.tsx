@@ -80,16 +80,14 @@ export const Field = ({
   onScheme,
   children,
 }: FieldProps): ReactElement => {
-  const { set, remove } = Form.useContext();
+  const { set } = Form.useContext();
   const host = Form.useFieldValue(path.host);
   const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
   const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
     const pasted = parsePasted(e.clipboardData.getData("text/plain"), schemes);
     if (pasted == null) return;
     e.preventDefault();
-    set(path.host, pasted.host);
-    if (pasted.port == null) remove(path.port);
-    else set(path.port, pasted.port);
+    set(path, pasted.address);
     const rest = [...pasted.rest];
     if (pasted.scheme != null) {
       if (urlPath != null) set(urlPath, pasted.path);
@@ -97,7 +95,9 @@ export const Field = ({
       onScheme?.(pasted.scheme);
     }
     setLeftOut(
-      rest.length === 0 ? null : { host: pasted.host, message: describeLeftOut(rest) },
+      rest.length === 0
+        ? null
+        : { host: pasted.address.host, message: describeLeftOut(rest) },
     );
   };
   return (

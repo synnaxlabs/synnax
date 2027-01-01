@@ -15,6 +15,7 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
 import { Address } from "@/platform/address";
+import { pasteHost } from "@/platform/address/testutil";
 import { renderWithConsole } from "@/testutil";
 
 const schema = z.object({ address: net.addressZ, path: z.string() });
@@ -89,11 +90,6 @@ describe("Address.Field", () => {
   });
 
   describe("paste", () => {
-    const paste = (text: string): boolean =>
-      fireEvent.paste(screen.getByLabelText(/^Host/), {
-        clipboardData: { getData: () => text },
-      });
-
     const expectValues = async (
       onChange: Mock<(v: Values) => void>,
       values: Values,
@@ -106,9 +102,27 @@ describe("Address.Field", () => {
       ["an IP address and a port", " 10.0.0.5:502\n", { host: "10.0.0.5", port: 502 }],
       ["an IPv6 address and a port", "[fe80::1]:502", { host: "fe80::1", port: 502 }],
     ])("should split %s", async (_, text, address) => {
-      const onChange = await renderField({ host: "old", port: 1 });
-      paste(text);
+      const onChange = await renderField(
+        { host: "old", port: 1 },
+        { urlPath: path.path },
+      );
+      expect(pasteHost(text)).toBe(false);
       await expectValues(onChange, { address, path: "/stored" });
+    });
+
+    it.each([
+      [
+        "a port that its scheme defaults to",
+        "http://plc:80",
+        { host: "plc", port: 80 },
+      ],
+      ["an IPv6 address", "http://[fe80::1]:81/", { host: "fe80::1", port: 81 }],
+      ["capital letters", "HTTP://PLC.local", { host: "PLC.local" }],
+    ])("should split a URL with %s", async (_, text, address) => {
+      const onChange = await renderField({ host: "old" }, { schemes: ["http"] });
+      expect(pasteHost(text)).toBe(false);
+      await expectValues(onChange, { address, path: "/stored" });
+      expect(screen.queryByText(/^Left out/)).toBeNull();
     });
 
     it.each([
@@ -117,11 +131,13 @@ describe("Address.Field", () => {
       ["a URL with a scheme that the field does not take", "ftp://plc.local:502"],
       ["a port that is out of range", "plc.local:70000"],
       ["port 0", "plc.local:0"],
+      ["a host that the form refuses", "10.0.0.256:502"],
+      ["a URL with no host", "mqtts://"],
+      ["two URLs", "mqtts://a.local\nmqtts://b.local"],
       ["other text", "the PLC on stand 3"],
     ])("should leave %s to the host input", async (_, text) => {
       const onChange = await renderField({ host: "old" }, { schemes: ["mqtts"] });
-      // A handler that takes the paste cancels the event.
-      expect(paste(text)).toBe(true);
+      expect(pasteHost(text)).toBe(true);
       expect(onChange).not.toHaveBeenCalled();
     });
 
@@ -131,7 +147,7 @@ describe("Address.Field", () => {
         { host: "old", port: 1 },
         { schemes: ["ws", "wss"], urlPath: path.path, onScheme },
       );
-      paste("wss://stand3.local:9000/telemetry/live");
+      pasteHost("wss://stand3.local:9000/telemetry/live");
       await expectValues(onChange, {
         address: { host: "stand3.local", port: 9000 },
         path: "/telemetry/live",
@@ -145,7 +161,7 @@ describe("Address.Field", () => {
         { host: "old", port: 1 },
         { schemes: ["http"], urlPath: path.path },
       );
-      paste("http://stand3.local/");
+      pasteHost("http://stand3.local/");
       await expectValues(onChange, { address: { host: "stand3.local" }, path: "" });
       const [[values]] = onChange.mock.calls.slice(-1);
       expect(values.address).not.toHaveProperty("port");
@@ -153,9 +169,9 @@ describe("Address.Field", () => {
 
     it("should say what it left out until the host changes", async () => {
       const onChange = await renderField({ host: "old" }, { schemes: ["rtsp"] });
-      paste("rtsp://operator:hunter2@10.0.0.9/stream1?channel=2");
+      pasteHost("rtsp://operator:hunter2@10.0.0.9/stream1?channel=2#live");
       await expectValues(onChange, { address: { host: "10.0.0.9" }, path: "/stored" });
-      screen.getByText("Left out the login, query, and path of the URL.");
+      screen.getByText("Left out the login, query, fragment, and path of the URL");
       expect(document.body.textContent).not.toContain("hunter2");
       commit(screen.getByLabelText(/^Host/), "10.0.0.10");
       await waitFor(() => expect(screen.queryByText(/^Left out/)).toBeNull());
