@@ -169,7 +169,7 @@ func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
 		w.pathChanges.Add(w.tx, struct{}{})
 		return
 	}
-	if module && containsTextEdit(acts) {
+	if module && (containsTextEdit(acts) || followsUnit(acts)) {
 		w.editedModules.Add(w.tx, key)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
@@ -71,8 +72,9 @@ func (*Service) Format(typ string) imex.Format {
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. The file
-// of an Arc with a task holds the settings of the task. Export returns
-// query.ErrNotFound if no Arc has id.Key.
+// names the unit that the Arc reads each of its channels in, and the file of an Arc
+// with a task holds the settings of the task. Export returns query.ErrNotFound if no
+// Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -89,11 +91,16 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	settings, err := s.settingsOf(ctx, snap, key)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return s.envelopeOf(a, settings)
+	return s.envelopeOf(a, units, settings)
 }
 
 // Lift implements imex.Importer. The text of a file at versions.Latest stays as it is.
@@ -113,16 +120,21 @@ func (s *Service) Lift(
 		b.Source.Variant = withDocument(src)
 	}
 	a.SetBase(b)
-	return s.envelopeOf(a, fields.Task)
+	s.prepareExport(&a)
+	return s.envelopeOf(a, fields.units, fields.Task)
 }
 
-// envelopeOf serializes a, whose task has settings, or nil for an Arc with no task.
-func (s *Service) envelopeOf(a Arc, settings *taskSettings) (imex.Envelope, error) {
-	s.prepareExport(&a)
+// envelopeOf serializes a, which prepareExport changed, and the units of its channels.
+// Its task has settings, or nil for an Arc with no task.
+func (s *Service) envelopeOf(
+	a Arc,
+	units []channelversions.FileUnit,
+	settings *taskSettings,
+) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err := env.Encode(a); err != nil {
+	if err := env.Encode(v5.File{Arc: a, Units: units}); err != nil {
 		return imex.Envelope{}, err
 	}
 	if settings != nil {
@@ -151,6 +163,9 @@ type RetiredIndexes struct {
 // or changes the Arc opts.Record, and gives the Arc the task of the file. A file older
 // than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
 // From any other file, it makes a new global Arc in the root folder, with no task.
+//
+// An Arc reads a channel that the file names no unit for in its first unit. The Arc
+// opts.Record keeps the unit that it has.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
@@ -179,18 +194,26 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
+		b := a.Base()
 		if opts.Tree {
 			id, err := s.writeOldTree(ctx, tx, a, opts)
 			if err != nil {
 				return resource.ID{}, err
 			}
-			b := a.Base()
 			if b.Key, err = resource.ParseUUIDKey(id); err != nil {
 				return resource.ID{}, err
 			}
 			a.SetBase(b)
-		} else if err := s.NewWriter(tx).Create(ctx, &a); err != nil {
-			return resource.ID{}, err
+		} else {
+			uses, err := s.unitsOfFile(ctx, tx, a, fields.units, Base{})
+			if err != nil {
+				return resource.ID{}, err
+			}
+			b.Units = uses
+			a.SetBase(b)
+			if err = s.NewWriter(tx).Create(ctx, &a); err != nil {
+				return resource.ID{}, err
+			}
 		}
 		if len(reads) > 0 || len(writes) > 0 {
 			if err := s.NewWriter(tx).storeKeys(
@@ -246,7 +269,8 @@ func (s *Service) decodeFile(
 	if err = fields.validate(a.Type()); err != nil {
 		return Arc{}, treeFields{}, err
 	}
-	return a, fields, nil
+	fields.units, err = versions.DecodeUnits(env)
+	return a, fields, err
 }
 
 // writePaths writes, in each text of a, the path of each global channel of tx in a
