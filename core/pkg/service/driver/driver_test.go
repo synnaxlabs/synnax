@@ -364,6 +364,47 @@ var _ = Describe("Driver", func() {
 			NodeTimeout(10*time.Second),
 		)
 
+		It("Should give each factory the slots of its task", func(ctx SpecContext) {
+			t := newTask(coreRack)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			slots := []task.ChannelSlot{{Channel: new(channel.Key(12)), Unit: "bar"}}
+			configured := make(chan task.Task, 1)
+			run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+				DB:      node.DB,
+				Rack:    rackService,
+				RackKey: coreRack,
+				Task:    taskService,
+				Framer:  framerSvc,
+				Channel: channelSvc,
+				Status:  statusSvc,
+				Factories: []driver.Factory{&mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						configured <- t
+						return nil, driver.ErrTaskNotHandled
+					},
+				}},
+				HostKey: 1,
+				Slots: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					planned task.Task,
+				) ([]task.ChannelSlot, error) {
+					Expect(planned.Key).To(Equal(t.Key))
+					return slots, nil
+				},
+			})))
+			var got task.Task
+			Eventually(configured).Should(Receive(&got))
+			Expect(got.Key).To(Equal(t.Key))
+			Expect(got.ChannelSlots).To(Equal(slots))
+		})
+
 		It(
 			"should configure no task when ctx ends before Run configures",
 			func(ctx SpecContext) {

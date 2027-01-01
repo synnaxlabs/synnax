@@ -15,6 +15,7 @@ import { color, type CrudeTimeSpan, TimeSpan } from "@synnaxlabs/x";
 import type { CSSProperties, PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
+import { BoxLight, WAITING_CLASS } from "@/vis/command/Light";
 import type { Draft } from "@/vis/command/useDraft";
 
 const COLOR = CSS.variable("symbol-color");
@@ -31,6 +32,8 @@ export interface FieldProps extends PropsWithChildren {
   /** width is the width in px of the field, with its Set button and no step buttons. */
   width?: number;
   disabled?: boolean;
+  /** waiting is true while the device can still respond to what the field sent. */
+  waiting?: boolean;
   /** before joins the left side of the field, as tall as all that stacks in it. */
   before?: ReactNode;
   /** after joins the right side of the field, as tall as all that stacks in it. */
@@ -47,6 +50,7 @@ export const Field = ({
   fillColor,
   width,
   disabled = false,
+  waiting = false,
   before,
   after,
   className,
@@ -69,6 +73,7 @@ export const Field = ({
         tint != null && CSS.M("colored"),
         dirty && CSS.M("dirty"),
         disabled && CSS.M("disabled"),
+        waiting && WAITING_CLASS,
         width != null && CSS.BM("command-field", "sized"),
         className,
       )}
@@ -76,6 +81,7 @@ export const Field = ({
       {before}
       <Flex.Box y align="stretch" gap={0} className={CSS.BE("command-field", "stack")}>
         {children}
+        {waiting && <BoxLight color={fillColor} />}
       </Flex.Box>
       {after}
     </Flex.Box>
