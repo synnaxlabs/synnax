@@ -296,7 +296,8 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          filters=$(uv run --locked --no-dev --project .github/scripts \
+          filters=$(.github/scripts/git_auth.sh \
+            uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
             <<< "$FILTERS")
           echo "$filters"
@@ -342,7 +343,8 @@ jobs:
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
           PARENT: ${{ steps.base.outputs.sha }}
         run: |
-          moved=$(uv run --locked --no-dev --project .github/scripts \
+          moved=$(.github/scripts/git_auth.sh \
+            uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
           echo "$moved"
           echo "$moved" >> "$GITHUB_OUTPUT"
