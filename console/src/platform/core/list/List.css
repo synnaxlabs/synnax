@@ -16,3 +16,10 @@
 .console-core-list__items.console-core-list__items {
     gap: 1rem;
 }
+
+/* The text starts where the text of the items starts. */
+.console-core-list__proxy-failure {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 1.5rem 4.5rem;
+}
