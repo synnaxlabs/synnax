@@ -1004,6 +1004,32 @@ describe("Schematic toolbar Properties", () => {
         .toMatchObject({ columns: 4 });
     });
 
+    it("starts a grid of one column for a group with no parts", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["g"],
+        createConfig: () => Schematic.Node.GroupBox.createConfig(),
+      });
+      fireEvent.click(await screen.findByText("Grid"));
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toEqual({ ...ROW, type: "grid", columns: 1 });
+    });
+
+    it("offers no Align and no spacing for the parts of a group with a layout", async () => {
+      await renderProperties({
+        nodeKeys: ["g", "n1", "n2", "n3"],
+        sessionState: { selected: ["n1", "n2", "n3"] },
+        parents: { n1: "g", n2: "g", n3: "g" },
+        createConfig: (key) =>
+          key === "g"
+            ? Schematic.Node.GroupBox.createConfig({ layout: ROW })
+            : createValveConfig(),
+      });
+      await screen.findByText("Rotate");
+      expect(screen.queryByText("Align")).toBeNull();
+      expect(screen.queryByText("Spacing")).toBeNull();
+    });
+
     it("stores the gap", async () => {
       const { key, result } = await renderGroup({ layout: ROW });
       await screen.findByText("Gap");

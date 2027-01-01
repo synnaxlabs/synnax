@@ -143,8 +143,9 @@ const LayoutSection = ({ partCount }: Pick<FormProps, "partCount">): ReactElemen
   };
   const handleTypeChange = (type: LayoutKey): void => {
     if (type === FREE) return set(path.layout, undefined);
-    // A new grid is about as wide as it is tall.
-    const columns = partCount == null ? undefined : Math.ceil(Math.sqrt(partCount));
+    // A new grid is about as wide as it is tall. A group can hold no part.
+    const columns =
+      partCount == null ? undefined : Math.max(1, Math.ceil(Math.sqrt(partCount)));
     set(path.layout, schematic.groupLayoutZ.parse({ columns, ...layout, type }));
   };
   const aligns = layout?.type === "column" ? COLUMN_ALIGNS : LINE_ALIGNS;
