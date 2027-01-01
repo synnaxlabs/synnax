@@ -305,7 +305,7 @@ describe("UsePort", () => {
     expect(names).toEqual([`${name}_cmd`, `${name}_state`]);
   });
 
-  it("should start in the folder of the channel whose settings it copies", async () => {
+  it("should start in the folder of the last channel of its kind", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
     const folder = await client.groups.create({
@@ -314,14 +314,17 @@ describe("UsePort", () => {
     });
     const ch = await createChannel({ group: folder.key });
     const read = await createTask(on, "labjack_read", device, [
-      { type: "analog", port: "AIN0", channel: ch.key },
+      { type: "digital", port: "DIO4", channel: ch.key },
+      { type: "analog", port: "AIN0", channel: (await createChannel()).key },
     ]);
-    const { dialog, nameField, typeName, press } = await openDialog(device, "AIN6");
+    const { dialog, nameField, typeName, press } = await openDialog(device, "FIO5");
     await waitFor(() => expect(nameField()).toHaveValue(`${folder.name}.`));
+    // A digital line has no settings to copy.
+    expect(within(dialog).getByText(`The channel joins ${read.name}.`)).toBeVisible();
     typeName(`${folder.name}.${uniqueToken()}`);
     await press(/^Create channel$/);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    const [, { channel: key = 0 }] = await entriesOf(read.key);
+    const { channel: key = 0 } = (await entriesOf(read.key))[2];
     expect((await client.channels.retrieve(key)).group).toBe(folder.key);
   });
 

@@ -172,9 +172,10 @@
 - A click on a free port opens **Use port**, which gives the port a channel without the
   form of the task:
   - The channel is new by default. The name has the focus and starts with the folder of
-    the channel whose settings it copies. The select above it also lists each channel
-    that the port can take. A pick of one that has a source opens **Change source** with
-    the port filled in.
+    the last channel of its kind in the task. The dialog names that channel when the new
+    one copies its settings: a digital line has none. The select above it also lists
+    each channel that the port can take. A pick of one that has a source opens **Change
+    source** with the port filled in.
   - The channel joins the task on the device with the most channels of its kind, and the
     dialog names that task. A select shows only when several tasks fit.
   - With a task, the main button is **Create and deploy**, since the channel has no data

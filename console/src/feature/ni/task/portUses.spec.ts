@@ -87,10 +87,10 @@ describe("portUses", () => {
     const sensor = { key: "b", type: "ai_temp_builtin", device: KEY, channel: 2 };
     const voltage = { key: "a", type: "ai_voltage", device: KEY, port: 0, channel: 1 };
     const both = input.createEntry({ channels: [voltage, sensor] });
-    expect(both?.copied?.key).toBe("a");
+    expect(both?.neighbor?.key).toBe("a");
     expect(both?.entry).toMatchObject({ type: "ai_voltage", port: 1 });
     const alone = input.createEntry({ channels: [sensor] });
-    expect(alone?.copied).toBeUndefined();
+    expect(alone?.neighbor).toBeUndefined();
     expect(alone?.entry).toMatchObject({ type: "ai_voltage", port: 1 });
   });
 
@@ -99,7 +99,7 @@ describe("portUses", () => {
     const added = output.createEntry({
       channels: [{ key: "a", type: "ao_func_gen", device: KEY, port: 1, frequency: 1 }],
     });
-    expect(added?.copied).toBeUndefined();
+    expect(added?.neighbor).toBeUndefined();
     expect(added?.entry).toMatchObject({ type: "ao_voltage", port: 0, cmdChannel: 0 });
   });
 });

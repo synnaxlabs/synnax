@@ -68,7 +68,7 @@ describe("portUses", () => {
       ],
     };
     const copied = analog.createEntry(config);
-    expect(copied?.copied?.key).toBe("a");
+    expect(copied?.neighbor?.key).toBe("a");
     expect(copied?.entry).toMatchObject({ type: "analog", port: "AIN4", range: 1 });
     expect(copied?.entry.key).not.toBe("a");
     expect(digital.createEntry(config)?.entry).toMatchObject({

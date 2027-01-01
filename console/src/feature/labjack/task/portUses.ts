@@ -50,6 +50,7 @@ export const portUses = (
       config: READ_SCHEMAS.config,
       getInitialValues: getReadInitialValues,
       fits: fitsPort(port),
+      copies: port.type === Device.AI_PORT_TYPE,
       create: (copied) => createReadChannelOn(port, copied),
     });
   const output = (

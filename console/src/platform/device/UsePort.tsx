@@ -253,10 +253,10 @@ const UsePort = ({
   const { task: target, added } =
     fitting.find((fit) => fit.task.key === taskPick) ?? fitting.at(0) ?? {};
   const home = (target == null ? openProject : target.project) ?? null;
-  const copied = useExample(home, added?.copied);
+  const neighbor = useExample(home, added?.neighbor);
   const last = useExample(home, added?.channels.at(-1));
   const folders = Channel.useFolders(true, home ?? undefined);
-  const name = typed ?? (copied ?? last)?.folder ?? "";
+  const name = typed ?? (neighbor ?? last)?.folder ?? "";
   const isNamed = Channel.splitPath(name).name !== "";
   const isOutput = kind.output;
   const created = Channel.newFolder(folders, name);
@@ -335,7 +335,9 @@ const UsePort = ({
   };
 
   const settings =
-    copied == null || copied.name === "" ? "" : `, with the settings of ${copied.name}`;
+    kind.copies && neighbor != null && neighbor.name !== ""
+      ? `, with the settings of ${neighbor.name}`
+      : "";
   // The tree and the task name a port by its address, and the device by its terminal.
   const portName = port === kind.address ? port : `${port} (${kind.address})`;
   const verb = picked === NEW ? "Create" : "Use";

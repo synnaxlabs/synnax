@@ -104,8 +104,8 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: DIGITAL_READ_SCHEMAS.config,
         getInitialValues: getDigitalReadInitialValues,
-        create: (copied) =>
-          Channel.createNextDI(array.toArray(copied), inputLine, devices),
+        copies: false,
+        create: () => Channel.createNextDI([], inputLine, devices),
       }),
     );
   const outputLine = lineOn("output");
@@ -119,8 +119,8 @@ export const portUses = (view: Device.View, name: string): PlatformDevice.PortUs
         device,
         config: DIGITAL_WRITE_SCHEMAS.config,
         getInitialValues: getDigitalWriteInitialValues,
-        create: (copied) =>
-          Channel.createNextDO(array.toArray(copied), outputLine, devices),
+        copies: false,
+        create: () => Channel.createNextDO([], outputLine, devices),
       }),
     );
   const ao = portOn(ANALOG_OUTPUT);

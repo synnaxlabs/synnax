@@ -15,8 +15,8 @@ import { Task } from "@/platform/task";
 /** An entry that puts a new channel on a port. */
 export interface NewEntry {
   entry: Task.NamedEntry;
-  /** The entry of the task whose settings the new one copies. */
-  copied?: Task.NamedEntry;
+  /** The last entry of its kind in the task. */
+  neighbor?: Task.NamedEntry;
   /** The entries that the task has. */
   channels: Task.NamedEntry[];
 }
@@ -31,6 +31,8 @@ export interface PortUse {
   address: string;
   /** Whether the task sends a command to the port and reads its state back. */
   output: boolean;
+  /** Whether a new entry copies the settings of its neighbor. */
+  copies: boolean;
   /** Returns the values of a new task on the device. */
   createTask: (client: Synnax) => Promise<task.New>;
   /**
@@ -57,7 +59,7 @@ export interface CreatePortUseParams<
   create: (copied?: C) => C;
   /** Whether an entry is of the kind that the port takes. Defaults to all of them. */
   fits?: (channel: C) => boolean;
-  /** Whether a new entry copies the settings of the last one that fits. */
+  /** Defaults to true. Set it to false for a kind that has no settings. */
   copies?: boolean;
 }
 
@@ -78,6 +80,7 @@ export const createPortUse = <C extends Task.Channel, S extends task.Schemas>({
   taskType,
   address,
   output,
+  copies,
   createTask: async (client) => {
     const {
       status: _,
@@ -90,8 +93,8 @@ export const createPortUse = <C extends Task.Channel, S extends task.Schemas>({
     const parsed = schema.safeParse(config);
     if (!parsed.success) return null;
     const { channels } = parsed.data;
-    const copied = copies ? channels.findLast(fits) : undefined;
-    return { entry: create(copied), copied, channels };
+    const neighbor = channels.findLast(fits);
+    return { entry: create(copies ? neighbor : undefined), neighbor, channels };
   },
   channelsOf: (config) =>
     (schema.safeParse(config).data?.channels ?? []).filter(fits).flatMap((entry) =>
