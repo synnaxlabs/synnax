@@ -1214,9 +1214,13 @@ describe("Read", () => {
     });
   });
 
-  it("should save each value of a repeated query parameter in the typed order", async () => {
-    const ep = await createEndpoint({ key: "ep1", path: "/data" });
-    const { draft } = await renderWithServer([ep]);
+  it("should deploy each value of a repeated query parameter in the typed order", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("temp")],
+    });
+    const { container, draft } = await renderWithServer([ep]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
     const add = await screen.findByRole("button", { name: "Add parameter" });
     fireEvent.click(add);
@@ -1225,18 +1229,20 @@ describe("Read", () => {
     fireEvent.click(add);
     commitCell("Parameter 2", "webId");
     commitCell("Value 2", "a");
-    await waitFor(async () => {
+    const bindings = await waitFor(async () => {
       const parameters = (await retrieveRequest(ep)).http?.parameters ?? [];
       expect(parameters.map(({ name }) => name)).toEqual(["webId", "webId"]);
       const [saved] = await retrieveEndpoints(draft.key);
-      expect(saved.request?.bindings).toEqual(
-        ["b", "a"].map((value, i) => ({
-          type: "value",
-          field: parameters[i].key,
-          value: { type: "string", value },
-        })),
-      );
+      const expected = ["b", "a"].map((value, i) => ({
+        type: "value",
+        field: parameters[i].key,
+        value: { type: "string", value },
+      }));
+      expect(saved.request?.bindings).toEqual(expected);
+      return expected;
     });
+    const { config } = await deploy(container, draft.key);
+    expect(config.endpoints[0].request?.bindings).toEqual(bindings);
   });
 
   it("should save a second task that sends a request whose header another task typed", async () => {
