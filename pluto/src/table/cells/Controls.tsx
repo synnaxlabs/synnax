@@ -310,6 +310,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
     aetherKey: `${cellKey}-command`,
     commandChannel,
     stateChannel,
+    deleted: deleted.includes(stateChannel),
     mode,
     lost,
     on: state.on,

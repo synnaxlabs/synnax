@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,10 +53,12 @@ export const Symbol = ({
     enumeration,
     stalenessTimeout,
   });
+  const gone = Channel.useDeletedKeys([commandChannel, stateChannel]);
   const { wait, ...presses } = Button.useWait({
     aetherKey: `${nodeKey}-command`,
     commandChannel,
     stateChannel,
+    deleted: gone.has(stateChannel),
     mode,
     lost: taken,
     on: reported.on,
@@ -65,7 +67,6 @@ export const Symbol = ({
   const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard, ...presses });
   const reports = primitive.isNonZero(stateChannel);
   Keepout.useRefit(nodeKey, reports);
-  const gone = Channel.useDeletedKeys([commandChannel, stateChannel]);
   // A button still works without its state, as it must for a stop button.
   const deleted = gone.has(commandChannel);
   const { stale, received, unmatched } = reported;

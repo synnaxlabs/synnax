@@ -31,6 +31,8 @@ export interface UseWaitProps
     Pick<UseReportedProps, "aetherKey" | "stateChannel">,
     Pick<UseReportedReturn, "on" | "received"> {
   commandChannel: channel.Key;
+  /** deleted is true when the Core deleted the state channel. */
+  deleted: boolean;
   mode: Mode;
   /** lost is true when another took control of the button. */
   lost: boolean;
@@ -47,18 +49,19 @@ export interface UseWaitReturn {
 
 /**
  * useWait follows a press of a button until its device reports a state that is on. A
- * button with no state channel waits for nothing.
+ * button with no state channel, or a deleted one, waits for nothing.
  */
 export const useWait = ({
   aetherKey,
   commandChannel,
   stateChannel,
+  deleted,
   mode,
   lost,
   on,
   received,
 }: UseWaitProps): UseWaitReturn => {
-  const reports = primitive.isNonZero(stateChannel);
+  const reports = primitive.isNonZero(stateChannel) && !deleted;
   // A pulse takes its own value back, so its channel cannot tell who did.
   const follows = reports && mode !== "pulse";
   const { key } = StateIndicator.use({

@@ -324,6 +324,34 @@ describe("the wait of a control for its device", () => {
     });
   });
 
+  it("should not show for a button whose state channel is deleted", async () => {
+    const client = createTestClient();
+    const channels = await client.channels.create(
+      ["command", "state"].map((name) => ({
+        name: `${name}_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      })),
+    );
+    const [commandChannel, stateChannel] = channels.map(({ key }) => key);
+    await client.channels.delete(stateChannel);
+    const s = await setup(
+      { variant: "button", label: { text: "Purge" }, commandChannel, stateChannel },
+      { client, values: { [commandChannel]: 0, [stateChannel]: 0 } },
+    );
+    await expect
+      .poll(() => screen.queryByRole("img", { name: "Deleted channel" }))
+      .not.toBeNull();
+    const button = screen.getByRole("button", { name: "Purge" });
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    s.stopClock();
+    await click(button);
+    await s.advance(1000);
+    expect(s.light()).toBeNull();
+    await s.advance(10_000);
+    expect(s.badge()).toBeNull();
+  });
+
   it("should go round a button and not its strip", async () => {
     const [, { config, options, send }] = CASES[0];
     const s = await setup(config, options);
