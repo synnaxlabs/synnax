@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,8 +40,7 @@ x::telem::Frame read(const x::telem::Frame &frame, const Units &from, Units to) 
     bus.publish(frame, Origin(1, {}, from));
     Delivery next;
     EXPECT_TRUE(sub->try_pop(next));
-    if (next.units != nullptr)
-        UnitReader(std::move(to)).convert(next.frame, *next.units);
+    UnitReader(std::move(to)).convert(next.frame, next.units ? *next.units : Units{});
     return std::move(next.frame);
 }
 }
@@ -224,7 +223,8 @@ TEST(UnitReaderTest, WidensIntegers) {
     EXPECT_DOUBLE_EQ(out.series->at(0).at<double>(0), 4.7);
 }
 
-/// @brief it should leave text as it is, since it measures nothing.
+/// @brief it should leave text as it is, since it measures nothing, with the key of the
+/// reader.
 TEST(UnitReaderTest, LeavesText) {
     const auto out = read(
         {5, x::telem::Series(std::vector<std::string>{"on"})},
@@ -232,13 +232,15 @@ TEST(UnitReaderTest, LeavesText) {
         {{5, {.key = 0, .text = "V"}}}
     );
     EXPECT_EQ(out.series->at(0).strings(), (std::vector<std::string>{"on"}));
+    EXPECT_EQ(out.series->at(0).unit_key, 0);
 }
 
-/// @brief it should give a frame of a writer that names no unit as it is.
+/// @brief it should give a frame of a writer that names no unit as it is, and say that
+/// nobody knows its unit.
 TEST(UnitReaderTest, LeavesAWriterThatNamesNoUnit) {
     const auto out = read(frame_of(5, {1}), {}, {{5, {.key = 1, .text = "psi"}}});
     EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
-    EXPECT_EQ(out.series->at(0).unit_key, 0);
+    EXPECT_EQ(out.series->at(0).unit_key, x::unit::UNKNOWN_KEY);
 }
 
 /// @brief it should give a reader that names no unit the unit that the writer named.

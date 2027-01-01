@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -125,9 +125,10 @@ public:
         Delivery local;
         while (this->subscription->try_pop(local)) {
             if (local.frame.empty()) continue;
-            if (local.units != nullptr) {
+            {
+                static const synnax::framer::Units UNNAMED;
                 std::lock_guard lock(this->units_mu);
-                this->units.convert(local.frame, *local.units);
+                this->units.convert(local.frame, local.units ? *local.units : UNNAMED);
             }
             VLOG(1) << "[bus.streamer] delivering local frame with "
                     << local.frame.size() << " channels (bypassed Core)";

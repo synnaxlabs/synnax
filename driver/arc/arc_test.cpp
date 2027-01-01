@@ -6828,7 +6828,8 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
 /// @brief it should keep the limit of a running automation when a person changes the
 /// unit of its channel, for the samples of a task of the same Driver.
 TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
-    const auto in = this->create_channel_in("in", "Pa");
+    const auto in = this->create_channel_in("in", "bar");
+    dispatch(in, {{"type", "set_unit"}, {"set_unit", {{"unit", "Pa"}}}});
     const auto out = this->create_channel("out", x::telem::FLOAT32_T);
     const auto high = this->create_channel("high", x::telem::BOOLEAN_T);
     const auto task = this->create_task(
@@ -6839,9 +6840,11 @@ TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
     // write gives the automation value from a task that opened when the channel was as
     // ch says.
     const auto write = [&](const synnax::channel::Channel &ch, const float value) {
+        synnax::framer::WriterConfig cfg{.channels = {ch.key}};
+        common::name_units(cfg, {ch});
         this->bus->publish(
             x::telem::Frame(ch.key, x::telem::Series(value)),
-            bypass::Origin(ch.key, {}, {{ch.key, common::unit_of(ch)}})
+            bypass::Origin(ch.key, {}, cfg.units)
         );
     };
     const auto pa = ASSERT_NIL_P(this->client->channels.retrieve(in.key));

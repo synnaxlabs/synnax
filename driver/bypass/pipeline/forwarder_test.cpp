@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@
 #include "x/cpp/fs/file.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/unit/unit.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/forwarder.h"
@@ -12628,6 +12629,37 @@ TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInItsUnitsAndTypes) {
     EXPECT_EQ(in_unit->header.unit_keys, other_unit.unit_keys);
     const auto in_type = ASSERT_NIL_P(this->spool->open_reader(left[1]));
     EXPECT_EQ(in_type->header.data_types, other_type.data_types);
+}
+
+/// @brief it should claim no segment in another unit than its writer names when only a
+/// text names both units.
+TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInTheTextOfItsUnit) {
+    auto kpa = task_header();
+    kpa.unit_keys = {x::unit::NAMED_KEY};
+    kpa.unit_texts = {{1, "kPa"}};
+    auto bar = kpa;
+    bar.unit_texts = {{1, "bar"}};
+    write_segment(*this->spool, kpa, 1);
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(bar));
+        ASSERT_NIL(writer->write(stamped(100)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = fixed_header(kpa)}
+    );
+    ASSERT_NIL(forwarder.write(stamped(300)));
+    ASSERT_AWAITED_AT_LEAST(server->written.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), std::vector<float>{0});
+    const auto left = this->spool->segments();
+    ASSERT_EQ(left.size(), 1);
+    const auto in_bar = ASSERT_NIL_P(this->spool->open_reader(left[0]));
+    EXPECT_EQ(in_bar->header.unit_texts, bar.unit_texts);
 }
 
 /// @brief it should name the unit that each spooled channel was written in for the
