@@ -214,6 +214,8 @@ const Create = ({
   });
   const storedKind: Kind = isVirtual ? "virtual" : "data";
   const handleKindChange = (kind: Kind): void => {
+    // The end of a save closes or clears the dialog, and it knows only its own kind.
+    if (variant === "loading") return;
     const toCalculated = kind === "calculated";
     if (toCalculated && !isCalculated) copyShared(stored.form, calculated.form);
     else if (!toCalculated && isCalculated) copyShared(calculated.form, stored.form);
