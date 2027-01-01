@@ -223,8 +223,7 @@ func (w Writer) setTask(
 
 // replace gives the stored Arc with the key of next the name and the source of next,
 // and units, the units of its file. The name and the source change by edits of w that
-// each
-// open editor applies. It returns a validation error when the source of next has
+// each open editor applies. It returns a validation error when the source of next has
 // another mode, and query.ErrNotFound when no Arc has the key.
 func (s *Service) replace(
 	ctx context.Context,
