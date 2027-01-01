@@ -104,6 +104,23 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     expect(retrieves(count)).toEqual(0);
   });
 
+  it("should look up a path in any case, from the Core and from the cache", async () => {
+    const folder = await createFolder(remote);
+    const ch = await createChannel(remote, undefined, folder);
+    const path = `${folder.handle}.${ch.handle}`.toUpperCase();
+    const local = await createCurrentClient();
+    const keysOf = async () => [
+      (await local.channels.retrieve(path)).key,
+      ...(await local.channels.retrieve([path])).map(({ key }) => key),
+      ...(await local.channels.lookUp([path])).map(({ key }) => key),
+    ];
+    expect(await keysOf()).toEqual([ch.key, ch.key, ch.key]);
+    await waitForFolders(local, folder);
+    const count = await countRequests(local);
+    expect(await keysOf()).toEqual([ch.key, ch.key, ch.key]);
+    expect(retrieves(count)).toEqual(0);
+  });
+
   it("should send text of digits to the Core as a path, also the text of a cached key", async () => {
     const local = await createCurrentClient();
     const ch = await createChannel(local);

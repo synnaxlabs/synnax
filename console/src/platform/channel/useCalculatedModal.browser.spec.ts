@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel,
   DataType,
   type group,
   type project,
+  query,
   type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
@@ -19,7 +21,7 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
@@ -31,8 +33,11 @@ import {
 } from "@/platform/channel/testutil";
 import {
   findButton,
+  findLastButton,
+  findLastEnabledButton,
   getSwitch,
   type ModalOpenerHandle,
+  pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { createActiveState } from "@/platform/project/testutil";
@@ -139,6 +144,47 @@ const changeHandle = async (key: channel.Key, value: string): Promise<void> =>
     key,
     channel.set({ path: ["handle"], value }),
   );
+
+const programOf = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
+interface Rename {
+  ch: channel.Channel;
+  /** program is the program whose text names the channel. */
+  program: arc.Arc;
+  next: string;
+  input: HTMLInputElement;
+  /** title is the title of the dialog that plans the rename. */
+  title: string;
+}
+
+/**
+ * Opens the editor of a calculated channel that a program names, types a new name and
+ * an edit of the expression, then presses Save, which opens the dialog of the rename.
+ */
+const openRename = async (expression = "return 2"): Promise<Rename> => {
+  const ch = await newCalculatedChannel(client, expression, uniqueName("calc"));
+  const program = await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programOf(ch.handle) } },
+  });
+  await openModal({ channelKey: ch.key });
+  const input = nameInput();
+  await waitFor(() => expect(input.value).toBe(ch.name));
+  const next = uniqueName("calc_renamed");
+  typeName(next);
+  await appendToExpression();
+  const title = `Rename channel ${ch.name} to ${next}`;
+  await pressSave();
+  await screen.findByText(title);
+  return { ch, program, next, input, title };
+};
 
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   it.each([
@@ -385,9 +431,91 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
     });
 
-    it("should save a name and an expression with no dialog, and keep the handle", async () => {
+    it("should plan a rename first, and save the other edits only on Rename", async () => {
+      const { ch, program, next, input, title } = await openRename();
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      expect(input.value).toBe(next);
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await expressionOf(client, ch.key)).toBe("return 2");
+      expect(await textOf(program)).toBe(programOf(ch.handle));
+      await pressSave();
+      await screen.findByText(title);
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await waitForClose();
+      const handle = next.toLowerCase();
+      await waitFor(async () => {
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored).toMatchObject({ name: next, handle });
+        expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
+        expect(await textOf(program)).toBe(programOf(handle));
+      });
+    });
+
+    it("should close only the change dialog on Escape and keep the editor and its edits", async () => {
+      const { ch, program, next, title } = await openRename();
+      await pressEscape();
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      expect(nameInput().value).toBe(next);
+      expect(expressionText()).toBe("return 2 + 1");
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await expressionOf(client, ch.key)).toBe("return 2");
+      expect(await textOf(program)).toBe(programOf(ch.handle));
+    });
+
+    it("should rename nothing and keep the editor open when the Core refuses the save on Rename", async () => {
+      const source = await client.channels.create({
+        name: uniqueName("calc_in"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const { ch, program, next, input, title } = await openRename(
+        `return ${source.handle}`,
+      );
+      // The edited text names the source by its old handle, so it no longer compiles.
+      const changed = uniqueName("calc_in_changed");
+      await changeHandle(source.key, changed);
+      await waitFor(async () =>
+        expect(await expressionOf(createTestClient(), ch.key)).toBe(
+          `return ${changed}`,
+        ),
+      );
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      await screen.findAllByText(`undefined symbol: ${source.handle}`, {
+        exact: false,
+      });
+      expect(input.value).toBe(next);
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await textOf(program)).toBe(programOf(ch.handle));
+    });
+
+    it("should keep the typed name when the rename fails after the save", async () => {
+      const { ch, next, input, title } = await openRename();
+      const apply = vi
+        .spyOn(client.impact, "apply")
+        .mockRejectedValueOnce(new Error("rename refused"));
+      onTestFinished(() => apply.mockRestore());
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await screen.findByText("Failed to rename channel");
+      // The change that the save made reaches the form before the user cancels.
+      const calc = ch.payload.calculation;
+      if (calc == null)
+        throw new Error("the test user cannot retrieve the calculation");
+      await waitFor(() => {
+        const cached = client.calculations.watch({ key: calc }).getCached();
+        expect(query.isLive(cached) ? cached.expression : null).toBe("return 2 + 1");
+      });
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      await waitFor(() => expect(input.value).toBe(next));
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    });
+
+    it("should save a name and an expression with no dialog when a person set the handle", async () => {
       const handle = uniqueName("calc");
-      const ch = await newCalculatedChannel(client, "return 2", handle);
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("named"));
+      await changeHandle(ch.key, handle);
       const raw = `func a() f64 {\n    return ${handle}\n}`;
       const program = await client.arcs.create({
         name: uniqueName("program"),
@@ -396,7 +524,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await openModal({ channelKey: ch.key });
       const input = nameInput();
-      await waitFor(() => expect(input.value).toBe(handle));
+      await waitFor(() => expect(input.value).toBe(ch.name));
       typeName("Tank pressure, doubled");
       await appendToExpression();
       await pressSave();

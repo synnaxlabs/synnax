@@ -13,6 +13,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/control"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -107,11 +108,11 @@ UnitEffect struct {
     @pb omit
 }
 
-Handle = string {
+Handle = handle.Text {
     @doc value """
         is the text that paths, Arc programs, files, and scripts name a channel by. It
-        holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
-        handle is unique in its folder.
+        holds letters, digits, and '_', and does not start with a digit. A handle is
+        unique in its folder, whatever its case.
     """
     @go output "core/pkg/service/channel"
 }
@@ -236,7 +237,7 @@ Channel struct {
         name string
 
         @doc value """
-            changes the name of the channel. Its handle stays.
+            changes the name of the channel. A handle that the old name gives follows.
         """
     }
 
@@ -289,13 +290,13 @@ APIChannel struct {
         """
         @key
     }
-    handle      string = "" {
+    handle      handle.Text = "" {
         @doc value           """
             names the channel in paths, Arc programs, files, and scripts. In a create,
             an empty handle asks the Core to make one from the name.
         """
         @validate max_length 128
-        @validate pattern    "^([A-Za-z_][A-Za-z0-9_-]*)?$"
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_]*)?$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
     }
     name        string = "" {
         @doc value           """

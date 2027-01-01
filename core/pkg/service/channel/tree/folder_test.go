@@ -111,7 +111,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Entry(
 				"a handle that breaks the format",
 				func(SpecContext, group.Group) string { return "a.b" },
-				"^handle: Handle must hold only lowercase letters",
+				"^handle: Handle must hold only letters",
 			),
 		)
 
@@ -204,7 +204,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			g := e.createFolder(ctx, nil)
 			Expect(rename(ctx, g, "a.b", impact.ApplyOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("must hold only lowercase letters")),
+				MatchError(ContainSubstring("must hold only letters")),
 			))
 			Expect(retrieve(ctx, g).Handle).To(Equal(g.Handle))
 		})

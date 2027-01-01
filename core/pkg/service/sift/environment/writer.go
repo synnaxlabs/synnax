@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -111,6 +112,7 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Environment
 	var left bool
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Environment](key)).
 		ChangeErr(func(_ gorp.Context, e *Environment) (*Environment, error) {
@@ -119,7 +121,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(e, &updated); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, e, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -153,6 +155,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

@@ -32,8 +32,8 @@ type UnitKey = versions.UnitKey
 type UnitUse = versions.UnitUse
 
 // Handle is the text that paths, Arc programs, files, and scripts name a channel by. It
-// holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
-// handle is unique in its folder.
+// holds letters, digits, and '_', and does not start with a digit. A handle is unique
+// in its folder, whatever its case.
 type Handle = versions.Handle
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a

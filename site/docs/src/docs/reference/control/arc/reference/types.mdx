@@ -129,12 +129,12 @@ dotted name that is both a member of an imported module and the path of a channe
 as `math.inf`, fails with `E4010`. Import the module with `as`, or write the path of the
 channel in quotes.
 
-Put the whole path in single quotes when a part of it is not an
-[identifier](/reference/control/arc/reference/syntax#identifiers), such as a handle with
-a `-` or a keyword:
+Put the whole path in single quotes when a part of it is a
+[keyword](/reference/control/arc/reference/syntax#identifiers). A new handle cannot be a
+keyword, but a channel from an older release keeps such a handle:
 
 ```arc channels="stand_vlv_cmd"
-'stand_a.pt-01' > 500.0 -> stand_vlv_cmd
+'stand_a.stage' > 500.0 -> stand_vlv_cmd
 ```
 
 A path in quotes always names a channel, never a variable or a module member. It works

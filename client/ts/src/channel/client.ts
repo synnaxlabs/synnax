@@ -278,8 +278,9 @@ export class Channel {
   }
 
   /**
-   * Changes the name of the channel. Its handle stays. This object keeps its old name:
-   * retrieve the channel again to read the new one.
+   * Changes the name of the channel. The handle follows the name, as in
+   * {@link Client.rename}. This object keeps its old name and handle: retrieve the
+   * channel again to read the new ones.
    * @throws {ValidationError} if the channel has not been created.
    */
   async rename(name: string): Promise<void> {
@@ -357,18 +358,19 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A string prefers a payload that no key of lookups names, since
- * a key can name a channel of another project at that path.
+ * lookup that finds it. A string finds a path in any case. It prefers a payload that no
+ * key of lookups names, since a key can name a channel of another project at that path.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
   const byPath = new Map<string | undefined, Payload>();
   const named = new Set(lookups);
   payloads.forEach((p) => {
-    if (!byPath.has(p.path) || !named.has(p.key)) byPath.set(p.path, p);
+    const path = p.path?.toLowerCase();
+    if (!byPath.has(path) || !named.has(p.key)) byPath.set(path, p);
   });
   const found = lookups.flatMap((l) => {
-    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l);
+    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l.toLowerCase());
     return p == null ? [] : [p];
   });
   return unique.by(found, ({ key }) => key);
@@ -380,10 +382,13 @@ const sharedPath = (lookups: Lookup[], payloads: Payload[]): Path | undefined =>
   const shared = new Set<string>();
   payloads.forEach(({ path }) => {
     if (path == null) return;
-    if (seen.has(path)) shared.add(path);
-    seen.add(path);
+    const folded = path.toLowerCase();
+    if (seen.has(folded)) shared.add(folded);
+    seen.add(folded);
   });
-  return lookups.find((l): l is Path => typeof l === "string" && shared.has(l));
+  return lookups.find(
+    (l): l is Path => typeof l === "string" && shared.has(l.toLowerCase()),
+  );
 };
 
 /** The dependencies of the channel {@link Client}. */
@@ -881,7 +886,9 @@ export class Client extends query.Retriever<
 
   /**
    * Changes the names of the channels in one transaction, giving each key the name at
-   * its index. The handles stay.
+   * its index. A handle that the old name gives follows the new name, and Arc programs
+   * and calculations that name it follow the handle. It stays when a person set it, or
+   * when another channel has the new handle.
    */
   async rename(key: Key, name: string, opts?: query.WriteOptions): Promise<void>;
   async rename(keys: Key[], names: string[], opts?: query.WriteOptions): Promise<void>;

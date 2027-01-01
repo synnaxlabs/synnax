@@ -181,7 +181,7 @@ var _ = Describe("Handles of an older release", func() {
 		Expect(handles).To(Equal(map[string]string{
 			"Tank_Lib":      "Tank_Lib",
 			"Tank":          "Tank",
-			"Fill the tank": "Fill_the_tank",
+			"Fill the tank": "fill_the_tank",
 		}))
 	})
 

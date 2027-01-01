@@ -39,7 +39,7 @@ var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 var validatePattern1 = regexp.MustCompile("^[^?#[:space:]]*$")
 
-var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern2 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern3 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
@@ -461,7 +461,7 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (s Server) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", s.Handle, 63)
-	v.Ternary("handle", !validatePattern2.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern2.MatchString(string(s.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	v.Ternary("base_path", !validatePattern3.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)

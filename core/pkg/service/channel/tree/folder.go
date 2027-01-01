@@ -86,7 +86,7 @@ func (s *Service) dispatchPaths(
 	if err != nil {
 		return nil, err
 	}
-	next, err := group.Reduce(folders[0], acts...)
+	next, err := s.cfg.Group.Follow(ctx, snap, folders[0], acts...)
 	if err != nil {
 		return nil, err
 	}

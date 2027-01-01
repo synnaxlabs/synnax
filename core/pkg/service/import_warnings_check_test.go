@@ -152,6 +152,6 @@ var _ = Describe("Check: the warnings of an imported Arc of v0.62", func() {
 		Entry("of a name that several channels hold",
 			"clock -> stamp_in", "clock -> stamp_in", repeatedName),
 		Entry("of a name with a dash",
-			"pt-01 -> out", "'pt-01' -> out", dashedName),
+			"pt-01 -> out", "'pt_01' -> out", dashedName),
 	)
 })

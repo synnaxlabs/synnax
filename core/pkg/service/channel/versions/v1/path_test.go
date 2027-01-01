@@ -62,6 +62,40 @@ var _ = Describe("Path rename", func() {
 				To(Equal("return plant.pt * 2"))
 		})
 
+		DescribeTable("Should write the new name of a channel with an old name",
+			func(ctx SpecContext, text, path, expected string) {
+				c := f64("pt_01")
+				c.OldName = "pt-01"
+				paths := map[v1.Key]string{}
+				if path != "" {
+					paths[1] = path
+				}
+				w := pathRewriter(map[v1.Key]v1.TextChannel{1: c}, paths)
+				Expect(MustSucceed(w.Rewrite(ctx, calculation(text))).Text).
+					To(Equal(expected))
+			},
+			Entry("at the top level", "return 'pt-01' * 2", "", "return 'pt_01' * 2"),
+			Entry("in a folder",
+				"return 'pt-01' * 2", "plant.pt_01", "return 'plant.pt_01' * 2"),
+			Entry("for its new name at the top level",
+				"return pt_01 * 2", "", "return pt_01 * 2"),
+			Entry("for its new name in a folder",
+				"return pt_01 * 2", "plant.pt_01", "return plant.pt_01 * 2"),
+		)
+
+		It("Should bind a name to the channel that holds it, and not to one that had "+
+			"another name", func(ctx SpecContext) {
+			old := f64("pt_01")
+			old.OldName = "pt-01"
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt_01"), 2: old},
+				map[v1.Key]string{1: "plant.pt_01", 2: "rig.pt_01"},
+			)
+			Expect(MustSucceed(
+				w.Rewrite(ctx, calculation("return pt_01 * 'pt-01'")),
+			).Text).To(Equal("return plant.pt_01 * 'rig.pt_01'"))
+		})
+
 		It("Should bind a name to the channel with the highest key", func(
 			ctx SpecContext,
 		) {

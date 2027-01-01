@@ -244,6 +244,9 @@ type filterInfo struct {
 	// IndexTextual is true when that index holds compare.TextKey of the value, so the
 	// filter narrows by the index and then keeps only exact matches.
 	IndexTextual bool
+	// IgnoresCase is true for a handle. Two handles that differ only in case are one,
+	// so the filter compares compare.TextKey of each.
+	IgnoresCase bool
 	// Ref is the reference the field holds, if it carries @ref. The generated filter
 	// then routes through the reference's index.
 	Ref *refInfo
@@ -504,8 +507,19 @@ func (r retrieveInfo) needsFmt() bool {
 // needsSet reports whether the generated code calls the set package.
 func (r retrieveInfo) needsSet() bool {
 	return lo.SomeBy(r.Filters, func(f filterInfo) bool {
-		return f.Ref == nil && !f.IsScalar && (f.IndexFieldName == "" || f.IndexTextual)
+		if f.Ref != nil || f.IsScalar {
+			return false
+		}
+		if f.IgnoresCase {
+			return !f.IndexTextual
+		}
+		return f.IndexFieldName == "" || f.IndexTextual
 	})
+}
+
+// filtersByTextKey reports whether a generated filter calls compare.TextKey.
+func (r retrieveInfo) filtersByTextKey() bool {
+	return lo.SomeBy(r.Filters, func(f filterInfo) bool { return f.IgnoresCase })
 }
 
 // HasSortedIndex reports whether the retrieve declared any @index sorted fields. Used
@@ -697,7 +711,8 @@ func addImports(
 	)
 
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
-		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
+		return i.filtersByTextKey() ||
+			lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
 		addX("compare")
 	}
@@ -1165,11 +1180,13 @@ func (c *fieldCollector) addFilterOrIndex(
 			IsSlice:        filter.Kind == matcher.Element,
 			IndexFieldName: indexField,
 			IndexTextual:   indexTextual,
-			Value:          filter.Value(),
-			Elems:          elems,
-			IsArrayValue:   isArrayValue,
-			Guard:          filter.Guard(),
-			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
+			IgnoresCase: filter.Kind == matcher.Variadic &&
+				resolution.IsHandle(field.Type, c.table),
+			Value:        filter.Value(),
+			Elems:        elems,
+			IsArrayValue: isArrayValue,
+			Guard:        filter.Guard(),
+			HasFunc:      lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
 	}
 	return nil
@@ -2124,7 +2141,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 {{else}}
 // {{.Func}} returns a filter for
 // {{$ret.Noun | pluralize}} whose {{.GoName}} matches any of the
-// provided values.
+// provided values{{if .IgnoresCase}}, in any case{{end}}.
 func {{.Func}}(vals ...{{.GoType}}) Filter {
 	return func({{if .IndexFieldName}}r {{end}}Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 {{- if .IndexTextual}}
@@ -2132,6 +2149,9 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
+{{- if .IgnoresCase}}
+		return r.indexes.{{.IndexFieldName}}.Filter(keys...)
+{{- else}}
 		want := set.New(vals...)
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
@@ -2139,6 +2159,15 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
+{{- end}}
+{{- else if .IgnoresCase}}
+		want := make(set.Set[string], len(vals))
+		for _, v := range vals {
+			want.Add(compare.TextKey(string(v)))
+		}
+		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
+			return {{.Guard}}want.Contains(compare.TextKey(string({{.Value}}))), nil
+		})
 {{- else if .IndexFieldName}}
 		return r.indexes.{{.IndexFieldName}}.Filter(vals...)
 {{- else}}

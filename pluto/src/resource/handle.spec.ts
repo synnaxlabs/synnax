@@ -128,7 +128,7 @@ describe("Resource handles", () => {
     const before = randomHandle();
     const plot = await createPlot(before);
     await expect(Resource.changeHandle(client, plot, "Bad Handle")).rejects.toThrow(
-      /^Handle must hold only lowercase letters, digits, and underscores/,
+      /^Handle must hold only letters, digits, and underscores/,
     );
     await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(before);
   });

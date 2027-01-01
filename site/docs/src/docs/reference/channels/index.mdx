@@ -205,18 +205,18 @@ A read gives the time of each channel with its samples. See
 A channel has a handle and a name:
 
 - The **handle** is how you refer to the channel in scripts, Arc automations, and
-  calculated channels, such as `ox_tank_pressure`. It holds letters, digits, `_`, and
-  `-`, and does not start with a digit or a `-`. It is unique in its
-  [folder](#folders-and-paths) and case-sensitive.
-- The **name** is text for people, such as "Ox tank pressure". It can hold any text, two
-  channels can have the same name, and a new name changes nothing else. With no name,
-  the Console shows the handle.
+  calculated channels, such as `ox_tank_pressure`. It holds letters, digits, and `_`,
+  and does not start with a digit. It is unique in its [folder](#folders-and-paths),
+  whatever its case.
+- The **name** is text for people, such as "Ox tank pressure". It can hold any text, and
+  two channels can have the same name. With no name, the Console shows the handle.
 
 When you create a channel with a name only, the Core makes the handle from the name:
-`Tank Pressure` becomes `Tank_Pressure`, and `pt_01` stays `pt_01`. In Arc, a handle
-that is not an [identifier](/reference/control/arc/reference/syntax#identifiers),
-because it holds a dash or is a keyword such as `next`, goes in single quotes:
-`'PT-01'`. See [handle rules](/reference/channels/reference#handle-rules).
+`Tank Pressure` becomes `tank_pressure`, and `pt_01` stays `pt_01`. The handle then
+follows the name: when you
+[rename the channel](/reference/channels/rename-and-delete#what-a-new-name-changes), the
+Core makes the handle again. Once you set a handle of your own, a new name no longer
+changes it. See [handle rules](/reference/channels/reference#handle-rules).
 
 These rules give handles that are easy to find:
 
@@ -256,10 +256,8 @@ path changes. Synnax changes the calculated channels and the Arc automations tha
 the old path to use the new path. A script that uses the old path no longer finds the
 channel. Update it to the new path.
 
-The handle of a folder holds lowercase letters, digits, and `_`, and does not start with
-a digit. The Core makes it from the name, so the folder "Stand A" has the handle
-`stand_a`. In Arc, put the whole path in single quotes when a handle in it is not an
-identifier: `'stand_a.PT-01'`.
+The handle of a folder has the same rules as the handle of a channel, and the Core makes
+it from the name in the same way. So the folder "Stand A" has the handle `stand_a`.
 
 ### Channels in a project
 
@@ -390,8 +388,10 @@ writes samples in another unit of the same kind, name the unit in the
 
 ### What happens when I rename a channel?
 
-Nothing else changes, because only people read the name. Scripts, Arc automations, and
-calculated channels use the handle, which stays the same.
+A handle that comes from the name follows the new name. Synnax changes the calculated
+channels and the Arc automations that use it, but a script that uses the old handle no
+longer finds the channel. A handle that you set yourself stays. See
+[what a new name changes](/reference/channels/rename-and-delete#what-a-new-name-changes).
 
 ### What happens when I change the handle of a channel?
 

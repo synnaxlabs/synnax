@@ -63,9 +63,24 @@ await client.channels.rename(
 
 </Client.Tabs>
 
-A rename changes the [name](/reference/channels#handles-and-names) only. The handle and
-the data stay the same, so scripts, Arc automations, and calculated channels continue to
-work.
+### What a new name changes
+
+The [handle](/reference/channels#handles-and-names) follows the name. When you rename
+"Tank pressure" to "Ox tank pressure", the handle `tank_pressure` becomes
+`ox_tank_pressure`, with all that [a new handle changes](#what-a-new-handle-changes). A
+channel with no name, whose handle is its only text, gets a new handle in the same way.
+The data stays the same. In the Console, a dialog first lists the other records that the
+rename changes.
+
+The handle stays when:
+
+- You set it yourself, and it differs from the handle that the old name gives.
+- Another channel or folder in the folder has the new handle. The Console tells you
+  which one.
+- The new name has no letter or digit that a handle can hold.
+
+The name and the handle of a folder work in the same way, but a folder takes the next
+free number when its new handle is taken, such as `stand_a_2`.
 
 <Divider.Divider x />
 

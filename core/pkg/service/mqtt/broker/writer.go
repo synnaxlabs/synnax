@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -161,6 +162,7 @@ func (w Writer) update(
 ) error {
 	var prev, next Broker
 	var left bool
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Broker](key)).
 		ChangeErr(func(_ gorp.Context, b *Broker) (*Broker, error) {
@@ -169,7 +171,7 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(b, &updated); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, b, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -190,6 +192,7 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)
 	}

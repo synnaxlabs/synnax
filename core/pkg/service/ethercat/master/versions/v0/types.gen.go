@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern1 = regexp.MustCompile("^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$")
 
@@ -72,7 +72,7 @@ type Master struct {
 func (m Master) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", m.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(m.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(m.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", m.Name)
 	v.NotEmptyString("interface", m.Interface)
 	if m.Interface != "" {

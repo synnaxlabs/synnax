@@ -29,7 +29,7 @@ func (s *Service) Hash(
 	key *Key,
 ) error {
 	_, err := s.table.HashEntry(ctx, snap, h, key, func(p *Port) {
-		p.Name, p.Status, p.Group = "", nil, nil
+		p.Handle, p.Name, p.Status, p.Group = "", "", nil, nil
 	})
 	return err
 }

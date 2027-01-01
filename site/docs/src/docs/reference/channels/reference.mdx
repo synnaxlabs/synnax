@@ -221,23 +221,25 @@ A channel of any data type can store its samples or be virtual.
 
 ## Handle rules
 
-- The handle of a channel has 1 to 128 characters: letters, digits, `_`, and `-`. It
-  starts with a letter or `_`.
-- The handle of a folder has 1 to 63 characters: lowercase letters, digits, and `_`. It
-  does not start with a digit.
+- The handle of a channel has 1 to 128 characters, and the handle of a folder has 1 to
+  63: letters, digits, and `_`. It does not start with a digit.
+- A new handle cannot be a keyword of Arc or Python, such as `next` or `if`.
 - Each handle is unique in its folder, among channels and folders together. Two channels
-  in different folders can have the same handle. Handles are case-sensitive, so
-  `tank_pressure` and `Tank_pressure` are two different handles.
+  in different folders can have the same handle. Case does not count, so a folder that
+  holds `Tank_Pressure` cannot also hold `tank_pressure`, and a script finds the channel
+  with either. Arc does count case: write the handle as the channel has it.
 - A handle at the top level of a project cannot be at the top level of Global. Two
   projects can have the same handle at their top levels.
 
 When you create a channel with a name and no handle, the Core makes the handle from the
-name and keeps the case, so `Tank Pressure` becomes `Tank_Pressure`. The create fails
-when that handle is taken.
+name, in lowercase: `Tank Pressure` becomes `tank_pressure`. The create fails when that
+handle is taken. A
+[new name](/reference/channels/rename-and-delete#what-a-new-name-changes) gives the
+channel a new handle in the same way, until you set a handle of your own.
 
 In Arc and in the expression of a calculated channel, put a handle in single quotes when
-it is not an [identifier](/reference/control/arc/reference/syntax#identifiers): when it
-holds a `-`, or is a keyword such as `next`. For example, `'PT-01'`.
+it is a keyword, such as `'next'`. Only a channel that an update from 0.62 kept can have
+such a handle.
 
 <Divider.Divider x />
 
@@ -370,7 +372,7 @@ holds a `-`, or is a keyword such as `next`. For example, `'PT-01'`.
 
 <Problem.Item message={"NotFoundError"}>
   <Problem.Cause>No channel matches the handle, path, or key.</Problem.Cause>
-  <Problem.Fix>Check the handle, path, or key. Handles are case-sensitive.</Problem.Fix>
+  <Problem.Fix>Check the handle, path, or key.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

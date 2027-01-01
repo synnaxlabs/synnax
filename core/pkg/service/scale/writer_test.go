@@ -175,6 +175,7 @@ var _ = Describe("Writer", func() {
 			)).To(Succeed())
 			expected := s
 			expected.Name = "PT-104B"
+			expected.Handle = "pt_104b"
 			expected.Curve.Variant = curve.MapCurve{
 				Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
 				Scaled: spatial.Endpoints{Lower: 0, Upper: 510},

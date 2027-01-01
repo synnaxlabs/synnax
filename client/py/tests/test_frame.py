@@ -145,6 +145,17 @@ class TestFrame:
             assert frame.get(label) is None
             assert frame.get(label, default) is default
 
+    def test_lookup_in_another_case(self) -> None:
+        """Should find a column by the path of its channel in any case, whether a key,
+        a path, or the lookup of a read keys it."""
+        frame = sy.Frame([1, "Dog", 3], [sy.Series([i]) for i in (1, 2, 3)])
+        frame.paths = {1: "Big", 3: "stand.cat"}
+        frame._lookups = {3: "Stand.Cat"}
+        for label, want in (("bIG", [1]), ("dOG", [2]), ("STAND.cat", [3])):
+            assert label in frame
+            assert list(frame[label]) == want
+        assert "bi" not in frame
+
     def test_lookup_of_a_shared_name(self) -> None:
         """Should refuse a name that two channels share, and not match a column of that
         name by a key."""

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"golang.org/x/text/unicode/norm"
@@ -287,7 +288,7 @@ func (p *retirePass) leaveNames(
 		if err != nil {
 			return false, err
 		}
-		promised.Add(extra)
+		promised.Add(handle.Fold(extra))
 	}
 	for key := range stopped {
 		if p.gone[key], err = w.FreeHandle(ctx, key, promised); err != nil {

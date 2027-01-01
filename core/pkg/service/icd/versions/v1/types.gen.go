@@ -34,7 +34,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for an ICD.
 type Key = v0.Key
@@ -2814,7 +2814,7 @@ type ICD struct {
 func (ic ICD) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", ic.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(ic.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(ic.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", ic.Name)
 	if ic.Framing != nil {
 		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })

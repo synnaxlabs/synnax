@@ -22,7 +22,7 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(srv *Server) {
-			srv.Name, srv.Status, srv.Group, srv.Project = "", nil, nil, nil
+			srv.Handle, srv.Name, srv.Status, srv.Group, srv.Project = "", "", nil, nil, nil
 			c := &srv.Connection
 			c.ClientTimeout, c.SecureChannelLifetime = 0, 0
 			c.SessionTimeout, c.ReadNodeTimeout = 0, 0

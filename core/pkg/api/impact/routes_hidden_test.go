@@ -318,8 +318,7 @@ var _ = Describe(
 				))
 				Expect(planned.Entries).To(BeEmpty())
 				// Channels of a folder share no handle, so live takes the one of dead
-				// only now.
-				// The move then lands on the tombstone of dead.
+				// only now. The move then lands on the tombstone of dead.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).
 						ChangeHandle(ctx, live.Key(), name, false)
@@ -348,7 +347,7 @@ var _ = Describe(
 				))
 				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 					Channel: live.Key(),
-					Handle:  name,
+					Handle:  &name,
 				}}
 				Expect(plan(
 					AuthedCtx(ctx, u),
@@ -434,7 +433,7 @@ var _ = Describe(
 						layer.Tree.Plan(
 							ctx,
 							db,
-							layer.Tree.ChangeHandle(v.Channel, v.Handle),
+							layer.Tree.ChangeHandle(v.Channel, *v.Handle),
 							nil,
 							opts,
 						),
@@ -450,7 +449,7 @@ var _ = Describe(
 						layer.Tree.Plan(
 							ctx,
 							db,
-							layer.Tree.ChangeGroupHandle(v.Group, v.Handle),
+							layer.Tree.ChangeGroupHandle(v.Group, *v.Handle),
 							nil,
 							opts,
 						),
@@ -519,7 +518,7 @@ var _ = Describe(
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 							Channel: x.ch.Key(),
-							Handle:  x.ch.Handle + "_renamed",
+							Handle:  new(x.ch.Handle + "_renamed"),
 						}}
 					},
 				),
@@ -542,7 +541,7 @@ var _ = Describe(
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 							Group:  x.g.Key,
-							Handle: x.g.Name + "_renamed",
+							Handle: new(x.g.Name + "_renamed"),
 						}}
 					},
 				),

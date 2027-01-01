@@ -26,6 +26,7 @@ import { useSettled } from "@/feature/channel/useSettled";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -53,7 +54,12 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const focused = Panel.useFocusedResource();
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
-  const rename = Search.useRenameAction(item, PChannel.useRename(), "Channel", Number);
+  const rename = Search.useRenameAction(
+    item,
+    Impact.useRenameChannel(),
+    "Channel",
+    Number,
+  );
   const canUpdate = Access.useUpdateGranted(item.id);
   const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
   const selected = Session.Project.useSelectOptionalSelected();

@@ -239,6 +239,28 @@ class TestImpact:
 
         assert_eventually(edited)
 
+    def test_edit_channel_name(self, client: sy.Synnax) -> None:
+        """Should tell the handle that a new name gives, and store both"""
+        ch = create_stored(client)
+        suffix = uuid4().hex
+        change = sy.impact.edit_channel(ch.key, name=f"Inlet {suffix}")
+        planned = client.impact.plan(change)
+        assert planned.follow == sy.impact.Follow(handle=f"inlet_{suffix}", stays=False)
+        client.impact.apply(change, token=planned.token)
+        edited = client.channels.retrieve(ch.key)
+        assert (edited.name, edited.handle) == (f"Inlet {suffix}", f"inlet_{suffix}")
+
+    def test_edit_channel_name_taken(self, client: sy.Synnax) -> None:
+        """Should tell the holder of the handle that a new name gives"""
+        ch, holder = create_stored(client), create_stored(client)
+        change = sy.impact.edit_channel(ch.key, name=holder.handle)
+        planned = client.impact.plan(change)
+        assert planned.follow == sy.impact.Follow(
+            handle=holder.handle.lower(), stays=True, holder=holder.resource_id
+        )
+        client.impact.apply(change, token=planned.token)
+        assert client.channels.retrieve(ch.key).handle == ch.handle
+
     def test_edit_channel_stale_handle(self, client: sy.Synnax) -> None:
         """Should refuse the token of a change to another handle"""
         ch = create_stored(client)
@@ -258,6 +280,17 @@ class TestImpact:
         change = sy.impact.edit_group(g.key, handle)
         plan_and_apply(client, change, [sy.group.resource_id(g.key)])
         assert client.groups.retrieve(g.key).handle == handle
+
+    def test_edit_group_name(self, client: sy.Synnax) -> None:
+        """Should tell the handle that a new name gives a channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        suffix = uuid4().hex
+        change = sy.impact.edit_group(g.key, name=f"Stand {suffix}")
+        planned = client.impact.plan(change)
+        assert planned.follow == sy.impact.Follow(handle=f"stand_{suffix}", stays=False)
+        client.impact.apply(change, token=planned.token)
+        edited = client.groups.retrieve(g.key)
+        assert (edited.name, edited.handle) == (f"Stand {suffix}", f"stand_{suffix}")
 
     def test_move_groups(self, client: sy.Synnax) -> None:
         """Should move a channel folder into a channel folder"""
@@ -299,7 +332,7 @@ class TestImpact:
         )
         project = client.projects.create(name=f"stand {uuid4()}")
         change = sy.impact.move_to_tier(channels=[source.key], project=project.key)
-        with pytest.raises(sy.GlobalLinkError, match=source.handle):
+        with pytest.raises(sy.GlobalLinkError, match=source.name):
             client.impact.apply(change)
         assert client.channels.retrieve(source.key).project is None
 

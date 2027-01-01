@@ -46,7 +46,7 @@ var (
 		impact: func(ch channel.Channel, _ group.Group, name string) apiimpact.Change {
 			return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel: ch.Key(),
-				Handle:  name,
+				Handle:  &name,
 			}}
 		},
 	}

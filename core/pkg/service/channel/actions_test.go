@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -234,12 +235,15 @@ var _ = Describe("Actions", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := create(ctx, stored)
-		act := set("name", "Tank outlet")
+		name := UniqueChannelName()
+		act := set("name", name)
 		act.Rename = &channel.RenamePayload{Name: UniqueChannelName()}
-		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
+		followed := handle.From(name, "")
+		Expect(apply(ctx, ch.Key(), act)).
+			To(Equal([]channel.Action{set("handle", followed)}))
 		Expect(retrieve(ctx, ch.Key())).To(SatisfyAll(
-			HaveField("Handle", ch.Handle),
-			HaveField("Name", "Tank outlet"),
+			HaveField("Handle", followed),
+			HaveField("Name", name),
 		))
 	})
 

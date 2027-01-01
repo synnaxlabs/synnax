@@ -11,7 +11,6 @@ package arc
 
 import (
 	"context"
-	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -119,7 +118,7 @@ func (e entry) foldedHandle() string {
 	if e.handle == "" {
 		return e.id.String()
 	}
-	return strings.ToLower(e.handle)
+	return handle.Fold(e.handle)
 }
 
 func (w Writer) retrieveEntries(
@@ -372,19 +371,19 @@ func (n neighbors) checkHandle(h string) error {
 
 func (n neighbors) holder(h string) (entry, bool) {
 	return lo.Find(n.entries, func(e entry) bool {
-		return h != "" && strings.EqualFold(e.handle, h)
+		return h != "" && handle.Fold(e.handle) == handle.Fold(h)
 	})
 }
 
 // freeHandle returns the first handle made from the name of e that n can hold.
 func (n neighbors) freeHandle(e entry) string {
-	base := handle.FromCased(e.name, string(e.id.Type))
+	base := handle.From(e.name, string(e.id.Type))
 	h := base
 	for i := 2; ; i++ {
 		if _, held := n.holder(h); !held && !n.reserved.Contains(h) {
 			return h
 		}
-		h = handle.NumberedCased(base, i)
+		h = handle.Numbered(base, i)
 	}
 }
 

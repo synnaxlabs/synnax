@@ -57,6 +57,20 @@ export const matchesString = (op: String, value: string): boolean => {
   );
 };
 
+/**
+ * @returns whether the handle value matches every member of op that is set. As in the
+ * Core, eq and in ignore case, since two handles that differ only in case are one. The
+ * other members are searches, and compare as {@link matchesString} does.
+ * @throws {Error} if op sets a regex, since regex dialects differ between languages.
+ */
+export const matchesHandle = (op: String, value: string): boolean => {
+  const { eq, in: any, ...search } = op;
+  return (
+    matchesString({ eq, in: any, caseInsensitive: true }, value) &&
+    matchesString(search, value)
+  );
+};
+
 /** @returns whether value matches every member of op that is set. */
 export const matchesOrdered = <T extends Orderable>(
   op: Ordered<z.ZodType<T>>,

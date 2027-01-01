@@ -23,21 +23,23 @@ const STORED = channel.payloadZ.parse({
 });
 
 describe("name", () => {
-  it("should make the handle from the name, and keep both apart after", async () => {
+  it("should make the handle from the name, and move it with the name after", async () => {
     const client = createTestClient();
-    const name = id.create();
+    const suffix = id.create();
+    const name = `Outlet ${suffix}`;
     const ch = await client.channels.create({
       name,
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    expect(ch).toMatchObject({ handle: name, name });
-    await client.channels.rename(ch.key, "Inlet pressure");
-    const renamed = await createTestClient().channels.retrieve(name);
+    expect(ch).toMatchObject({ handle: `outlet_${suffix.toLowerCase()}`, name });
+    const handle = `inlet_${suffix.toLowerCase()}`;
+    await client.channels.rename(ch.key, `Inlet ${suffix}`);
+    const renamed = await createTestClient().channels.retrieve(handle);
     expect(renamed).toMatchObject({
       key: ch.key,
-      handle: name,
-      name: "Inlet pressure",
+      handle,
+      name: `Inlet ${suffix}`,
     });
   });
 

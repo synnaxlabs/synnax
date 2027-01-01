@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -52,9 +53,14 @@ var _ = svctestutil.DescribeHandles(func(
 		CreateLater: func(ctx context.Context, e *device.Device) error {
 			return svc.NewWriter(tx).WithHandlesLater().Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key device.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key device.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
-				device.SetPayload{Path: []string{"handle"}, Value: h},
+				device.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(
@@ -72,4 +78,33 @@ var _ = svctestutil.DescribeHandles(func(
 		FillHandles: svc.FillHandles,
 		Rack:        env.Rack.EmbeddedKey,
 	}
+})
+
+var _ = Describe("A scanned handle", func() {
+	It("Should stay when a person names the device", func(ctx SpecContext) {
+		env := racktestutil.OpenServices(ctx)
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
+			DB:     env.DB,
+			Status: env.Status,
+		}))
+		tx := DeferClose(env.DB.OpenTx())
+		d := device.Device{
+			Key:  uuid.New(),
+			Rack: env.Rack.EmbeddedKey,
+			Name: "NI 9205", Handle: "cdaq1mod3",
+			Serial:       new(uuid.New().String()),
+			ResourceName: "cDAQ1Mod3",
+			Model:        "NI 9205",
+		}
+		w := svc.NewWriter(tx)
+		Expect(w.Create(ctx, &d)).To(Succeed())
+		Expect(w.Apply(ctx, d.Key, device.NewSetAction(
+			device.SetPayload{Path: []string{"name"}, Value: "Chamber inputs"},
+		))).To(Succeed())
+		var stored device.Device
+		Expect(svc.NewRetrieve().Where(device.MatchKeys(d.Key)).Entry(&stored).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(stored.Name).To(Equal("Chamber inputs"))
+		Expect(stored.Handle).To(Equal("cdaq1mod3"))
+	})
 })

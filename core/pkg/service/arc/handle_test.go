@@ -91,10 +91,10 @@ var _ = Describe("Handles", func() {
 			Expect(a.Base().Handle).To(Equal(expected))
 			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal(expected))
 		},
-			Entry("that is a handle", "PumpStart", "PumpStart"),
-			Entry("with a space", "Pump Start (2)", "Pump_Start_2"),
+			Entry("that is a handle", "Pump_Start", "pump_start"),
+			Entry("with a space", "Pump Start (2)", "pump_start_2"),
 			Entry("with no letter of a handle", "\u538b\u529b", "arc"),
-			Entry("that is a reserved word", "Con", "_Con"),
+			Entry("that is a reserved word", "Con", "_con"),
 			Entry("that is a standard module", "time", "time_2"),
 		)
 
@@ -106,7 +106,7 @@ var _ = Describe("Handles", func() {
 				To(Equal("pump_start_2"))
 			d := folder.Folder{Name: "PUMP START"}
 			Expect(w.CreateFolder(ctx, &d, root)).To(Succeed())
-			Expect(d.Handle).To(Equal("PUMP_START_3"))
+			Expect(d.Handle).To(Equal("pump_start_3"))
 		})
 
 		It("Should keep a given handle", func(ctx SpecContext) {
@@ -173,13 +173,13 @@ var _ = Describe("Handles", func() {
 			Expect(w.Apply(ctx, a.Base().Key, arc.NewSetAction(
 				arc.SetPayload{Path: []string{"name"}, Value: "Ignition"},
 			))).To(Succeed())
-			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal("Pump_Start"))
+			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal("pump_start"))
 		})
 
 		It("Should change the case of its own handle", func(ctx SpecContext) {
 			a := create(ctx, "Pump Start", "")
-			Expect(setHandle(ctx, a, "pump_start")).To(Succeed())
-			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal("pump_start"))
+			Expect(setHandle(ctx, a, "Pump_Start")).To(Succeed())
+			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal("Pump_Start"))
 		})
 
 		DescribeTable("Should refuse a handle", func(
@@ -320,8 +320,8 @@ var _ = Describe("Handles", func() {
 				Key: key(2), Name: "FH Start",
 			})
 			fill(ctx)
-			Expect(storedArc(ctx, global).Handle).To(Equal("FH_Start"))
-			Expect(storedArc(ctx, inProject).Handle).To(Equal("FH_Start_2"))
+			Expect(storedArc(ctx, global).Handle).To(Equal("fh_start"))
+			Expect(storedArc(ctx, inProject).Handle).To(Equal("fh_start_2"))
 		})
 
 		It("Should leave the root and a stored handle alone", func(ctx SpecContext) {

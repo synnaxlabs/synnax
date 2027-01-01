@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -218,6 +219,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		added      []Action
 	)
 	broadcast := slices.Clone(acts)
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Certificate](key)).
 		ChangeErr(func(_ gorp.Context, c *Certificate) (*Certificate, error) {
@@ -241,7 +243,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					added = append(added, broadcast[i])
 				}
 			}
-			if err := w.handled.CheckChange(&prev, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, &prev, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {
@@ -258,6 +260,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, broadcast...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if err := w.writeStatus(ctx, prev, next); err != nil {
 		return nil, err
 	}

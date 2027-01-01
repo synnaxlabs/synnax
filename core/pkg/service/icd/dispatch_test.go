@@ -122,6 +122,7 @@ var _ = Describe("Apply", func() {
 		Expect(dispatch(ctx, set([]string{"name"}, "Vehicle"))).To(Succeed())
 		want := bus
 		want.Name = "Vehicle"
+		want.Handle = "vehicle"
 		Expect(retrieve(ctx)).To(Equal(want))
 	})
 
@@ -267,12 +268,15 @@ var _ = Describe("Apply", func() {
 		acts := []icd.Action{set([]string{"name"}, "Vehicle")}
 		Expect(apply(ctx, bus.Key, "dk-1", acts...)).To(Succeed())
 		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
+		Expect(frames).To(HaveLen(2))
 		f := frames[0]
 		Expect(f.Key).To(Equal(bus.Key))
 		Expect(f.DispatchKey).To(Equal("dk-1"))
 		Expect(f.Seq).To(BeNumerically(">", 0))
 		Expect(f.Actions).To(Equal(acts))
+		Expect(frames[1].DispatchKey).To(BeEmpty())
+		Expect(frames[1].Actions).
+			To(Equal([]icd.Action{set([]string{"handle"}, "vehicle")}))
 	})
 
 	Describe("Writer", func() {

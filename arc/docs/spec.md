@@ -1101,7 +1101,7 @@ PathCharacter ::= [^'\\\r\n] | "\'" | '\\' | '\n' | '\r'
 ```
 
 A path joins the handles of the folders and the channel with dots. A path in single
-quotes, such as `'stand_a.pt-01'`, always names a channel, and works at each place that
+quotes, such as `'stand_a.next'`, always names a channel, and works at each place that
 takes a channel: a flow node, an expression, an assignment target, a call argument, an
 authority entry, and a format string placeholder. A path with no quotes that is also a
 member of an imported module does not compile.

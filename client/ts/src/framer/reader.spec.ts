@@ -67,10 +67,10 @@ describe("Reader", () => {
       ],
       ["only the header when there are no samples", timeRange(20, 30), {}, []],
     ])("should read %s", async (_, tr, opts, expected) => {
-      const { key, name } = await createSamples(1, 2, 3, 4, 5, 6, 7, 8);
+      const { key, handle } = await createSamples(1, 2, 3, 4, 5, 6, 7, 8);
       const csv = await client.readCSV(tr, [key], opts);
       expect(await new Response(csv).text()).toBe(
-        [`time,${name}`, ...expected.map((s) => `${stamp(s)},${s}`), ""].join("\n"),
+        [`time,${handle}`, ...expected.map((s) => `${stamp(s)},${s}`), ""].join("\n"),
       );
     });
 
@@ -87,9 +87,11 @@ describe("Reader", () => {
         [stamp(i), ...channels.map((_, j) => (i === j ? i : ""))].join(","),
       );
       expect(await new Response(csv).text()).toBe(
-        [["time", ...channels.map(({ name }) => name)].join(","), ...lines, ""].join(
-          "\n",
-        ),
+        [
+          ["time", ...channels.map(({ handle }) => handle)].join(","),
+          ...lines,
+          "",
+        ].join("\n"),
       );
     });
 
@@ -124,11 +126,11 @@ describe("Reader", () => {
 
   describe("TDMS", () => {
     it("should read the channels in the time group of a TDMS file", async () => {
-      const { key, name } = await createSamples(1, 2);
+      const { key, handle } = await createSamples(1, 2);
       const tdms = await client.readTDMS(timeRange(0, 10), [key]);
       const file = await new Response(tdms).text();
       expect(file.startsWith("TDSm")).toBe(true);
-      expect(file).toContain(`/'time'/'${name}'`);
+      expect(file).toContain(`/'time'/'${handle}'`);
     });
   });
 

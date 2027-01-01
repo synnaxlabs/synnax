@@ -29,7 +29,7 @@ from x.testutil import assert_eventually, untyped
 
 
 def channel_name() -> str:
-    return f"test_{random_name()}"
+    return f"test_{random_name().lower()}"
 
 
 @pytest.mark.channel
@@ -398,7 +398,7 @@ class TestChannel:
         with pytest.raises(
             sy.ValidationError,
             match=(
-                f"cannot delete channel {virtual_channel.handle} because task "
+                f"cannot delete channel {virtual_channel.name} because task "
                 f"{task.name} uses it"
             ),
         ):
@@ -437,7 +437,7 @@ class TestChannel:
         assert [c.key for c in client.channels.retrieve([name])] == [ch2.key]
 
     def test_single_rename(self, client: sy.Synnax) -> None:
-        """Should change the name of a channel and keep its handle"""
+        """Should change the name of a channel, and its handle with it"""
         name = channel_name()
         channel = client.channels.create(
             sy.Channel(
@@ -448,9 +448,9 @@ class TestChannel:
         )
         new_name = channel_name()
         client.channels.rename(channel.key, new_name)
-        assert client.channels.retrieve(name).name == new_name
+        assert client.channels.retrieve(new_name).name == new_name
         with pytest.raises(sy.NotFoundError):
-            client.channels.retrieve(new_name)
+            client.channels.retrieve(name)
 
     def test_rename_retrieved_channel(self, client: sy.Synnax) -> None:
         """Should give a retrieved channel its new name when it renames itself"""
@@ -462,7 +462,7 @@ class TestChannel:
         new_name = channel_name()
         channel.rename(new_name)
         assert channel.name == new_name
-        assert client.channels.retrieve(name).name == new_name
+        assert client.channels.retrieve(new_name).name == new_name
 
     def test_rename_refused_keeps_name(self, client: sy.Synnax) -> None:
         """Should keep a channel's name when the Core refuses its rename"""
@@ -1028,6 +1028,14 @@ class TestChannelGroup:
         ch, path = self.in_folder(client)
         assert client.channels.retrieve(path).key == ch.key
 
+    def test_retrieve_by_path_in_another_case(self, client: sy.Synnax) -> None:
+        """Should look up a channel by its path in any case, alone and in a list."""
+        ch, path = self.in_folder(client)
+        assert client.channels.retrieve(path.upper()).key == ch.key
+        assert [c.key for c in client.channels.retrieve([path.upper()])] == [ch.key]
+        got = client.channels.retrieve(handle=ch.handle.upper())
+        assert got.key == ch.key
+
     def test_refuse_a_name_only_a_folder_holds(self, client: sy.Synnax) -> None:
         """Should refuse the bare name of a channel in a folder, naming its path."""
         ch, path = self.in_folder(client)
@@ -1080,6 +1088,20 @@ class TestChannelGroup:
         assert frame.channels == [path]
         assert frame[path].to_numpy().tolist() == [1.5]
         assert list(frame.time(path)) == [start]
+
+    def test_write_and_read_in_another_case(self, client: sy.Synnax) -> None:
+        """Should take a path in any case in a write and in a read, and find the column
+        of the frame by the path in any case.
+        """
+        ch = client.channels.create(name=channel_name(), data_type=sy.DataType.FLOAT64)
+        upper = ch.handle.upper()
+        start = sy.Timestamp.now()
+        with client.open_writer(start=start, channels=ch.handle) as w:
+            w.write({"time": [start], upper: [1.5]})
+        frame = client.read(sy.TimeRange(start, start + sy.TimeSpan.SECOND), [upper])
+        assert frame.channels == [upper]
+        for label in (upper, ch.handle, ch.key):
+            assert frame[label].to_numpy().tolist() == [1.5]
 
 
 @pytest.mark.channel

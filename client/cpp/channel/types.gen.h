@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
@@ -62,7 +63,7 @@ using Key = std::uint32_t;
 /// @brief UnitKey is the number of a unit in the units of its channel.
 using UnitKey = std::uint16_t;
 
-using Handle = std::string;
+using Handle = ::x::handle::Text;
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -150,7 +151,7 @@ struct Channel {
     Key key = Key(0);
     /// @brief handle names the channel in paths, Arc programs, files, and scripts. In a
     /// create, an empty handle asks the Core to make one from the name.
-    std::string handle = "";
+    ::x::handle::Text handle = "";
     /// @brief name is free text that people read in place of the handle. It can repeat,
     /// and nothing names the channel by it. Empty shows the handle.
     std::string name = "";

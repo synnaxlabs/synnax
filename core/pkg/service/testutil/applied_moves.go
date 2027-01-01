@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -453,7 +454,7 @@ func (s *appliedMoves[K, E, A, W]) itCreatesInTierOfGroup() {
 		func(ctx ginkgo.SpecContext) {
 			inGroup := s.m.NewInGroup("in_project", s.g.Key, nil)
 			wide := s.m.createCoreWideGroup(ctx)
-			inWide := s.m.NewInGroup("Core-wide", wide.Key, &s.m.Project)
+			inWide := s.m.NewInGroup("core_wide", wide.Key, &s.m.Project)
 			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := s.m.NewWriter(tx)
 				if err := w.Create(ctx, inGroup); err != nil {
@@ -499,7 +500,7 @@ func (m Moves[K, E, A, W]) createCoreWideGroup(ctx context.Context) group.Group 
 // createEntry creates an entry in Project and returns its key.
 func (m Moves[K, E, A, W]) createEntry(ctx context.Context) K {
 	ginkgo.GinkgoHelper()
-	e := m.New("entry_"+uuid.New().String(), m.Project)
+	e := m.New(handle.From("entry "+uuid.New().String(), ""), m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())

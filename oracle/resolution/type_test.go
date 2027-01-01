@@ -180,6 +180,49 @@ var _ = Describe("InFilterRequest", func() {
 	)
 })
 
+var _ = Describe("IsHandle", func() {
+	DescribeTable("Should follow a type to handle.Text",
+		func(name string, expected bool) {
+			ref := func(name string) resolution.TypeRef {
+				return resolution.TypeRef{Name: name}
+			}
+			table := resolution.NewTable()
+			for _, typ := range []resolution.Type{
+				{
+					Name: "Text", Namespace: "handle", QualifiedName: "handle.Text",
+					Form: resolution.DistinctForm{Base: ref("string")},
+				},
+				{
+					Name: "Handle", Namespace: "handle", QualifiedName: "handle.Handle",
+					Form: resolution.DistinctForm{Base: ref("handle.Text")},
+				},
+				{
+					Name: "Handle", Namespace: "t", QualifiedName: "t.Handle",
+					Form: resolution.AliasForm{Target: ref("handle.Handle")},
+				},
+				{
+					Name: "Text", Namespace: "t", QualifiedName: "t.Text",
+					Form: resolution.DistinctForm{Base: ref("string")},
+				},
+				{
+					Name: "Thing", Namespace: "t", QualifiedName: "t.Thing",
+					Form: resolution.StructForm{},
+				},
+			} {
+				Expect(table.Add(typ)).To(Succeed())
+			}
+			Expect(resolution.IsHandle(ref(name), table)).To(Equal(expected))
+		},
+		Entry("the type itself", "handle.Text", true),
+		Entry("a type over it", "handle.Handle", true),
+		Entry("an alias of a type over it", "t.Handle", true),
+		Entry("another text type", "t.Text", false),
+		Entry("a string", "string", false),
+		Entry("a struct", "t.Thing", false),
+		Entry("an unknown type", "t.Unknown", false),
+	)
+})
+
 var _ = Describe("OperatorMembers", func() {
 	DescribeTable(
 		"Should return the members of an operator type",

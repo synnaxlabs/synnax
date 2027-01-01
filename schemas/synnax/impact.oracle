@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/resource"
+import "schemas/x/handle"
 
 @go output "core/pkg/service/impact"
 @py output "client/py/synnax/impact"
@@ -81,6 +82,27 @@ Entry struct {
     @doc value "is one record that a change touches."
 }
 
+Follow struct {
+    handle handle.Text  {
+        @doc value "is the handle that the new name gives."
+    }
+    stays  bool         {
+        @doc value """
+            is true when the record keeps its handle, because it cannot take the new
+            one.
+        """
+    }
+    holder resource.ID? {
+        @doc value """
+            is the record that has the new handle. Absent when the handle follows, when
+            no record can have the new one there, and when the caller cannot retrieve
+            the record.
+        """
+    }
+
+    @doc value "is what a new name does to a handle that follows it."
+}
+
 Plan struct {
     entries Entry[]       {
         @doc value "are the records that the change touches, sorted by record."
@@ -101,6 +123,13 @@ Plan struct {
         @doc value """
             are the records that the change names, and after the apply of an import, the
             record that it made.
+        """
+    }
+    follow  Follow?       {
+        @doc value """
+            is what the new name of the change does to the handle of its record. Absent
+            when the change sets no name, and when the handle does not follow it, as
+            when a person set the handle.
         """
     }
 

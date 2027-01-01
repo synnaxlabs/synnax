@@ -41,9 +41,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *certificate.Certificate, rename bool) error {
 			return env.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e, nil)
 		},
-		SetHandle: func(ctx context.Context, key certificate.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key certificate.Key,
+			field string,
+			value any,
+		) error {
 			_, err := env.svc.NewWriter(tx).Apply(ctx, key, certificate.NewSetAction(
-				certificate.SetPayload{Path: []string{"handle"}, Value: h},
+				certificate.SetPayload{Path: []string{field}, Value: value},
 			))
 			return err
 		},

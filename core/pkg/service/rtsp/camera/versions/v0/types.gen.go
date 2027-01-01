@@ -33,7 +33,7 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^[^:[:cntrl:]]+$")
 
-var validatePattern1 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern1 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key uniquely identifies an RTSP camera.
 type Key = uuid.UUID
@@ -245,7 +245,7 @@ func (c *Camera) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (c Camera) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", c.Handle, 63)
-	v.Ternary("handle", !validatePattern1.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern1.MatchString(string(c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", c.Name)
 	v.Exec(func() error { return validate.PathedError(c.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })

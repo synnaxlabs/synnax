@@ -12,6 +12,7 @@ package tree_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -319,33 +320,67 @@ var _ = Describe("Text pass", Ordered, func() {
 			Entry("a path, planned under the write lock", true, false),
 		)
 
-		DescribeTable("Should quote a new name that Arc reads only in quotes",
-			func(ctx SpecContext, name string, dotted bool) {
-				var f *group.Group
-				prefix := ""
-				if dotted {
-					g := createFolder(ctx, UniqueChannelName(), nil)
-					f, prefix = &g, g.Name+"."
+		DescribeTable("Should edit the text when a new name moves the handle",
+			func(ctx SpecContext, dispatched bool) {
+				ch := createIn(ctx, nil)
+				a := createArc(ctx, fn(ch.Handle))
+				calc := createCalculation(ctx, "return "+ch.Handle)
+				next := UniqueChannelName()
+				name := strings.ToUpper(strings.ReplaceAll(next, "_", " "))
+				if dispatched {
+					act := channel.NewSetAction(channel.SetPayload{
+						Path: []string{"name"}, Value: name,
+					})
+					pass := MustSucceed(svc.PrepareDispatch(ctx, ch.Key(), act))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := svc.Dispatch(ctx, tx, "dk", ch.Key(), pass, act)
+						return err
+					})).To(Succeed())
+				} else {
+					planned := edit(ctx, svc.Rename(ch.Key(), channel.NewSetAction(
+						channel.SetPayload{Path: []string{"name"}, Value: name},
+					)))
+					Expect(planned.Entries).To(ConsistOf(
+						updateText(a),
+						updateText(calculation.ResourceID(calc.Key)),
+					))
+					Expect(planned.Follow).To(Equal(&impact.Follow{Handle: next}))
 				}
-				ch := createIn(ctx, f)
-				a := createArc(ctx, fn32(prefix+ch.Handle))
-				calc := createCalculation(ctx, "return "+prefix+ch.Handle)
-				planned := edit(ctx, svc.ChangeHandle(ch.Key(), name))
-				Expect(planned.Entries).To(ConsistOf(
-					updateText(a),
-					updateText(calculation.ResourceID(calc.Key)),
-				))
-				Expect(arcText(ctx, a)).To(Equal(fn32("'" + prefix + name + "'")))
-				Expect(expression(ctx, calc.Key)).
-					To(Equal("return '" + prefix + name + "'"))
-				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
-				Expect(compiled.Program.Functions).To(ContainElement(
-					HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
-				))
+				Expect(arcText(ctx, a)).To(Equal(fn(next)))
+				Expect(expression(ctx, calc.Key)).To(Equal("return " + next))
 			},
-			Entry("a dash, at the top", "PT-01", false),
-			Entry("a dash, in a folder", "PT-01", true),
+			Entry("by an edit", false),
+			Entry("by a dispatch", true),
 		)
+
+		It("Should plan nothing for a new name that keeps the handle", func(
+			ctx SpecContext,
+		) {
+			ch := createIn(ctx, nil)
+			a := createArc(ctx, fn(ch.Handle))
+			e := svc.Rename(ch.Key(), channel.NewSetAction(channel.SetPayload{
+				Path: []string{"name"}, Value: strings.ToUpper(ch.Handle),
+			}))
+			planned := edit(ctx, e)
+			Expect(planned.Entries).To(BeEmpty())
+			Expect(planned.Follow).To(BeNil())
+			Expect(arcText(ctx, a)).To(Equal(fn(ch.Handle)))
+		})
+
+		It("Should plan nothing and name the holder when the new handle is taken", func(
+			ctx SpecContext,
+		) {
+			ch, holder := createIn(ctx, nil), createIn(ctx, nil)
+			a := createArc(ctx, fn(ch.Handle))
+			planned := edit(ctx, svc.Rename(ch.Key(), channel.NewSetAction(
+				channel.SetPayload{Path: []string{"name"}, Value: holder.Handle},
+			)))
+			Expect(planned.Entries).To(BeEmpty())
+			Expect(planned.Follow).To(Equal(&impact.Follow{
+				Handle: holder.Handle, Stays: true, Holder: new(holder.ResourceID()),
+			}))
+			Expect(arcText(ctx, a)).To(Equal(fn(ch.Handle)))
+		})
 
 		It("Should refuse a pick on a holder whose text it edits", func(
 			ctx SpecContext,
@@ -661,6 +696,33 @@ var _ = Describe("Text pass", Ordered, func() {
 					Expect(planned.Entries).To(ConsistOf(updateText(a)))
 				}
 				Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Handle)))
+			},
+			Entry("by an edit", false),
+			Entry("by a dispatch", true),
+		)
+
+		DescribeTable(
+			"Should edit the text below a folder whose new name moves its handle",
+			func(ctx SpecContext, dispatched bool) {
+				f := createFolder(ctx, UniqueChannelName(), nil)
+				ch := createIn(ctx, &f)
+				a := createArc(ctx, fn(f.Handle+"."+ch.Handle))
+				next := UniqueChannelName()
+				act := group.NewSetAction(group.SetPayload{
+					Path:  []string{"name"},
+					Value: strings.ToUpper(strings.ReplaceAll(next, "_", " ")),
+				})
+				if dispatched {
+					pass := MustSucceed(svc.PrepareDispatchGroup(ctx, f.Key, act))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.DispatchGroup(ctx, tx, "dk", f.Key, pass, act)
+					})).To(Succeed())
+				} else {
+					planned := edit(ctx, svc.RenameGroup(f.Key, act))
+					Expect(planned.Entries).To(ConsistOf(updateText(a)))
+					Expect(planned.Follow).To(Equal(&impact.Follow{Handle: next}))
+				}
+				Expect(arcText(ctx, a)).To(Equal(fn(next + "." + ch.Handle)))
 			},
 			Entry("by an edit", false),
 			Entry("by a dispatch", true),

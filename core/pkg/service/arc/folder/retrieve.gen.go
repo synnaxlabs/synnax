@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -111,7 +112,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Folder](
 			"search",
 			func(e *Folder) []string {
-				return []string{e.Name, e.Handle}
+				return []string{e.Name, string(e.Handle)}
 			},
 		),
 	}
@@ -186,7 +187,7 @@ func OrderByHandle(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByHandleAfter(
 	dir gorp.Direction,
-	value string,
+	value handle.Text,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Folder] {
@@ -287,20 +288,14 @@ func MatchHasParent(has bool) Filter {
 
 // MatchHandles returns a filter for
 // folders whose Handle matches any of the
-// provided values.
-func MatchHandles(vals ...string) Filter {
+// provided values, in any case.
+func MatchHandles(vals ...handle.Text) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Folder] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
-		want := set.New(vals...)
-		return gorp.And(
-			r.indexes.handle.Filter(keys...),
-			gorp.Match(func(_ gorp.Context, e *Folder) (bool, error) {
-				return want.Contains(e.Handle), nil
-			}),
-		)
+		return r.indexes.handle.Filter(keys...)
 	}
 }
 

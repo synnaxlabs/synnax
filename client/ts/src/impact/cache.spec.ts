@@ -36,6 +36,14 @@ const createHeldClient = async (params?: Parameters<typeof createTestClient>[0])
 const holdApply = (client: Synnax) =>
   holdResponses(client, "/impact/apply", "transport", "unaryNoRetry");
 
+/** Creates a channel whose handle the Core makes from its name. */
+const createNamedChannel = async (client: Synnax) =>
+  await client.channels.create({
+    name: `Outlet ${id.create()}`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+
 const groupOf = async (client: Synnax, key: channel.Key) =>
   (await client.channels.retrieve(key)).group;
 
@@ -71,8 +79,8 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
     async (client) => {
       const { key } = await newVirtualChannel(client);
       return {
-        change: impact.editChannel(key, id.create()),
-        later: impact.editChannel(key, id.create()),
+        change: impact.editChannel(key, { handle: id.create() }),
+        later: impact.editChannel(key, { handle: id.create() }),
         read: async (c) => await placeOf(c, key),
       };
     },
@@ -94,8 +102,8 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
     async (client) => {
       const { key } = await createChannelGroup(client);
       return {
-        change: impact.editGroup(key, id.create().toLowerCase()),
-        later: impact.editGroup(key, id.create().toLowerCase()),
+        change: impact.editGroup(key, { handle: id.create().toLowerCase() }),
+        later: impact.editGroup(key, { handle: id.create().toLowerCase() }),
         read: async (c) => await folderOf(c, key),
       };
     },
@@ -191,9 +199,9 @@ describe("impact cache", () => {
     const handles = { channel: id.create(), folder: id.create().toLowerCase() };
     hold();
     await client.impact.apply(impact.moveChannels([ch.key], folder.key));
-    await client.impact.apply(impact.editChannel(ch.key, handles.channel));
+    await client.impact.apply(impact.editChannel(ch.key, { handle: handles.channel }));
     await client.impact.apply(impact.moveGroups([folder.key], parent.key));
-    await client.impact.apply(impact.editGroup(folder.key, handles.folder));
+    await client.impact.apply(impact.editGroup(folder.key, { handle: handles.folder }));
     expect(await groupOf(client, ch.key)).toEqual(folder.key);
     expect((await client.channels.retrieve(ch.key)).handle).toEqual(handles.channel);
     expect(await client.groups.retrieve({ key: folder.key })).toMatchObject({
@@ -227,7 +235,8 @@ describe("impact cache", () => {
     const handle = id.create();
     hold();
     await client.impact.apply(
-      impact.editChannel(ch.key, handle, {
+      impact.editChannel(ch.key, {
+        handle,
         name: "Inlet pressure",
         description: "Upstream of the filter",
         dataType: DataType.FLOAT32,
@@ -240,12 +249,45 @@ describe("impact cache", () => {
     expect(edited.dataType.equals(DataType.FLOAT32)).toBe(true);
     // An empty text removes it, and an absent edit leaves its field.
     await client.impact.apply(
-      impact.editChannel(ch.key, id.create(), { name: "", description: "" }),
+      impact.editChannel(ch.key, { handle: id.create(), name: "", description: "" }),
     );
     const cleared = await client.channels.retrieve(ch.key);
     expect(cleared.name).toEqual("");
     expect(cleared.description).toEqual("");
     expect(cleared.dataType.equals(DataType.FLOAT32)).toBe(true);
+  });
+
+  it("should show the handles that new names give before the stream does", async () => {
+    const { client, hold } = await createHeldClient();
+    const ch = await createNamedChannel(client);
+    const folder = await client.groups.create({
+      name: `Tank ${id.create()}`,
+      scope: "channel",
+    });
+    const suffix = id.create();
+    hold();
+    await client.impact.apply(impact.editChannel(ch.key, { name: `Inlet ${suffix}` }));
+    await client.impact.apply(impact.editGroup(folder.key, { name: `Pad ${suffix}` }));
+    expect(await client.channels.retrieve(ch.key)).toMatchObject({
+      name: `Inlet ${suffix}`,
+      handle: `inlet_${suffix}`.toLowerCase(),
+    });
+    expect(await client.groups.retrieve({ key: folder.key })).toMatchObject({
+      name: `Pad ${suffix}`,
+      handle: `pad_${suffix}`.toLowerCase(),
+    });
+  });
+
+  it("should keep the handle of a channel in the cache when the new one is taken", async () => {
+    const { client, hold } = await createHeldClient();
+    const holder = await createNamedChannel(client);
+    const ch = await createNamedChannel(client);
+    hold();
+    await client.impact.apply(impact.editChannel(ch.key, { name: holder.name }));
+    expect(await client.channels.retrieve(ch.key)).toMatchObject({
+      name: holder.name,
+      handle: ch.handle,
+    });
   });
 
   it("should drop deleted channels and folders before the stream does", async () => {
@@ -283,7 +325,7 @@ describe("impact cache", () => {
     const handleOf = async () => (await client.channels.retrieve(ch.key)).handle;
     const response = holdApply(client);
     hold();
-    const applied = client.impact.apply(impact.editChannel(ch.key, handle));
+    const applied = client.impact.apply(impact.editChannel(ch.key, { handle }));
     await response.responded;
     expect(await handleOf()).toEqual(ch.handle);
     response.release();
@@ -336,8 +378,10 @@ describe("impact cache", () => {
     const ch = await newVirtualChannel(client);
     const [earlier, name] = [id.create(), id.create()];
     request.engage();
-    const applied = client.impact.apply(impact.editChannel(ch.key, name));
-    await createTestClient().impact.apply(impact.editChannel(ch.key, earlier));
+    const applied = client.impact.apply(impact.editChannel(ch.key, { handle: name }));
+    await createTestClient().impact.apply(
+      impact.editChannel(ch.key, { handle: earlier }),
+    );
     await expect
       .poll(async () => (await placeOf(client, ch.key)).handle)
       .toEqual(earlier);

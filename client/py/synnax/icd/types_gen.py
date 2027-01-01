@@ -996,7 +996,7 @@ class ICD(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     handle: handle_.Handle = Field(
-        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+        max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     name: str = Field(min_length=1)
     framing: Framing | None = None

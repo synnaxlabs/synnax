@@ -288,7 +288,7 @@ const CHANGED = "These records changed. Check them again.";
 
 /** Gives folder a handle as another viewer does, through its own plan. */
 const changeElsewhere = async (folder: group.Group, handle: string): Promise<void> => {
-  const change = impact.editGroup(folder.key, handle);
+  const change = impact.editGroup(folder.key, { handle });
   const { token } = await client.impact.plan(change);
   await client.impact.apply(change, { token });
 };
@@ -914,7 +914,7 @@ describe("folder impact dialog", () => {
       dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
       await findLastEnabledButton("Move");
       const name = uniqueName("ch");
-      const rename = impact.editChannel(ch.key, name, { name });
+      const rename = impact.editChannel(ch.key, { handle: name, name });
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
       const other = uniqueName("folder");
@@ -976,7 +976,7 @@ describe("folder impact dialog", () => {
       await findLastEnabledButton("Move");
       changes.engage();
       const name = uniqueName("ch");
-      const rename = impact.editChannel(ch.key, name, { name });
+      const rename = impact.editChannel(ch.key, { handle: name, name });
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
       const other = uniqueName("folder");

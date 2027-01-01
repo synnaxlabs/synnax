@@ -210,13 +210,14 @@ var _ = Describe("Service", func() {
 			CreateLater: func(ctx context.Context, r *cluster.Cluster) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
 			},
-			SetHandle: func(
+			Set: func(
 				ctx context.Context,
 				key cluster.Key,
-				h handle.Handle,
+				field string,
+				value any,
 			) error {
 				return svc.NewWriter(tx).Apply(ctx, key, cluster.NewSetAction(
-					cluster.SetPayload{Path: []string{"handle"}, Value: h},
+					cluster.SetPayload{Path: []string{field}, Value: value},
 				))
 			},
 			Matched: func(

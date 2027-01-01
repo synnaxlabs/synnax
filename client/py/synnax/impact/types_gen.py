@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, group as group_, project as project_, resource
-from x import telem
+from x import handle as handle_, telem
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
 
@@ -83,6 +83,23 @@ class Entry(BaseModel):
     notes: list[Note] = Field(default_factory=list)
 
 
+class Follow(BaseModel):
+    """Is what a new name does to a handle that follows it.
+
+    Attributes:
+        handle: Is the handle that the new name gives.
+        stays: Is true when the record keeps its handle, because it cannot take the new
+            one.
+        holder: Is the record that has the new handle. Absent when the handle follows,
+            when no record can have the new one there, and when the caller cannot
+            retrieve the record.
+    """
+
+    handle: handle_.Text
+    stays: bool
+    holder: resource.ID | None = None
+
+
 class ImportPlanParams(BaseModel):
     """Are the params of the plan of an import, whose body is the file, as the import
     route takes it.
@@ -139,25 +156,28 @@ class MoveChannelsChange(BaseModel):
 
 
 class EditChannelChange(BaseModel):
-    """Changes the handle of a channel, and heals the tombstone at its new path. In the
-    same write, it can set the name, the description, and the data type of the channel.
-    When the Core refuses one of the four, none changes.
+    """Changes the handle or the name of a channel, and heals the tombstone at its new
+    path. In the same write, it can set the description and the data type of the
+    channel. When the Core refuses one of the four, none changes.
     """
 
     type: Literal["edit_channel"] = "edit_channel"
     channel: channel_.Key = Field(ge=0, le=4294967295)
-    handle: str
+    handle: str | None = None
     name: str | None = None
     description: str | None = None
     data_type: telem.DataType | None = None
 
 
 class EditGroupChange(BaseModel):
-    """Changes the handle of a channel folder, and so each path below it."""
+    """Changes the handle or the name of a channel folder, and so each path below it
+    that holds the handle.
+    """
 
     type: Literal["edit_group"] = "edit_group"
     group: group_.Key
-    handle: str
+    handle: str | None = None
+    name: str | None = None
 
 
 class MoveGroupsChange(BaseModel):
@@ -208,12 +228,16 @@ class Plan(BaseModel):
             picks. Apply refuses a token that no longer matches.
         records: Are the records that the change names, and after the apply of an
             import, the record that it made.
+        follow: Is what the new name of the change does to the handle of its record.
+            Absent when the change sets no name, and when the handle does not follow it,
+            as when a person set the handle.
     """
 
     entries: list[Entry] = Field(default_factory=list)
     kept: int = Field(ge=0, le=4294967295)
     token: str
     records: list[resource.ID] = Field(default_factory=list)
+    follow: Follow | None = None
 
 
 class ImportApplyParams(ImportPlanParams):

@@ -29,7 +29,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Arc, Channel, Code } from "@synnaxlabs/pluto";
+import { Arc, Channel, Code, Synnax } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
@@ -38,6 +38,7 @@ import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
@@ -123,19 +124,25 @@ const Calculated = ({
   const isEdit = primitive.isNonZero(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
+  const client = Synnax.use();
+  const rename = Impact.useRenameChannel();
+  const handleError = Status.useErrorHandler();
   const open = Session.Project.useSelectOptionalSelected();
   const initialValues = { ...Channel.ZERO_CALCULATED_FORM_VALUES, project: open };
   const {
     form,
     variant,
     save,
+    saveAsync,
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     initialValues: { ...initialValues, group: initialFolder },
     afterSave: ({ reset, get }) => {
-      if (!isEdit) capture("channel_created", { calculated: true });
-      if (isEdit || !createMore) {
+      // handleSave closes the editor of an edit, which can wait for a rename to apply.
+      if (isEdit) return;
+      capture("channel_created", { calculated: true });
+      if (!createMore) {
         close();
         return;
       }
@@ -153,6 +160,23 @@ const Calculated = ({
   const name = Form.useFieldValue(path.name, { ctx: form });
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
   const resource = editorResource(channelKey, folder, open);
+  // A rename can edit the text that names the channel, so it plans first. The other
+  // edits save before the rename, so an edit that the Core refuses renames nothing.
+  const handleSave = () => {
+    if (channelKey == null || !isEdit || client == null) {
+      save();
+      return;
+    }
+    handleError(async () => {
+      const ch = await client.channels.retrieve(channelKey);
+      if (name.trim() !== channel.displayName(ch) && (await form.validateAsync())) {
+        const params = { key: channelKey, name: name.trim() };
+        if (await rename.updateAsync(params, { beforeApply: saveAsync })) close();
+        return;
+      }
+      if (await saveAsync()) close();
+    }, "Failed to save calculated channel");
+  };
   return (
     <Modal.Frame className={CSS.B("channel", "edit", "calculated")}>
       <Modal.Header icon={<Icon.Channel />}>
@@ -254,7 +278,7 @@ const Calculated = ({
               command={Shortcut.SUBMIT_COMMAND}
               shortcut
               variant="filled"
-              onClick={() => save()}
+              onClick={handleSave}
             >
               {isEdit ? "Save" : "Create"}
             </Button.Button>

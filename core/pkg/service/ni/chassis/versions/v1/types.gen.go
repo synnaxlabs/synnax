@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key uniquely identifies an NI chassis.
 type Key = v0.Key
@@ -73,7 +73,7 @@ type Chassis struct {
 func (c Chassis) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", c.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("resource_name", c.ResourceName)
 	v.NotEmptyString("model", c.Model)

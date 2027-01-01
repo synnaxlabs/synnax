@@ -187,10 +187,10 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(bound).To(HaveLen(2))
 		first := retrieve(ctx, bound[0].Channel)
 		second := retrieve(ctx, bound[1].Channel)
-		Expect(first.Handle).To(Equal("Plant_1_oven_temp"))
+		Expect(first.Handle).To(Equal("plant_1_oven_temp"))
 		Expect(first.DataType).To(Equal(telem.Float64T))
 		Expect(first.Virtual).To(BeFalse())
-		Expect(second.Handle).To(Equal("Plant_1_oven_mode"))
+		Expect(second.Handle).To(Equal("plant_1_oven_mode"))
 		Expect(second.DataType).To(Equal(telem.StringT))
 		Expect(second.Virtual).To(BeFalse())
 	})
@@ -532,12 +532,12 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		read, ok := stored.Entries[0].Variant.(mqtt.PlainReadEntry)
 		Expect(ok).To(BeTrue())
 		Expect(retrieve(ctx, read.Messages[0].Bindings[0].Channel).Handle).To(
-			Equal("Site_line_1_temp"),
+			Equal("site_line_1_temp"),
 		)
 		flow, ok := stored.Entries[1].Variant.(mqtt.SparkplugReadEntry)
 		Expect(ok).To(BeTrue())
 		ch := retrieve(ctx, flow.Channel)
-		Expect(ch.Handle).To(Equal("Site_plant_edge_flow"))
+		Expect(ch.Handle).To(Equal("site_plant_edge_flow"))
 		Expect(ch.DataType).To(Equal(telem.Int32T))
 	})
 
@@ -714,7 +714,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			Expect(ok).To(BeTrue())
 			return retrieve(ctx, bound.Channel).Handle
 		})).To(Equal([]string{
-			"Site_line_2_temp_cmd", "Site_line_2_mode_cmd", "Site_line_2_text_cmd",
+			"site_line_2_temp_cmd", "site_line_2_mode_cmd", "site_line_2_text_cmd",
 		}))
 		speed, ok := stored.Targets[1].Variant.(mqtt.SparkplugWriteTarget)
 		Expect(ok).To(BeTrue())
@@ -955,8 +955,8 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			) channel.Key {
 				return ep.Messages[0].Bindings[0].Channel
 			})
-			Expect(retrieve(ctx, keys[0]).Handle).To(Equal("Weather_API_units_3_temp"))
-			Expect(retrieve(ctx, keys[1]).Handle).To(Equal("Weather_API_temp"))
+			Expect(retrieve(ctx, keys[0]).Handle).To(Equal("weather_api_units_3_temp"))
+			Expect(retrieve(ctx, keys[1]).Handle).To(Equal("weather_api_temp"))
 			Expect(keys[2]).To(BeZero())
 		})
 
@@ -992,9 +992,9 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 					Expect(ok).To(BeTrue())
 					return retrieve(ctx, bound.Channel).Handle
 				})).To(Equal([]string{
-					"Weather_API_setpoint_temp_cmd",
-					"Weather_API_setpoint_mode_cmd",
-					"Weather_API_setpoint_text_cmd",
+					"weather_api_setpoint_temp_cmd",
+					"weather_api_setpoint_mode_cmd",
+					"weather_api_setpoint_text_cmd",
 				}))
 			},
 		)

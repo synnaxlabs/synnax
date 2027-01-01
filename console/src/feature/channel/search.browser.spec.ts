@@ -34,8 +34,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
-import { createProgram } from "@/feature/channel/testutil";
+import { createProgram, programText, readProgram } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
@@ -352,18 +353,21 @@ describe("channel/search facts", () => {
 });
 
 describe("channel/search rename", () => {
-  it("should rename the channel with no dialog and keep its handle", async () => {
+  it("should rename the channel through the dialog when a program names it", async () => {
     const ch = await newVirtualChannel(client);
-    await createProgram(client, ch.handle);
+    const program = await createProgram(client, ch.handle);
     await renderChannelPane(ch);
     fireEvent.click(await screen.findByText("Rename"));
-    const name = `Renamed ${id.create()}`;
+    const suffix = id.create();
+    const name = `Renamed ${suffix}`;
+    const handle = `renamed_${suffix}`.toLowerCase();
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("dialog", { name: `Rename channel ${ch.name} to ${name}` });
+    fireEvent.click(await findLastEnabledButton("Rename"));
     await waitFor(async () => {
-      const stored = await client.channels.retrieve(ch.key);
-      expect(stored.name).toBe(name);
-      expect(stored.handle).toBe(ch.handle);
+      expect(await client.channels.retrieve(ch.key)).toMatchObject({ name, handle });
+      expect(await readProgram(client, program)).toBe(programText(handle));
     });
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });

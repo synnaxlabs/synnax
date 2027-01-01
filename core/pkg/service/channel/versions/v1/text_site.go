@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/synnaxlabs/arc/parser"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
@@ -68,17 +67,21 @@ func (s TextSite) Report(holder string) (message, description string) {
 	switch s.Dash {
 	case DashName:
 		return "Read a name with a dash as a channel", fmt.Sprintf(
-			"%s holds %q, first at %s. The upgrade read it as the channel, and put it "+
-				"in quotes. It could also be a subtraction, because each part of it "+
+			"%s holds %q, first at %s. The upgrade read it as the channel, which now has "+
+				"the handle %q. It could also be a subtraction, because each part of it "+
 				"names something. If you meant to subtract, write %s there.",
-			where, s.Name, at, spaced,
+			where,
+			s.Name,
+			at,
+			s.NewName,
+			spaced,
 		)
 	case DashMinus:
 		return "Read a name with a dash as a subtraction", fmt.Sprintf(
 			"%s holds %q, first at %s. The upgrade read it as the subtraction %s, "+
-				"although a channel has that handle. To use the channel, write %s there, "+
+				"although a channel had that name. To use the channel, write %s there, "+
 				"or its path when the channel is in a folder.",
-			where, s.Name, at, spaced, parser.QuotePath(s.Name),
+			where, s.Name, at, spaced, s.NewName,
 		)
 	case DashGraph:
 		return "Kept a name with a dash in text", fmt.Sprintf(
@@ -106,14 +109,6 @@ func (s TextSite) reportKept(noun, holder, at string) (message, description stri
 	case s.BesideCapture:
 		why = "the upgrade keeps a whole text when a symbol that it declares holds " +
 			"the name of one of its reads"
-	}
-	if s.Name == s.NewName {
-		return "Kept a channel name without quotes in text", fmt.Sprintf(
-			"The text of %s %q uses channel %q without quotes at %s. The upgrade did "+
-				"not add them, because %s. To use the channel, write %s there, or its "+
-				"path when the channel is in a folder.",
-			noun, holder, s.Name, at, why, parser.QuotePath(s.Name),
-		)
 	}
 	return "Kept an old channel name in text", fmt.Sprintf(
 		"The upgrade gave channel %q the handle %q, but the text of %s %q still reads the "+

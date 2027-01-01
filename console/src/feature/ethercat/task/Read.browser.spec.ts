@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  channel,
   ethercat,
   group,
   panel,
@@ -42,6 +41,7 @@ import {
   STRAIN_ENTRY,
   STRAIN_SAMPLE_ENTRY,
 } from "@/feature/ethercat/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -951,7 +951,7 @@ describe("Read", () => {
     expect(named.channel).not.toBe(0);
 
     const statusChannel = await client.channels.retrieve(status.channel);
-    expect(statusChannel.handle).toBe(`${identifier}_Status`);
+    expect(statusChannel.handle).toBe(handleOf(`${identifier}_Status`));
     expect(statusChannel.dataType.toString()).toBe("uint16");
     const namedRetrieved = await client.channels.retrieve(named.channel);
     expect(namedRetrieved.handle).toBe(namedChannel);
@@ -977,7 +977,7 @@ describe("Read", () => {
     expect(new Set(keys).size).toBe(8);
     const channels = await client.channels.retrieve(keys);
     expect(channels.map(({ handle }) => handle).sort()).toEqual(
-      inputs.map((_, i) => `${identifier}_Channel_${i + 1}_Input`).sort(),
+      inputs.map((_, i) => handleOf(`${identifier}_Channel_${i + 1}_Input`)).sort(),
     );
   });
 
@@ -1455,7 +1455,7 @@ describe("Read", () => {
       ],
     });
     const scaled = await client.channels.retrieve(config.channels[0].channel);
-    expect(scaled.handle).toBe(`${identifier}_Status_scaled`);
+    expect(scaled.handle).toBe(handleOf(`${identifier}_Status_scaled`));
     expect(scaled.dataType.toString()).toBe("float64");
   });
 
@@ -1676,7 +1676,7 @@ describe("Read channel names", () => {
         },
       ],
     });
-    return await findChannelListItem(channel.escapeInvalidName(`${identifier}_Status`));
+    return await findChannelListItem(handleOf(`${identifier}_Status`));
   };
 
   it("should show the name deploying gives a channel in the list", async () => {

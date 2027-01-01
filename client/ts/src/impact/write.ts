@@ -11,7 +11,13 @@ import type { record } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { group } from "@/group";
-import type { Change, Entry, Plan } from "@/impact/types.gen";
+import type {
+  Change,
+  EditChannelChange,
+  EditGroupChange,
+  Entry,
+  Plan,
+} from "@/impact/types.gen";
 import { project } from "@/project";
 import type { query } from "@/query";
 import { resource } from "@/resource";
@@ -77,10 +83,19 @@ const drop = ({ channels, tasks }: Cached, records: resource.ID[]): void => {
   tasks.dropCached(keysOf("task"));
 };
 
+/** The new handle of an edited record, or undefined when the record keeps its own. */
+const handleAfter = (
+  { handle }: EditChannelChange | EditGroupChange,
+  { follow }: Plan,
+): string | undefined => {
+  if (handle != null) return handle;
+  return follow?.stays === false ? follow.handle : undefined;
+};
+
 const createChangeWrite = async (
   cached: Cached,
   change: Change,
-): Promise<(since: Since) => void> => {
+): Promise<(since: Since, plan: Plan) => void> => {
   const { channels, groups } = cached;
   const patchChannel = (ch: channel.Channel, fields: Partial<channel.Payload>) =>
     channels.sugar({ ...ch.payload, ...fields });
@@ -120,28 +135,29 @@ const createChangeWrite = async (
           (ch) => patchChannel(ch, { group: change.group }),
         );
     case "edit_channel":
-      return (since) =>
+      return (since, plan) =>
         writeEach(
           channels.store,
           since.channels,
           channels.store.get([change.channel]),
           (ch) =>
             patchChannel(ch, {
-              handle: change.handle,
+              handle: handleAfter(change, plan) ?? ch.handle,
               name: change.name ?? ch.name,
               description: change.description ?? ch.description,
               dataType: change.dataType ?? ch.dataType,
             }),
         );
     case "edit_group":
-      return (since) =>
+      return (since, plan) =>
         writeEach(
           groups.store,
           since.groups,
           groups.store.get([change.group]),
           (g) => ({
             ...g,
-            handle: change.handle,
+            handle: handleAfter(change, plan) ?? g.handle,
+            name: change.name ?? g.name,
           }),
         );
     case "move_groups": {
@@ -195,7 +211,7 @@ export const sendAndWrite = async (
     async (channelsSince) =>
       await groups.store.track(async (groupsSince) => {
         const plan = await send();
-        write({ channels: channelsSince, groups: groupsSince });
+        write({ channels: channelsSince, groups: groupsSince }, plan);
         // The entry of a deleted record keeps the effect that it had before the pick.
         const held = new Set(
           plan.entries.map(({ record }) => resource.idToString(record)),

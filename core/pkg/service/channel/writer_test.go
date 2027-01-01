@@ -45,7 +45,6 @@ var _ = Describe("Writer", func() {
 			Entry("mixed case", "handle_valid_Pressure"),
 			Entry("with digits", "handle_valid_sensor1"),
 			Entry("with a first underscore", "_handle_valid"),
-			Entry("with a dash", "handle-valid-01"),
 			Entry("with 128 characters", strings.Repeat("h", 128)),
 		)
 		DescribeTable(
@@ -64,12 +63,13 @@ var _ = Describe("Writer", func() {
 				))
 			},
 			Entry("no handle and no name", "", "required"),
-			Entry("the path separator", "stand.pt", "must match"),
-			Entry("invalid UTF-8", "sensor\xff", "must match"),
-			Entry("a space", "tank pressure", "must match"),
-			Entry("a line break", "sensor\n1", "must match"),
-			Entry("a first digit", "1_sensor", "must match"),
-			Entry("a letter outside ASCII", "sensor_\u03B1", "must match"),
+			Entry("a dash", "tank-pt", "Handle must hold only"),
+			Entry("the path separator", "stand.pt", "Handle must hold only"),
+			Entry("invalid UTF-8", "sensor\xff", "Handle must hold only"),
+			Entry("a space", "tank pressure", "Handle must hold only"),
+			Entry("a line break", "sensor\n1", "Handle must hold only"),
+			Entry("a first digit", "1_sensor", "Handle must hold only"),
+			Entry("a letter outside ASCII", "sensor_\u03B1", "Handle must hold only"),
 			Entry("129 characters", strings.Repeat("h", 129), "must be"),
 		)
 	})

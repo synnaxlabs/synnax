@@ -126,15 +126,17 @@ def move_channels(
 
 def edit_channel(
     key: channel.Key,
-    handle: str,
+    handle: str | None = None,
     *,
     name: str | None = None,
     description: str | None = None,
     data_type: CrudeDataType | None = None,
 ) -> EditChannelChange:
-    """Returns the change that gives the channel with key the handle handle, and heals
-    the tombstone at its new path.
+    """Returns the change that edits the channel with key, and heals the tombstone at
+    its new path.
 
+    :param handle: The new handle. None leaves it as it is, but a handle that comes from
+        the name follows a new name.
     :param name: The new name. An empty one shows the handle, and None leaves it as it
         is.
     :param description: The new description. An empty one removes it, and None leaves it
@@ -150,9 +152,16 @@ def edit_channel(
     )
 
 
-def edit_group(key: group_.Key, handle: str) -> EditGroupChange:
-    """Returns the change that gives the channel folder with key the handle handle."""
-    return EditGroupChange(group=key, handle=handle)
+def edit_group(
+    key: group_.Key, handle: str | None = None, *, name: str | None = None
+) -> EditGroupChange:
+    """Returns the change that edits the channel folder with key.
+
+    :param handle: The new handle. None leaves it as it is, but a handle that comes from
+        the name follows a new name.
+    :param name: The new name. None leaves it as it is.
+    """
+    return EditGroupChange(group=key, handle=handle, name=name)
 
 
 def move_groups(

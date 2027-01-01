@@ -22,13 +22,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_-]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
-var validatePattern1 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
+var validatePattern1 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
 
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -38,7 +39,7 @@ type Channel struct {
 	Key servicechannel.Key `json:"key" msgpack:"key"`
 	// Handle names the channel in paths, Arc programs, files, and scripts. In a create,
 	// an empty handle asks the Core to make one from the name.
-	Handle string `json:"handle" msgpack:"handle"`
+	Handle handle.Text `json:"handle" msgpack:"handle"`
 	// Name is free text that people read in place of the handle. It can repeat, and
 	// nothing names the channel by it. Empty shows the handle.
 	Name string `json:"name" msgpack:"name"`
@@ -93,7 +94,7 @@ func (c Channel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.MaxLength("handle", c.Handle, 128)
-	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^([A-Za-z_][A-Za-z0-9_-]*)?$")
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.MaxLength("name", c.Name, 1024)
 	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Uses {
@@ -174,7 +175,7 @@ func (c Cursor) Validate() error {
 		v.MaxLength("handle", *c.Handle, 128)
 	}
 	if c.Handle != nil {
-		v.Ternary("handle", !validatePattern1.MatchString(string(*c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
+		v.Ternary("handle", !validatePattern1.MatchString(string(*c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	}
 	return v.Error()
 }

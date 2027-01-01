@@ -189,8 +189,8 @@ class Channel(Payload):
         )
 
     def rename(self, name: str) -> None:
-        """Renames the channel. Its handle, which paths and Arc programs name it by,
-        stays.
+        """Renames the channel. Its handle follows the name, as in
+        ``client.channels.rename``. This object keeps its old handle.
 
         :param name: The new name for the channel.
         :returns: None.
@@ -574,13 +574,13 @@ class Client:
 
         :param channel: The key or path of one channel, or a list of keys and paths.
             The Core reads each string as a path: one with no '.' is the channel of that
-            handle at the top level, so pass a key as an int. A path matches exactly; to
-            match a pattern, use where with a handle regex. A list
-            leaves out the keys and paths that no channel holds. An empty list retrieves
-            no channels. To retrieve every channel, leave out channel.
+            handle at the top level, so pass a key as an int. A path matches in
+            any case; to match a pattern, use where with a handle regex. A list leaves
+            out the keys and paths that no channel holds. An empty list retrieves no
+            channels. To retrieve every channel, leave out channel.
         :param key: Keeps channels with this key.
-        :param handle: Keeps channels with this handle. Two folders can hold one
-            handle.
+        :param handle: Keeps channels with this handle, in any case. Two folders can
+            hold one handle.
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
         :param builtin: Keeps only built-in or only other channels.
@@ -703,7 +703,7 @@ class Client:
 
     @overload
     def rename(self, keys: Key, names: str) -> None:
-        """Renames a channel in the cluster. Its handle stays.
+        """Renames a channel in the cluster.
 
         :param keys: The key of the channel to rename.
         :param names: The new name for the channel.
@@ -714,8 +714,10 @@ class Client:
     def rename(
         self, keys: list[Key] | tuple[Key, ...], names: list[str] | tuple[str, ...]
     ) -> None:
-        """Renames one or more channels in the cluster. Their handles, which paths and
-        Arc programs name them by, stay. To change a handle, dispatch a set of it.
+        """Renames one or more channels in the cluster. A handle that the old name gives
+        follows the new name, and Arc programs and calculations that name it follow the
+        handle. It stays when a person set it, or when another channel has the new
+        handle. To change a handle alone, dispatch a set of it.
 
         :param keys: The keys of the channels to rename.
         :param names: The new names for the channels.
@@ -727,8 +729,10 @@ class Client:
         keys: Key | list[Key] | tuple[Key, ...],
         names: str | list[str] | tuple[str, ...],
     ) -> None:
-        """Renames one or more channels in the cluster. Their handles, which paths and
-        Arc programs name them by, stay. To change a handle, dispatch a set of it.
+        """Renames one or more channels in the cluster. A handle that the old name gives
+        follows the new name, and Arc programs and calculations that name it follow the
+        handle. It stays when a person set it, or when another channel has the new
+        handle. To change a handle alone, dispatch a set of it.
 
         :param keys: The keys of the channels to rename.
         :param names: The new names for the channels.

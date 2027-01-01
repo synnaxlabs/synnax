@@ -161,19 +161,21 @@ interface ChangeSpec {
   /** destructive is true when the apply button warns. */
   destructive: boolean;
   /**
-   * message is the title. to is the new handle of an edit, or the group, the project,
-   * or Global of a move.
+   * message is the title. to is the new handle or name of an edit, or the group, the
+   * project, or Global of a move.
    */
   message: (names: string[], to?: string) => string;
   /**
-   * description says what the change does. empty is true for a plan with no entry, and
-   * changes is true when the plan changes a record that it lists.
+   * description says what the change does. empty is true for a plan with no entry,
+   * changes is true when the plan changes a record that it lists, and follow is what a
+   * new name does to the handle.
    */
   description: (
     names: string[],
     empty: boolean,
     changes: boolean,
     change: Change,
+    follow?: impact.Follow,
   ) => string;
   failure: (names: string[]) => string;
   denied: (names: string[]) => string;
@@ -615,12 +617,64 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
 };
 
+/** Says that the handle of the renamed record follows its name. */
+const followText = (follow?: impact.Follow): string =>
+  follow == null || follow.stays ? "" : ` The handle becomes ${follow.handle}.`;
+
+/** The specs of an edit that sets a name and no handle. */
+const RENAME_SPECS = {
+  edit_channel: {
+    ...CHANGE_SPECS.edit_channel,
+    breadcrumb: "Channel.Rename",
+    noun: "rename",
+    verb: "Rename",
+    message: (names, to) => `Rename channel ${names[0]} to ${to}`,
+    description: (_, __, changes, ___, follow) =>
+      pathDescription(`Renames the channel.${followText(follow)}`, changes),
+    failure: () => "Failed to rename channel",
+    denied: (names) => `Cannot rename channel ${names[0]}`,
+    groups: (_, countOf) =>
+      pathGroups(
+        {
+          one: "the renamed channel",
+          many: "the renamed channel",
+          path: "the new path",
+        },
+        "the new handle",
+        countOf,
+      ),
+  },
+  edit_group: {
+    ...CHANGE_SPECS.edit_group,
+    breadcrumb: "Folder.Rename",
+    noun: "rename",
+    verb: "Rename",
+    message: (names, to) => `Rename folder ${names[0]} to ${to}`,
+    description: (_, __, changes, ___, follow) =>
+      pathDescription(`Renames the folder.${followText(follow)}`, changes),
+    failure: () => "Failed to rename folder",
+    denied: (names) => `Cannot rename folder ${names[0]}`,
+  },
+} satisfies Partial<Record<Change["type"], ChangeSpec>>;
+
+/** Returns whether change sets the handle of a record. */
+const setsHandle = (change: Change): boolean =>
+  "handle" in change && change.handle != null;
+
+const specOf = (change: Change): ChangeSpec =>
+  (change.type === "edit_channel" || change.type === "edit_group") &&
+  !setsHandle(change)
+    ? RENAME_SPECS[change.type]
+    : CHANGE_SPECS[change.type];
+
 /**
- * Returns the new handle of an edit, or the path of the group that a move goes to,
- * which the caller gives.
+ * Returns the new handle or name of an edit, or the path of the group that a move goes
+ * to, which the caller gives.
  */
 const toOf = (change: Change, to: string | undefined): string | undefined =>
-  "handle" in change ? change.handle : to;
+  change.type === "edit_channel" || change.type === "edit_group"
+    ? (change.handle ?? change.name)
+    : to;
 
 /** The names that the title gives the records of a change and where a move goes. */
 interface Heading {
@@ -756,7 +810,7 @@ const retrieveHeading = async (
   const ids = subjectsOf(change);
   if (ids.length === 0) return opened;
   const [names, to] = await Promise.all([
-    retrieveNames(client, ids, "handle" in change),
+    retrieveNames(client, ids, setsHandle(change)),
     retrieveInto(client, change),
   ]);
   return {
@@ -891,12 +945,14 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     );
   if (err instanceof HTTPStatusError) return statusReasonOf(err);
   if (PathError.matchExact(err)) {
-    // The path of an edit or a move is the position of a record, its handle, or both.
-    // The text of any other path keeps it, since it can point into an imported file.
+    // The path of an edit or a move is the position of a record, the field it sets, or
+    // both. The text of any other path keeps it, since it can point into an imported
+    // file.
     const path = err.path.join(".");
     const { message } = err.error;
     if (/^\d+$/.test(path)) return strings.startSentence(message);
-    if (/^(\d+\.)?handle$/.test(path)) return Flux.refusalText("handle", message);
+    const field = /^(?:\d+\.)?(handle|name)$/.exec(path)?.[1];
+    if (field != null) return Flux.refusalText(field, message);
   }
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
@@ -1677,7 +1733,7 @@ const Dialog = ({
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const spec = CHANGE_SPECS[change.type];
+  const spec = specOf(change);
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
@@ -1925,7 +1981,7 @@ const Dialog = ({
           {spec.message(named, toOf(change, destination))}
         </Text.Text>
         <Text.Text weight={450}>
-          {spec.description(named, empty, changes, change)}
+          {spec.description(named, empty, changes, change, plan?.follow)}
         </Text.Text>
         {listing && (
           <Status.Summary

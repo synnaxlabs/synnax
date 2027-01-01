@@ -205,14 +205,14 @@ var _ = Describe("NewFolderHandleMigration", func() {
 			Expect(channels[1]).To(Equal(metrics + "_2"))
 		})
 
-	It("Should keep a top-level channel whose handle differs in case, and one in a "+
-		"folder", func(ctx SpecContext) {
+	It("Should move a top-level channel whose handle differs only in case, and keep "+
+		"one in a folder", func(ctx SpecContext) {
 		channels, _ := migrate(
 			ctx,
 			[]v1.Channel{channel(1, "Metrics", nil), channel(2, metrics, &first)},
 			folder(first, "Rigs", nil),
 		)
-		Expect(channels).To(Equal(map[v1.LocalKey]string{1: "Metrics", 2: metrics}))
+		Expect(channels).To(Equal(map[v1.LocalKey]string{1: "Metrics_2", 2: metrics}))
 	})
 
 	It("Should give the handle to the metrics folder that holds the metrics index of "+

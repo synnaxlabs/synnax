@@ -11,6 +11,7 @@ import { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Channel } from "@synnaxlabs/pluto";
 
+import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
 
 interface TabQuery {
@@ -31,7 +32,7 @@ const useIsBuiltin = Channel.createSelector(({ builtin }) => builtin);
 const useIsNameFixed = (tab: TabQuery): boolean => useIsBuiltin(queryOf(tab));
 
 const useRename = () => {
-  const { updateAsync } = Channel.useRename();
+  const { updateAsync } = Impact.useRenameChannel();
   return {
     update: async ({ key, name }: TabQuery & { name: string }): Promise<boolean> =>
       await updateAsync({ key: Number(key), name }),

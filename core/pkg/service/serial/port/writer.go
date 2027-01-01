@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -104,6 +105,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	}
 	var prev, next Port
 	var left bool
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Port](key)).
 		ChangeErr(func(_ gorp.Context, s *Port) (*Port, error) {
@@ -112,7 +114,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(s, &updated); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, s, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -145,6 +147,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

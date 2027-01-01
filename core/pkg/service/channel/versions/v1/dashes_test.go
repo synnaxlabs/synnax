@@ -340,6 +340,36 @@ var _ = Describe("Dashes", func() {
 		Expect(MustSucceed(d.RewriteAll(ctx, srcs))[0].Text).To(Equal("x := 'tank-pt'"))
 	})
 
+	Describe("A channel with an old name", func() {
+		rewriteOld := func(ctx context.Context, text string) v1.Result {
+			GinkgoHelper()
+			db := DeferClose(gorp.Wrap(memkv.New()))
+			renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
+				1: {Name: "tank_pt", OldName: "tank-pt", DataType: telem.Float64T},
+				2: {Name: "pt", DataType: telem.Float64T},
+				3: {Name: "tank", DataType: telem.Float64T},
+			}))
+			srcs := []v1.Source{program(text)}
+			d := MustSucceed(v1.NewDashes(ctx, renames, stl.NewSymbols(), srcs))
+			return MustSucceed(d.RewriteAll(ctx, srcs))[0]
+		}
+
+		It("Should read the old name, and report the new one", func(ctx SpecContext) {
+			res := rewriteOld(ctx, "x := tank-pt")
+			Expect(res.Text).To(Equal("x := 'tank-pt'"))
+			Expect(res.References).To(ConsistOf(SatisfyAll(
+				HaveField("Name", "tank-pt"),
+				HaveField("NewName", "tank_pt"),
+				HaveField("Dash", v1.DashName),
+			)))
+		})
+
+		It("Should also read the new name", func(ctx SpecContext) {
+			Expect(rewriteOld(ctx, "my-x := tank_pt * tank-pt").Text).
+				To(Equal("my_x := tank_pt * 'tank-pt'"))
+		})
+	})
+
 	It("Should give a local no name that the upgrade gave a channel", func(
 		ctx SpecContext,
 	) {

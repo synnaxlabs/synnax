@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/handle"
 )
 
 type Writer struct {
@@ -66,6 +67,7 @@ func (w Writer) Create(ctx context.Context, p *Project) error {
 // result fails to decode or validate, and an error wrapping query.ErrNotFound when no
 // project has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Project](key)).
 		ChangeErr(func(_ gorp.Context, p *Project) (*Project, error) {
@@ -73,7 +75,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(p, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, p, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {
@@ -85,6 +87,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

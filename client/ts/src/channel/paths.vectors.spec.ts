@@ -60,7 +60,7 @@ const createCase = async ({ folders, channel: name, path }: Case) => {
       name: folder,
       parent: group.resourceID((parent as group.Group).key),
     });
-  const suffix = `_${id.create()}`;
+  const suffix = `_${id.create().toLowerCase()}`;
   const ch = await remote.channels.create({
     name: `${name}${suffix}`,
     dataType: DataType.FLOAT32,

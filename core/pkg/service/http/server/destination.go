@@ -22,7 +22,7 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(srv *Server) {
-			srv.Name, srv.Status, srv.Group, srv.Project = "", nil, nil, nil
+			srv.Handle, srv.Name, srv.Status, srv.Group, srv.Project = "", "", nil, nil, nil
 			srv.Timeout, srv.MaxConcurrentRequests = 0, 0
 			srv.HealthCheck = HealthCheck{}
 		},

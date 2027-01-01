@@ -213,7 +213,8 @@ func (w Writer) RecordExtra(ctx context.Context, key, extra Key) error {
 }
 
 // FreeHandle returns the first free handle after the one of the channel with key in its
-// folder: the handle with _2, _3, and so on. It steps over the handles of promised.
+// folder: the handle with _2, _3, and so on. It steps over the handles of promised,
+// which holds them in the form of handle.Fold.
 func (w Writer) FreeHandle(
 	ctx context.Context,
 	key Key,
@@ -223,7 +224,7 @@ func (w Writer) FreeHandle(
 	if err != nil {
 		return "", err
 	}
-	return w.svc.freeHandle(ctx, w.tx, placeOf(ch), handle.NumberedCased, promised)
+	return w.svc.freeHandle(ctx, w.tx, placeOf(ch), promised)
 }
 
 // ExtraHandle returns the handle that CreateExtra gives the channel for the index with
@@ -238,12 +239,12 @@ func (w Writer) ExtraHandle(ctx context.Context, key Key) (Handle, error) {
 }
 
 func (w Writer) extraHandle(ctx context.Context, index Channel) (Handle, error) {
-	index.Handle = handle.FromDashed(index.Handle+"_extra", "")
+	index.Handle = handle.WithSuffix(index.Handle, "extra")
 	place := placeOf(index)
 	if held, err := w.svc.placeHeld(ctx, w.tx, place); err != nil || !held {
 		return place.Name, err
 	}
-	return w.svc.freeHandle(ctx, w.tx, place, handle.NumberedCased, nil)
+	return w.svc.freeHandle(ctx, w.tx, place, nil)
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
@@ -303,7 +304,7 @@ func (w Writer) newHandles(
 			handles[to] = free
 		} else if checkPath(c.Group, c.Handle) != nil {
 			if handles[to], err = w.svc.freeHandle(
-				ctx, w.tx, placeOf(c), handle.NumberedCased, nil,
+				ctx, w.tx, placeOf(c), nil,
 			); err != nil {
 				return nil, err
 			}

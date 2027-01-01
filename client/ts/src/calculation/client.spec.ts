@@ -137,7 +137,7 @@ describe("calculation", () => {
         key: c.output,
         includePath: true,
       });
-      expect(output.path).toEqual(`${folder.handle}.${name}`);
+      expect(output.path).toEqual(`${folder.handle}.${name.toLowerCase()}`);
     });
 
     it("should give the output it makes a handle, a name, and a description", async () => {
@@ -156,7 +156,7 @@ describe("calculation", () => {
     });
 
     it("should create several calculations in one request", async () => {
-      const names = [id.create(), id.create()];
+      const names = [id.create().toLowerCase(), id.create().toLowerCase()];
       const created = await client.calculations.create(
         names.map((name) => ({ name, expression: "return 1" })),
       );

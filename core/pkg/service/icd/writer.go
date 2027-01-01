@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -180,6 +181,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // error when the result breaks a rule of the ICD's schema or has a message or field
 // with no key, and an error wrapping query.ErrNotFound when no ICD has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	var followed handle.Handle
 	if err := w.table.
 		NewUpdate().
 		Where(gorp.MatchKeys[Key, *ICD](key)).
@@ -188,7 +190,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(ic, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, ic, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {
@@ -200,6 +202,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

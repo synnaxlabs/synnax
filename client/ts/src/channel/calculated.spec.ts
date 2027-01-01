@@ -43,7 +43,7 @@ describe("calculated line", () => {
   Object.entries(SUBJECTS).forEach(([subject, createSubject]) =>
     Object.entries(WHERES).forEach(([line, whereOf]) =>
       it(`should admit and drop an output for ${subject}, ${line}`, async () => {
-        const prefix = `calculated_${id.create()}`;
+        const prefix = `calculated_${id.create().toLowerCase()}`;
         // The plain virtual channel matches neither where.
         const [, output] = await admin.channels.create([
           { name: `${prefix}_plain`, dataType: DataType.FLOAT32, virtual: true },
@@ -78,7 +78,7 @@ describe("calculated line", () => {
   );
 
   it("should keep the outputs of calculations out of a not calculated retrieve", async () => {
-    const prefix = `calculated_${id.create()}`;
+    const prefix = `calculated_${id.create().toLowerCase()}`;
     const plain = await admin.channels.create({
       name: `${prefix}_plain`,
       dataType: DataType.FLOAT32,

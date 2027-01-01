@@ -56,9 +56,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *group.Group, rename bool) error {
 			return w.WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key group.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key group.Key,
+			field string,
+			value any,
+		) error {
 			return w.Apply(ctx, key, group.NewSetAction(
-				group.SetPayload{Path: []string{"handle"}, Value: h},
+				group.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(
@@ -120,13 +125,13 @@ var _ = Describe("Folder handles", func() {
 			Expect(create(ctx, "Stand 3").Handle).To(Equal("stand_3_2"))
 		})
 
-		It("Should keep the handle when the name changes", func(ctx SpecContext) {
+		It("Should move the handle with the name", func(ctx SpecContext) {
 			g := create(ctx, "Stand 3")
 			Expect(setName(ctx, svc.NewWriter(tx), g.Key, "Fridge")).To(Succeed())
 			var stored group.Group
 			Expect(svc.NewRetrieve().Where(group.MatchKeys(g.Key)).Entry(&stored).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(stored.Handle).To(Equal("stand_3"))
+			Expect(stored.Handle).To(Equal("fridge"))
 			Expect(stored.Name).To(Equal("Fridge"))
 		})
 

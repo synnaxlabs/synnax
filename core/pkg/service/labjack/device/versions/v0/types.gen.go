@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern1 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
@@ -124,7 +124,7 @@ func (d Device) Validate() error {
 	v.Ternaryf("connection", !d.Connection.IsValid(), "invalid connection: %v", d.Connection)
 	v.Ternaryf("model", !d.Model.IsValid(), "invalid model: %v", d.Model)
 	v.MaxLength("handle", d.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(d.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(d.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", d.Name)
 	v.NonZero("serial", d.Serial)
 	v.Ternary("identifier", !validatePattern1.MatchString(string(d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")

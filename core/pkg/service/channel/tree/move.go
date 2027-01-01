@@ -98,7 +98,7 @@ func (s *Service) dispatchChannelPaths(
 	if err != nil {
 		return nil, err
 	}
-	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next)
+	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next, acts...)
 	if errors.Is(err, validate.ErrValidation) {
 		// The channel writer refuses the move with this error.
 		return &changes{}, nil

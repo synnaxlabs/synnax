@@ -143,7 +143,7 @@ describe("channel paths", () => {
         key: ch.key,
         includePath: true,
       });
-      expect(res.name).toEqual(ch.handle);
+      expect(res.name).toEqual(ch.name);
       expect(res.path).toBeUndefined();
     });
   });

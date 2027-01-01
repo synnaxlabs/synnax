@@ -49,6 +49,13 @@ func (s Sibling) Unowned() (Sibling, bool) {
 	return s, owned
 }
 
+// FoldHandle returns s, whose Name is a handle, with the handle in the form that
+// handle.Fold gives. The indexes of handles compare this form.
+func (s Sibling) FoldHandle() Sibling {
+	s.Name = handle.Fold(s.Name)
+	return s
+}
+
 // siblingSpace returns the name of the space of the names of the groups of scope.
 func siblingSpace(scope resource.Type) string { return "namespace." + string(scope) }
 
@@ -59,10 +66,11 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
 	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewOwnedUniqueIndex(
+	return gorp.NewFoldedUniqueIndex(
 		"sibling",
 		handleSpacePrefix+handleSpace(scope),
 		func(e E) (Sibling, bool) { return sibling(e), true },
+		Sibling.FoldHandle,
 	)
 }
 
@@ -80,39 +88,49 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	held, _ := clash.Held.(Sibling)
-	var where string
-	switch {
-	case s.Parent != uuid.Nil():
-		where = " in the same group"
-	case s.Rack != "":
-		where = " in the same rack"
-	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
-		where = " in a project"
-	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
-		where = " in Global"
-	}
 	field := "name"
 	if isHandleSpace(clash.Space) {
 		field = "handle"
 	}
-	return validate.PathedError(siblingText(err, clash, s, where), field)
+	return validate.PathedError(
+		siblingText(err, clash, s, clashPlace(clash, s)),
+		field,
+	)
+}
+
+// clashPlace returns the words for where the holder of clash, the clash of s, is.
+func clashPlace(clash gorp.UniqueError, s Sibling) string {
+	held, _ := clash.Held.(Sibling)
+	switch {
+	case s.Parent != uuid.Nil():
+		return " in the same group"
+	case s.Rack != "":
+		return " in the same rack"
+	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
+		return " in a project"
+	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
+		return " in Global"
+	}
+	return ""
 }
 
 // siblingText returns the validation error of cause, the clash of s, whose holder is at
 // where.
 func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) error {
-	format := "%s named %s already exists%s"
+	return validate.WithCause(cause, "%s", clashText(clash, s, where))
+}
+
+// clashText returns the text of clash, the clash of s, whose holder is at where.
+func clashText(clash gorp.UniqueError, s Sibling, where string) string {
+	what := " named "
 	if isHandleSpace(clash.Space) {
-		format = "%s with the handle %s already exists%s"
+		what = " with the handle "
+		// The handle of the holder can have another case.
+		if held, ok := clash.Held.(Sibling); ok {
+			s.Name = held.Name
+		}
 	}
-	return validate.WithCause(
-		cause,
-		format,
-		holderKind(clash),
-		s.Name,
-		where,
-	)
+	return holderKind(clash) + what + s.Name + " already exists" + where
 }
 
 // NameProject returns err, an error of SiblingError for a global name that a project
@@ -357,7 +375,7 @@ func (s *Service) CheckHandle(
 	}
 	changed := g
 	changed.Handle = next
-	if err := s.handled(g.Scope).CheckChange(&g, &changed); err != nil {
+	if err := s.handled(g.Scope).checkChange(&g, &changed); err != nil {
 		return err
 	}
 	if err := changed.Validate(); err != nil {

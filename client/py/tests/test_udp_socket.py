@@ -20,9 +20,10 @@ from tests.bus import new_socket
 @pytest.mark.udp
 class TestSocketClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should apply the actions and keep the other fields."""
+        """Should apply the actions, with the handle that follows the name."""
         created = client.udp.sockets.create(new_socket(rack))
-        name = f"Renamed {uuid4()}"
+        id_ = uuid4().hex
+        name = f"Renamed {id_}"
         client.udp.sockets.dispatch(
             created.key,
             [
@@ -30,4 +31,6 @@ class TestSocketClient:
             ],
         )
         stored = client.udp.sockets.retrieve(created.key)
-        assert stored == created.model_copy(update={"name": name})
+        assert stored == created.model_copy(
+            update={"name": name, "handle": f"renamed_{id_}"}
+        )

@@ -16,3 +16,7 @@ import "github.com/synnaxlabs/x/handle/versions"
 // Handle is the short text that files, links, and scripts name a record by. In a
 // create, an empty handle asks the Core to make one from the name of the record.
 type Handle = versions.Handle
+
+// Text is what each handle is, whatever its length and format. Two handles that differ
+// only in case are one, so a lookup by a handle ignores its case.
+type Text = versions.Text

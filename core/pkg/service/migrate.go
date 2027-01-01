@@ -286,10 +286,10 @@ var moduleClashMigration = migrate.New(
 				continue
 			}
 			module := f.Handle
-			for n := 2; top.handles.Contains(f.Handle); n++ {
+			for n := 2; top.handles.Contains(handle.Fold(f.Handle)); n++ {
 				f.Handle = handle.Numbered(module, n)
 			}
-			top.handles.Add(f.Handle)
+			top.handles.Add(handle.Fold(f.Handle))
 			changed = append(changed, f)
 		}
 		return gorp.WrapWriter[group.Key, *group.Group](
@@ -299,7 +299,8 @@ var moduleClashMigration = migrate.New(
 )
 
 // topLevel holds the top-level channel folders in key order, the handles that the
-// top-level channels and folders hold, and the handles of the channels in each folder.
+// top-level channels and folders hold (handle.Fold), and the handles of the channels in
+// each folder.
 type topLevel struct {
 	folders []group.Group
 	handles set.Set[handle.Handle]
@@ -328,7 +329,7 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 	top.held = make(map[group.Key]set.Set[handle.Handle], len(top.folders))
 	for _, ch := range channels {
 		if ch.Group == nil {
-			top.handles.Add(ch.Handle)
+			top.handles.Add(handle.Fold(ch.Handle))
 		} else if handles, ok := top.held[*ch.Group]; ok {
 			handles.Add(ch.Handle)
 		} else {
@@ -336,7 +337,7 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 		}
 	}
 	for _, f := range top.folders {
-		top.handles.Add(f.Handle)
+		top.handles.Add(handle.Fold(f.Handle))
 	}
 	return top, nil
 }
@@ -531,13 +532,13 @@ func renameStatus(
 func renameReason(r channelv1.StagedRename) (string, error) {
 	switch r.Reason {
 	case channelv1.ReasonFormat:
-		return "a handle holds only letters, digits, '_', and '-', and does not start " +
-			"with a digit or a '-'", nil
+		return "a handle holds only letters, digits, and underscores, and does not " +
+			"start with a digit", nil
 	case channelv1.ReasonRepeat:
-		return "another channel in the same folder held the same name. Of those " +
-			"channels, the one with the highest key kept the name, and text in Synnax " +
-			"reads it. An older Core read any one of them by the name, in no fixed " +
-			"order", nil
+		return "another channel in the same folder held the name, in the same case or " +
+			"in another. The channel with the highest key kept its name. Where several " +
+			"held the exact name, text in Synnax reads the one with the highest key, " +
+			"and an older Core read any one of them, in no fixed order", nil
 	case channelv1.ReasonMetricsFolder:
 		return fmt.Sprintf(
 			"the Core keeps the top-level handle %q for its metrics folder",

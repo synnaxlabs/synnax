@@ -165,7 +165,7 @@ const countRows = (text: string): number =>
 
 /** Gives folder a handle from the other Console, through a plan of what it changes. */
 const changeFromOther = async (folder: group.Group, handle: string): Promise<void> => {
-  const change = impact.editGroup(folder.key, handle);
+  const change = impact.editGroup(folder.key, { handle });
   const { token } = await other.impact.plan(change);
   await other.impact.apply(change, { token });
 };
@@ -194,7 +194,7 @@ const pressUngroup = async (folder: group.Group, parent: group.Group) => {
 };
 
 describe("channel folder rename and move checks", () => {
-  it("should rename a folder to the name of one beside it and keep its handle", async () => {
+  it("should number the handle of a folder that takes the name of one beside it", async () => {
     const top = await createFolder();
     const folder = await createFolder(top);
     const sibling = await createFolder(top);
@@ -206,13 +206,20 @@ describe("channel folder rename and move checks", () => {
     await openTreeRowContextMenu(folder.name);
     fireEvent.click(await screen.findByText("Rename"));
     commitTextEdit(await awaitTextEditingElement(), sibling.name);
+    await findDialog(`Rename folder ${folder.name} to ${sibling.name}`);
+    const handle = `${sibling.handle}_2`;
+    await screen.findByText(new RegExp(`The handle becomes ${handle}\\.`));
+    fireEvent.click(await findLastEnabledButton("Rename"));
     await waitFor(async () => {
       const stored = await createTestClient().groups.retrieve({ key: folder.key });
-      expect(stored).toMatchObject({ name: sibling.name, handle: folder.handle });
+      expect(stored).toMatchObject({ name: sibling.name, handle });
     });
     await waitFor(() => expect(countRows(sibling.name)).toBe(2));
-    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
-    expect(await textOf(program, createTestClient())).toBe(programText(path));
+    await waitFor(async () =>
+      expect(await textOf(program, createTestClient())).toBe(
+        programText(pathOf(top.handle, handle, ch.handle)),
+      ),
+    );
   });
 
   it("should keep the other viewer's handle after Cancel of a change it overtook", async () => {

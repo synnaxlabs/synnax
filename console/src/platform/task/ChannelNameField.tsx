@@ -13,6 +13,7 @@ import { Access, Channel } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Impact } from "@/platform/impact";
 import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   isMissing,
@@ -86,7 +87,7 @@ interface BoundProps extends StoredProps {
 
 const Bound = ({ channel: key, ...rest }: BoundProps) => {
   const result = Channel.useResultName({ key });
-  const { update } = Channel.useRename();
+  const { update } = Impact.useRenameChannel();
   const canRename = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   const isPreview = useIsPreview();
   if (isMissing(result))

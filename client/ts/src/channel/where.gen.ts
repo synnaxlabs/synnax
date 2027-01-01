@@ -51,7 +51,7 @@ const matcher = /* @__PURE__ */ filter.createMatcher<
   keyof Lines
 >({
   key: filter.matchesSet,
-  handle: filter.matchesString,
+  handle: filter.matchesHandle,
   dataType: filter.matchesSet,
 });
 

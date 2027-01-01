@@ -359,16 +359,15 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		top   *resource.ID
 		moved bool
 	)
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Group](key)).
 		ChangeErr(func(ctx gorp.Context, g *Group) (*Group, error) {
-			next, err := Reduce(*g, acts...)
+			next, h, err := followGroup(ctx, w.tx, w.handled(g.Scope), *g, acts)
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled(g.Scope).CheckChange(g, &next); err != nil {
-				return nil, err
-			}
+			followed = h
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}
@@ -407,6 +406,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

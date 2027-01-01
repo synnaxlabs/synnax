@@ -11,6 +11,7 @@ package channel
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -24,7 +25,7 @@ const reservedPath = "time"
 // folder g, or at the top level when g is nil. A stored channel keeps a path that it
 // refuses.
 func checkPath(g *group.Key, h Handle) error {
-	if g != nil || h != reservedPath {
+	if g != nil || handle.Fold(h) != reservedPath {
 		return nil
 	}
 	return validate.Errorf(

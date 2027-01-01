@@ -10,6 +10,8 @@
 package impact_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -58,7 +60,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 	changeHandle := func(g group.Group, to string) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 			Group:  g.Key,
-			Handle: to,
+			Handle: &to,
 		}}
 	}
 	moveGroups := func(parent group.Group, folders ...group.Group) apiimpact.Change {
@@ -98,6 +100,47 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 				HaveField("Name", g.Name),
 			))
 		},
+	)
+
+	DescribeTable("Should plan and apply a new name of a folder",
+		func(ctx SpecContext, handleOf func(group.Group) *string) {
+			g := createFolder(ctx, nil)
+			u := createUser(ctx, all, g.ResourceID())
+			next := UniqueChannelName()
+			name := strings.ToUpper(strings.ReplaceAll(next, "_", " "))
+			edit := apiimpact.EditGroupChange{Group: g.Key, Name: &name}
+			follow := &impact.Follow{Handle: next}
+			if edit.Handle = handleOf(g); edit.Handle != nil {
+				next, follow = *edit.Handle, nil
+			}
+			change := apiimpact.Change{Variant: edit}
+			planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+				Change: change,
+			}))
+			renamed, ok := planned.Variant.(apiimpact.EditGroupResponse)
+			Expect(ok).To(BeTrue())
+			Expect(renamed.Plan.Follow).To(Equal(follow))
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change,
+				Token:  renamed.Plan.Token,
+			})).To(Equal(planned))
+			Expect(retrieve(ctx, g)).To(SatisfyAll(
+				HaveField("Handle", next),
+				HaveField("Name", name),
+			))
+		},
+		Entry(
+			"with the handle that the name gives",
+			func(group.Group) *string { return nil },
+		),
+		Entry(
+			"with the handle that the change sets",
+			func(group.Group) *string { return new(UniqueChannelName()) },
+		),
+		Entry(
+			"with the handle that the folder has, when the change sets it",
+			func(g group.Group) *string { return new(g.Handle) },
+		),
 	)
 
 	It("Should plan and apply a move, under its own type", func(ctx SpecContext) {

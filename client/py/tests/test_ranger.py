@@ -684,7 +684,7 @@ class TestRangeClient:
             self, rng: sy.Range, two_channels: list[sy.Channel]
         ) -> None:
             """Should access a channel by name"""
-            assert rng[two_channels[0].handle].name == two_channels[0].handle
+            assert rng[two_channels[0].handle].name == two_channels[0].name
 
         def test_repeated_access_retrieves_once(
             self,

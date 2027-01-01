@@ -154,7 +154,8 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 
 // Resolve resolves a single cluster channel by path, which with no '.' is the channel
 // with that handle at the top level. Digits are never a key. A resolved path is the
-// name of its symbol.
+// name of its symbol. Arc text is case-sensitive, so a path in another case resolves
+// nothing, and the error gives the path as the Core stores it.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -171,6 +172,15 @@ func (r *symbolResolver) Resolve(
 			return nil, errors.Wrapf(query.ErrNotFound, "no channel at %q", name)
 		}
 		return nil, err
+	}
+	paths, err := channel.Paths(ctx, r.snap, []channel.Channel{ch})
+	if err != nil {
+		return nil, err
+	}
+	if path := channel.PathTexts(paths)[0]; path != name {
+		return nil, errors.Wrapf(
+			query.ErrNotFound, "no channel at %q, but there is one at %q", name, path,
+		)
 	}
 	sym := r.toSymbol(ch)
 	if strings.IndexByte(name, channel.PathSeparator) >= 0 {
