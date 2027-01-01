@@ -21,7 +21,7 @@ import { compare, map } from "@synnaxlabs/x";
 import type { Reports } from "@/vis/problem/reports";
 
 /** Kind is what sort of problem a cause is, which picks its icon. */
-export type Kind = "stale" | "missing" | "failed" | "setup" | "unset";
+export type Kind = "stale" | "missing" | "failed" | "setup" | "deleted" | "unset";
 
 /** Part is a part of a view that a cause touches: a symbol, a line, or a cell. */
 export interface Part {
@@ -77,7 +77,7 @@ const NO_REPORT = "No task or calculation reports a problem with the channel.";
 
 const DELETED: Found = {
   key: "deleted",
-  kind: "setup",
+  kind: "deleted",
   message: "Deleted channel",
   description: "Pick another channel.",
 };
@@ -300,12 +300,12 @@ export const resolve = (
       name: name || (channels.get(ch)?.name ?? ""),
       group,
     });
-    const lost = [...stale, ...missing, ...unmatched, ...unreadable];
+    const lost = [...stale, ...missing, ...unmatched, ...unreadable, ...deleted];
     // The state of the Core never explains a channel that nobody picked.
     if (unset === true) add(partOf(0), UNSET);
-    if (lost.length === 0 && !deleted) continue;
+    if (lost.length === 0) continue;
     if (!isConnected(connection)) {
-      add(partOf(lost[0] ?? 0), {
+      add(partOf(lost[0]), {
         key: "connection",
         kind: "failed",
         source: "Core",
@@ -314,13 +314,11 @@ export const resolve = (
       });
       continue;
     }
-    if (deleted) add(partOf(0), DELETED);
+    deleted.forEach((ch) => add(partOf(ch), DELETED));
     unmatched.forEach((ch) => add(partOf(ch), UNMATCHED));
     unreadable.forEach((ch) => add(partOf(ch), UNREADABLE));
-    // The records leave out a deleted channel, and its cause is known.
-    const explains = (ch: channel.Key): boolean => !deleted || channels.has(ch);
-    for (const ch of stale) if (explains(ch)) add(partOf(ch), causeOf(ch, "stale"));
-    for (const ch of missing) if (explains(ch)) add(partOf(ch), causeOf(ch, "missing"));
+    stale.forEach((ch) => add(partOf(ch), causeOf(ch, "stale")));
+    missing.forEach((ch) => add(partOf(ch), causeOf(ch, "missing")));
   }
   return [...causes.values()].sort(
     compare.chain<Cause>(

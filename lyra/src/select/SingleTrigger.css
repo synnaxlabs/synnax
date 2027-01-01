@@ -28,6 +28,11 @@
     color: var(--pluto-text-placeholder);
 }
 
+/* A read-only trigger still opens the menu of its chosen item. */
+.lyra-dialog__trigger.lyra-btn--preview.lyra-context__target {
+    pointer-events: auto;
+}
+
 /* The name fades rather than pushing the caret out, so the select may shrink below
    it. The floor keeps the icon and caret in view. A collapsible select's caller sets
    its width instead. */

@@ -24,6 +24,7 @@ import { Codec } from "@/framer/codec";
 import { addTime, checkNoTime, type CrudeFrame, Frame, TIME } from "@/framer/frame";
 import type { UnitSelection } from "@/framer/types.gen";
 import type { project } from "@/project";
+import { util } from "@/util";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
@@ -487,7 +488,7 @@ export class WriteAdapter {
     ch: channel.Key | channel.Name | channel.Payload,
   ): Promise<channel.Payload> {
     // The channel set is fixed between updates, so cached payloads cannot go stale.
-    const lookup = typeof ch === "object" ? ch.key : ch;
+    const lookup = typeof ch === "object" ? util.keyOf("channel", ch) : ch;
     const cached =
       typeof lookup === "number" ? this.byKey.get(lookup) : this.byLookup.get(lookup);
     if (cached != null) return cached;

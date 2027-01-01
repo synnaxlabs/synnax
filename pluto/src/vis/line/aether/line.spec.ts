@@ -1547,6 +1547,128 @@ describe("line", () => {
       });
     });
 
+    describe("units", () => {
+      const T = { start: 0, end: 100 };
+      const inUnit = (units: string, data: number[], alignment = 0n): Series =>
+        new Series({
+          data: new Float32Array(data),
+          alignment,
+          timeRange: new TimeRange(T.start, T.end),
+          unit: units,
+        });
+      const C = inUnit("°C", [0, 100, 50]);
+      const F = inUnit("°F", [32, 212, 122]);
+      const IN_F = { units: { x: "", y: "°F" } };
+      const yBounds = (m: ReturnType<typeof mount>) =>
+        m.line.yBounds(bounds.INFINITE).bounds;
+
+      it("should give y bounds in the unit of the axis", () => {
+        const { lower, upper } = yBounds(mount([X1], [C], IN_F));
+        expect(lower).toBeCloseTo(32, 4);
+        expect(upper).toBeCloseTo(212, 4);
+      });
+
+      it("should give y bounds of the samples in a window in the unit", () => {
+        const m = mount([X1], [C], IN_F);
+        const { lower, upper } = m.line.yBounds({ lower: 0.9, upper: 1.1 }).bounds;
+        expect(upper).toBeCloseTo(212, 4);
+        expect(lower).toBeGreaterThanOrEqual(32);
+      });
+
+      it("should join the y bounds of samples in two units", () => {
+        const later = inUnit("°F", [-40, 32], 3n);
+        const x = new Series({
+          data: new Float32Array([3, 4]),
+          alignment: 3n,
+          timeRange: new TimeRange(T.start, T.end),
+        });
+        const { lower, upper } = yBounds(mount([X1, x], [C, later], IN_F));
+        expect(lower).toBeCloseTo(-40, 4);
+        expect(upper).toBeCloseTo(212, 4);
+      });
+
+      it("should leave samples that cannot convert out of the bounds and the line", () => {
+        const psi = inUnit("psi", [9000, 9001], 3n);
+        const x = new Series({
+          data: new Float32Array([3, 4]),
+          alignment: 3n,
+          timeRange: new TimeRange(T.start, T.end),
+        });
+        const m = mount([X1, x], [C, psi], IN_F);
+        expect(yBounds(m).upper).toBeCloseTo(212, 4);
+        lineTest.frame(m.line, PROPS);
+        expect(m.runs()).toEqual([[0, 3]]);
+        expect(m.bridges()).toEqual([]);
+      });
+
+      it("should draw samples with no unit as they are", () => {
+        const m = mount([X1], [Y1], IN_F);
+        expect(yBounds(m)).toEqual({ lower: 10, upper: 30 });
+        lineTest.frame(m.line, PROPS);
+        expect(m.runs()).toEqual([[0, 3]]);
+      });
+
+      it("should draw recorded samples through a scale that converts them", () => {
+        // The y of a recorded value on screen, by the scale that the line sends.
+        const createPosition = (m: ReturnType<typeof mount>) => {
+          lineTest.frame(m.line, PROPS);
+          const yOf = (name: string): number => {
+            const set = m.calls.findLast(
+              ({ args }) => (args[0] as { name?: string } | null)?.name === name,
+            );
+            if (set == null) throw new Error(`the line set no ${name}`);
+            return (set.args[1] as number[])[1];
+          };
+          const [magnitude, offset] = [
+            yOf("u_scale_aggregate"),
+            yOf("u_offset_aggregate"),
+          ];
+          return (v: number) => v * magnitude + offset;
+        };
+        const celsius = createPosition(mount([X1], [C], IN_F));
+        const fahrenheit = createPosition(mount([X1], [F], IN_F));
+        expect(celsius(0)).toBeCloseTo(fahrenheit(32), 3);
+        expect(celsius(100)).toBeCloseTo(fahrenheit(212), 3);
+      });
+
+      it("should upload nothing new when the unit of the axis changes", () => {
+        const m = mount([X1], [C], IN_F);
+        lineTest.frame(m.line, PROPS);
+        const from = m.calls.length;
+        m.update({ units: { x: "", y: "K" } });
+        lineTest.frame(m.line, PROPS);
+        const calls = m.calls.slice(from);
+        expect(calls.some(isDraw)).toBe(true);
+        expect(calls.filter((c) => c.op === "bufferData")).toEqual([]);
+      });
+
+      it("should find a value in the unit of the axis, and name it", () => {
+        const found = mount([X1], [C], IN_F).line.findByXValue(PROPS, 1);
+        expect(found.value.x).toBe(1);
+        expect(found.value.y).toBeCloseTo(212, 4);
+        expect(found.units).toBe("°F");
+      });
+
+      describe("of x", () => {
+        const PSI = inUnit("psi", [0, 100, 200]);
+        const IN_BAR = { units: { x: "bar", y: "" } };
+
+        it("should give x bounds in the unit of the axis", () => {
+          const { lower, upper } = mount([PSI], [Y1], IN_BAR).line.xBounds().bounds;
+          expect(lower).toBeCloseTo(0, 5);
+          expect(upper).toBeCloseTo(13.789515, 4);
+        });
+
+        it("should find a value by its x in the unit of the axis", () => {
+          const m = mount([PSI], [Y1], IN_BAR);
+          m.line.xBounds();
+          const { value } = m.line.findByXValue(PROPS, 6.894757);
+          expect(value.x).toBeCloseTo(6.894757, 4);
+          expect(value.y).toBe(20);
+        });
+      });
+    });
+
     describe("findDrawnByXValue", () => {
       const X = series(
         Array.from({ length: 30 }, (_, i) => i),

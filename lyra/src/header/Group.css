@@ -17,6 +17,10 @@
 
     --pluto-bg: var(--pluto-gray-l2);
 
+    /* As wide as a checkbox, so the title sits over the names of a list with
+       checkboxes. A list with other items sets the width of its own first column. */
+    --pluto-header-group-caret-width: round(2.666rem, 1px);
+
     background: var(--pluto-bg);
     transition: var(--pluto-btn-transition);
 }
@@ -57,6 +61,7 @@
     z-index: 2;
 }
 
-.lyra-header-group__caret {
-    flex-shrink: 0;
+/* Margins fit the caret to its column, so it keeps its one size in any column. */
+.lyra-header-group > .lyra-header-group__caret {
+    margin-inline: calc((var(--pluto-header-group-caret-width) - 2.5rem) / 2);
 }

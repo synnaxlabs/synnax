@@ -7,35 +7,52 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
+import { channel, project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Explorer } from "@/feature/channel/explorer";
-import { listTreeRoot } from "@/feature/channel/tree";
+import { NoChannels } from "@/feature/channel/NoChannels";
+import { createListTier } from "@/feature/channel/tree";
 import { Channel as PlatformChannel } from "@/platform/channel";
 import { Empty } from "@/platform/empty";
 import { Group } from "@/platform/group";
+import { Impact } from "@/platform/impact";
 import type { Nav } from "@/platform/nav";
+import { Project } from "@/platform/project";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 
 const toHit = (ch: channel.Channel) => Group.toHit("channel")(ch.payload);
 
+// The search finds the channels of the open project and the Global ones.
 const useChannelMatches: Tree.UseMatches = (query) => {
+  const open = Session.Project.useSelectSelected();
   const folders = Group.useMatches(query);
   const channels = Channel.useResultList(
-    query == null ? null : { searchTerm: query.term, limit: query.limit },
+    query == null
+      ? null
+      : {
+          searchTerm: query.term,
+          limit: query.limit,
+          where: { or: [{ projects: [open] }, { global: true }] },
+        },
   );
   return [...folders, Tree.toMatches(channels, toHit)];
+};
+
+// The path of a folder of another project never reaches the top, so it finds no place.
+const usePlacement: Tree.UsePlacement = (query) => {
+  const top = project.resourceID(Session.Project.useSelectSelected());
+  return Group.usePlacement(query == null ? null : { ...query, top });
 };
 
 const useSearch = Tree.createSearch({
   noun: "channels",
   useMatches: useChannelMatches,
-  usePlacement: Group.usePlacement,
+  usePlacement,
 });
 
 interface ActionsProps {
@@ -44,7 +61,6 @@ interface ActionsProps {
 
 const Actions = ({ search }: ActionsProps): ReactElement => {
   const openCreate = PlatformChannel.useCreateModal();
-  const openCalculated = PlatformChannel.useCalculatedModal();
   const hasCreatePermission = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const openExplorer = Explorer.useOpenTab();
   return (
@@ -54,15 +70,7 @@ const Actions = ({ search }: ActionsProps): ReactElement => {
         <Icon.Explore />
       </Toolbar.Action>
       {hasCreatePermission && (
-        <>
-          <Toolbar.CreateAction
-            onClick={() => openCalculated()}
-            tooltip="Create calculated channel"
-          >
-            <Channel.CreateCalculatedIcon />
-          </Toolbar.CreateAction>
-          <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create channel" />
-        </>
+        <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create channel" />
       )}
     </Toolbar.Actions>
   );
@@ -96,33 +104,48 @@ interface BodyProps {
   search: Tree.Search;
 }
 
-const Body = ({ search }: BodyProps): ReactElement => {
-  const project = Session.Project.useSelectSelected();
-  return (
-    <Tree.Tree
-      key={project}
-      root={channel.TYPE_RESOURCE_ID}
-      listRoot={(client) => listTreeRoot(client, project)}
-      emptyContent={<EmptyContent />}
-      search={search}
-    />
-  );
-};
+const KEY = "channel";
 
-const EmptyContent = (): ReactElement => {
-  const openCreate = PlatformChannel.useCreateModal();
-  const hasCreatePermission = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
+const listGlobal = createListTier(null);
+
+const Body = ({ search }: BodyProps): ReactElement => {
+  const open = Session.Project.useSelectSelected();
+  const move = Impact.useMoveToTier();
   return (
-    <Empty.Action
-      message="No channels"
-      action={hasCreatePermission ? "Create channel" : undefined}
-      onClick={() => openCreate()}
-    />
+    <>
+      <Tree.Part
+        // The tree lists its root once, as it mounts.
+        key={open}
+        root={channel.TYPE_RESOURCE_ID}
+        tier={open}
+        onMove={async (items) => await move(items, open)}
+      >
+        <Tree.Tree
+          root={channel.TYPE_RESOURCE_ID}
+          listRoot={createListTier(open)}
+          emptyContent={<NoChannels />}
+          search={search}
+        />
+      </Tree.Part>
+      {search.answer == null && (
+        <Project.GlobalSection
+          toolbar={KEY}
+          root={channel.TYPE_RESOURCE_ID}
+          onMove={async (items) => await move(items, null)}
+        >
+          <Tree.Tree
+            root={channel.TYPE_RESOURCE_ID}
+            listRoot={listGlobal}
+            emptyContent={<Empty.Action message="No global channels" />}
+          />
+        </Project.GlobalSection>
+      )}
+    </>
   );
 };
 
 export const TOOLBAR: Nav.Toolbar = {
-  key: "channel",
+  key: KEY,
   icon: <Icon.Channel />,
   content: <Content />,
   tooltip: "Channels",

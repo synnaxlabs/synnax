@@ -9,68 +9,27 @@
 
 import { actions, kafka, query as clientQuery } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "Kafka cluster";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
 export type RetrieveQuery = kafka.cluster.RetrieveSingleParams;
 
-/** The Kafka cluster with the key, with its status. `use` suspends until it loads. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  kafka.cluster.Cluster
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.kafka.clusters.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.kafka.clusters.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.kafka.clusters.watch(query).getCached(),
-});
-
-/** The Kafka clusters that match the query, with their statuses. */
-export const { use: useMultiple } = Flux.createRetrieve<
-  kafka.cluster.RetrieveRequest,
-  kafka.cluster.Cluster[]
->({
-  name: "Kafka clusters",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.kafka.clusters.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.kafka.clusters.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.kafka.clusters.watch(query).getCached()?.records,
-});
-
-export interface RenameParams extends Pick<kafka.cluster.Cluster, "key" | "name"> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.kafka.clusters.dispatch(
-      key,
-      kafka.cluster.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
-
-export type DeleteParams = kafka.cluster.Key | kafka.cluster.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.kafka.clusters.delete(data);
-    return data;
-  },
-});
+/** The Kafka clusters, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    kafka.cluster.Cluster,
+    kafka.cluster.RetrieveRequest,
+    kafka.cluster.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "Kafka clusters",
+    table: (client) => client.kafka.clusters,
+    set: kafka.cluster.set,
+  });
 
 /** The form values of a cluster. A new cluster has an empty key. */
 export const formSchema = kafka.cluster.clusterZ.extend({
@@ -91,6 +50,7 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   brokers: [{ host: "" }],

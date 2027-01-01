@@ -212,6 +212,20 @@ describe("Borders", () => {
     ]);
     const CELLS = ["a1", "b1"];
 
+    it("should show the lines at both of its ends", () => {
+      const { rows } = createTable({
+        a1: { top: SOLID, bottom: SOLID, left: THICK },
+        b1: { top: SOLID, bottom: SOLID },
+        c1: { left: DASHED },
+      });
+      expect(Borders.around(rows, merges, "a1")).toEqual({
+        top: SOLID,
+        right: DASHED,
+        bottom: SOLID,
+        left: THICK,
+      });
+    });
+
     it("should get no line inside it", () => {
       const { rows } = createTable();
       const actions = Borders.set(rows, merges, CELLS, "all", SOLID);

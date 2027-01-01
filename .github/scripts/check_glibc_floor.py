@@ -12,14 +12,14 @@
 Usage: check_glibc_floor.py <binary>
 
 A binary must not need a GLIBC_ symbol version newer than FLOOR, and must link libstdc++
-and libgcc statically, because NI Linux Real-Time ships older copies of both.
+and libgcc statically, so it does not depend on the copies that a system ships.
 """
 
 import re
 import subprocess
 import sys
 
-FLOOR = (2, 35)
+FLOOR = (2, 39)
 GLIBC = re.compile(r"\bGLIBC_(\d+(?:\.\d+)+)\b")
 NEEDED = re.compile(r"^\s*NEEDED\s+(\S+)", re.MULTILINE)
 SHARED = ("libstdc++.so", "libgcc_s.so")

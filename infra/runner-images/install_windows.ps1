@@ -39,7 +39,9 @@ $VsRelease = '818333a1-5ddd-4c7f-90ab-8c5c9d9fe944'
 $VsSha256 = 'de480153078779146cadda957cf99c535a54faf6ec23bd7bd8b419de8c55b929'
 
 $Downloads = Join-Path $env:TEMP 'runner-image'
-$Tools = 'C:\tools'
+# Not `C:\tools`. Outside a workspace, Bazelisk runs `.\tools\bazel.exe` as a wrapper of
+# Bazel, so from `C:\` it would find itself and fail.
+$Tools = 'C:\runner-tools'
 $Runner = 'C:\actions-runner'
 New-Item -ItemType Directory -Force -Path $Downloads, $Tools, $Runner | Out-Null
 
@@ -103,6 +105,10 @@ Install-Program $python '/quiet', 'InstallAllUsers=1', 'TargetDir=C:\Python', `
 $bazeliskUrl = "$GitHub/bazelbuild/bazelisk/releases/download/v$BazeliskVersion"
 $bazelisk = Get-Download "$bazeliskUrl/bazelisk-windows-amd64.exe" $BazeliskSha256
 Copy-Item $bazelisk (Join-Path $Tools 'bazel.exe')
+# nvme-scratch.ps1 links this folder to the fast disk, and CleanBuildCaches.ps1 cleans
+# it. Without the setting, Bazel fills the system disk.
+Set-Content 'C:\ProgramData\bazel.bazelrc' -Encoding ASCII `
+    -Value 'startup --output_base=C:/_bazel'
 
 $zstdUrl = "$GitHub/facebook/zstd/releases/download/v$ZstdVersion"
 $zstd = Get-Download "$zstdUrl/zstd-v$ZstdVersion-win64.zip" $ZstdSha256

@@ -33,7 +33,7 @@
 #include "driver/task/task.h"
 
 namespace driver::http {
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 
 /// @brief configuration for an HTTP read task.
 struct ReadTaskConfig : ::synnax::http::ReadConfig {

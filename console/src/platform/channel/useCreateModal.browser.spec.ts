@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,9 +12,10 @@ import {
   DataType,
   group,
   NotFoundError,
+  type project,
   type Synnax,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -32,9 +33,11 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import {
   CaptureStatuses,
   createTestClientWithGrants,
+  getInputItem,
   pickOption,
   resizePage,
 } from "@/testutil";
@@ -46,6 +49,8 @@ interface OpenModalOptions {
   client?: Synnax;
   analytics?: Analytics.Sink;
   params?: Channel.CreateParams;
+  /** The project that is open. Defaults to none. */
+  open?: project.Project;
   /** Receives the status notifications on each change. */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
@@ -54,6 +59,7 @@ const openModal = async ({
   client: modalClient = client,
   analytics,
   params,
+  open,
   onStatuses,
 }: OpenModalOptions = {}): Promise<ModalOpenerHandle<void>> => {
   const handle = await renderModalOpener(
@@ -62,6 +68,7 @@ const openModal = async ({
     {
       client: modalClient,
       analytics,
+      preloadedState: open == null ? undefined : { project: createActiveState(open) },
       extra:
         onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
     },
@@ -202,7 +209,7 @@ describe("useCreateModal", () => {
       );
     });
 
-    it("should keep the modal open and reset the form when create more is enabled", async () => {
+    it("should keep the modal open with its kind and no name when create more is enabled", async () => {
       await openModal();
       const name = uniqueName("more");
       setName(name);
@@ -218,7 +225,7 @@ describe("useCreateModal", () => {
           screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
         ).toBe("");
       });
-      expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
+      expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("true");
     });
   });
 
@@ -239,6 +246,71 @@ describe("useCreateModal", () => {
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(data.getAttribute("aria-pressed")).toBe("true"));
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
+  describe("projects", () => {
+    const createOpen = async (): Promise<project.Project> =>
+      await client.projects.create({ name: uniqueName("open") });
+
+    const retrieve = async (name: string) =>
+      await client.channels.retrieve({ where: { name: { eq: name } } });
+
+    it("should create each channel at the top of the open project when create more is enabled", async () => {
+      const open = await createOpen();
+      await openModal({ open });
+      fireEvent.click(getSwitch("Create more"));
+      for (const name of [uniqueName("first"), uniqueName("second")]) {
+        setName(name);
+        selectKind("Virtual");
+        await clickCreate();
+        await waitFor(async () => {
+          const [ch] = await retrieve(name);
+          expect(ch.project).toBe(open.key);
+          expect(ch.group).toBeUndefined();
+        });
+        await waitFor(() =>
+          expect(screen.getByPlaceholderText("Channel name")).toHaveValue(""),
+        );
+      }
+    });
+
+    it("should create a Global channel in a Global folder while a project is open", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await openModal({ open: await createOpen(), params: { group: folder.key } });
+      const name = uniqueName("global");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.group).toBe(folder.key);
+        expect(ch.project).toBeUndefined();
+      });
+    });
+
+    it("should create a folder of the select in the open project", async () => {
+      const open = await createOpen();
+      await openModal({ open });
+      const folder = uniqueName("folder");
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
+      fireEvent.change(await screen.findByPlaceholderText("Search folders..."), {
+        target: { value: folder },
+      });
+      fireEvent.click(await screen.findByText(`Create folder "${folder}"`));
+      await screen.findByRole("button", { name: `Folder ${folder}` });
+      const name = uniqueName("nested");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.project).toBe(open.key);
+        expect(ch.group).toBeDefined();
+      });
     });
   });
 
@@ -449,6 +521,77 @@ describe("useCreateModal", () => {
       await clickCreate();
       await waitFor(async () =>
         expect((await client.channels.retrieve(name)).group).toBeUndefined(),
+      );
+    });
+  });
+
+  describe("a save that is under way", () => {
+    it("should keep its kind, so the other kinds cannot start a second save", async () => {
+      const as = createTestClient();
+      await openModal({ client: as });
+      const name = uniqueName("slow");
+      setName(name);
+      const { release, sent } = holdRequests(as, "/channel/create");
+      await clickCreate();
+      await waitFor(() => expect(sent()).toBe(1));
+      selectKind("Calculated");
+      selectKind("Virtual");
+      expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
+      await act(async () => release());
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const [created, ...others] = await client.channels.retrieve([name]);
+      expect(created.virtual).toBe(false);
+      expect(others).toEqual([]);
+    });
+  });
+
+  describe("a failed save", () => {
+    it("should say why in the footer, and keep the color of the button", async () => {
+      const as = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      });
+      await openModal({ client: as });
+      setName(uniqueName("denied"));
+      await clickCreate();
+      expect(await screen.findByText(/^Failed to create channel/)).toBeTruthy();
+      expect(findButton("Create").className).not.toContain("lyra--status-error");
+    });
+  });
+
+  describe("description", () => {
+    const gapBetween = (above: HTMLElement, below: HTMLElement): number =>
+      below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+
+    it("should sit right under the name, and under an error of the name", async () => {
+      await openModal();
+      const name = screen.getByPlaceholderText("Channel name");
+      const description = screen.getByRole("textbox", { name: "Description" });
+      const gap = gapBetween(name, description);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap * 2).toBeLessThan(gapBetween(description, getInputItem("Kind")));
+      await clickCreate();
+      const error = await screen.findByText("Name is required");
+      expect(gapBetween(name, error)).toBeGreaterThanOrEqual(0);
+      expect(gapBetween(error, description)).toBeGreaterThanOrEqual(0);
+    });
+
+    it("should show its error at the edge of its text and move no field", async () => {
+      await openModal();
+      const name = screen.getByPlaceholderText("Channel name");
+      const description = screen.getByRole("textbox", { name: "Description" });
+      const gap = gapBetween(description, getKind("Data"));
+      setDescription("a".repeat(1025));
+      await clickCreate();
+      const error = await screen.findByText(
+        "Description must be at most 1024 characters long",
+      );
+      // The dialog can still be opening at the first measurement, at 98% of its size.
+      expect(gapBetween(description, getKind("Data"))).toBeCloseTo(gap, -1);
+      await waitFor(() =>
+        expect(error.getBoundingClientRect().left).toBeCloseTo(
+          name.getBoundingClientRect().left,
+          0,
+        ),
       );
     });
   });

@@ -39,21 +39,8 @@ var _ = Describe("Entries", func() {
 		svc = MustSucceed(impact.OpenService(impact.ServiceConfig{
 			Deleters: map[resource.Type]impact.Deleter{
 				label: {
-					Plan: func(
-						_ context.Context,
-						_ gorp.Snapshot,
-						ids []resource.ID,
-					) ([]resource.ID, gorp.DeleteEffects, error) {
-						return ids, gorp.DeleteEffects{}, nil
-					},
-					Delete: func(
-						context.Context,
-						gorp.Tx,
-						[]resource.ID,
-						gorp.DeleteEffects,
-					) error {
-						return nil
-					},
+					Plan:   planAll,
+					Delete: deleteNone,
 					// Each label delete touches the range of its key.
 					Entries: func(
 						_ context.Context,
@@ -164,14 +151,7 @@ var _ = Describe("Entries", func() {
 						Holder: gorp.Target{Table: "range", Key: "r"},
 					}}}, nil
 				},
-				Delete: func(
-					context.Context,
-					gorp.Tx,
-					[]resource.ID,
-					gorp.DeleteEffects,
-				) error {
-					return nil
-				},
+				Delete: deleteNone,
 			}},
 			RecordOf: func(t gorp.Target) resource.ID {
 				return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
@@ -228,14 +208,7 @@ var _ = Describe("Entries", func() {
 							}
 							return ids, kind(e), nil
 						},
-						Delete: func(
-							context.Context,
-							gorp.Tx,
-							[]resource.ID,
-							gorp.DeleteEffects,
-						) error {
-							return nil
-						},
+						Delete: deleteNone,
 						// Each delete notes the range that holds the label.
 						Entries: func(
 							_ context.Context,
@@ -247,21 +220,8 @@ var _ = Describe("Entries", func() {
 						},
 					},
 					rng: {
-						Plan: func(
-							_ context.Context,
-							_ gorp.Snapshot,
-							ids []resource.ID,
-						) ([]resource.ID, gorp.DeleteEffects, error) {
-							return ids, gorp.DeleteEffects{}, nil
-						},
-						Delete: func(
-							context.Context,
-							gorp.Tx,
-							[]resource.ID,
-							gorp.DeleteEffects,
-						) error {
-							return nil
-						},
+						Plan:   planAll,
+						Delete: deleteNone,
 					},
 				},
 				RecordOf: func(t gorp.Target) resource.ID {
@@ -377,21 +337,8 @@ var _ = Describe("Entries", func() {
 		var noted resource.ID
 		BeforeEach(func() {
 			plain := impact.Deleter{
-				Plan: func(
-					_ context.Context,
-					_ gorp.Snapshot,
-					ids []resource.ID,
-				) ([]resource.ID, gorp.DeleteEffects, error) {
-					return ids, gorp.DeleteEffects{}, nil
-				},
-				Delete: func(
-					context.Context,
-					gorp.Tx,
-					[]resource.ID,
-					gorp.DeleteEffects,
-				) error {
-					return nil
-				},
+				Plan:   planAll,
+				Delete: deleteNone,
 			}
 			noting := plain
 			noting.Entries = func(

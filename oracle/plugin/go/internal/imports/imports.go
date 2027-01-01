@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,8 +11,8 @@
 package imports
 
 import (
-	"path/filepath"
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -87,18 +87,43 @@ func (m *Manager) AddInternal(alias, path string) {
 }
 
 // Conflicts returns, per alias, the sorted set of distinct import paths that requested
-// it. Empty when every alias maps to exactly one path.
+// it. An external import requests its package name, so the result holds each import
+// that NonStdImports drops. Empty when every alias maps to exactly one path.
 func (m *Manager) Conflicts() map[string][]string {
-	if len(m.conflicts) == 0 {
+	paths := make(map[string]set.Set[string], len(m.conflicts))
+	for alias, conflict := range m.conflicts {
+		paths[alias] = conflict.Copy()
+	}
+	for imp := range m.external {
+		shadow := m.shadow(imp)
+		if shadow == nil {
+			continue
+		}
+		if paths[shadow.Alias] == nil {
+			paths[shadow.Alias] = set.New(shadow.Path)
+		}
+		paths[shadow.Alias].Add(imp)
+	}
+	if len(paths) == 0 {
 		return nil
 	}
-	out := make(map[string][]string, len(m.conflicts))
-	for alias, paths := range m.conflicts {
-		s := paths.Slice()
-		sort.Strings(s)
+	out := make(map[string][]string, len(paths))
+	for alias, conflict := range paths {
+		s := conflict.Slice()
+		slices.Sort(s)
 		out[alias] = s
 	}
 	return out
+}
+
+// shadow returns the internal import of another path that claims the package name of
+// the external import path, or nil.
+func (m *Manager) shadow(path string) *internalImport {
+	if imp := m.internal[naming.AssumedImportName(path)]; imp != nil &&
+		imp.Path != path {
+		return imp
+	}
+	return nil
 }
 
 // AddImport routes imports to AddExternal or AddInternal based on category.
@@ -130,22 +155,20 @@ func (m *Manager) StdImports() []string {
 			result = append(result, imp)
 		}
 	}
-	sort.Strings(result)
+	slices.Sort(result)
 	return result
 }
 
 // NonStdImports returns every non-standard-library import — plain external paths and
-// aliased internal ones alike — sorted by path. An external import whose package name
-// is claimed by an internal alias is dropped: the internal package shadows it, and
-// selectors resolve through the alias instead.
+// aliased internal ones alike — sorted by path, then by alias. An external import whose
+// package name is claimed by an internal alias is dropped, and Conflicts reports it.
 func (m *Manager) NonStdImports() []InternalImportData {
 	result := make([]InternalImportData, 0, len(m.external)+len(m.internal))
 	for imp := range m.external {
 		if stdlib(imp) {
 			continue
 		}
-		if shadow := m.internal[filepath.Base(imp)]; shadow == nil ||
-			shadow.Path == imp {
+		if m.shadow(imp) == nil {
 			result = append(result, InternalImportData{Path: imp})
 		}
 	}
@@ -155,7 +178,9 @@ func (m *Manager) NonStdImports() []InternalImportData {
 		}
 		result = append(result, InternalImportData{Path: imp.Path, Alias: imp.Alias})
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
+	slices.SortFunc(result, func(a, b InternalImportData) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Alias, b.Alias))
+	})
 	return result
 }
 

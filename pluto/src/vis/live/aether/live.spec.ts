@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,8 +54,29 @@ const PARTS: Array<[string, Part]> = [
       samples: ["", "IDLE", "ARMED"],
     },
   ],
-  ["a gauge", { type: gauge.Gauge.TYPE, registry: gauge.REGISTRY, samples: NUMBERS }],
-  ["a scale", { type: scale.Scale.TYPE, registry: scale.REGISTRY, samples: NUMBERS }],
+  [
+    "a gauge",
+    {
+      type: gauge.Gauge.TYPE,
+      registry: gauge.REGISTRY,
+      samples: NUMBERS,
+      state: {
+        track: { variant: "round", shape: "two_thirds" },
+        size: "medium",
+        scale: REDLINE,
+        position: box.topLeft(BOX),
+      },
+    },
+  ],
+  [
+    "a scale",
+    {
+      type: scale.Scale.TYPE,
+      registry: scale.REGISTRY,
+      samples: NUMBERS,
+      state: { outline: "M0,0H200V200H0Z" },
+    },
+  ],
   [
     "a band strip",
     {
@@ -152,6 +173,18 @@ describe.each(PARTS)("Live under %s", (_, part) => {
     source.status = telem.DELETED_STATUS;
     source.setValue(first);
     expect(frames()).toEqual([DATA_FRAME]);
+  });
+
+  it("should ask for a frame when only the unit of an equal value changes", () => {
+    const { source, frames } = setup(part);
+    source.setValue(first);
+    frames();
+    source.setShown({ unit: "psi" });
+    expect(frames()).toEqual([DATA_FRAME]);
+    source.setShown({ unit: "psi", converted: true });
+    expect(frames()).toEqual([DATA_FRAME]);
+    source.setShown({ unit: "psi", converted: true });
+    expect(frames()).toEqual([]);
   });
 
   it("should report each staleness transition and draw it", () => {

@@ -118,7 +118,7 @@ var _ = Describe("Resources", func() {
 			[]resource.ID{{Type: resource.TypeChannel, Key: "pump"}},
 		)).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("pump is not a valid channel key")),
+			MatchError(ContainSubstring("\"pump\" is not a valid channel key")),
 		))
 	})
 
@@ -172,7 +172,7 @@ var _ = Describe("Resource helpers", func() {
 			}
 			Expect(channel.KeysFromResourceIDs(ids)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("a is not a valid channel key")),
+				MatchError(ContainSubstring("\"a\" is not a valid channel key")),
 			))
 		})
 	})

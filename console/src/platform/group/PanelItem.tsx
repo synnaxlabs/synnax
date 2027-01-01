@@ -1,0 +1,200 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/platform/group/PanelItem.css";
+
+import { type panel, resource } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { List } from "@synnaxlabs/lyra/list";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tree as PTree } from "@synnaxlabs/lyra/tree";
+import { Color, Errors, Panel } from "@synnaxlabs/pluto";
+import {
+  type DragEvent,
+  type FC,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
+
+import { Appearance } from "@/platform/appearance";
+import { CSS } from "@/platform/css";
+import { Search } from "@/platform/search";
+import { Toolbar } from "@/platform/toolbar";
+import { Tree } from "@/platform/tree";
+import { Session } from "@/session";
+
+const ITEM = "visualization-item";
+const CARD = "visualization-card";
+
+const NOTHING = (): null => null;
+
+const PanelName = ({ panelKey }: { panelKey: panel.Key }): ReactElement => {
+  Panel.useEnsure({ key: panelKey });
+  const name = Panel.useName({ key: panelKey });
+  const icon = Panel.useIcon({ key: panelKey });
+  const [color] = Color.useValues([Panel.useColor({ key: panelKey })]);
+  return (
+    <Text.Text
+      level="tiny"
+      weight="normal"
+      color={9}
+      overflow="fade"
+      className={CSS.BE(CARD, "panel")}
+    >
+      {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
+      {name}
+    </Text.Text>
+  );
+};
+
+/** Where the visualization is open: the first panel in the strip, and how many more. */
+const Where = ({ holding }: { holding: panel.Key[] }): ReactElement => {
+  const [first, ...rest] = Session.Panel.useSelectOrdered(holding);
+  if (first == null) return <span className={CSS.BE(CARD, "closed")}>Not open</span>;
+  return (
+    <>
+      <Errors.SuspenseBoundary loading={null} FallbackComponent={NOTHING}>
+        <PanelName panelKey={first} />
+      </Errors.SuspenseBoundary>
+      {rest.length > 0 && ` +${rest.length}`}
+    </>
+  );
+};
+
+interface CardProps {
+  name: string;
+  icon: ReactNode;
+  holding: panel.Key[];
+  resourceKey: string;
+  Fields: FC<{ resourceKey: string }>;
+}
+
+const Card = ({
+  name,
+  icon,
+  holding,
+  resourceKey,
+  Fields,
+}: CardProps): ReactElement => (
+  <Toolbar.Card
+    glyph={<span className={CSS.BE(CARD, "icon")}>{icon}</span>}
+    name={name}
+    fact={<Where holding={holding} />}
+  >
+    <Toolbar.CardSection className={CSS.BE(CARD, "facts")}>
+      <Errors.SuspenseBoundary loading={null} FallbackComponent={Search.FailedDetails}>
+        <Fields resourceKey={resourceKey} />
+      </Errors.SuspenseBoundary>
+    </Toolbar.CardSection>
+  </Toolbar.Card>
+);
+
+/**
+ * Marks the tabs and panels that hold the resource while on, and clears the mark when
+ * it turns off or the item unmounts, as under a filter or a delete that fires no
+ * pointer leave. While on, it takes the mark back when the hover of another item clears
+ * that item's mark.
+ */
+const useMark = (id: resource.ID, on: boolean): void => {
+  const store = Session.useStore();
+  // A new object for the same resource must not mark it again.
+  const key = resource.idToString(id);
+  useEffect(() => {
+    if (!on) return;
+    const take = (): void => void store.dispatch(Session.Panel.mark({ id }));
+    take();
+    const unsubscribe = store.subscribe(() => {
+      if (Session.Panel.selectActiveWindow(store.getState())?.state.marked == null)
+        take();
+    });
+    return () => {
+      unsubscribe();
+      store.dispatch(Session.Panel.clearMarked({ id }));
+    };
+  }, [on, key, store]);
+};
+
+/**
+ * Creates the tree item of a visualization: one line with its icon, its name, and a
+ * panel icon while a panel holds it. A hover or the keys of the tree open a card with
+ * where it is open and its facts, and mark the tabs that hold it.
+ */
+export const createPanelItemContent = (
+  Fields: FC<{ resourceKey: string }>,
+): Tree.Content => {
+  const Content = ({
+    resource: res,
+    icon,
+    loading: _,
+    itemKey,
+    onDragStart,
+    onDragEnd,
+    ...rest
+  }: Tree.ContentProps): ReactElement => {
+    const highlight = Tree.useHighlight();
+    const holding = Session.Panel.useKeysHolding(res.id);
+    const keyed = PTree.useKeyed(itemKey);
+    const [hovered, setHovered] = useState(false);
+    const [dragging, setDragging] = useState(false);
+    useMark(res.id, (hovered || keyed) && !dragging && holding.length > 0);
+    const handleDragStart = (e: DragEvent<HTMLDivElement>): void => {
+      setDragging(true);
+      setHovered(false);
+      onDragStart?.(e);
+    };
+    const handleDragEnd = (e: DragEvent<HTMLDivElement>): void => {
+      setDragging(false);
+      onDragEnd?.(e);
+    };
+    return (
+      <Tooltip.Dialog
+        location={Toolbar.CARD_LOCATION}
+        hide={dragging}
+        open={keyed && !dragging}
+      >
+        <Card
+          name={res.name}
+          icon={icon}
+          holding={holding}
+          resourceKey={res.id.key}
+          Fields={Fields}
+        />
+        <PTree.Item
+          {...rest}
+          itemKey={itemKey}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => setHovered(false)}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+        >
+          {icon}
+          <Text.MaybeEditable
+            id={List.itemNameID(res.key)}
+            value={res.name}
+            onChange
+            allowDoubleClick={false}
+            className={CSS.BE("tree-item", "name")}
+            overflow="fade"
+            highlight={highlight}
+          />
+          <Tree.MatchGroup id={res.id} />
+          {holding.length > 0 && (
+            <span className={CSS.BE(ITEM, "open")} role="img" aria-label="Open">
+              <Icon.Panel />
+            </span>
+          )}
+        </PTree.Item>
+      </Tooltip.Dialog>
+    );
+  };
+  return Content;
+};

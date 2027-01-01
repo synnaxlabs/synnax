@@ -54,6 +54,30 @@ var _ = Describe("Analyzer", func() {
 		loader = NewMockFileLoader()
 	})
 
+	It(
+		"Should remove the shared indent and outer blank lines of a triple string",
+		func() {
+			source := `
+User struct {
+    key uint32
+
+    @doc value """
+        names a person.
+
+        It holds:
+            an indented line.
+    """
+}
+`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			user := MustBeOK(table.Get("test.User"))
+			Expect(doc.Get(user.Domains)).To(Equal(
+				"names a person.\n\nIt holds:\n    an indented line.",
+			))
+		},
+	)
+
 	Describe("Qualified type references", func() {
 		It("Should reject a namespace the file does not import", func() {
 			source := `
@@ -752,6 +776,18 @@ Node union on variant {
 			Expect(diag).To(HaveNoDiagnostics())
 		})
 
+		It("Should accept @go imex prepare", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go imex prepare
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+		})
+
 		It("Should error when @go imex carries an unknown argument", func() {
 			source := `
 				@go output "out"
@@ -763,7 +799,7 @@ Node union on variant {
 			_, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(
-				"malformed @go imex; the marker takes no argument, body, or hand",
+				"malformed @go imex; the marker takes no argument, body, hand, or prepare",
 			))
 		})
 
@@ -2836,6 +2872,95 @@ Node union on variant {
 					@validate max_samples_per_read 1 sample_rate stream_rate items if on
 				}
 			`, "test.Chan does not give each item a required bool field on"),
+		)
+
+		It(
+			"Should give an lte rule to the structs that extend its struct",
+			func() {
+				table, diag := Analyze(`
+				Base struct {
+					sample_rate float64 = 10
+					stream_rate float64 = 5 { @validate lte sample_rate }
+				}
+				Child struct extends Base {
+					sample_rate float64 = 50
+					stream_rate float64 = 25
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				want := []validation.AtMost{{Field: "stream_rate", Max: "sample_rate"}}
+				Expect(validation.AtMosts(MustBeOK(table.Get("test.Base")), table)).
+					To(Equal(want))
+				Expect(validation.AtMosts(MustBeOK(table.Get("test.Child")), table)).
+					To(Equal(want))
+			},
+		)
+
+		DescribeTable(
+			"Should reject an lte rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a struct", `
+				Entry struct {
+					a float64
+					@validate lte a
+				}
+			`, "test.Entry has an lte rule, but only a struct field can have one"),
+			Entry("with no field", `
+				Entry struct {
+					a float64 { @validate lte }
+				}
+			`, "test.Entry.a has an lte rule, but must be lte <field>"),
+			Entry("with an unknown field", `
+				Entry struct {
+					a float64 { @validate lte b }
+				}
+			`, "test.Entry.a has an lte rule, but test.Entry has no field b"),
+			Entry("with the field itself", `
+				Entry struct {
+					a float64 { @validate lte a }
+				}
+			`, "but a field cannot bound itself"),
+			Entry("with an optional field", `
+				Entry struct {
+					a float64 { @validate lte b }
+					b float64?
+				}
+			`, "but both fields must be required numbers"),
+			Entry("with a field that is not a number", `
+				Entry struct {
+					a float64 { @validate lte b }
+					b string
+				}
+			`, "but both fields must be required numbers"),
+			Entry("with fields of different types", `
+				Entry struct {
+					a float64 { @validate lte b }
+					b float32
+				}
+			`, "but the two fields have different types"),
+			Entry("with integers", `
+				Entry struct {
+					a int32 = 1 { @validate lte b }
+					b int32 = 2
+				}
+			`, "but both fields must be floating-point numbers"),
+			Entry("with a field that has no default", `
+				Entry struct {
+					a float64 = 1 { @validate lte b }
+					b float64
+				}
+			`, "but both fields must have a default"),
+			Entry("in a struct that drops the bound", `
+				Base struct {
+					a float64 = 1 { @validate lte b }
+					b float64 = 2
+				}
+				Entry struct extends Base { -b }
+			`, "test.Entry.a has an lte rule, but test.Entry has no field b"),
 		)
 
 		DescribeTable(
@@ -8619,6 +8744,30 @@ var _ = Describe("Union enum discriminator", func() {
 				"test.Method, which is omitted in ts",
 		))
 	})
+	DescribeTable(
+		"Should reject a variant type omitted in a language the union generates in",
+		func(lang string) {
+			source := `
+				@` + lang + ` output "out"
+				Credentials struct {
+					username string
+					@` + lang + ` omit
+				}
+				Proof union on method {
+					password Credentials
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.String()).To(ContainSubstring(
+				"test.Proof generates for " + lang + " but variant password " +
+					"references test.Credentials, which is omitted in " + lang,
+			))
+		},
+		Entry("Go", "go"),
+		Entry("TypeScript", "ts"),
+		Entry("Python", "py"),
+		Entry("C++", "cpp"),
+	)
 	Describe("Imported enum and variant bases", func() {
 		BeforeEach(func() {
 			loader.Add("schemas/x/payload", `

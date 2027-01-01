@@ -15,6 +15,7 @@ import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "
 
 import { type Bar, loadBars, type Piece, useLoaded } from "@/platform/saved-data/data";
 import {
+  barAt,
   createLayout,
   type DrawnBar,
   type DrawnRange,
@@ -25,12 +26,14 @@ import {
   type PlacedRange,
   type Point,
   rangeAt,
+  type Strip,
   timeAt,
 } from "@/platform/saved-data/layout";
 import {
   between,
   pan,
   type Step,
+  timeKey,
   type View,
   viewFor,
   zoom,
@@ -42,6 +45,14 @@ const HEADROOM = 1.12;
 const NO_BARS: Bar[] = [];
 
 const keyOf = ({ start, end }: View): string => `${start} ${end}`;
+
+// Each of these is a hook of its own. In the hook below, the compiler would keep none
+// of their results, and each move of the pointer would place every range again.
+const useStrip = (ranges: DrawnRange[]): Strip => place(ranges);
+const useDrawn = (layout: Layout, ranges: PlacedRange[]): DrawnBar[] =>
+  drawRanges(layout, ranges);
+const useBarsIn = (view: View, bars: Bar[] = NO_BARS): Bar[] =>
+  bars.filter(({ start, end }) => end > view.start && start < view.end);
 
 export interface TimelineParams {
   channels: channel.Key[];
@@ -124,8 +135,9 @@ export const useTimeline = ({
     setSize({ width: el.clientWidth, height: el.clientHeight }),
   );
 
-  const strip = place(ranges);
+  const strip = useStrip(ranges);
   const layout = createLayout(view, strip.height, size.width, size.height);
+  const drawn = useDrawn(layout, strip.ranges);
   const width = layout.right - layout.left;
   const parts = pieces.map((p) => `${keyOf(p)} ${p.kind}`).join();
   const loaded = useLoaded(
@@ -135,9 +147,7 @@ export const useTimeline = ({
     async () => await loadBars(client!, channels, view, width, pieces),
     { revision },
   );
-  const bars = (loaded.value?.bars ?? NO_BARS).filter(
-    ({ start, end }) => end > view.start && start < view.end,
-  );
+  const bars = useBarsIn(view, loaded.value?.bars);
 
   const stop = (): void => {
     cancelAnimationFrame(motion.current);
@@ -149,7 +159,8 @@ export const useTimeline = ({
     const from = view;
     const began = performance.now();
     const advance = (at: number): void => {
-      const t = Math.min(1, (at - began) / ZOOM_MS);
+      // On a busy page, the time of the first frame can be before the zoom began.
+      const t = Math.min(1, Math.max(0, at - began) / ZOOM_MS);
       setView(between(from, to, 1 - (1 - t) ** 3));
       if (t < 1) motion.current = requestAnimationFrame(advance);
       else setZooming(false);
@@ -158,7 +169,7 @@ export const useTimeline = ({
   };
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
-  const focusKey = focus?.toString();
+  const focusKey = focus == null ? undefined : timeKey(focus);
   // State, and not a ref, so that a hold lands in the same render as the new focus. A
   // layout effect leaves no time for a press before it runs.
   const [last, setLast] = useState({ focusKey, all });
@@ -200,14 +211,9 @@ export const useTimeline = ({
     return () => el.removeEventListener("wheel", handleWheel);
   };
 
-  const drawn = drawRanges(layout, strip.ranges);
   const zoomed = view.start > all.start || view.end < all.end;
-  const barAt = ({ x, y }: Point): Bar | undefined => {
-    const { left, right, top, bottom } = layout;
-    if (y < top || y > bottom || x < left || x > right) return undefined;
-    const time = timeAt(layout, x);
-    return bars.find(({ start, end }) => time >= start && time < end);
-  };
+  const barOver = ({ x, y }: Point): Bar | undefined =>
+    y < layout.top || y > layout.bottom ? undefined : barAt(layout, bars, x);
   return {
     layout,
     size,
@@ -217,7 +223,7 @@ export const useTimeline = ({
     bars,
     pointer,
     overRange: pointer == null ? undefined : rangeAt(drawn, pointer),
-    overBar: pointer == null ? undefined : barAt(pointer),
+    overBar: pointer == null ? undefined : barOver(pointer),
     step: loaded.value?.step,
     most: bars.reduce((most, bar) => Math.max(most, bar.size), 0) * HEADROOM,
     error: loaded.error,
@@ -230,7 +236,7 @@ export const useTimeline = ({
     release: () => setGrabbed(false),
     hold,
     rangeAt: (point) => rangeAt(drawn, point),
-    barAt,
+    barAt: barOver,
     setPointer,
     resizeRef,
     surfaceRef,

@@ -39,6 +39,36 @@ OrderField = Literal["name"]
 Name: TypeAlias = str
 
 
+class UnitUse(BaseModel):
+    """Is the unit that a program reads and writes a channel in.
+
+    Attributes:
+        channel: Is the channel.
+        unit: Is the unit, as its key in the units of the channel.
+    """
+
+    channel: Key = Field(ge=0, le=4294967295)
+    unit: UnitKey = Field(ge=0, le=65535)
+
+
+class ProgramChange(BaseModel):
+    """Is one place where a program takes other numbers, loses samples, or does not
+    compile, after a change of a channel.
+
+    Attributes:
+        line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
+            a calculation, or the program as a whole.
+        message: Is what changes, such as that 50psi is 3.44738 bar.
+        refused: Is true when the program does not compile with the change.
+        blocking: Is true when the Core refuses the change because of the program.
+    """
+
+    line: int = Field(default=0, ge=0, le=4294967295)
+    message: str
+    refused: bool = False
+    blocking: bool = False
+
+
 class Point(BaseModel):
     """Is a place where a task reads or writes a channel.
 
@@ -96,6 +126,8 @@ class Where(BaseModel):
         devices: Matches the channels that tasks read or write on any of the given
             devices. Tasks the caller cannot retrieve count. A device the caller cannot
             retrieve matches no channel.
+        global_: Matches the channels in no project, or the channels in a project when
+            false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -117,6 +149,7 @@ class Where(BaseModel):
     used: filter.Bool | None = None
     projects: list[project_.Key] | None = None
     devices: list[resource.ID] | None = None
+    global_: bool | None = Field(default=None, alias="global")
 
     @field_validator("groups", "within", "projects", "devices", mode="before")
     @classmethod
@@ -146,6 +179,7 @@ WhereInput = TypedDict(
         "used": filter.BoolInput,
         "projects": project_.Key | list[project_.Key],
         "devices": resource.ID | list[resource.ID],
+        "global": bool,
     },
     total=False,
 )
@@ -195,6 +229,22 @@ class Cursor(BaseModel):
 
     key: Key = Field(ge=0, le=4294967295)
     name: Name | None = None
+
+
+class AffectedProgram(BaseModel):
+    """Is a record that takes other numbers, loses samples or commands, or does not
+    compile, after a change of a channel.
+
+    Attributes:
+        record: Is the Arc, the channel that the calculation writes, or the task that
+            sends out commands.
+        name: Is the name of the record.
+        changes: Is each change in the program of the record, in the order of its text.
+    """
+
+    record: resource.ID
+    name: str
+    changes: list[ProgramChange] = Field(default_factory=list)
 
 
 class Use(BaseModel):

@@ -125,6 +125,13 @@ var _ = Describe("Members", func() {
 		))
 	})
 
+	It("Should name a component file that does not decode", func() {
+		files := logFiles()
+		files["Metrics.json"] = []byte("not json")
+		Expect(legacy.Members(layoutFile(logLayouts, nil), files)).Error().
+			To(MatchError(HavePrefix(`"Metrics.json": `)))
+	})
+
 	It("Should reject an undecodable layout slice", func() {
 		Expect(legacy.Members([]byte("garbage"), zip.Files{})).
 			Error().To(MatchError(ContainSubstring(legacy.LayoutFilename)))
@@ -172,6 +179,22 @@ var _ = Describe("CreatePanels", func() {
 		l, ok := panels[0].Root.Variant.(panel.LeafNode)
 		Expect(ok).To(BeTrue())
 		Expect(l.Tabs).To(HaveLen(1))
+	})
+
+	It("Should name the layout file when a window shows one document twice", func(
+		ctx SpecContext,
+	) {
+		data := layoutFile(nil, map[string]any{
+			"main": map[string]any{"root": leaf("k1", "k1")},
+		})
+		Expect(legacy.CreatePanels(
+			ctx, tx, panelSvc, proj, data, refs,
+		)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				`"LAYOUT.json": duplicate resource in panel tree`,
+			)),
+		))
 	})
 
 	It("Should create no panels when the tiling does not parse", func(

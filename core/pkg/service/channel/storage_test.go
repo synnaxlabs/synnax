@@ -444,6 +444,24 @@ var _ = Describe("Stored samples", func() {
 		)
 	})
 
+	DescribeTable("Should return the end of what a delete left",
+		func(ctx SpecContext, begin, end int, expected telem.TimeStamp) {
+			Expect(svc.End(data.Key())).To(BeZero())
+			for _, second := range []telem.TimeStamp{1, 2, 8} {
+				write(ctx, telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(float32(second)))
+			}
+			Expect(svc.End(data.Key())).To(Equal(8*telem.SecondTS + 1))
+			Expect(node.Framer.DeleteTimeRange(
+				ctx, channel.Keys{data.Key()}, telem.NewRangeSeconds(begin, end),
+			)).To(Succeed())
+			Expect(svc.End(data.Key())).To(Equal(expected))
+		},
+		Entry("of older samples", 0, 2, 8*telem.SecondTS+1),
+		Entry("of the newest samples", 3, 9, 2*telem.SecondTS+1),
+		Entry("of all samples", 0, 9, telem.TimeStamp(0)),
+	)
+
 	It("Should return each unit of the stored samples of a channel once", func(
 		ctx SpecContext,
 	) {
@@ -477,6 +495,10 @@ var _ = Describe("Stored samples", func() {
 			data.Key(),
 			(2 * telem.SecondTS).Range(3*telem.SecondTS),
 		)).To(Equal([]channel.UnitKey{4}))
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(svc.StoredUnits(ended, data.Key(), telem.TimeRangeMax)).Error().
+			To(MatchError(context.Canceled))
 	})
 
 	It("Should return no types for a channel with no stored samples", func(

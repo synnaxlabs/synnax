@@ -91,13 +91,13 @@ export const useLabelFallback = (): ((
   const t = Theming.use();
   const resolve = Color.useResolve();
   return ({ page, fillColor }) =>
-    theme.textOn(
-      t,
-      t.colors.gray.l11,
-      page.key.length > 0
-        ? (resolve(fillColor) ?? colorFallbacks.fillColor(t))
-        : undefined,
-    );
+    page.key.length > 0
+      ? theme.textOn(
+          t,
+          t.colors.gray.l11,
+          resolve(fillColor) ?? colorFallbacks.fillColor(t),
+        )
+      : t.colors.text;
 };
 
 const LabelTextFields = (): ReactElement => {

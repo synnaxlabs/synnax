@@ -14,13 +14,13 @@ import { describe, expect, it } from "vitest";
 import { Table } from "@/table";
 import { after } from "@/table/after";
 import { Borders } from "@/table/borders";
-import { formatOf } from "@/table/format";
+import { formatOf, setCellLook } from "@/table/format";
 import { Frozen } from "@/table/frozen";
 import { ENDS, insert } from "@/table/insert";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 import { place } from "@/table/place";
-import { drawnOf } from "@/table/testutil";
+import { drawnOf, lanesOf } from "@/table/testutil";
 
 const LETTERS = "ABCDEFGH";
 
@@ -794,7 +794,7 @@ describe("merged cells", () => {
       expect(next.rows[0].cells[3].borders.left?.width).toBe(width);
       const merges = Merge.mergesOf(next);
       const options = { gridlines: true, indicators: true, merges };
-      const drawn = Borders.construct(next.rows, options).y[3][0];
+      const drawn = Borders.construct(next.rows, options).at("y", 3, 0);
       expect(drawn).toEqual({ ...LINE, width: shown, grid: false });
       const { lines } = Borders.summarize(next.rows, merges, TITLE);
       const widths = lines.filter(({ edge }) => edge === "y-3-0");
@@ -841,6 +841,8 @@ describe("merged cells", () => {
       move?: Partial<Record<direction.Direction, Move.Plan>>;
       /** The lines that a paste brings, by the key of the cell. */
       pasted?: Map<string, table.Borders>;
+      /** Whether it changes only the format of cells, their lines included. */
+      isFormat?: boolean;
     }
 
     // Makes random tables and edits. No two texts are the same.
@@ -933,6 +935,23 @@ describe("merged cells", () => {
         },
         (t) => ({ actions: Merge.unmerge(t, cellsOf(t).slice(0, 1)) }),
         (t) => {
+          const line = table.lineZ.parse({ width: 1 + below(3) });
+          const edge = below(2) === 0 ? "all" : "outside";
+          const merges = Merge.mergesOf(t);
+          const actions = Borders.set(t.rows, merges, cellsOf(t), edge, line);
+          return { actions, isFormat: true };
+        },
+        (t) => {
+          const look = {
+            fillColor: fillColor(),
+            align: below(2) === 0 ? RIGHT : undefined,
+          };
+          const actions = placesOf(t).flatMap(({ row, cell }) =>
+            setCellLook(row, cell, look),
+          );
+          return { actions, isFormat: true };
+        },
+        (t) => {
           const lost = Merge.allOf(Merge.mergesOf(t), cellsOf(t));
           // An erase of all of its cells leaves a table with none.
           const isAll = lost.length === Merge.placesOf(t).size;
@@ -1010,8 +1029,11 @@ describe("merged cells", () => {
       const random = createRandom(start);
       let { t } = random;
       for (let i = 0; i < 12; i++) {
-        const { actions, lost, taken = [], move, pasted } = random.editOf(t);
-        const encoded = Merge.settle(t, actions).map((a) => table.encode(t, a));
+        const { actions, lost, taken = [], ...edit } = random.editOf(t);
+        const { move, pasted, isFormat = false } = edit;
+        const settled = Merge.settle(t, actions);
+        if (isFormat) expect(settled).toEqual(actions);
+        const encoded = settled.map((a) => table.encode(t, a));
         const { next, inverse } = table.reduceAll(t, encoded);
         expect(table.tableZ.parse(next)).toEqual(next);
         expect(table.reduceAll(next, inverse).next).toEqual(t);
@@ -1022,7 +1044,7 @@ describe("merged cells", () => {
         expect(marked.filter(({ key }) => !merges.has(key))).toEqual([]);
         expect(textsOf(next)).toEqual(expect.arrayContaining(textsOf(t, lost)));
 
-        if (pasted == null) expectLinesStay(t, next, taken);
+        if (pasted == null && !isFormat) expectLinesStay(t, next, taken);
         const shown = Borders.shown(next.rows);
         for (const [key, borders] of pasted ?? [])
           if (!merges.has(key))
@@ -1031,8 +1053,8 @@ describe("merged cells", () => {
             );
         if (move != null) {
           const { strokes, formats } = drawnOf(t, move);
-          expect({ strokes, formats }).toEqual({
-            strokes: drawnOf(next).strokes,
+          expect({ strokes: lanesOf(strokes), formats }).toEqual({
+            strokes: lanesOf(drawnOf(next).strokes),
             formats: formatOf(next),
           });
         }

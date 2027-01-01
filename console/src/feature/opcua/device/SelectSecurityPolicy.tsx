@@ -29,6 +29,11 @@ export const SECURITY_POLICY_NAMES: Record<Exclude<SecurityPolicy, "None">, stri
   [BASIC128_RSA15_SECURITY_POLICY]: "Basic 128-bit RSA (deprecated)",
 };
 
+const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
+  BASIC256_SECURITY_POLICY,
+  BASIC128_RSA15_SECURITY_POLICY,
+]);
+
 export interface SelectSecurityPolicyProps extends Omit<
   Select.SingleSimpleProps<SecurityPolicy>,
   "resourceName" | "children"
@@ -36,7 +41,15 @@ export interface SelectSecurityPolicyProps extends Omit<
 
 /** Selects a security policy other than None. */
 export const SelectSecurityPolicy = (props: SelectSecurityPolicyProps) => (
-  <Select.Simple<SecurityPolicy> resourceName="security policy" {...props}>
+  <Select.Simple<SecurityPolicy>
+    resourceName="security policy"
+    triggerProps={
+      props.value != null && DEPRECATED_SECURITY_POLICIES.has(props.value)
+        ? { status: "warning" }
+        : undefined
+    }
+    {...props}
+  >
     {record.entries(SECURITY_POLICY_NAMES).map(([policy, name]) => (
       <Select.Item key={policy} itemKey={policy}>
         {name}
@@ -44,11 +57,6 @@ export const SelectSecurityPolicy = (props: SelectSecurityPolicyProps) => (
     ))}
   </Select.Simple>
 );
-
-const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
-  BASIC256_SECURITY_POLICY,
-  BASIC128_RSA15_SECURITY_POLICY,
-]);
 
 export interface SecurityPolicyWarningProps {
   policy: SecurityPolicy;

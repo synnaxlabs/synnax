@@ -25,7 +25,12 @@ export const RackField = ({ integration }: RackFieldProps): ReactElement => {
   // A choice cannot be cleared, so the required mark shows only until one is made.
   const empty = Form.useFieldValue(path.rack) === 0;
   return (
-    <Form.Field path={path.rack} label="Connect from" required={empty}>
+    <Form.Field
+      path={path.rack}
+      label="Connect from"
+      required={empty}
+      padHelpText={false}
+    >
       {({ value, onChange }) => (
         <Rack.SelectSingle
           value={value}

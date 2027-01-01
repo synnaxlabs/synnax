@@ -49,7 +49,7 @@ func Parse(
 	targetType types.Type,
 ) (ParsedValue, error) {
 	if num := literal.NumericLiteral(); num != nil {
-		return ParseNumeric(num, targetType)
+		return ParseNumericSigned(num, num.MINUS() != nil, targetType)
 	}
 	if str := parser.StringTerminal(literal); str != nil {
 		return ParseString(str.GetText(), targetType)
@@ -142,21 +142,11 @@ func IsConstant(expr parser.IExpressionContext) bool {
 	return err == nil && !FmtStrHasPlaceholder(segments)
 }
 
-// ParseNumeric parses a numeric literal (integer or float, with optional unit suffix)
-// and returns its value and type.
-// It validates that the value fits within the target type's range and rejects lossy
-// conversions and a series, channel, string, or bool target.
-// If a unit suffix is present (e.g., "300ms"), unit conversion is applied.
-func ParseNumeric(
-	numLit parser.INumericLiteralContext,
-	targetType types.Type,
-) (ParsedValue, error) {
-	return ParseNumericSigned(numLit, numLit.MINUS() != nil, targetType)
-}
-
-// ParseNumericSigned parses numLit's magnitude and applies negate before the range
-// check and unit scaling, so type minimums like -128 for i8 fit and negated units keep
-// sign.
+// ParseNumericSigned parses the magnitude of a numeric literal (integer or float, with
+// an optional unit suffix), and applies negate before the range check and unit scaling,
+// so type minimums like -128 for i8 fit and negated units keep their sign. It rejects a
+// value outside the range of targetType, a lossy conversion, and a series, channel,
+// string, or bool target.
 func ParseNumericSigned(
 	numLit parser.INumericLiteralContext,
 	negate bool,

@@ -25,14 +25,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ShippedRecords returns the built-in text styles, which new documents use by default.
-// The binder lets every subject retrieve and use them.
-func ShippedRecords() []resource.ID {
-	return lo.Map(text.Builtins(), func(s text.Style, _ int) resource.ID {
-		return text.ResourceID(s.Key)
-	})
-}
-
 // ServiceConfig is the configuration for the text style API service.
 type ServiceConfig struct {
 	// Text stores and retrieves text styles.
@@ -166,32 +158,17 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.TextStyles); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.TextStyles,
+			s.internal.Uses,
+			func(st *text.Style, uses []resource.ID) { st.Uses = uses },
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each text style, leaving out the records that the subject
-// cannot retrieve. A text style with no readable uses gets empty uses, so the response
-// tells it apart from a text style whose uses were not asked for.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	styles []text.Style,
-) error {
-	for i := range styles {
-		uses, err := s.internal.Uses(ctx, snap, styles[i].Key)
-		if err != nil {
-			return err
-		}
-		styles[i].Uses = lo.Filter(
-			uses,
-			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
-		)
-	}
-	return nil
 }
 
 // RetrieveBuiltinsResponse holds the built-in text styles.

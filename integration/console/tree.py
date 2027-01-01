@@ -141,19 +141,17 @@ class Tree:
                 return self.by_id(item_id)
         return None
 
-    def _scroll_to(self, offset: int) -> None:
-        self.page.locator(_CONTAINER).first.evaluate(
-            "(el, top) => { el.scrollTop = top; }", offset
-        )
+    def _scroll_to(self, tree: Locator, offset: int) -> None:
+        tree.evaluate("(el, top) => { el.scrollTop = top; }", offset)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
 
-    def _scroll_step(self) -> int:
+    def _scroll_step(self, tree: Locator) -> int:
         """Scroll distance that keeps every row inside some window of the sweep.
 
         The window mounts a viewport of rows plus an overscan on each side, so a step
         of one viewport never skips a row.
         """
-        height = self.page.locator(_CONTAINER).first.evaluate("(el) => el.clientHeight")
+        height = tree.evaluate("(el) => el.clientHeight")
         return max(_SCROLL_STEP, int(height))
 
     def find_by_name(
@@ -161,8 +159,9 @@ class Tree:
     ) -> Locator | None:
         """Find a tree item by its ID prefix and display name.
 
-        The tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
-        the tree from the top until the item mounts.
+        A tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
+        each visible tree from the top until the item mounts. A toolbar with a Global
+        section shows two trees.
 
         :param prefix: The ID prefix (e.g., 'role:', 'user:', 'channel:').
         :param name: The display name of the item.
@@ -172,16 +171,18 @@ class Tree:
         found = self._match(prefix, name, exact=exact)
         if found is not None:
             return found
-        virtualizer = self.page.locator(f"{_CONTAINER} {_VIRTUALIZER}").first
-        if virtualizer.count() == 0:
-            return None
-        total = virtualizer.evaluate("(el) => el.scrollHeight")
-        for offset in range(0, int(total), self._scroll_step()):
-            self._scroll_to(offset)
-            found = self._match(prefix, name, exact=exact)
-            if found is not None:
-                return found
-        self._scroll_to(0)
+        trees = self.page.locator(f"{_CONTAINER}:visible").filter(
+            has=self.page.locator(_VIRTUALIZER)
+        )
+        for i in range(trees.count()):
+            tree = trees.nth(i)
+            total = tree.locator(_VIRTUALIZER).evaluate("(el) => el.scrollHeight")
+            for offset in range(0, int(total), self._scroll_step(tree)):
+                self._scroll_to(tree, offset)
+                found = self._match(prefix, name, exact=exact)
+                if found is not None:
+                    return found
+            self._scroll_to(tree, 0)
         return None
 
     def wait_for_name(

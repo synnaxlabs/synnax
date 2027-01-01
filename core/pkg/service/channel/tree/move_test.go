@@ -363,7 +363,7 @@ var _ = Describe("Move", func() {
 			Entry(
 				"no choice at all",
 				impact.EffectRestrict,
-				"restrict is not a choice",
+				"\"restrict\" is not a choice",
 			),
 		)
 

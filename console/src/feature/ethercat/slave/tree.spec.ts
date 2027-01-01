@@ -18,7 +18,7 @@ import { Link } from "@/platform/link";
 import { createResource, renderCopyContextMenuItem } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
 
-const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
+const CORE = createCore("Alpha", { host: "core.example.com" });
 
 describe("EtherCAT slave tree item", () => {
   afterEach(() => {
@@ -37,7 +37,7 @@ describe("EtherCAT slave tree item", () => {
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     const [item] = write.mock.calls[0][0];
     expect(await item.data["text/html"].text()).toBe(
-      `<a href="${strings.escapeHTML(Link.create("cluster-9", { type: "ethercat_slave", key }))}">Inlet</a>`,
+      `<a href="${strings.escapeHTML(Link.create(CORE, { type: "ethercat_slave", key }))}">Inlet</a>`,
     );
   });
 });

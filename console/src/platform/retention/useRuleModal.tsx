@@ -10,8 +10,10 @@
 import "@/platform/retention/Rule.css";
 
 import {
+  type channel,
   DisconnectedError,
   type ranger,
+  resource,
   retention,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -162,10 +164,43 @@ const describeSaved = (
   return `Deletes data older than ${nameKeep(keep)}.`;
 };
 
-const RetentionRule = ({
-  close,
-  ...target
-}: Modals.ContentProps<Target, void>): ReactElement => {
+// Each of these is a hook of its own. In the dialog below, the compiler would keep none
+// of their results, so each hover of a range would work them out for every range again.
+const useAround = (
+  channels: channel.Key[] | undefined,
+  ranges: SavedData.LabeledRange[],
+): string => `${channels?.join()} ${SavedData.hashRanges(ranges)}`;
+
+interface Pieces {
+  /** The time to show. Absent with no data. */
+  all?: TimeRange;
+  pieces: SavedData.Piece[];
+}
+
+/** Splits the saved data by what the rule does to it when it deletes. */
+const usePieces = (
+  draft: Draft,
+  deletesAt: TimeStamp,
+  stored: TimeRange | undefined,
+  ranges: SavedData.LabeledRange[],
+): Pieces => {
+  if (stored == null) return { pieces: [] };
+  // The data gets older until the rule deletes, so the time to show goes on to then.
+  const all = new TimeRange(stored.start, TimeStamp.max(stored.end, deletesAt));
+  const at = Number(deletesAt.valueOf());
+  return { all, pieces: split(draft, at, SavedData.viewOf(all), ranges) };
+};
+
+const NO_RANGES: SavedData.LabeledRange[] = [];
+
+interface EditorProps {
+  target: Target;
+  close: () => void;
+  /** Shows the rule of another target in place of this one. */
+  onGo: (target: Target) => void;
+}
+
+const Editor = ({ target, close, onGo }: EditorProps): ReactElement => {
   const client = Synnax.use();
   const clock = useClock();
   const addStatus = Status.useAdder();
@@ -185,15 +220,16 @@ const RetentionRule = ({
   const applied = follows && above == null ? NO_RULE : draft;
   const { colors, nameOf } = useLook(applied);
 
-  const { source, error, retry } = useSource(scope?.channels);
-  const { stored, ranges = [] } = source ?? {};
+  const { source, version, error, retry } = useSource(scope?.channels);
+  const { stored, ranges = NO_RANGES } = source ?? {};
   // What a rule deletes changes with the channels and with the ranges around it.
-  const around = `${scope?.channels.join()} ${SavedData.hashRanges(ranges)}`;
+  const around = useAround(scope?.channels, ranges);
   const plan = SavedData.useLoaded(
     client == null || scope == null || !canEdit || applied.keep == null
       ? null
       : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around}`,
     async () => await loadPlan(client!, target, scope!, current, opened),
+    { version },
   );
   const { starts: next } = plan.value ?? {};
   const starts = next?.after(opened) === true ? next : undefined;
@@ -203,12 +239,7 @@ const RetentionRule = ({
     starts == null ? opened : TimeStamp.min(starts, opened.add(TimeSpan.DAY));
   const at = Number(deletesAt.valueOf());
 
-  // The data gets older until the rule deletes, so the time to show goes on to then.
-  const all =
-    stored == null
-      ? undefined
-      : new TimeRange(stored.start, TimeStamp.max(stored.end, deletesAt));
-  const pieces = all == null ? [] : split(applied, at, SavedData.viewOf(all), ranges);
+  const { all, pieces } = usePieces(applied, deletesAt, stored, ranges);
   const result = SavedData.useLoaded(
     client == null || pieces.length === 0
       ? null
@@ -283,6 +314,11 @@ const RetentionRule = ({
               onLight={setLit}
               onChange={change}
               onFollow={handleFollow}
+              onGoAbove={
+                above == null || !follows || changed
+                  ? undefined
+                  : () => onGo({ id: above.rule.target ?? null, name: above.name })
+              }
             />
           )
         }
@@ -366,6 +402,15 @@ const RetentionRule = ({
       </Modal.Footer>
     </SavedData.Frame>
   );
+};
+
+const RetentionRule = ({
+  close,
+  ...opened
+}: Modals.ContentProps<Target, void>): ReactElement => {
+  const [target, setTarget] = useState<Target>(opened);
+  const key = target.id == null ? "" : resource.idToString(target.id);
+  return <Editor key={key} target={target} close={close} onGo={setTarget} />;
 };
 
 /** Opens the retention rule of a channel, a folder, a project, or every channel. */

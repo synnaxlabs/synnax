@@ -11,9 +11,11 @@ import "schemas/synnax/channel"
 import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/synnax/vis"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -119,7 +121,8 @@ Cell struct {
         @doc value """
             is the same for each cell of a merged cell. The cells that share it show as
             one cell when they fill a rectangle and only the first one has content. Else
-            each one shows on its own.
+            each one shows on its own. A cell added among them needs the same value to
+            join them.
         """
         @patch
     }
@@ -161,13 +164,39 @@ Table struct {
         @doc value "is the unique identifier for this table."
         @key
     }
-    name          string       {
-        @doc value         "is a human-readable name for the table."
-        @index sibling     group project
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the table in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name          resource.Name {
+        @doc value     "is a human-readable name for the table."
+        @index sibling group project
         @index sorted
         @patch
         @search
-        @validate required
+    }
+    gridlines     Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+        @patch
+    }
+    frozen_row    string?       {
+        @doc value """
+            is the key of the last row that stays in view while the other rows scroll.
+            The rows above it stay too. Absent, or the key of no row, keeps none.
+        """
+        @patch
+    }
+    frozen_column string?       {
+        @doc value """
+            is the key of the last column that stays in view while the other columns
+            scroll. The columns to the left of it stay too. Absent, or the key of no
+            column, keeps none.
+        """
+        @patch
     }
     rows          Row[] = [] {
         @doc value "are the table rows in display order, top to bottom."
@@ -176,38 +205,19 @@ Table struct {
     columns       Column[] = [] {
         @doc value "are the table columns in display order, left to right."
     }
-    group         group.Key?   {
+    group         group.Key?    {
         @doc value     "is the group the table sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project       project.Key? {
+    project       project.Key?  {
         @doc value     "is the project that holds the table."
         @patch
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    gridlines     Gridlines = GridlinesAlways {
-        @doc value "is when the table shows the thin lines between its cells."
-        @patch
-    }
-    frozen_row    string?      {
-        @doc value """
-            is the key of the last row that stays in view while the other rows scroll.
-            The rows above it stay too. Absent, or the key of no row, keeps none.
-        """
-        @patch
-    }
-    frozen_column string?      {
-        @doc value """
-            is the key of the last column that stays in view while the other columns
-            scroll. The columns to the left of it stay too. Absent, or the key of no
-            column, keeps none.
-        """
-        @patch
     }
 
     action Create {
@@ -377,7 +387,7 @@ Table struct {
         formatting options.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "table"
@@ -386,6 +396,7 @@ Table struct {
 
 Where filter Table {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the tables in any of the given groups."
     }

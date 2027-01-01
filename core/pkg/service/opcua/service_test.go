@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,8 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -35,6 +37,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -108,6 +111,134 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	DescribeTable(
+		"Should fit the default of an absent rate to the rate that is set",
+		func(ctx SpecContext, in msgpack.EncodedJSON, sample, stream telem.Rate) {
+			By("Decoding JSON")
+			var fromJSON opcua.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &fromJSON)).
+				To(Succeed())
+			Expect(fromJSON.SampleRate).To(Equal(sample))
+			Expect(fromJSON.StreamRate).To(Equal(stream))
+			By("Decoding msgpack")
+			var fromMsgpack opcua.ReadConfig
+			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), &fromMsgpack)).
+				To(Succeed())
+			Expect(fromMsgpack.SampleRate).To(Equal(sample))
+			Expect(fromMsgpack.StreamRate).To(Equal(stream))
+			By("Storing both rates on a save")
+			key := MustSucceed(tasks.Create(ctx, svc.Read, in))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["sample_rate"]).To(BeNumerically("==", float64(sample)))
+			Expect(data["stream_rate"]).To(BeNumerically("==", float64(stream)))
+		},
+		Entry("neither rate", msgpack.EncodedJSON{}, telem.Rate(50), telem.Rate(25)),
+		Entry(
+			"sample rate below the default stream rate",
+			msgpack.EncodedJSON{"sample_rate": 2},
+			telem.Rate(2),
+			telem.Rate(2),
+		),
+		Entry(
+			"sample rate above the default stream rate",
+			msgpack.EncodedJSON{"sample_rate": 100},
+			telem.Rate(100),
+			telem.Rate(25),
+		),
+		Entry(
+			"stream rate above the default sample rate",
+			msgpack.EncodedJSON{"stream_rate": 80},
+			telem.Rate(80),
+			telem.Rate(80),
+		),
+		Entry(
+			"equal rates",
+			msgpack.EncodedJSON{"sample_rate": 2, "stream_rate": 2},
+			telem.Rate(2),
+			telem.Rate(2),
+		),
+	)
+
+	Describe("A stream rate above the sample rate", func() {
+		const message = "stream_rate: must be less than or equal to the sample rate"
+		pair := msgpack.EncodedJSON{"sample_rate": 2, "stream_rate": 25}
+		set := func(field string, value any) []patch.Cursor {
+			GinkgoHelper()
+			return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+				Path: []string{"config", field}, Value: value,
+			})).Next()}
+		}
+
+		It("Should not pass a create", func(ctx SpecContext) {
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", pair)).Error().
+				To(And(MatchError(validate.ErrValidation), MatchError(message)))
+		})
+
+		It("Should not pass an edit of one rate", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			Expect(svc.Read.Edit(ctx, db, key, "", set("sample_rate", 2.0))).Error().
+				To(MatchError(message))
+		})
+
+		It("Should not pass an import", func(ctx SpecContext) {
+			decoded := MustSucceed(svc.Read.Decode(ctx, versions.Latest, pair))
+			data := MustSucceed(decoded.Import(ctx, db, "", imex.ImportOptions{}))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", data)).Error().
+				To(MatchError(message))
+		})
+
+		It("Should name only a rate that is out of its own bounds", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"stream_rate": 2e9,
+			})).Error().To(MatchError(
+				"stream_rate: must be less than or equal to 1e+09",
+			))
+		})
+
+		It("Should pass under array sampling, which has no stream rate", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"sample_rate": 2,
+				"stream_rate": 25,
+				"sampling":    msgpack.EncodedJSON{"type": "array", "size": 2},
+			}))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 25))
+		})
+
+		It("Should convert, open, and accept a fix from an older Core", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			rec := MustSucceed(svc.Read.Convert(ctx, db, key, "", pair))
+			Expect(rec.Write(ctx, db)).To(Succeed())
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["sample_rate"]).To(BeNumerically("==", 2))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 25))
+			fixed, _ := MustSucceed2(
+				svc.Read.Edit(ctx, db, key, "", set("stream_rate", 1.0)),
+			)
+			Expect(MustSucceed(fixed.Data())["stream_rate"]).
+				To(BeNumerically("==", 1))
+		})
+
+		It("Should fit the default that a removal of a rate leaves", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"sample_rate": 2, "stream_rate": 1,
+			}))
+			edited, _ := MustSucceed2(
+				svc.Read.Edit(ctx, db, key, "", set("stream_rate", nil)),
+			)
+			Expect(MustSucceed(edited.Data())["stream_rate"]).
+				To(BeNumerically("==", 2))
+		})
+	})
+
 	It("Should change the config hash with the scale of an enabled channel", func(
 		ctx SpecContext,
 	) {
@@ -156,7 +287,7 @@ var _ = Describe("Service", func() {
 			"sample_rate: must be at most 100,000,000 times the stream rate",
 		)))
 		current := MustSucceed(
-			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version, in)).
 				Normalize(ctx, db),
 		)
 		Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -164,7 +295,7 @@ var _ = Describe("Service", func() {
 			Error().To(MatchError(saveErr.Error()))
 		By("Raising the stream rate of an older import, counting enabled channels")
 		older := MustSucceed(
-			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version-1, in)).
 				Normalize(ctx, db),
 		)
 		Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -374,22 +505,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {
@@ -441,9 +557,14 @@ var _ = Describe("Service", func() {
 						"raw": map[string]any{"channel": 0},
 					},
 					map[string]any{
-						"key": "b", "node_id": "NS=2;S=T", "field": "On",
-						"name": "pump_on", "data_type": "uint8", "disabled": true,
-						"channel": channels[0],
+						"key":       "b",
+						"node_id":   "NS=2;S=T",
+						"field":     "On",
+						"node_name": "Pump",
+						"name":      "pump_on",
+						"data_type": "uint8",
+						"disabled":  true,
+						"channel":   channels[0],
 					},
 				},
 			}))
@@ -453,13 +574,14 @@ var _ = Describe("Service", func() {
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:         "Pump_temp",
+					Default:      "Pump_temp",
 					Entry:        "Pump temp (NS=2;S=T)",
 					DataType:     telem.Float64T,
 					Path:         []string{"channels", "a", "channel"},
 					Position:     []string{"channels", "0", "channel"},
 					NamePosition: []string{"channels", "0", "name"},
 					Exclusive:    true,
+					Scale:        &factors[0].Key,
 				},
 				{
 					Entry:     "the raw reading of Pump temp (NS=2;S=T)",
@@ -467,10 +589,12 @@ var _ = Describe("Service", func() {
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
 					RawOf:     true,
+					Scale:     &factors[0].Key,
 				},
 				{
 					Name:         "pump_on",
-					Entry:        "On of NS=2;S=T",
+					Default:      "Pump",
+					Entry:        "On of Pump (NS=2;S=T)",
 					DataType:     telem.Uint8T,
 					Converts:     true,
 					Path:         []string{"channels", "b", "channel"},
@@ -492,12 +616,13 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(found).To(Equal([]config.Slot{{
-				Name:         "_2nd_valve_cmd",
+				Default:      "_2nd_valve_cmd",
 				Entry:        "2nd valve (NS=2;S=V)",
 				DataType:     telem.StringT,
 				Accepts:      []telem.DataType{telem.StringT},
 				Misfit:       config.MisfitKeep,
 				Exclusive:    true,
+				Command:      true,
 				Path:         []string{"channels", "a", "cmd_channel"},
 				Position:     []string{"channels", "0", "cmd_channel"},
 				NamePosition: []string{"channels", "0", "name"},
@@ -574,7 +699,7 @@ var _ = Describe("Service", func() {
 					}},
 				}))
 				Expect(found).To(HaveLen(1))
-				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].Default).To(BeEmpty())
 				Expect(found[0].Unnamed).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -613,18 +738,41 @@ var _ = Describe("Service", func() {
 				}))
 				id := server.ResourceID(srv.Key)
 				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
-					{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+					{Entry: "a", Channel: channels[0], Device: id, Address: "NS=2;I=8"},
 					{
+						Entry:    "b",
 						Channel:  channels[1],
 						Device:   id,
 						Address:  "NS=2;S=Valve",
 						Disabled: true,
 					},
-					{Device: id, Address: "NS=2;I=9"},
+					{Entry: "c", Device: id, Address: "NS=2;I=9"},
 				}))
 			},
 			Entry("read", func() config.Store { return svc.Read }, "channel"),
 			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+
+		DescribeTable("Should return the edit that moves an entry to another node",
+			func(ctx SpecContext, store func() config.Store) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key,
+					"channels": []any{
+						map[string]any{"key": "a", "node_id": "NS=2;I=8"},
+					},
+				}))
+				at := config.Point{Entry: "a", Address: "NS=2;I=8"}
+				Expect(
+					store().Place(ctx, db, key, at),
+				).To(HaveField("Edits", BeEmpty()))
+				at.Address = "NS=3;I=1"
+				Expect(store().Place(ctx, db, key, at)).
+					To(HaveField("Edits", Equal([]patch.Set{{
+						Path: []string{"node_id"}, Value: at.Address,
+					}})))
+			},
+			Entry("read", func() config.Store { return svc.Read }),
+			Entry("write", func() config.Store { return svc.Write }),
 		)
 
 		It("Should return the node of the raw readings of a channel", func(
@@ -641,8 +789,8 @@ var _ = Describe("Service", func() {
 			}))
 			id := server.ResourceID(srv.Key)
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
-				{Channel: channels[1], Device: id, Address: "NS=2;I=8"},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "NS=2;I=8"},
 			}))
 		})
 	})

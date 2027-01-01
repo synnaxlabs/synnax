@@ -9,6 +9,7 @@
 
 import { Timeout } from "@synnaxlabs/freighter";
 import { uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
@@ -139,7 +140,7 @@ describe("Secret uses after a failed refetch", () => {
     f.change(c);
     await expect.poll(() => f.cachedUses(b)).toEqual(movedUsesOf(b));
     await expect.poll(() => f.cachedUses(c)).toEqual(movedUsesOf(c));
-    expect(sorted(f.usesRequests[n])).toEqual(sorted([a, b, c]));
+    expect(sorted(mustAt(f.usesRequests, n))).toEqual(sorted([a, b, c]));
   });
 
   it("should refetch the uses of another secret while one secret stays denied", async () => {

@@ -117,10 +117,10 @@ const createKeylessClient = async () => {
     listeners.push(listener);
     return () => {};
   });
-  const publish = (clusterKey: string): void =>
-    listeners.forEach((l) =>
-      l({ ...early, details: { ...early.details, clusterKey } }),
-    );
+  const publish = (clusterKey: string): void => {
+    for (const l of listeners)
+      l({ ...early, details: { ...early.details, clusterKey } });
+  };
   return { local, publish, clusterKey: live.details.clusterKey };
 };
 
@@ -446,7 +446,7 @@ describe("Synchronizer.use", () => {
       const status = denied.connection.status;
       if (status.variant === "error") throw new Error(status.message);
       const next = { ...status, details: { ...status.details, ...details } };
-      listeners.forEach((listener) => listener(next));
+      for (const listener of listeners) listener(next);
     };
     const gates = [
       Promise.withResolvers<void>(),

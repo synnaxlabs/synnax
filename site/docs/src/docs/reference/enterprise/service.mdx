@@ -6,9 +6,9 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Platform } from "@/components/platform";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core started from a terminal stops when the terminal closes. As a service, the
@@ -100,7 +100,9 @@ It installs the service, starts it now and when Windows starts, and keeps its da
 `C:\ProgramData\Synnax\data`. It does not open Synnax Core Manager. With
 `/S /NOAUTOSTART`, the service does not start when Windows starts. When the computer has
 a Core service, the installer updates that Core and keeps its settings. The exit code is
-not 0 when the install or the update fails, or when the Core does not start.
+not 0 when the install or the update fails, or when the Core does not start. The file
+`setup-error.txt` in the folder of the Core, by default `C:\Program Files\Synnax\Core`,
+then says why.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
@@ -419,7 +421,8 @@ Nothing changes until you click **Save and restart**. The Core then restarts one
 with all of your changes. When the restart interrupts recordings, the tool lists them
 and asks first. When the Core does not start with the new settings, the old ones come
 back, and the page says why. A change of only **Updates from the Console** needs no
-restart.
+restart. You can change the settings of a stopped Core too: **Save and start** saves
+them and starts it.
 
 The other settings are in `config.yaml`. On Windows, **Open settings file** opens it in
 Notepad. On macOS, **Show settings file** selects it in Finder. Only an administrator
@@ -628,7 +631,8 @@ These commands apply to Windows and macOS:
   that hangs while it starts or stops.
 - **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
   Core then stays stopped, also after a restart of the computer, until an administrator
-  runs `synnax service start`. `synnax update` refuses until then.
+  runs `synnax service start`, or changes a setting that restarts the Core.
+  `synnax update` refuses until then.
 - **Status** -> every user can run `synnax service status`. It shows why the Core
   stopped, its last errors, its settings, its addresses, and the tasks and clients that
   save data now.
@@ -721,6 +725,6 @@ read the file before you give it to someone. Synnax sends it nowhere.
   these values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
-  Do not start a Core in production with `--debug`. It serves profiling routes to every
-  network with no login.
+  Do not start a Core in production with `--profiler-port`. It serves profiles with no
+  login to every program on the computer.
 </Note.Note>

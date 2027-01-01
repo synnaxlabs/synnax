@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -69,6 +71,9 @@ var _ = Describe("Unit", func() {
 		Expect(res.Channels).To(HaveLen(1))
 		return res.Channels[0]
 	}
+
+	// firstPSI is the key of psi as the first unit of a channel.
+	const firstPSI channel.UnitKey = 7483
 
 	It("Should create a channel in its unit, with no samples to label", func(
 		ctx SpecContext,
@@ -133,9 +138,132 @@ var _ = Describe("Unit", func() {
 		}))
 		Expect(retrieve(ctx, key)).To(SatisfyAll(
 			HaveField("Unit", "psi"),
-			HaveField("Units", units{channel.UnlabeledUnit: "V", 1: "psi"}),
-			HaveField("UnitKey", channel.UnitKey(1)),
+			HaveField("Units", units{channel.UnlabeledUnit: "V", firstPSI: "psi"}),
+			HaveField("UnitKey", firstPSI),
 		))
+	})
+
+	Describe("A first unit that changes a schematic", func() {
+		var (
+			key channel.Key
+			sch schematic.Schematic
+		)
+		// createShowing stores a schematic that shows the channel in the text unit.
+		createShowing := func(ctx SpecContext, unit string) schematic.Schematic {
+			GinkgoHelper()
+			created := createSchematic(ctx, key)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Schematic.NewWriter(tx).Apply(ctx, created.Key,
+					schematic.NewSetAction(schematic.SetPayload{
+						Path: []string{
+							"nodes",
+							"value",
+							"config",
+							"units",
+						},
+						Value: unit,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			return created
+		}
+		BeforeEach(func(ctx SpecContext) {
+			key = MustSucceed(create(ctx, apichannel.Channel{
+				DataType: telem.Float32T,
+			}))[0].Key
+			sch = createShowing(ctx, "bar")
+		})
+		label := func(ctx SpecContext) error {
+			_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+				Key: key,
+				Actions: []channel.Action{channel.NewLabelUnitAction(
+					channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: "psi"},
+				)},
+			})
+			return err
+		}
+		shown := func(ctx SpecContext) string {
+			GinkgoHelper()
+			var stored schematic.Schematic
+			Expect(layer.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(sch.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			readout, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
+			Expect(ok).To(BeTrue())
+			return readout.Units
+		}
+
+		It("Should fail for a person who cannot update the schematic", func(
+			ctx SpecContext,
+		) {
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				schematic.ResourceID(sch.Key),
+			)
+			Expect(label(ctx)).To(deniedOn(
+				u.ResourceID(), access.ActionUpdate, schematic.ResourceID(sch.Key),
+			))
+			Expect(retrieve(ctx, key).Unit).To(BeEmpty())
+			Expect(shown(ctx)).To(Equal("bar"))
+		})
+
+		It("Should not name a schematic that the person cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			Expect(label(ctx)).To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(
+					"cannot update a record that it cannot retrieve",
+				)),
+				Not(MatchError(ContainSubstring(sch.Key.String()))),
+			))
+			Expect(retrieve(ctx, key).Unit).To(BeEmpty())
+		})
+
+		It("Should work for a person who can update the schematic", func(
+			ctx SpecContext,
+		) {
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				schematic.ResourceID(sch.Key),
+			)
+			By("Leaving a schematic that needs no change")
+			createShowing(ctx, "psi")
+			Expect(label(ctx)).To(Succeed())
+			Expect(retrieve(ctx, key).Unit).To(Equal("psi"))
+			Expect(shown(ctx)).To(Equal("psi"))
+		})
+	})
+
+	It("Should need the right to edit each record that a new unit changes", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(create(ctx, apichannel.Channel{
+			DataType: telem.Float32T, Unit: "psi",
+		}))[0].Key
+		sch := createSchematic(ctx, key)
+		id := schematic.ResourceID(sch.Key)
+		move := func() error {
+			_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+				Key: key,
+				Actions: []channel.Action{
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}),
+				},
+			})
+			return err
+		}
+		grantOn(ctx, u.ResourceID(), []access.Action{access.ActionRetrieve}, id)
+		Expect(move()).To(deniedOn(u.ResourceID(), access.ActionUpdate, id))
+		Expect(retrieve(ctx, key).Unit).To(Equal("psi"))
+		grantOn(ctx, u.ResourceID(), []access.Action{access.ActionUpdate}, id)
+		Expect(move()).To(Succeed())
+		Expect(retrieve(ctx, key).Unit).To(Equal("bar"))
 	})
 
 	It("Should keep the unit through a protobuf round trip", func(ctx SpecContext) {

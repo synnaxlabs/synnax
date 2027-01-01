@@ -46,6 +46,26 @@ var (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Base", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.Base) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.Base
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedBase),
+			Entry("zero values", v4.Base{
+				Key:   uuid.Nil(),
+				Name:  "",
+				Icon:  nil,
+				Color: nil,
+			}),
+		)
+	})
 	Describe("View", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.View) {
@@ -199,6 +219,7 @@ var _ = Describe("Codec", func() {
 							Used:        new(filter.Bool{}),
 							Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
 							Devices:     []resource.ID{{}},
+							Global:      new(bool(false)),
 						},
 					},
 					Or: []channel.Where{
@@ -211,15 +232,16 @@ var _ = Describe("Codec", func() {
 							Leaseholder: new(filter.Set[node.Key]{}),
 							DataType:    new(filter.Set[telem.DataType]{}),
 							Builtin:     new(filter.Bool{}),
-							Virtual:     new(bool(true)),
+							Virtual:     new(bool(false)),
 							Path:        new(filter.Set[string]{}),
-							Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f")},
-							Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
-							Grouped:     new(bool(true)),
-							Calculated:  new(bool(false)),
+							Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
+							Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821")},
+							Grouped:     new(bool(false)),
+							Calculated:  new(bool(true)),
 							Used:        new(filter.Bool{}),
-							Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567824")},
+							Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567825")},
 							Devices:     []resource.ID{{}},
+							Global:      new(bool(true)),
 						},
 					},
 					Not: new(channel.Where{
@@ -233,41 +255,43 @@ var _ = Describe("Codec", func() {
 						Builtin:     new(filter.Bool{}),
 						Virtual:     new(bool(true)),
 						Path:        new(filter.Set[string]{}),
-						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831")},
-						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832")},
+						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567833")},
+						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567834")},
 						Grouped:     new(bool(true)),
 						Calculated:  new(bool(false)),
 						Used:        new(filter.Bool{}),
-						Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836")},
+						Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567838")},
 						Devices:     []resource.ID{{}},
+						Global:      new(bool(false)),
 					}),
 					Key: new(filter.Set[channel.Key]{
-						Eq: new(channel.Key(58)),
-						In: []channel.Key{channel.Key(59)},
+						Eq: new(channel.Key(61)),
+						In: []channel.Key{channel.Key(62)},
 					}),
 					Name: new(filter.String{
-						Eq:              new(string("test_60")),
-						In:              []string{"test_61"},
-						Contains:        new(string("test_62")),
-						StartsWith:      new(string("test_63")),
-						Regex:           new(string("test_64")),
-						CaseInsensitive: true,
+						Eq:              new(string("test_63")),
+						In:              []string{"test_64"},
+						Contains:        new(string("test_65")),
+						StartsWith:      new(string("test_66")),
+						Regex:           new(string("test_67")),
+						CaseInsensitive: false,
 					}),
-					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(68)), In: []node.Key{node.Key(69)}}),
+					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(71)), In: []node.Key{node.Key(72)}}),
 					DataType: new(filter.Set[telem.DataType]{
-						Eq: new(telem.DataType("test_70")),
-						In: []telem.DataType{telem.DataType("test_71")},
+						Eq: new(telem.DataType("test_73")),
+						In: []telem.DataType{telem.DataType("test_74")},
 					}),
-					Builtin:    new(filter.Bool{Eq: new(bool(true))}),
-					Virtual:    new(bool(false)),
-					Path:       new(filter.Set[string]{Eq: new(string("test_76")), In: []string{"test_77"}}),
-					Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784e")},
-					Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784f")},
-					Grouped:    new(bool(false)),
-					Calculated: new(bool(true)),
-					Used:       new(filter.Bool{Eq: new(bool(true))}),
-					Projects:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")},
-					Devices:    []resource.ID{{Type: resource.Type("arc"), Key: "test_87"}},
+					Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+					Virtual:    new(bool(true)),
+					Path:       new(filter.Set[string]{Eq: new(string("test_79")), In: []string{"test_80"}}),
+					Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567851")},
+					Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567852")},
+					Grouped:    new(bool(true)),
+					Calculated: new(bool(false)),
+					Used:       new(filter.Bool{Eq: new(bool(false))}),
+					Projects:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567857")},
+					Devices:    []resource.ID{{Type: resource.Type("arc"), Key: "test_90"}},
+					Global:     new(bool(true)),
 				}),
 				Grouping: v4.ChannelGrouping("folder"),
 			}}),
@@ -278,6 +302,23 @@ var _ = Describe("Codec", func() {
 		})
 	})
 })
+
+func BenchmarkEncodeDecodeBase(b *testing.B) {
+	seed := fullyPopulatedBase
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.Base
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodeView(b *testing.B) {
 	seed := v4.View{Variant: v4.RangeView{
@@ -369,6 +410,50 @@ func BenchmarkEncodeDecodeView(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzDecodeBase(f *testing.F) {
+	{
+		seed := fullyPopulatedBase
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.Base{
+			Key:   uuid.Nil(),
+			Name:  "",
+			Icon:  nil,
+			Color: nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.Base
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.Base
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
 }
 
 func FuzzDecodeView(f *testing.F) {
@@ -529,6 +614,7 @@ func FuzzDecodeView(f *testing.F) {
 						Used:        new(filter.Bool{}),
 						Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
 						Devices:     []resource.ID{{}},
+						Global:      new(bool(false)),
 					},
 				},
 				Or: []channel.Where{
@@ -541,15 +627,16 @@ func FuzzDecodeView(f *testing.F) {
 						Leaseholder: new(filter.Set[node.Key]{}),
 						DataType:    new(filter.Set[telem.DataType]{}),
 						Builtin:     new(filter.Bool{}),
-						Virtual:     new(bool(true)),
+						Virtual:     new(bool(false)),
 						Path:        new(filter.Set[string]{}),
-						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f")},
-						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
-						Grouped:     new(bool(true)),
-						Calculated:  new(bool(false)),
+						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
+						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821")},
+						Grouped:     new(bool(false)),
+						Calculated:  new(bool(true)),
 						Used:        new(filter.Bool{}),
-						Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567824")},
+						Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567825")},
 						Devices:     []resource.ID{{}},
+						Global:      new(bool(true)),
 					},
 				},
 				Not: new(channel.Where{
@@ -563,41 +650,43 @@ func FuzzDecodeView(f *testing.F) {
 					Builtin:     new(filter.Bool{}),
 					Virtual:     new(bool(true)),
 					Path:        new(filter.Set[string]{}),
-					Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831")},
-					Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832")},
+					Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567833")},
+					Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567834")},
 					Grouped:     new(bool(true)),
 					Calculated:  new(bool(false)),
 					Used:        new(filter.Bool{}),
-					Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836")},
+					Projects:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567838")},
 					Devices:     []resource.ID{{}},
+					Global:      new(bool(false)),
 				}),
 				Key: new(filter.Set[channel.Key]{
-					Eq: new(channel.Key(58)),
-					In: []channel.Key{channel.Key(59)},
+					Eq: new(channel.Key(61)),
+					In: []channel.Key{channel.Key(62)},
 				}),
 				Name: new(filter.String{
-					Eq:              new(string("test_60")),
-					In:              []string{"test_61"},
-					Contains:        new(string("test_62")),
-					StartsWith:      new(string("test_63")),
-					Regex:           new(string("test_64")),
-					CaseInsensitive: true,
+					Eq:              new(string("test_63")),
+					In:              []string{"test_64"},
+					Contains:        new(string("test_65")),
+					StartsWith:      new(string("test_66")),
+					Regex:           new(string("test_67")),
+					CaseInsensitive: false,
 				}),
-				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(68)), In: []node.Key{node.Key(69)}}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(71)), In: []node.Key{node.Key(72)}}),
 				DataType: new(filter.Set[telem.DataType]{
-					Eq: new(telem.DataType("test_70")),
-					In: []telem.DataType{telem.DataType("test_71")},
+					Eq: new(telem.DataType("test_73")),
+					In: []telem.DataType{telem.DataType("test_74")},
 				}),
-				Builtin:    new(filter.Bool{Eq: new(bool(true))}),
-				Virtual:    new(bool(false)),
-				Path:       new(filter.Set[string]{Eq: new(string("test_76")), In: []string{"test_77"}}),
-				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784e")},
-				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784f")},
-				Grouped:    new(bool(false)),
-				Calculated: new(bool(true)),
-				Used:       new(filter.Bool{Eq: new(bool(true))}),
-				Projects:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")},
-				Devices:    []resource.ID{{Type: resource.Type("arc"), Key: "test_87"}},
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_79")), In: []string{"test_80"}}),
+				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567851")},
+				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567852")},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+				Projects:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567857")},
+				Devices:    []resource.ID{{Type: resource.Type("arc"), Key: "test_90"}},
+				Global:     new(bool(true)),
 			}),
 			Grouping: v4.ChannelGrouping("folder"),
 		}}

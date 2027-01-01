@@ -23,7 +23,7 @@ import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { bandStrip } from "@/vis/bandStrip/aether";
+import { bands } from "@/vis/bands/aether";
 
 const ascending: compare.Comparator<color.Band> = (a, b) => a.threshold - b.threshold;
 
@@ -157,8 +157,8 @@ export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
   const { push, remove } = Form.useFieldListUtils(path.bands);
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
-  const { bands, smooth } = redline;
-  const sorted = bands.toSorted(ascending);
+  const { smooth } = redline;
+  const sorted = redline.bands.toSorted(ascending);
   const keys = sorted.map(({ key }) => key);
   const items = new Map(
     sorted.map(({ key, threshold, color: c, flashing }, i) => {
@@ -169,7 +169,7 @@ export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
           ? `linear-gradient(to bottom, ${css}, ${color.cssString(next.color)})`
           : css;
       const off = color.cssString(
-        color.setOpacity(c, color.opacity(c) * bandStrip.FLASH_OPACITY),
+        color.setOpacity(c, color.opacity(c) * bands.FLASH_OPACITY),
       );
       const bar: BarProps = { on, off: flashing ? off : undefined };
       const duplicate = sorted.some((b, j) => j !== i && b.threshold === threshold);
@@ -189,7 +189,7 @@ export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
       {
         key: id.create(),
         threshold,
-        color: color.construct(palette[bands.length % palette.length]),
+        color: color.construct(palette[sorted.length % palette.length]),
         flashing: false,
         normal: false,
       },

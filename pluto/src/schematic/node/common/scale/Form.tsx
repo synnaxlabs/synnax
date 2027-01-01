@@ -13,15 +13,16 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { deep, type direction, location, notation, strings } from "@synnaxlabs/x";
+import { deep, location, notation, strings } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Notation } from "@/notation";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/scale/config";
-import type { ColorFallbacks } from "@/schematic/node/spec";
+import type { ColorFallback, ColorFallbacks } from "@/schematic/node/spec";
 import { Text } from "@/text";
+import { Unit } from "@/unit";
 import { Scale } from "@/vis/scale";
 import { Staleness } from "@/vis/staleness";
 
@@ -86,15 +87,11 @@ const SideField = ({ path, label, sides }: SideFieldProps): ReactElement => (
   </Form.Field>
 );
 
-export interface TelemFormProps {
-  /** When true, the channel can be cleared, which unbinds the scale. */
-  allowNone?: boolean;
-}
-
 /** TelemForm renders telemetry sections; place it inside `Form.Sections`. */
-export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement => {
+export const TelemForm = (): ReactElement => {
   const { set } = Form.useContext();
-  const channel = Form.useFieldValue(root.channel);
+  const { value, onChange } = Form.useField(root);
+  const { channel } = value;
   const handleChannelChange = (key: channel.Key | null): void =>
     set(root.channel, key ?? 0);
   return (
@@ -104,7 +101,7 @@ export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement =
           <Channel.SelectSingle
             value={channel}
             onChange={handleChannelChange}
-            allowNone={allowNone}
+            allowNone
           />
         </Input.Item>
         <Form.NumericField
@@ -124,7 +121,7 @@ export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement =
         <Form.Field path={root.precision} label="Precision" padHelpText={false}>
           {PrecisionInput}
         </Form.Field>
-        <NodeForm.UnitsField path={root.units} />
+        <Unit.Field channel={channel} settings={value} onChange={onChange} />
       </Form.Section>
       <Form.Section title="Staleness">
         <Staleness.TimeoutField />
@@ -133,19 +130,11 @@ export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement =
   );
 };
 
-export interface DisplayFieldsProps extends PropsWithChildren {
-  /** The axis the bar fills along, which the ticks must sit clear of. */
-  axis?: direction.Direction;
-}
-
 /**
  * Which parts of the scale are drawn, and the sides the ticks and readout sit on. The
  * children are the value and scale switches, which each symbol stores its own way.
  */
-export const DisplayFields = ({
-  axis = "y",
-  children,
-}: DisplayFieldsProps): ReactElement => (
+export const DisplayFields = ({ children }: PropsWithChildren): ReactElement => (
   <>
     <NodeForm.NegatedSwitchField
       path={root.levelHidden}
@@ -154,21 +143,22 @@ export const DisplayFields = ({
     />
     {children}
     <SideField path={root.caretSide} label="Value side" sides={SIDES} />
-    <SideField
-      path={root.side}
-      label="Scale side"
-      sides={axis === "y" ? location.X_LOCATIONS : location.Y_LOCATIONS}
-    />
+    <SideField path={root.side} label="Scale side" sides={location.X_LOCATIONS} />
   </>
 );
 
+export interface StyleFieldsProps {
+  /** The color of a level that has none. */
+  levelFallback: ColorFallback;
+}
+
 /** Colors of the level and the axis, and the text style and color of the labels. */
-export const StyleFields = (): ReactElement => (
+export const StyleFields = ({ levelFallback }: StyleFieldsProps): ReactElement => (
   <>
     <NodeForm.ColorField
       path={root.levelColor}
       label="Level"
-      fallback={Scale.levelColorFallback}
+      fallback={levelFallback}
     />
     <NodeForm.ColorField
       path={root.axisColor}

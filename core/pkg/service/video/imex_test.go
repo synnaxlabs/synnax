@@ -128,9 +128,16 @@ var _ = Describe("ImEx", func() {
 		id := MustSucceed(importVideo(ctx, WireRoundTrip(env)))
 		Expect(id.Type).To(Equal(resource.TypeVideo))
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
-		v.Key = MustSucceed(uuid.Parse(id.Key))
-		v.Name = "Exported (1)"
+		// A range is not in a file, so the copy opens at live video.
+		v.Key, v.Range = MustSucceed(uuid.Parse(id.Key)), nil
+		v.Name, v.Handle = "Exported (1)", "exported_2"
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
+	})
+
+	It("Should leave the range out of an export", func(ctx SpecContext) {
+		v := createVideo(ctx, video.Video{Name: "Reviewed", Range: new(uuid.New())})
+		env := WireRoundTrip(MustSucceed(imexSvc.Export(ctx, db, v.ResourceID())))
+		Expect(MustSucceed(env.Decode[map[string]any]())).ToNot(HaveKey("range"))
 	})
 
 	DescribeTable(
@@ -168,6 +175,49 @@ var _ = Describe("ImEx", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("version")),
 		))
+	})
+
+	It("Should replace the video view that the options name", func(ctx SpecContext) {
+		v := createVideo(ctx, video.Video{Name: "Before", Channel: &ch})
+		id := v.ResourceID()
+		tx := DeferClose(db.OpenTx())
+		Expect(imexSvc.Import(
+			ctx,
+			tx,
+			envelope(`{"version": 0, "type": "video", "name": "After"}`),
+			imex.ImportOptions{Parent: proj.ResourceID(), Record: &id},
+		)).To(Equal(id))
+		var res video.Video
+		Expect(svc.NewRetrieve().Where(video.MatchKeys(v.Key)).Entry(&res).
+			Exec(ctx, tx)).To(Succeed())
+		// A file holds no handle, so the view keeps the one it has.
+		Expect(res).To(Equal(video.Video{
+			Key: v.Key, Handle: v.Handle, Name: "After", Project: &proj.Key,
+		}))
+	})
+
+	It("Should return not found for a video view to replace that does not exist", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		Expect(imexSvc.Import(
+			ctx,
+			tx,
+			envelope(`{"version": 0, "type": "video", "name": "After"}`),
+			imex.ImportOptions{
+				Parent: proj.ResourceID(),
+				Record: new(video.ResourceID(uuid.New())),
+			},
+		)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should report the form of the files that an export writes", func() {
+		Expect(svc.Format("video")).To(Equal(imex.Format{
+			Type:    resource.TypeVideo,
+			Version: versions.Latest,
+			Links:   versions.Links,
+			Updates: true,
+		}))
 	})
 
 	It("Should claim no body without a type", func() {

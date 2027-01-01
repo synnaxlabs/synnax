@@ -156,7 +156,7 @@ func (w Writer) assertUsernameFree(
 ) error {
 	var holders []Password
 	if err := w.svc.NewRetrieve().
-		Where(w.svc.matchFolded(foldUsername(username))).
+		Where(w.svc.matchFolded(FoldUsername(username))).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err

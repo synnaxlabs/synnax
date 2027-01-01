@@ -320,7 +320,7 @@ describe("Channel", () => {
     test("refuse a name that only a channel in a folder holds, naming its path", async () => {
       const { ch, path } = await createInFolder();
       await expect(client.channels.retrieve(ch.name)).rejects.toThrow(
-        new NotFoundError(`${ch.name} does not exist. Did you mean ${path}?`),
+        new NotFoundError(`channel ${ch.name} does not exist. Did you mean ${path}?`),
       );
     });
     test("retrieve a list of keys and paths, dropping a miss and a bare folder name", async () => {
@@ -337,7 +337,7 @@ describe("Channel", () => {
     test("read a string that holds only digits as a path", async () => {
       const top = await createVirtual();
       await expect(client.channels.retrieve(String(top.key))).rejects.toThrow(
-        `${top.key} does not exist`,
+        `channel ${top.key} does not exist`,
       );
       const res = await client.channels.retrieve([String(top.key), top.name]);
       expect(res.map((c) => c.key)).toEqual([top.key]);
@@ -780,7 +780,7 @@ describe("cached reads", () => {
     it("should fail a lookup that finds no channel with the Core's hint", async () => {
       const { ch, path } = await createInFolder();
       await expect(client.channels.lookUp([ch.name])).rejects.toThrow(
-        new NotFoundError(`${ch.name} does not exist. Did you mean ${path}?`),
+        new NotFoundError(`channel ${ch.name} does not exist. Did you mean ${path}?`),
       );
     });
 
@@ -875,7 +875,7 @@ describe("cached reads", () => {
         .then((chs) => chs.map(({ key }) => key));
       await expect(keys).rejects.toThrow(
         new NotFoundError(
-          `${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
+          `channel ${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
         ),
       );
       expect(requestsTo(send, "/channel/retrieve")).toContainEqual({

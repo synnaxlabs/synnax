@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -34,21 +34,21 @@ var _ = Describe("Modules", func() {
 			return f(svc.NewWriter(tx))
 		})).To(Succeed())
 	}
-	createDirectory := func(
+	createFolder := func(
 		ctx SpecContext,
 		name string,
-		parent directory.Key,
-	) directory.Directory {
+		parent folder.Key,
+	) folder.Folder {
 		GinkgoHelper()
-		d := directory.Directory{Name: name}
+		d := folder.Folder{Name: name}
 		write(
 			ctx,
-			func(w arc.Writer) error { return w.CreateDirectory(ctx, &d, parent) },
+			func(w arc.Writer) error { return w.CreateFolder(ctx, &d, parent) },
 		)
 		DeferCleanup(func(ctx SpecContext) {
 			write(
 				ctx,
-				func(w arc.Writer) error { return w.DeleteDirectory(ctx, d.Key) },
+				func(w arc.Writer) error { return w.DeleteFolder(ctx, d.Key) },
 			)
 		})
 		return d
@@ -79,10 +79,10 @@ var _ = Describe("Modules", func() {
 		return err
 	}
 	Context("Import", func() {
-		var root directory.Key
+		var root folder.Key
 		BeforeEach(func(ctx SpecContext) {
 			tx := db.OpenTx()
-			root = rootDirectory(ctx, tx).Key
+			root = rootFolder(ctx, tx).Key
 			Expect(tx.Close()).To(Succeed())
 		})
 
@@ -93,9 +93,9 @@ var _ = Describe("Modules", func() {
 			Expect(compileImport(ctx, "rm_m", "rm_m")).To(Succeed())
 		})
 
-		It("Should import a module by its directory path", func(ctx SpecContext) {
-			lib := createDirectory(ctx, "rm_lib", root)
-			sub := createDirectory(ctx, "rm_sub", lib.Key)
+		It("Should import a module by its folder path", func(ctx SpecContext) {
+			lib := createFolder(ctx, "rm_lib", root)
+			sub := createFolder(ctx, "rm_sub", lib.Key)
 			a := createArc(ctx, arc.TypeModule, "rm_m", textSource(source))
 			write(ctx, func(w arc.Writer) error {
 				return w.Move(ctx, root, sub.Key, a.ResourceID())
@@ -105,7 +105,7 @@ var _ = Describe("Modules", func() {
 				To(MatchError(ContainSubstring(`import failed: unknown module "rm_m"`)))
 		})
 
-		It("Should report a path through a missing directory", func(ctx SpecContext) {
+		It("Should report a path through a missing folder", func(ctx SpecContext) {
 			Expect(compileImport(ctx, "rm_nope.rm_m", "rm_m")).To(MatchError(
 				ContainSubstring(`import failed: unknown module "rm_nope.rm_m"`),
 			))

@@ -92,17 +92,11 @@ func (s *Service) StoredUnits(
 	key Key,
 	tr telem.TimeRange,
 ) ([]UnitKey, error) {
-	ranges, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
+	stored, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
 	if err != nil {
 		return nil, err
 	}
-	var units []UnitKey
-	for _, r := range ranges {
-		if u := UnitKey(r.Unit); !slices.Contains(units, u) {
-			units = append(units, u)
-		}
-	}
-	return units, nil
+	return lo.Map(stored, func(u uint16, _ int) UnitKey { return UnitKey(u) }), nil
 }
 
 // TimesWithData returns the parts of tr that storage holds samples of the channel key
@@ -115,6 +109,13 @@ func (s *Service) TimesWithData(
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
 	return s.cfg.TS.TimesWithData(ctx, cesium.ChannelKey(key), tr)
+}
+
+// End returns the time after the last stored sample of the channel key, or zero for a
+// channel with none. Storage reports samples from before it that it gets later as a
+// change of the history of the channel, and others not.
+func (s *Service) End(key Key) telem.TimeStamp {
+	return s.cfg.TS.End(cesium.ChannelKey(key))
 }
 
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no

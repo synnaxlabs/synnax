@@ -17,6 +17,7 @@ from typing import (
     ClassVar,
     Literal,
     Protocol as BaseProtocol,
+    TypedDict,
     TypeIs,
     TypeVar,
     get_args,
@@ -33,7 +34,6 @@ from freighter import Empty, UnaryClient
 from synnax import (
     channel,
     framer,
-    group,
     project as project_,
     rack as rack_,
     status as status_,
@@ -42,12 +42,14 @@ from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
+from synnax.task.source import SourceChange, SourceChanges, to_request
 from synnax.task.types_gen import (
     Command,
     Cursor,
     Key,
     Order,
     Payload,
+    ReadConfig,
     RetrieveRequest,
     RetrieveResponse,
     Status,
@@ -56,7 +58,7 @@ from synnax.task.types_gen import (
     WhereInput,
     resource_id,
 )
-from synnax.telem import CrudeTimeSpan, TimeSpan
+from synnax.telem import CrudeRate, CrudeTimeSpan, Rate, TimeSpan
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter, timer as timer_
 from x.lists import normalize
@@ -113,18 +115,16 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
+    handle: str
     rack: rack_.Key | None
     project: project_.Key | None
-    channel_group: group.Key | None
-    """The channel folder that takes the channels that configure makes. None puts them
-    at the top level."""
     name: str
     type: str
     config: Mapping[str, object]
     config_hash: str
     tares: Sequence[Tare]
     status: Status | None
-    _stored_channel_group: group.Key | None
+    _stored_handle: str
     _cached_frame_client: framer.Client | None
     _status_client: status_.Client | None
 
@@ -132,9 +132,9 @@ class Task:
         self,
         *,
         key: Key | None = None,
+        handle: str = "",
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
-        channel_group: group.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -142,14 +142,14 @@ class Task:
         tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
-        _stored_channel_group: group.Key | None = None,
+        _stored_handle: str = "",
         _frame_client: framer.Client | None = None,
         _status_client: status_.Client | None = None,
     ):
         self.key = uuid4() if key is None else key
+        self.handle = handle
         self.rack = rack
         self.project = project
-        self.channel_group = channel_group
         self.name = name
         self.type = type
         self.config = config if config is not None else {}
@@ -157,7 +157,7 @@ class Task:
         self.tares = tares
         self.internal = internal
         self.status = status
-        self._stored_channel_group = _stored_channel_group
+        self._stored_handle = _stored_handle
         self._cached_frame_client = _frame_client
         self._status_client = _status_client
 
@@ -173,9 +173,9 @@ class Task:
     def to_payload(self) -> Payload:
         return Payload(
             key=self.key,
+            handle=self.handle,
             rack=self.rack,
             project=self.project,
-            channel_group=self.channel_group,
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
@@ -184,15 +184,15 @@ class Task:
 
     def set_internal(self, task: Task) -> None:
         self.key = task.key
+        self.handle = task.handle
         self.rack = task.rack
         self.project = task.project
-        self.channel_group = task.channel_group
         self.name = task.name
         self.type = task.type
         self.config = task.config
         self.config_hash = task.config_hash
         self.tares = task.tares
-        self._stored_channel_group = task._stored_channel_group
+        self._stored_handle = task._stored_handle
         self._cached_frame_client = task._cached_frame_client
         self._status_client = task._status_client
 
@@ -388,11 +388,10 @@ def _edits(task: Protocol, pld: Payload) -> list[actions_gen.Action]:
         return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
 
     actions = [put("name", pld.name), put("rack", pld.rack)]
-    # Another user can move or delete the folder, so only a change by the script goes.
+    # Another user can change the handle, so only a change by the script goes.
     held = task._internal if isinstance(task, JSONConfigMixin) else task
-    if isinstance(held, Task) and held.channel_group != held._stored_channel_group:
-        folder = held.channel_group
-        actions.append(put("channel_group", None if folder is None else str(folder)))
+    if isinstance(held, Task) and held.handle != held._stored_handle:
+        actions.append(put("handle", held.handle))
     # The config goes last, since it moves the task to the rack of its devices.
     return [*actions, put("config", pld.config)]
 
@@ -558,6 +557,27 @@ class TareMixin:
         )
 
 
+class GivenRates(TypedDict, total=False):
+    """The rates of a read task that the caller set."""
+
+    sample_rate: Rate
+    stream_rate: Rate
+
+
+def given_rates(
+    sample_rate: CrudeRate | None, stream_rate: CrudeRate | None
+) -> GivenRates:
+    """Returns the rates that are not None, so that the config of a read task fits the
+    default of the other one to them.
+    """
+    rates = GivenRates()
+    if sample_rate is not None:
+        rates["sample_rate"] = Rate(sample_rate)
+    if stream_rate is not None:
+        rates["stream_rate"] = Rate(stream_rate)
+    return rates
+
+
 class JSONConfigMixin[C: BaseModel](Protocol):
     TYPE: ClassVar[str]
     _internal: Task
@@ -574,6 +594,13 @@ class JSONConfigMixin[C: BaseModel](Protocol):
         self.config = config_t.model_validate(internal.config)
         return True
 
+    def _validate_save(self) -> None:
+        """Checks the rules of the config that a stored task can break, so a load does
+        not check them.
+        """
+        if isinstance(self.config, ReadConfig):
+            self.config.validate_save()
+
     @property
     def name(self) -> str:
         return self._internal.name
@@ -586,7 +613,11 @@ class JSONConfigMixin[C: BaseModel](Protocol):
 
     @override
     def to_payload(self) -> Payload:
-        """Implements the Protocol interface."""
+        """Implements the Protocol interface.
+
+        :raises ValidationError: If the config breaks a rule that a save checks.
+        """
+        self._validate_save()
         pld = self._internal.to_payload()
         pld.config = to_jsonable_python(self.config, by_alias=True, exclude_none=True)
         return pld
@@ -605,6 +636,7 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
+    _channels: channel.Retriever
     _statuses: status_.Client
     instrumentation: Instrumentation = NOOP
 
@@ -614,12 +646,14 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
+        channel_retriever: channel.Retriever,
         status_client: status_.Client,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
+        self._channels = channel_retriever
         self._statuses = status_client
         self.instrumentation = instrumentation
 
@@ -720,7 +754,7 @@ class Client:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
-            rack = self._racks.retrieve_embedded_rack(prefix).key
+            rack = self._racks.retrieve_embedded(prefix).key
         pld.rack = rack
         return pld
 
@@ -731,9 +765,9 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does, and its channel folder when the
-        script changed it. The Core makes a channel for each enabled entry of the config
-        that has none, in the same step: when one part fails, the Core keeps none of it.
+        the name, rack, and config of a task that does, and its handle when the script
+        changed it. The Core makes a channel for each enabled entry of the config that
+        has none, in the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -755,6 +789,131 @@ class Client:
         res = self._client.send("/task/provision", req, _ProvisionResponse)
         task.set_internal(self.sugar([res.task])[0])
         return task
+
+    @overload
+    def change_source(
+        self,
+        channel: channel.Key | str | channel.Payload,
+        address: int | str,
+        *,
+        device: UUID | str | None = None,
+        from_address: str | None = None,
+        from_device: UUID | str | None = None,
+        task: Key | None = None,
+        project: project_.Lookup | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> SourceChanges: ...
+
+    @overload
+    def change_source(
+        self,
+        channel: Sequence[SourceChange],
+        *,
+        project: project_.Lookup | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> SourceChanges: ...
+
+    def change_source(
+        self,
+        channel: channel.Key | str | channel.Payload | Sequence[SourceChange],
+        address: int | str | None = None,
+        *,
+        device: UUID | str | None = None,
+        from_address: str | None = None,
+        from_device: UUID | str | None = None,
+        task: Key | None = None,
+        project: project_.Lookup | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> SourceChanges:
+        """Changes where a channel gets its values, or where an output sends them: to
+        another place on the same device, or on another device of the same type. The
+        channel keeps its name, its data, and every plot and schematic that shows it.
+        The Core makes all the changes or none.
+
+        On another device, the channel joins the task that uses the device. When no task
+        does, it gets a new task with the same settings, or its task changes its device
+        if all the channels of the task go there.
+
+        :param channel: The channel, by its path, key, or payload. For several channels
+            at once, a list of changes. They can take the places of each other.
+        :param address: The place on the device to go to: a port such as "AIN9" on a
+            LabJack or "ai9" on an NI device, an entry of an EtherCAT device, a
+            register, a tag, or a node ID. For a port with a number, the number alone is
+            enough.
+        :param device: The name or the key of the device to go to. Defaults to the
+            device that the channel is on now.
+        :param from_address: The address that the channel leaves. Only a channel that
+            tasks use at several addresses needs it.
+        :param from_device: The name or the key of the device that the channel leaves.
+            Only a channel that tasks use on several devices needs it.
+        :param task: The key of the task that takes the channel, when several tasks use
+            the device.
+        :param project: The project to read each path in: its key, its name, or the
+            project. Without it, a path that several projects hold fails with a
+            MultipleFoundError.
+        :param swap: Whether a channel that is at the address goes to the one that this
+            channel leaves. Without it, an address in use is an error.
+        :param dry_run: Whether to return what would change, and change nothing.
+        :param deploy: Whether to deploy and restart the running tasks that changed, so
+            that the change takes effect. Without it, they use the old source until
+            their next start.
+        :returns: The entries that moved, and the tasks that the Core made or emptied.
+        :raises NotFoundError: If no channel has the key or the path.
+        :raises MultipleFoundError: If several projects hold a channel at a path, and no
+            project is given.
+        :raises ValidationError: If an address is in use or does not fit the channel, or
+            if no device has the name. Also if the Core refuses to deploy a task: the
+            sources then stay changed, and no task stops.
+        :raises RuntimeError: If the Driver fails to start a task. The sources stay
+            changed.
+        """
+        if isinstance(channel, Sequence) and not isinstance(channel, str):
+            changes = list(channel)
+        elif address is None:
+            raise TypeError("change_source needs the new address of the channel")
+        else:
+            changes = [
+                SourceChange(
+                    channel=channel,
+                    address=address,
+                    device=device,
+                    from_address=from_address,
+                    from_device=from_device,
+                    task=task,
+                )
+            ]
+        res = self._client.send(
+            "/task/change-source",
+            to_request(
+                self._channels.in_project(project),
+                changes,
+                swap=swap,
+                dry_run=dry_run,
+            ),
+            SourceChanges,
+        )
+        if deploy and not dry_run:
+            self._deploy(res)
+        return res
+
+    def _deploy(self, changes: SourceChanges) -> None:
+        """Deploys the tasks to start, then stops and starts the tasks. Each step goes
+        one task at a time, because two deploys can want one name for a new channel, and
+        a task lets go of a channel before the next one takes it.
+        """
+        for key in changes.deploy:
+            req = _ProvisionRequest(key=key)
+            self._client.send("/task/provision", req, _ProvisionResponse)
+        commands = [NewCommand(task=k, type="stop") for k in changes.stop]
+        commands += [NewCommand(task=k, type="start") for k in changes.deploy]
+        for command in commands:
+            _raise_if_failed(self.execute_commands_sync([command])[0])
 
     def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
         """Sends commands to tasks and does not wait for the Driver to answer.
@@ -867,6 +1026,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -890,6 +1050,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -913,6 +1074,31 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        type: filter.StringInput = ...,
+        rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        internal: filter.BoolInput = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Task: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -939,6 +1125,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
@@ -983,9 +1170,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a task
         must match every field. A plain ``key``, by position or by keyword, or a plain
-        ``name`` returns one task.
+        ``handle`` or ``name`` returns one task.
 
         :param key: Keeps tasks with this key.
+        :param handle: Keeps tasks with this handle.
         :param name: Keeps tasks with this name.
         :param type: Keeps tasks of this type.
         :param rack: Keeps tasks on this rack.
@@ -1012,8 +1200,9 @@ class Client:
         :param include_status: Whether to populate each task's status. Tasks come
             back with a null status when false.
         :param one: Returns one task for any filter.
-        :returns: One task for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of tasks. The list leaves out keys that do not exist.
+        :returns: One task for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of tasks. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one task is wanted and none matches.
         :raises MultipleFoundError: If one task is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one task is wanted
@@ -1043,9 +1232,9 @@ class Client:
         return [
             Task(
                 key=t.key,
+                handle=t.handle,
                 rack=t.rack,
                 project=t.project,
-                channel_group=t.channel_group,
                 name=t.name,
                 type=t.type,
                 config=t.config,
@@ -1053,7 +1242,7 @@ class Client:
                 tares=t.tares,
                 internal=t.internal,
                 status=t.status,
-                _stored_channel_group=t.channel_group,
+                _stored_handle=t.handle,
                 _frame_client=self._frame_client,
                 _status_client=self._statuses,
             )

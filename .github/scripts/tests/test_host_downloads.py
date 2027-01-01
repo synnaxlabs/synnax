@@ -24,6 +24,7 @@ CONTROL = ROOT / "infra" / "runner-fleet" / "control_provision.sh"
 AGENT = ROOT / "scripts" / "runners" / "agent_install.sh"
 WINDOWS_AGENT = ROOT / "scripts" / "runners" / "agent_install.ps1"
 CORE = ROOT / "scripts" / "runners" / "core.ps1"
+SCRATCH = ROOT / "scripts" / "runners" / "nvme-scratch.ps1"
 IMAGE = ROOT / "infra" / "runner-images" / "install_windows.ps1"
 IMAGE_TEST = ROOT / "infra" / "runner-images" / "test_windows.ps1"
 ZSTD = ROOT / ".github" / "actions" / "setup-zstd" / "action.yaml"
@@ -227,6 +228,19 @@ class TestRunnerImage:
         assert f"zstandard --version={versions['Zstd']}." in ZSTD.read_text()
         python = (ROOT / ".python-version").read_text().strip()
         assert versions["Python"].startswith(f"{python}.")
+
+    def test_should_keep_bazelisk_out_of_its_wrapper_folder(self) -> None:
+        folder = re.search(r"^\$Tools = '(.*)'$", IMAGE.read_text(), re.MULTILINE)
+        assert folder is not None
+        assert folder[1].rpartition("\\")[2].lower() != "tools"
+
+    def test_should_put_bazel_in_the_folder_on_the_fast_disk(self) -> None:
+        base = re.search(
+            r"'startup --output_base=(.*)'$", IMAGE.read_text(), re.MULTILINE
+        )
+        assert base is not None
+        link = base[1].replace("/", "\\")
+        assert f"@('{link}', 'D:" in SCRATCH.read_text()
 
     @pytest.mark.parametrize("script", [IMAGE, IMAGE_TEST])
     def test_should_have_no_image_builder_variable(self, script: Path) -> None:

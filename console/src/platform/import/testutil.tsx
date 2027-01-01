@@ -14,6 +14,7 @@ import { expect } from "vitest";
 
 import { use } from "@/platform/import/import";
 import { findLastButton, renderModalOpener } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { CaptureStatuses, fakePickedFile, interceptFilePicker } from "@/testutil";
 
 /** A file to pick: its name and its text. */
@@ -35,7 +36,7 @@ export const pickFiles = async (
   const picker = interceptFilePicker();
   await renderModalOpener(use, [proj.key], {
     client,
-    preloadedState: { project: { version: 0, selected: proj.key } },
+    preloadedState: { project: createActiveState(proj) },
     extra: <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
   });
   await waitFor(() => expect(picker.lastInput()).toBeDefined());

@@ -7,18 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  DisconnectedError,
-  type project,
-  query,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { type reference, schematic } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { strings, xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, RefObject } from "react";
+import * as z from "zod";
 
+import { Clipboard } from "@/clipboard";
 import {
   containerOf,
   type Items,
@@ -27,34 +23,34 @@ import {
   take,
 } from "@/schematic/copy/items";
 import { Group } from "@/schematic/group";
-import { useEdit, useRead, useSingleDispatch } from "@/schematic/queries";
+import { useEdit, useInsert, useRead } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
-import { Text } from "@/text";
 import type { Diagram } from "@/vis/diagram";
 
-// The "web " prefix is required: Chrome silently drops custom MIME types from
-// the clipboard without it.
-const MIME = "web application/synnax-schematic+json";
+const MIME = `${Clipboard.MIME_PREFIX}schematic+json`;
 const VERSION = 2;
 
-interface Payload extends Items {
+interface Payload extends Items, Partial<reference.Carried> {
   version: number;
   /** anchor is the mean position of the nodes, which a paste puts at the cursor. */
   anchor: xy.XY;
   /** configs is always empty, but a v0.62 Console cannot paste without it. */
   configs: Record<string, never>;
-  /** looks holds what a paste draws for a text style that it cannot use. */
-  looks?: Text.Looks;
 }
 
-const createPayload = (items: Items, looks: Text.Looks): Payload => {
+const itemsZ: z.ZodType<Items> = z.object({
+  nodes: schematic.nodeZ.array(),
+  edges: schematic.edgeZ.array(),
+});
+
+const createPayload = (items: Items, carried: reference.Carried): Payload => {
   const { nodes } = items;
   const sum = nodes.reduce((at, n) => xy.translate(at, n.position), xy.ZERO);
   return {
     version: VERSION,
     ...items,
+    ...carried,
     configs: {},
-    looks,
     anchor: xy.scale(sum, 1 / Math.max(nodes.length, 1)),
   };
 };
@@ -67,48 +63,6 @@ const parsePayload = (raw: string): Payload | null => {
   } catch {
     return null;
   }
-};
-
-/**
- * @returns the items of the payload as the project can hold them. A text style that it
- * cannot use becomes its size and weight. A named color or a text style that nothing
- * knows, as in a copy from another Core, goes, and the item takes its default.
- * @throws {ZodError} if the config of an item is not valid.
- */
-const fit = async (
-  client: Client,
-  { nodes, edges, looks }: Payload,
-  project?: project.Key,
-): Promise<Items> => {
-  const pasteText = (ref: query.NamedRef) => Text.pasteRef(client, ref, project, looks);
-  const keys = new Set<string>();
-  query.mapNamed([nodes, edges], (ref) => {
-    if (pasteText(ref) == null) keys.add(ref.key);
-    return ref;
-  });
-  const held = new Set<string>();
-  if (keys.size > 0) {
-    const where = { key: { in: [...keys] } };
-    const records = await Promise.all([
-      client.colors.retrieve({ where }),
-      client.textStyles.retrieve({ where }),
-    ]);
-    records.flat().forEach(({ key }) => held.add(key));
-  }
-  const fitted = query.mapNamed(
-    { nodes, edges },
-    (ref) => pasteText(ref) ?? (held.has(ref.key) ? ref : undefined),
-  );
-  return {
-    nodes: fitted.nodes.map((n) => ({
-      ...n,
-      config: schematic.nodeConfigZ.parse(n.config),
-    })),
-    edges: fitted.edges.map((e) => ({
-      ...e,
-      config: schematic.edgeConfigZ.parse(e.config),
-    })),
-  };
 };
 
 export interface UseClipboardParams extends SelectionParams {
@@ -133,13 +87,15 @@ export const useClipboard = ({
   selected,
   onSelect,
   sizeOf,
+  boxOf,
   container,
 }: UseClipboardParams): UseClipboardReturn => {
   const client = Synnax.use();
   const read = useRead();
   const edit = useEdit();
-  const dispatch = useSingleDispatch();
+  const insert = useInsert();
   const handleError = Status.useErrorHandler();
+  const fit = Clipboard.useFit();
   const { remember, isCutting, ...triggers } = clipboard.useTriggers({
     mime: MIME,
     container,
@@ -155,7 +111,9 @@ export const useClipboard = ({
     const { nodes, edges } = items;
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
-    const json = JSON.stringify(createPayload(items, Text.looksIn(client, items)));
+    const json = JSON.stringify(
+      createPayload(items, client.references.copy(itemsZ, items)),
+    );
     const text = `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`;
     e.clipboardData.setData(MIME, json);
     e.clipboardData.setData("text/plain", text);
@@ -179,19 +137,26 @@ export const useClipboard = ({
 
   const onPaste: Diagram.ClipboardHandler = (e, cursor) => {
     const payload = parsePayload(e.clipboardData.getData(MIME));
-    if (payload == null) return;
+    const s = read();
+    if (payload == null || s == null) return;
     e.preventDefault();
     handleError(async () => {
-      if (client == null)
-        throw new DisconnectedError("Cannot paste: no Core connected.");
-      const items = await fit(client, payload, read()?.project);
+      const { nodes, edges, anchor, ...carried } = payload;
+      const nodeKeys = nodes.map(({ key }) => key);
+      const items = await fit({
+        schema: itemsZ,
+        // The warning must not name a channel of a line that place leaves behind.
+        value: take({ nodes, edges }, nodeKeys, "between"),
+        project: s.project,
+        carried,
+      });
       const { actions, keys } = place({
         items,
-        offset: xy.sub(cursor, payload.anchor),
-        parentOf: containerOf(read()?.nodes ?? [], sizeOf),
+        offset: xy.sub(cursor, anchor),
+        parentOf: containerOf(read()?.nodes ?? [], { sizeOf, boxOf }),
       });
       if (actions.length === 0) return;
-      dispatch(actions);
+      insert(actions);
       onSelect(keys);
     }, "Failed to paste");
   };

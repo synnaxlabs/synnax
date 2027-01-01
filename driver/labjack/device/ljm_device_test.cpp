@@ -12,6 +12,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -38,7 +39,13 @@ std::shared_ptr<ljm::API> open_fake_api() {
 
 /// @brief it should refuse a library that lacks a function, and name the function.
 TEST(LJMAPITest, testRefusesOldLibrary) {
-    const auto [api, err] = ljm::API::load("./driver/labjack/device/libold_ljm.so");
+    const std::string path = "./driver/labjack/device/libold_ljm.so";
+    // On macOS, AddressSanitizer can keep the redzones of a library that unloaded, and
+    // then reports a false overflow in the fake library that loads at its address. So
+    // this library stays loaded until the process ends.
+    static x::lib::Shared old_lib(path);
+    old_lib.load();
+    const auto [api, err] = ljm::API::load(path);
     ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
     EXPECT_THAT(err.data(), ::testing::HasSubstr("LJM_TCVoltsToTemp"));
     EXPECT_EQ(api, nullptr);

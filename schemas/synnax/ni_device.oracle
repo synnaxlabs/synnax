@@ -11,8 +11,10 @@ import "schemas/synnax/group"
 import "schemas/synnax/ni_chassis"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -28,21 +30,30 @@ Device struct {
         @doc value "uniquely identifies the device."
         @key
     }
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the device in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack          rack.Key        {
         @doc value     "is the key of the rack the device is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name          string          {
-        @doc value         "is a human-readable name for the device."
+    name          resource.Name   {
+        @doc value     "is a human-readable name for the device."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     serial        string?         {
         @doc value    """
@@ -158,6 +169,7 @@ Key = uuid {
 
 Where filter Device {
     key
+    handle
     name
     serial
     resource_name

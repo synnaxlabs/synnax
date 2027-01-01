@@ -36,8 +36,6 @@ export interface Node {
   focus: RefObject<Element | null> | null;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
-  /** The name of the area, such as the type of a tab. */
-  name: RefObject<string | undefined>;
 }
 
 /**
@@ -71,7 +69,6 @@ const INERT: AreaContextValue = {
     overlay: false,
     focus: null,
     mounted: { current: 0 },
-    name: { current: undefined },
   },
   provide: () => () => {},
   show: () => () => {},
@@ -133,11 +130,6 @@ export interface AreaProps extends PropsWithChildren {
    * inside the area shows.
    */
   focus?: RefObject<Element | null>;
-  /**
-   * The name of the area, such as "Schematic". A list of keys, such as a shortcut
-   * sheet, groups the commands of the area under it.
-   */
-  name?: string;
 }
 
 /**
@@ -152,13 +144,11 @@ export const Area = ({
   keysActive = true,
   overlay = false,
   focus,
-  name,
   children,
 }: AreaProps): ReactElement => {
   const parent = useAreaContext();
   const activeRef = useSyncedRef(active);
   const keysActiveRef = useSyncedRef(keysActive);
-  const nameRef = useSyncedRef(name);
   const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
     node: {
@@ -169,7 +159,6 @@ export const Area = ({
       overlay,
       focus: focus ?? null,
       mounted,
-      name: nameRef,
     },
     provide: parent.provide,
     show: parent.show,

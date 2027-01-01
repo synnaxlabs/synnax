@@ -195,6 +195,7 @@ var _ = Describe("Session", func() {
 						ctx,
 						l.ImEx,
 						l.Channel,
+						l.Resource,
 						tx,
 						session.File{Text: file, Options: imex.ImportOptions{
 							Filename:      "Manifold.json",

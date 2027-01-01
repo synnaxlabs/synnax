@@ -9,7 +9,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs Bazel in driver/linux.Dockerfile, so Linux binaries need glibc 2.35 at most.
+# Runs Bazel in driver/linux.Dockerfile, so Linux binaries need glibc 2.39 at most.
 # Usage: bazel_glibc_floor.sh <bazel command> [args...]
 #
 # DRIVER_BUILDER_IMAGE names the image of the Dockerfile, pinned by digest, and GH_TOKEN
@@ -49,12 +49,12 @@ for attempt in 1 2 3 4 5; do
     sleep $((attempt * 10))
 done
 # The image joins every action key, so the remote cache never serves a tool that a host
-# build linked against a newer glibc, or an LTO object from another GCC. NI Linux
-# Real-Time ships an older libstdc++ than GCC 13, so binaries link libstdc++ and libgcc
-# statically. Bazel's toolchain names -lstdc++ itself, so -static-libstdc++ alone has
-# no effect. An -O3 compile of a Driver file takes up to 2 GB, so eight at once fill the
-# 16 GB of an Ubuntu build bot. Bazel rates a compile at a fixed small amount of memory,
-# so only --jobs limits them.
+# build linked against a newer glibc, or an LTO object from another GCC. Binaries link
+# libstdc++ and libgcc statically, so they do not depend on the copies that a system
+# ships. Bazel's toolchain names the library itself, so -static-libstdc++ alone has no
+# effect. An -O3 compile of a Driver file takes up to 2 GB, so eight at once fill the 16
+# GB of an Ubuntu build bot. Bazel rates a compile at a fixed small amount of memory, so
+# only --jobs limits them.
 docker run --rm --init --name "$name" --user "$(id -u):$(id -g)" \
     --env HOME="$root" --env USER=runner \
     --volume "$PWD:$PWD" --volume "$root:$root" --workdir "$PWD" "$image" \

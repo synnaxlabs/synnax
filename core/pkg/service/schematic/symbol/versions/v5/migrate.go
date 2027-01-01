@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/selector"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
@@ -430,3 +431,11 @@ func colorPaint(c xcolor.Color) *Paint {
 		Variant: color.FixedRef{Value: c},
 	}}}
 }
+
+// NameMigration corrects the name of each stored symbol that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Symbol",
+	func(s *Symbol) string { return s.Name },
+	func(s *Symbol, name string) { s.Name = name },
+)

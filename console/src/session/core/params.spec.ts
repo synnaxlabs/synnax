@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Runtime } from "@/session/runtime";
@@ -48,7 +49,7 @@ describe("reachParamsOf", () => {
     mocks.tlsProxy = PROXY;
     expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true })).toEqual({
       ...ADDRESS,
-      tlsProxy: PROXY,
+      tlsProxy: `${PROXY}/cnsa2`,
     });
   });
 
@@ -68,7 +69,7 @@ describe("reachParamsOf", () => {
     mocks.tlsProxy = PROXY;
     expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true, ca: CA })).toEqual({
       ...ADDRESS,
-      tlsProxy: PROXY,
+      tlsProxy: `${PROXY}/cnsa2`,
     });
   });
 });
@@ -110,11 +111,13 @@ describe("proxyStatusOf", () => {
   });
 });
 
-describe("proxyReasonOf", () => {
+describe("useProxyReason", () => {
   afterEach(() => {
     mocks.tlsProxyError = undefined;
   });
 
+  const reason = () =>
+    renderHook(() => Core.useProxyReason({ cnsa2: true })).result.current;
   const FILE = { path: "/etc/ca.pem", variable: "SYNNAX_CLIENT_CA_CERT" };
   const START = { text: "The Console's CNSA 2.0 proxy did not start. " };
   const END = { text: " Restart the Console after you fix it." };
@@ -126,7 +129,7 @@ describe("proxyReasonOf", () => {
 
   it("should name a missing CA file", () => {
     mocks.tlsProxyError = { kind: "missing", ...FILE, error: "not found" };
-    expect(Core.proxyReasonOf({ cnsa2: true })).toEqual([
+    expect(reason()).toEqual([
       START,
       { text: "The CA file " },
       ...FILE_PARTS,
@@ -138,13 +141,45 @@ describe("proxyReasonOf", () => {
 
   it("should give the cause of a CA file the Console cannot read", () => {
     mocks.tlsProxyError = { kind: "unreadable", ...FILE, error: "bad base64." };
-    expect(Core.proxyReasonOf({ cnsa2: true })).toEqual([
+    expect(reason()).toEqual([
       START,
       { text: "The Console cannot read the CA file " },
       ...FILE_PARTS,
       { text: " names: bad base64." },
       END,
     ]);
+  });
+
+  describe("a file that the Console cannot use", () => {
+    const path = "C:\\data\\fips.dll";
+
+    it.each(["Access is denied.", "Access is denied"])(
+      "should name the step and the path for the error %s",
+      (error) => {
+        mocks.tlsProxyError = { kind: "file", step: "write to", path, error };
+        expect(reason()).toEqual([
+          START,
+          { text: "The Console cannot write to " },
+          { text: path, code: true },
+          { text: " because of this error: Access is denied." },
+          END,
+        ]);
+      },
+    );
+
+    it("should give plain text to the status", () => {
+      mocks.tlsProxyError = {
+        kind: "file",
+        step: "write to",
+        path,
+        error: "Access is denied.",
+      };
+      expect(Core.proxyStatusOf({ cnsa2: true })?.description).toEqual(
+        "The Console's CNSA 2.0 proxy did not start. The Console cannot write to " +
+          `${path} because of this error: Access is denied. Restart the Console ` +
+          "after you fix it.",
+      );
+    });
   });
 
   it("should give the error of another failure", () => {

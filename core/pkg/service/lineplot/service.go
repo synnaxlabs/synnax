@@ -103,7 +103,9 @@ type Service struct {
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, *LinePlot]
 	indexes indexes
-	state   *actions.State[Key, Action]
+	// channels finds the line plots that use a channel.
+	channels *gorp.KeyReference[Key, *LinePlot, channel.Key]
+	state    *actions.State[Key, Action]
 }
 
 // OpenService instantiates a new line plot service using the provided configurations.
@@ -121,6 +123,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}
+	s.channels = s.channelsReference()
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *LinePlot]{
@@ -129,7 +132,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Indexes: s.indexes.all(),
 		References: append(
 			s.indexes.references(),
-			s.channelsReference(),
+			s.channels,
 		),
 		Migrations: newMigrations(),
 		// A named color delete, or a retarget, rewrites the line plot outside any line
@@ -185,6 +188,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 		color:      s.cfg.Color,
 		ranger:     s.cfg.Ranger,
@@ -199,6 +203,11 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored line plot with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of line plots.

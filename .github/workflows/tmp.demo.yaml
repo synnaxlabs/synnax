@@ -9,7 +9,7 @@ jobs:
     uses: ./.github/workflows/build.manager.yaml
     with:
       os: macos
-      version: 0.900.6
+      version: 0.900.8
   repack:
     needs: tool
     runs-on: macos-latest
@@ -24,9 +24,9 @@ jobs:
           mkdir files out
           tar -xzf tool/manager.tar.gz -C files
           app="files/Synnax Core Manager.app"
-          for version in 0.900.6 0.900.7; do
+          for version in 0.900.8 0.900.9; do
             printf '%s' "$version" > "$app/Contents/Resources/version"
-            sed -i '' "s|<string>0.900.6</string>|<string>$version</string>|" "$app/Contents/Info.plist"
+            sed -i '' "s|<string>0.900.8</string>|<string>$version</string>|" "$app/Contents/Info.plist"
             grep -F "<string>$version</string>" "$app/Contents/Info.plist"
             codesign --force --deep --sign - "$app"
             codesign --verify --strict "$app"
@@ -45,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
-      - run: .github/scripts/stamp_versions.sh ts 0.900.6
+      - run: .github/scripts/stamp_versions.sh ts 0.900.8
       - run: pnpm exec turbo build-vite --filter @synnaxlabs/console
         env:
           SYNNAX_TS_ENV: prod
@@ -80,7 +80,7 @@ jobs:
       - run: |
           mkdir -p core/pkg/console/dist cores packages
           tar -xzf parts/console-web.tar.gz -C core/pkg/console/dist
-          for version in 0.900.6 0.900.7; do
+          for version in 0.900.8 0.900.9; do
             cp "parts/manager-$version.tar.gz" core/pkg/manager/assets/manager.tar.gz
             (cd core && ./require-assets.sh && ./go.sh build \
               -ldflags="-w -s -X github.com/synnaxlabs/synnax/pkg/version.version=$version" \

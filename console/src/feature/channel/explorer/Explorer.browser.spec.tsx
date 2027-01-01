@@ -50,16 +50,22 @@ import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
-import { createTabWrapper } from "@/platform/view/testutil";
+import { createTabWrapper, createTestView } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
   captureBrowserDownloads,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
+  expectNear,
+  getBySelector,
+  getCaret,
   openSubmenu,
+  pickOption,
   renderLazy,
   resolveFocusedTab,
   type TestStore,
+  textLeftOf,
   uniqueToken,
 } from "@/testutil";
 
@@ -164,16 +170,13 @@ const createGrouped = async (): Promise<Grouped> => {
 const createView = async (
   grouping: view.ChannelGrouping,
   where?: channel.Where,
-): Promise<view.View> => {
-  const created = await client.views.create({
+): Promise<view.View> =>
+  await createTestView(client, {
     name: uniqueName("view"),
     type: "channel",
     where,
     grouping,
   });
-  onTestFinished(async () => await client.views.delete(created.key));
-  return created;
-};
 
 /** Creates a view of only the channels. */
 const createViewOf = async (
@@ -281,6 +284,23 @@ describe("channel explorer", () => {
         await findLine(loose),
       ];
       order.slice(1).forEach((item, i) => expect(isAbove(order[i], item)).toBe(true));
+    });
+
+    it("should line up a heading with the lines below it", async () => {
+      const { outer, inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createViewOf("folder", [zulu, alpha]));
+      const name = `${outer.name}.${inner.name}`;
+      const heading = await findHeading(name, 2);
+      const line = await findLine(alpha);
+      expectNear(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
+      expectNear(
+        centerOf(getBySelector(heading, "svg")),
+        centerOf(getBySelector(line, "svg.lyra-icon")),
+      );
+      expectNear(
+        textLeftOf(within(heading).getByText(name)),
+        textLeftOf(within(line).getByText(alpha.name)),
+      );
     });
 
     it("should list the channels of a filter in the name order of the tree", async () => {
@@ -753,6 +773,22 @@ describe("channel explorer", () => {
     });
   });
 
+  describe("create", () => {
+    it("should open the channel dialog from its button", async () => {
+      await renderExplorer();
+      fireEvent.click(await screen.findByRole("button", { name: "Create channel" }));
+      expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
+    });
+
+    it("should offer nothing to create when no channel matches a search", async () => {
+      await renderExplorer();
+      search(uniqueName("absent"));
+      const empty = (await screen.findByText("No channels match")).parentElement;
+      assertDefined(empty);
+      expect(within(empty).queryByText("Create channel")).toBeNull();
+    });
+  });
+
   describe("line", () => {
     it("should open the page of the channel on a plain click", async () => {
       const ch = await createVirtualChannel(client);
@@ -799,10 +835,7 @@ describe("channel explorer", () => {
       fireEvent.contextMenu(await findLine(first));
       await screen.findByText("Move to folder");
       const folders = await openSubmenu("Move to folder");
-      fireEvent.change(within(folders).getByPlaceholderText("Search folders..."), {
-        target: { value: folder.name },
-      });
-      fireEvent.click(await within(folders).findByText(folder.name));
+      await pickOption(folder.name, "Search folders...", folders);
       await waitFor(() => expect(screen.queryByText("Reload Console")).toBeNull());
       await waitFor(async () => {
         const moved = await client.channels.retrieve(channels.map(({ key }) => key));
@@ -1028,10 +1061,7 @@ describe("channel explorer", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
       fireEvent.click(await screen.findByRole("menuitem", { name: "Folder" }));
       const picker = await screen.findByRole("dialog", { name: "Folders" });
-      fireEvent.change(within(picker).getByPlaceholderText("Search folders..."), {
-        target: { value: outer.name },
-      });
-      fireEvent.click(await within(picker).findByText(outer.name));
+      await pickOption(outer.name, "Search folders...", picker);
       const list = await screen.findByRole("list", { name: "Channels" });
       await waitFor(() =>
         expect(
@@ -1107,7 +1137,7 @@ describe("channel explorer", () => {
       const { output, description } = await createFailedCalculation(client);
       await renderExplorer(await createView("none"));
       search(output.name);
-      await findLine(output);
+      await waitFor(() => expect(listed()).toEqual([output.name]));
       const indicator = await waitFor(() => {
         const icon = screen
           .getByRole("listitem", { name: output.name })
@@ -1136,6 +1166,7 @@ describe("channel explorer", () => {
       expect(read.payload.calculation).toBeUndefined();
       await renderExplorer(await createView("none"), { viewer: reader });
       search(output.name);
+      await waitFor(() => expect(listed()).toEqual([output.name]));
       const line = await findLine(output);
       await waitFor(() =>
         expect(line.querySelector(".lyra-icon--calculation")).not.toBeNull(),

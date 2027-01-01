@@ -53,17 +53,33 @@ struct Value {
 
 class State;
 
-/// @brief multiplies v by up, or divides it by down. A whole factor keeps an integer
-/// exact.
+/// @brief multiplies v by up, or divides it by down. A whole factor that T holds keeps
+/// an integer exact, and a product that does not fit T wraps. For another factor, an
+/// integer stops at the bounds of T.
 template<typename T>
 T scale_input(const T v, const double up, const double down) {
-    const auto whole = [](const double factor) {
-        return std::trunc(factor) == factor &&
-               factor <= static_cast<double>(std::numeric_limits<T>::max());
+    constexpr bool integral = std::is_integral_v<T>;
+    // The first power of two above an integer T, which a double holds exactly.
+    const double limit = integral ? std::ldexp(1.0, std::numeric_limits<T>::digits)
+                                  : std::numeric_limits<double>::infinity();
+    const auto whole = [limit](const double factor) {
+        return std::trunc(factor) == factor && factor < limit;
     };
-    if (whole(up)) return v * static_cast<T>(up);
+    if (whole(up)) {
+        // Signed overflow is undefined, so an integer multiplies as unsigned.
+        if constexpr (integral)
+            return static_cast<T>(static_cast<uint64_t>(v) * static_cast<uint64_t>(up));
+        else
+            return v * static_cast<T>(up);
+    }
     if (whole(down)) return v / static_cast<T>(down);
-    return static_cast<T>(static_cast<double>(v) * up);
+    const double product = static_cast<double>(v) * up;
+    if constexpr (integral) {
+        using Limits = std::numeric_limits<T>;
+        if (product >= limit) return Limits::max();
+        if (product <= static_cast<double>(Limits::min())) return Limits::min();
+    }
+    return static_cast<T>(product);
 }
 
 /// @brief returns the period of the rate v, which an integer rounds, or 0 for 0.
@@ -245,9 +261,10 @@ public:
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const;
 
     /// @brief Checks if a series is truthy by examining its last element.
-    /// Empty series are falsy. A series with a last element of zero is falsy.
+    /// Empty series are falsy. A series with a last element of zero is falsy. A series
+    /// of bytes is falsy, since a value that is a series is never a condition.
     [[nodiscard]] static bool is_series_truthy(const x::telem::Series &series) {
-        if (series.empty()) return false;
+        if (series.empty() || series.data_type() == x::telem::BYTES_T) return false;
         const auto last_value = series.at(-1);
         return std::visit(
             []<typename T0>(const T0 &v) -> bool {

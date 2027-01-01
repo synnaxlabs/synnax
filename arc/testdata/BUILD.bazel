@@ -14,6 +14,12 @@ filegroup(
 )
 
 filegroup(
+    name = "flow_series",
+    srcs = ["flow_series.json"],
+    visibility = ["//arc/cpp/runtime:__pkg__"],
+)
+
+filegroup(
     name = "runtime_errors",
     srcs = ["runtime_errors.json"],
     visibility = ["//arc/cpp/runtime/wasm:__pkg__"],

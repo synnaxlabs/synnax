@@ -45,6 +45,21 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 	return c, true
 }
 
+// Converts reports whether from and to name one unit, or two that values convert
+// between. Text that names no unit that Synnax knows is one unit only with itself.
+func Converts(from, to string) bool {
+	if from = Normalize(from); from == Normalize(to) {
+		return true
+	}
+	f, okF := Find(from)
+	t, okT := Find(to)
+	if !okF || !okT {
+		return false
+	}
+	_, ok := NewConversion(f, t)
+	return ok
+}
+
 func (c Conversion) value(v float64) float64 {
 	return (v-c.from)*c.up/c.down + c.to
 }

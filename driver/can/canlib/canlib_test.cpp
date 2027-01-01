@@ -267,7 +267,7 @@ TEST_F(CanlibTest, FailsWhenChannelTakesNoSettings) {
     this->expect_refused(
         props(),
         transport::UNREACHABLE_ERROR,
-        NAME + ": failed to set up: CANlib text -1"
+        "Interface " + NAME + ": failed to set up: CANlib text -1"
     );
 }
 
@@ -327,7 +327,8 @@ TEST_F(CanlibTest, RefusesBitrateThatCanlibRefuses) {
     this->expect_refused(
         bus,
         transport::CONFIG_ERROR,
-        NAME + ": failed to set the bitrate to 2000000 bit/s: CANlib text -1"
+        "Interface " + NAME +
+            ": failed to set the bitrate to 2000000 bit/s: CANlib text -1"
     );
 }
 
@@ -342,8 +343,9 @@ TEST_F(CanlibTest, RefusesBitrateThatControllerRounds) {
     this->expect_refused(
         bus,
         transport::CONFIG_ERROR,
-        NAME + " runs at 307692 bit/s when the Driver asks for 300000 bit/s. Change "
-               "the bitrate of the bus."
+        "Interface " + NAME +
+            " runs at 307692 bit/s when the Driver asks for 300000 bit/s. Change "
+            "the bitrate of the bus."
     );
 }
 
@@ -352,8 +354,9 @@ TEST_F(CanlibTest, RefusesDataBitrateOffTheClock) {
     this->expect_refused(
         fd_props(3'000'000),
         transport::CONFIG_ERROR,
-        NAME + " cannot run its CAN FD data phase at 3000000 bit/s. Change the data "
-               "bitrate of the bus."
+        "Interface " + NAME +
+            " cannot run its CAN FD data phase at 3000000 bit/s. Change the data "
+            "bitrate of the bus."
     );
 }
 
@@ -364,17 +367,33 @@ TEST_F(CanlibTest, RefusesModesThatAdapterLacks) {
     this->expect_refused(
         fd_props(),
         transport::CONFIG_ERROR,
-        NAME + " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."
+        "Interface " + NAME +
+            " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."
     );
     auto silent = props();
     silent.listen_only = true;
     this->expect_refused(
         silent,
         transport::CONFIG_ERROR,
-        NAME + " has no listen-only mode, but the bus is listen-only. Turn off "
-               "listen-only on the bus."
+        "Interface " + NAME +
+            " has no listen-only mode, but the bus is listen-only. Turn off "
+            "listen-only on the bus."
     );
     this->open();
+}
+
+/// @brief it should verify the modes of a bus with no handle on the channel.
+TEST_F(CanlibTest, VerifiesModesWithoutHandle) {
+    ASSERT_NIL(this->backend.verify(fd_props()));
+    this->fake.edit(this->leaf, [](auto &c) { c.capabilities = 0; });
+    const auto err = this->backend.verify(fd_props());
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "Interface " + NAME +
+            " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."
+    );
+    EXPECT_EQ(this->fake.handles(), 0U);
 }
 
 /// @brief it should make the controller of a listen-only bus silent, and make it normal
@@ -735,7 +754,10 @@ TEST_F(CanlibTest, ReportsDeadHandleAfterReplug) {
     Batch batch;
     const auto err = port->read(batch, TIMEOUT);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_EQ(err.data(), NAME + ": failed to read a frame: CANlib text -26");
+    EXPECT_EQ(
+        err.data(),
+        "Interface " + NAME + ": failed to read a frame: CANlib text -26"
+    );
     this->open();
 }
 

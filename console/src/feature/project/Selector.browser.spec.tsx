@@ -171,6 +171,7 @@ describe("Project.Selector", () => {
     fireEvent.contextMenu(await screen.findByText(target.name));
     expect(await screen.findByText("Rename")).toBeTruthy();
     for (const item of [
+      "Change handle",
       "Create line plot",
       "Create log",
       "Create table",
@@ -259,6 +260,7 @@ describe("Project.Selector", () => {
     await act(async () => {});
     for (const item of [
       "Rename",
+      "Change handle",
       "Create line plot",
       "Create schematic",
       "Import components",

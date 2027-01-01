@@ -35,8 +35,9 @@ TEST(Problems, Describes) {
         problems.warning("Received bad values"),
         (common::Warning{
             .message = "Received bad values",
-            .description = "pressure (Program:Main.P1): the controller has no such "
-                           "tag. temp (Temps[3]): it is a structure.",
+            .description =
+                "Channel pressure (Program:Main.P1): the controller has no such "
+                "tag. Channel temp (Temps[3]): it is a structure.",
         })
     );
 }
@@ -46,7 +47,7 @@ TEST(Problems, Counts) {
     Problems problems;
     for (int i = 0; i < 11; i++)
         problems.add("ch" + std::to_string(i), "Tag", MISSING);
-    const std::string last = "ch9 (Tag): the controller has no such tag.";
+    const std::string last = "Channel ch9 (Tag): the controller has no such tag.";
     EXPECT_TRUE(problems.warning("").description.ends_with(
         last + " 1 more channel has a problem."
     ));

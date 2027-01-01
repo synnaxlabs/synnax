@@ -7,14 +7,14 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
 import InstallerButton from "@/components/core/InstallerButton.astro";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 
 export const components = mdxOverrides;
 
@@ -228,7 +228,7 @@ data.
 
 - **Console app** -> the Console gets the matching release from its Core and shows
   **Update available**. Click it to update. The update needs no internet access. The
-  Core serves updates for macOS and Windows. On Linux, install the new release by hand.
+  Core serves updates for macOS and Windows.
 - **Console in a browser** -> updates with the Core.
 - **Standalone Drivers** -> install the new release on each computer. See
   [Install a standalone Driver](/reference/enterprise/driver/install).

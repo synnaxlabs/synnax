@@ -10,12 +10,15 @@
 package versions_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -249,6 +252,43 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Entry("v4 before the type", "testdata/import_v4.json"),
 	)
 
+	Describe("Units", func() {
+		// envelope returns the envelope of a file whose units are the JSON list units.
+		envelope := func(units string) imex.Envelope {
+			GinkgoHelper()
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(`{
+				"version": 5, "type": "arc-automation", "name": "a",
+				"source": {"mode": "text", "text": {"raw": "p > 50psi -> out"}},
+				"units": `+units+`
+			}`), &env)).To(Succeed())
+			return env
+		}
+
+		It("Should return each unit that the file names", func(ctx SpecContext) {
+			env := envelope(
+				`[{"channel": 7, "unit": "psi"}, {"channel": 8, "unit": ""}]`,
+			)
+			Expect(versions.DecodeUnits(env)).To(Equal([]v5.FileUnit{
+				{Channel: 7, Unit: "psi"}, {Channel: 8},
+			}))
+			a := MustSucceed(versions.DecodeImExEnvelope(ctx, env))
+			Expect(a.Base().Units).To(BeEmpty())
+		})
+
+		It("Should return none for a file from an older version", func() {
+			Expect(versions.DecodeUnits(LoadEnvelope("testdata/import_v0_state.json"))).
+				To(BeEmpty())
+			Expect(versions.DecodeUnits(LoadEnvelope("testdata/import_v4.json"))).
+				To(BeEmpty())
+		})
+
+		It("Should refuse units of another shape", func() {
+			Expect(versions.DecodeUnits(envelope(`{"psi": 7}`))).Error().
+				To(MatchError(ContainSubstring("units")))
+		})
+	})
+
 	It("Should drop the key on the wire", func(ctx SpecContext) {
 		Expect(decode(ctx, "testdata/import_v3.json").Base().Key).To(Equal(uuid.Nil()))
 	})
@@ -269,8 +309,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("arc version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring(`this Core supports "arc" up to version`)),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

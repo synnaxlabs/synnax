@@ -86,11 +86,8 @@ export const TextField = ({
   );
 };
 
-/** StyleFields edits the text style and the color of a label. */
-export const StyleFields = ({
-  path,
-}: Pick<Text.FormFieldsProps, "path">): ReactElement => (
-  <Text.FormFields path={path} fallback={Theming.use().colors.gray.l11} />
+const StyleFields = ({ path }: Pick<Text.FormFieldsProps, "path">): ReactElement => (
+  <Text.FormFields path={path} fallback={Theming.use().colors.text} />
 );
 
 export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement => (

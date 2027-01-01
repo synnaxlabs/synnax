@@ -31,6 +31,7 @@ func readPoints(c *ReadConfig) []config.Point {
 		}
 		base := ch.Base()
 		p := config.Point{
+			Entry:    base.Key,
 			Device:   config.DeviceID(base.Device, slave.ResourceID),
 			Disabled: base.Disabled,
 		}
@@ -54,6 +55,7 @@ func writePoints(c *WriteConfig) []config.Point {
 		}
 		base := ch.Base()
 		p := config.Point{
+			Entry:    base.Key,
 			Device:   config.DeviceID(base.Device, slave.ResourceID),
 			Disabled: base.Disabled,
 		}

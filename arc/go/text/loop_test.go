@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -118,16 +119,16 @@ var _ = Describe("Channel loops", func() {
 	}
 	newRoot := func() *symbol.Symbol {
 		loader := text.NewLoader(text.LoaderConfig{
-			Source: func(_ context.Context, path string) (text.Text, error) {
+			Source: func(_ context.Context, path string) (text.Module, error) {
 				src, ok := modules[path]
 				if !ok {
-					return text.Text{}, errors.Wrapf(
+					return text.Module{}, errors.Wrapf(
 						symbol.ErrModuleNotFound,
 						"%q",
 						path,
 					)
 				}
-				return text.Text{Raw: src}, nil
+				return text.Module{Text: text.Text{Raw: src}}, nil
 			},
 			Ambient: ambient,
 		})
@@ -177,7 +178,7 @@ var _ = Describe("Channel loops", func() {
 	expectNone := func(ctx SpecContext, source string) {
 		GinkgoHelper()
 		diag := analyze(ctx, source)
-		Expect(diag).To(BeEmpty(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	}
 
 	Describe("One flow", func() {
@@ -1079,7 +1080,7 @@ var _ = Describe("Channel loops", func() {
 			func(ctx SpecContext) {
 				parsed := MustSucceed(text.Parse(text.Text{Raw: twoBodies}))
 				_, diag := text.AnalyzeModule(ctx, parsed, newRoot())
-				Expect(*diag).To(BeEmpty(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			})
 
 		It("Should report a loop through one channel parameter",

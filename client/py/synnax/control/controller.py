@@ -21,6 +21,7 @@ from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
 from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan
 from synnax.timing import sleep
+from synnax.util import key_of
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
 from x.thread import AsyncThread
@@ -166,8 +167,11 @@ class Controller:
     def _resolve(self, ch: channel_.Key | str | channel_.Payload) -> channel_.Payload:
         """Resolves a channel by the key or path that acquired it, or by any other key
         or path from the Core, which it then keeps.
+
+        :raises ValidationError: If ch is a channel with no key.
         """
         if isinstance(ch, channel_.Payload):
+            key_of("channel", ch)
             return ch
         pld = self._channels.get(ch)
         if pld is None:

@@ -10,6 +10,7 @@
 import {
   type actions,
   DisconnectedError,
+  PathError,
   query,
   type rack,
   task,
@@ -420,6 +421,74 @@ describe("createDocumentForm", () => {
     });
   });
 
+  describe("linked fields", () => {
+    const ratesSchema = z.object({
+      name: z.string(),
+      config: z.object({ sampleRate: z.number(), streamRate: z.number() }),
+    });
+    const rates = deep.path<z.infer<typeof ratesSchema>>();
+    const useRatesForm = Flux.createDocumentForm<
+      task.Key,
+      task.Task,
+      typeof ratesSchema
+    >({
+      name: "Task",
+      schema: ratesSchema,
+      linked: [
+        {
+          paths: ["config.sampleRate", "config.streamRate"],
+          check: ({ value, issues }) =>
+            task.validateReadConfigStreamRate({ value: value.config, issues }),
+        },
+      ],
+      domain: (client) => client.tasks,
+      useEnsure,
+      toValues: ({ payload: { name, config } }) =>
+        ({ name, config }) as z.infer<typeof ratesSchema>,
+    });
+
+    const renderRates = async () => {
+      const t = await testRack.createTask({
+        name: `rates-${id.create()}`,
+        type: "opc_read",
+        config: { sampleRate: 50, streamRate: 25 },
+      });
+      const { result } = await renderHookSuspended(
+        () => useRatesForm({ query: { key: t.key } }),
+        { wrapper },
+      );
+      return { key: t.key, result };
+    };
+
+    it("should hold values that break the rule, then send them together", async () => {
+      const { key, result } = await renderRates();
+      const send = spyOnSend(formClient);
+      act(() => result.current.form.set(rates.config.sampleRate, 2));
+      expect(result.current.savable().config.sampleRate).toBe(50);
+      await act(async () => expect(await result.current.flush()).toBe(false));
+      expect(countDispatches(send, key)).toBe(0);
+      act(() => result.current.form.set(rates.config.streamRate, 1));
+      await act(async () => expect(await result.current.flush()).toBe(true));
+      expect(countDispatches(send, key)).toBe(1);
+      expect((await fetchStored(key)).config).toMatchObject({
+        sampleRate: 2,
+        streamRate: 1,
+      });
+    });
+
+    it("should send an edit to another field while it holds the values", async () => {
+      const { key, result } = await renderRates();
+      act(() => {
+        result.current.form.set(rates.config.sampleRate, 2);
+        result.current.form.set(rates.name, "Renamed");
+      });
+      await act(async () => expect(await result.current.flush()).toBe(false));
+      const stored = await fetchStored(key);
+      expect(stored.name).toBe("Renamed");
+      expect(stored.config).toMatchObject({ sampleRate: 50 });
+    });
+  });
+
   describe("a held value inside a list entry", () => {
     const renderHeldEntry = async () => {
       const t = await createTask({ alerts: TWO_ALERTS });
@@ -769,7 +838,7 @@ describe("createDocumentForm", () => {
         expect.objectContaining({
           variant: "error",
           name: t.name,
-          description: `Required. ${NEXT_STEP} name: required`,
+          description: `Required. ${NEXT_STEP} Name: required`,
         }),
       ]),
     );
@@ -874,6 +943,22 @@ describe("createDocumentForm", () => {
       expect((await fetchStored(t.key)).name).toBe("second");
     });
 
+    it("should keep the case of a name at the start of a refusal", async () => {
+      const t = await createTask();
+      const { result } = await renderWithToasts(t.key, async () => {
+        throw new PathError(["config"], new Error("ctr0 is in V"));
+      });
+      act(() =>
+        result.current.form.batch(() => result.current.form.set(path.name, "x")),
+      );
+      await act(async () => expect(await result.current.flush()).toBe(false));
+      await waitFor(() =>
+        expect(result.current.failures[0]?.description).toMatch(
+          /^ctr0 is in V\. Fix it/,
+        ),
+      );
+    });
+
     it("should drop an edit when beforeSend rejects", async () => {
       const t = await createTask();
       const { result } = await renderWithToasts(t.key, async () => {
@@ -889,7 +974,7 @@ describe("createDocumentForm", () => {
         expect(result.current.failures).toEqual([
           expect.objectContaining({
             name: t.name,
-            description: "The change was undone. not ready",
+            description: "The change was undone. Not ready",
           }),
         ]),
       );

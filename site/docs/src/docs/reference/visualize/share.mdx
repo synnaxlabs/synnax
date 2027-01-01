@@ -9,8 +9,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Note } from "@/components/note";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Synnax Core stores every [project](/reference/visualize/projects), panel, and
@@ -39,11 +39,19 @@ panel for yourself. See [panels and tabs](/reference/visualize/panels).
 2. Click <Icon.Link /> (**Copy link**), or select **Copy link**.
 3. Send the link to your colleague.
 
-A link copied in the Console app opens in the Console app, when your colleague has the
-same Core added. A link copied in a web browser is the address of the Core's Console. It
-opens in a web browser after your colleague logs in to that Core. A link to a
-visualization opens it as a tab in the project that your colleague has open. Synnax
-Desktop does not show **Copy link**.
+The link opens the
+[browser Console](/reference/enterprise/console#use-the-console-in-a-browser) that the
+Core serves, so your colleague does not need the Console app. It opens after your
+colleague logs in to that Core. A link to a visualization opens it as a tab in the
+project that your colleague has open. Synnax Desktop does not show **Copy link**.
+
+<Note.Note variant="info">
+  A link copied in the Console app holds the address that the app uses to connect to the
+  Core. If that address is `localhost`, the link opens only on your computer, and the
+  Console shows a warning. To share links, connect to the Core with an address that your
+  colleagues can reach. A browser cannot open a link to a Core that uses CNSA 2.0 key
+  exchange.
+</Note.Note>
 
 <Divider.Divider x />
 
@@ -142,8 +150,9 @@ An import always makes a new copy. It does not change the original, so importing
 same file two times makes two copies. Files from older versions of the Console also
 import.
 
-A file does not hold the ranges of a line plot, because they belong to the Core that
-made the file. After an import, add the ranges again.
+A file does not hold the ranges of a line plot or the range of a video view, because
+they belong to the Core that made the file. After an import, the plot has no ranges and
+the video view shows live video. Add the ranges again.
 
 <Note.Note variant="warning">
   A file names each channel by its path, such as `Plant.pt_01`. An import binds each

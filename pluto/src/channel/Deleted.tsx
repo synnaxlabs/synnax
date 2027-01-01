@@ -19,7 +19,7 @@ import { type destructor, primitive } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { retrieveDefinition } from "@/channel/aether/queries";
-import { useResult } from "@/channel/queries";
+import { createResultSelector } from "@/channel/queries";
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -27,12 +27,15 @@ import { telem } from "@/telem/aether";
 /** The text that a view shows in place of a channel that the Core deleted. */
 export const DELETED_TEXT = telem.DELETED_STATUS.message;
 
+// Selects nothing of the channel, so an edit of it does not render the caller again.
+const useResultExists = createResultSelector(() => true);
+
 /**
  * @returns true once the Core holds no channel with key, as after its delete. The zero
  * key is never deleted. A channel that the user cannot read is not deleted.
  */
 export const useDeleted = (key: channel.Key): boolean =>
-  Flux.isDeleted(useResult(primitive.isZero(key) ? null : { key }));
+  Flux.isDeleted(useResultExists(primitive.isZero(key) ? null : { key }));
 
 // Calls onChange with whether the Core holds no channel with key: once it knows, then
 // on each change. A failure other than a missing channel calls nothing.
@@ -70,8 +73,8 @@ const watchDeleted = (
 const NONE: ReadonlySet<channel.Key> = new Set();
 
 /**
- * @returns the keys of the channels that the Core no longer holds, as useDeleted reads
- * each of keys. keys can change in number.
+ * @returns the keys among keys whose channels the Core no longer holds, as useDeleted
+ * reads each. keys can change in number.
  */
 export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> => {
   const client = Synnax.use();
@@ -92,18 +95,12 @@ export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> =>
         }),
       ),
     );
-    return () => stops.forEach((stop) => stop());
+    return () => {
+      for (const stop of stops) stop();
+    };
   }, [client, watched]);
-  return deleted;
-};
-
-/**
- * @returns true once the Core holds no channel with one of keys, as useDeleted reads
- * each. keys can change in number.
- */
-export const useAnyDeleted = (keys: channel.Key[]): boolean => {
-  const deleted = useDeletedKeys(keys);
-  return keys.some((key) => deleted.has(key));
+  // The answers for keys that left stay in deleted.
+  return new Set(watched.filter((key) => deleted.has(key)));
 };
 
 /** Says that the Core deleted the channel, in a view of its value. */

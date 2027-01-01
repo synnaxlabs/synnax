@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { status } from "@synnaxlabs/client";
+import type { channel, status } from "@synnaxlabs/client";
 import {
   type Aggregation,
   type bounds,
   type destructor,
   type MultiSeries,
   observe,
+  type Series,
   TimeStamp,
+  unit,
   zod,
 } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -95,6 +97,19 @@ export interface Telem {
   update?: (props: unknown) => boolean;
 }
 
+/** The text that each unit of a channel has now, by the key of the unit. */
+export type UnitLabels = NonNullable<channel.Payload["units"]>;
+
+/**
+ * @returns the unit of the samples of series, empty when they have none. A corrected
+ * label changes the text of a unit and never its key, so samples from before it take
+ * the new text.
+ */
+export const unitOf = (series: Series, labels?: UnitLabels): string => {
+  const label = labels?.[series.unitKey] ?? series.unit;
+  return label === series.unit || unit.measures(series.dataType) ? label : "";
+};
+
 /** The data of a source and the facts about it. */
 export interface Result<V> {
   data: V;
@@ -114,6 +129,17 @@ export interface Result<V> {
   edge?: Edge;
   /** The end of the newest sample's span. */
   end?: TimeStamp;
+  /**
+   * The unit that data is in, empty when it has none. Undefined when the source serves
+   * no unit, or before its first sample.
+   */
+  unit?: string;
+  /** True when data was converted from the unit of its samples. */
+  converted?: boolean;
+  /** The units of the channel, for a source that serves samples as recorded. */
+  labels?: UnitLabels;
+  /** True when data is not in the unit that the props ask for, as it cannot convert. */
+  mismatched?: boolean;
   /** True while the window that the source serves can still take new samples. */
   streaming?: boolean;
   /**

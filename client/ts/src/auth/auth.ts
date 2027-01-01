@@ -43,7 +43,9 @@ import {
   ExpiredTokenError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
   ValidationError,
 } from "@/errors";
 import type { resource } from "@/resource";
@@ -279,6 +281,11 @@ const OWN_TOKEN_PARAM = "synnax-own-token";
 
 const RETRY_ON = [InvalidTokenError, ExpiredTokenError, SessionEndedError] as const;
 
+// a person ended the session, so only a person may open the next one with a password
+const REVOKED = [SessionRevokedError, PasswordChangedError] as const;
+
+const isRevocation = (err: Error): boolean => REVOKED.some((e) => e.matches(err));
+
 type AuthState =
   { authenticated: false } | { authenticated: true; token: string; session: Session };
 
@@ -341,6 +348,10 @@ export class Client {
   private readonly persistent: boolean;
   private readonly observer: Observer;
   private authState: AuthState = { authenticated: false };
+  // why the Core revoked the session, until new credentials are set
+  private revocation?: Error;
+  // the password change in flight, which settles without an error
+  private changing?: Promise<void>;
   authenticating: Promise<Error | null> | undefined;
   private generation = 0;
   // the key of the session this client opened with credentials; a resumed session
@@ -372,6 +383,7 @@ export class Client {
       credential: () => this.session?.credential,
       onChange: (subject, change) => this.updateOwnCredentials(subject, change),
       onSession: (token, replacement) => this.replaceSession(token, replacement),
+      onSet: (change) => this.trackChange(change),
       endSession: async (token, stale) => await this.endSession(token, stale.key),
     });
     this.oidc = new oidc.Client(client);
@@ -385,11 +397,20 @@ export class Client {
     if (own && this.credentials != null) Object.assign(this.credentials, change);
   }
 
+  private trackChange(change: Promise<void>): void {
+    const settled = change.catch(() => {});
+    this.changing = settled;
+    void settled.then(() => {
+      if (this.changing === settled) this.changing = undefined;
+    });
+  }
+
   private replaceSession(token: string, replacement: Session): void {
     // with no session held, the request's session ended and this one succeeds it
     const succeeds = this.session == null || this.session.key === this.ownedSession;
     if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
+    this.revocation = undefined;
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
   }
@@ -416,6 +437,7 @@ export class Client {
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.revocation = undefined;
     this.authState = { authenticated: false };
     this.authenticating = undefined;
     this.generation += 1;
@@ -432,6 +454,7 @@ export class Client {
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = token;
+    this.revocation = undefined;
     this.authState = { authenticated: false };
     this.authenticating = undefined;
     this.generation += 1;
@@ -552,6 +575,7 @@ export class Client {
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.revocation = undefined;
     this.authenticating = undefined;
   }
 
@@ -660,12 +684,18 @@ export class Client {
         // the Core spent or refused the code; a Core that was not reached did neither
         this.oidcCredentials = undefined;
         this.resumeToken = undefined;
+        if (isRevocation(parsed)) this.revocation = parsed;
         // the next login loads a key again
         if (this.loadAPIKey != null) this.apiKey = undefined;
         this.observer.onFailure?.(parsed);
       }
       return parsed;
     }
+  }
+
+  /** Whether the client logs in with an API key, which works until it is deleted. */
+  private get keyed(): boolean {
+    return this.apiKey != null || this.loadAPIKey != null;
   }
 
   private proof(): Proof | undefined {
@@ -691,6 +721,8 @@ export class Client {
         return await next(reqCtx);
       }
       const tokenless = TOKENLESS_ENDPOINTS.some((t) => reqCtx.target.endsWith(t));
+      if (this.revocation != null && !this.authenticated && !tokenless)
+        throw this.revocation;
       // a login that a setCredentials made stale resolves without authenticating
       while (!this.authenticated && !tokenless) {
         this.authenticating ??= this.login();
@@ -724,10 +756,27 @@ export class Client {
           throw ended;
         }
         if (!cookieLost && !RETRY_ON.some((e) => e.matches(parsed))) throw parsed;
+        // The Core ends the old session, with no reason, before it answers a password
+        // change of this client, so the answer can still bring the next session.
+        if (
+          InvalidTokenError.matches(parsed) &&
+          !SessionRevokedError.matches(parsed) &&
+          !reqCtx.target.endsWith(password.SET_ENDPOINT)
+        )
+          await this.changing;
+        if (this.authState === authState && !this.keyed && isRevocation(parsed)) {
+          this.authState = { authenticated: false };
+          this.authenticating = undefined;
+          this.revocation = parsed;
+          this.observer.onFailure?.(parsed);
+          throw parsed;
+        }
         if (retries < MAX_RETRIES) {
+          // an ended stream does not say why, so the retry asks with the same token
+          const unexplained = SessionEndedError.matches(parsed) && !this.keyed;
           // only the session this request carried is dead; a login that finished in
           // the meantime holds a different one
-          if (this.authState === authState) {
+          if (this.authState === authState && !unexplained) {
             this.authState = { authenticated: false };
             this.authenticating = undefined;
           }

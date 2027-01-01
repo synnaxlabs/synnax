@@ -17,9 +17,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -27,30 +30,36 @@ import (
 
 // ServiceConfig is the configuration for the NI device API service.
 type ServiceConfig struct {
-	// Device stores and retrieves devices.
+	// NI stores, retrieves, and replaces devices.
 	//
 	// [REQUIRED]
-	Device *device.Service
+	NI *ni.Service
 	// Status retrieves device statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Move fits the tasks of a device to another model.
+	//
+	// [REQUIRED]
+	Move *move.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.Device = override.Nil(c.Device, other.Device)
+	c.NI = override.Nil(c.NI, other.NI)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Move = override.Nil(c.Move, other.Move)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
-	v.NotNil("device", c.Device)
+	v.NotNil("ni", c.NI)
 	v.NotNil("status", c.Status)
+	v.NotNil("move", c.Move)
 	return v.Error()
 }
 
@@ -100,7 +109,7 @@ func (r CreateResponse) Returned() []resource.ID {
 // Replay reads back the NI devices of a create that carried an idempotency key.
 func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
 	return bind.Replay[CreateResponse, device.Key]{
-		Index: s.cfg.Device.Idempotency(),
+		Index: s.cfg.NI.Devices.Idempotency(),
 		Keys: func(res CreateResponse) []device.Key {
 			return lo.Map(
 				res.Devices,
@@ -113,7 +122,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
 			rec gorp.IdempotencyRecord[device.Key],
 		) (CreateResponse, error) {
 			var res CreateResponse
-			if err := s.cfg.Device.NewRetrieve().
+			if err := s.cfg.NI.Devices.NewRetrieve().
 				Where(device.MatchKeys(rec.Keys...)).
 				Entries(&res.Devices).
 				Exec(ctx, tx); err != nil {
@@ -133,7 +142,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx).
+	w := s.cfg.NI.Devices.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Devices {
@@ -163,7 +172,7 @@ func (s *Service) Retrieve(
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
 	res := RetrieveResponse{Seq: snap.Seq()}
-	q, err := ApplyRetrieve(req, s.cfg.Device.NewRetrieve().Entries(&res.Devices))
+	q, err := ApplyRetrieve(req, s.cfg.NI.Devices.NewRetrieve().Entries(&res.Devices))
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
@@ -202,7 +211,7 @@ func (s *Service) Dispatch(
 	req DispatchRequest,
 ) (DispatchResponse, error) {
 	return actions.NoneAdded[device.Action](
-		s.cfg.Device.NewWriter(tx).
+		s.cfg.NI.Devices.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),
 	)
@@ -220,7 +229,7 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Device.NewWriter(tx).Delete(ctx, req.Keys...)
+	return struct{}{}, s.cfg.NI.Devices.NewWriter(tx).Delete(ctx, req.Keys...)
 }
 
 // ReplaceRequest carries a device and the device that takes over its hardware.
@@ -230,19 +239,49 @@ type ReplaceRequest struct {
 	// Replacement selects the device whose hardware moves to the first one. The Core
 	// deletes it.
 	Replacement device.Key `json:"replacement"`
+	// Changes give channels another address. The Core reads it only when the models
+	// differ.
+	Changes []move.Change `json:"changes"`
+	// Disable are the channels to switch off when they do not fit the other model.
+	Disable channel.Keys `json:"disable"`
+	// DryRun returns what the request would change, and changes nothing.
+	DryRun bool `json:"dry_run"`
 }
 
-// Named returns both devices, since a refusal gives their names and models.
+var (
+	_ bind.Named     = ReplaceRequest{}
+	_ bind.Rehearsal = ReplaceRequest{}
+)
+
+// Named returns both devices, since a refusal gives their names, and the channels of
+// Changes. An error or a result gives nothing about a channel that only Disable names.
 func (r ReplaceRequest) Named() []resource.ID {
-	return []resource.ID{device.ResourceID(r.Key), device.ResourceID(r.Replacement)}
+	return append(
+		lo.Map(r.Changes, func(c move.Change, _ int) resource.ID {
+			return channel.ResourceID(c.Channel)
+		}),
+		device.ResourceID(r.Key), device.ResourceID(r.Replacement),
+	)
 }
 
-// Replace gives a device the hardware of another device of the same model, then deletes
-// the other one.
+// Rehearses implements bind.Rehearsal.
+func (r ReplaceRequest) Rehearses() bool { return r.DryRun }
+
+// ReplaceResponse is what a request changed in the tasks of the device. It is empty
+// when the two devices have the same model.
+type ReplaceResponse = move.Refitted
+
+// Replace gives a device the hardware of another device, then deletes the other one.
+// When the models differ, it first fits the tasks of the device to the new one, as
+// move.Writer.Refit does.
 func (s *Service) Replace(
 	ctx context.Context,
 	tx gorp.Tx,
+	visible bind.Retrievable,
 	req ReplaceRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Device.NewWriter(tx).Replace(ctx, req.Key, req.Replacement)
+) (ReplaceResponse, error) {
+	return s.cfg.NI.Replace(
+		ctx, tx, s.cfg.Move.NewWriter(tx, visible), req.Key, req.Replacement,
+		move.Refit{Changes: req.Changes, Disable: req.Disable, DryRun: req.DryRun},
+	)
 }

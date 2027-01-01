@@ -32,23 +32,26 @@ message StatusDetails {
 // Controller is an Allen-Bradley ControlLogix or CompactLogix controller that a rack's
 // Driver connects to over EtherNet/IP.
 message Controller {
-  reserved 8;
+  reserved 9;
   // key uniquely identifies the controller.
   string key = 1;
+  // handle names the controller in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver connects to the controller.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the controller.
-  string name = 3;
+  string name = 4;
   // address is the address of the controller, or of the Ethernet module in its chassis.
   // An absent port takes 44818.
-  .x.net.pb.Address address = 4;
+  .x.net.pb.Address address = 5;
   // path is the CIP path from the address to the controller, as pairs of a port and an
   // address. 1,0 is the backplane and slot 0.
-  string path = 5;
+  string path = 6;
   // status is the current connection status of the controller.
-  optional .service.status.pb.Status status = 6;
+  optional .service.status.pb.Status status = 7;
   // group is the group the controller sits in, if any.
-  optional string group = 7;
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -83,7 +86,7 @@ message GroupKeyList {
 
 // Where is a filter that selects Logix controllers.
 message Where {
-  reserved 9;
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -92,12 +95,14 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
   // groups matches the controllers in any of the given groups.
-  GroupKeyList groups = 7;
+  GroupKeyList groups = 8;
   // grouped matches the controllers in a group, or in no group when false.
-  optional bool grouped = 8;
+  optional bool grouped = 9;
 }

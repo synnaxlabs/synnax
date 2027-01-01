@@ -23,3 +23,11 @@ functions. Language spec: `arc/docs/spec.md`.
 - Stage flows run concurrently each cycle; no same-tick read-after-write; first truthy
   `=>` transition in line order wins; stage entry ignores pre-activation channel writes.
   Details + test patterns: `docs/agents/integration-test.md`.
+
+## Testing
+
+- A change to what an Arc program does when it runs SHOULD add or extend a Python
+  integration test in `integration/tests/arc/`. Register it in
+  `integration/tests/arc_tests.json` with `"rack_key": [65537, 65538]`, so the same
+  program runs in the Go runtime and in the C++ runtime. Go and C++ specs check each
+  runtime alone, so they do not replace it.

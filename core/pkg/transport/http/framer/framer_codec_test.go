@@ -52,6 +52,17 @@ func (r *countingResolver) RetrieveDataTypes(
 	return r.ChannelResolver.RetrieveDataTypes(ctx, keys)
 }
 
+// recode encodes req with c and returns the error of c when it decodes the result.
+func recode[RQ any](c *framer.Codec, req RQ) error {
+	GinkgoHelper()
+	encoded := MustSucceed(c.Encode(http.WSMessage[RQ]{
+		Type:    http.WSMessageTypeData,
+		Payload: req,
+	}))
+	var decoded http.WSMessage[RQ]
+	return c.Decode(encoded, &decoded)
+}
+
 var _ = Describe("FramerCodec", func() {
 	Describe("Frame Write Request", func() {
 		It("Should encode and decode single channel int32", func(ctx SpecContext) {
@@ -245,6 +256,36 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Type).To(Equal(http.WSMessageTypeClose))
 		})
 	})
+
+	DescribeTable("Should reject a request with more keys than the limit", func(
+		ctx SpecContext, decode func(*framer.Codec, channel.Keys) error,
+	) {
+		c := framer.NewCodec(ctx, codec.NewDynamic(
+			&lookupCounter{},
+			codec.WithDecodeLimit(2*codec.SeriesOverhead),
+		))
+		Expect(decode(c, channel.Keys{1, 2, 3})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("3 channel keys are more than the limit of 2")),
+		))
+	},
+		Entry("in a writer open", func(c *framer.Codec, keys channel.Keys) error {
+			return recode(c, framer.WriterRequest{
+				Command: apiframer.WriterCommandOpen,
+				Config:  apiframer.WriterConfig{Keys: keys, ControlSubject: testWriter},
+			})
+		}),
+		Entry("in an iterator open", func(c *framer.Codec, keys channel.Keys) error {
+			return recode(c, framer.IteratorRequest{Keys: keys})
+		}),
+		Entry("in a streamer open", func(c *framer.Codec, keys channel.Keys) error {
+			return recode(c, framer.StreamerRequest{Keys: keys})
+		}),
+		Entry("in a streamer update", func(c *framer.Codec, keys channel.Keys) error {
+			Expect(recode(c, framer.StreamerRequest{})).To(Succeed())
+			return recode(c, framer.StreamerRequest{Keys: keys})
+		}),
+	)
 
 	Describe("WithCodec", func() {
 		It("Should reject a write larger than the router's message limit", func(

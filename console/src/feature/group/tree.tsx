@@ -16,6 +16,7 @@ import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Framer } from "@/platform/framer";
 import { Group as PlatformGroup } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
 import { Retention } from "@/platform/retention";
@@ -142,7 +143,7 @@ export const createTreeItems = (
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
-      selection: { ids, rootID, parentID },
+      selection: { ids, top, rootID, parentID },
       state,
     } = props;
     const { getChildren } = state;
@@ -181,10 +182,13 @@ export const createTreeItems = (
     return (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && (
-          <ContextMenu.RenameItem
-            onClick={() => rename(first, rootID)}
-            shortcut={ContextMenu.RENAME_COMMAND}
-          />
+          <>
+            <ContextMenu.RenameItem
+              onClick={() => rename(first, rootID)}
+              shortcut={ContextMenu.RENAME_COMMAND}
+            />
+            <Handle.ChangeMenuItem id={firstID} />
+          </>
         )}
         <Menu.Divider />
         {isSingle && hasUpdatePermission && (
@@ -198,6 +202,7 @@ export const createTreeItems = (
             CreateItems != null && <CreateItems key={type} group={firstID.key} />,
         )}
         {hasUpdatePermission && <PlatformGroup.CreateFromSelectionItem {...props} />}
+        <Impact.MoveToTierItem ids={top} />
         <Menu.Divider />
         <Tree.CopyContextMenuItem resources={resources} />
         {isSingle && (

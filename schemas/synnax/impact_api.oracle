@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/impact"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/telem"
 
@@ -105,6 +106,29 @@ Change union on type {
 
         @doc value "moves channel folders into a channel folder, or to the top."
     }
+    move_to_tier {
+        channels channel.Key[] {
+            @doc value "are the channels to move."
+        }
+        groups   group.Key[]   {
+            @doc value """
+                are the channel folders to move, each with every channel and folder in
+                it.
+            """
+        }
+        project  project.Key?  {
+            @doc value """
+                is the project to move them to. Absent moves them to the Global tier.
+            """
+        }
+
+        @doc value """
+            moves channels and channel folders to the top of a project or of the Global
+            tier, in one write, and heals each tombstone at a new path. A move that
+            leaves a link from one project to another, or from a global record to a
+            record of a project, fails.
+        """
+    }
 
     @doc value """
         is a change that a plan covers. The import of a file has upload routes of its
@@ -161,6 +185,13 @@ Response union on type {
         }
 
         @doc value "answers a move of channel folders."
+    }
+    move_to_tier {
+        plan impact.Plan {
+            @doc value "is the plan of the move."
+        }
+
+        @doc value "answers a move to a project or to the Global tier."
     }
     import {
         plan impact.Plan {

@@ -28,6 +28,11 @@ describe("expressionRefusal", () => {
       "1:7 error: first\n  2:3 note: hint: change to `x`",
       "First. Hint: change to `x`",
     ],
+    [
+      "an error that starts with a name",
+      "1:7 error: ctr0 is not a channel",
+      "ctr0 is not a channel",
+    ],
     ["an error with no position", "error: returns no value", "Returns no value"],
     [
       "the first of many errors",

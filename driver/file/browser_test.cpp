@@ -411,7 +411,7 @@ TEST_F(BrowserTest, PermissionDenied) {
 TEST_F(BrowserTest, RelativePath) {
     const auto [data, err] = this->browser().list("certs");
     ASSERT_MATCHES(err, x::fs::INVALID_PATH);
-    ASSERT_EQ(err.data(), "certs is not an absolute path.");
+    ASSERT_EQ(err.data(), "The path certs is not absolute.");
 }
 
 /// @brief it should reject a path where nothing is.
@@ -419,7 +419,7 @@ TEST_F(BrowserTest, MissingPath) {
     const auto missing = this->dir / "missing";
     const auto [data, err] = this->browser().list(missing.string());
     ASSERT_MATCHES(err, x::fs::NOT_FOUND);
-    ASSERT_EQ(err.data(), missing.string() + " does not exist.");
+    ASSERT_EQ(err.data(), "The folder " + missing.string() + " does not exist.");
 }
 
 /// @brief it should reject the path of a file.
@@ -428,6 +428,6 @@ TEST_F(BrowserTest, FilePath) {
     const auto file = this->dir / "a.txt";
     const auto [data, err] = this->browser().list(file.string());
     ASSERT_MATCHES(err, x::fs::INVALID_PATH);
-    ASSERT_EQ(err.data(), file.string() + " is not a folder.");
+    ASSERT_EQ(err.data(), "The path " + file.string() + " is not a folder.");
 }
 }

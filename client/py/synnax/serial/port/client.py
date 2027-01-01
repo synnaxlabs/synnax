@@ -111,6 +111,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -127,6 +128,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -143,6 +145,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Port: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -160,6 +180,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -188,11 +209,12 @@ class Client:
     ) -> Port | list[Port]:
         """Retrieves ports. With no arguments, retrieves every port.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        port must match every field. A plain ``key``, by position or by keyword, or a
-        plain ``name`` returns one port.
+        Each filter field takes a value, a list of values, or an operator, and a port
+        must match every field. A plain ``key``, by position or by keyword, or a plain
+        ``handle`` or ``name`` returns one port.
 
         :param key: Keeps ports with this key.
+        :param handle: Keeps ports with this handle.
         :param name: Keeps ports with this name.
         :param rack: Keeps ports on this rack.
         :param and_: Keeps ports that match every filter in the list.
@@ -207,8 +229,8 @@ class Client:
             name.
         :param include_status: Whether to fill the status of each port.
         :param one: Returns one port for any filter.
-        :returns: One port for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of ports.
+        :returns: One port for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of ports.
         :raises NotFoundError: If one port is wanted and none matches.
         :raises MultipleFoundError: If one port is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one port is wanted

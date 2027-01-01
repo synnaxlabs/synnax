@@ -43,7 +43,6 @@ export const TYPES = [
   "ni_chassis",
   "ni_device",
   "opcua_server",
-  "arc_directory",
   "secret",
   "certificate",
   "color",
@@ -66,6 +65,7 @@ export const TYPES = [
   "git_remote",
   "retention_rule",
   "text_style",
+  "arc_folder",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

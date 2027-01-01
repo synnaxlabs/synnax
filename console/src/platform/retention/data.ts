@@ -25,6 +25,8 @@ export interface Source {
 export interface SourceResult {
   /** Absent until it loads. */
   source?: Source;
+  /** Changes when an answer that the Core works out from its ranges is old. */
+  version?: string;
   error?: Error;
   /** Absent when only a reconnect reads again what failed. */
   retry?: () => void;
@@ -44,20 +46,8 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
     async () => await client!.diskUsage(channels),
   );
   const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
-  const { ranges: all, error } = SavedData.useRangesIn(stored);
-  const held = SavedData.useLoaded(
-    selection == null || stored == null || all == null
-      ? null
-      : `${selection} ${SavedData.hashRanges(all)}`,
-    async () => {
-      if (all!.length === 0) return new Set<ranger.Key>();
-      const { timeRanges } = await client!.diskUsage(
-        channels,
-        all!.map(({ timeRange }) => timeRange),
-      );
-      return new Set(all!.flatMap(({ key }, i) => (timeRanges[i].isZero ? [] : [key])));
-    },
-  );
+  const { ranges: all, version, error } = SavedData.useRangesIn(stored);
+  const held = SavedData.useRangeSizes(channels, stored == null ? undefined : all);
   if (channels?.length === 0) return { source: NO_CHANNELS, retry: usage.retry };
   if (usage.error != null) return { error: usage.error, retry: usage.retry };
   if (error != null) return { error };
@@ -66,8 +56,8 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   if (usage.value == null) return { retry };
   if (stored == null) return { source: NO_CHANNELS, retry };
   if (all == null || held.value == null) return { retry };
-  const ranges = all.filter(({ key }) => held.value!.has(key));
-  return { source: { stored, ranges }, retry };
+  const ranges = all.filter(({ key }) => held.value!.get(key)?.isZero === false);
+  return { source: { stored, ranges }, version, retry };
 };
 
 /** What a rule takes from a range. */
@@ -104,16 +94,16 @@ export const loadEffect = async (
     [...pieces, ...lost.map(({ part }) => part)].map(SavedData.toTimeRange),
   );
   const sizes = new Map<Fate, Size>();
-  pieces.forEach(({ kind }, i) => {
-    if (timeRanges[i].isZero) return;
+  for (const [i, { kind }] of pieces.entries()) {
+    if (timeRanges[i].isZero) continue;
     sizes.set(kind, (sizes.get(kind) ?? Size.ZERO).add(timeRanges[i]));
-  });
+  }
   const losses = new Map<ranger.Key, RangeLoss>();
-  lost.forEach(({ range }, i) => {
+  for (const [i, { range }] of lost.entries()) {
     const size = timeRanges[pieces.length + i];
-    if (size.isZero) return;
+    if (size.isZero) continue;
     const { size: before } = losses.get(range.key) ?? { size: Size.ZERO };
     losses.set(range.key, { range, size: before.add(size) });
-  });
+  }
   return { sizes, losses: [...losses.values()].sort(LARGEST_FIRST) };
 };

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export { describeFailure } from "@/arc/describeFailure";
-export * from "@/arc/directory";
+export * from "@/arc/folder";
 export * from "@/arc/language";
 export * from "@/arc/placeholderSuggest";
 export * from "@/arc/queries";

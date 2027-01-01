@@ -70,9 +70,10 @@ type Import struct {
 	options json.Options
 }
 
-// ProjectOf returns the project of the record that the import of env with opts makes.
-// It is zero for a record that its importer makes global whatever opts.Parent names,
-// such as an Arc. It fails as registry.ResolveType fails.
+// ProjectOf returns the project of the record that the import of env with opts makes,
+// or for a file of a tree the project of its folder. It is zero for a record that its
+// importer makes global whatever opts.Parent names, such as an Arc in a file outside a
+// tree. It fails as registry.ResolveType fails.
 func ProjectOf(
 	registry *imex.Service,
 	env imex.Envelope,
@@ -82,7 +83,7 @@ func ProjectOf(
 	if err != nil {
 		return uuid.Nil(), err
 	}
-	if !group.InProject(resource.Type(typ)) ||
+	if (!opts.Tree && !group.InProject(resource.Type(typ))) ||
 		opts.Parent.Type != resource.TypeProject {
 		return uuid.Nil(), nil
 	}

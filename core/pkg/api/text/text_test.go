@@ -411,16 +411,6 @@ var _ = Describe("Delete", func() {
 	})
 })
 
-var _ = Describe("ShippedRecords", func() {
-	It("Should return each built-in text style", func() {
-		Expect(apitext.ShippedRecords()).To(HaveExactElements(
-			lo.Map(text.Builtins(), func(s text.Style, _ int) resource.ID {
-				return text.ResourceID(s.Key)
-			}),
-		))
-	})
-})
-
 var _ = Describe("RetrieveBuiltins", func() {
 	It("Should return the shipped values after a built-in is edited", func(
 		ctx SpecContext,

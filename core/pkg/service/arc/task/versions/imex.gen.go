@@ -30,6 +30,9 @@ const Latest = v4.Version
 var ConfigLadder = imex.Ladder[Config]{
 	First:  v4.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "arc_key", Type: "arc"},
+	},
 	Decode: decodeConfig,
 }
 

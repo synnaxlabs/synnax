@@ -78,8 +78,10 @@ A table gives the reason, the count, and the list of a schematic. "Why data is l
 - A line of the list fades every other reading and control. The labels and the fills
   stay, so a person still reads which value is lost.
 - While a person edits, the clocks stay, and there is no count and no reason.
-- A setpoint or a select that is too narrow for its state does not show the state, so it
-  reports no problem with it.
+- A setpoint that is too narrow for its state does not show the state, so it reports no
+  problem with it. Neither does a select with no bar.
+- A button whose state channel was deleted shows an X in the corner of the clock,
+  because it still works and so has no "Deleted channel" text.
 
 ## Cell types and the menu
 
@@ -95,7 +97,9 @@ other.
 - A change asks first only when a cell loses content, and it names the content.
 - The right-click menu has the order of the schematic's menu and acts on every selected
   cell.
-- **Paste properties** never changes text, a channel, units, or an enumeration.
+- **Paste properties** never changes text, a channel, units, or an enumeration. A pasted
+  redline converts to the unit of the cell, so 800 psi pastes as 55.158 on a cell in
+  bar.
 
 ## Channels dropped on a table
 

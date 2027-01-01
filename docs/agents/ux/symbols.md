@@ -90,11 +90,12 @@
   A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
   form shows no nominal rate. Any other channel, or a local value, is a rate that sets
   speed and direction. A line whose channel type is not known shows the unknown badge.
-- A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
-  liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
-  clears the bore and stops motion. The tint eases between values over 250 ms. A
-  fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
-  on an empty line and on a line with no data.
+- A line shows its medium. Every medium tints the bore at 10% at rest. A pipe with no
+  color tints in the gray of its walls, as a tank does. While it moves, liquid tints the
+  bore at 40%, and gas and two phase at 35% and 65% of that. Empty clears the bore and
+  stops motion. The tint eases between values over 250 ms. A fitting, a valve, or a pump
+  does not read its line's contents, so its 10% tint stays on an empty line and on a
+  line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks,
   and the badge of its pipe says why ("Why data is lost").
@@ -104,6 +105,23 @@
   higher rate. Packets already in flight finish their trip.
 - A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
   A line has no glow.
+
+## Default colors
+
+- A part with no color of its own draws in one gray, gray l10, on both themes: a pipe, a
+  tank, a vessel, a valve, a pump, and the lines and fills of every other symbol. It is
+  the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
+  ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
+- A wire with no color (a connection, a capillary, or an electric, power, or data line)
+  stays one step lighter, at gray l9, so the pipes lead. A pneumatic or hydraulic signal
+  draws as a tube, in the default gray.
+- A color that a person picks never changes with this default. A gray picked for a
+  symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
+  line draws as picked.
+- The text of a text box and of a readout stays gray l11. The border of a readout is
+  gray l6.
+- The color picker shows the color that the part draws in while its color is Auto. For
+  the level of a tank, that is the tint of its wall.
 
 ## Line parts
 
@@ -237,22 +255,27 @@
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
-- The stale and unknown badges sit beside the name, 4 px away, on the side away from the
-  symbol: before the name, or after it when the name is on the right of the symbol. When
-  another item is there, they take the free end of the name. They follow the name when a
-  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
-  ground is solid, and a click on one goes to the symbol.
+- The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
+  away from the symbol: before the name, or after it when the name is on the right of
+  the symbol. When another item is there, they take the free end of the name. They
+  follow the name when a person moves it. They take no room, so a badge that comes or
+  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
 - A name inside the drawing, as in an instrument bubble, has no room beside it, so its
   badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A symbol whose channel was deleted shows a yellow badge with an X, with no clock and
+  no unknown badge for the same channel. Its hover panel says "Deleted channel" and to
+  pick another one. Rejected: a gray "Deleted channel" text under the symbol, a dashed
+  circle, which reads as the stale clock at 12 px, and a trash icon.
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
-  edits, so its colors show. Yellow says that data is lost, and gray says that a part
-  was never set up. A valve, a tank, a switch, or a fitting shows nothing, because many
-  drawings have parts with no channel on purpose, and a readout keeps its dashes.
+  edits, so its colors show. Yellow says that data is lost or that a command was not
+  applied, and gray says that a part was never set up. A valve, a tank, a switch, or a
+  fitting shows nothing, because many drawings have parts with no channel on purpose,
+  and a readout keeps its dashes.
 - Rejected for a part with no channel: a "No channel" text under it, a yellow, blue, or
   violet badge, and a plug icon, which is too complex at 12 px and means Disconnect in
   the account menu.
@@ -281,11 +304,11 @@
   timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
-- A pipe that lost data shows one badge, however many lines and tees make it: stale,
-  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
-  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
-  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
-  data too.
+- A pipe that lost data shows one badge for each problem, stale, unknown, or deleted,
+  however many lines and tees make it. The badges sit in the middle of the longest
+  straight stretch of the lines that lost data, on a solid ground, and the hover panel
+  gives the reason. Where no stretch is 60 px long, it shows none when a symbol at the
+  end of a line lost data too.
 - A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
   regulator where two lines meet. It ends at every other symbol, because a wrong join
   hides a loss, and a missed join only draws one more badge. A line that a person still
@@ -332,6 +355,55 @@
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
 
+## What a control shows
+
+- The field of a setpoint, a select, or an input shows what a person asked for. Under a
+  line, a smaller value, 13 px at 450 in gray l9, shows what the device reports. It has
+  no word beside it and no hover text. Rejected: the words "Now", "Device", and
+  "Reported by the device", also as hover text, and a large reported value, because the
+  asked value is the one that a person works with.
+- A gray check (l8) follows the reported value while it is what was asked for. No check
+  shows while a person types or while the two differ. It comes after the value, so the
+  value starts at the edge of the one above, and a check that goes moves nothing.
+  Rejected: the check before the value, a channel icon in its place, and no icon.
+- The sample of a sensor never lands on the asked number, so a number agrees once it is
+  within 5% of the asked change. The change starts at the number that the device
+  reported when the command went out. When nobody knows it, as after a reload, the two
+  must be equal at the precision shown, so the check never claims too much. An entry and
+  a text agree when they are equal. `command.agree` is the one rule.
+- Set shows only while an edit waits. It takes its room from the field, so the symbol
+  keeps its size and its lines stay in place. Only a field too narrow for both grows
+  while a person types.
+- With a **Step**, a button joins each side of the field, as tall as both values. A
+  press changes the edit, and Set sends it. While a typed number waits, both are dimmed
+  and take no press, because a step from it has no clear start. A change of unit
+  converts a step by the ratio alone: a step of 5 °C is a step of 9 °F, never 41 °F.
+- A button or a select with a state channel has the strip of a readout under it: 9 px
+  under a 1 px line, in the color of the entry that the device reports. The body keeps
+  the color that a person picked. In a select, an entry with no color leaves the strip
+  empty, and an enumeration with no colors gives no strip. Rejected: the asked state in
+  the strip, because it shows a command as a fact.
+- A button with a state always has its strip. With no enumeration, zero is Off and every
+  other value is On. While no entry has a color, each entry other than zero takes the
+  primary color, because the built-in On has none. Once one entry has a color, an entry
+  with none leaves the strip empty. A button with no state channel has no strip.
+- A switch has no strip. Its track takes the color of On.
+- A color tints each surface of a field and colors each of its lines. The field and the
+  reported value take 8% of it, over gray l1 and l0. A step button takes 20%, 30% under
+  the pointer, and 40% while pressed. The border of a strip takes the color of the
+  button above it, and a 1 px line in gray l0 parts the two, so a solid button and a
+  state in one color stay apart.
+- The side connection points of a button stay level with its face, with a strip or
+  without one.
+- The control icon sits under the strip or the reported value, in the middle, 4 px away,
+  and takes no room. In a table it stays beside the control. Rejected: beside the name,
+  and inside the reported value.
+- A button whose state channel was deleted still sends, because it can be a stop button.
+  It shows the deleted badge. Only a deleted command channel disables it.
+- Every control and readout on a schematic and in a table has a 1 px border on every
+  screen. The rest of the Console draws 0.5 px on a dense screen. Rejected: 0.5 px on a
+  control.
+
 ## Presses while a command is pending
 
 - A press on a valve, a switch, or a table's Switch sends the other command only when
@@ -342,20 +414,79 @@
   command channel reports.
 - A sent value never shows as the state.
 
+## The wait for a device
+
+- After a person presses a control, a light goes round its outline until the device
+  responds. It starts after 0.2 seconds, so a fast device shows no light, and stops 5
+  seconds after the press. A second press gives it 5 seconds more, with no gap.
+- It shows only for a press by the person at this Console. A command of an automation or
+  of another person shows only the real state. It ends when another command follows on
+  the channel or when another takes control, because the device then answers another
+  command. It also ends when a person picks another channel for the control, because the
+  command never went there. A press is not kept: a schematic that a person opens again
+  shows no light for it.
+- The device has responded when the state agrees with what was sent ("What a control
+  shows"). The state of a button agrees when it is on. A release of a momentary button
+  ends the wait. A control with no state channel shows no light.
+- A yellow warning badge, "Not applied", shows after 5 seconds only when the value did
+  not move toward the target: a number that moved at most 5% of the asked change, or the
+  same entry or text as at the press. A number on its way shows nothing. A valve that
+  reports only Open and Closed and takes longer than 5 seconds shows the badge until it
+  arrives. The badge goes when the value arrives, or with the next command. It is not in
+  the list of lost data, because the data is there.
+- The light follows the line of the body: every arm of a valve, the track of a switch,
+  the button without its strip, the whole field of a setpoint, a select, or an input,
+  and the box of any other symbol. It is the color of the part. With no color, a symbol
+  that is a drawing, such as a valve, has a light in the color of its lines, and any
+  other control has one in the primary color. On a filled button it contrasts with the
+  fill. The outline of a valve or a switch and the lines of a colored field turn gray
+  under it, so the light stands out. Nothing moves and nothing changes size.
+- Only `stroke-dashoffset` moves. WebKit gives an element that animates its opacity or
+  its transform a drawing layer of its own, which blurs a schematic above 100% zoom.
+  With reduced motion, the light is a still line round the whole outline.
+
 ## Control cells of a table
 
 - Four cells send commands: Button, Switch, Setpoint, and Select.
-- A setpoint and a select show the last command in the field, and the state that the
-  device reports beside it. A command never shows as the state.
+- A control follows "What a control shows". Its cell is low, so what the device reports
+  stands to the left of the field, with its check, and a button and a select have the
+  slim bar of a table readout under them in place of the strip: 3 px tall, 2 px under a
+  24 px control. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
-  read as another number. A change of type widens a column that is too narrow.
+  read as another number. A setpoint shows its state only where a typed number of six
+  characters also fits whole beside Set, and its units only where that number fits whole
+  beside them. Both widths follow the size of its text. Its step buttons go first, so a
+  new step never hides the state. A change of type, and an edit or a paste that makes a
+  cell need more room, such as a step or a larger size, widen a column that is too
+  narrow. A fill widens it at most to the width of the column that it repeats.
+- A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
+- The light of a wait goes round the control, as on a schematic, and "Not applied" shows
+  in the corner of the stale badge, beside it when both show. A setpoint too narrow for
+  its state still waits for it.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
   press, and nothing when the text is not a number.
 - A switch rests its knob in the middle while its state is not known, and a click asks
   for Off or On. During a hold, the knob moves across, and a release before the end
   moves it back.
+
+## Units
+
+- A unit on a screen is part of the schematic, table, or plot, and only a person who can
+  edit it can change it. A pick changes only that readout, cell, or axis, never the
+  channel. In view mode a unit is plain text.
+- A readout, gauge, tank, setpoint, or cell follows the unit of its channel, which the
+  form shows as Auto. The list holds only the units that the channel converts to, by
+  their symbol and full name. A channel with no known unit has a free text field, and
+  its text converts nothing.
+- A pick converts the redline, the range, and the nominal rate of the item in the same
+  edit and the same undo, so its color and level stay.
+- A number that does not convert shows in its own unit, with no level and no redline.
+- A converted number always shows its unit, also in a narrow cell and beside a
+  sparkline, where other numbers leave it out.
+- The right-click menu shows Units only when the selected items convert to one another.
+- The unit of a plot axis: `plots.md`.
 
 ## Readouts
 
@@ -463,6 +594,45 @@
   state, or only a command has no reading, so it shows no readout.
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
+
+## Gauges and scales
+
+- A gauge and a scale are one instrument: a scale is the gauge laid out straight, and
+  one form edits both. The ring covers 240° of a circle at first, and 180° or 270° when
+  a person picks it. There is no bezel and no needle hub. Put the name above. The number
+  is in the middle of a ring, or between the name and the bar of a scale.
+- The number tells the value, and the track tells how close it is to the limits. So a
+  new gauge has no color, and the number never takes the color of a band.
+- With only a redline, the zones show at 22% in the colors that the person picked, the
+  good zone too. A pointer in gray l11 shows the value, with a gap of gray l1 on each
+  side. Out of bounds the whole ring takes the color of the band, as in the strip of a
+  readout, and the good values stay at 60% of it.
+- With only a color, the track is gray l4 and fills from zero to the value, or from the
+  end nearest to zero. With no color and no redline the fill is gray l9.
+- With a color and a redline there are two tracks: the limits outside, the color inside.
+  On a scale the limits are on the side of the target, and the color is on the side of
+  the numbers. Out of bounds only the limits change, so the color never goes away. A
+  color with no alpha has no track, and the limits take its room.
+- A target is a blue triangle outside the track, always at the target. While the value
+  is away from it, a 2.5 px line joins the two. The symbol keeps the room for it, so a
+  target that a person adds moves nothing.
+- More than 2% past an end, the track stops short and an arrow takes the rest. The
+  number stays true.
+- With no data the track is empty and the number is two dashes. Old data fades to 40%,
+  the color too, because a full ring reads as a live one from across a room. Both have
+  the badge of every symbol beside the name.
+- When zero is not an end of the range, a tick and a `0` mark it.
+- The ends of a track are round by 45% of its width, at most 5 px. Breaks between zones
+  are square.
+- There are five sizes. The size sets the number, the unit, the track, and the built-in
+  text style of the name. A name with a style that a person picked keeps it. Each track
+  has its own width field, which is Auto until a person types one.
+- A gauge shows the numbers of its two ends, and a scale shows all its numbers, right of
+  a standing bar or under a lying one. The smallest two sizes show none. A scale drags
+  to any length along its bar only, and its rotate button lays it down or stands it up.
+- Rejected: a line that turns into a triangle for the target, a color painted over the
+  limits on one track, a gray good zone, an empty gray track for a clear color, a clock
+  icon of its own for old data, and the name in the gap of the ring.
 
 ## Lenses
 
@@ -882,8 +1052,9 @@
 - A part joins a container when a drag puts its center inside the wall, or a drop puts
   its top left corner there, and leaves when a drag puts its center outside, in the undo
   step of the drag or the drop. A drop of channels counts. Where walls nest, the nearest
-  container wins: the one inside the most groups, then the smallest. A member of a group
-  that is not a container stays in its group.
+  container wins: the one inside the most groups, then the smallest. A group with a
+  layout takes and loses parts the same way. A member of any other group stays in its
+  group.
 - A container selects as a group does: a click takes it, its members, and its lines, and
   a double-click goes inside.
 - Convert to container is on the menu of one box or one group. The container keeps the
@@ -927,6 +1098,53 @@
   editor offers it as Theme gray. A theme gray never takes the band of the theme.
 - A container draws its name above its wall, from its left edge, as a symbol draws its
   label. A container with no name draws none, and shows Container in the layers panel.
+
+## Groups
+
+- There is one kind of group. It can stay plain, or get a label, a look, and a layout. A
+  container and a tank with its accessories have none of these. Rejected: a Frame part
+  beside the group.
+- A group uses the standard label of a symbol, drawn inside it, above its padding, from
+  its left edge. It starts as Heading, left, with a wrap width of 400 px. A double-click
+  edits it. Rejected: a Title setting of its own, which looks like a second label.
+- The look is a fill, a border, and one border radius for all corners, 9 px until a
+  person sets one. Auto is transparent for the fill and the border, so neither has a
+  switch. The radius is only in the Style tab. Rejected: a radius per corner, and corner
+  handles on the canvas.
+- The layout is Free, Row, Column, or Grid. Free is the default and moves nothing. The
+  others keep the parts in line with one gap, 12 px until a person sets it, and align
+  them to the start, the center, or the end. A grid sets its columns, and starts about
+  as wide as it is tall.
+- The bodies of the parts line up, not their names, so a pipe between two of them stays
+  straight. A name, a readout, or a placed control icon that reaches past a body gets
+  its own room, and the gap starts after it, so no name draws over the next part. A
+  group inside another lines up by its frame when it has a fill, a border, or a label,
+  and else by the parts in it, as nobody sees that frame.
+- The order of the parts comes from where they sit, so a drag changes it. A tee is part
+  of its lines, so it takes no place and does not join a layout.
+- While a person drags a part, it stays under the pointer and the other parts make room.
+  The drop puts it in the free place, in the undo step of the drag. A part joins by a
+  drop, a paste, or a pick in the symbols tab, and leaves by a drag out.
+- A layout moves only the parts of its group, and only after an edit, never while a
+  person operates and never for a live value. So a group can grow over a loose part
+  beside it. A part that changes size after an edit, such as a longer label, lines the
+  group up again in an undo step of its own. An undo that comes at once takes back both,
+  and a redo brings back both. A control keeps room for its control icon, whoever holds
+  control.
+- Align, Space evenly, and Straighten lines move no part of a group with a layout.
+- Padding has four sides: 16 px with a fill or a border and 0 px without, until a person
+  sets it. A change moves the edge, not the parts.
+- With one group selected as a whole, bars on the canvas set the spacing. A bar in each
+  gap sets the one gap, and the part after the bar follows the pointer. The four padding
+  bars show while the pointer is over the group: a drag sets one side, ⌥ also the
+  opposite side, and ⌥⇧ all four. ⇧ moves in steps of 10 px. A click opens a field to
+  type the value. Each drag is one undo step. A bar moves along its edge to clear a
+  connection point.
+- A bar hides while a person drags a part, and for a locked group.
+- A box selection that takes one group shows only the frame of the group. A dashed box
+  around its parts would cross the label.
+- The Arrange tab has the padding as two fields, top and bottom and left and right,
+  which show Mixed when a pair differs. A button swaps them for a field per side.
 
 ## Symbol groups
 
@@ -977,8 +1195,8 @@
 - An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
   while it is open, running, or on, as a full design valve does, and is empty while it
   is not. It never turns gray, and the colors of its entries never show. A symbol with
-  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
-  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  no color strokes and fills in the default color. Each ISO symbol with a state has a
+  body that can fill, so the blades of an agitator are a closed ribbon, not a line. A
   normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
@@ -1003,7 +1221,7 @@
 - With no name, a text box goes by its text, a line by its two ends, and any other item
   by the default name of its type, such as Gate valve.
 - A new symbol takes the default name of its type. A text box, a drawn line, and a group
-  start with none.
+  start with none, so a new group draws no label until a person names it.
 
 ## Schematic editing
 
@@ -1115,6 +1333,11 @@
 - Selection and resize grips follow the symbol's body. The opposite grip stays put
   during a resize. A moving part keeps room for its travel. Effects such as sound waves
   leave the grips in place, and labels stay clear of the effects.
+- Symbols and lines stay sharp at every zoom. In WebKit, one element with its own
+  drawing layer blurs the whole view above 100%, so a magnified schematic has none. No
+  part that a symbol shows, such as the caret of a select, sets `will-change`, and a
+  part that calls for seconds, such as the control icon, animates its color, never its
+  opacity or transform.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
@@ -1181,6 +1404,11 @@
   The form of one symbol puts its label in a Label tab after Style. The picked tab stays
   for the schematic, in the forms of one item and of several items. When the selection
   has no field in the picked tab, the first tab shows.
+- A group selected as a whole shows its own settings, in Arrange, Style, and Label, and
+  not those of its parts. The header names it and offers no symbol change. Its parts
+  show theirs when a person goes inside and selects them, or selects them without the
+  group. A lock hides Arrange. A container and a tank with its accessories show the tabs
+  of all they hold.
 - A field edits each selected item that has it. A section that edits only some of the
   items says "N of M" in small gray text. A field whose values differ shows Mixed, a
   select with different values marks no option, and a switch shows the first item.
@@ -1273,6 +1501,8 @@
   Shift-click adds the range between two items, and Cmd-click adds or takes out one
   item, each with all it holds. Only a selection made on the canvas opens the groups
   that hold it.
+- What a selected item holds shows a faint tint, 35% of the selected color, so the item
+  a person picked stands out. Rejected: the full color on each part of a selected group.
 - A double-click opens the Properties tab. Rename is only on the menu, and works on a
   symbol, a line, and a group.
 - Hover outlines the item on the canvas. A lock button shows on hover, and stays shown

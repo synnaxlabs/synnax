@@ -82,13 +82,14 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
 			// launchd stops the Core with SIGTERM.
-			ctx, stop := signal.NotifyContext(
+			stopped, release := signal.NotifyContext(
 				c.Context(),
 				os.Interrupt,
 				syscall.SIGTERM,
 			)
-			defer stop()
-			return session.Run(ctx, session.Config{
+			defer release()
+			return session.Run(c.Context(), session.Config{
+				Stop:     stopped.Done(),
 				Path:     ConfigPath(),
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
@@ -118,7 +119,7 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 			if err != nil {
 				return err
 			}
-			return errors.Combine(core().Answer(conn, macos.Actions{
+			return errors.Combine(core().Answer(c.Context(), conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },

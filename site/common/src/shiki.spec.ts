@@ -67,6 +67,18 @@ describe("shiki", () => {
       expect(html).toContain(`color:${color(tokens.function)}">wait</span>`);
     });
 
+    it("should color for as a function after a module name", async () => {
+      const render = await highlighter([grammar]);
+      const html = render("x -> stable.for(duration=1s)\nstage hold {}", "arc");
+      expect(html).toContain(`color:${color(tokens.function)}">for</span>`);
+      expect(html).toContain(`color:${color(tokens.keyword)}">stage</span>`);
+    });
+
+    it("should color for as a keyword at the start of a loop", async () => {
+      const html = (await highlighter([grammar]))("for i in range(3) {}", "arc");
+      expect(html).toContain(`color:${color(tokens.keyword)}">for</span>`);
+    });
+
     it.each([
       ["a flow", "'stand_a.Stand A.pt-01' -> out", "'stand_a.Stand A.pt-01'"],
       ["an expression", "x = 2 * 'Stand A.pt'", "'Stand A.pt'"],

@@ -17,6 +17,9 @@ import (
 	"go.lsp.dev/protocol"
 )
 
+// ChannelNameNote tells a person how to give a channel where the text has a value.
+const ChannelNameNote = "write the name of the channel"
+
 var (
 	// Syntax is source text that the parser rejects.
 	Syntax = diagnostics.Kind{
@@ -253,6 +256,28 @@ func f(x f64) u8 {
 			"`5`, not `5000`.",
 		Example: `func f() {
     d i64 ms := i64(5s)
+}`,
+	}
+	// UnitConverted is a value that converts to another unit. The compiler reports it
+	// only when asked for each conversion.
+	UnitConverted = diagnostics.Kind{
+		Code:     "W2004",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "unit converted",
+		Problem: "A value converts to the unit of the value or the name that it goes " +
+			"with. The check of a program after a channel gets a unit reports it.",
+	}
+	// UnitConvertedTwice is a value that the code converts by hand before a write that
+	// converts it too.
+	UnitConvertedTwice = diagnostics.Kind{
+		Code:     "W2005",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "unit converted twice",
+		Problem: "The code multiplies or divides a value by the factor between two " +
+			"units, and the write converts it again. Remove the factor.",
+		Example: `func f() {
+    pressure f64 psi := 50psi
+    in_bar f64 bar := pressure * 0.0689
 }`,
 	}
 
@@ -870,6 +895,8 @@ var All = []diagnostics.Kind{
 	BoolCast,
 	UnitPrecisionLoss,
 	UnitDropped,
+	UnitConverted,
+	UnitConvertedTwice,
 	NotCallable,
 	FuncArgMissing,
 	FuncArgExtra,

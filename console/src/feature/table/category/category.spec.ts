@@ -9,7 +9,7 @@
 
 import { type color, table } from "@synnaxlabs/client";
 import { Table } from "@synnaxlabs/pluto";
-import { TimeSpan } from "@synnaxlabs/x";
+import { color as xColor, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/table/category";
@@ -22,6 +22,23 @@ const create = <V extends Table.Cell.Variant>(
   variant: V,
   fields: Fields<V> = {},
 ): Table.Cell.ConfigOf<V> => ({ ...Table.Cell.defaultConfig(variant), ...fields });
+
+const PSI = 1;
+const BAR = 2;
+const CELSIUS = 4;
+const FAHRENHEIT = 5;
+const UNITS = new Map([
+  [PSI, "psi"],
+  [BAR, "bar"],
+  [CELSIUS, "°C"],
+  [FAHRENHEIT, "°F"],
+]);
+
+const paste = (
+  source: Table.Cell.Config,
+  target: Table.Cell.Config,
+  keys: Category.Key[],
+) => Category.paste(source, target, keys, (key) => UNITS.get(key) ?? "");
 
 describe("Category", () => {
   describe("applies", () => {
@@ -46,7 +63,7 @@ describe("Category", () => {
         textColor: RED,
       });
       const target = create("text", { value: "Valve" });
-      expect(Category.paste(source, target, ["style"])).toMatchObject({
+      expect(paste(source, target, ["style"])).toMatchObject({
         value: "Valve",
         textStyle: { type: "fixed", size: 21, weight: 700 },
         textColor: RED,
@@ -55,10 +72,61 @@ describe("Category", () => {
 
     it("should clear a color that the source leaves on Auto", () => {
       const target = create("text", { textColor: RED });
-      const { textColor } = Category.paste(create("text"), target, [
+      const { textColor } = paste(create("text"), target, [
         "style",
       ]) as Table.Cell.ConfigOf<"text">;
       expect(textColor).toBeUndefined();
+    });
+
+    describe("a redline", () => {
+      const at = (threshold: number) => ({
+        bands: [{ key: "high", threshold, color: "#FF0000" }],
+      });
+      const create800 = (fields: Fields<"readout">) =>
+        create("readout", { redline: xColor.scaleZ.parse(at(800)), ...fields });
+      const pasted = (source: Fields<"readout">, target: Fields<"readout">) => {
+        const next = paste(create800(source), create("readout", target), ["redline"]);
+        return (next as Table.Cell.ConfigOf<"readout">).redline.bands[0].threshold;
+      };
+
+      it("should convert to the unit of the target channel", () => {
+        expect(pasted({ channel: PSI }, { channel: BAR })).toBeCloseTo(55.158, 3);
+      });
+
+      it("should convert between the units that the two cells show", () => {
+        const source = { channel: PSI, units: "bar" };
+        expect(pasted(source, { channel: BAR })).toBe(800);
+        expect(pasted(source, { channel: PSI })).toBeCloseTo(11603.019, 3);
+      });
+
+      it("should keep its numbers when a cell has no unit", () => {
+        expect(pasted({ channel: PSI }, { channel: 3 })).toBe(800);
+      });
+
+      it("should not change the units of the target", () => {
+        const next = paste(
+          create800({ channel: PSI, units: "bar" }),
+          create("readout", { channel: BAR, units: "kPa" }),
+          ["redline", "telemetry"],
+        );
+        expect(next).toMatchObject({ units: "kPa" });
+      });
+    });
+
+    describe("a step", () => {
+      const pasted = (source: Fields<"setpoint">, target: Fields<"setpoint">) =>
+        paste(create("setpoint", source), create("setpoint", target), ["control"]);
+
+      it("should convert to the unit of the target by the ratio alone", () => {
+        expect(
+          pasted({ step: 5, commandChannel: CELSIUS }, { commandChannel: FAHRENHEIT }),
+        ).toMatchObject({ step: 9, units: "" });
+      });
+
+      it("should clear when the source has none", () => {
+        const next = pasted({}, { step: 5 }) as Table.Cell.ConfigOf<"setpoint">;
+        expect(next.step).toBeUndefined();
+      });
     });
 
     it("should paste a sparkline and keep the channels of the target", () => {
@@ -67,7 +135,7 @@ describe("Category", () => {
         sparkline: { ...base, visible: true, channels: [1] },
       });
       const target = create("readout", { sparkline: { ...base, channels: [2] } });
-      expect(Category.paste(source, target, ["style"])).toMatchObject({
+      expect(paste(source, target, ["style"])).toMatchObject({
         sparkline: { ...source.sparkline, channels: [2] },
       });
     });
@@ -80,7 +148,7 @@ describe("Category", () => {
         rollingAverage: 5,
       });
       const target = create("readout", { channel: 2, units: "K" });
-      expect(Category.paste(source, target, ["telemetry"])).toMatchObject({
+      expect(paste(source, target, ["telemetry"])).toMatchObject({
         channel: 2,
         units: "K",
         precision: 4,
@@ -92,27 +160,34 @@ describe("Category", () => {
       const stalenessTimeout = TimeSpan.seconds(9).nanoseconds;
       const source = create("readout", { stalenessTimeout });
       const target = create("readout");
-      expect(Category.paste(source, target, ["style"])).toEqual(
-        table.cellConfigZ.parse(target),
-      );
-      expect(Category.paste(source, target, ["telemetry"])).toMatchObject({
+      expect(paste(source, target, ["style"])).toEqual(table.cellConfigZ.parse(target));
+      expect(paste(source, target, ["telemetry"])).toMatchObject({
         stalenessTimeout,
       });
     });
 
     it("should paste only the categories it gets", () => {
       const source = create("readout", { precision: 4, textColor: RED });
-      const pasted = Category.paste(source, create("readout"), ["style"]);
+      const pasted = paste(source, create("readout"), ["style"]);
       expect(pasted).toMatchObject({ textColor: RED });
       expect(pasted).not.toMatchObject({ precision: 4 });
     });
 
     it("should never change the type or the channels of a control", () => {
-      const source = create("button", { commandChannel: 1, onClickDelay: 500 });
-      const target = create("button", { commandChannel: 2, label: "Open" });
-      expect(Category.paste(source, target, Category.KEYS)).toMatchObject({
+      const source = create("button", {
+        commandChannel: 1,
+        stateChannel: 3,
+        onClickDelay: 500,
+      });
+      const target = create("button", {
+        commandChannel: 2,
+        stateChannel: 4,
+        label: "Open",
+      });
+      expect(paste(source, target, Category.KEYS)).toMatchObject({
         variant: "button",
         commandChannel: 2,
+        stateChannel: 4,
         label: "Open",
         onClickDelay: 500,
       });
@@ -122,7 +197,7 @@ describe("Category", () => {
       const target = create("setpoint", { units: "K" });
       const { redline } = create("readout");
       const source = create("readout", { redline: { ...redline, smooth: true } });
-      expect(Category.paste(source, target, ["redline"])).toEqual(
+      expect(paste(source, target, ["redline"])).toEqual(
         table.cellConfigZ.parse(target),
       );
     });

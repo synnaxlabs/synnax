@@ -135,7 +135,7 @@ TASK_GOLDENS = [
     "pagerduty_alert",
 ]
 
-VERSION_REJECTION = "newer than this Core supports"
+VERSION_REJECTION = "and the file has version 99"
 
 REJECTIONS = [
     ("lineplot/versions/testdata/import_bad_version.json", VERSION_REJECTION),

@@ -40,8 +40,8 @@ export interface FrameProps
       | "selected"
       | "config"
       | "look"
+      | "deleted"
     >,
-    Pick<Shell.ShellProps, "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -80,13 +80,13 @@ export const Frame = ({
   missing,
   unmatched = false,
   unreadable = false,
+  deleted,
   ...rest
 }: FrameProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
     config: { channel, inlineSize, orientation },
-    deleted = false,
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
   // The default width of a number and the names of an entry load after the box mounts.
@@ -102,10 +102,10 @@ export const Frame = ({
       {...rest}
       grid={{ allowRotate: false, ...resize }}
       stale={stale ? [channel] : []}
-      // A deleted channel has its own badge.
-      missing={missing && !deleted ? [channel] : []}
-      unmatched={unmatched && !deleted ? [channel] : []}
-      unreadable={unreadable && !deleted ? [channel] : []}
+      missing={missing ? [channel] : []}
+      unmatched={unmatched ? [channel] : []}
+      unreadable={unreadable ? [channel] : []}
+      deleted={deleted ? [channel] : []}
     >
       <Primitive.Readout
         look={look}

@@ -55,7 +55,7 @@ func beginDelete(
 			if early[end.key] == nil {
 				early[end.key] = slices.Clone(times)
 			}
-			tr := &early[end.key][read.TimeAfter(times, end.start)]
+			tr := &early[end.key][timeAfter(times, end.start)]
 			tr.End = max(tr.Start, end.stamp)
 		}
 		keys = lo.Reject(keys, func(key channel.Key, _ int) bool {
@@ -65,6 +65,12 @@ func beginDelete(
 			})
 		})
 	}
+}
+
+// timeAfter returns the index of the first of times, which rise and do not overlap,
+// that ends after stamp, or their count when none does.
+func timeAfter(times []telem.TimeRange, stamp telem.TimeStamp) int {
+	return sort.Search(len(times), func(i int) bool { return times[i].End > stamp })
 }
 
 // earlyEnd is an earlier end, stamp, for the time of a delete of key that starts at
@@ -128,11 +134,7 @@ func keyframeEnd(
 	}
 	// A sample that is not durable has no stamp here, and lies in none of times.
 	if k < int(next.Pointer.Samples) {
-		if i := read.TimeAfter(
-			times,
-			after,
-		); i < len(times) &&
-			times[i].Start <= after {
+		if i := timeAfter(times, after); i < len(times) && times[i].Start <= after {
 			return 0, false, nil
 		}
 	}

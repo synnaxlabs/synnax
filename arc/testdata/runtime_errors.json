@@ -13,6 +13,16 @@
     "}",
     "func size(s str) {v f64} f64 {",
     "    return v * 1000.0 + f64(len(s))",
+    "}",
+    "func shares(v f64) series f64 {",
+    "    return [v, f64(100 / i64(v))]",
+    "}",
+    "func none(v f64) series f64 {",
+    "    s := [v]",
+    "    return s[0:0]",
+    "}",
+    "func count(s series f64) {v f64} f64 {",
+    "    return v * 1000.0 + f64(len(s))",
     "}"
   ],
   "programs": [
@@ -39,6 +49,24 @@
       "source": ["%x% -> size(s=label(%x%)) -> %out%"],
       "inputs": [[5], [0], [10]],
       "expected": [[5003], [], [10003]]
+    },
+    {
+      "name": "a series argument that a function computes",
+      "source": ["%x% -> count(s=shares(%x%)) -> %out%"],
+      "inputs": [[5], [0], [10]],
+      "expected": [[5002], [], [10002]]
+    },
+    {
+      "name": "a series argument that an expression computes",
+      "source": ["%x% -> count(s=f64(100 / i64(%x%)) * [1.0]) -> %out%"],
+      "inputs": [[0], [5], [0]],
+      "expected": [[], [5001], []]
+    },
+    {
+      "name": "an empty series argument, which is not an error",
+      "source": ["%x% -> count(s=none(%x%)) -> %out%"],
+      "inputs": [[5], [10]],
+      "expected": [[5000], [10000]]
     },
     {
       "name": "an argument of a standard library function",

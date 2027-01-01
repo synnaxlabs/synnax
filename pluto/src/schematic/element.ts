@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,10 @@ export type ElementConfig = schematic.ElementConfig;
 export const ELEMENT_REGISTRY = { ...Node.REGISTRY, ...Edge.REGISTRY };
 
 const DEFAULT_COLOR_FALLBACKS: Required<Node.ColorFallbacks> = {
+  barColor: Node.Form.defaultFallback,
   fillColor: Node.Form.noFillFallback,
   strokeColor: Node.Form.defaultFallback,
-  textColor: Node.Form.defaultFallback,
+  textColor: Node.Form.textFallback,
 };
 
 /**
@@ -62,15 +63,16 @@ const kindNameOf = (config: schematic.NodeConfig): string => {
 
 /**
  * @returns what to call a node: its name, else the text of a text box, else the name of
- * what it draws.
+ * what it draws. The result has no whitespace at its ends and is never blank.
  */
 export const nameOf = ({
   name,
   config,
 }: Pick<schematic.Node, "name" | "config">): string => {
-  if (name !== "") return name;
-  if (config.variant === "text_box" && config.value !== "") return config.value;
-  return kindNameOf(config);
+  const trimmed = name.trim();
+  if (trimmed !== "") return trimmed;
+  const text = config.variant === "text_box" ? config.value.trim() : "";
+  return text !== "" ? text : kindNameOf(config);
 };
 
 /**
@@ -106,15 +108,17 @@ export const COLOR_FIELDS = [
   "textColor",
   "levelColor",
   "axisColor",
+  "barColor",
   "color",
 ] as const satisfies readonly ConfigField[];
 
 /**
  * The fields that hold the color that tells what an element is, in order of preference:
- * a symbol's color, then a stroke, then a fill, then a text color.
+ * a symbol's color, then the color of a gauge, a stroke, a fill, and a text color.
  */
 export const MAIN_COLOR_FIELDS = [
   "color",
+  "barColor",
   "strokeColor",
   "fillColor",
   "textColor",
@@ -179,10 +183,11 @@ export const TAB_FIELDS = {
       "textStyle",
       "size",
       "barWidth",
-      "caretHidden",
+      "redlineWidth",
       "caretSide",
       "caretVisible",
       "levelHidden",
+      "valueHidden",
       "scaleHidden",
       "scaleVisible",
     ],

@@ -7,10 +7,10 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -150,6 +150,10 @@ To pick the channel in a list instead, drag **Readout** from the **Cells** tab o
 component toolbar onto a cell. Then open the **Properties** tab, open **Telemetry**, and
 select the **Channel**.
 
+To show the value in another unit, right-click the cell, point at **Units**, and click
+the unit. The cell works as a symbol of a schematic does. See
+[show a value in another unit](/reference/visualize/schematics#show-a-value-in-another-unit).
+
 <Divider.Divider x />
 
 ## Show the name of a state
@@ -174,8 +178,10 @@ schematic show the same names and colors.
    a cell. A column that is too narrow for the cell gets wider.
 3. On the **Properties** tab, open **Control** and select the **Channel** under
    **Command**. The Console writes the command to this channel.
-4. To show the state of the device, select the **Channel** under **State**. A button has
-   no state.
+4. To show the state of the device, select the **Channel** under **State**. A bar under
+   a button has the color of the state. After you press a control, a light goes round it
+   until the device
+   [responds](/reference/control/manual#wait-for-the-device-to-respond).
 5. For a select, pick an **Enumeration**. Its states are the options.
 
 To send commands, turn off editing and click the cell. The table takes control first, as
@@ -290,10 +296,10 @@ uses it. The **Text** group sets the text style, the color, and the alignment of
 and readouts. **Number format** applies only to readout cells, and **Staleness** also to
 switches, setpoints, and selects.
 
-To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
-the settings of the cells, not their values. The table grows to fit the paste. When you
-paste onto a selected block, the copy starts at its top left and repeats to fill it if
-it fits a whole number of times.
+To copy cells, press **Ctrl+C** (**Cmd+C** on macOS), then select a cell and press
+**Ctrl+V** (**Cmd+V** on macOS). A copy holds the settings of the cells, not their
+values. The table grows to fit the paste. When you paste onto a selected block, the copy
+starts at its top left and repeats to fill it if it fits a whole number of times.
 
 ### Copy and paste with a spreadsheet
 
@@ -347,8 +353,8 @@ The fill replaces what the cells held. One undo reverses it.
 To paste only some of the properties, click **Style**, **Telemetry**, **Redline**, or
 **Control** under **Paste properties**. **Style** includes the fill, the borders, and
 the alignment. A paste does not copy text, channels, units, or enumerations, and skips
-each property that a cell does not have. A copied block repeats over a larger selection.
-One undo reverses it.
+each property that a cell does not have. A copied redline converts to the unit of the
+cell. A copied block repeats over a larger selection. One undo reverses it.
 
 <Divider.Divider x />
 
@@ -403,24 +409,24 @@ channel shows as text. A channel of numbers shows the name of its state when the
 has an enumeration, and shows the number when it has none. **Averaging window**,
 **Format**, **Sparkline**, and **Redline** apply only to a number.
 
-| Tab       | Group     | Field            | Description                                                                            |
-| --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
-| Telemetry | Source    | Channel          | The channel to show.                                                                   |
-| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
-| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
-| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
-| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
-| Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.   |
-| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.      |
-| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.         |
-| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
-| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
-| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
-| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |
-| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                       |
-| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                     |
-| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
+| Tab       | Group     | Field            | Description                                                                                             |
+| --------- | --------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
+| Telemetry | Source    | Channel          | The channel to show.                                                                                    |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.                           |
+| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                                    |
+| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                                   |
+| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                                  |
+| Telemetry | Format    | Units            | The unit of the number, such as psi. A visible sparkline hides it, unless the cell converts the number. |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.                    |
+| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.                       |
+| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.                          |
+| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.                           |
+| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off.                  |
+| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                                            |
+| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                                  |
+| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                                        |
+| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                                      |
+| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                                                |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
 If that sample is older than the timeout, the cell shows the stale indicator, a clock in
@@ -432,19 +438,23 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 
 | Tab     | Group      | Field       | Cells                    | Description                                                                                           |
 | ------- | ---------- | ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Control | State      | Channel     | Switch, setpoint, select | The channel that reports the value of the device.                                                     |
-| Control | State      | Enumeration | Select                   | The options. The cell also shows the name of the state that the device reports.                       |
+| Control | State      | Channel     | All                      | The channel that reports the value of the device.                                                     |
+| Control | State      | Enumeration | Button, select           | The names and colors of the states. For a select, they are also the options.                          |
 | Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
+| Control | Command    | Step        | Setpoint                 | Adds a button on each side of the field that changes the number by this much.                         |
 | Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
 | Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
-| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale indicator. Default 30 s.                   |
+| Control | Staleness  | Timeout     | All                      | How long with no new state before the cell shows the stale indicator. Default 30 s.                   |
 | Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
 | Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
 | Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
 
 A setpoint and a select show the last command in the field, and the state that the
-device reports beside it. A cell that is too narrow for the state leaves it out, so
-widen the column to show it.
+device reports beside it, with a check while the two agree. When you set a step or a
+larger size, a column that is too narrow for it gets wider. If you make the column too
+narrow for the state or the step buttons, the cell leaves them out. A button with a
+state channel, and a select whose enumeration has colors, show the color of the state in
+a bar.
 
 ### Keyboard shortcuts
 
