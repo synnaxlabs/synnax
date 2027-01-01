@@ -18,13 +18,14 @@ import (
 	"regexp"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -34,6 +35,8 @@ import (
 var validatePattern0 = regexp.MustCompile("^[^\x00]+$")
 
 var validatePattern1 = regexp.MustCompile("^[^/+#\x00]+$")
+
+var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key uniquely identifies an MQTT broker.
 type Key = uuid.UUID
@@ -369,6 +372,9 @@ type Status = status.Status[StatusDetails]
 type Broker struct {
 	// Key uniquely identifies the broker.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the broker in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack that connects to the broker.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the broker.
@@ -426,6 +432,8 @@ func (b *Broker) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (b Broker) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", b.Handle, 63)
+	v.Ternary("handle", !validatePattern2.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
 	if b.ClientID != nil {
 		v.NotEmptyString("client_id", *b.ClientID)

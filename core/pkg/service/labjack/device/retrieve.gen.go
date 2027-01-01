@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -38,13 +39,14 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Device, string]
-	serial  *gorp.LookupIndex[Key, *Device, uint32]
-	rack    *gorp.KeyReference[Key, *Device, rack.Key]
-	group   *gorp.KeyReference[Key, *Device, group.Key]
-	project *gorp.KeyReference[Key, *Device, project.Key]
-	search  *gorp.SearchIndex[Key, *Device]
-	sibling *gorp.UniqueIndex[Key, *Device, group.Sibling]
+	name          *gorp.SortedIndex[Key, *Device, string]
+	serial        *gorp.LookupIndex[Key, *Device, uint32]
+	rack          *gorp.KeyReference[Key, *Device, rack.Key]
+	group         *gorp.KeyReference[Key, *Device, group.Key]
+	project       *gorp.KeyReference[Key, *Device, project.Key]
+	search        *gorp.SearchIndex[Key, *Device]
+	sibling       *gorp.UniqueIndex[Key, *Device, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Device, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -135,10 +137,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Device](
 			"search",
 			func(e *Device) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
-		sibling: group.NewNameIndex("device", siblingOf),
+		sibling:       group.NewNameIndex("device", siblingOf),
+		handleSibling: group.NewHandleIndex("device", handleSiblingOf),
 	}
 }
 
@@ -164,6 +167,30 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Device
+// records.
+func handleSiblingOf(e *Device) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Device],
+) group.HandledTable[Key, *Device] {
+	return group.HandledTable[Key, *Device]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Device) string { return e.Name },
+		SetHandle: func(e *Device, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Device] {
@@ -172,6 +199,7 @@ func (i indexes) all() []gorp.Index[Key, *Device] {
 		i.serial,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -273,6 +301,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Device] {
 		return gorp.MatchKeys[Key, *Device](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// devices whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Device] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

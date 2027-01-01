@@ -43,6 +43,7 @@ import { Problem } from "@/vis/problem";
 import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { Value } from "@/vis/value";
 
 // stateKey returns the key of the element that follows the state channel of a control.
@@ -66,9 +67,30 @@ const STATE_WEIGHT = 450;
 export const MIN_WIDTHS = {
   button: 100,
   switch: 100,
-  setpoint: 150,
   select: 180,
-} as const satisfies Record<Variant, number>;
+} as const satisfies Partial<Record<Variant, number>>;
+
+interface SetpointWidths {
+  /** The least width that shows the units, beside a number such as 1000.5. */
+  units: number;
+  /**
+   * The least width that shows the state too. It holds such a number whole, also while
+   * a person types it beside Set.
+   */
+  state: number;
+}
+
+/** The least widths in px of a setpoint, by the size of its text. */
+export const SETPOINT_WIDTHS: Record<text.Level, SetpointWidths> = {
+  tiny: { units: 140, state: 230 },
+  small: { units: 140, state: 230 },
+  p: { units: 170, state: 240 },
+  h5: { units: 170, state: 240 },
+  h4: { units: 180, state: 270 },
+  h3: { units: 210, state: 320 },
+  h2: { units: 240, state: 370 },
+  h1: { units: 270, state: 420 },
+};
 
 const COLOR = CSS.variable("symbol-color");
 
@@ -148,7 +170,12 @@ const useSettable = (variant: Variant, props: UseSettableProps): UseSettableRetu
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: control.setChannelValue({ channel: commandChannel, units }),
-    source: telem.streamChannelValue({ channel: commandChannel, units }),
+    source: telem.streamChannelValue({
+      channel: commandChannel,
+      units,
+      // A person reads this number only in a setpoint.
+      shortest: variant === "setpoint",
+    }),
   });
   return { ...command, value, send: command.guard(set) };
 };
@@ -423,9 +450,10 @@ export const Setpoint = (
     ...props,
     units,
   });
-  const hasState = showsState(props, MIN_WIDTHS.setpoint);
+  const widths = SETPOINT_WIDTHS[level];
+  const hasState = showsState(props, widths.state);
   // Without its units, a converted number reads as one in the unit of the channel.
-  const hasUnits = conversion != null || box.width(props.box) >= MIN_WIDTHS.setpoint;
+  const hasUnits = conversion != null || box.width(props.box) >= widths.units;
   return (
     <Frame
       {...props}
@@ -511,7 +539,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
   const [fillColor] = Color.useValues([props.fillColor]);
   const { states: options } = Options.use(enumeration);
   const { deleted, disabled, value, send } = useSettable("select", props);
-  const sent = options.find((o) => o.value === value);
+  const sent = stateIndicator.optionOf(options, value);
   const hasState = showsState(props, MIN_WIDTHS.select);
   return (
     <Frame

@@ -138,7 +138,7 @@ describe("channel/tree", () => {
   });
 
   describe("onSelect", () => {
-    it("creates a line plot for the selection when no plot is focused", async () => {
+    it("opens the page of the channel when no plot or log is focused", async () => {
       const ch = await newStoredChannel(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
@@ -149,10 +149,7 @@ describe("channel/tree", () => {
       fireEvent.doubleClick(await findTreeRow(ch.name));
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
-      expect(tab.resource.type).toBe("lineplot");
-      const plot = await client.linePlots.retrieve(tab.resource.key);
-      expect(plot.name).toBe("Line plot");
-      expect(plot.channels.y1).toContain(ch.key);
+      expect(tab.resource).toEqual(channel.resourceID(ch.key));
     });
   });
 

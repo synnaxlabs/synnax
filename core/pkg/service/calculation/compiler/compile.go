@@ -124,10 +124,8 @@ func outputType(cfg Config, result AnalysisResult) types.Type {
 	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
 		return t
 	}
-	if in := arcunits.In(
-		t,
-		channel.UnitOf(cfg.Channel, cfg.Calculation.Units),
-	); in.Unit != nil {
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	if in := arcunits.In(t, unit); in.Unit != nil {
 		return in
 	}
 	return t
@@ -526,7 +524,13 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	deps, err := runtime.NewDependencies(ctx, snap, cfg.ChannelService, program)
+	deps, err := runtime.NewDependencies(
+		ctx,
+		snap,
+		cfg.ChannelService,
+		program,
+		cfg.Calculation.Units...,
+	)
 	if err != nil {
 		return Module{}, err
 	}

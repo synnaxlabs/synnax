@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -52,6 +53,7 @@ type indexes struct {
 	transportClientCertificate      *gorp.KeyReference[Key, *Environment, certificate.Key]
 	search                          *gorp.SearchIndex[Key, *Environment]
 	sibling                         *gorp.UniqueIndex[Key, *Environment, group.Sibling]
+	handleSibling                   *gorp.UniqueIndex[Key, *Environment, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -328,10 +330,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Environment](
 			"search",
 			func(e *Environment) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
-		sibling: group.NewNameIndex("device", siblingOf),
+		sibling:       group.NewNameIndex("device", siblingOf),
+		handleSibling: group.NewHandleIndex("device", handleSiblingOf),
 	}
 }
 
@@ -357,6 +360,30 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Environment
+// records.
+func handleSiblingOf(e *Environment) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Environment],
+) group.HandledTable[Key, *Environment] {
+	return group.HandledTable[Key, *Environment]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Environment) string { return e.Name },
+		SetHandle: func(e *Environment, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Environment] {
@@ -364,6 +391,7 @@ func (i indexes) all() []gorp.Index[Key, *Environment] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -468,6 +496,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Environment] {
 		return gorp.MatchKeys[Key, *Environment](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// environments whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Environment] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Environment) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

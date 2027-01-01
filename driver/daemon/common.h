@@ -19,7 +19,7 @@
 
 namespace driver::daemon {
 /// @brief the environment file of the Driver service.
-const std::string ENV_FILE = "/etc/synnax/driver.env";
+inline const std::string ENV_FILE = "/etc/synnax/driver.env";
 
 /// @brief the binary of the Driver could not be replaced. The old one is in place.
 inline const x::errors::Error INSTALL_ERROR = x::errors::SY.sub("driver").sub(

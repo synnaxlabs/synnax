@@ -193,8 +193,8 @@ export const Placer = ({ onLand }: PlacerProps): null => {
     return () => {
       remove();
       unsubscribe();
-      landings.forEach(({ tx }) => tx.abort());
-      frames.forEach(cancelAnimationFrame);
+      for (const { tx } of landings) tx.abort();
+      for (const frame of frames) cancelAnimationFrame(frame);
     };
   }, [
     registry,

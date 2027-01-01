@@ -222,3 +222,12 @@ Resource struct {
     @py hand
     @ts hand
 }
+
+Name = string {
+    @doc value   """
+        is the name that a person gives a record. The Core refuses to store one that is
+        empty, that is only whitespace, or that has whitespace at its start or end.
+    """
+    @go validate pattern "^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$" "Name must contain text and must not start or end with a space"
+    @ts hand
+}

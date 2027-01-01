@@ -20,8 +20,8 @@ import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
 
-// The bundle budget is about 6% above the bundle on 2027-01-01, which was 300,873 B.
-// Links between Cores and replication add about 4,500 B of that. The declaration budget
+// The bundle budget is about 6% above the bundle on 2027-01-01, which was 301,626 B.
+// Links between Cores and replication add about 4,100 B of that. The declaration budget
 // is about 10% above the cost on 2026-12-14. Raise a budget again only for growth that
 // is worth it.
 const BUNDLE_BUDGET = 320_000;

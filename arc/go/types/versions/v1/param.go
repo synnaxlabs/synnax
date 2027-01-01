@@ -25,7 +25,7 @@ func (p *Param) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err = xmsgpack.Unmarshal(raw, (*alias)(p)); err != nil {
 		return err
 	}
-	if len(p.Name) == 0 {
+	if p.Name == "" {
 		var legacy struct {
 			Name  string
 			Type  Type

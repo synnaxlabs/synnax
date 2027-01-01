@@ -308,7 +308,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 			)
 			BeforeEach(func() {
 				clock = timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				var watch cesium.Option
 				watch, taken = watchHeads()

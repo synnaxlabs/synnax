@@ -121,12 +121,14 @@ func (s Selection) source(ch channel.Channel) (source, error) {
 		}
 		src.key, src.text = named, ch.Units[named]
 	}
+	src.settle(ch.Units)
 	return src, nil
 }
 
 // Reader converts the samples of each channel into one unit. The unit of a channel is
-// fixed when the reader gets the channel, until a Selection names another one. It is
-// not safe for concurrent use.
+// fixed when the reader gets the channel, until a Selection names another one. A
+// channel that had none then gets the first unit that it has later. A Reader is not
+// safe for concurrent use.
 type Reader struct {
 	resolver channel.Resolver
 	// channels holds each channel of the reader that had a unit, and each other one
@@ -398,7 +400,11 @@ func (r *Reader) convert(
 			if err != nil {
 				return telem.Series{}, err
 			}
+			src.settle(channels[key].Units)
 			src.add(channels[key].Units)
+			if src.key != 0 {
+				r.keys[key] = src.key
+			}
 		}
 		st = src.newStep(s.Unit)
 		if src.steps == nil {
@@ -434,6 +440,15 @@ type step struct {
 	converts   bool
 	// same is true when the series ends in the unit of the reader.
 	same bool
+}
+
+// settle gives a source from before its channel had a unit the first of units, the ones
+// that the channel has now. That unit says what the numbers of the reader already were.
+func (s *source) settle(units map[uint16]string) {
+	if s.key == 0 && s.text == "" {
+		s.key = channel.FirstUnit(units)
+		s.text = units[s.key]
+	}
 }
 
 // has reports whether the source knows all that it can know of the unit with key.

@@ -172,14 +172,10 @@ func (s *Sparkline) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (t *Table) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&t.Handle, c.Next())
 	case "name":
 		return patch.Value(&t.Name, c.Next())
-	case "rows":
-		return patch.EntryFields(&t.Rows, c.Next())
-	case "group":
-		return patch.OptionalValue(&t.Group, c.Next())
-	case "project":
-		return patch.OptionalValue(&t.Project, c.Next())
 	case "gridlines":
 		return patch.Defaulted(&t.Gridlines, c.Next(), func(def *Table) {
 			t.Gridlines = def.Gridlines
@@ -188,6 +184,12 @@ func (t *Table) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&t.FrozenRow, c.Next())
 	case "frozen_column":
 		return patch.OptionalValue(&t.FrozenColumn, c.Next())
+	case "rows":
+		return patch.EntryFields(&t.Rows, c.Next())
+	case "group":
+		return patch.OptionalValue(&t.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&t.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

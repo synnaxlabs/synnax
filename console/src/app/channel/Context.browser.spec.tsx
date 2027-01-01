@@ -9,8 +9,10 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { createTestClient, newVirtualChannel } from "@synnaxlabs/client/testutil";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { fireEvent, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/app/channel";
@@ -50,5 +52,25 @@ describe("app channel context", () => {
     await renderSelect(ch.key);
     fireEvent.contextMenu(await screen.findByText(ch.name));
     await expectChannelMenu();
+  });
+
+  it("should put the items of the surface first in the channel menu", async () => {
+    const ch = await newVirtualChannel(client);
+    const Surface = (): ReactElement | null => {
+      const renderMenu = PChannel.useMenu();
+      if (renderMenu == null) return null;
+      return renderMenu({
+        keys: [ch.key],
+        primaryMenuItems: <Menu.Item itemKey="isolate">Isolate</Menu.Item>,
+      });
+    };
+    await renderResourceMenu(
+      <Channel.Context>
+        <Surface />
+      </Channel.Context>,
+      { client },
+    );
+    await screen.findByText("Copy");
+    expect(screen.getAllByRole("menuitem")[0].textContent).toBe("Isolate");
   });
 });

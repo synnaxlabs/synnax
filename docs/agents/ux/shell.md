@@ -40,9 +40,13 @@
 - Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
   together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
   the start of its name.
-- A dashed border marks the tab of a draft panel at every width, selected or not. It
-  takes no room and keeps the panel's own icon. The dashes are gray step 9, because a
-  lighter gray has a contrast under 3:1 with the tab.
+- A dashed border marks the tab of a draft panel at every width, selected or not, and
+  keeps the panel's own icon. The dashes are about as quiet as the borders of the other
+  tabs: the same gray while the tab is selected, and one step up, gray step 6, while it
+  is not. They are 1 px thick, because a dash gets shorter as its border gets thinner,
+  so a quiet gray is hard to see in the 0.5 px border of a sharp screen. Rejected:
+  stronger dashes, because they stand out more than the selected tab; and stripes or
+  dots behind the name.
 - The "Draft" badge shows beside the name and says what the dashes mean. When a full
   strip makes the tab narrower than about 146 px, the badge goes and the name takes its
   room. A screen reader always gets "Draft" after the name.
@@ -167,6 +171,12 @@
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.
+- A double click adds the channel to the plot or log in focus, when it fits there and
+  the user can edit it. With anything else in focus, it opens the page of the channel. A
+  double click never changes a schematic or a table, because the user must choose the
+  symbol or the cell: they drag the channel there. The Devices toolbar does the same.
+- Rejected: a double click that always makes a new plot, since a look at five channels
+  left five plots in the project.
 
 ## Search palette
 
@@ -188,7 +198,7 @@
   the name, since it reads as a part of the command.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
-- A channel that opens in a plot shows its reading first, edge to edge under the name:
+- A channel that goes to a plot shows its reading first, edge to edge under the name:
   the newest value at the top left, "Live" or the age of the last sample at the top
   right, and a filled plot of the last 2 min of data that starts at the pane's edge.
   Hairlines name the highest and the lowest value at the right, and "2 min ago" and
@@ -202,21 +212,20 @@
   folder, then what writes it and what reads it, one per line with its icon. Up to five
   show by name. A longer list shows four and "and 3 more". A fact that is empty takes no
   room.
-- Enter does what a click does. Cmd+Enter does the same in a new place: beside the
-  focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
-  type, and a type can have none. Cmd+E renames the result, and on a calculated channel
-  it edits the calculation. Cmd+K opens the menu of the result with these actions first.
-  A right-click opens the same menu.
+- Enter does what a click does. Cmd+Enter opens the result in a new place: beside the
+  focused tab, or for a channel, in a new plot, log, or video view. Alt+Enter is the
+  most used other action of the type, and a type can have none. Cmd+E renames the
+  result, and on a calculated channel it edits the calculation. Cmd+K opens the menu of
+  the result with these actions first. A right-click opens the same menu.
 - Start and Stop of a task or an Arc have no key. They are only in the menu, because a
   wrong key stops a capture or moves hardware.
 - A channel goes to a log when a plot cannot show it: a timestamp channel, a virtual
   channel with no expression, or a string, JSON, bytes, or UUID channel. Other channels
-  go to a plot. Enter adds any channel except video to a focused log that the user can
-  edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
-  Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
-  "Create plot" or "Create log". A video channel always opens in a new video view:
-  "Video" or "Create video". A channel of another project always opens in a new view of
-  its own project.
+  go to a plot. Enter adds any channel except video to a focused log: "Add to log". Else
+  Enter adds a plot channel to a focused plot: "Add to plot". Both need a user who can
+  edit the plot or log. Else Enter opens the page of the channel: "Open". Cmd+Enter
+  always makes a new view: "Create plot", "Create log", or "Create video". A channel of
+  another project always opens in its own project.
 - The palette is 81.5rem tall under its search field for every type of result, so it
   never changes size as a person types a name. The command list is as tall when it shows
   every command, and shrinks to the ones that match.

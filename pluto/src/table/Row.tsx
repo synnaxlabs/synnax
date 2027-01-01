@@ -23,6 +23,7 @@ import { Indicator } from "@/table/indicator";
 import { Merge } from "@/table/merge";
 import { useRowCells } from "@/table/queries";
 import { Selection } from "@/table/selection";
+import type { Lane } from "@/table/window";
 
 export interface RowProps extends Pick<
   Indicator.ItemProps,
@@ -46,6 +47,12 @@ export interface RowProps extends Pick<
   shift?: number;
   /** How far each column slides while a move previews where it lands. */
   colShifts?: number[];
+  /** The columns that are on the page. All of them when absent. */
+  lanes?: Lane[];
+  /** Whether only the kept cells of the row are on the page. */
+  isKept?: boolean;
+  /** The indices of the cells that are on the page wherever they are. */
+  kept?: ReadonlySet<number>;
   /** Where the row stays in view, if it does. */
   top?: number;
   /** Where each column stays in view, if it does. */
@@ -53,6 +60,31 @@ export interface RowProps extends Pick<
   /** The cells that are part of a merged cell, when the row has any. */
   merged?: Merge.DrawnCells;
 }
+
+type Part = { index: number } | { span: number };
+
+const allOf = (length: number): Part[] =>
+  Array.from({ length }, (_, index) => ({ index }));
+
+// The cells of a row that are on the page, with one gap for each run of the others.
+const partsOf = (
+  lanes: Lane[],
+  kept: ReadonlySet<number>,
+  isKept: boolean,
+  leading: number,
+): Part[] => {
+  const parts: Part[] = leading > 0 ? [{ span: leading }] : [];
+  for (const { kind, index } of lanes) {
+    const last = parts.at(-1);
+    const isOn = (kind === "shown" && !isKept) || (kind !== "gap" && kept.has(index));
+    if (isOn) parts.push({ index });
+    else if (last != null && "span" in last) last.span++;
+    else parts.push({ span: 1 });
+  }
+  return parts;
+};
+
+const NONE: ReadonlySet<number> = new Set();
 
 // A hook, so the radii stay the same objects while the row and its corners do.
 const useRadii = (
@@ -90,6 +122,9 @@ export const Row = memo(
     onMovePress,
     shift = 0,
     colShifts,
+    lanes,
+    isKept = false,
+    kept = NONE,
     top: stay,
     lefts,
     merged,
@@ -97,11 +132,20 @@ export const Row = memo(
     // Only the row reads the table. If each cell looked for itself, every change would
     // scan the whole row once for each of its cells.
     const cells = useRowCells({ row: itemKey }) ?? [];
+    const parts =
+      lanes == null
+        ? allOf(cells.length)
+        : partsOf(lanes, kept, isKept, isKept && showIndicator ? 1 : 0);
     // The radii read only the length, so a changed cell does not render the corners.
     const borderRadii = useRadii(cells.length, index === 0, last, corners);
+    const style = lanes == null ? undefined : { height: size };
     return (
-      <tr className={CSS.BE("table", "row")}>
-        {showIndicator && (
+      <tr
+        className={CSS.BE("table", "row")}
+        style={style}
+        aria-rowindex={lanes == null ? undefined : index + (showIndicator ? 2 : 1)}
+      >
+        {showIndicator && !isKept && (
           <Indicator.Item
             direction="y"
             index={index}
@@ -116,7 +160,12 @@ export const Row = memo(
             stay={stay}
           />
         )}
-        {cells.map(({ key, config, fillColor, align }, i) => {
+        {parts.map((part, at) => {
+          if ("span" in part)
+            return <Indicator.Gap key={`gap-${at}`} span={part.span} />;
+          const { index: i } = part;
+          if (i >= cells.length) return null;
+          const { key, config, fillColor, align } = cells[i];
           const drawn = merged?.get(key);
           const place = {
             cellKey: key,
@@ -127,6 +176,7 @@ export const Row = memo(
             shiftY: shift,
             left: lefts?.[i],
             top: stay,
+            columnIndex: lanes == null ? undefined : i + (showIndicator ? 2 : 1),
           };
           if (drawn != null && drawn.content == null)
             return <CoveredCell key={key} fillColor={drawn.fillColor} {...place} />;
@@ -157,6 +207,8 @@ interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
   borderRadius?: border.CrudeRadius;
   shiftX: number;
   shiftY: number;
+  /** The place of the cell for a screen reader, when not every cell is on the page. */
+  columnIndex?: number;
   left?: number;
   top?: number;
 }
@@ -172,6 +224,7 @@ const CoveredCell = memo(
     borderRadius,
     shiftX,
     shiftY,
+    columnIndex,
     left,
     top,
   }: CoveredCellProps): ReactElement => {
@@ -187,6 +240,7 @@ const CoveredCell = memo(
         left={left}
         top={top}
         selected={selected}
+        columnIndex={columnIndex}
       />
     );
   },
@@ -220,6 +274,7 @@ const VariantCell = memo(
     bottomInset,
     shiftX,
     shiftY,
+    columnIndex,
     left,
     top,
     merged,
@@ -257,6 +312,7 @@ const VariantCell = memo(
         top={top}
         merged={merged == null || area == null ? undefined : { ...merged, area }}
         selected={selected}
+        columnIndex={columnIndex}
       >
         <Aether.Composite path={path}>
           <Spec.Content

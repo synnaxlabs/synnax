@@ -32,19 +32,19 @@ class Synnax;
 
 namespace driver::udp {
 /// @brief INTEGRATION_NAME is the name of the UDP integration.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_UDP;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_UDP;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a UDP
 /// device.
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 
 /// @brief WRITE_TASK_TYPE is the type of the task that sends ICD messages to a UDP
 /// device.
-const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
+inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
 /// @brief RESOLVE_TIMEOUT bounds the resolve of the remote host on each open of a
 /// device.
-const x::telem::TimeSpan RESOLVE_TIMEOUT = 2 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan RESOLVE_TIMEOUT = 2 * x::telem::SECOND;
 
 /// @brief Properties is the address that a UDP socket binds and sends to.
 struct Properties {

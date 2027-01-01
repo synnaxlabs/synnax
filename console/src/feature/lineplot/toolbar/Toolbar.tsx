@@ -67,7 +67,7 @@ const Internal = (): ReactElement => {
                   tooltip="Download data"
                   size="medium"
                   variant="text"
-                  onClick={download}
+                  onClick={() => download()}
                 >
                   <Icon.DownloadData />
                 </Button.Button>

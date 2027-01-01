@@ -113,6 +113,13 @@ describe("nameOf", () => {
     expect(Schematic.nameOf(createNode(text))).toBe("Purge first");
   });
 
+  it("should remove the whitespace at the ends", () => {
+    const text = { variant: "text_box", value: " Purge first\n" } as const;
+    expect(Schematic.nameOf(createNode(VALVE, " OX-MV-01 "))).toBe("OX-MV-01");
+    expect(Schematic.nameOf(createNode(text, "  "))).toBe("Purge first");
+    expect(Schematic.nameOf(createNode(VALVE, "  "))).toBe("Gate valve");
+  });
+
   it.each([
     ["a built-in symbol", VALVE, "Gate valve"],
     [

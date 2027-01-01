@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import {
   cloneElement,
@@ -168,7 +169,9 @@ describe("Input", () => {
           {cloneElement(control, { key: "marked", status })}
         </>,
       );
-      const [plain, marked] = getByRole("textbox").elements();
+      const inputs = getByRole("textbox").elements();
+      const plain = mustAt(inputs, 0);
+      const marked = mustAt(inputs, 1);
       const border = (input: Element): string =>
         computed(input.closest(`.${CSS.B("input")}`)!, "border-top-color");
       expect(computed(marked, "color")).toBe(computed(plain, "color"));

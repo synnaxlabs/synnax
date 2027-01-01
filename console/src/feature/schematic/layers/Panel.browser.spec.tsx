@@ -15,7 +15,7 @@ import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Schematic } from "@/feature/schematic";
 import { Layers } from "@/feature/schematic/layers";
@@ -450,6 +450,8 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       const handle = getLayers().querySelector<HTMLElement>(".lyra-resize__handle");
       if (handle == null) throw new Error("no resize handle");
+      // Firefox captures only a real pointer, and these events are not from one.
+      handle.setPointerCapture = vi.fn();
       const { left, top } = handle.getBoundingClientRect();
       // The resize tracks the pointer on the window, and takes moves on the next frame.
       fireEvent.pointerDown(handle, {

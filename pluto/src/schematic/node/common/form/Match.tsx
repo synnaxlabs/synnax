@@ -33,7 +33,7 @@ export const MatchInput = ({
   onChange,
   within = DEFAULT_WITHIN,
 }: MatchInputProps): ReactElement => (
-  <Flex.Box x align="center" gap="small" wrap>
+  <Flex.Box x align="start" gap="small" wrap>
     <Select.Buttons
       value={value.type}
       onChange={(type: schematic.symbol.MatcherType) =>

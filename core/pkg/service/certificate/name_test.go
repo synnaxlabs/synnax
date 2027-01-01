@@ -52,5 +52,6 @@ var _ = svctestutil.DescribeNames(func(
 			return e.svc.NewWriter(tx).Rename(ctx, c.Base().Key, name)
 		},
 		NumberDuplicateNames: e.svc.NumberDuplicateNames,
+		AnyName:              true,
 	}
 })

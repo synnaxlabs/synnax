@@ -26,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Panel]
 	named      group.NamedTable[Key, *Panel]
+	handled    group.HandledTable[Key, *Panel]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -66,6 +67,9 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 		return err
 	}
 	if err := w.checkTabs(ctx, nil, p); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, p, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, p); err != nil {
@@ -110,6 +114,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			if err := validateTree(next.Root); err != nil {

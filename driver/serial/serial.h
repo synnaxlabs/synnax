@@ -26,26 +26,26 @@ class Synnax;
 
 namespace driver::serial {
 /// @brief INTEGRATION_NAME is the name of the serial integration.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_SERIAL;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_SERIAL;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a serial
 /// port.
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 
 /// @brief WRITE_TASK_TYPE is the type of the task that sends ICD messages on a serial
 /// port.
-const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
+inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
 /// @brief SCAN_TASK_TYPE is the type of the task that lists the serial ports of the
 /// host.
-const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+inline const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 
 /// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
-const std::string SCAN_TASK_NAME = "Serial Scanner";
+inline const std::string SCAN_TASK_NAME = "Serial Scanner";
 
 /// @brief LIST_PORTS_CMD_TYPE is the command that makes the scan task list the serial
 /// ports of the host.
-const std::string LIST_PORTS_CMD_TYPE = "list_ports";
+inline const std::string LIST_PORTS_CMD_TYPE = "list_ports";
 
 /// @brief reads the serial port with key through client.
 /// @returns VALIDATION when key is not a UUID, and NOT_FOUND when no port has the key.

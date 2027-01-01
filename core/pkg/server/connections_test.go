@@ -127,6 +127,17 @@ type failingListener struct{ *connections }
 
 func (failingListener) Accept() (net.Conn, error) { return nil, errAcceptFailed }
 
+// breakingListener gives no connection, and its Accept fails once broken closes.
+type breakingListener struct {
+	net.Listener
+	broken chan struct{}
+}
+
+func (l breakingListener) Accept() (net.Conn, error) {
+	<-l.broken
+	return nil, errAcceptFailed
+}
+
 var _ = Describe("Connections", func() {
 	var (
 		router *fhttp.Router
@@ -406,6 +417,42 @@ var _ = Describe("Connections", func() {
 		}))
 		Expect(s.Run(ctx)).To(MatchError(errAcceptFailed))
 	}, SpecTimeout(10*time.Second))
+
+	It("Should end every connection when another listener fails", func(
+		ctx SpecContext,
+	) {
+		StartRun(router.Run)
+		lis, broken := newConnections(nil), make(chan struct{})
+		s := MustOpenContext(server.Open(ctx, server.Config{
+			Listeners:   []server.Listener{{Address: loopbackAddress, Loopback: true}},
+			Security:    server.SecurityConfig{Insecure: new(true)},
+			Branches:    []server.Branch{&server.SecureHTTPBranch{Router: router}},
+			Connections: lis,
+			Listen: func(
+				ctx context.Context,
+				network, address string,
+			) (net.Listener, error) {
+				bound, err := (&net.ListenConfig{}).Listen(ctx, network, address)
+				if err != nil {
+					return nil, err
+				}
+				return breakingListener{Listener: bound, broken: broken}, nil
+			},
+		}))
+		ended := make(chan error, 1)
+		go func() { ended <- s.Run(ctx) }()
+		silent := MustSucceed(lis.dial(ctx))
+		idle := dialer(lis, false)
+		Expect(call(ctx, idle, "Bearer key").StatusCode).To(Equal(http.StatusOK))
+		Consistently(ended, 100*time.Millisecond).ShouldNot(Receive())
+
+		close(broken)
+		Eventually(ended, 5*time.Second).Should(Receive(MatchError(errAcceptFailed)))
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(silent.Read(make([]byte, 1))).Error().To(MatchError(io.EOF))
+		Expect(silent.Close()).To(Succeed())
+		Expect(lis.dial(ctx)).Error().To(MatchError(net.ErrClosed))
+	}, SpecTimeout(20*time.Second))
 
 	It("Should close Connections on a Server that never ran", func(ctx SpecContext) {
 		lis := newConnections(nil)

@@ -175,6 +175,7 @@ var _ = Describe("Writer", func() {
 			)).To(Succeed())
 			expected := breaker()
 			expected.Key = e.Key
+			expected.Handle = "breaker"
 			expected.Name = "Main breaker"
 			expected.Entries[2].Value = 3
 			Expect(retrieve(ctx, e.Key)).To(Equal(expected))

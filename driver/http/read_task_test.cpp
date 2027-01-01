@@ -1618,7 +1618,7 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
 }
 
 /// @brief it should send the value of each query parameter of the request message:
-/// the value of its binding, or else its default.
+/// the value of its binding, or else its default. A repeated name sends each value.
 TEST(HTTPReadTask, EndpointQueryParams) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
@@ -1630,18 +1630,26 @@ TEST(HTTPReadTask, EndpointQueryParams) {
         synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
         "json"
     );
+    const auto pump = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "p");
+    const auto fan = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "f");
     const auto ep = local_endpoint(
         "/api/data",
-        {.parameters = {key, format}, .bindings = {text(key.key, "abc123")}}
+        {.parameters = {key, pump, format, fan}, .bindings = {text(key.key, "abc123")}}
     );
     const auto [fr, res] = read_local(ep, server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(2, 0), 42.0, 0.001);
     const auto requests = server.received_requests();
     ASSERT_EQ(requests.size(), 1);
-    const auto &params = requests[0].query_params;
-    EXPECT_EQ(params.find("api_key")->second, "abc123");
-    EXPECT_EQ(params.find("format")->second, "json");
+    EXPECT_EQ(
+        requests[0].query_params,
+        (std::multimap<std::string, std::string>{
+            {"api_key", "abc123"},
+            {"format", "json"},
+            {"id", "p"},
+            {"id", "f"},
+        })
+    );
 }
 
 /// @brief it should send the value of each header parameter of the request message.
