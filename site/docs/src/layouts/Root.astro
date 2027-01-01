@@ -116,18 +116,19 @@ const FOOTER_COLUMNS = [
         import { playback } from "@synnaxlabs/site-common/media/playback";
         import { collapse } from "@/components/nav/collapse";
         import { onThisPage } from "@synnaxlabs/site-common/outline/onThisPage";
+        import { startFocusingScrollAreas } from "@synnaxlabs/site-common/util/scrollArea";
         import { bindHeadingAnchors } from "@synnaxlabs/site-common/util/headingAnchor";
         import { sidebar } from "@/components/nav/sidebar";
         import { choice as platformChoice } from "@/components/platform/choice";
         import { sync } from "@/components/tabs/sync";
         import { startPinningHashTarget } from "@synnaxlabs/site-common/util/hash";
-        import { startFocusingScrollAreas } from "@synnaxlabs/site-common/util/scrollArea";
         import { startUpdatingIframeHref } from "@/util/iframe";
 
         sidebar.start();
         collapse.start();
         playback.start();
         lightbox.start();
+        startFocusingScrollAreas();
         // Before the tabs, so the outline hears the first tab change.
         onThisPage.start(sync.CHANGE_EVENT);
         sync.start({
@@ -139,7 +140,6 @@ const FOOTER_COLUMNS = [
         startUpdatingIframeHref();
         bindHeadingAnchors();
         startPinningHashTarget();
-        startFocusingScrollAreas();
         document.addEventListener("astro:after-swap", () => {
             addCodeButtonListeners();
             startUpdatingIframeHref();
