@@ -372,4 +372,84 @@ describe("Uses", () => {
     await vi.advanceTimersByTimeAsync(5);
     await closed;
   });
+
+  describe("record cap", () => {
+    type ListRequest = { prefix: string; includeUses: boolean };
+
+    // Lists records by the prefix of their keys, over a cache that holds 10 records.
+    const createLists = async (stored: Rec[]) => {
+      const cache = new query.Cache({
+        openStreamer: async () => new PushStreamer(),
+        recordCap: 10,
+      });
+      onTestFinished(async () => await cache.close());
+      const table = cache.createTable<string, Rec>({ name: "recs" });
+      const uses = new query.Uses<string, Rec, ListRequest>({
+        name: "recs",
+        cache,
+        table,
+        key: z.string(),
+        request: () => ({ prefix: "", includeUses: true }),
+        type: "recs",
+        retrieve: async ({ prefix }) =>
+          stored.filter(({ key }) => key.startsWith(prefix)),
+      });
+      const lists = cache.lists<ListRequest, Rec, string, Rec, string, never>({
+        name: "recs",
+        table,
+        fetch: async (q) => await uses.fetch(q),
+        compose: (record, q) => uses.compose(record, q),
+        matches: ({ key }, { prefix }) => key.startsWith(prefix),
+        cursor: ({ key }) => key,
+        compare: (a, b) => a.localeCompare(b),
+        triggers: [uses.trigger],
+      });
+      await cache.ensureStreaming();
+      return {
+        table,
+        uses,
+        list: (prefix: string) => lists.list({ prefix, includeUses: true }),
+      };
+    };
+
+    const recs = (prefix: string, n: number): Rec[] =>
+      Array.from({ length: n }, (_, i) => ({
+        key: `${prefix}${i.toString().padStart(2, "0")}`,
+        uses: [prefix],
+      }));
+
+    it("should keep the uses that a reply repeats until its list holds them", async () => {
+      const stored = [...recs("a", 2), ...recs("b", 12)];
+      const { table, uses, list } = await createLists(stored);
+      await uses.fetch({ prefix: "a", includeUses: true });
+      await uses.fetch({ prefix: "b", includeUses: true });
+      const added: Rec = { key: "ab", uses: [] };
+      stored.push(added);
+      const watched = list("a");
+      const onChange = vi.fn();
+      watched.onChange(onChange);
+      await watched.retrieve();
+      const expected = stored.filter(({ key }) => key.startsWith("a"));
+      expect(watched.getCached()?.records).toEqual(expected);
+      table.delete(added.key);
+      await expect
+        .poll(() => onChange.mock.lastCall?.[0]?.records)
+        .toEqual(recs("a", 2));
+    });
+
+    it.each([
+      ["watched", true],
+      ["unwatched", false],
+    ])(
+      "should return the uses of a reply past the cap to a %s list",
+      async (_, watch) => {
+        const stored = recs("a", 30);
+        const { list } = await createLists(stored);
+        const all = list("a");
+        if (watch) all.onChange(() => {});
+        expect((await all.retrieve()).records).toEqual(stored);
+        if (watch) expect(all.getCached()?.records).toEqual(stored);
+      },
+    );
+  });
 });
