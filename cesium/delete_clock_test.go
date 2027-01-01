@@ -704,8 +704,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 			})
 			// writeFreeParts writes each stamp from 1 to 2n to d1 and d2, and then
 			// deletes each even stamp from d2. It returns the clock and n, which is
-			// more
-			// free parts than one entry holds.
+			// more free parts than one entry holds.
 			writeFreeParts := func(ctx SpecContext) (cesium.ChannelKey, int) {
 				GinkgoHelper()
 				n := log.Tombstones(log.EntryLimitAt(log.MinDeleteReserve)) + 100
