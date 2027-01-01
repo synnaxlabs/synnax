@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeStamp } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -43,6 +44,13 @@ describe("input/aether/Input", () => {
     it("should be null before the source reports a sample", () => {
       const { h } = setup();
       expect(h.state.value).toBeNull();
+    });
+
+    it("should hold an empty string that was sent", () => {
+      const { h, source } = setup();
+      source.end = TimeStamp.now();
+      source.setValue("");
+      expect(h.state.value).toBe("");
     });
 
     it("should initialize from the source on mount", () => {

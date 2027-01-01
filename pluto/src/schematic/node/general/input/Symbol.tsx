@@ -79,10 +79,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
   const sink = control.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
-  // The field shows a missing value as empty, so the two compare equal.
   const part = Control.useCommand(props);
   const { guard, disabled, lost } = part;
-  const draft = Command.useDraft(value ?? "", {
+  const draft = Command.useDraft(value, {
     lost,
     channels: [commandChannel, stateChannel],
   });

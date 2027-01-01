@@ -90,6 +90,11 @@ export const NumberField = ({
   const [stepped, setStepped] = useState(false);
   const typed = draft.typing || (draft.staged && !stepped);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Null drops the edit, and a press on Set that began on it then sends nothing.
+  const stage = (value: number | null): void => {
+    draft.edit(value);
+    setPress((prev) => (prev == null ? null : { value }));
+  };
   const stepButton = (by: number): ReactElement => (
     <StepButton
       step={by}
@@ -120,16 +125,14 @@ export const NumberField = ({
         value={shown ?? NaN}
         emptyValue={NaN}
         onChange={(v) => {
-          const next = Number.isNaN(v) ? null : v;
           setStepped(false);
-          draft.edit(next);
-          setPress((prev) => (prev == null ? null : { value: next }));
+          stage(Number.isNaN(v) ? null : v);
         }}
         onInput={() => draft.setTyping(true)}
         onBlur={() => draft.setTyping(false)}
         // Esc drops an edit that waits, so the field shows the last command again.
         onKeyDown={(e) => {
-          if (e.key === "Escape") draft.edit(null);
+          if (e.key === "Escape") stage(null);
         }}
         placeholder={Readout.PLACEHOLDER}
         showDragHandle={false}

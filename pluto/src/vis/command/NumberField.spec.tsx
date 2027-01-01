@@ -161,6 +161,15 @@ describe("Command.NumberField", () => {
       expectDropped(f, "");
     });
 
+    it("should drop an expression that still evaluates", async () => {
+      const f = setup();
+      f.type("2 * 40");
+      act(() => f.input.blur());
+      esc(f);
+      await settleMath();
+      expectDropped(f, "70");
+    });
+
     it("should keep a command that is on its way", () => {
       const f = setup();
       f.typeAndPress("80");
@@ -273,6 +282,16 @@ describe("Command.NumberField", () => {
         const f = setup({ onClickDelay });
         hold(f, "70");
         f.report(75);
+        finish();
+        expect(f.sent).toEqual([]);
+      });
+
+      it.each(["80", "70"])("should send nothing when Esc drops %s", (typed) => {
+        const f = setup({ onClickDelay });
+        f.type("7");
+        hold(f, typed);
+        act(() => f.input.focus());
+        fireEvent.keyDown(f.input, { key: "Escape" });
         finish();
         expect(f.sent).toEqual([]);
       });
