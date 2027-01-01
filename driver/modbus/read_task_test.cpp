@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -124,6 +124,26 @@ protected:
         read_task->stop("stop_cmd", true);
     }
 
+    /// @brief stops read_task, and expects it to stop within a second and report the
+    /// stop.
+    void expect_stops_at_once(common::ReadTask &read_task) const {
+        const auto stopping = std::chrono::steady_clock::now();
+        read_task.stop("stop_cmd", true);
+        EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
+        ASSERT_EQ(this->ctx->snapshot().size(), 2);
+        const auto stop_state = this->ctx->snapshot()[1];
+        EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
+        EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+        EXPECT_EQ(stop_state.message, "Stopped task");
+    }
+
+    /// @brief starts a slave with cfg and points server, the device of the base config,
+    /// at it.
+    void serve(const testutil::SlaveConfig &cfg) {
+        this->slave = std::make_unique<testutil::Slave>(cfg);
+        this->serve(*this->slave);
+    }
+
     /// @brief starts slave and points server, the device of the base config, at it.
     void serve(testutil::Slave &slave) {
         ASSERT_NIL(slave.start());
@@ -167,6 +187,10 @@ protected:
     }
 
     void TearDown() override { this->cancel.stop(); }
+
+private:
+    /// @brief the slave that serve starts, which ends with the spec.
+    std::unique_ptr<testutil::Slave> slave;
 };
 
 /// @brief it should return a validation error for a device key that is not a UUID.
@@ -360,10 +384,8 @@ TEST_F(ModbusReadTest, testBasicReadTask) {
     // Set up coil at address 0 with value 1 and ensure we have at least 1 coil mapped
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0; // Add an extra coil to ensure proper mapping size
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data_channel"),
@@ -406,8 +428,6 @@ TEST_F(ModbusReadTest, testBasicReadTask) {
 TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 0;
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
 
@@ -442,14 +462,7 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
         ASSERT_NIL(busy->read_registers(device::HoldingRegister, 0, 1, &r));
     });
     ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
-    const auto stopping = std::chrono::steady_clock::now();
-    read_task->stop("stop_cmd", true);
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
-    ASSERT_EQ(ctx->snapshot().size(), 2);
-    const auto stop_state = ctx->snapshot()[1];
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(stop_state.message, "Stopped task");
+    this->expect_stops_at_once(*read_task);
 }
 
 /// @brief it should stop at once with no error when the read that holds the turn waits
@@ -457,8 +470,6 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
 TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 0;
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
 
@@ -479,14 +490,7 @@ TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(3000));
     ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
-    const auto stopping = std::chrono::steady_clock::now();
-    read_task->stop("stop_cmd", true);
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
-    ASSERT_EQ(ctx->snapshot().size(), 2);
-    const auto stop_state = ctx->snapshot()[1];
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(stop_state.message, "Stopped task");
+    this->expect_stops_at_once(*read_task);
 }
 
 /// @brief it should reconnect to a restarted server on the next start.
@@ -494,7 +498,6 @@ TEST_F(ModbusReadTest, testReconnectAfterServerRestart) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
-    slave_cfg.host = "127.0.0.1";
 
     auto slave = ASSERT_NIL_P(testutil::start_restartable(slave_cfg));
     ASSERT_NO_FATAL_FAILURE(this->serve(*slave));
@@ -536,10 +539,8 @@ TEST_F(ModbusReadTest, testDiscreteInputRead) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.discrete_inputs[1] = 1; // Set discrete input 1 to HIGH
     slave_cfg.discrete_inputs[2] = 0; // Set discrete input 2 to LOW
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -564,10 +565,8 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     // Set up mock slave with holding register values
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[0] = 12345; // Set holding register 0
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Create data channel
@@ -597,9 +596,7 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[0] = 25;
     slave_cfg.input_registers[1] = 25;
-    slave_cfg.host = "127.0.0.1";
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     const auto scale = synnax::scale::testutil::line(0.1, 100);
     this->client->scales = synnax::scale::testutil::client({scale});
@@ -707,7 +704,6 @@ void expect_pi_from_word_swapped_device(
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[0] = first_register;
     slave_cfg.holding_registers[1] = second_register;
-    slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -780,10 +776,8 @@ TEST_F(ModbusReadTest, testMultiChannelRead) {
     slave_cfg.discrete_inputs[1] = 1;
     slave_cfg.holding_registers[2] = 12345;
     slave_cfg.input_registers[3] = 54321;
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     // Create channels for different types
     auto coil_ch = create_virtual_channel(*client, x::telem::UINT8_T, "coil");
@@ -838,10 +832,8 @@ TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     slave_cfg.input_registers[0] = static_cast<uint8_t>(100);
     slave_cfg.input_registers[1] = static_cast<uint8_t>(150);
     slave_cfg.input_registers[2] = static_cast<uint8_t>(200);
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     // Create three UINT8 channels for sequential input registers
     auto input0 = ASSERT_NIL_P(client->channels.create(
@@ -882,10 +874,8 @@ TEST_F(ModbusReadTest, testMultipleUint8HoldingRegisters) {
     slave_cfg.holding_registers[0] = static_cast<uint8_t>(50);
     slave_cfg.holding_registers[1] = static_cast<uint8_t>(75);
     slave_cfg.holding_registers[2] = static_cast<uint8_t>(125);
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     // Create three UINT8 channels for sequential holding registers
     auto holding0 = ASSERT_NIL_P(client->channels.create(
@@ -926,10 +916,8 @@ TEST_F(ModbusReadTest, testAutoStartTrue) {
     // Set up mock slave
     testutil::SlaveConfig slave_cfg;
     slave_cfg.input_registers[0] = 42;
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -986,10 +974,8 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
     // Set up mock slave
     testutil::SlaveConfig slave_cfg;
     slave_cfg.input_registers[0] = 99;
-    slave_cfg.host = "127.0.0.1";
 
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -1054,9 +1040,7 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
 TEST_F(ModbusReadTest, testHoldsSampleRate) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.input_registers[0] = 42;
-    slave_cfg.host = "127.0.0.1";
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     const auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("rate_input"),
@@ -1185,8 +1169,7 @@ TEST_F(ModbusReadTest, testStringAndBitRead) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[0] = static_cast<uint16_t>('O' << 8 | 'K');
     slave_cfg.holding_registers[1] = static_cast<uint16_t>(0b10);
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     auto str = ASSERT_NIL_P(
         client->channels.create(make_unique_channel_name("str"), x::telem::STRING_T)
@@ -1392,9 +1375,7 @@ TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
-    slave_cfg.host = "127.0.0.1";
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     const auto a = create_stored_channel(*client, x::telem::UINT8_T);
     const auto b = create_stored_channel(*client, x::telem::UINT8_T);
@@ -1419,9 +1400,7 @@ TEST_F(ModbusReadTest, testVirtualOnlyTaskDeclaresNoGroup) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
-    slave_cfg.host = "127.0.0.1";
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     const auto v = create_virtual_channel(*client, x::telem::UINT8_T, "coil_virtual");
     auto cfg = create_base_config();
@@ -1467,9 +1446,7 @@ TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeForEachChannel) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
-    slave_cfg.host = "127.0.0.1";
-    auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave_cfg));
 
     const auto a = create_stored_channel(*client, x::telem::UINT8_T);
     const auto b = create_stored_channel(*client, x::telem::UINT8_T);
