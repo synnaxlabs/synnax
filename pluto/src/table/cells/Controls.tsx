@@ -182,6 +182,7 @@ const useSettable = (variant: Variant, props: UseSettableProps): UseSettableRetu
 
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
+  commandChannel: channel.Key;
   deleted: channel.Key[];
   /** What a copy of the cell gives. A state before the control gives its own. */
   text?: string;
@@ -197,6 +198,7 @@ interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
 const Frame = ({
   variant,
   cellKey,
+  commandChannel,
   deleted,
   text,
   state,
@@ -209,7 +211,11 @@ const Frame = ({
   useShownText(cellKey, isDeleted ? undefined : text);
   const faded = Problem.useIsFaded(cellKey);
   return (
-    <Content kind="control" faded={faded}>
+    <Content
+      kind="control"
+      faded={faded}
+      style={isDeleted ? { textAlign: "center" } : undefined}
+    >
       {isDeleted ? (
         <>
           <Channel.Deleted />
@@ -231,12 +237,12 @@ const Frame = ({
           {problems}
         </>
       )}
-      {!isDeleted && (
+      {!deleted.includes(commandChannel) && (
         <Control.Parts.Icon
           part={cellKey}
           inert={editable}
           propagateClick={editable}
-          room
+          room={!isDeleted}
         />
       )}
     </Content>
