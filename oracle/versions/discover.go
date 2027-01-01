@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/paths"
@@ -236,7 +235,7 @@ func readChain(d chainDir) (Chain, error) {
 	if len(chain.Numbers) == 0 {
 		return Chain{}, errors.Newf("%s declares no versions", dir)
 	}
-	sort.Ints(chain.Numbers)
+	slices.Sort(chain.Numbers)
 	for i := 1; i < len(chain.Numbers); i++ {
 		if chain.Numbers[i] == chain.Numbers[i-1] {
 			return Chain{}, errors.Newf(

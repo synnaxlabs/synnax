@@ -23,6 +23,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/common.h"
 #include "driver/common/status.h"
 #include "driver/secret/secret.h"
 #include "driver/task/task.h"
@@ -30,7 +31,7 @@
 namespace driver::bus {
 /// @brief TEST_CONNECTION_CMD_TYPE is the command that tries the connection of a device
 /// before it is saved.
-const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+inline const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 
 /// @brief Command runs cmd and fills in reply, which starts as an error of the task.
 /// grant is the grant that cmd spent, or nothing when it carried none.
@@ -96,7 +97,7 @@ Command test_connection(
         }
         if (const auto err = test(record, grant)) {
             reply.message = "Connection test failed";
-            reply.description = err.data();
+            reply.description = common::error_sentence(err);
             return;
         }
         reply.variant = synnax::status::VARIANT_SUCCESS;

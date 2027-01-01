@@ -681,6 +681,17 @@ class TestLenses:
             "P2 at 3",
         ]
 
+    def test_should_keep_every_finding_when_one_has_reversed_lines(self) -> None:
+        races = FakeClaude(5, [at("P1", 66, start=89), at("P2", 10)])
+        edges = FakeClaude(5, [at("P2", 20)])
+        _, (got, _) = self.lenses(races, edges)
+        assert [(f.title, f.start_line, f.line) for f in got.findings] == [
+            ("P1 at 66", 66, 89),
+            ("P2 at 10", None, 10),
+            ("P2 at 20", None, 20),
+        ]
+        assert got.score == config().caps["P1"]
+
     def test_should_keep_the_more_severe_of_two_passes_on_one_line(self) -> None:
         races = FakeClaude(5, [at("P2", 12, start=10)])
         edges = FakeClaude(5, [at("P1", 12)])

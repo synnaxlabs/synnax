@@ -30,6 +30,23 @@ func heapAlloc() int64 {
 	return int64(s.HeapAlloc)
 }
 
+// heapLeft returns the bytes by which stage grows the live heap: the least of several
+// runs, each after an open. The live heap also holds what other goroutines, such as the
+// HTTP poll of Ginkgo in a parallel run, have at that moment. That differs from run to
+// run, and what an index keeps does not. The caller must use the values that open and
+// stage read after heapLeft, so that they stay live.
+func heapLeft(open, stage func()) int64 {
+	const runs = 5
+	least := int64(math.MaxInt64)
+	for range runs {
+		open()
+		before := heapAlloc()
+		stage()
+		least = min(least, heapAlloc()-before)
+	}
+	return least
+}
+
 // bytesPerScope returns the heap bytes that one run of stage in txn and the abort of
 // txn allocate, after a first run. MemStats counts the allocations of every goroutine,
 // and in a parallel run Ginkgo polls its server over HTTP every 500 ms. Those
@@ -161,55 +178,61 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that deletes and restages keys in none",
 		func() {
-			m := index.NewMulti[*scope, int, string](retained)
-			insert, finish := m.Populate()
-			for k := range bigTx {
-				insert(k, nil)
-			}
-			finish(nil)
-			before := heapAlloc()
-			txn := &scope{}
-			for k := range bigTx {
-				m.StageDelete(txn, k)
-			}
-			for k := range bigTx {
-				m.Stage(txn, k, nil)
-			}
-			txn.end(true)
-			small := &scope{}
-			m.StageDelete(small, 0)
-			m.Stage(small, 0, nil)
-			small.end(true)
-			after := heapAlloc()
+			var m *index.Multi[*scope, int, string]
+			left := heapLeft(func() {
+				m = index.NewMulti[*scope, int, string](retained)
+				insert, finish := m.Populate()
+				for k := range bigTx {
+					insert(k, nil)
+				}
+				finish(nil)
+			}, func() {
+				txn := &scope{}
+				for k := range bigTx {
+					m.StageDelete(txn, k)
+				}
+				for k := range bigTx {
+					m.Stage(txn, k, nil)
+				}
+				txn.end(true)
+				small := &scope{}
+				m.StageDelete(small, 0)
+				m.Stage(small, 0, nil)
+				small.end(true)
+			})
 			Expect(m.Holding(nil, false)).To(HaveLen(bigTx))
-			Expect(after - before).To(BeNumerically("<", pinLimit))
-			runtime.KeepAlive(m)
+			Expect(left).To(BeNumerically("<", pinLimit))
 		},
 	)
 
 	It("Should keep one entry and no memory for a key staged many times", func() {
-		l := index.NewLookup[*scope, int, string](retained)
-		_, lfinish := l.Populate()
-		lfinish(nil)
-		m := index.NewMulti[*scope, int, string](retained)
-		_, mfinish := m.Populate()
-		mfinish(nil)
-		before := heapAlloc()
-		txn := &scope{}
-		for i := range bigTx {
-			v := "v" + strconv.Itoa(i)
-			l.Stage(txn, 1, v)
-			switch i % 3 {
-			case 0:
-				m.Stage(txn, 1, []string{v})
-			case 1:
-				m.Stage(txn, 1, nil)
-			default:
-				m.StageDelete(txn, 1)
+		var (
+			l *index.Lookup[*scope, int, string]
+			m *index.Multi[*scope, int, string]
+		)
+		left := heapLeft(func() {
+			l = index.NewLookup[*scope, int, string](retained)
+			_, finishLookup := l.Populate()
+			finishLookup(nil)
+			m = index.NewMulti[*scope, int, string](retained)
+			_, finishMulti := m.Populate()
+			finishMulti(nil)
+		}, func() {
+			txn := &scope{}
+			for i := range bigTx {
+				v := "v" + strconv.Itoa(i)
+				l.Stage(txn, 1, v)
+				switch i % 3 {
+				case 0:
+					m.Stage(txn, 1, []string{v})
+				case 1:
+					m.Stage(txn, 1, nil)
+				default:
+					m.StageDelete(txn, 1)
+				}
 			}
-		}
-		txn.end(true)
-		after := heapAlloc()
+			txn.end(true)
+		})
 		last := "v" + strconv.Itoa(bigTx-1)
 		Expect(l.Get(nil, last)).To(ConsistOf(1))
 		Expect(l.Get(nil, "v0")).To(BeEmpty())
@@ -217,9 +240,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 		Expect((bigTx - 1) % 3).To(Equal(1))
 		Expect(m.Holding(nil, false)).To(ConsistOf(1))
 		Expect(m.Holding(nil, true)).To(BeEmpty())
-		Expect(after - before).To(BeNumerically("<", pinLimit))
-		runtime.KeepAlive(l)
-		runtime.KeepAlive(m)
+		Expect(left).To(BeNumerically("<", pinLimit))
 	})
 
 	It("Should keep every key of a big scope and a small one after it", func() {
@@ -252,71 +273,72 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that creates and deletes new keys",
 		func() {
-			m := index.NewMulti[*scope, int, string](retained)
-			_, finish := m.Populate()
-			finish(nil)
-			before := heapAlloc()
-			txn := &scope{}
-			for k := range bigTx {
-				m.Stage(txn, k, nil)
-			}
-			for k := range bigTx {
-				m.StageDelete(txn, k)
-			}
-			txn.end(true)
-			after := heapAlloc()
+			var m *index.Multi[*scope, int, string]
+			left := heapLeft(func() {
+				m = index.NewMulti[*scope, int, string](retained)
+				_, finish := m.Populate()
+				finish(nil)
+			}, func() {
+				txn := &scope{}
+				for k := range bigTx {
+					m.Stage(txn, k, nil)
+				}
+				for k := range bigTx {
+					m.StageDelete(txn, k)
+				}
+				txn.end(true)
+			})
 			Expect(m.Holding(nil, false)).To(BeEmpty())
-			Expect(after - before).To(BeNumerically("<", pinLimit))
-			runtime.KeepAlive(m)
+			Expect(left).To(BeNumerically("<", pinLimit))
 		},
 	)
 
 	It(
 		"Should not pin the forward map of a Sorted scope that creates and deletes",
 		func() {
-			s := index.NewSorted[*scope, int, string](
-				cmp.Compare[int],
-				retained,
-			)
-			_, finish := s.Populate()
-			finish(nil)
+			var s *index.Sorted[*scope, int, string]
 			names := make([]string, bigTx)
 			for k := range bigTx {
 				names[k] = "name-" + strconv.Itoa(k)
 			}
-			before := heapAlloc()
-			txn := &scope{}
-			for k := range bigTx {
-				s.Stage(txn, k, names[k])
-			}
-			for k := range bigTx {
-				s.StageDelete(txn, k)
-			}
-			txn.end(true)
-			after := heapAlloc()
+			left := heapLeft(func() {
+				s = index.NewSorted[*scope, int, string](cmp.Compare[int], retained)
+				_, finish := s.Populate()
+				finish(nil)
+			}, func() {
+				txn := &scope{}
+				for k := range bigTx {
+					s.Stage(txn, k, names[k])
+				}
+				for k := range bigTx {
+					s.StageDelete(txn, k)
+				}
+				txn.end(true)
+			})
 			Expect(s.Len()).To(BeZero())
-			Expect(after - before).To(BeNumerically("<", pinLimit))
-			runtime.KeepAlive(s)
+			Expect(left).To(BeNumerically("<", pinLimit))
 			runtime.KeepAlive(names)
 		},
 	)
 
 	It("Should not pin the texts of a big Search scope", func() {
-		s := index.NewSearch[*scope, int](retained)
-		_, finish := s.Populate()
-		finish(nil)
+		var s *index.Search[*scope, int]
 		texts := make([]search.Text, bigTx)
 		for k := range bigTx {
 			texts[k] = search.Text{Primary: []string{"name-" + strconv.Itoa(k)}}
 		}
-		before := heapAlloc()
-		txn := &scope{}
-		for k := range bigTx {
-			s.Stage(txn, k, texts[k])
-		}
-		txn.end(false)
-		after := heapAlloc()
-		Expect(after - before).To(BeNumerically("<", pinLimit))
+		left := heapLeft(func() {
+			s = index.NewSearch[*scope, int](retained)
+			_, finish := s.Populate()
+			finish(nil)
+		}, func() {
+			txn := &scope{}
+			for k := range bigTx {
+				s.Stage(txn, k, texts[k])
+			}
+			txn.end(false)
+		})
+		Expect(left).To(BeNumerically("<", pinLimit))
 		runtime.KeepAlive(s)
 		runtime.KeepAlive(texts)
 	})

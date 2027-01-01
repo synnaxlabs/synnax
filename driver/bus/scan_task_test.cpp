@@ -55,8 +55,8 @@ struct Fixture {
             .args = args,
         };
         ScanTask(ctx, this->task, this->scan).exec(cmd, cancel);
-        EXPECT_EQ(ctx->statuses.size(), 1);
-        return ctx->statuses.back();
+        EXPECT_EQ(ctx->snapshot().size(), 1);
+        return ctx->last_status();
     }
 
     /// @returns the reply to a test of server, whose test gives err.
@@ -142,7 +142,7 @@ TEST(TestConnection, PassesDeviceToTest) {
     EXPECT_TRUE(reply.description.empty());
 }
 
-/// @brief it should describe the error of a failed test.
+/// @brief it should describe the error of a failed test in a sentence.
 TEST(TestConnection, DescribesErrorOfTest) {
     const auto reply = Fixture().test(
         oven(),
@@ -150,7 +150,7 @@ TEST(TestConnection, DescribesErrorOfTest) {
     );
     EXPECT_EQ(reply.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(reply.message, "Connection test failed");
-    EXPECT_EQ(reply.description, "the host is empty");
+    EXPECT_EQ(reply.description, "the host is empty.");
 }
 
 /// @brief it should name the field of the device that it cannot read.

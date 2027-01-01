@@ -69,7 +69,7 @@ list(const std::filesystem::path &sys);
 
 /// @brief LINK_PERIOD is how often a port reads the state and the error counters of its
 /// interface.
-const x::telem::TimeSpan LINK_PERIOD = x::telem::SECOND;
+inline constexpr x::telem::TimeSpan LINK_PERIOD = x::telem::SECOND;
 
 /// @brief Calls are the kernel calls that a Backend and its sockets make. Specs replace
 /// them to reach failures that a working interface does not give.
