@@ -18,6 +18,7 @@ import { createCamera, createRack } from "@/feature/rtsp/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
   expectRedeployTooltip,
   preloadForms,
@@ -66,8 +67,7 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key);
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
-    const help = `Deploying the task creates ${camera.name}_video.`;
-    expect(await screen.findByText(help, { exact: false })).toBeTruthy();
+    await screen.findByPlaceholderText(`${camera.name}_video`);
     const deployed = await deployAndAwaitTask(
       client,
       container,
@@ -80,6 +80,24 @@ describe("RTSP read form", async () => {
     expect(ch.dataType.toString()).toBe("video");
     expect(ch.virtual).toBe(false);
     expect(deployed.config.dataSavingDisabled).toBe(false);
+  });
+
+  it("should create the channel in the folder that its name gives", async () => {
+    const camera = await createCamera(client, rack.key);
+    const t = await createRead({ device: camera.key, path: "/live" });
+    const { container } = await renderRead(t.key);
+    const path = `${uniqueName("stand")}.north.video`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      t.key,
+      RTSP.Task.READ_SCHEMAS,
+    );
+    const [made] = await client.channels.lookUp([deployed.config.channel], {
+      includePath: true,
+    });
+    expect(made.path).toBe(path);
   });
 
   it("should warn about the size of the video while data saving is on", async () => {
@@ -174,8 +192,6 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key, { name });
     const t = await createRead({ device: camera.key, path: "/live" });
     await renderRead(t.key);
-    const expected = `${channel.escapeInvalidName(name)}_video`;
-    const help = `Deploying the task creates ${expected}.`;
-    expect(await screen.findByText(help, { exact: false })).toBeTruthy();
+    await screen.findByPlaceholderText(`${channel.escapeInvalidName(name)}_video`);
   });
 });

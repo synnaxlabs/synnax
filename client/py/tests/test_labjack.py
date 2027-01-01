@@ -236,6 +236,26 @@ class TestLabJackReadTask:
         created_task = task_targets.create(task, "test-labjack-read-task")
         sy.labjack.ReadTask(created_task)
 
+    def test_configure_makes_the_folder_in_a_name(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should make a new channel in the folder that its name gives."""
+        folder = random_name()
+        task = sy.labjack.ReadTask(
+            name=random_name(),
+            device=_create_device(client, task_targets),
+            sample_rate=10,
+            stream_rate=10,
+            channels=[
+                sy.labjack.AnalogReadChannel(port="AIN0", name=f"{folder}.fuel.level")
+            ],
+        )
+        client.tasks.configure(task)
+        made = client.channels.retrieve(
+            task.config.channels[0].channel, include_path=True
+        )
+        assert made.path == f"{folder}.fuel.level"
+
 
 @pytest.mark.labjack
 class TestLabJackWriteTask:

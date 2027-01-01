@@ -49,7 +49,7 @@ export type Node<Config extends object = object> = FC<NodeProps<Config>>;
 export type ColorFallback = (theme: theme.Theme, series: color.Color[]) => color.Color;
 
 /** A color field that element forms edit with a per-variant fallback. */
-export type ColorKey = "fillColor" | "strokeColor" | "textColor";
+export type ColorKey = "barColor" | "fillColor" | "strokeColor" | "textColor";
 
 /** Maps a color field to the color the element paints while the field is absent. */
 export type ColorFallbacks = Partial<Record<ColorKey, ColorFallback>>;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ package ranges
 import (
 	"context"
 	"fmt"
+	stdstrings "strings"
 	"uuid"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -273,7 +274,7 @@ func dispatchCreate(
 		c = &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: parsed}}
 	}
 	r := ranger.Range{
-		Name:      name,
+		Name:      stdstrings.TrimSpace(name),
 		TimeRange: telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax},
 		Color:     c,
 	}

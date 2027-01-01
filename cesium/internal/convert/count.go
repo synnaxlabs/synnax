@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -220,6 +220,10 @@ func (s *splitter) after(
 	k, pos, ok, err := s.below(d.end)
 	if err != nil || !ok {
 		return pointer{}, false, err
+	}
+	if p := s.c.ptrs[k]; p.end < d.end && (k+1 == len(s.c.ptrs) ||
+		s.c.ptrs[k+1].start >= d.end || !s.c.joined(k+1)) {
+		return pointer{}, false, nil
 	}
 	m, ok := s.c.distance(low.k, low.pos, k, pos)
 	if !ok {

@@ -13,6 +13,7 @@ package plumber
 
 import (
 	"context"
+	"runtime/pprof"
 	"sync"
 
 	"github.com/synnaxlabs/x/address"
@@ -120,7 +121,9 @@ func (p *Pipeline) Flow(ctx signal.Context, opts ...cfs.Option) {
 // the first error. An error cancels the segments that feed the failed one, and each
 // segment with no source in the pipeline. The others run until their inputs close, so
 // they deliver what they already hold. The segments must not form a cycle. Each segment
-// must implement confluence.Runner. Run ignores the options of Flow.
+// must implement confluence.Runner. Run ignores the options of Flow. For profiles and
+// tracebacks, it labels the goroutine of each segment with the "routine" label of ctx,
+// if any, and the address of the segment, joined with a dot.
 func (p *Pipeline) Run(ctx context.Context) error {
 	runners := make(map[address.Address]cfs.Runner, len(p.Sources)+len(p.Sinks))
 	for _, entries := range []map[address.Address]entry{p.Sources, p.Sinks} {
@@ -151,9 +154,18 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	for addr := range runners {
 		ctxs[addr], cancels[addr] = context.WithCancel(pCtx)
 	}
+	parent, nested := pprof.Label(ctx, "routine")
+	if nested {
+		parent += "."
+	}
 	for addr, r := range runners {
 		wg.Go(func() {
-			err := r.Run(ctxs[addr])
+			var err error
+			pprof.Do(
+				ctxs[addr],
+				pprof.Labels("routine", parent+string(addr)),
+				func(ctx context.Context) { err = r.Run(ctx) },
+			)
 			if err == nil {
 				return
 			}

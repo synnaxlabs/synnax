@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { render } from "@testing-library/react";
+import { color } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { color as xcolor, id } from "@synnaxlabs/x";
+import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
-import { createSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const wrapper = createSynnaxWrapper({ client: null });
 
@@ -192,6 +196,86 @@ describe("Drawing", () => {
       expect(walls).toHaveLength(1);
       expect(span(walls[0].getAttribute("d")).slice(0, 2)).toEqual([193.5, 199]);
       expect(svg.querySelector("[transform]")).toBeNull();
+    });
+  });
+
+  describe("named colors", () => {
+    const client = createTestClient();
+
+    const createNamed = async (light: string): Promise<color.Named> =>
+      await client.colors.create({ name: `line-${id.create()}`, light });
+
+    const named = ({ key }: color.Named): color.Ref => ({ type: "named", key });
+
+    /** wallsOf returns the color of the wall of each line, in order. */
+    const wallsOf = (container: HTMLElement): (string | null)[] =>
+      [...container.querySelectorAll('path[stroke-width="10"]')].map((el) =>
+        el.getAttribute("stroke"),
+      );
+
+    it("should draw each line in its own color", async () => {
+      const first = await createNamed("#112233");
+      const second = await createNamed("#445566");
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const plain = line("none", "tube", across);
+      const { container } = render(
+        <svg>
+          <Lines.Drawing
+            lines={[
+              { ...line("b", "tube", across), color: named(second) },
+              plain,
+              {
+                ...line("c", "tube", across),
+                color: { type: "fixed", value: xcolor.construct("#778899") },
+              },
+              { ...line("a", "tube", across), color: named(first) },
+              { ...line("b2", "tube", across), color: named(second) },
+            ]}
+          />
+        </svg>,
+        { wrapper },
+      );
+      const css = (hex: string): string | undefined => xcolor.cssString(hex);
+      await waitFor(() => expect(wallsOf(container)[0]).toBe(css("#445566")));
+      const walls = wallsOf(container);
+      expect(walls[1]).toMatch(/^var\(/);
+      expect(walls.slice(2)).toEqual([css("#778899"), css("#112233"), css("#445566")]);
+    });
+
+    it("should not render again when a named color of no line changes", async () => {
+      const own = await createNamed("#112233");
+      const other = await createNamed("#445566");
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { Counted, counts, reset } = createRenderCounter();
+      const drawings = [own, other].map((c) => ({
+        key: c.key,
+        lines: [{ ...line("a", "tube", across), color: named(c) }],
+      }));
+      const { container } = render(
+        <svg>
+          {drawings.map(({ key, lines }) => (
+            <Counted key={key} id={key}>
+              <Lines.Drawing lines={lines} />
+            </Counted>
+          ))}
+        </svg>,
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(wallsOf(container)).toEqual(
+          ["#112233", "#445566"].map((c) => xcolor.cssString(c)),
+        ),
+      );
+      reset();
+      await client.colors.dispatch(
+        other.key,
+        color.set({ path: ["light"], value: xcolor.construct("#abcdef") }),
+      );
+      await waitFor(() =>
+        expect(wallsOf(container)[1]).toBe(xcolor.cssString("#abcdef")),
+      );
+      expect(counts.get(other.key)).toBeGreaterThan(0);
+      expect(counts.get(own.key)).toBeUndefined();
     });
   });
 });

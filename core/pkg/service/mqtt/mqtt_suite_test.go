@@ -194,6 +194,8 @@ type testBroker struct {
 	clientIDs []string
 	// keepAlives holds the keep-alive interval in seconds of each connection, in order.
 	keepAlives []uint16
+	// wills holds the topic of the last will of each connection that has one.
+	wills []string
 	// refusing makes the broker refuse each new connection.
 	refusing atomic.Bool
 	// refused counts the connections that the broker refused while refusing was set.
@@ -322,6 +324,9 @@ func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	defer h.broker.mu.Unlock()
 	h.broker.clientIDs = append(h.broker.clientIDs, cl.ID)
 	h.broker.keepAlives = append(h.broker.keepAlives, pk.Connect.Keepalive)
+	if pk.Connect.WillFlag {
+		h.broker.wills = append(h.broker.wills, pk.Connect.WillTopic)
+	}
 	return nil
 }
 
@@ -728,6 +733,14 @@ func (b *testBroker) connectedKeepAlives() []uint16 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]uint16(nil), b.keepAlives...)
+}
+
+// connectedWills returns the topic of the last will of each connection so far that has
+// one.
+func (b *testBroker) connectedWills() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.wills...)
 }
 
 func (b *testBroker) collected() []received {

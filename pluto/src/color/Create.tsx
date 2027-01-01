@@ -166,7 +166,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
     const key = uuid.create();
     void create({
       key,
-      name: name.trim(),
+      name,
       light,
       dark: darkValue,
       ...(palette === NO_PALETTE ? {} : { group: palette }),

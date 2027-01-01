@@ -23,6 +23,7 @@ import { Modals } from "@/platform/modals";
 import { AddToPlot } from "@/platform/range/menu/AddToPlot";
 import { Color } from "@/platform/range/menu/Color";
 import { Copy } from "@/platform/range/menu/Copy";
+import { useIntegrationItems } from "@/platform/range/menu/integrationItems";
 import { Labels } from "@/platform/range/menu/Labels";
 import { Parent } from "@/platform/range/menu/Parent";
 import { NextIcon, useStart, useStop } from "@/platform/range/stage";
@@ -51,8 +52,6 @@ export interface ContextMenuProps {
   onNext?: (range: ranger.Range) => void;
   /** Downloads the data of the ranges. Without it, the download form opens. */
   onDownload?: (ranges: ranger.Range[]) => void;
-  /** Items the surface adds among the exports, such as an upload. */
-  extraMenuItems?: ReactNode;
 }
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
@@ -67,7 +66,6 @@ export const ContextMenu = ({
   onStartChild,
   onNext,
   onDownload,
-  extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
   const single = ranges.length === 1 ? ranges[0] : null;
@@ -84,6 +82,7 @@ export const ContextMenu = ({
   const stop = useStop();
   const openCreateChild = useCreateChildModal();
   const openDownload = Framer.useDownloadModal();
+  const integrationItems = useIntegrationItems();
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
     type: "Range",
@@ -218,7 +217,7 @@ export const ContextMenu = ({
         Download data
       </Menu.Item>
       {single != null && <Framer.DeleteDataMenuItem range={single.key} />}
-      {extraMenuItems}
+      {single != null && integrationItems?.({ range: single })}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />

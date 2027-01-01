@@ -222,24 +222,27 @@ class ChannelClient(ResourceClient):
             self.hide_channels()
 
     def edit_calculated(self, name: str, *, new_expression: str) -> None:
-        """Edit a calculated channel's expression via context menu.
+        """Edit a calculated channel's expression on the page of the channel.
 
         :param name: The name of the calculated channel to edit.
         :param new_expression: The new calculation expression.
         """
-        self._ctx_menu_action(name, "Edit calculation")
+        self.open(name)
+        self.wait_for_page(name)
+        page = self.layout.page.locator(".console-record-page").visible
+        page.get_by_role("button", name="Edit calculation", exact=True).click()
 
-        editor = self.layout.wait_for_selector_visible(".monaco-editor")
+        editor = page.locator(".monaco-editor")
+        editor.wait_for(state="visible")
         editor.click()
         self.layout.wait_for_selector_visible(".monaco-editor.focused")
         self.layout.sleep(50)
         self.layout.select_all_and_type(new_expression)
 
-        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
-        modal.locator("button").filter(has_text="Save").click()
+        click_past(page.get_by_role("button", name="Save"))
         self.layout.wait_for_hidden(editor)
 
-        self.hide_channels()
+        self.layout.close_tab(name)
 
     def hard_reload(self) -> None:
         """Trigger hard reload from channel context menu.
