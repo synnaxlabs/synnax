@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -323,9 +323,11 @@ void Scanner::test_connection(
     };
     set_reply(health, server, resp, exec_err);
     if (health.variant != synnax::status::VARIANT_SUCCESS) {
-        // A refused login is a problem of the login, not of the health check.
+        // A refused login or a wait that the server asked for is not a fault of the
+        // health check.
         const bool refused = resp.status_code == 401 || resp.status_code == 403;
-        if (health.details.connected && !refused)
+        const bool held = resp.hold.has_value();
+        if (health.details.connected && !refused && !held)
             status.details.data = x::json::json::object_t{
                 {"health_check_failed", true}
             };

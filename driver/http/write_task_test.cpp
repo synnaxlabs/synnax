@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1233,8 +1233,8 @@ TEST(HTTPWriteTask, SendsLatestCommandAfterWaitOfServer) {
     );
 }
 
-/// @brief a retry should not go out during a wait that the server asked another task
-/// for. The status should show the wait, and a stop should drop the command.
+/// @brief it should send no retry during a wait that the server asked another task
+/// for, show the wait in the status, and drop the command on a stop.
 TEST(HTTPWriteTask, RetryWaitsForWaitOfOtherTask) {
     testutil::Server server(
         testutil::ServerConfig{
