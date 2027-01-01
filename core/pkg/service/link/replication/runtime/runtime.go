@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 	"uuid"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/config"
@@ -227,10 +229,20 @@ func Open(ctx context.Context, cfgs ...Config) (*Runtime, error) {
 		return nil, errors.Combine(err, r.ranges.Close())
 	}
 	r.disconnects = []observe.Disconnect{
-		cfg.Framer.OnHistoryChange(r.progress.onHistoryChange),
 		cfg.DB.Observe().OnChange(r.onCommit),
 		cfg.Link.Connected().OnChange(r.onConnected),
 	}
+	// Commits come before deletes: onCommit then sees each commit that can follow a
+	// delete, and the snapshot reads each one that it missed.
+	if err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		r.progress.deliver(gorp.SeqOf(snap), false)
+		return nil
+	}); err != nil {
+		return nil, errors.Combine(err, r.Close())
+	}
+	r.disconnects = append(
+		r.disconnects, cfg.Framer.OnHistoryChange(r.progress.onHistoryChange),
+	)
 	return r, nil
 }
 
@@ -277,6 +289,18 @@ func (c Config) changesCopies(commit gorp.Commit) bool {
 		return true
 	}
 	return false
+}
+
+// changesCoverage reports whether commit can change which stored channels the policies
+// cover: it changed a policy, or a channel or a folder that it did not create. Both can
+// move, and the name of a channel decides whether it is a metric.
+func (c Config) changesCoverage(commit gorp.Commit) bool {
+	return c.changesPolicies(commit) ||
+		slices.ContainsFunc(commit.Changes, func(ch gorp.Change) bool {
+			return ch.Kind == gorp.ChangeUpdate &&
+				(ch.Record.Table == string(resource.TypeChannel) ||
+					ch.Record.Table == string(resource.TypeGroup))
+		})
 }
 
 // changesPolicies reports whether c changed a rule or a destination.
@@ -399,20 +423,21 @@ func (r *Runtime) updateWorkers(ctx context.Context) error {
 
 // cover tells each progress the policies of its link, also while the link is down: they
 // decide which deletes here cross.
-func (r *Runtime) cover(ctx context.Context) error {
+func (r *Runtime) cover(ctx context.Context) (err error) {
 	for _, p := range r.progress.all() {
 		// A placement takes a snapshot, in which nothing can wait for a progress.
-		from, err := r.cfg.newPlacement(ctx, p.linkKey())
-		if errors.Is(err, query.ErrNotFound) {
+		from, readErr := r.cfg.newPlacement(ctx, p.linkKey())
+		if errors.Is(readErr, query.ErrNotFound) {
 			// The progress has no link, or the link is gone since the last save.
 			continue
 		}
-		if err != nil {
-			return err
+		if readErr != nil {
+			err = errors.Combine(err, readErr)
+			continue
 		}
 		p.cover(from)
 	}
-	return nil
+	return err
 }
 
 // closeWorker closes the worker of the link with key, if any. r.workersMu must be held.
