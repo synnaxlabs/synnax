@@ -100,10 +100,13 @@ const defaultOpenWriter: OpenWriter = async (client, config) =>
 
 /** What a change of authority did. */
 interface AuthorityChange {
-  changed: channel.Key[];
-  failed: channel.Key[];
-  /** Why channels failed, unless a status already says so. */
-  err?: Error;
+  /** Whether the Core took the change for every channel. */
+  complete: boolean;
+  /**
+   * The channels of each writer that did not take the change, and why. It leaves out
+   * those whose writer did not open, as a status already says so.
+   */
+  failures: [channel.Key[], Error][];
 }
 
 const CONTEXT_KEY = aether.createContextKey<Controller>("control-controller");
@@ -373,12 +376,12 @@ export class Controller
   private async doAcquireAll(): Promise<void> {
     // A writer that is open, or that opens now, can have less authority.
     const widens = this.hasWriter || this.acquirePromise != null;
-    const before = new Map(this.wanted);
-    const wasPartial = this.partial;
-    this.wantAll();
     // The end of an earlier request can have cleared it.
     this.acquireExplicit = !this.hasWriter;
-    if (!this.hasWriter) await this.doAcquire(ACQUIRE_FAILED);
+    if (!this.hasWriter) {
+      this.wantAll();
+      await this.doAcquire(ACQUIRE_FAILED);
+    }
     if (!widens || !this.hasWriter) return;
     const { needsControlOf, authority } = this.state;
     const change = await this.changeAuthority(
@@ -386,10 +389,8 @@ export class Controller
       authority,
       ACQUIRE_FAILED,
     );
-    if (change.failed.length === 0) return;
-    this.restore(before, wasPartial);
-    this.settle(needsControlOf, before);
-    await this.reportFailed(change, ACQUIRE_FAILED);
+    if (change.complete) this.wantAll();
+    await this.reportFailed(change, needsControlOf, ACQUIRE_FAILED);
   }
 
   private async doTakeChannels({
@@ -420,66 +421,42 @@ export class Controller
     if (this.acquirePromise != null) await this.acquirePromise;
     const before = new Map(this.wanted);
     const wasPartial = this.partial;
-    if (!this.hasWriter) {
+    const opens = !this.hasWriter;
+    if (opens) {
       this.wanted.clear();
       this.partial = true;
-      keys.forEach((key) => this.wanted.set(key, authority));
-      await this.doAcquire(TAKE_FAILED, keys);
-      // The acquire already reported why no writer opened.
-      if (!this.covers(keys)) this.restore(before, wasPartial);
-      return;
     }
-    keys.forEach((key) => this.wanted.set(key, authority));
     const change = await this.changeAuthority(keys, authority, TAKE_FAILED);
-    this.settle(keys, before);
-    await this.reportFailed(change, TAKE_FAILED);
-  }
-
-  private restore(wanted: Map<channel.Key, control.Authority>, partial: boolean): void {
-    this.wanted.clear();
-    wanted.forEach((authority, key) => this.wanted.set(key, authority));
-    this.partial = partial;
-  }
-
-  /**
-   * Makes the wanted authority match what each channel has after a change. A channel
-   * with no writer gets the one of the fallback.
-   */
-  private settle(
-    channels: channel.Key[],
-    fallback: ReadonlyMap<channel.Key, control.Authority>,
-  ): void {
-    channels.forEach((key) => {
-      const authority = (this.writers.has(key) ? this.authorities : fallback).get(key);
-      if (authority == null) this.wanted.delete(key);
-      else if (this.authorityOf(key) !== authority) this.wanted.set(key, authority);
-    });
+    // A release during the open wants every channel again.
+    if (opens && !this.hasWriter && this.partial) {
+      before.forEach((value, key) => this.wanted.set(key, value));
+      this.partial = wasPartial;
+    }
+    await this.reportFailed(change, keys, TAKE_FAILED);
   }
 
   /**
-   * Shows which channels a change did not reach when it reached others.
-   * @throws the error of a change that reached none.
+   * Shows why channels did not take a change, and names them when they are only some of
+   * those asked for.
    */
   private async reportFailed(
-    { changed, failed, err }: AuthorityChange,
+    { failures }: AuthorityChange,
+    asked: channel.Key[],
     message: string,
   ): Promise<void> {
-    if (err == null) return;
-    if (changed.length === 0) throw err;
-    this.addPartStatus(await this.failedText(failed), err, message);
+    for (const [keys, err] of failures) {
+      const isPart = keys.length < asked.length;
+      const text = isPart ? await this.failedText(keys) : undefined;
+      this.addPartStatus(text, err, message);
+    }
   }
 
-  /** Says what a request that failed left behind on its channels. */
+  /** Says what a request that failed left behind on channels that share a writer. */
   private async failedText(keys: channel.Key[]): Promise<string> {
-    const { held = [], free = [] } = Object.groupBy(keys, (key) =>
-      this.writers.has(key) ? "held" : "free",
-    );
-    const texts: string[] = [];
-    if (held.length > 0)
-      texts.push(`Control of ${await this.namesOf(held)} did not change.`);
-    if (free.length > 0)
-      texts.push(`This view has no control of ${await this.namesOf(free)}.`);
-    return texts.join(" ");
+    const names = await this.namesOf(keys);
+    return keys.some((key) => this.writers.has(key))
+      ? `Control of ${names} did not change.`
+      : `This view has no control of ${names}.`;
   }
 
   private async unsent(keys: channel.Key[], cause?: Error): Promise<UnsentError> {
@@ -503,22 +480,23 @@ export class Controller
     if (this.acquirePromise != null) await this.acquirePromise;
     // With no writer, this controller holds no control.
     if (!this.hasWriter) return;
-    channels.forEach((key) => this.wanted.set(key, control.ZERO_AUTHORITY));
     const holdsNone = this.state.needsControlOf.every(
       (key) =>
-        !this.writers.has(key) || this.authorityOf(key) === control.ZERO_AUTHORITY,
+        !this.writers.has(key) ||
+        channels.includes(key) ||
+        this.authorityOf(key) === control.ZERO_AUTHORITY,
     );
-    if (holdsNone) return await this.doRelease(RETURN_FAILED);
-    // A channel with no writer has no control to return.
-    const held = channels.filter((key) => this.writers.has(key));
+    if (holdsNone) {
+      // The release clears them. Until then, a reader must not see a loss.
+      channels.forEach((key) => this.wanted.set(key, control.ZERO_AUTHORITY));
+      return await this.doRelease(RETURN_FAILED);
+    }
     const change = await this.changeAuthority(
-      held,
+      channels,
       control.ZERO_AUTHORITY,
       RETURN_FAILED,
     );
-    // The Core can still give a channel to its writer. One whose writer ended is free.
-    this.settle(held, this.wanted);
-    await this.reportFailed(change, RETURN_FAILED);
+    await this.reportFailed(change, channels, RETURN_FAILED);
   }
 
   /**
@@ -564,12 +542,9 @@ export class Controller
     if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
     this.checkTenure(tenure);
-    this.wanted.set(key, this.state.authority);
-    // A writer that opens for the channel opens with the wanted authority.
-    if (!this.writers.has(key)) return;
-    const { err } = await this.changeAuthority([key], this.state.authority);
-    if (err != null)
-      throw err instanceof UnsentError ? err : await this.unsent([key], err);
+    const { failures } = await this.changeAuthority([key], this.state.authority);
+    for (const [keys, err] of failures)
+      throw err instanceof UnsentError ? err : await this.unsent(keys, err);
   }
 
   /**
@@ -954,48 +929,86 @@ export class Controller
     value: control.Authority,
     message: string = ACQUIRE_FAILED,
   ): Promise<void> {
-    const { err } = await this.changeAuthority(channels, value, message);
-    this.settle(channels, this.wanted);
-    if (err != null) throw err;
+    const { failures } = await this.changeAuthority(channels, value, message);
+    for (const [, err] of failures) throw err;
   }
 
   /**
-   * Sets the authority of some channels, each on its own writer. One writer can take
-   * the change while the Core refuses it on another, so the result tells them apart.
+   * Sets the authority of some channels, each on its own writer, and opens a writer for
+   * those that have none. One writer can take the change while the Core refuses it on
+   * another. When it ends, the wanted authority of each channel is the one that the
+   * Core took, however it ends, so a caller never sets it.
    * @throws {ValidationError} if control is released before the change is sent.
+   * @throws {UnsentError} if no writer opens and there is no message.
    */
   private async changeAuthority(
     channels: channel.Key[],
     value: control.Authority,
     message?: string,
   ): Promise<AuthorityChange> {
-    const change: AuthorityChange = { changed: [], failed: [] };
-    if (this.state.disabled || channels.length === 0) return change;
+    const change: AuthorityChange = { complete: true, failures: [] };
+    if (this.state.disabled) return change;
+    const before = new Map(channels.map((key) => [key, this.wanted.get(key)]));
+    channels.forEach((key) => this.wanted.set(key, value));
+    try {
+      await this.sendAuthority(change, channels, value, message);
+    } finally {
+      before.forEach((previous, key) => {
+        const isOpen = this.writers.has(key);
+        const accepted = isOpen ? this.authorities.get(key) : undefined;
+        // A release, or a later change, already set what it wants. Another change to
+        // the same value can have failed, and put the old authority back.
+        if (this.wanted.get(key) !== value && accepted !== value) return;
+        let authority = previous;
+        if (isOpen) authority = accepted;
+        else if (value === control.ZERO_AUTHORITY) authority = value;
+        if (authority == null) this.wanted.delete(key);
+        else this.wanted.set(key, authority);
+      });
+    }
+    return change;
+  }
+
+  private async sendAuthority(
+    change: AuthorityChange,
+    channels: channel.Key[],
+    value: control.Authority,
+    message?: string,
+  ): Promise<void> {
     const { tenure } = this;
-    await this.ensureWriter(channels, tenure, message);
-    const byWriter = Map.groupBy(channels, (key) => this.writers.get(key));
+    const held = channels.filter((key) => this.writers.has(key));
+    // A channel with no writer has no control to return.
+    const asked = value === control.ZERO_AUTHORITY ? held : channels;
+    if (asked.length === 0) return;
+    await this.ensureWriter(asked, tenure, message);
+    const byWriter = Map.groupBy(asked, (key) => this.writers.get(key));
     await Promise.all(
       Array.from(byWriter, async ([writer, keys]) => {
+        // The open showed why these channels have no writer.
+        if (writer == null) {
+          change.complete = false;
+          return;
+        }
+        // A writer that opened for this change opened with the value.
+        const isSet = (key: channel.Key): boolean =>
+          !held.includes(key) && this.authorities.get(key) === value;
+        if (keys.every(isSet)) return;
         const authorities = new Map(keys.map((key) => [key, value]));
         try {
-          // With no writer, the open showed why.
-          const sent =
-            writer != null &&
-            (await this.withRetry(
-              keys,
-              async (writer) => await writer.setAuthority(authorities),
-              message,
-              tenure,
-            ));
-          change[sent ? "changed" : "failed"].push(...keys);
+          const sent = await this.withRetry(
+            keys,
+            async (writer) => await writer.setAuthority(authorities),
+            message,
+            tenure,
+          );
           if (sent) keys.forEach((key) => this.authorities.set(key, value));
+          else change.complete = false;
         } catch (err) {
-          change.failed.push(...keys);
-          change.err ??= errors.fromUnknown(err);
+          change.complete = false;
+          change.failures.push([keys, errors.fromUnknown(err)]);
         }
       }),
     );
-    return change;
   }
 
   deleteTelem(t: AetherControllerTelem): void {

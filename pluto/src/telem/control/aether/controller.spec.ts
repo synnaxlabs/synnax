@@ -1116,7 +1116,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         ]);
     });
 
-    it("should say which channels a take left unchanged and which it has no control of", async () => {
+    it("should give each channel of a take its own reason, once", async () => {
       let opened = 0;
       const { controller, ch, added, addedCommand, addedStored, statuses } =
         await setupAdded(async (client, config) => {
@@ -1133,14 +1133,16 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         channels: [ch.key, added.key, third.key],
         absolute: true,
       });
-      const free = `This view has no control of ${third.name}.`;
       await expect
         .poll(statuses)
         .toEqual([
-          text("Failed to take control", `${free} No writer`),
           text(
             "Failed to take control",
-            `Control of ${added.name} did not change. ${free} Refused`,
+            `This view has no control of ${third.name}. No writer`,
+          ),
+          text(
+            "Failed to take control",
+            `Control of ${added.name} did not change. Refused`,
           ),
         ]);
       expect([ch, added, third].map(({ key }) => controller.authorityOf(key))).toEqual([
@@ -1819,26 +1821,105 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(controller.authorityOf(b.key)).toEqual(5);
     });
 
-    it("should say that a command was not sent when the Core refuses its channel", async () => {
-      const { controller, a, b, command, setAuthority, status, statuses } =
+    it("should claim a channel again after the Core refused the claim of a command", async () => {
+      const refuse = vi.fn().mockImplementationOnce(() => {
+        throw new Error("refused");
+      });
+      const { controller, a, b, command, authorities, setAuthority, statuses } =
         await setupPair(
           async (client, config) =>
-            await openWrapped(client, config, () => ({
-              setAuthority: async () => await Promise.reject(new Error("refused")),
+            await openWrapped(client, config, (w) => ({
+              setAuthority: async (...args: Parameters<typeof w.setAuthority>) => {
+                refuse();
+                await w.setAuthority(...args);
+              },
             })),
         );
       setAuthority(5);
       controller.takeChannels({ channels: [a.key] });
-      await expect.poll(status).toEqual("acquired");
+      await expect.poll(authorities).toEqual([5, 0]);
       command.set(3);
+      const reported = [
+        text(
+          "Failed to command channel",
+          `The command to ${b.name} was not sent: refused`,
+        ),
+      ];
+      await expect.poll(statuses).toEqual(reported);
+      expect(controller.authorityOf(b.key)).toEqual(0);
+      command.set(4);
+      await expect.poll(async () => await valuesOf(b.key)).toEqual([4]);
+      await expect.poll(authorities).toEqual([5, 5]);
+      expect(refuse).toHaveBeenCalledTimes(2);
+      expect(statuses()).toEqual(reported);
+    });
+
+    it("should keep a return that comes while a command claims the channel", async () => {
+      const answered = Promise.withResolvers<void>();
+      const { controller, a, b, authorities, setAuthority } = await setupPair(
+        async (client, config) =>
+          await openWrapped(client, config, (w) => ({
+            setAuthority: async (...args: Parameters<typeof w.setAuthority>) => {
+              await w.setAuthority(...args);
+              await answered.promise;
+            },
+          })),
+      );
+      setAuthority(5);
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(authorities).toEqual([5, 0]);
+      const sent = controller.command(b.key, [3]);
+      await expect.poll(authorities).toEqual([5, 5]);
+      controller.returnChannels([b.key]);
+      await expect.poll(authorities).toEqual([5, 0]);
+      answered.resolve();
+      await sent;
+      await expect.poll(() => controller.authorityOf(b.key)).toEqual(0);
+    });
+
+    it("should keep a take that the Core accepts after it refused a claim", async () => {
+      const answered = Promise.withResolvers<void>();
+      const change = vi.fn(async () => await answered.promise);
+      change.mockImplementationOnce(async () => {
+        await answered.promise;
+        throw new Error("refused");
+      });
+      const { controller, a, b, authorities, setAuthority } = await setupPair(
+        async (client, config) =>
+          await openWrapped(client, config, (w) => ({
+            setAuthority: async (...args: Parameters<typeof w.setAuthority>) => {
+              await change();
+              await w.setAuthority(...args);
+            },
+          })),
+      );
+      setAuthority(5);
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(authorities).toEqual([5, 0]);
+      const sent = controller.command(b.key, [3]);
+      await expect.poll(() => change.mock.calls.length).toEqual(1);
+      controller.takeChannels({ channels: [b.key] });
+      await expect.poll(() => change.mock.calls.length).toEqual(2);
+      answered.resolve();
+      await expect(sent).rejects.toThrow("was not sent");
+      await expect.poll(authorities).toEqual([5, 5]);
+      await expect.poll(() => controller.authorityOf(b.key)).toEqual(5);
+    });
+
+    it("should want what it held when a take after the end of its writer fails", async () => {
+      const { ends, openWriter } = captureEnds();
+      const { controller, a, b, messages, setAuthority, status } =
+        await setupPair(openWriter);
+      setAuthority(5);
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(status).toEqual("acquired");
+      ends[0](new framer.WriterClosedError());
+      openWriter.mockRejectedValueOnce(new Error("no writer"));
+      controller.takeChannels({ channels: [b.key] });
+      await expect.poll(messages).toEqual(["Failed to take control"]);
       await expect
-        .poll(statuses)
-        .toEqual([
-          text(
-            "Failed to command channel",
-            `The command to ${b.name} was not sent: refused`,
-          ),
-        ]);
+        .poll(() => [a, b].map(({ key }) => controller.authorityOf(key)))
+        .toEqual([5, 0]);
     });
 
     it("should leave a channel to the writer that holds it when it commands it", async () => {
