@@ -112,9 +112,19 @@ back, recover with these steps:
    with an error that names the secret.
 5. Remove `--reset-secrets-key` from the start settings.
 
-If the Core stops before the reset completes, start it again with `--reset-secrets-key`.
-When the key opens the stored data, the flag does nothing, and the Core logs a warning
-to remove it.
+API keys still log in, because the Core stores only their hashes. The API key that a
+[link](/reference/enterprise/linked-cores/connect) gives to another Core is a stored
+secret, so give such a link a new API key.
+
+[`synnax restore`](/reference/enterprise/cli-reference#restore) without the secrets key
+of the backup allows the same reset on the first start, with no flag. When the settings
+of the Core give the key of the backup, that start clears nothing. Check that the file
+of `--secrets-key-file` is there before that start. When it is missing, the Core writes
+a new key to it and clears the values.
+
+If the Core stops before the reset completes, start it again with the same key and the
+same settings. It then finishes the reset. When the key opens the stored data,
+`--reset-secrets-key` does nothing, and the Core logs a warning to remove it.
 
 ### License keys
 

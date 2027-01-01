@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -284,6 +284,68 @@ var _ = Describe("Secrets key reset", func() {
 		MustSucceed(secret.OpenCipher(ctx, n.DB, newKey, "sy_password_data_key"))
 		l := MustOpenContext(openLayer(ctx, newKey, true, newRoot))
 		expectReset(ctx, l)
+	})
+
+	Describe("After a restore allowed it", func() {
+		BeforeEach(func(ctx SpecContext) {
+			Expect(secret.AllowReset(ctx, n.DB)).To(Succeed())
+		})
+
+		It("Should reset on one start with a new key, and on no later one", func(
+			ctx SpecContext,
+		) {
+			l := MustSucceed(openLayer(ctx, newKey, false, newRoot))
+			expectReset(ctx, l)
+			Expect(MustSucceed(secret.ResetAllowed(n.DB))).To(BeFalse())
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(openLayer(ctx, secret.EncryptionKey{3}, false, newRoot)).Error().
+				To(MatchError(secret.ErrKeyMismatch))
+		})
+
+		It("Should clear nothing with the key that opens the data", func(
+			ctx SpecContext,
+		) {
+			core, logs := observer.New(zap.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			l := MustSucceed(layer.Open(ctx, n, service.LayerConfig{
+				SecretsKey:      oldKey,
+				RootCredentials: root,
+				Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
+			}))
+			Expect(logs.FilterMessageSnippet("secrets key").Len()).To(BeZero())
+			Expect(MustSucceed(secret.ResetAllowed(n.DB))).To(BeFalse())
+			Expect(reveal(ctx, l, stored.Base().Key)).To(Succeed())
+			Expect(logIn(ctx, l, alice)).To(Succeed())
+			Expect(logIn(ctx, l, root)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(openLayer(ctx, newKey, false, root)).Error().
+				To(MatchError(secret.ErrKeyMismatch))
+		})
+
+		DescribeTable("Should finish on the next start when a start stops",
+			func(ctx SpecContext, op hookkv.Op, key string) {
+				errStore := errors.New("disk failure")
+				remove := store.FailOp(op, []byte(key), errStore)
+				Expect(openLayer(ctx, newKey, false, newRoot)).Error().
+					To(MatchError(errStore))
+				remove()
+				l := MustOpenContext(openLayer(ctx, newKey, false, newRoot))
+				expectReset(ctx, l)
+				Expect(MustSucceed(secret.ResetAllowed(n.DB))).To(BeFalse())
+			},
+			Entry(
+				"before the reset is pending",
+				hookkv.OpSet,
+				"sy_secrets_key_reset_pending",
+			),
+			Entry(
+				"before the reset finishes",
+				hookkv.OpDelete,
+				"sy_secrets_key_reset_pending",
+			),
+		)
 	})
 
 	DescribeTable("Should finish on the next start when the store fails",

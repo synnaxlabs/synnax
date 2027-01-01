@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,17 +54,18 @@ type RebuildConfig struct {
 	//
 	// [REQUIRED]
 	Backup io.ReadSeeker
-	// Confirm reports whether to go on. Rebuild calls it once, after it checked the
-	// data directory and the backup, and before it changes the data directory.
+	// Confirm reports whether to go on. Rebuild calls it once, after CheckStore, and
+	// before it changes the data directory.
 	//
 	// [REQUIRED]
 	Confirm func() bool
-	// CheckStore returns an error to refuse the metadata store of the backup, before
-	// Rebuild changes the data. The store is read-only.
+	// CheckStore returns an error to refuse the metadata store of the backup. Rebuild
+	// calls it after it checked the data directory and the backup. The store is
+	// read-only.
 	//
 	// [REQUIRED]
 	CheckStore func(ctx context.Context, store kv.DB) error
-	// ChangeStore changes the metadata store of the backup, after CheckStore and before
+	// ChangeStore changes the metadata store of the backup, after Confirm and before
 	// Rebuild changes the data. A Rebuild that starts over calls it on a new copy of
 	// the backup, so the data holds its changes once.
 	//
@@ -157,10 +158,17 @@ func Rebuild(ctx context.Context, cfg RebuildConfig, layer LayerConfig) (
 		return false, err
 	}
 	recorded, err := backups.checkRebuild(cfg, layer.Version)
-	if err != nil || !cfg.Confirm() {
+	if err != nil {
 		return false, err
 	}
-	if err = backups.rebuild(ctx, cfg, recorded); err != nil {
+	mem, err := unpackStore(cfg.Backup)
+	if err != nil {
+		return false, err
+	}
+	if err = backups.checkRebuildStore(ctx, cfg, mem); err != nil || !cfg.Confirm() {
+		return false, err
+	}
+	if err = backups.rebuild(ctx, cfg, mem, recorded); err != nil {
 		return false, err
 	}
 	syncStorageDir(layer, fs)
@@ -297,21 +305,16 @@ func (b *Backups) firstFile(name string) (string, error) {
 	return "", nil
 }
 
-// rebuild is Rebuild after the checks, for a caller that holds the lock on the data
-// directory.
+// rebuild is Rebuild after Confirm, for a caller that holds the lock on the data
+// directory. The metadata store of the backup is in mem.
 func (b *Backups) rebuild(
 	ctx context.Context,
 	cfg RebuildConfig,
+	mem *vfs.MemFS,
 	recorded string,
 ) error {
-	mem, err := unpackStore(cfg.Backup)
+	err := b.changeRebuildStore(ctx, cfg, mem)
 	if err != nil {
-		return err
-	}
-	if err = b.checkRebuildStore(ctx, cfg, mem); err != nil {
-		return err
-	}
-	if err = b.changeRebuildStore(ctx, cfg, mem); err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
