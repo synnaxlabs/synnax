@@ -4333,6 +4333,7 @@ func (p *inputParser) convertArgument(
 
 // checkPeriod reports whether period, which converts a value in the unit from to the
 // unit to, is usable. It adds an error when from is a rate and its period rounds to 0.
+// Only a symbol.Symbol.ReciprocalInput takes a rate, so to is the unit of a timer.
 func (p *inputParser) checkPeriod(
 	expr parser.IExpressionContext,
 	from, to *types.Unit,
