@@ -200,10 +200,13 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
 
 const PATH = deep.path<Values>();
 
-/** @returns the reply that the test failed with, or a status made from its error. */
+const hasStatus = (error: unknown): error is status.Custom =>
+  error instanceof Error && "toStatus" in error;
+
+/** @returns the status that the error holds, or one that says the connection failed. */
 const statusOf = (error: unknown): status.Status => {
-  const isReply = error instanceof Error && "toStatus" in error;
-  return status.fromException(error, isReply ? error.message : "Failed to connect");
+  const message = hasStatus(error) ? error.toStatus().message : undefined;
+  return status.fromException(error, message ?? "Failed to connect");
 };
 
 const CHANGED_MESSAGE =

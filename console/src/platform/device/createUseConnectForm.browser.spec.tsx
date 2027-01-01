@@ -128,6 +128,17 @@ describe("createUseConnectForm", () => {
     expect(screen.queryByText("Failed to connect")).toBeNull();
   });
 
+  it("should head an error that has a status with the message of the status", async () => {
+    const message = "You do not have permission to do that";
+    const error = Object.assign(new Error("no access to secret"), {
+      toStatus: () => ({ message, description: "Ask an administrator." }),
+    });
+    await open(vi.fn<Test>().mockRejectedValue(error));
+    connect();
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText("no access to secret")).toBeNull();
+  });
+
   it("should save with no second test on Save anyway", async () => {
     const test = failingTest();
     const { save, result } = await open(test);
