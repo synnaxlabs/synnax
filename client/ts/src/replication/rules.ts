@@ -73,7 +73,7 @@ export interface CreateInput extends Omit<New, "target"> {
  * @returns the rule that input describes.
  * @throws {ValidationError} if input has no target.
  */
-export const parseInput = ({ target, ...rest }: CreateInput): Rule => {
+export const parseInput = ({ target, ...rest }: CreateInput | Rule): Rule => {
   if (target === undefined)
     throw new ValidationError(
       "A replication rule needs a target. Null is the whole Core.",
