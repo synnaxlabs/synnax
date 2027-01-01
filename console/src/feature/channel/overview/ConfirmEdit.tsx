@@ -10,22 +10,24 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Arc } from "@synnaxlabs/pluto";
+import { Arc, type Channel as PlutoChannel } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 
 const FAILED_NOTE =
-  " Synnax could not find the automations and calculations that change.";
+  " Synnax could not find the automations, calculations, and tasks that change.";
+
+const BLOCKED_TITLE = "Synnax refuses this change because of what is in red:";
 
 export interface ConfirmEditProps {
   /** What the edit does to the samples and to the programs in general. */
   note: ReactNode;
   /** The line above the programs that the edit affects. */
   title: string;
-  /** The edit to check. Null when it affects no program. */
-  query: Arc.AffectedProgramsQuery | null;
+  /** The edit to check. */
+  edit: PlutoChannel.EditParams;
   /** The label of the button that saves the edit. */
   label: string;
   saving: boolean;
@@ -37,21 +39,22 @@ export interface ConfirmEditProps {
 export const ConfirmEdit = ({
   note,
   title,
-  query,
+  edit,
   label,
   saving,
   onConfirm,
   onCancel,
 }: ConfirmEditProps): ReactElement => {
-  const { data, variant } = Arc.useResultAffectedPrograms(query);
+  const { data, variant } = Arc.useResultAffectedPrograms({ channel: edit });
   const { programs = [], hidden = 0 } = data ?? {};
   const affected = programs.length > 0 || hidden > 0;
+  const blocked = Channel.isBlocked(programs);
   return (
     <>
       <Text.Text level="small" color={9} className={CSS.BE("channel-overview", "note")}>
         {note}
         {variant === "error" && FAILED_NOTE}
-        {affected && ` ${title}`}
+        {affected && ` ${blocked ? BLOCKED_TITLE : title}`}
       </Text.Text>
       {affected && (
         <div className={CSS.BE("channel-overview", "programs")}>
@@ -64,7 +67,7 @@ export const ConfirmEdit = ({
         </Button.Button>
         <Button.Button
           variant="filled"
-          disabled={saving || variant === "loading"}
+          disabled={saving || variant === "loading" || blocked}
           onClick={onConfirm}
         >
           {label}

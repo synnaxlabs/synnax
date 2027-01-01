@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,18 @@ var _ = Describe("Writer", func() {
 			s := schematic.Schematic{Project: &proj.Key, Name: "test"}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
+		})
+
+		It("Should create a global schematic", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			s := schematic.Schematic{Name: "global"}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			var res schematic.Schematic
+			Expect(svc.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
 		})
 
 		// create stores a schematic with one node, decoded from the JSON of its config.
@@ -172,6 +184,11 @@ var _ = Describe("Writer", func() {
 				"with a zero scale",
 				`{"variant":"symbol","spec":{"type":"builtin","name":"valve"},"scale":0}`,
 				"nodes.0.config.scale: must be greater than 0",
+			),
+			Entry(
+				"with a step that changes nothing",
+				`{"variant":"setpoint","step":0}`,
+				"nodes.0.config.step: must be greater than 0",
 			),
 			Entry(
 				"with supports that no vessel stands on",

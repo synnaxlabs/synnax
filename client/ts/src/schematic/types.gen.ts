@@ -359,6 +359,32 @@ export interface SideLayoutZ extends SideLayoutZSchema {}
 /** SideLayout lays out the items on one side of a symbol. */
 export const sideLayoutZ: SideLayoutZ = sideLayoutZSchema;
 export interface SideLayout extends z.infer<typeof sideLayoutZ> {}
+const paddingZSchema = z.object({
+  /** top is the space at the top. */
+  top: zod.uint16.default(0),
+  /** right is the space at the right. */
+  right: zod.uint16.default(0),
+  /** bottom is the space at the bottom. */
+  bottom: zod.uint16.default(0),
+  /** left is the space at the left. */
+  left: zod.uint16.default(0),
+});
+type PaddingZSchema = typeof paddingZSchema;
+export interface PaddingZ extends PaddingZSchema {}
+/** Padding is the space in pixels inside each edge of a box. */
+export const paddingZ: PaddingZ = paddingZSchema;
+export interface Padding extends z.infer<typeof paddingZ> {}
+const baseGroupLayoutZSchema = z.object({
+  /** gap is the space between two members in pixels. */
+  gap: zod.uint16.default(12),
+  /** align is where the members line up across the layout. */
+  align: sideAlignZ.default("start"),
+});
+type BaseGroupLayoutZSchema = typeof baseGroupLayoutZSchema;
+export interface BaseGroupLayoutZ extends BaseGroupLayoutZSchema {}
+/** BaseGroupLayout holds the fields that each layout of a group has. */
+export const baseGroupLayoutZ: BaseGroupLayoutZ = baseGroupLayoutZSchema;
+export interface BaseGroupLayout extends z.infer<typeof baseGroupLayoutZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -466,6 +492,61 @@ export interface PlacesZ extends PlacesZSchema {}
 /** Places is where the label, the readout, and the control state of a symbol sit. */
 export const placesZ: PlacesZ = placesZSchema;
 export interface Places extends z.infer<typeof placesZ> {}
+
+const rowGroupLayoutZSchema = baseGroupLayoutZ.extend({
+  type: z.literal("row"),
+});
+type RowGroupLayoutZSchema = typeof rowGroupLayoutZSchema;
+export interface RowGroupLayoutZ extends RowGroupLayoutZSchema {}
+/** RowGroupLayout puts the members side by side. */
+export const rowGroupLayoutZ: RowGroupLayoutZ = rowGroupLayoutZSchema;
+export interface RowGroupLayout extends z.infer<typeof rowGroupLayoutZ> {}
+
+const columnGroupLayoutZSchema = baseGroupLayoutZ.extend({
+  type: z.literal("column"),
+});
+type ColumnGroupLayoutZSchema = typeof columnGroupLayoutZSchema;
+export interface ColumnGroupLayoutZ extends ColumnGroupLayoutZSchema {}
+/** ColumnGroupLayout puts the members one below the other. */
+export const columnGroupLayoutZ: ColumnGroupLayoutZ = columnGroupLayoutZSchema;
+export interface ColumnGroupLayout extends z.infer<typeof columnGroupLayoutZ> {}
+
+const gridGroupLayoutZSchema = baseGroupLayoutZ.extend({
+  type: z.literal("grid"),
+  /** columns is the number of members side by side. */
+  columns: zod.uint8.min(1).default(2),
+});
+type GridGroupLayoutZSchema = typeof gridGroupLayoutZSchema;
+export interface GridGroupLayoutZ extends GridGroupLayoutZSchema {}
+/** GridGroupLayout fills lines of a fixed number of members, from the top. */
+export const gridGroupLayoutZ: GridGroupLayoutZ = gridGroupLayoutZSchema;
+export interface GridGroupLayout extends z.infer<typeof gridGroupLayoutZ> {}
+
+export const GROUP_LAYOUT_TYPES = ["row", "column", "grid"] as const;
+const groupLayoutTypeZSchema = z.enum(GROUP_LAYOUT_TYPES);
+type GroupLayoutTypeZSchema = typeof groupLayoutTypeZSchema;
+export interface GroupLayoutTypeZ extends GroupLayoutTypeZSchema {}
+export const groupLayoutTypeZ: GroupLayoutTypeZ = groupLayoutTypeZSchema;
+export type GroupLayoutType = z.infer<typeof groupLayoutTypeZ>;
+
+const groupLayoutZSchema = z.discriminatedUnion("type", [
+  rowGroupLayoutZ,
+  columnGroupLayoutZ,
+  gridGroupLayoutZ,
+]);
+type GroupLayoutZSchema = typeof groupLayoutZSchema;
+export interface GroupLayoutZ extends GroupLayoutZSchema {}
+/** GroupLayout is how a group lines its members up. */
+export const groupLayoutZ: GroupLayoutZ = groupLayoutZSchema;
+export type GroupLayout = RowGroupLayout | ColumnGroupLayout | GridGroupLayout;
+
+export const GROUP_LAYOUT_SCHEMAS: {
+  [K in GroupLayoutType]: z.ZodType<Extract<GroupLayout, { type: K }>>;
+} = {
+  row: rowGroupLayoutZ,
+  column: columnGroupLayoutZ,
+  grid: gridGroupLayoutZ,
+};
 
 /** Where is a filter that selects schematics. */
 export type Where = {
@@ -1103,6 +1184,34 @@ const groupBoxNodeConfigZSchema = z.object({
    * fits its members.
    */
   wall: zod.nullToUndefined(wallZ),
+  /** label is the label that the box draws above its members. */
+  label: labelConfigZ.prefault({
+    maxInlineSize: 400,
+    align: "start",
+    textStyle: { type: "named", key: "d0db7361-03b0-458d-9949-a09db6eee12a" },
+  }),
+  /**
+   * strokeColor is the border color of the box, a named color or a fixed color. Absent
+   * draws no border.
+   */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /**
+   * fillColor is the fill color of the box, a named color or a fixed color. Absent
+   * draws no fill.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
+  /** borderRadius is the radius of the corners of the box in pixels. Absent draws 9. */
+  borderRadius: zod.nullToUndefined(zod.uint16),
+  /**
+   * padding is the space between the edges of the box and its members. Absent is 16
+   * pixels on each side of a box with a fill or a border, and none on another box.
+   */
+  padding: zod.nullToUndefined(paddingZ),
+  /**
+   * layout is how the box lines its members up. Absent, each member stays where it was
+   * put.
+   */
+  layout: zod.nullToUndefined(groupLayoutZ),
 });
 type GroupBoxNodeConfigZSchema = typeof groupBoxNodeConfigZSchema;
 export interface GroupBoxNodeConfigZ extends GroupBoxNodeConfigZSchema {}

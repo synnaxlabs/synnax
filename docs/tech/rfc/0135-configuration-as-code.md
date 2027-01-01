@@ -41,10 +41,10 @@ stand must not reach the others.
 ## 2 Vocabulary
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
-  devices, tasks, Arc programs, views, shared panels, enumerations, named colors, custom
-  symbols, ICDs, labels, roles, policies, certificates, and secret names. Not ranges,
-  statuses, recorded data, users, API keys, secret values, or hardware facts that the
-  Driver finds.
+  devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
+  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
+  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
+  that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -93,6 +93,7 @@ colors/status/colors.json
 devices/site/plc.json
 enumerations/valve_state.json
 projects/stand_3/project.json
+projects/stand_3/scales/pt-104.json
 projects/stand_3/channels/pressure/channels.json
 projects/stand_3/devices/mod1.json
 projects/stand_3/tasks/daq_analog_read.json
@@ -130,8 +131,9 @@ projects/stand_3/panels/operations.json
   gives a key to a part that a person writes with none, and a missing key alone is never
   a change.
 - **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and
-  defaults written out. The same records always give the same bytes, so Git shows only
-  real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
+  defaults written out. A date that is a day, such as the next calibration of a scale,
+  is text: `"2026-11-03"`. The same records always give the same bytes, so Git shows
+  only real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
   format version.
 - **Type**: Each file carries the `type` of its record, as an export does today
   (`core/pkg/service/imex/imex.go:119`). A device file needs it most, since `devices/`
@@ -148,6 +150,10 @@ projects/stand_3/panels/operations.json
   deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
   is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
   wire.
+- **Units of channels**: The file of an Arc or a calculation lists the unit of each
+  channel that it uses, in `units`, so its numbers keep their meaning on another Core. A
+  channel that the file does not name keeps the unit of the stored record. In a new
+  record, it gets its first unit.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
@@ -157,6 +163,7 @@ projects/stand_3/panels/operations.json
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
+  Retention rules are not in it until their file form lands.
 
 ### 4.1 Projects and tiers
 
@@ -166,7 +173,7 @@ projects/stand_3/panels/operations.json
 | Tasks; Arc programs, modules, and folders                    | One project, or Global |
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
-| Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
+| Enumerations, scales, named colors, custom symbols, ICDs     | One project, or Global |
 | Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
@@ -415,7 +422,7 @@ Driver writes two fields of an OPC UA server:
 // projects/stand_3/tasks/daq_analog_read.json, one entry
 { "type": "ai_voltage", "key": "ai_0", "device": "mod1", "port": 0,
   "range": { "lower": 0, "upper": 10 },
-  "custom_scale": { "type": "linear", "slope": 50 } }
+  "scale": "PT-104" }
 ```
 
 - **Wiring lives on the device**: The device maps each port, or each Modbus location, to
@@ -424,14 +431,14 @@ Driver writes two fields of an OPC UA server:
   config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
 - **Missing channels**: Wiring that names a path that no channel file and no record
   defines creates the channel at that path on apply. The create step that RFC 0120 Phase
-  54 adds at task save gives its data type, and the path takes the place of the name and
-  folder that the step proposes. A task entry for a port with no wiring gets a channel
-  from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
-  3). The next export writes each one into its folder file and into the device's wiring.
-  The plan lists each new channel, so a typing mistake shows before the apply.
-  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is global, its new
-  channel and wiring are global changes, so a project apply names them and stops (§4.4).
+  54 adds at task save gives its data type, and the path takes the place of the name
+  that the step proposes. A task entry for a port with no wiring gets a channel from the
+  same step, at the path that its name gives (RFC 0120 §4.9 item 3). The next export
+  writes each one into its folder file and into the device's wiring. The plan lists each
+  new channel, so a typing mistake shows before the apply. Stored-data principle 11.3
+  fails on an unknown path instead. This is a departure, so that a person can wire new
+  hardware in one file. When the device is global, its new channel and wiring are global
+  changes, so a project apply names them and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -533,7 +540,12 @@ Driver writes two fields of an OPC UA server:
 - **The plan is a Core API**: The import plan of SY-6721 (`PlanImport` and `ApplyImport`
   in `core/pkg/service/imex/session/plan.go:44-69`) grows the matching, renames,
   deletes, and conflicts. The command line and the Console show the same plan.
-- **Errors**: Each error names the file and the field path.
+- **Old files**: The Core brings each file through the migrations of its type before it
+  compares or writes the record. A file from before trees, such as one that v0.62
+  exported, imports as it does by itself, and its links hold keys.
+- **Errors**: Each error names the file and the field path. A field that its record does
+  not have is an error in a file at the newest version, so a misspelled field never
+  passes in silence.
 
 ### 4.5 Copies
 
@@ -546,13 +558,19 @@ confirms or changes it before the copy applies. Racks, hardware facts, and secre
 never travel. The copy binds secrets and certificates by name. The plan lists each link
 with no match on the target, such as a secret or a global channel.
 
-A copy carries each custom symbol, named color, and enumeration that its views use. A
-copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
-record of the new project, so it needs no global access. On the target, a missing one is
-created. One at the same path with other contents keeps the target's version by default,
-and the plan offers the copied one with its uses. This departs from RFC 0114's rule that
-a schematic import carries no symbols, because a copied view with missing symbols is
-broken.
+A copy carries each global record that its files name, such as a named color, a custom
+symbol, or a view that a panel shows. It also carries each Arc module that the text of
+its Arcs imports, since that text would not compile without it. A copy of a whole tree
+keeps the tier of each one. A copy of one project makes each one a record of the new
+project, so it needs no global access. On the target, a missing one is created. One at
+the same path with other contents keeps the target's version by default, and the plan
+offers the copied one with its uses. This departs from RFC 0114's rule that a schematic
+import carries no symbols, because a copied view with missing symbols is broken.
+
+A copied Arc is not deployed, and the import lists each one that was. A copied task
+keeps its auto start, so a stand that moves to a new Core comes back after a restart.
+When a task of the target already starts on the same device, the copy's auto start is
+off. The import lists the tasks of both kinds.
 
 ### 4.6 Ranges and old versions
 
@@ -668,9 +686,9 @@ Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before
 or after Phase 33. The later one of the two writes device files by handle.
 
-Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
-root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
-passes the device's project to it. If Phase 7 lands first, Phase 54 does.
+Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels at the paths that
+their names give (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here passes
+the device's project to it. If Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
 global records. Phases 8 and 10 migrate the names that break the first form of the rules
@@ -678,7 +696,7 @@ of §4.2 at Core start, Phases 29 to 32 fill the handles in their place, and Pha
 keeps stored links as they are. Bundles from v0.62 hold keys, and they still import as
 copies through the legacy path. The path format of SY-6540 (#10874) shipped in no stable
 release, so Phase 12 may change it. Phase 20 adds specs that apply a tree from the last
-stable release.
+stable release, and single files that v0.62 exported.
 
 | Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
@@ -737,8 +755,8 @@ stable release.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
-   Views and panels have the field today.
+   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
+   device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.

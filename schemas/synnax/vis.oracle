@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,18 +155,35 @@ StalenessConfig struct {
     @go marshal
 }
 
-ButtonConfig struct extends CommandConfig {
-    mode ButtonMode = ButtonModeFire {
+ButtonConfig struct extends SettableConfig {
+    mode        ButtonMode = ButtonModeFire {
         @doc value "is the actuation behavior of the button."
     }
+    enumeration enumeration.Key? {
+        @doc value     """
+            is the enumeration whose entries color the state that the device reports.
+            Absent reads 0 as off and any other value as on.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
 
-    @doc value  "is a button that writes to a channel."
+    @doc value  """
+        is a button that writes to a channel, and can show the state that the device
+        reports.
+    """
     @go marshal
 }
 
 SetpointConfig struct extends SettableConfig {
     units string = "" {
         @doc value "is the unit suffix shown after the value."
+    }
+    step  float64? {
+        @doc value """
+            is how much one press of a step button changes the value, in the units of
+            the setpoint. Absent shows no step buttons.
+        """
     }
 
     @doc value  "is a number that a person sets."
@@ -205,10 +222,10 @@ GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
             is the thickness of the bar in pixels. Absent takes it from the size.
         """
     }
-    limits_width   uint16?           {
+    redline_width  uint16?           {
         @doc value """
-            is the thickness of the limits in pixels when they draw beside the bar.
-            Absent takes it from the size.
+            is the thickness of the redline in pixels, beside the bar or alone. Absent
+            takes it from the size.
         """
     }
 

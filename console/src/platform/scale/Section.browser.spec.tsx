@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import {
   opcua,
   scale,
   type Synnax,
-  type task,
+  task,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
@@ -147,6 +147,63 @@ describe("Scale.Section", () => {
     expect(await exists(s.key)).toBe(true);
   });
 
+  describe("unit of the channel", () => {
+    const createChannel = async (unit: string): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: "float64",
+        virtual: true,
+        unit,
+      });
+      return key;
+    };
+
+    /** Renders an input with a scale and a channel in psi, and drops the scale. */
+    const dropScale = async (
+      options?: RenderOptions,
+    ): Promise<{ tsk: task.Task; key: channel.Key }> => {
+      const s = await createScale(client);
+      const key = await createChannel("psi");
+      const tsk = await createTask({ scale: s.key, channel: key });
+      await renderSection(tsk, options);
+      await awaitEditableForm();
+      await screen.findByLabelText("Scaled unit");
+      expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
+      await pickNoScale();
+      return { tsk, key };
+    };
+
+    it("should offer to remove the unit that a scale leaves behind", async () => {
+      const { key } = await dropScale();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove unit" }));
+      await expect
+        .poll(async () => (await createTestClient().channels.retrieve(key)).unit)
+        .toBe("");
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
+      );
+    });
+
+    it("should not offer it for another channel", async () => {
+      const { tsk } = await dropScale();
+      await screen.findByRole("button", { name: "Remove unit" });
+      const other = await createChannel("bar");
+      await act(async () => {
+        const path = String(channels.input0.channel).split(".");
+        await client.tasks.dispatch(tsk.key, task.set({ path, value: other }));
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
+      );
+    });
+
+    it("should leave the unit to a deploy when the port has one", async () => {
+      await dropScale({ unit: "V" });
+      await waitFor(() => expect(screen.queryByLabelText("Scaled unit")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
+    });
+  });
+
   it("should name a new scale after the planned channel and start it at the range", async () => {
     const as = createTestClient();
     const tsk = await createTask({});
@@ -159,6 +216,17 @@ describe("Scale.Section", () => {
     expect(s.name).toBe(name);
     expect(s.rawUnit).toBe("V");
     expect(s.curve).toMatchObject({ type: "map", raw: { lower: -5, upper: 5 } });
+  });
+
+  it("should name a new scale without the space at each end of the channel name", async () => {
+    const as = createTestClient();
+    const tsk = await createTask({});
+    const name = uniqueName("inlet");
+    planChannelNames(as, [[channels.input0.channel, ` ${name} `]], { key: tsk.key });
+    await renderSection(tsk, { as });
+    await awaitEditableForm();
+    await clickNewScale();
+    expect((await awaitScaleOf(client, tsk.key)).name).toBe(name);
   });
 
   it("should save the raw unit that the user gives when nobody knows it", async () => {

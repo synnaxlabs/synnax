@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import type { Config } from "@/schematic/node/groupBox/config";
-import { Locked, useMembers } from "@/schematic/node/groupBox/context";
+import { Locked } from "@/schematic/node/groupBox/context";
 import { Primitive } from "@/schematic/node/groupBox/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
@@ -23,11 +23,12 @@ export const Symbol = ({
   name,
   selected,
   draggable,
-  config: { wall },
+  config,
   position,
   onConfigChange,
+  onNameChange,
 }: NodeProps<Config>): ReactElement => {
-  const members = useMembers(nodeKey);
+  const { wall } = config;
   const { member: locked, onItem: toggleLock } = Locked.useItem(nodeKey);
   const controls = Grid.useControlsContext();
   // A container keeps the size of its wall, so a resize sets it. A group fits its
@@ -48,22 +49,24 @@ export const Symbol = ({
     >
       <Primitive
         nodeKey={nodeKey}
-        members={members}
-        wall={wall}
+        config={config}
         name={name}
         position={position}
         className={CSS.cls(CSS.selected(selected))}
-      />
-      {/* A group inside a locked group gets no chip. A locked box is not draggable
-          but keeps its chip, so it can be unlocked. */}
-      {selected && controls && (locked || draggable !== false) && (
-        <button
-          className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
-          onClick={toggleLock}
-        >
-          {locked ? <Icon.Lock /> : <Icon.Unlock />}
-        </button>
-      )}
+        onConfigChange={onConfigChange}
+        onNameChange={onNameChange}
+      >
+        {/* A group inside a locked group gets no chip. A locked box is not draggable
+            but keeps its chip, so it can be unlocked. */}
+        {selected && controls && (locked || draggable !== false) && (
+          <button
+            className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
+            onClick={toggleLock}
+          >
+            {locked ? <Icon.Lock /> : <Icon.Unlock />}
+          </button>
+        )}
+      </Primitive>
     </Grid.Grid>
   );
 };

@@ -26,6 +26,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v6.Version
 
+// Definition names the generated JSON Schema of Log.
+const Definition = "log.Log"
+
 // Links are the fields of an exported Log that name other records.
 var Links = []imex.Link{
 	{

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,12 +28,7 @@ import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Device.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Device.Select />;
 
 // A write goes to a whole node, so a member of a structure is not a write channel.
 const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>

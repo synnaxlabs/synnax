@@ -72,22 +72,6 @@ var _ = Describe("Resource", func() {
 			Expect(id.Type).To(Equal(resource.TypePanel))
 			Expect(id.Key).To(Equal(key.String()))
 		})
-
-		It("Should round-trip resource IDs back to keys", func() {
-			a, b := uuid.New(), uuid.New()
-			Expect(panel.KeysFromResourceIDs([]resource.ID{
-				panel.ResourceID(a), panel.ResourceID(b),
-			})).To(Equal([]panel.Key{a, b}))
-		})
-
-		It("Should error when a resource ID key is not a UUID", func() {
-			Expect(panel.KeysFromResourceIDs([]resource.ID{{
-				Type: resource.TypePanel, Key: "not-a-uuid",
-			}})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`invalid panel key "not-a-uuid"`)),
-			))
-		})
 	})
 
 	Describe("Search", func() {

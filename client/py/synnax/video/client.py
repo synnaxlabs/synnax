@@ -54,7 +54,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         channel: channel_.Key | None = None,
         range: ranger.Key | None = None,
         rename_if_taken: bool = ...,
@@ -88,8 +88,8 @@ class Client:
     ) -> Video | list[Video]:
         """Create one or more video views.
 
-        :param videos: A single video view or a list of them. Each one belongs to a
-            project. When omitted, a video view is created from the keyword arguments.
+        :param videos: A single video view or a list of them. One with no project is
+            global. When omitted, a video view is created from the keyword arguments.
         :param name: The name of the video view to create when ``videos`` is omitted.
         :param project: The key of the project that holds the video view when ``videos``
             is omitted.
@@ -101,7 +101,7 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created video view, or a list of them when ``videos`` is a list.
-        :raises ValidationError: If a video view does not belong to a project.
+        :raises ValidationError: If the name of a video view is taken.
         """
         is_single = not isinstance(videos, list)
         if videos is None:

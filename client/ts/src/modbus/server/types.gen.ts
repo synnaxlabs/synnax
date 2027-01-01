@@ -239,7 +239,7 @@ const cursorZSchema = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
   /** name is the name of the server at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -277,7 +277,7 @@ const serverZSchema = z.object({
   /** rack is the key of the rack whose Driver connects to the server. */
   rack: rack.keyZ,
   /** name is a human-readable name for the server. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** connection holds the settings that the Driver connects with. */
   connection: connectionZ,
   /** requestPolicy limits and paces the requests that the Driver sends. */

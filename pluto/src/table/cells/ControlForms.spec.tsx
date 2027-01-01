@@ -65,9 +65,9 @@ describe("control cell forms", () => {
   };
 
   it.each<[Variant, string[]]>([
-    ["button", ["Channel", "Mode", "Delay"]],
+    ["button", ["Channel", "Enumeration", "Channel", "Mode", "Delay", "Timeout"]],
     ["switch", ["Channel", "Channel", "Delay", "Timeout"]],
-    ["setpoint", ["Channel", "Channel", "Delay", "Timeout"]],
+    ["setpoint", ["Channel", "Channel", "Step", "Delay", "Timeout"]],
     ["select", ["Channel", "Enumeration", "Channel", "Delay", "Timeout"]],
   ])("should show how a %s commands on the control tab", (variant, expected) => {
     expect(renderCellForm({ variant }).labels()).toEqual(expected);
@@ -84,7 +84,7 @@ describe("control cell forms", () => {
 
   it("should offer no delay for a momentary button, which acts while it is held", () => {
     const { labels } = renderCellForm({ variant: "button", mode: "momentary" });
-    expect(labels()).toEqual(["Channel", "Mode"]);
+    expect(labels()).toEqual(["Channel", "Enumeration", "Channel", "Mode", "Timeout"]);
   });
 
   it.each(VARIANTS)(

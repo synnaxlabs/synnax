@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ export {
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
-export { DescriptionInput } from "@/platform/channel/DescriptionField";
+export { DescriptionInput } from "@/platform/channel/DescriptionInput";
 export { ExpressionEditor } from "@/platform/channel/ExpressionEditor";
 export {
   folderPath,
@@ -30,13 +30,14 @@ export {
   useFolders,
 } from "@/platform/channel/folders";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
+export { isBlocked } from "@/platform/channel/isBlocked";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { FolderMenu, MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/OperationFields";
 export { PathInput } from "@/platform/channel/PathInput";
 export { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";
+export * from "@/platform/channel/unitChoice";
 export { UnitUses } from "@/platform/channel/UnitUses";
-export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
 export { Value, Values } from "@/platform/channel/Values";

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,6 +68,7 @@ describe("Color.Provider", () => {
         Scale.use({
           aetherKey,
           box: box.construct({ x: 0, y: 0 }, { width: 200, height: 200 }),
+          outline: "M0,0H200V200H0Z",
         });
         return Theming.use();
       },

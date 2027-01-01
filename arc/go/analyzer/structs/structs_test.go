@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -51,7 +52,7 @@ var _ = Describe("CollectDeclarations", func() {
 	It("Should declare a struct with its fields in order", func(ctx SpecContext) {
 		aCtx := program(ctx, tank)
 		structs.CollectDeclarations(aCtx)
-		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		decl := MustSucceed(aCtx.Scope.Resolve(ctx, "tank"))
 		Expect(decl.Kind).To(Equal(symbol.KindStruct))
 		Expect(decl.Type.Inputs).To(Equal(types.Params{
@@ -117,7 +118,7 @@ var _ = Describe("Bind", func() {
 		aCtx, decl, fields := bind(
 			ctx, `tank_a := tank{limit = 300, pt = a_pt, log = a_log}`,
 		)
-		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(decl.Name).To(Equal("tank"))
 		Expect(fields).To(HaveLen(3))
 		Expect(fields[0].Param.Name).To(Equal("log"))
@@ -204,7 +205,7 @@ var _ = Describe("Arguments", func() {
 
 		It("Should give the struct that the type names", func(ctx SpecContext) {
 			aCtx, t, decl := paramType(ctx, "tank")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(t.Kind).To(Equal(types.KindStruct))
 			Expect(t.Name).To(Equal("tank"))
 			Expect(t.Inputs).To(Equal(decl.Type.Inputs))
@@ -246,7 +247,7 @@ var _ = Describe("Arguments", func() {
 				ctx, `r := fill(tank{limit = 300, pt = a_pt, log = a_log}, 2)`,
 			)
 			expanded, fields := structs.Expand(aCtx, "func", "fill", fnType, args, "")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(expanded.Inputs).To(Equal(types.Params{
 				{Name: "t.log", Type: types.Chan(types.String())},
 				{Name: "t.pt", Type: types.Chan(types.F32())},
@@ -267,7 +268,7 @@ var _ = Describe("Arguments", func() {
 		) {
 			aCtx, fnType, args := analyzed(ctx, `r := fill(tank_a, 2)`)
 			expanded, fields := structs.Expand(aCtx, "func", "fill", fnType, args, "")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(expanded.Inputs).To(Equal(
 				types.Params{{Name: "gain", Type: types.F32()}},
 			))
@@ -280,7 +281,7 @@ var _ = Describe("Arguments", func() {
 		) {
 			aCtx, fnType, args := analyzed(ctx, `r := fill()`)
 			expanded, fields := structs.Expand(aCtx, "func", "fill", fnType, args, "")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(expanded.Inputs).To(Equal(fnType.Inputs))
 			Expect(fields).To(BeEmpty())
 		})
@@ -293,7 +294,7 @@ var _ = Describe("Arguments", func() {
 				{Name: "a", Type: types.F32()},
 			}})
 			expanded, same := structs.Expand(aCtx, "func", "fill", fnType, args, "")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(expanded).To(Equal(fnType))
 			Expect(same).To(Equal(args))
 		})
@@ -352,7 +353,7 @@ var _ = Describe("Arguments", func() {
 		) {
 			aCtx, fnType, args := analyzed(ctx, `r := fill(size = 2)`)
 			_, kept := structs.Expand(aCtx, "func", "fill", fnType, args, "")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(kept).To(HaveLen(1))
 			Expect(kept[0].Name).To(Equal("size"))
 		})
@@ -364,7 +365,7 @@ var _ = Describe("Arguments", func() {
 				ctx, `r := fill(tank{log = a_log, pt = a_pt, limit = 2 * 3}, 2)`,
 			)
 			_, fields := structs.Expand(aCtx, "func", "fill", fnType, args, "")
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(fields[2].Name).To(Equal("t.limit"))
 			Expect(fields[2].Expr.GetText()).To(Equal("2*3"))
 		})

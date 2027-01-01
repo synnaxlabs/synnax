@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,12 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
-import { useResize } from "@synnaxlabs/lyra/hooks";
-import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { box, primitive, xy } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -24,25 +21,26 @@ import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
+import { Command } from "@/vis/command";
+import type { command } from "@/vis/command/aether";
 import { Readout } from "@/vis/readout";
 import { Setpoint } from "@/vis/setpoint";
 import { Value } from "@/vis/value";
 
-// READOUT_INSET is the readout's margin, border, and padding.
-const READOUT_INSET = 10;
-
 interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
+  /** What the field shows and sent, in the unit of the field. */
+  draft: Command.Draft<number>;
   /** The unit of the field, which the number shows in when it converts. */
   units: string;
 }
 
 interface UseReadbackReturn extends BasePrimitive.UseReadoutReturn {
-  /** The unit that the number shows in. */
+  /** The unit of a number that shows in another than the field. Empty otherwise. */
   units: string;
+  wait: command.WaitPhase;
 }
 
 // useReadback draws the actual value on the canvas, so samples never re-render React.
-// The offset moves the canvas text inset onto the readout's padding, under the field.
 const useReadback = ({
   nodeKey,
   position,
@@ -50,37 +48,41 @@ const useReadback = ({
   units,
   size,
   stalenessTimeout,
+  draft: { asked, sent },
 }: UseReadbackProps): UseReadbackReturn => {
-  const t = Theming.use();
-  const fontSize = theme.fontSize(t, BasePrimitive.READOUT_LEVELS[size]);
-  const textInset = 6 + fontSize * 0.75;
-  const offset = xy.construct(READOUT_INSET - textInset, Component.HEIGHTS[size]);
-  // offsetWidth ignores the diagram zoom, so it is in the same units as the box.
-  const [cellWidth, setCellWidth] = useState(0);
-  const valueRef = useResize<HTMLParagraphElement>((_, el) =>
-    setCellWidth(el.offsetWidth),
-  );
+  const look = BasePrimitive.readoutLook(Theming.use(), size);
+  const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
+  // The canvas insets a number, and its sign hangs in that space. The box starts that
+  // much before the cell, so the digits start where the text of the field does.
+  const inset = 6 + look.size * 0.75;
   const faded = Lens.useFaded(nodeKey);
   const {
     stale,
     received,
+    wait,
     units: shown = units,
   } = Value.use({
     aetherKey: `${nodeKey}-readback`,
     faded,
-    look: { size: fontSize, weight: 400, color: t.colors.gray.l10 },
-    // The box ends at the value cell's right edge, and the clip keeps a long value
-    // inside it.
-    box: box.construct(xy.translate(position ?? xy.ZERO, offset), {
-      height: BasePrimitive.readoutHeight(size),
-      width: textInset + cellWidth,
+    look,
+    box: box.construct(xy.translate(box.topLeft(cell.box), { x: -inset, y: 0 }), {
+      height: box.height(cell.box),
+      width: inset + box.width(cell.box),
     }),
     clip: true,
+    asked: asked ?? undefined,
+    sent: primitive.isZero(channel) ? undefined : sent,
     telem: telem.streamChannelValue({ channel, units }),
     minWidth: 0,
     stalenessTimeout,
   });
-  return { stale, received, units: shown, valueRef };
+  return {
+    stale,
+    received,
+    wait,
+    units: shown === units ? "" : shown,
+    valueRef: cell.ref,
+  };
 };
 
 export const Symbol = (
@@ -92,6 +94,7 @@ export const Symbol = (
     config: {
       orientation = "left",
       units,
+      step,
       commandChannel,
       stateChannel,
       stalenessTimeout,
@@ -111,6 +114,12 @@ export const Symbol = (
     shortest: true,
   });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
+  const part = Control.useCommand(props);
+  const { guard, disabled, lost } = part;
+  const draft = Command.useDraft(value, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const {
     valueRef,
     units: readbackUnit,
@@ -122,17 +131,20 @@ export const Symbol = (
     units: unit,
     size,
     stalenessTimeout,
+    draft,
   });
-  const { guard, disabled, ...field } = Control.useField(props, readback);
+  const field = Control.useField(props, part, readback);
   return (
     <Control.Field {...props} {...field}>
       <Primitive.Setpoint
         onSend={guard(set)}
-        value={value}
+        draft={draft}
         units={unit}
+        step={step}
         fillColor={fill}
         orientation={orientation}
         disabled={disabled}
+        waiting={readback.wait === "waiting"}
         size={size}
         onClickDelay={onClickDelay}
         inlineSize={inlineSize}
@@ -160,6 +172,7 @@ export const Preview = ({
   return (
     <Primitive.Setpoint
       {...rest}
+      draft={Command.previewDraft<number>(null, true)}
       fillColor={fill}
       onSend={() => {}}
       className={CSS.BM("setpoint", "preview")}
