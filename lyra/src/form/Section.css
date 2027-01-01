@@ -156,12 +156,17 @@
         }
     }
 
-    /* A group of buttons cannot shrink, so it takes more than half when it must. */
+    /* A group of buttons cannot shrink. It first uses the space before the next label,
+       then takes more than half. */
     @container form (width >= 100rem) {
         .lyra-form-section__halves:has(> .lyra-select-btns:first-child) {
             grid-template-columns:
                 minmax(max-content, 1fr) minmax(max-content, 13rem)
                 minmax(0, 1fr);
+
+            & > .lyra-select-btns {
+                margin-right: -3rem;
+            }
         }
     }
 

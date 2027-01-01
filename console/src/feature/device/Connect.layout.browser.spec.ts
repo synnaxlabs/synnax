@@ -102,6 +102,16 @@ describe("the layout of the connect forms", () => {
     },
   );
 
+  it("should line up the method and the password of an HTTP login", async () => {
+    await resizePage(1280, 800);
+    await open("http");
+    fireEvent.click(screen.getByRole("button", { name: "Username" }));
+    const [method, password] = ["Method", "Password"].map(
+      (text) => screen.getByText(text).getBoundingClientRect().left,
+    );
+    expect(method).toBeCloseTo(password, 0);
+  });
+
   it.each(FORMS)("should order the shared fields of %s", async (integration) => {
     const body = await open(integration);
     const labels = [...body.querySelectorAll(".lyra-input-label")].map(
