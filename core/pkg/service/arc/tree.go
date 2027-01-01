@@ -98,6 +98,9 @@ type treeFields struct {
 	Task *taskSettings `json:"task"`
 	// units are the units that the file names, or nil when it has no list of them.
 	units []channelversions.FileUnit
+	// old is true for a file older than versions.PathVersion, which has none of these
+	// fields.
+	old bool
 }
 
 // setText gives b the text of the file as the file holds it, when b holds a text.
@@ -157,7 +160,7 @@ func (s *Service) writeOldTree(
 	a Arc,
 	opts imex.ImportOptions,
 ) (resource.ID, error) {
-	var fields treeFields
+	fields := treeFields{old: true}
 	if b := a.Base(); b.Source.Mode() == ModeText {
 		fields.Source.Text.Raw = Texts(a.Type(), b.Source)[0].Text
 	}
@@ -198,9 +201,9 @@ func (s *Service) writeTree(
 	b.Folder = &in
 	if opts.Record == nil {
 		a.SetBase(b)
-		b.Key, err = s.createOfFile(ctx, w, a, in, fields.units)
+		b.Key, err = s.createOfFile(ctx, w, a, in, fields)
 	} else if b.Key, err = resource.ParseUUIDKey(*opts.Record); err == nil {
-		err = s.replace(ctx, w, b, fields.units)
+		err = s.replace(ctx, w, b, fields)
 	}
 	if err != nil {
 		return resource.ID{}, err
@@ -212,18 +215,18 @@ func (s *Service) writeTree(
 	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
 }
 
-// createOfFile creates a, the Arc of a file that holds units, in the directory in, and
+// createOfFile creates a, the Arc of a file with fields, in the directory in, and
 // returns its key.
 func (s *Service) createOfFile(
 	ctx context.Context,
 	w Writer,
 	a Arc,
 	in folder.Key,
-	units []channelversions.FileUnit,
+	fields treeFields,
 ) (Key, error) {
 	b := a.Base()
 	var err error
-	if b.Units, err = s.unitsOfFile(ctx, w.tx, a, units, nil); err != nil {
+	if b.Units, err = s.unitsOfFile(ctx, w.tx, a, fields, nil); err != nil {
 		return Key{}, err
 	}
 	a.SetBase(b)
@@ -279,14 +282,14 @@ func (w Writer) setTask(
 }
 
 // replace gives the stored Arc with the key of next the name, the directory, and the
-// source of next, and units, the units of its file. All but the units change by edits
-// of w that each open editor applies. It returns a validation error when the source of
-// next has another mode, and query.ErrNotFound when no Arc has the key.
+// source of next, and the units of its file, which has fields. All but the units change
+// by edits of w that each open editor applies. It returns a validation error when the
+// source of next has another mode, and query.ErrNotFound when no Arc has the key.
 func (s *Service) replace(
 	ctx context.Context,
 	w Writer,
 	next Base,
-	units []channelversions.FileUnit,
+	fields treeFields,
 ) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -311,7 +314,7 @@ func (s *Service) replace(
 	}
 	changed := a
 	changed.SetBase(next)
-	uses, err := s.unitsOfFile(ctx, w.tx, changed, units, &a)
+	uses, err := s.unitsOfFile(ctx, w.tx, changed, fields, &a)
 	if err != nil {
 		return err
 	}

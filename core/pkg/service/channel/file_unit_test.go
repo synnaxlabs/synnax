@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"cmp"
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -42,7 +43,7 @@ var _ = Describe("File units", Ordered, func() {
 	)
 	create := func(ctx context.Context, ch channel.Channel) channel.Key {
 		GinkgoHelper()
-		ch.DataType, ch.Virtual = telem.Float32T, true
+		ch.DataType, ch.Virtual = cmp.Or(ch.DataType, telem.Float32T), true
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
@@ -68,23 +69,25 @@ var _ = Describe("File units", Ordered, func() {
 		file file,
 		stored uses,
 		keys ...channel.Key,
-	) (units uses, settled []channel.Key, err error) {
+	) (units uses, err error) {
 		err = db.WithTx(ctx, func(tx gorp.Tx) error {
-			units, settled, err = svc.NewWriter(tx).UsesOfFile(ctx, file, stored, keys)
+			units, err = svc.NewWriter(tx).UsesOfFile(ctx, file, stored, keys)
 			return err
 		})
-		return units, settled, err
+		return units, err
 	}
 
 	Describe("FileUnits", func() {
-		It("Should name the unit of each channel that has one, by path", func(
+		It("Should name the unit of each channel, or no text for none, by path", func(
 			ctx SpecContext,
 		) {
 			missing := channel.Key(1<<20 | 999_999)
 			Expect(svc.FileUnits(
 				ctx, db, []channel.Key{moved, plain, gauge, missing, moved}, nil,
 			)).To(Equal(file{
-				{Channel: gauge, Unit: "psi"}, {Channel: moved, Unit: "bar"},
+				{Channel: gauge, Unit: "psi"},
+				{Channel: moved, Unit: "bar"},
+				{Channel: plain},
 			}))
 		})
 
@@ -99,8 +102,11 @@ var _ = Describe("File units", Ordered, func() {
 			)).To(Equal(file{{Channel: gauge}, {Channel: moved, Unit: "psi"}}))
 		})
 
-		It("Should return nil for no channel with a unit", func(ctx SpecContext) {
-			Expect(svc.FileUnits(ctx, db, []channel.Key{plain}, nil)).To(BeNil())
+		It("Should return nil for no channel of numbers", func(ctx SpecContext) {
+			words := create(ctx, channel.Channel{
+				Name: "words", DataType: telem.StringT,
+			})
+			Expect(svc.FileUnits(ctx, db, []channel.Key{words}, nil)).To(BeNil())
 			Expect(svc.FileUnits(ctx, db, nil, nil)).To(BeNil())
 		})
 	})
@@ -108,10 +114,9 @@ var _ = Describe("File units", Ordered, func() {
 	Describe("UsesOfFile", func() {
 		DescribeTable("Should read the unit of a new program",
 			func(ctx SpecContext, unit string, expected ...channel.UnitKey) {
-				units, settled := MustSucceed2(usesOf(
+				units := MustSucceed(usesOf(
 					ctx, file{{Channel: moved, Unit: unit}}, nil,
 				))
-				Expect(settled).To(ConsistOf(moved))
 				found := make([]channel.UnitKey, 0, len(units))
 				for _, u := range units {
 					Expect(u.Channel).To(Equal(moved))
@@ -128,7 +133,7 @@ var _ = Describe("File units", Ordered, func() {
 			key := create(ctx, channel.Channel{
 				Name: "fresh", Units: map[channel.UnitKey]string{0: "psi"},
 			})
-			units, _ := MustSucceed2(
+			units := MustSucceed(
 				usesOf(ctx, file{{Channel: key, Unit: "kPa"}}, nil),
 			)
 			Expect(units).To(HaveLen(1))
@@ -141,56 +146,54 @@ var _ = Describe("File units", Ordered, func() {
 			ctx SpecContext,
 		) {
 			stored := uses{{Channel: moved, Unit: 0}}
-			units, settled := MustSucceed2(usesOf(ctx, nil, stored, moved, gauge))
-			Expect(units).To(Equal(stored))
-			Expect(settled).To(ConsistOf(moved, gauge))
+			Expect(usesOf(ctx, nil, stored, moved, gauge)).To(Equal(stored))
 		})
 
 		It("Should keep an entry for the unit that the channel has now", func(
 			ctx SpecContext,
 		) {
 			stored := uses{{Channel: moved, Unit: later}}
-			units, settled := MustSucceed2(usesOf(ctx, file{
+			Expect(usesOf(ctx, file{
 				{Channel: moved, Unit: "bar"}, {Channel: gauge, Unit: "psi"},
-			}, stored, gauge, moved))
-			Expect(units).To(Equal(stored))
-			Expect(settled).To(ConsistOf(moved, gauge))
+			}, stored, gauge, moved)).To(Equal(stored))
 		})
 
 		It("Should replace the units that the file changes", func(ctx SpecContext) {
-			units, _ := MustSucceed2(usesOf(
+			Expect(usesOf(
 				ctx,
 				file{{Channel: moved, Unit: "bar"}},
 				uses{{Channel: moved, Unit: 0}},
 				moved,
-			))
-			Expect(units).To(BeEmpty())
+			)).To(BeEmpty())
 		})
 
 		It("Should keep the unit of a channel that the file does not name", func(
 			ctx SpecContext,
 		) {
-			units, settled := MustSucceed2(usesOf(
+			Expect(usesOf(
 				ctx,
 				file{{Channel: gauge, Unit: ""}},
 				uses{{Channel: moved, Unit: 0}},
 				gauge,
 				moved,
-			))
-			Expect(units).To(Equal(
+			)).To(Equal(
 				uses{{Channel: moved, Unit: 0}, {Channel: gauge, Unit: ignored}},
 			))
-			Expect(settled).To(ConsistOf(moved, gauge))
 		})
 
-		It("Should skip a channel with no unit and one that does not exist", func(
-			ctx SpecContext,
-		) {
-			units, _ := MustSucceed2(usesOf(ctx, file{
-				{Channel: plain, Unit: "psi"}, {Channel: 1<<20 | 999_999, Unit: "psi"},
-			}, nil))
-			Expect(units).To(BeEmpty())
-		})
+		DescribeTable("Should skip a channel with no unit and one that does not exist",
+			func(ctx SpecContext, unit string) {
+				Expect(usesOf(ctx, file{
+					{
+						Channel: plain,
+						Unit:    unit,
+					},
+					{Channel: 1<<20 | 999_999, Unit: unit},
+				}, nil)).To(BeEmpty())
+			},
+			Entry("with a unit in the file", "psi"),
+			Entry("with no text in the file", ""),
+		)
 
 		It("Should refuse a text that is no unit, with its path", func(
 			ctx SpecContext,
@@ -202,14 +205,5 @@ var _ = Describe("File units", Ordered, func() {
 				MatchError(HavePrefix("units.")),
 			))
 		})
-	})
-
-	It("Should pin the first unit of each channel that moved", func(ctx SpecContext) {
-		Expect(svc.PinFirstUnits(
-			ctx, db, nil, []channel.Key{plain, gauge, moved},
-		)).To(Equal(uses{{Channel: moved, Unit: 0}}))
-		named := uses{{Channel: moved, Unit: ignored}}
-		Expect(svc.PinFirstUnits(ctx, db, named, []channel.Key{moved})).
-			To(Equal(named))
 	})
 })
