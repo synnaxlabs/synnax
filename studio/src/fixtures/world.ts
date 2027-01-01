@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -379,6 +379,7 @@ const hardware = async (
     name: "Stand DAQ",
     type: "ni_analog_read",
     rack: rack.key,
+    project: proj,
     config: ni.analogReadConfigZ.parse({ sampleRate: 1000, streamRate: 25, channels }),
   });
   await client.panels.create({
@@ -531,11 +532,14 @@ export const testStand = async ({
       const logs: string[] = [];
       while (time.add(SAMPLE).beforeEq(target)) {
         time = time.add(SAMPLE);
+        let logTime = time;
         for (const [v, value] of pending) {
           if (stand.state[v] === value) continue;
           stand.state[v] = value;
           if (UNLOGGED.has(v)) continue;
-          logStamps.push(time);
+          // Valves can change in one sample, and the Core refuses a repeated time.
+          logStamps.push(logTime);
+          logTime = logTime.add(TimeSpan.MILLISECOND);
           logs.push(`${VALVES[v]} ${flowing(stand, v) ? "open" : "closed"}`);
         }
         pending.clear();
