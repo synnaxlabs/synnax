@@ -1221,7 +1221,7 @@ func (p *Plugin) parseExprForField(
 	if mapRef, isMap := mapType(typeRef, data.table); isMap {
 		value := typeParamDefault(mapRef.TypeArgs[1])
 		if union, isUnion := dealiasUnion(value, data.table); isUnion {
-			return f.unionMap(mapRef.TypeArgs[0], union)
+			return f.unionMap(union)
 		}
 	}
 	if resolved, ok := typeRef.Resolve(data.table); ok {
@@ -1496,30 +1496,18 @@ func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 	return qualify(outputPath, unionType), qualify(outputPath, parseFn)
 }
 
-// unionMap parses a map whose values are union. The parser reads the keys, and the
-// parse
-// function of the union reads each value.
-func (f fieldParser) unionMap(key resolution.TypeRef, union resolution.Type) string {
+// unionMap parses a map whose values are a union, with the parse function of the union.
+func (f fieldParser) unionMap(union resolution.Type) string {
 	_, parseFn := f.unionNames(union)
-	raw := fmt.Sprintf(
-		"std::unordered_map<%s, x::json::json>",
-		f.typeRefToCpp(key, f.data),
-	)
-	result, items, guard := f.cppType, "items", ""
+	mapType := f.cppType
 	if f.field.Optional {
-		raw = fmt.Sprintf("std::optional<%s>", raw)
-		result, items = fmt.Sprintf("std::optional<%s>", f.cppType), "*items"
-		guard = "\n        if (!items) return std::nullopt;"
+		mapType = fmt.Sprintf("std::optional<%s>", mapType)
 	}
-	return fmt.Sprintf(`[&]() -> %s {
-        const auto items = parser.field<%s>("%s");%s
-        %s result;
-        const auto values = parser.optional_child("%s");
-        for (const auto& [key, _] : %s)
-            result.emplace(key, %s(values.child(x::json::map_key(key))));
-        return result;
-    }()`,
-		result, raw, f.jsonName, guard, f.cppType, f.jsonName, items, parseFn,
+	return fmt.Sprintf(
+		`parser.map_field<%s>("%s", %s)`,
+		mapType,
+		f.jsonName,
+		parseFn,
 	)
 }
 

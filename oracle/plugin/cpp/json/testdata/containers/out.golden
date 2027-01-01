@@ -85,40 +85,10 @@ inline x::json::json Filled::to_json() const {
 inline Holder Holder::parse(x::json::Parser parser) {
     return Holder{
         .ids = parser.field<std::unordered_map<std::string, x::uuid::UUID>>("ids"),
-        .shapes = [&]() -> std::unordered_map<std::string, Shape> {
-        const auto items = parser.field<std::unordered_map<std::string, x::json::json>>("shapes");
-        std::unordered_map<std::string, Shape> result;
-        const auto values = parser.optional_child("shapes");
-        for (const auto& [key, _] : items)
-            result.emplace(key, parse_shape(values.child(x::json::map_key(key))));
-        return result;
-    }(),
-        .shapes_by_num = [&]() -> std::unordered_map<std::uint8_t, Shape> {
-        const auto items = parser.field<std::unordered_map<std::uint8_t, x::json::json>>("shapes_by_num");
-        std::unordered_map<std::uint8_t, Shape> result;
-        const auto values = parser.optional_child("shapes_by_num");
-        for (const auto& [key, _] : items)
-            result.emplace(key, parse_shape(values.child(x::json::map_key(key))));
-        return result;
-    }(),
-        .optional_shapes = [&]() -> std::optional<std::unordered_map<x::uuid::UUID, Shape>> {
-        const auto items = parser.field<std::optional<std::unordered_map<x::uuid::UUID, x::json::json>>>("optional_shapes");
-        if (!items) return std::nullopt;
-        std::unordered_map<x::uuid::UUID, Shape> result;
-        const auto values = parser.optional_child("optional_shapes");
-        for (const auto& [key, _] : *items)
-            result.emplace(key, parse_shape(values.child(x::json::map_key(key))));
-        return result;
-    }(),
-        .aliased = [&]() -> std::optional<Shapes> {
-        const auto items = parser.field<std::optional<std::unordered_map<std::string, x::json::json>>>("aliased");
-        if (!items) return std::nullopt;
-        Shapes result;
-        const auto values = parser.optional_child("aliased");
-        for (const auto& [key, _] : *items)
-            result.emplace(key, parse_shape(values.child(x::json::map_key(key))));
-        return result;
-    }(),
+        .shapes = parser.map_field<std::unordered_map<std::string, Shape>>("shapes", parse_shape),
+        .shapes_by_num = parser.map_field<std::unordered_map<std::uint8_t, Shape>>("shapes_by_num", parse_shape),
+        .optional_shapes = parser.map_field<std::optional<std::unordered_map<x::uuid::UUID, Shape>>>("optional_shapes", parse_shape),
+        .aliased = parser.map_field<std::optional<Shapes>>("aliased", parse_shape),
     };
 }
 
