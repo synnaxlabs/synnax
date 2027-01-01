@@ -26,7 +26,7 @@ export const Window = (): ReactElement => {
   const core = Native.useCore();
   const [question, setQuestion] = useState<Core.Question | null>(null);
   // What the person changed on the page with the settings, or null while it is closed.
-  // It stays when the panel asks a question in the meantime.
+  // It stays when the icon asks a question in the meantime.
   const [edits, setEdits] = useState<Core.Settings | null>(null);
   useEffect(() => bridge.watchQuestion(setQuestion), [bridge]);
   // A question that lost its reason must not come back when the reason does.
