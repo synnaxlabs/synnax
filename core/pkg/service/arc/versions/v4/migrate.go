@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"go.uber.org/zap"
 )
 
@@ -39,6 +40,7 @@ func MigrateArc(ctx context.Context, old v3.Arc) (Arc, error) {
 		raw = t.Materialize().Raw
 	}
 	if raw != "" {
+		raw = channelv1.HoldStructs(raw)
 		t.Doc = text.Create(CastRanges(ctx, SwapBrackets(raw)))
 		t.Raw = ""
 	}

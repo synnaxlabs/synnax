@@ -53,11 +53,13 @@ cc_test(
     visibility = ["//visibility:public"],
     deps = [
         ":processor",
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/testutil",
         "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

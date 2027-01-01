@@ -24,6 +24,9 @@ type LocalKey = v3.LocalKey
 // UnitKey is the number of a unit in the units of its channel.
 type UnitKey = v3.UnitKey
 
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse = v3.UnitUse
+
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v3.Tombstone

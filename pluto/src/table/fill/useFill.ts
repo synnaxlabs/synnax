@@ -12,8 +12,8 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { strings } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
+import { useSingleDispatch } from "@/table/dispatch";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { Merge } from "@/table/merge";
 import { describeMissing, findByName } from "@/table/names";
 import { useRead } from "@/table/queries";
 
@@ -32,7 +32,7 @@ export interface FillOptions extends Extent {
 export const useFill = (): ((options: FillOptions) => Promise<string[] | null>) => {
   const client = Synnax.use();
   const getCurrent = useRead();
-  const dispatch = Merge.useDispatch();
+  const dispatch = useSingleDispatch();
   const handleError = Status.useAsyncErrorHandler();
   const addStatus = Status.useAdder();
   return async (options) => {

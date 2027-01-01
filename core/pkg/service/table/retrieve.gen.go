@@ -22,7 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the Table table for references. Pass it as
@@ -45,6 +48,7 @@ type indexes struct {
 	group                            *gorp.KeyReference[Key, *Table, group.Key]
 	project                          *gorp.KeyReference[Key, *Table, project.Key]
 	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsConfigTextStyleKey      *gorp.KeyReference[Key, *Table, text.Key]
 	rowsCellsConfigChannel           *gorp.KeyReference[Key, *Table, channel.Key]
 	rowsCellsConfigEnumeration       *gorp.KeyReference[Key, *Table, enumeration.Key]
 	rowsCellsConfigSparklineChannels *gorp.KeyReference[Key, *Table, channel.Key]
@@ -58,6 +62,7 @@ type indexes struct {
 	rowsCellsBordersLeftColorKey     *gorp.KeyReference[Key, *Table, color.Key]
 	search                           *gorp.SearchIndex[Key, *Table]
 	sibling                          *gorp.UniqueIndex[Key, *Table, group.Sibling]
+	handleSibling                    *gorp.UniqueIndex[Key, *Table, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -270,6 +275,153 @@ func newIndexes() indexes {
 								if v10, ok := v8.TextColor.Variant.(color.NamedRef); ok && v10.Key == t {
 									v8.TextColor.Variant = target.Inline()
 								}
+							}
+							e.Rows[i6].Cells[i7].Config.Variant = v8
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigTextStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, text.Key]{
+			Name:     "rows.cells.config.text_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []text.Key {
+				var targets []text.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case TextCellConfig:
+							switch v4 := v3.TextStyle.Variant.(type) {
+							case text.NamedRef:
+								if targets == nil {
+									targets = make([]text.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v4.Key)
+							}
+						case ReadoutCellConfig:
+							switch v5 := v3.TextStyle.Variant.(type) {
+							case text.NamedRef:
+								if targets == nil {
+									targets = make([]text.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v5.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t text.Key) []string {
+				for i26, v27 := range e.Rows {
+					for i28, v29 := range v27.Cells {
+						switch v30 := v29.Config.Variant.(type) {
+						case TextCellConfig:
+							switch v31 := v30.TextStyle.Variant.(type) {
+							case text.NamedRef:
+								if v31.Key == t {
+									return []string{"rows", strconv.Itoa(i26), "cells", strconv.Itoa(i28), "config", "text_style", "key"}
+								}
+							}
+						case ReadoutCellConfig:
+							switch v32 := v30.TextStyle.Variant.(type) {
+							case text.NamedRef:
+								if v32.Key == t {
+									return []string{"rows", strconv.Itoa(i26), "cells", strconv.Itoa(i28), "config", "text_style", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t text.Key) {
+				for i11 := range e.Rows {
+					for i12 := range e.Rows[i11].Cells {
+						switch v13 := e.Rows[i11].Cells[i12].Config.Variant.(type) {
+						case TextCellConfig:
+							if v14, ok := v13.TextStyle.Variant.(text.NamedRef); ok && v14.Key == t {
+								var d15 TextCellConfig
+								d15.SetDefaults()
+								v13.TextStyle = d15.TextStyle
+							}
+							e.Rows[i11].Cells[i12].Config.Variant = v13
+						}
+					}
+				}
+				for i16 := range e.Rows {
+					for i17 := range e.Rows[i16].Cells {
+						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
+						case ReadoutCellConfig:
+							if v19, ok := v18.TextStyle.Variant.(text.NamedRef); ok && v19.Key == t {
+								var d20 ReadoutCellConfig
+								d20.SetDefaults()
+								v18.TextStyle = d20.TextStyle
+							}
+							e.Rows[i16].Cells[i17].Config.Variant = v18
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[text.Key]text.Key,
+			) error {
+				for i21 := range e.Rows {
+					for i22 := range e.Rows[i21].Cells {
+						switch v23 := e.Rows[i21].Cells[i22].Config.Variant.(type) {
+						case TextCellConfig:
+							switch v24 := v23.TextStyle.Variant.(type) {
+							case text.NamedRef:
+								if t, ok := to[v24.Key]; ok {
+									v24.Key = t
+								}
+								v23.TextStyle.Variant = v24
+							}
+							e.Rows[i21].Cells[i22].Config.Variant = v23
+						case ReadoutCellConfig:
+							switch v25 := v23.TextStyle.Variant.(type) {
+							case text.NamedRef:
+								if t, ok := to[v25.Key]; ok {
+									v25.Key = t
+								}
+								v23.TextStyle.Variant = v25
+							}
+							e.Rows[i21].Cells[i22].Config.Variant = v23
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i6 := range e.Rows {
+					for i7 := range e.Rows[i6].Cells {
+						switch v8 := e.Rows[i6].Cells[i7].Config.Variant.(type) {
+						case TextCellConfig:
+							if v9, ok := v8.TextStyle.Variant.(text.NamedRef); ok && v9.Key == t {
+								v8.TextStyle.Variant = target.Inline()
+							}
+							e.Rows[i6].Cells[i7].Config.Variant = v8
+						case ReadoutCellConfig:
+							if v10, ok := v8.TextStyle.Variant.(text.NamedRef); ok && v10.Key == t {
+								v8.TextStyle.Variant = target.Inline()
 							}
 							e.Rows[i6].Cells[i7].Config.Variant = v8
 						}
@@ -1541,10 +1693,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Table](
 			"search",
 			func(e *Table) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -1573,6 +1726,33 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Table
+// records.
+func handleSiblingOf(e *Table) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Table],
+) group.HandledTable[Key, *Table] {
+	return group.HandledTable[Key, *Table]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Table) string { return e.Name },
+		SetHandle: func(e *Table, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Table] {
@@ -1580,6 +1760,7 @@ func (i indexes) all() []gorp.Index[Key, *Table] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -1590,6 +1771,7 @@ func (i indexes) references() []gorp.Reference[Key, *Table] {
 		i.group,
 		i.project,
 		i.rowsCellsConfigTextColorKey,
+		i.rowsCellsConfigTextStyleKey,
 		i.rowsCellsConfigChannel,
 		i.rowsCellsConfigEnumeration,
 		i.rowsCellsConfigSparklineChannels,
@@ -1692,6 +1874,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Table] {
 		return gorp.MatchKeys[Key, *Table](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// tables whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Table] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Table) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

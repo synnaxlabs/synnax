@@ -1174,7 +1174,7 @@ describe("FileBrowser.useModal", () => {
     it("should list a folder that failed again on Try again", async () => {
       const listings = [TOP, ROOT];
       await openBrowser(listings, "/etc/client.crt");
-      await screen.findByText("/etc does not exist.");
+      await screen.findByText("The folder /etc does not exist.");
       expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
       listings.push(ETC);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1183,14 +1183,15 @@ describe("FileBrowser.useModal", () => {
 
     it("should show code in the description of a failed folder as code", async () => {
       await openBrowser([TOP, ROOT], "/etc/client.crt", (p) => `Check \`${p}\`.`);
-      const code = await screen.findByText("/etc", { selector: "code" });
+      const code = await screen.findByRole("code");
+      expect(code.textContent).toBe("/etc");
       expect(code.parentElement?.textContent).toBe("Check /etc.");
     });
 
     it("should list the places that failed again on Try again", async () => {
       const listings = [ROOT];
       await openBrowser(listings, "/etc/client.crt");
-      await screen.findByText("/etc does not exist.");
+      await screen.findByText("The folder /etc does not exist.");
       listings.push(TOP, ETC);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByText("Secrets folder")).toBeDefined();
@@ -1210,7 +1211,7 @@ describe("FileBrowser.useModal", () => {
       await openBrowser(LISTINGS);
       await openEtc();
       await openFolder("ssl");
-      await screen.findByText("/etc/ssl does not exist.");
+      await screen.findByText("The folder /etc/ssl does not exist.");
       expect(screen.getByText("Failed to list files")).toBeDefined();
       expect(screen.queryByRole("listbox", { name: "Files" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Go back" }));

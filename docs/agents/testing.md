@@ -68,6 +68,26 @@ there. To pin it to one Core, as the browser build is, set the
 `pnpm dev:console` stays on 5173, and its single-instance plugin blocks a second one.
 Use `pnpm dev:console-vite` for parallel work.
 
+## Console speed
+
+Measure what an action in the Console costs on your branch and on `main`, on a Core that
+you started:
+
+```bash
+SYNNAX_TEST_PORT=9190 pnpm --filter @synnaxlabs/console bench --base main
+```
+
+It builds both versions, opens each in its own page, and takes turns between them. For
+each action it prints the median and the range of the CPU time, and the load of the
+machine. It advises and gates nothing.
+
+- The time is of the page's main thread in Chromium, and of the page's whole process in
+  WebKit. Do not compare the two engines. WebKit needs macOS.
+- `--engine webkit` takes one engine, and `--rounds 20` narrows a wide range.
+- `--base-dir` and `--head-dir` name builds you already have.
+- `--scenario modals` measures connect forms instead of the largest property forms. To
+  measure another screen, add a `Scenario` beside `console/bench/forms.ts`.
+
 ## Integration testing (`/integration/`)
 
 A custom Python **test conductor** orchestrates the full stack: Go server +

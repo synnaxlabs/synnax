@@ -9,10 +9,11 @@
 
 import "@/schematic/node/general/readout/readout.css";
 
+import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, type location } from "@synnaxlabs/x";
+import { color, type location, math } from "@synnaxlabs/x";
 import type {
   ComponentPropsWithRef,
   CSSProperties,
@@ -34,6 +35,15 @@ const STRIP_HEIGHT = CSS.variable("readout-strip-height");
 
 /** The width of the border of a readout. */
 const BORDER = 1;
+
+/** The height of the box by font size: a control of each size, at its text level. */
+const HEIGHTS = [
+  [12, Component.HEIGHTS.tiny],
+  [14, Component.HEIGHTS.small],
+  [16, Component.HEIGHTS.medium],
+  [21, Component.HEIGHTS.large],
+  [27, Component.HEIGHTS.huge],
+] as const;
 
 /** The width inside the border of a readout whose content sets none. */
 export const DEFAULT_WIDTH = 70;
@@ -99,7 +109,7 @@ export const Box = ({
 }: BoxProps): ReactElement => {
   const t = Theming.use();
   const symbolColor = color.rgbaString(strokeColor);
-  const height = value.boxHeight(look.size);
+  const height = Math.round(math.interpolate(HEIGHTS, look.size));
   const nameProps = PText.usePageProps(look);
   const unitsProps = PText.usePageProps(value.unitsLook(look.size));
   const readingStyle: CSSProperties = { [FILL]: color.hex(fillColor), minWidth };

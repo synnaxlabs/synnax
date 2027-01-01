@@ -128,6 +128,9 @@ type Tombstone struct {
 	// Project is the project of a channel deleted from the top of the project. Absent
 	// for a channel deleted from a group or from the top of the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Labeled is true when the deleted channel had a unit. The unit on a display that
+	// holds the channel is then a real one, not only text.
+	Labeled bool `json:"labeled" msgpack:"labeled"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

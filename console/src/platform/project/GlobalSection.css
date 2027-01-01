@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-global-section {
+    flex: 0 0 auto;
+}
+
+.console-global-section--open {
+    flex-basis: 40%;
+}
+
+/* The caret sits over the carets of the tree, the icon over its icons, and the title
+   over its names. */
+.console-global-section__header {
+    --pluto-header-group-caret-width: 1.5rem;
+
+    flex-shrink: 0;
+    margin: 0.5rem 1rem;
+    padding: 0 1.5rem;
+}
+
+.console-global-section__icon {
+    width: 2.5rem;
+    height: 2.5rem;
+}
+
+.console-global-section__body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}

@@ -205,7 +205,7 @@
     padding: 1rem;
 }
 
-main {
+body > main {
     display: flex;
     min-width: 0;
 }
@@ -264,6 +264,92 @@ section.portal {
 
 .portal-list__stack {
     min-width: 0;
+}
+
+/* The header row names the columns, except on a phone, which hides it. */
+.portal-list__cell {
+    display: contents;
+}
+
+.portal-list__label {
+    display: none;
+}
+
+@media (width <= 800px) {
+    /* Each row spaces itself, so its line sits midway between two rows. */
+    .portal-list {
+        gap: 0;
+    }
+
+    /* The first row a phone shows meets the corners of the panel. */
+    .portal-list__head + .portal-list__row {
+        border-top: none;
+        border-top-left-radius: inherit;
+        border-top-right-radius: inherit;
+    }
+
+    .portal-list__row {
+        /* Room for the caret, so no value runs under it. */
+        &:has(> .portal-list__caret) {
+            padding-right: 8rem;
+        }
+
+        > .portal-list__caret {
+            position: absolute;
+            top: calc(50% - 0.5em);
+            right: 4rem;
+        }
+    }
+
+    /* A long value wraps, because a phone has no hover to read a cut one. */
+    .portal-list__row > *,
+    .portal-list__stack > *,
+    .portal-list__cell > * {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    /* The second selector is for the dialogs of a menu, which are empty until they open. */
+    .portal-list__row > :empty,
+    .portal-list__actions > :empty {
+        display: none;
+    }
+
+    /* A text button has no visible box, so its label meets the edge, not its padding. */
+    .portal-list__actions {
+        justify-self: end;
+        margin-right: -1.5rem;
+        margin-bottom: -0.5rem;
+    }
+
+    .portal-list__actions--icons {
+        margin-right: -1rem;
+    }
+
+    .portal-list__cell {
+        display: grid;
+        grid-template-columns: 17.5rem minmax(0, 1fr);
+        align-items: baseline;
+        gap: 1rem;
+
+        &:has(> :empty) {
+            display: none;
+        }
+    }
+
+    .portal-list__cell:not(:has(.portal-list__self-evident)) > .portal-list__label {
+        display: inline;
+    }
+
+    /* A value that explains itself sits with the title, above the named values. */
+    .portal-list__row > :first-child {
+        order: -1;
+    }
+
+    .portal-list__cell:has(.portal-list__self-evident) {
+        display: block;
+        order: -1;
+    }
 }
 
 .portal-search {
@@ -573,9 +659,9 @@ section.portal-auth-page {
     }
 
     .portal-list__row {
-        grid-template-columns: 1fr !important;
-        gap: 0.5rem;
-        padding: 1.5rem 0;
+        grid-template-columns: minmax(0, 1fr) !important;
+        gap: 1rem;
+        padding: 3rem 4rem;
     }
 
     .portal-list__head {

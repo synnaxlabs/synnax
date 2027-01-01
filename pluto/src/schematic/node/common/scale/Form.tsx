@@ -20,8 +20,9 @@ import { Channel } from "@/channel";
 import { Notation } from "@/notation";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/scale/config";
-import type { ColorFallbacks } from "@/schematic/node/spec";
+import type { ColorFallback, ColorFallbacks } from "@/schematic/node/spec";
 import { Text } from "@/text";
+import { Unit } from "@/unit";
 import { Scale } from "@/vis/scale";
 import { Staleness } from "@/vis/staleness";
 
@@ -94,7 +95,8 @@ export interface TelemFormProps {
 /** TelemForm renders telemetry sections; place it inside `Form.Sections`. */
 export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement => {
   const { set } = Form.useContext();
-  const channel = Form.useFieldValue(root.channel);
+  const { value, onChange } = Form.useField(root);
+  const { channel } = value;
   const handleChannelChange = (key: channel.Key | null): void =>
     set(root.channel, key ?? 0);
   return (
@@ -124,7 +126,7 @@ export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement =
         <Form.Field path={root.precision} label="Precision" padHelpText={false}>
           {PrecisionInput}
         </Form.Field>
-        <NodeForm.UnitsField path={root.units} />
+        <Unit.Field channel={channel} settings={value} onChange={onChange} />
       </Form.Section>
       <Form.Section title="Staleness">
         <Staleness.TimeoutField />
@@ -162,13 +164,20 @@ export const DisplayFields = ({
   </>
 );
 
+export interface StyleFieldsProps {
+  /** The color of a level that has none. Defaults to the first series color. */
+  levelFallback?: ColorFallback;
+}
+
 /** Colors of the level and the axis, and the text style and color of the labels. */
-export const StyleFields = (): ReactElement => (
+export const StyleFields = ({
+  levelFallback = Scale.levelColorFallback,
+}: StyleFieldsProps): ReactElement => (
   <>
     <NodeForm.ColorField
       path={root.levelColor}
       label="Level"
-      fallback={Scale.levelColorFallback}
+      fallback={levelFallback}
     />
     <NodeForm.ColorField
       path={root.axisColor}

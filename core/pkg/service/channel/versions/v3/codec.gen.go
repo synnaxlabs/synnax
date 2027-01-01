@@ -12,7 +12,7 @@
 package v3
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -139,6 +139,32 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 				c.Units[key] = val
 			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (uu UnitUse) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(uu.Channel))
+	w.Uint16(uint16(uu.Unit))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (uu *UnitUse) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		uu.Channel = Key(rawV)
+	}
+	{
+		rawV, err := r.Uint16()
+		if err != nil {
+			return err
+		}
+		uu.Unit = UnitKey(rawV)
 	}
 	return nil
 }
@@ -284,6 +310,12 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 				return err
 			}
 		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Global != nil {
+		w.Bool(true)
+		w.Bool(*wv.Global)
 	} else {
 		w.Bool(false)
 	}
@@ -545,6 +577,19 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Global = &hv
 		}
 	}
 	return nil

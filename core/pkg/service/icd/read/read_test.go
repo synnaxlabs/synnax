@@ -361,6 +361,24 @@ var _ = Describe("Read", func() {
 			}, "a field of a message that the ICD Plant does not have"),
 		)
 
+		It("Should refuse a used channel in a read whose message is gone", func(
+			ctx SpecContext,
+		) {
+			gone := readAt(1, plant.Key, icd.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: valueKey}},
+			})
+			gone.Name = "topic plant/x"
+			Expect(resolver.Check(ctx, db, []read.Read{
+				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
+				gone,
+			}, icds, nil, testutil.KeepAt("reads.1.messages.0.message"))).To(MatchError(
+				"reads.1.messages.0.bindings.0.channel: field temp of message Status " +
+					"and a field of a message that the ICD Plant does not have " +
+					"(topic plant/x) both use channel value. Give each its own channel.",
+			))
+		})
+
 		Describe("Framed reads that share one stream", func() {
 			// cobs is plant under another key, framed with COBS.
 			cobs := plant
@@ -1350,7 +1368,7 @@ var _ = Describe("Read", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := ic
-			other.Key, other.Name = uuid.New(), "Framed plant"
+			other.Key, other.Handle, other.Name = uuid.New(), "", "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)

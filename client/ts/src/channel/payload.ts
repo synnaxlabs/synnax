@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 import { project } from "@/project";
+import { util } from "@/util";
 
 /**
  * Zod schema for {@link New}. It refuses a field that the Core sets, and any other
@@ -43,9 +44,12 @@ export const lookupZ = z.union([z.uint32(), payloadZ.shape.name]);
 /** One or many channels, each named by key or by path. */
 export type PrimitiveParams = Lookup | Lookup[];
 
-/** Zod schema for {@link Params}, resolving every form to an array of lookups. */
+/**
+ * Zod schema for {@link Params}, resolving every form to an array of lookups. A parse
+ * throws a ValidationError for a payload with no key.
+ */
 export const paramsZ = zod.toArray(
-  z.union([lookupZ, payloadZ.transform((p) => p.key)]),
+  z.union([lookupZ, payloadZ.transform((p) => util.keyOf("channel", p))]),
 );
 /** Anything that names one or many channels. */
 export type Params = Lookup | Payload | (Lookup | Payload)[];
@@ -113,6 +117,11 @@ export const MIN_KEY = 2 ** 20;
 export const isCalculationClock = (clock: number): boolean =>
   clock > 0 && clock < MIN_KEY;
 
-/** @returns the lookup of each channel of params, in order. A payload gives its key. */
+/**
+ * @returns the lookup of each channel of params, in order. A payload gives its key.
+ * @throws {ValidationError} if a payload has no key.
+ */
 export const lookups = (params: Params): Lookup[] =>
-  array.toArray(params).map((p) => (typeof p === "object" ? p.key : p));
+  array
+    .toArray(params)
+    .map((p) => (typeof p === "object" ? util.keyOf("channel", p) : p));

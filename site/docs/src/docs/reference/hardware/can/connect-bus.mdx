@@ -11,9 +11,9 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Edition } from "@/components/edition";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The CAN integration reads and writes the frames of a CAN or CAN FD bus. In Synnax, a bus
@@ -83,7 +83,7 @@ see why. When <Icon.Search /> is off, hover over it for the reason.
 ```python
 from synnax import can
 
-rack = client.racks.retrieve_embedded_rack("can")
+rack = client.racks.retrieve_embedded("can")
 bus = client.can.buses.create(
     can.bus.Bus(
         name="Engine",
@@ -110,7 +110,7 @@ adapter = can.bus.GsUSBAdapter(serial="0042002F3033510D35323839", interface=0)
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("can");
 const bus = await client.can.buses.create({
   name: "Engine",
   rack: rack.key,
@@ -149,17 +149,17 @@ running, and the Driver tries again to open the interface.
 
 ## Bus settings
 
-| Field               | Default       | Notes                                                                                      |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------ |
-| `adapter.backend`   | `"socketcan"` | `"kvaser"` or `"gs_usb"` on Windows.                                                       |
-| `adapter.interface` |               | The name of a Linux interface, or the number of an interface of an adapter. CH 1 is `0`.   |
-| `adapter.ean`       |               | Kvaser only. The product number on the label.                                              |
-| `adapter.serial`    |               | Not for Linux. The serial number on the label of a Kvaser adapter, or in a gs_usb adapter. |
-| `rack`              |               | **Connect from** in the Console.                                                           |
-| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                                                   |
-| `fd`                |               | Unset means classic CAN.                                                                   |
-| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                                                      |
-| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks with no requests can run.                  |
+| Field               | Default   | Notes                                                                                      |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `adapter.backend`   |           | `"socketcan"` on Linux. `"kvaser"` or `"gs_usb"` on Windows.                               |
+| `adapter.interface` |           | The name of a Linux interface, or the number of an interface of an adapter. CH 1 is `0`.   |
+| `adapter.ean`       |           | Kvaser only. The product number on the label.                                              |
+| `adapter.serial`    |           | Not for Linux. The serial number on the label of a Kvaser adapter, or in a gs_usb adapter. |
+| `rack`              |           | **Connect from** in the Console.                                                           |
+| `bitrate`           | `500000`  | The nominal bitrate, in bits per second.                                                   |
+| `fd`                |           | Unset means classic CAN.                                                                   |
+| `fd.data_bitrate`   | `2000000` | The bitrate of the CAN FD data phase.                                                      |
+| `listen_only`       | `false`   | The Driver never sends a frame. Only read tasks with no requests can run.                  |
 
 **On Linux**, unless the Driver
 [sets up the interface](#let-the-driver-set-up-the-interface), the settings must match
@@ -446,7 +446,7 @@ Close the other program. The Driver then opens the adapter by itself.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
+<Problem.Item message={"Interface <interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
 The interface exists, but it is not up. The Driver has no permission to set it up, or
@@ -461,7 +461,7 @@ Run the command in the message. To have the Driver do it after each reboot, see
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
+<Problem.Item message={"Interface <interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
 <Problem.Cause>
 
 The Driver gave the interface the settings of the bus, and the adapter does not support
@@ -477,7 +477,7 @@ again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> did not start: <reason>"}>
+<Problem.Item message={"Interface <interface> did not start: <reason>"}>
 <Problem.Cause>
 
 The adapter took the settings of the bus, but did not go on the bus. The Driver tries
@@ -491,7 +491,7 @@ Unplug the adapter and plug it in again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
+<Problem.Item message={"Interface <interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -521,7 +521,7 @@ Use the same settings in both, or close the other program.
 
 <Problem.Item
   message={
-    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
+    "Interface <interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
   }
 >
 <Problem.Cause>

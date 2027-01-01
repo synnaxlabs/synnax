@@ -44,6 +44,36 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+const unitUseZSchema = z.object({
+  /** channel is the channel. */
+  channel: keyZ,
+  /** unit is the unit, as its key in the units of the channel. */
+  unit: unitKeyZ,
+});
+type UnitUseZSchema = typeof unitUseZSchema;
+export interface UnitUseZ extends UnitUseZSchema {}
+/** UnitUse is the unit that a program reads and writes a channel in. */
+export const unitUseZ: UnitUseZ = unitUseZSchema;
+export interface UnitUse extends z.infer<typeof unitUseZ> {}
+const unitChangeZSchema = z.object({
+  /**
+   * line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+   * calculation, or the program as a whole.
+   */
+  line: z.uint32().default(0),
+  /** message is what changes, such as that 50psi is 3.44738 bar. */
+  message: z.string(),
+  /** refused is true when the program does not compile with the change. */
+  refused: z.boolean().default(false),
+});
+type UnitChangeZSchema = typeof unitChangeZSchema;
+export interface UnitChangeZ extends UnitChangeZSchema {}
+/**
+ * UnitChange is one place where a program takes other numbers when the unit of a
+ * channel changes.
+ */
+export const unitChangeZ: UnitChangeZ = unitChangeZSchema;
+export interface UnitChange extends z.infer<typeof unitChangeZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot
@@ -95,6 +125,7 @@ export type Where = {
   used?: filter.Bool;
   projects?: project.Key[];
   devices?: resource.ID[];
+  global?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -145,6 +176,11 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * retrieve matches no channel.
      */
     devices: zod.nullToUndefined(resource.idZ.array()),
+    /**
+     * global matches the channels in no project, or the channels in a project when
+     * false.
+     */
+    global: z.boolean().optional(),
   },
   () => whereZ,
 );
@@ -168,6 +204,22 @@ export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of channels. */
 export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
+const unitEffectZSchema = z.object({
+  /** record is the Arc, or the channel that the calculation writes. */
+  record: resource.idZ,
+  /** name is the name of the record. */
+  name: z.string(),
+  /** changes is each change in the program of the record, in the order of its text. */
+  changes: unitChangeZ.array().default(() => []),
+});
+type UnitEffectZSchema = typeof unitEffectZSchema;
+export interface UnitEffectZ extends UnitEffectZSchema {}
+/**
+ * UnitEffect is a record whose program takes other numbers when the unit of a channel
+ * changes.
+ */
+export const unitEffectZ: UnitEffectZ = unitEffectZSchema;
+export interface UnitEffect extends z.infer<typeof unitEffectZ> {}
 const useZSchema = z.object({
   /** id is the record that uses the channel. */
   id: resource.idZ,

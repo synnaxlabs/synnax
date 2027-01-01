@@ -480,6 +480,17 @@ var _ = Describe("Run", func() {
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 		})
 
+		It("Should report no settings that it cannot read", func(ctx SpecContext) {
+			// The timeout stops the start, whatever the Core does with the reserve.
+			write(onDisk + "disk-reserve: plenty\nsession-idle-timeout: never\n" +
+				"data: synnax-data\n")
+			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Data).To(Equal(MustSucceed(filepath.Abs("synnax-data"))))
+			Expect(read().Settings).To(BeNil())
+			Expect(read().Cause.Variant).
+				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
+		})
+
 		It("Should report data that the Core refuses", func(ctx SpecContext) {
 			data := filepath.Join(GinkgoT().TempDir(), "data")
 			Expect(os.Mkdir(data, 0o755)).To(Succeed())

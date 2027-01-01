@@ -29,6 +29,7 @@
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/labjack.h"
+#include "driver/labjack/registers.h"
 
 namespace driver::labjack {
 /// @returns the range in volts of the analog outputs of the device model.
@@ -104,6 +105,14 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 this->channels[i]
             );
             if (!ch->enabled) continue;
+            const auto path = "channels." + std::to_string(i);
+            const auto &port = ch->cfg.port;
+            if (changes_device(port))
+                parser.field_err(
+                    path + ".port",
+                    register_name(port) +
+                        " changes the device itself. Select an output port."
+                );
             if (ch->cfg.cmd_channel == 0 || ch->cfg.state_channel == 0) {
                 parser.field_err(
                     "channels",
@@ -113,8 +122,6 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             }
             const auto cmd = ch->cfg.cmd_channel;
             const auto state = ch->cfg.state_channel;
-            const auto path = "channels." + std::to_string(i);
-            const auto &port = ch->cfg.port;
             if (!states.claim(
                     client->channels,
                     parser,
