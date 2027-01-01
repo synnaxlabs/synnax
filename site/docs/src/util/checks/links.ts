@@ -120,7 +120,7 @@ export const links = (fullCrawl: boolean, strict: boolean): Check => {
     finish: async (ctx, report, progress) => {
       // Canary for the attrValues regex silently matching nothing (see tabs.ts).
       if (fullCrawl && anchors === 0) report("no <a href> found: markup has changed");
-      navRefs().concat(postRefs()).forEach(collect);
+      for (const ref of navRefs().concat(postRefs())) collect(ref);
       let done = 0;
       await Promise.all(
         refs.map(async (ref) => {

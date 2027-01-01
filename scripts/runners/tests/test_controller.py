@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,6 +31,7 @@ from controller import (
     wait_for_cmds,
 )
 from cost import FETCHED, QUERY_TIME, RATE, Cost
+from fail_fast import FailFast
 from gate import Gate
 from heartbeat import Heartbeat
 from jobs import Jobs
@@ -40,7 +42,7 @@ from reruns import Reruns
 from scaler import SCALER_CMD, Scaler
 from subscription import Subscription
 from test_cost import Account
-from test_jobs import Held, Responses, job, runs
+from test_jobs import Held, Responses, delivery, job, runs
 from test_scaler import scaler as create_scaler
 from test_seats import CLAUDE, CLAUDE_2, Instances, seat, seats
 from webhook import Webhook
@@ -155,6 +157,7 @@ class TestStartSeats:
             reruns=Reruns(
                 github=gh, log=log, path=Path(tempfile.mkdtemp()) / "reruns.json"
             ),
+            fail_fast=FailFast(github=gh, log=log),
         )
 
     def test_should_start_another_seat_for_a_job_stuck_beside_a_busy_one(
@@ -266,6 +269,7 @@ class TestCycle:
             log=log,
             webhook=webhook,
             reruns=Reruns(github=gh, log=log, path=tmp_path / "reruns.json"),
+            fail_fast=FailFast(github=gh, log=log),
         )
         yield c
         c.close()
@@ -286,6 +290,56 @@ class TestCycle:
         ):
             assert stored[time].is_index
             assert stored[name].index == stored[time].key
+
+    @pytest.fixture
+    def failed(self) -> dict:
+        """The failed job of a merge group's CI run."""
+        return delivery("completed", id=1)["workflow_job"] | {
+            "status": "completed",
+            "conclusion": "failure",
+            "head_branch": "gh-readonly-queue/main/pr-42-39bcfc9",
+            "head_sha": "39bcfc9",
+            "run_attempt": 1,
+            "labels": ["ubuntu-latest"],
+            "created_at": "2026-11-11T00:00:00Z",
+            "started_at": "2026-11-11T00:01:00Z",
+            "completed_at": "2026-11-11T00:02:00Z",
+        }
+
+    @pytest.fixture
+    def actions(self, client: Client, controller: Controller, failed: dict) -> Server:
+        """GitHub as the controller's fail fast sees it, with the run in progress."""
+        s = Server(Clock())
+        s.heads[failed["head_branch"]] = failed["head_sha"]
+        s.runs[7] = {"status": "in_progress", "run_attempt": 1}
+        controller.fail_fast = FailFast(github=github(s), log=disabled_log(client))
+        return s
+
+    def test_should_cancel_a_merge_group_run_whose_failure_a_queue_read_found(
+        self, controller: Controller, gh: Responses, failed: dict, actions: Server
+    ) -> None:
+        gh.responses["/actions/runs?status=in_progress&per_page=100&page=1"] = runs(7)
+        gh.responses["/actions/runs/7/jobs?per_page=100&page=1"] = {"jobs": [failed]}
+        controller.cycle(sy.Timer())
+        assert actions.cancels == [7]
+
+    def test_should_cancel_a_failed_merge_group_run_in_a_cycle_that_fails(
+        self,
+        controller: Controller,
+        webhook: Webhook,
+        failed: dict,
+        actions: Server,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def step(**_: object) -> None:
+            raise TimeoutError
+
+        monkeypatch.setattr(controller.scaler, "step", step)
+        payload = {"action": "completed", "workflow_job": failed}
+        webhook.enqueue(json.dumps(payload).encode())
+        with pytest.raises(TimeoutError):
+            controller.cycle(sy.Timer())
+        assert actions.cancels == [7]
 
     def test_should_write_the_state_of_each_runner_with_its_time(
         self, client: Client, controller: Controller

@@ -57,33 +57,47 @@ export const use = (): ((params: Params) => void) => {
     });
 };
 
-export const usePlot = (key: string): (() => void) => {
+type ChannelDownload = Pick<Framer.DownloadModalParams, "channels" | "name">;
+
+/**
+ * @returns a download on the time that the plot shows, of the channels given, or of
+ * every line of the plot.
+ */
+export const usePlot = (key: string): ((given?: ChannelDownload) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
+  const openModal = Framer.useDownloadModal();
   const lines = useLines(key);
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);
+  const relative = LinePlot.isRelative(LinePlot.useXAxis({ key, axisKey: "x1" }));
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden({ key });
   const openBreaks = Session.LinePlot.useSelectOpenBreaks({ key });
-  return () =>
+  return (given) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      const live = windows.some((w) => w.variant === "dynamic");
+      const live = !relative && windows.some((w) => w.variant === "dynamic");
       // A live window ends at the newest sample of the lines, or now with none.
       const newest = live ? await Framer.readNewest(client, channelsOf(lines)) : null;
       const end = newest ?? TimeStamp.now();
+      let timeRanges: TimeRange[] = [];
+      // Relative time shows each range apart, with no breaks and no live window.
+      if (relative)
+        timeRanges = windows
+          .filter((w) => w.variant === "static")
+          .map((w) => resolveWindow(w, end));
+      else if (!breaksHidden)
+        timeRanges = LinePlot.shownSpans(windows, {
+          now: TimeStamp.now(),
+          newest: end,
+          open: openBreaks,
+        });
       // A merge of no ranges runs from the end of time back to its start.
-      const timeRanges = breaksHidden
-        ? windows.length === 0
-          ? []
-          : [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
-        : LinePlot.shownSpans(windows, {
-            now: TimeStamp.now(),
-            newest: end,
-            open: openBreaks,
-          });
-      download({ timeRanges, lines, name });
+      else if (windows.length > 0)
+        timeRanges = [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))];
+      if (given == null) return download({ timeRanges, lines, name });
+      openModal({ ...given, timeRanges, icon: <Icon.Channel /> });
     }, "Failed to download plot data");
 };

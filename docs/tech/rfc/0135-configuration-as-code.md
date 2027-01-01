@@ -41,10 +41,10 @@ stand must not reach the others.
 ## 2 Vocabulary
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
-  devices, tasks, Arc programs, views, shared panels, enumerations, named colors, custom
-  symbols, ICDs, labels, roles, policies, certificates, and secret names. Not ranges,
-  statuses, recorded data, users, API keys, secret values, or hardware facts that the
-  Driver finds.
+  devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
+  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
+  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
+  that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -58,8 +58,8 @@ stand must not reach the others.
   0119 §2).
 - **Path space**: The paths that a project's records can name: the project's own records
   and the global records.
-- **Wiring**: The map on a device from each port or address to the channel that it reads
-  or writes.
+- **Wiring**: The link from a port or an address of a device to the channel that a task
+  reads into or writes from there.
 
 ## 3 Principles
 
@@ -74,8 +74,8 @@ stand must not reach the others.
 4. **Links go one way**: A project record points at its own project or at global
    records. A global record points only at global records (architecture principle 1,
    applied to data).
-5. **One home for each fact**: Wiring lives on the device. Hardware facts stay in the
-   Core (stored-data principle 10.1).
+5. **One home for each fact**: Wiring lives in the task. Hardware facts stay in the Core
+   (stored-data principle 10.1).
 6. **One write path**: Apply, copy, and restore go through the import plan of SY-6721,
    so every route checks links the same way (stored-data principle 11.7).
 
@@ -93,6 +93,7 @@ colors/status/colors.json
 devices/site/plc.json
 enumerations/valve_state.json
 projects/stand_3/project.json
+projects/stand_3/scales/pt-104.json
 projects/stand_3/channels/pressure/channels.json
 projects/stand_3/devices/mod1.json
 projects/stand_3/tasks/daq_analog_read.json
@@ -130,8 +131,9 @@ projects/stand_3/panels/operations.json
   gives a key to a part that a person writes with none, and a missing key alone is never
   a change.
 - **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and
-  defaults written out. The same records always give the same bytes, so Git shows only
-  real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
+  defaults written out. A date that is a day, such as the next calibration of a scale,
+  is text: `"2026-11-03"`. The same records always give the same bytes, so Git shows
+  only real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
   format version.
 - **Type**: Each file carries the `type` of its record, as an export does today
   (`core/pkg/service/imex/imex.go:119`). A device file needs it most, since `devices/`
@@ -144,10 +146,12 @@ projects/stand_3/panels/operations.json
   keeps the record's value, so it never shows as a change or a conflict. The plan lists
   each marked link that a new record starts without. The status of a PagerDuty alert
   (`schemas/synnax/pagerduty.oracle:23`) is not marked: a file holds its key until the
-  handle work settles how a file names a status. Wiring is never marked, even where a
-  deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
-  is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
-  wire.
+  handle work settles how a file names a status. Wiring is never marked. The mark is
+  NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the wire.
+- **Units of channels**: The file of an Arc or a calculation lists the unit of each
+  channel that it uses, in `units`, so its numbers keep their meaning on another Core. A
+  channel that the file does not name keeps the unit of the stored record. In a new
+  record, it gets its first unit.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
@@ -157,6 +161,7 @@ projects/stand_3/panels/operations.json
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
+  Retention rules are not in it until their file form lands.
 
 ### 4.1 Projects and tiers
 
@@ -166,7 +171,7 @@ projects/stand_3/panels/operations.json
 | Tasks; Arc programs, modules, and folders                    | One project, or Global |
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
-| Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
+| Enumerations, scales, named colors, custom symbols, ICDs     | One project, or Global |
 | Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
@@ -201,9 +206,8 @@ that chassis or master, and not on the projects. The Driver writes such a move a
 scan, and it has no access to projects. So a role that can edit devices but no project
 can also move a module to another project through its chassis. Of the built-in roles,
 only the Driver can. A module or slave keeps its project when its new chassis or master
-is global. When it is wired to channels of the project that it would leave, the Core
-refuses the move (§4.2), and the scan task shows the error until a person changes the
-wiring.
+is global. When a task of the project that it would leave uses it, the Core refuses the
+move (§4.2), and the scan task shows the error until a person changes that task.
 
 ### 4.2 Paths, names, and links
 
@@ -220,10 +224,11 @@ reading.
 | Every other record and folder | Lowercase letters, digits, `_`. No digit first       | 63      |
 
 A record that text in a stable release names keeps its case: a channel, an Arc module,
-and an Arc folder. Every other handle is lowercase, so no two of them differ only in
-case, and no two files clash on a disk that ignores case. Channels share one file for
-each folder. A create refuses an Arc handle that differs only in case from another in
-its folder. An upgrade can leave two such Arcs, and an export then fails and names both.
+and an Arc folder. An Arc automation follows its modules. Every other handle is
+lowercase, so no two of them differ only in case, and no two files clash on a disk that
+ignores case. Channels share one file for each folder. A create refuses an Arc handle
+that differs only in case from another in its folder. An upgrade can leave two such
+Arcs, and an export then fails and names both.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
@@ -234,10 +239,10 @@ and an export fails and names it.
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
 characters into one `_`, trims, puts `_` before a first digit, and takes the first free
-suffix (`_2`, `_3`). For a channel or an Arc module it keeps the case. A name with no
-letter or digit gives the word for the type. A create that gives a taken handle fails,
-and the error names the holder. An import that makes a copy takes the first free suffix
-instead. A change to the name never changes the handle.
+suffix (`_2`, `_3`). For a channel, an Arc, or an Arc folder it keeps the case. A name
+with no letter or digit gives the word for the type. A create that gives a taken handle
+fails, and the error names the holder. An import that makes a copy takes the first free
+suffix instead. A change to the name never changes the handle.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
@@ -347,7 +352,7 @@ A name is unique nowhere. A migration at Core start gives each stored record a h
 3. When two records want one handle, a built-in takes it first, then a global record,
    then the lowest key. Between channels, the highest key takes it, since v0.62 read
    that one (RFC 0119 §4.9). A channel chooses before a folder beside it, and an Arc
-   module or directory before a program. A handle made for an Arc also avoids one that
+   module or folder before a program. A handle made for an Arc also avoids one that
    differs only in case, and the name of a standard module.
 4. A device that a scan found takes the handle of "A found device" above, and the lowest
    rack chooses first. An NI device that a person renamed follows step 2.
@@ -384,53 +389,41 @@ of the project that it leaves, so a move keeps them.
 
 A device file holds the fields that people set (§4.0). Devices come in two kinds:
 
-| Kind                | Types                                                                              | In the file                                                                                                            | Only in the Core                                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                          | Name, identifier, folder if the type has one, wiring, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, and all else that a scan reads |
-| Set up by a person  | CAN bus, HTTP, Kafka, Modbus, MQTT, OPC UA, serial port, Sift, TCP, UDP, WebSocket | Name, folder if the type has one, wiring, and the connection, with each secret and certificate by name                 | Rack, and the server trust of an OPC UA server                                                              |
+| Kind                | Types                                                                                                  | In the file                                                                        | Only in the Core                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                                              | Name, identifier, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, and all else that a scan reads |
+| Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, and the connection, with each secret and certificate by name                 | Rack, and the server trust of an OPC UA server                                                              |
 
 The Driver keeps the first kind in step with its scans, and writes only the fields in
-the last column (`driver/common/sync.h:86-91`). No scan finds the second kind, but the
-Driver writes two fields of an OPC UA server:
-
-- **Server trust**: With `first_use`, the Driver pins the first certificate that the
-  server shows (`schemas/synnax/opcua_server.oracle:82-96`). The pin is this Core's own
-  record of the server, as `known_hosts` is for SSH. So the whole `server_trust` field
-  stays in the Core. A server created from a file starts at `first_use`. An apply that
-  changes the address keeps the pin, so the Driver refuses another server until a person
-  resets the trust.
-- **Unresolved bindings**: A binding that names its namespace by index waits in
-  `unresolved` until the Driver moves it into `reads` or `writes`. A person made it, so
-  the file holds it. When the file has a channel's binding in `unresolved` and the Core
-  has that channel's binding resolved, the two are equal, and the next export writes the
-  resolved one.
+the last column (`driver/common/sync.h:93-95`). The folder of a device shows only in the
+path of its file, never in the text of the file. No scan finds the second kind, but the
+Driver writes the server trust of an OPC UA server. With `first_use`, it pins the first
+certificate that the server shows (`schemas/synnax/opcua_server.oracle:92-123`). The pin
+is this Core's own record of the server, as `known_hosts` is for SSH. So the whole
+`server_trust` field stays in the Core. A server created from a file starts at
+`first_use`. An apply that changes the address keeps the pin, so the Driver refuses
+another server until a person resets the trust.
 
 ```json
 // projects/stand_3/devices/mod1.json
-{ "type": "ni_device", "name": "Mod 1 (bay 2)", "identifier": "S3M1",
-  "analog_input": { "index": "pressure.time",
-    "channels": { "0": "pressure.pt_01", "1": "pressure.pt_02" } } }
+{ "type": "ni_device", "name": "Mod 1 (bay 2)", "identifier": "S3M1" }
 
 // projects/stand_3/tasks/daq_analog_read.json, one entry
 { "type": "ai_voltage", "key": "ai_0", "device": "mod1", "port": 0,
-  "range": { "lower": 0, "upper": 10 },
-  "custom_scale": { "type": "linear", "slope": 50 } }
+  "channel": "pressure.pt_01", "range": { "lower": 0, "upper": 10 },
+  "scale": "PT-104" }
 ```
 
-- **Wiring lives on the device**: The device maps each port, or each Modbus location, to
-  a channel path (RFC 0081 port maps). A task entry names the device and the port, and
-  how to sample it. Apply fills the task config's `channel` field from the device. The
-  config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
-- **Missing channels**: Wiring that names a path that no channel file and no record
-  defines creates the channel at that path on apply. The create step that RFC 0120 Phase
-  54 adds at task save gives its data type, and the path takes the place of the name and
-  folder that the step proposes. A task entry for a port with no wiring gets a channel
-  from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
-  3). The next export writes each one into its folder file and into the device's wiring.
-  The plan lists each new channel, so a typing mistake shows before the apply.
-  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is global, its new
-  channel and wiring are global changes, so a project apply names them and stops (§4.4).
+- **Wiring lives in the task**: A task entry names the device, the port or the address,
+  how to sample it, and the path of its channel. It is the only link between a port and
+  a channel, so no device record and no device file holds a channel (RFC 0120 §4.9 item
+  3).
+- **Missing channels**: An apply refuses a path that no channel file and no record
+  defines, and the error names the path (stored-data principle 11.3). A task entry can
+  leave its channel out, so a person can wire new hardware in one file. The next deploy
+  then makes the channel at the path that the name of the entry gives (RFC 0120 §4.9
+  item 3). The next export writes each one into its folder file and into the file of the
+  task.
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -532,26 +525,37 @@ Driver writes two fields of an OPC UA server:
 - **The plan is a Core API**: The import plan of SY-6721 (`PlanImport` and `ApplyImport`
   in `core/pkg/service/imex/session/plan.go:44-69`) grows the matching, renames,
   deletes, and conflicts. The command line and the Console show the same plan.
-- **Errors**: Each error names the file and the field path.
+- **Old files**: The Core brings each file through the migrations of its type before it
+  compares or writes the record. A file from before trees, such as one that v0.62
+  exported, imports as it does by itself, and its links hold keys.
+- **Errors**: Each error names the file and the field path. A field that its record does
+  not have is an error in a file at the newest version, so a misspelled field never
+  passes in silence.
 
 ### 4.5 Copies
 
 A copy brings a tree, or one project's folder, from another Core as new records. It
-never deletes. Device files travel, with their wiring and without hardware facts: the
-plan lists each copied device, and a person matches it to found hardware on the target
-once (§4.3). A device that a person set up travels with its connection, which still
-points at the source's equipment. So the plan shows each copied connection, and a person
-confirms or changes it before the copy applies. Racks, hardware facts, and secret values
-never travel. The copy binds secrets and certificates by name. The plan lists each link
-with no match on the target, such as a secret or a global channel.
+never deletes. Device files travel without hardware facts, and the task files carry the
+wiring. The plan lists each copied device, and a person matches it to found hardware on
+the target once (§4.3). A device that a person set up travels with its connection, which
+still points at the source's equipment. So the plan shows each copied connection, and a
+person confirms or changes it before the copy applies. Racks, hardware facts, and secret
+values never travel. The copy binds secrets and certificates by name. The plan lists
+each link with no match on the target, such as a secret or a global channel.
 
-A copy carries each custom symbol, named color, and enumeration that its views use. A
-copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
-record of the new project, so it needs no global access. On the target, a missing one is
-created. One at the same path with other contents keeps the target's version by default,
-and the plan offers the copied one with its uses. This departs from RFC 0114's rule that
-a schematic import carries no symbols, because a copied view with missing symbols is
-broken.
+A copy carries each global record that its files name, such as a named color, a custom
+symbol, or a view that a panel shows. It also carries each Arc module that the text of
+its Arcs imports, since that text would not compile without it. A copy of a whole tree
+keeps the tier of each one. A copy of one project makes each one a record of the new
+project, so it needs no global access. On the target, a missing one is created. One at
+the same path with other contents keeps the target's version by default, and the plan
+offers the copied one with its uses. This departs from RFC 0114's rule that a schematic
+import carries no symbols, because a copied view with missing symbols is broken.
+
+A copied Arc is not deployed, and the import lists each one that was. A copied task
+keeps its auto start, so a stand that moves to a new Core comes back after a restart.
+When a task of the target already starts on the same device, the copy's auto start is
+off. The import lists the tasks of both kinds.
 
 ### 4.6 Ranges and old versions
 
@@ -667,17 +671,13 @@ Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before
 or after Phase 33. The later one of the two writes device files by handle.
 
-Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
-root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
-passes the device's project to it. If Phase 7 lands first, Phase 54 does.
-
 Compatibility: the new `project` fields are optional, so stored records upgrade as
 global records. Phases 8 and 10 migrate the names that break the first form of the rules
 of §4.2 at Core start, Phases 29 to 32 fill the handles in their place, and Phase 9
 keeps stored links as they are. Bundles from v0.62 hold keys, and they still import as
 copies through the legacy path. The path format of SY-6540 (#10874) shipped in no stable
 release, so Phase 12 may change it. Phase 20 adds specs that apply a tree from the last
-stable release.
+stable release, and single files that v0.62 exported.
 
 | Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
@@ -693,7 +693,7 @@ stable release.
 | 10    | Keep record names unique in their folder or unit          | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 2, 4, 5                      |
 | 11    | Match files by folder and name in the import plan         | `core/pkg/service/imex`                                                                                                                                                                        | 1                            |
 | 12    | Export and import channel folder files                    | `core/pkg/service/channel`, `core/pkg/service/calculation`, `core/pkg/service/imex`                                                                                                            | 7, 11                        |
-| 13    | Export and import device files with wiring                | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 3, 7, 8, 10, 11              |
+| 13    | Export and import device files                            | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 3, 7, 8, 10, 11              |
 | 14    | Write files for labels, shared items, access, credentials | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 4, 10, 11                    |
 | 15    | Write files for tasks, Arc, views, panels, and projects   | `core/pkg/service`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                               | 2, 7, 10, 11, 13, 14         |
 | 16    | Carry shared records in a copy                            | `core/pkg/service/imex`, `console/src`                                                                                                                                                         | 14, 15                       |
@@ -736,8 +736,8 @@ stable release.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
-   Views and panels have the field today.
+   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
+   device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.
@@ -766,10 +766,11 @@ stable release.
     each set-up one. A placeholder record for a device with no match was the other
     option. It makes the rack and the model optional for every reader, only to store an
     unfinished state (stored-data principle 10.13).
-11. **Wiring on the device**: RFC 0081 put port maps on typed devices, and RFC 0120 §4.9
-    makes the device the one owner of the link from port to channel. CODESYS keeps I/O
-    mapping on the device. The cost: a reviewer opens the device file to see what a port
-    writes.
+11. **Wiring in the task**: A task entry already names the device, the port, and the
+    scale of a channel, so a map on the device would be a second copy of the link. RFC
+    0081 put such port maps on typed devices, and CODESYS keeps I/O mapping on the
+    device. RFC 0120 §4.9 takes the port maps off. The cost: a reviewer opens the files
+    of the tasks to see what uses a port.
 12. **Device handles unique in a project's path space**: Handles unique across the whole
     Core would force every stand to rename identical hardware. The cost: a search of the
     whole Core must show the project.

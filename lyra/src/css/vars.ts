@@ -24,16 +24,14 @@ export const applyCSSVars = (
   element: HTMLElement,
   vars: Record<string, string | number | undefined>,
 ): void =>
-  editStyle(element, (style) =>
-    Object.entries(vars).forEach(
-      ([key, value]) => value != null && style.setProperty(key, `${value}`),
-    ),
-  );
+  editStyle(element, (style) => {
+    for (const [key, value] of Object.entries(vars))
+      if (value != null) style.setProperty(key, `${value}`);
+  });
 
 /** Removes each inline style property that starts with prefix in one write. */
 export const removeCSSVars = (element: HTMLElement, prefix: string): void =>
-  editStyle(element, (style) =>
-    Array.from(style).forEach((key) => {
+  editStyle(element, (style) => {
+    for (const key of Array.from(style))
       if (key.startsWith(prefix)) style.removeProperty(key);
-    }),
-  );
+  });

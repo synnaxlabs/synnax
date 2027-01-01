@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { expect } from "vitest";
 
 export const client = createTestClient();
 
@@ -73,4 +74,28 @@ export const createArcBeforeUnits = async (
     channel.labelUnit({ key: channel.UNLABELED_UNIT, unit }),
   );
   return { arc: created, task: tsk };
+};
+
+/**
+ * Creates an automation that copies an int16 channel to another one, so it does not
+ * compile once its input holds decimals.
+ */
+export const createIntegerCopier = async (): Promise<{
+  arc: arc.Arc;
+  input: channel.Channel;
+}> => {
+  const [input, output] = await client.channels.create([
+    { name: uniqueName("count"), dataType: "int16", virtual: true },
+    { name: uniqueName("copy"), dataType: "int16", virtual: true },
+  ]);
+  const created = await client.arcs.create({
+    name: uniqueName("copier"),
+    type: "automation",
+    source: { mode: "text", text: { raw: `${input.name} -> ${output.name}` } },
+  });
+  // The Core stores the channels of an automation a moment after the create.
+  await expect
+    .poll(async () => (await client.arcs.retrieve(created.key)).reads)
+    .toEqual([input.key]);
+  return { arc: created, input };
 };

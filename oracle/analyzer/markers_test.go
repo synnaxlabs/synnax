@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,6 +155,50 @@ var _ = Describe("Create and Output markers", func() {
 			Expect(ok).To(BeTrue())
 			Expect(py.Expressions).To(HaveLen(1))
 			Expect(py.Expressions[0].Name).To(Equal("omit"))
+		},
+	)
+
+	It("Should omit the @output fields that a @create struct inherits", func() {
+		source := `
+			Base struct {
+				key    uuid @key
+				author uuid @output
+			}
+			Thing struct extends Base {
+				name string
+				@create
+			}
+		`
+		table, diag := Analyze(source, "x", loader)
+		Expect(diag).To(HaveNoDiagnostics())
+		form := resolution.MustForm[resolution.StructForm](
+			MustBeOK(table.Get("x.New")),
+		)
+		Expect(form.OmittedFields).To(ConsistOf("author"))
+	})
+
+	It("Should omit the @output fields that the base of a @create union inherits",
+		func() {
+			source := `
+			Root struct {
+				author uuid @output
+			}
+			TabBase struct extends Root {
+				key uuid = create { @key }
+			}
+			Tab union on variant extends TabBase {
+				resource {
+					resource string
+				}
+				@create
+			}
+		`
+			table, diag := Analyze(source, "x", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			form := resolution.MustForm[resolution.StructForm](
+				MustBeOK(table.Get("x.NewTab")),
+			)
+			Expect(form.OmittedFields).To(ConsistOf("author"))
 		},
 	)
 

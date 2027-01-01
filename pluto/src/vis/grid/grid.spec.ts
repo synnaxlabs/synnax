@@ -122,11 +122,10 @@ describe("grid", () => {
         expected: { x: 90, y: 0 },
       },
     ];
-    SPECS.forEach(({ key, name, grid: grid_, container, expected }) => {
+    for (const { key, name, grid: grid_, container, expected } of SPECS)
       it(name, () => {
         const actual = grid.position(key, grid_, box.construct(container));
         expect(actual).toEqual(expected);
       });
-    });
   });
 });

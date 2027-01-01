@@ -20,3 +20,6 @@ type ReadConfig = versions.ReadConfig
 // WriteConfig configures a UDP write task, which sends ICD messages as UDP datagrams
 // from the commands of channels.
 type WriteConfig = versions.WriteConfig
+
+// ScanConfig configures the UDP scan task, which carries no settings.
+type ScanConfig = versions.ScanConfig

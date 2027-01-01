@@ -165,6 +165,13 @@ public:
     /// bus, and changes none that is open.
     virtual Listing list() = 0;
 
+    /// @brief checks that the host has the interface of bus, and that the settings of
+    /// the interface let bus open it. It neither opens the interface nor changes it, so
+    /// it says nothing about the other nodes of the bus. A bus that a port has open
+    /// passes.
+    /// @returns the errors of open that it can find that way.
+    virtual x::errors::Error verify(const synnax::can::bus::Bus &bus) = 0;
+
     /// @brief opens the interface of the adapter of bus. The port reads the frames that
     /// match one of filters from the moment that it joins the bus, as set_filters sets.
     /// @returns MISSING_ERROR while the host has no such interface,

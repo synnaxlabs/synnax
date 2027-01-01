@@ -10,6 +10,7 @@
 package segment_test
 
 import (
+	"bytes"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -305,7 +306,7 @@ var _ = Describe("Cache", func() {
 				for i := range int64(200) {
 					off := block((g+i)%5) + i%64
 					if rd.Read(h, com, p, off) != nil ||
-						string(p) != string(stream[off:off+8]) {
+						!bytes.Equal(p, stream[off:off+8]) {
 						failed.Add(1)
 					}
 					if i%3 == 0 {

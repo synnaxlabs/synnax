@@ -1,0 +1,110 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { existsSync } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { type CaptureOptions, CaptureSession } from "@/capture";
+
+/** How long the page's server takes to answer, in real time. */
+const ANSWER_MS = 1500;
+
+/** A page with a worker that draws one frame and then goes idle. */
+const PAGE = `<!doctype html><body><script>
+  fetch("/answer").then(() => { document.body.innerHTML = "<p>answered</p>"; });
+  new Worker("/worker.js");
+</script></body>`;
+
+const WORKER = "setTimeout(() => requestAnimationFrame(() => {}), 200);";
+
+// Each spec starts a browser, which takes seconds on a busy computer.
+describe("CaptureSession", { timeout: 30_000 }, () => {
+  let dir: string;
+  let server: Server;
+  let url: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "studio-rig-"));
+    server = createServer((req, res) => {
+      if (req.url === "/answer") setTimeout(() => res.end("ok"), ANSWER_MS);
+      else if (req.url === "/worker.js")
+        res.setHeader("Content-Type", "text/javascript").end(WORKER);
+      else res.setHeader("Content-Type", "text/html").end(PAGE);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const launch = async (opts: Partial<CaptureOptions> = {}): Promise<CaptureSession> =>
+    await CaptureSession.launch({ url, outDir: dir, width: 320, height: 180, ...opts });
+
+  it("should save one picture per frame and the timeline", async () => {
+    const session = await launch();
+    session.startRecording();
+    await session.hold(100);
+    const { meta } = await session.finish();
+    expect(meta.frames).toBe(6);
+    expect(await readdir(path.join(dir, "frames"))).toHaveLength(6);
+    expect(existsSync(path.join(dir, "timeline.json"))).toBe(true);
+  });
+
+  it("should count frames but save none in a rehearsal", async () => {
+    const session = await launch({ rehearsal: true });
+    session.startRecording();
+    await session.hold(100);
+    const { meta } = await session.finish();
+    expect(meta.frames).toBe(6);
+    expect(await readdir(path.join(dir, "frames"))).toHaveLength(0);
+    expect(existsSync(path.join(dir, "timeline.json"))).toBe(false);
+  });
+
+  it.each([
+    { name: "recording", rehearsal: false },
+    { name: "rehearsal", rehearsal: true },
+  ])("should give each live frame of a $name a fixed share of real time", async (c) => {
+    const session = await launch({ live: true, rehearsal: c.rehearsal });
+    session.startRecording();
+    await session.tick();
+    const start = performance.now();
+    await session.hold(100);
+    const elapsed = performance.now() - start;
+    await session.finish();
+    expect(elapsed).toBeGreaterThanOrEqual(6 * 170 - 20);
+  });
+
+  it("should take a still while the workers of the page are idle", async () => {
+    const session = await launch();
+    await session.settleWall(500);
+    await session.still("window");
+    await session.finish();
+    expect(await readdir(path.join(dir, "stills"))).toEqual([
+      "regions.json",
+      "window.webp",
+    ]);
+  });
+
+  it("should not let the virtual clock outrun real time", async () => {
+    const session = await launch({ rehearsal: true });
+    try {
+      // 180 frames are 3 s, and the server answers in half of that.
+      await session.waitFor(session.page.getByText("answered"), 180);
+    } finally {
+      await session.finish();
+    }
+  });
+});

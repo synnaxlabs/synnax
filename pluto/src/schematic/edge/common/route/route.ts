@@ -344,20 +344,18 @@ const spansOf = (coords: number[], field: Field, horizontal: boolean): Spans => 
     : [field.vertical, field.horizontal];
   const rectFrom = new Int32Array(field.rects.length);
   const rectTo = new Int32Array(field.rects.length);
-  field.rects.forEach((r, k) => {
+  for (const [k, r] of field.rects.entries()) {
     rectFrom[k] = lowerIndex(coords, horizontal ? r.left : r.top);
     rectTo[k] = lowerIndex(coords, horizontal ? r.right : r.bottom);
-  });
+  }
   const bandFrom = new Int32Array(along.length);
   const bandTo = new Int32Array(along.length);
-  along.forEach((b, k) => {
+  for (const [k, b] of along.entries()) {
     bandFrom[k] = Math.max(lowerIndex(coords, b.lo - b.clear) - 1, 0);
     bandTo[k] = Math.min(lowerIndex(coords, b.hi + b.clear), n - 1);
-  });
+  }
   const crossAt = new Int32Array(across.length);
-  across.forEach((b, k) => {
-    crossAt[k] = lowerIndex(coords, b.at);
-  });
+  for (const [k, b] of across.entries()) crossAt[k] = lowerIndex(coords, b.at);
   return { rectFrom, rectTo, bandFrom, bandTo, crossAt };
 };
 
@@ -755,11 +753,11 @@ const routeOne = (
     const j = iy(p.y);
     const across = axis === 1 ? Y : X;
     const at = axis === 1 ? p.y : p.x;
-    across.forEach((v, k) => {
+    for (const [k, v] of across.entries()) {
       const d = Math.abs(v - at);
-      if (d < NEAR || d >= SNAP) return;
+      if (d < NEAR || d >= SNAP) continue;
       out.set(axis === 1 ? cell(i, k) : cell(k, j), d + opts.bend);
-    });
+    }
     return out;
   };
   /** along is true when a move by (di, dj) goes the way of d. */
