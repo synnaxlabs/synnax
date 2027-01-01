@@ -27,9 +27,9 @@ func BenchmarkNewStringSeries(b *testing.B) {
 }
 
 func BenchmarkMarshalVariableSample(b *testing.B) {
-	sample := []byte("temperature_sensor_01")
+	sample, out := []byte("temperature_sensor_01"), make([][]byte, 16)
 	b.ReportAllocs()
-	for b.Loop() {
-		_ = telem.MarshalVariableSample(sample)
+	for i := 0; b.Loop(); i++ {
+		out[i%len(out)] = telem.MarshalVariableSample(sample)
 	}
 }
