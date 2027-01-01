@@ -178,7 +178,7 @@ export const License = ({
             description={
               enterprise
                 ? "Activate a machine to give a Core its license key."
-                : "Log in from the Synnax Desktop app to give a machine a seat."
+                : "Its machine logged out. A new login issues a new license."
             }
           />
         ) : (

@@ -202,10 +202,10 @@ describe("Licenses.License", () => {
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
-  it("should point a Desktop license with no seats to the Desktop app", () => {
-    renderLicense({ license: { ...LICENSE, edition: "desktop" } });
+  it("should say a new login issues a new license on an unlinked Desktop license", () => {
+    renderLicense({ license: { ...LICENSE, edition: "desktop", revokedAt: NOW } });
     expect(
-      screen.getByText("Log in from the Synnax Desktop app to give a machine a seat."),
+      screen.getByText("Its machine logged out. A new login issues a new license."),
     ).toBeTruthy();
     expect(
       screen.queryByText("Activate a machine to give a Core its license key."),
