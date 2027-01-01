@@ -741,7 +741,7 @@ describe("Arc queries", () => {
           changes: Arc.useResultAffectedPrograms(q),
           invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query as Channel.EditParams | null },
+        { wrapper, initialProps: query },
       );
       await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
       rerender(null);
