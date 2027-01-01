@@ -317,7 +317,9 @@ void Scanner::test_connection(
         // A refused login is a problem of the login, not of the health check.
         const bool refused = resp.status_code == 401 || resp.status_code == 403;
         if (health.details.connected && !refused)
-            status.details.data = {{"health_check_failed", true}};
+            status.details.data = x::json::json::object_t{
+                {"health_check_failed", true}
+            };
         fail(health.message, health.description);
         return;
     }
