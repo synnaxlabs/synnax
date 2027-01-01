@@ -368,7 +368,7 @@ class TestKeyedClient:
         assert {x.key for x in found} == {a.key, b.key}
 
 
-# The resources whose retrieve takes an order.
+# The resources whose module exports the Order that their retrieve takes.
 ORDERED = [
     p for p in RESOURCES if p.id in {"labjack", "logix", "http", "sift", "opcua"}
 ]
