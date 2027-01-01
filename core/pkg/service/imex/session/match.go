@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,7 +130,7 @@ func takeUnits(
 ) (map[string]string, error) {
 	if t == resource.TypeChannel {
 		var calc map[string]jsontext.Value
-		if json.Unmarshal(fields[calculationField], &calc) != nil {
+		if !decodes(fields[calculationField], &calc) {
 			return nil, nil
 		}
 		units, err := takeUnits(resource.TypeCalculation, calc)
@@ -145,7 +145,7 @@ func takeUnits(
 		Unit    string         `json:"unit"`
 	}
 	if (t != resource.TypeArc && t != resource.TypeCalculation) ||
-		json.Unmarshal(fields[unitsField], &list) != nil {
+		!decodes(fields[unitsField], &list) {
 		return nil, nil
 	}
 	delete(fields, unitsField)
@@ -158,6 +158,14 @@ func takeUnits(
 		units[channel] = u.Unit
 	}
 	return units, nil
+}
+
+// decodes reads value into v, and reports whether it could.
+func decodes(
+	value jsontext.Value,
+	v any,
+) bool {
+	return json.Unmarshal(value, v) == nil
 }
 
 // same reports whether r and other hold the same record at the same place. An item of

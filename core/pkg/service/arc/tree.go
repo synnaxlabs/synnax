@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -167,31 +167,42 @@ func (s *Service) writeTree(
 	if err != nil {
 		return resource.ID{}, err
 	}
-	if opts.Record != nil {
-		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
-			return resource.ID{}, err
-		}
-		b.Folder = &in
-		if err = s.replace(ctx, w, b, fields.units); err != nil {
-			return resource.ID{}, err
-		}
-	} else {
-		b.Folder = &in
+	b.Folder = &in
+	if opts.Record == nil {
 		a.SetBase(b)
-		if b.Units, err = s.unitsOfFile(ctx, tx, a, fields.units, nil); err != nil {
-			return resource.ID{}, err
-		}
-		a.SetBase(b)
-		if err = w.create(ctx, &a, in); err != nil {
-			return resource.ID{}, err
-		}
-		b = a.Base()
+		b.Key, err = s.createOfFile(ctx, w, a, in, fields.units)
+	} else if b.Key, err = resource.ParseUUIDKey(*opts.Record); err == nil {
+		err = s.replace(ctx, w, b, fields.units)
+	}
+	if err != nil {
+		return resource.ID{}, err
 	}
 	stored, err := s.settingsOf(ctx, tx, b.Key)
 	if err != nil {
 		return resource.ID{}, err
 	}
 	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
+}
+
+// createOfFile creates a, the Arc of a file that holds units, in the directory in, and
+// returns its key.
+func (s *Service) createOfFile(
+	ctx context.Context,
+	w Writer,
+	a Arc,
+	in folder.Key,
+	units []channelversions.FileUnit,
+) (Key, error) {
+	b := a.Base()
+	var err error
+	if b.Units, err = s.unitsOfFile(ctx, w.tx, a, units, nil); err != nil {
+		return Key{}, err
+	}
+	a.SetBase(b)
+	if err = w.create(ctx, &a, in); err != nil {
+		return Key{}, err
+	}
+	return a.Base().Key, nil
 }
 
 // folderOf returns the key of the directory of opts, or root when they name none.
@@ -242,8 +253,7 @@ func (w Writer) setTask(
 // replace gives the stored Arc with the key of next the name, the directory, and the
 // source of next, and units, the units of its file. All but the units change by edits
 // of w that each open editor applies. It returns a validation error when the source of
-// next
-// has another mode, and query.ErrNotFound when no Arc has the key.
+// next has another mode, and query.ErrNotFound when no Arc has the key.
 func (s *Service) replace(
 	ctx context.Context,
 	w Writer,
@@ -256,12 +266,11 @@ func (s *Service) replace(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	var (
-		stored = a
-		prev   = a.Base()
-		acts   []Action
-		edits  []arctext.Edit
-	)
+	acts, edits, err := s.sourceChanges(a, next.Source)
+	if err != nil {
+		return err
+	}
+	prev := a.Base()
 	if prev.Name != next.Name {
 		acts = append(acts, NewSetAction(SetPayload{
 			Path: []string{"name"}, Value: next.Name,
@@ -272,30 +281,9 @@ func (s *Service) replace(
 			SetFolderPayload{Folder: lo.FromPtr(next.Folder)},
 		))
 	}
-	switch to := next.Source.Variant.(type) {
-	case TextSource:
-		from, ok := prev.Source.Variant.(TextSource)
-		if !ok {
-			return errWrongMode(prev, ModeText)
-		}
-		edits = arctext.Diff(from.Text.Materialize().Raw, to.Text.Raw)
-	case GraphSource:
-		// Compares in the form that a file gives the graph, so that a file with no
-		// change writes nothing.
-		s.prepareExport(&a)
-		from, ok := versions.RewriteText(a).Base().Source.Variant.(GraphSource)
-		if !ok {
-			return errWrongMode(prev, ModeGraph)
-		}
-		changes, err := graphChanges(from.Graph, to.Graph)
-		if err != nil {
-			return err
-		}
-		acts = append(acts, changes...)
-	}
 	changed := a
 	changed.SetBase(next)
-	uses, err := s.unitsOfFile(ctx, w.tx, changed, units, &stored)
+	uses, err := s.unitsOfFile(ctx, w.tx, changed, units, &a)
 	if err != nil {
 		return err
 	}
@@ -316,6 +304,30 @@ func (s *Service) replace(
 		return nil
 	}
 	return w.EditText(ctx, next.Key, edits)
+}
+
+// sourceChanges returns the actions and the text edits that give the stored Arc a the
+// source to. It returns a validation error when a has a source of another mode.
+func (s *Service) sourceChanges(a Arc, to Source) ([]Action, []arctext.Edit, error) {
+	switch to := to.Variant.(type) {
+	case TextSource:
+		from, ok := a.Base().Source.Variant.(TextSource)
+		if !ok {
+			return nil, nil, errWrongMode(a.Base(), ModeText)
+		}
+		return nil, arctext.Diff(from.Text.Materialize().Raw, to.Text.Raw), nil
+	case GraphSource:
+		// Compares in the form that a file gives the graph, so that a file with no
+		// change writes nothing.
+		s.prepareExport(&a)
+		from, ok := versions.RewriteText(a).Base().Source.Variant.(GraphSource)
+		if !ok {
+			return nil, nil, errWrongMode(a.Base(), ModeGraph)
+		}
+		acts, err := graphChanges(from.Graph, to.Graph)
+		return acts, nil, err
+	}
+	return nil, nil, nil
 }
 
 // graphChanges returns the actions that turn the graph from into to, with the nodes and
