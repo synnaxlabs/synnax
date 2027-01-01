@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -701,8 +701,8 @@ export class Controller
       if (writer != null && this.writer === writer) await this.closeWriter(writer);
       await this.ensureWriter(tenure, message);
       await fn();
-      // Another writer can take control while none is open here, and the Core then drops
-      // the write with no error.
+      // Another writer can take control while none is open here. The Core then drops the
+      // write with no error.
       const res = await this.writer?.commitResult();
       if (res?.authorized === false)
         throw new UnauthorizedError(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1282,7 +1282,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     });
 
     describe("of a channel that had none when its writer opened", () => {
-      /** Mounts a controller that holds a channel, which then gets each unit in turn. */
+      /** Mounts a controller that holds a channel, which then gets each unit. */
       const setupLate = async (...units: string[]) => {
         const ch = await newVirtualChannel(client);
         const { openWriter } = countWriters();
