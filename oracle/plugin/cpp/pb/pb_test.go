@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2555,6 +2555,7 @@ var _ = Describe("C++ PB Plugin", func() {
 
 					ExpectContent(resp, "proto.gen.h").
 						ToContain(
+							`#include "core/types/pb/types.pb.h"`,
 							// Primitive-element wrappers add each item directly to the
 							// wrapper's "values" repeated field.
 							"pb.add_values(item)",
