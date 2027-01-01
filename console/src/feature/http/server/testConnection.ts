@@ -7,32 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type http,
-  rack,
-  type secret,
-  type Synnax,
-  type task,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { type http, type secret, type Synnax, TimeSpan } from "@synnaxlabs/client";
 
-import { TEST_CONNECTION_COMMAND_TYPE } from "@/feature/http/device/scan";
-import { retrieveScanTask } from "@/feature/http/server/sample";
-import { Secret } from "@/platform/secret";
-
-/** The fields of a server that a connection test sends. */
-export type TestedServer = Pick<
-  http.server.Server,
-  | "rack"
-  | "name"
-  | "transport"
-  | "address"
-  | "basePath"
-  | "timeout"
-  | "maxConcurrentRequests"
-  | "auth"
-  | "healthCheck"
->;
+import { SCAN_TYPE } from "@/feature/http/device/scan";
+import type { FormValues } from "@/feature/http/server/queries";
+import { Device } from "@/platform/device";
+import type { Secret } from "@/platform/secret";
 
 const authSecret = (auth: http.auth.Auth): secret.Key | undefined => {
   switch (auth.type) {
@@ -52,7 +32,7 @@ const authSecret = (auth: http.auth.Auth): secret.Key | undefined => {
  * @returns the secrets and certificates that the Driver reads to connect to server:
  * the secret of its login, and the client certificate of its TLS transport.
  */
-const grantSources = ({ auth, transport }: TestedServer): Secret.GrantSources => ({
+const grantSources = ({ auth, transport }: FormValues): Secret.GrantSources => ({
   secrets: [authSecret(auth)],
   certificates: [transport.type === "tls" ? transport.clientCertificate : undefined],
 });
@@ -64,40 +44,20 @@ const MAX_TIMEOUT = TimeSpan.seconds(10);
 const MARGIN = TimeSpan.seconds(15);
 
 /**
- * Sends the health check of server once, through the scan task of its rack. The server
- * need not be saved. The rack reads the secrets of the server only through a grant for
- * this one command.
- * @returns the status of the reply, which is an error when the test fails.
+ * Sends the health check of a server once, through the scan task of its rack. The
+ * server need not be saved.
+ * @throws the reason that the health check fails.
  */
 export const testConnection = async (
   client: Synnax,
-  server: TestedServer,
-): Promise<task.Status> => {
-  const scanTask = await retrieveScanTask(client, server);
+  values: FormValues,
+): Promise<void> => {
+  const { key: _, status: __, ...server } = values;
   const requested = new TimeSpan(server.timeout);
-  const timeout = (requested.greaterThan(MAX_TIMEOUT) ? MAX_TIMEOUT : requested).add(
-    MARGIN,
-  );
-  const args = { server };
-  const { secrets, certificates } = await Secret.retrieveGrantItems(
+  const wait = requested.greaterThan(MAX_TIMEOUT) ? MAX_TIMEOUT : requested;
+  await Device.testConnection(
     client,
-    grantSources(server),
+    { type: SCAN_TYPE, rack: server.rack },
+    { timeout: wait.add(MARGIN), args: { server }, sources: grantSources(values) },
   );
-  if (secrets.length === 0 && certificates.length === 0)
-    return await scanTask.executeCommandSync({
-      type: TEST_CONNECTION_COMMAND_TYPE,
-      timeout,
-      args,
-    });
-  const grant = await client.secrets.grant({
-    subject: rack.resourceID(server.rack),
-    secrets,
-    certificates,
-    command: { task: scanTask.key, type: TEST_CONNECTION_COMMAND_TYPE, args },
-  });
-  return await scanTask.executeCommandSync({
-    type: TEST_CONNECTION_COMMAND_TYPE,
-    timeout,
-    args: { grant },
-  });
 };

@@ -26,6 +26,7 @@
 #include <curl/curl.h>
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/stopwatch.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/http/types/types.h"
@@ -71,6 +72,13 @@ private:
         Method method;
         std::string base_url;
         x::telem::Timestamp start;
+        /// @brief runs from start.
+        x::telem::Stopwatch stopwatch;
+        /// @brief time from start until the last request was sent. A redirect sends
+        /// another request.
+        x::telem::TimeSpan sent_after;
+        /// @brief time from start until the last response began.
+        x::telem::TimeSpan answered_after;
         CURL *handle = nullptr;
         /// @brief scheme, host, and port of the request URL.
         std::string origin;
@@ -144,8 +152,14 @@ private:
     /// redirect to another origin that has an open connection, as curl sends custom
     /// headers, such as an API key, to any redirect target. Also ends a request that is
     /// not idempotent on a 301, or when curl is about to send it again, unless an
-    /// earlier 302 or 303 turned it into a GET.
+    /// earlier 302 or 303 turned it into a GET. Notes in the transfer when the request
+    /// goes out.
     static int prereq_callback(void *data, char *, char *, int, int);
+
+    /// @brief curl callback for each line of the response headers. Notes in the
+    /// transfer when a response begins.
+    static std::size_t
+    header_callback(char *line, std::size_t size, std::size_t nitems, void *data);
 
     /// @brief creates a curl easy handle from a Request and ActiveTransfer.
     static CURL *create_handle(const Request &req, ActiveTransfer &t);
