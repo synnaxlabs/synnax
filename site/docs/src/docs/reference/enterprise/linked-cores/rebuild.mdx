@@ -16,14 +16,16 @@ The computer of Engine is gone. Central has a backup of Engine and a copy of its
 samples, so you can bring back the same Core on a new computer, with its channels,
 users, tasks, and data.
 
-Three things must exist before the loss:
+Two things must exist before the loss:
 
 - **A backup on Central** -> the records of Engine: channels, ranges, projects, users,
   and tasks, but no samples. The next section sets it up.
 - **A copy of the samples on Central** -> a
   [replication policy](/reference/enterprise/linked-cores/copy-data) makes it.
-- **The `secrets.key` file of Engine** -> the backup does not hold it, and is of no use
-  without it. Save it from the data folder of Engine in a safe place.
+
+Also save the `secrets.key` file from the data folder of Engine in a safe place. The
+backup does not hold it. Without it you still get Engine back, but you enter its
+passwords and API keys again.
 
 <Divider.Divider x />
 
@@ -132,7 +134,7 @@ backup task at most. The backups stay on Central when you delete the task or the
    </Client.Tabs>
 
 3. Install Synnax on the new computer, with the version of the old Core or a newer one
-   of the same minor release. Put `engine.tar` and the saved `secrets.key` there.
+   of the same minor release. Put `engine.tar` there, and `secrets.key` if you saved it.
 4. [Restore](/reference/enterprise/cli-reference#restore) the backup into an empty data
    folder:
 
@@ -140,12 +142,37 @@ backup task at most. The backups stay on Central when you delete the task or the
    synnax restore engine.tar --secrets-key-file secrets.key
    ```
 
+   Without the file, leave out `--secrets-key-file`, and read
+   [Without the secrets key](#without-the-secrets-key) first.
+
 5. Start the Core with its old configuration file and TLS certificate, and with a
    [license](/reference/enterprise/license#move-a-core-to-a-different-computer) for the
-   new computer. The backup holds none of them. People log in with their old passwords.
+   new computer. The backup holds none of them. With `secrets.key`, people log in with
+   their old passwords.
 6. If the address of Engine changed, edit the connection of the link on Central.
 7. Start each task, and turn its auto start on again. The restore turned it off, and a
    status names the tasks.
+
+### Without the secrets key
+
+The restore works without `secrets.key`, and keeps the channels, ranges, projects,
+tasks, and users. The first start clears what the key protected:
+
+- **The password of every user** -> log in as the root user. Its password comes from
+  `--password`, or the Core writes a new one to the file that the restore names. Then
+  give each user a new password in **Settings** > **Users**.
+- **The value of every secret** -> such as the password of a device. Enter each one
+  again in **Settings** > **Secrets**.
+- **The API key of each link of Engine** -> the link does not connect until you
+  right-click the Core in the list and select **Replace API key**. Do this before you
+  read the samples back.
+
+API keys that log in to Engine still work, so Central needs no new key for its own link
+to Engine.
+
+The first start clears nothing when the settings of Engine give the old key. If they
+name a file with `--secrets-key-file`, check that the file is there before you start.
+When it is missing, the Core makes a new key and clears the values.
 
 <Divider.Divider x />
 

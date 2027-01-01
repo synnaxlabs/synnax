@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,12 +111,20 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
           name: "Link a Core",
         },
         {
+          href: "/reference/enterprise/linked-cores/network",
+          name: "Links and network",
+        },
+        {
           href: "/reference/enterprise/linked-cores/copy-data",
           name: "Copy data to another Core",
         },
         {
           href: "/reference/enterprise/linked-cores/rebuild",
           name: "Bring back a lost Core",
+        },
+        {
+          href: "/reference/enterprise/linked-cores/update",
+          name: "Update linked Cores",
         },
       ],
     },

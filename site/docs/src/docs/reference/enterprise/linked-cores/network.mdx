@@ -1,0 +1,116 @@
+---
+title: "Links and network"
+description:
+  "What a link needs from the network, how much data it carries over a near and a far
+  line, and what happens to data and commands when the line is slow or cut."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+Engine runs in a test cell, and Central is in an office 2,000 km away. Before you
+[link them](/reference/enterprise/linked-cores/connect), check that the line between
+them carries what you want to see and copy.
+
+<Divider.Divider x />
+
+## What the network must allow
+
+One Core opens the link, and both use it. So only one of them must reach the other, on
+the one TCP port that also serves its Console, 9090 by default.
+
+- **Firewall** -> link from the Core that is behind it. Engine can then stay closed to
+  every incoming connection, and people at Central still open it with **Remote
+  viewing**.
+- **Proxy** -> a link does not use the HTTP proxy of the computer. Let the Core that
+  opens the link reach the other one directly or through a VPN.
+- **Speed** -> at least 2 Mbit/s in each direction, or 3 Mbit/s with **Remote viewing**.
+
+<Divider.Divider x />
+
+## How much data a link carries
+
+The time that data takes to the other Core and back, the round trip, limits a link more
+than the speed of the line does. To measure it, run `ping` from one computer to the
+other. On a line of 100 Mbit/s, a link copies about:
+
+| Round trip | Example           | Data     | Channels at 1 kHz |
+| ---------- | ----------------- | -------- | ----------------- |
+| 1 ms       | The same building | 11 MB/s  | 2,700             |
+| 20 ms      | The same region   | 2.5 MB/s | 600               |
+| 100 ms     | Another continent | 0.5 MB/s | 130               |
+
+The channels are `float32` and share one clock. A `float64` channel counts as two. What
+people view through the link shares this speed with the copies.
+
+When Central needs more than the line carries,
+[copy one value for each group of samples](/reference/enterprise/linked-cores/copy-data).
+Engine keeps every sample.
+
+<Divider.Divider x />
+
+## When the line is slow or cut
+
+A link never hands over old data as if it were new. When one Core gets nothing that left
+the other one in the last second, it closes the link. The Core that opened the link then
+tries again, after 1 second at first and at least every 10 seconds later.
+
+- **Commands** -> a command that did not arrive in time fails, and no Core sends it
+  again. When the link closes during a command, the error says that the other Core may
+  have acted on it. Look at the hardware before you send it again.
+- **Copies** -> they go on where they stopped.
+- **Live plots** -> they stop until the link is open again.
+
+On a satellite line, a round trip takes about 600 ms. That leaves little time before the
+link closes, so it can close often. Do not control hardware over such a line.
+
+<Divider.Divider x />
+
+## More than two Cores
+
+Data goes over one link only. When Engine copies to Central, and Central copies to
+Archive, the samples of Engine do not reach Archive. Link Engine to Archive too.
+
+The Console shows only the Cores that your own Core has a link to. A script can go one
+Core further with each `open`:
+
+<Client.Tabs unavailable={{ console: "Use Python or TypeScript." }}>
+
+<Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+with client.links.open("Central") as central:
+    with central.links.open("Engine") as engine:
+        print(engine.channels.retrieve("pressure").name)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const central = await client.links.open("Central");
+const engine = await central.links.open("Engine");
+try {
+  console.log((await engine.channels.retrieve("pressure")).name);
+} finally {
+  await engine.close();
+  await central.close();
+}
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+Each link on the way adds its round trip, and up to 1 second to the age of the data.

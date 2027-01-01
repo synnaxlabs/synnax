@@ -101,7 +101,7 @@ size of the samples to copy:
 ```python
 preview = client.replication.preview(to=central, target=None)
 for change in preview.changes:
-    print(len(change.channels), change.samples)
+    print(change.channels, change.samples)
 print(preview.size)
 ```
 
@@ -114,8 +114,7 @@ const preview = await client.replication.preview({
   link: central.key,
   target: null,
 });
-for (const change of preview.changes)
-  console.log(change.channels.length, change.samples);
+for (const change of preview.changes) console.log(change.channels, change.samples);
 console.log(preview.size.toString());
 ```
 

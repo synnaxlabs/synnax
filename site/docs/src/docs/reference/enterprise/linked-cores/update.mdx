@@ -1,0 +1,152 @@
+---
+title: "Update linked Cores"
+description:
+  "Update several linked Cores and their Drivers from one Console, in the order that
+  keeps every Core in reach, and continue after an update that failed."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Problem } from "@/components/problem";
+export const components = mdxOverrides;
+
+{/* TODO: this page rests on linked-cores-many-cores at ed69bffa5d4c, not merged. */}
+
+Engine, Valves, and Pumps each have a link with Central. A new release is out, and you
+update all four from the Console of Central, one after the other.
+
+Linked Cores need the same minor release: the first two numbers of their versions are
+equal. Between two minor releases, a link passes only an update. Until both Cores have
+the same one, you cannot open the items of the other Core, and copies wait. Each Core
+still runs its own tasks and stores its own data.
+
+<Divider.Divider x />
+
+## Before you update
+
+Each Core must allow an update from another computer:
+
+- **Its service** -> the Core runs as a service on Windows or macOS. Update a Core on
+  Linux or in Docker [on its own computer](/reference/enterprise/upgrade).
+- **Its setting** -> **Updates from the Console** is on in
+  [Synnax Core Manager](/reference/enterprise/service#update-from-the-console) on the
+  computer of the Core. It is off on a new Core.
+- **TLS** -> the connection of your Console and the link both use TLS. Without TLS,
+  `http://localhost` does not count, also on the computer of Central.
+- **Your role** -> you are an Owner on Central. The user of the link has the role
+  Managing Core or Owner on the other Core. A link from an earlier release can still
+  have the role Engineer, so change it there in **Settings** > **Users**.
+- **The internet** -> your Console finds the new release, and each Core downloads it.
+  Update a Core with no internet access
+  [from a file](/reference/enterprise/service#update-from-a-file).
+
+<Divider.Divider x />
+
+## Update from the Console
+
+1. Connect to Central, open **Settings**, and select **About**.
+2. Under **Cores**, click **Update Cores**. The button shows when a Core or a Driver has
+   an older release.
+3. Read what the update stops on each Core. Clear the checkbox of a Core to leave it
+   out. A Core that cannot update from here says why.
+4. Click **Update 4 Cores**, and keep the window open. Without it, no other Core starts.
+
+Recording on a Core stops until it is back. To wait for the end of a recording, leave
+that Core out. Then click it in the list, update it there, and select **After
+recording**.
+
+The Cores update in this order: first the ones that are the most links away, and Central
+last, because your Console reaches the others through it. When a Core fails, the ones
+after it do not start. To end the update early, click **Stop after this Core**.
+
+When a browser shows the Console that Central serves, the page loads again once Central
+is back with a new minor release.
+
+<Divider.Divider x />
+
+## Drivers
+
+The [standalone Drivers](/reference/enterprise/driver/install) of a Core update after
+it. For a new minor release, the Drivers of Engine update only after Central, because
+the link passes the update of a Driver only between equal minor releases. If the page
+loads again before that, click **Update Cores** a second time.
+
+An update of a Driver stops its tasks. Those with **Auto start** start again by
+themselves. Start the others when the update is done.
+
+<Divider.Divider x />
+
+## When an update fails
+
+A Core that fails its update goes back to its earlier release by itself, and the dialog
+says why. Repair the cause, then click **Check again** to continue with the Cores that
+are left.
+
+A Core does not install a release again after it failed. Allow that release on the
+computer of the Core, in Synnax Core Manager or with `synnax update retry`.
+
+<Note.Note variant="info">
+  You can stop half-way and continue on another day. Cores with different minor releases
+  keep their links, and copies catch up once the releases match.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message="Needs an update">
+<Problem.Cause>
+
+The other Core has an older minor release than this one.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Click **Update Cores**, or update that Core on its own computer.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="Newer than this Core">
+<Problem.Cause>
+
+The other Core was updated first.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Update this Core.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="Only an administrator of it can update it.">
+<Problem.Cause>
+
+The user of the link may not update the other Core, such as one with the role Engineer.
+
+</Problem.Cause>
+<Problem.Fix>
+
+On the other Core, give that user the role Managing Core.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="Did not come back">
+<Problem.Cause>
+
+The Core did not answer with the new release within 10 minutes.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open Synnax Core Manager on the computer of that Core. It shows the step of the update.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
