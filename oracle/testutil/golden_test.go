@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,6 +56,16 @@ var _ = Describe("ExpectGolden", func() {
 		dir = filepath.Join(GinkgoT().TempDir(), "user")
 		Expect(os.Mkdir(dir, 0o755)).To(Succeed())
 		write("in.oracle", "User struct {}")
+	})
+
+	It("Should let the schema import the other schemas of its folder", func() {
+		write(
+			"in.oracle",
+			"import \"schemas/unit\"\n\nUser struct {\n    u unit.Unit\n}",
+		)
+		write("unit.oracle", "Unit struct {}")
+		write("out.golden", golden)
+		ExpectGolden(dir, goldenPlugin)
 	})
 
 	It("Should fail with the lines that differ when the golden file is stale", func() {

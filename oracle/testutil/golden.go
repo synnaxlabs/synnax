@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,8 +50,10 @@ func GoldenCases(dir string) []ginkgo.TableEntry {
 }
 
 // ExpectGolden asserts that p generates the files in out.golden of dir from the schema
-// in in.oracle of dir. The name of dir is the namespace of the schema. Each generated
-// file starts with a "-- path --" line, in the order of the paths.
+// in in.oracle of dir. The name of dir is the namespace of the schema, which can import
+// each other name.oracle file of dir as "schemas/name". Each generated file starts with
+// a
+// "-- path --" line, in the order of the paths.
 //
 // With the -update flag, it writes out.golden instead:
 //
@@ -60,7 +62,14 @@ func ExpectGolden(dir string, p plugin.Plugin) {
 	ginkgo.GinkgoHelper()
 	files := os.DirFS(dir)
 	source := xtestutil.MustSucceed(fs.ReadFile(files, goldenInput))
-	resp := MustGenerate(string(source), filepath.Base(dir), NewMockFileLoader(), p)
+	loader := NewMockFileLoader()
+	for _, name := range xtestutil.MustSucceed(fs.Glob(files, "*.oracle")) {
+		if name != goldenInput {
+			schema := xtestutil.MustSucceed(fs.ReadFile(files, name))
+			loader.Add("schemas/"+name, string(schema))
+		}
+	}
+	resp := MustGenerate(string(source), filepath.Base(dir), loader, p)
 	got := joinFiles(resp.Files)
 	output := filepath.Join(dir, goldenOutput)
 	if *updateGolden {
