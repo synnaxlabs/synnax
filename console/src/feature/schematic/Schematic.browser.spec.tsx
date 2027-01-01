@@ -122,6 +122,13 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
+// React Flow adds the element of a line before the line is laid out. Until then it draws
+// nothing, and an edit of its path leaves it as it is.
+const waitForDrawn = async (...keys: string[]): Promise<void> =>
+  await waitFor(() =>
+    keys.forEach((k) => expect(getElement(k).querySelector("path")).not.toBeNull()),
+  );
+
 await preloadTab();
 
 describe("Schematic tab content", () => {
@@ -570,7 +577,7 @@ describe("Schematic tab content", () => {
 
     it("should act on one line", async () => {
       const { key } = await renderMenu(["ab"]);
-      await waitFor(() => getElement("ab"));
+      await waitForDrawn("ab");
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Copy properties"],
@@ -595,7 +602,7 @@ describe("Schematic tab content", () => {
 
     it("should act on several lines", async () => {
       await renderMenu(["ab", "bc"]);
-      await waitFor(() => getElement("ab"));
+      await waitForDrawn("ab");
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
@@ -842,7 +849,7 @@ describe("Schematic tab content", () => {
         };
       };
       const before = await read();
-      await waitFor(() => getElement("ab"));
+      await waitForDrawn("ab", "bc");
       await open(getElement("ab"));
       clickItem("Arrange");
       fireEvent.click(
