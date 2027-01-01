@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -157,7 +157,7 @@ describe("Gauge form", () => {
       type("Bar width", "9");
       type("Redline width", "3");
       expect(value(gaugePath.barWidth)).toBe(9);
-      expect(value(gaugePath.limitsWidth)).toBe(3);
+      expect(value(gaugePath.redlineWidth)).toBe(3);
       type("Bar width", "");
       expect(value(gaugePath.barWidth)).toBeUndefined();
     });

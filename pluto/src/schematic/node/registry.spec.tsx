@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -326,6 +326,43 @@ describe("Schematic.Node.itemsOf", () => {
       );
     },
   );
+});
+
+describe("Schematic.Node.iconRoomOf", () => {
+  const commandChannel = 9;
+
+  it.each([
+    ["a command", { commandChannel }, true],
+    ["no command", {}, false],
+    ["a hidden control icon", { commandChannel, control: { hidden: true } }, false],
+    ["no use of its command", { commandChannel, disabled: true }, false],
+  ])("should keep room for an icon that a node with %s draws", (_, input, draws) => {
+    const config = createSetpoint(input);
+    if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+    const context = { specOf: () => undefined, name: "", deleted: new Set<number>() };
+    const items = Node.itemsOf(config, context).map((i) => i.itemKey);
+    expect(items.includes("control")).toBe(draws);
+    expect(Node.iconRoomOf(config)).toBe(draws ? "bottom" : undefined);
+  });
+
+  it("should keep the room above a node with its label below", () => {
+    const config = createSetpoint({ commandChannel });
+    if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+    const places = Node.moveLabel(config, "bottom");
+    expect(Node.iconRoomOf({ ...config, places })).toBe("top");
+  });
+
+  it("should keep no room beside a readout", () => {
+    const states = [{ key: "active", source: { type: "channel", key: 7 } }];
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "valve" },
+      commands: [{ key: "active", channel: commandChannel }],
+      states,
+    });
+    expect(Node.iconRoomOf(config)).toBeUndefined();
+    expect(Node.iconRoomOf({ ...config, states: [] })).toBe("bottom");
+  });
 });
 
 describe("Schematic.Node.withReadoutShown", () => {

@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import { color, type location, type xy } from "@synnaxlabs/x";
 
 import type { Readings } from "@/schematic/node/common/custom/state";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Region } from "@/schematic/node/common/region";
 
 /** ACTIVE is the key of the enumeration state of a family. */
 export const ACTIVE = "active";
@@ -240,15 +241,26 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
-// Selection padding belongs to the built-in. Keep it non-enumerable so copying the
-// spec into a custom symbol takes only the symbol data.
+// Selection padding and the outline belong to the built-in. Keep them non-enumerable so
+// copying the spec into a custom symbol takes only the symbol data.
 const PADDING = Symbol("padding");
+const OUTLINE = Symbol("outline");
 type Padding = Record<location.Outer, number> & {
   /** A valve keeps its full frame as a drag target while editing. */
   keepFrame?: boolean;
   /** Effects can reach beyond the body, so labels stay outside the full drawing. */
   effects?: boolean;
 };
+/** Outline is a line round the body of a symbol, in the units of its drawing. */
+export interface Outline {
+  path: string;
+  /** at is where the origin of the path sits in the drawing. */
+  at: xy.XY;
+  /** selectors match the shapes whose lines the path follows. */
+  selectors: string[];
+}
+// The corners of the box round a symbol that gives no outline.
+const BOX_RADIUS = 5;
 /** A built-in cycle deforms a part in its own coordinates. A stored spin or move
  * can only transform a part as a whole. */
 export interface Cycle {
@@ -262,9 +274,29 @@ export interface Cycle {
   };
 }
 
-type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
+type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding; [OUTLINE]?: Outline };
 
 export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];
+
+/**
+ * @returns the outline that spec gives its body, or else the box of its drawing. Null
+ * when the markup does not parse.
+ */
+export const outlineOf = (spec: Builtin): Outline | null => {
+  const own = spec[OUTLINE];
+  if (own != null) return own;
+  const dims = Region.measure(spec.drawing.markup);
+  if (dims == null) return null;
+  const { left = 0, top = 0, right = 0, bottom = 0 } = paddingOf(spec) ?? {};
+  const width = dims.width - left - right;
+  const height = dims.height - top - bottom;
+  const r = Math.min(BOX_RADIUS, width / 2, height / 2);
+  const corner = (x: number, y: number): string => `a${r} ${r} 0 0 1 ${x} ${y}`;
+  const path =
+    `M${r} 0h${width - 2 * r}${corner(r, r)}v${height - 2 * r}${corner(-r, r)}` +
+    `h${2 * r - width}${corner(-r, -r)}v${2 * r - height}${corner(r, -r)}Z`;
+  return { path, at: { x: left, y: top }, selectors: [] };
+};
 
 export interface BuiltinParams
   extends
@@ -274,6 +306,8 @@ export interface BuiltinParams
     > {
   /** padding is the space in the drawing used only to center it on its pipe. */
   padding?: Padding;
+  /** outline is the line round the body. It defaults to the box of the drawing. */
+  outline?: Outline;
   /** svg is the markup of the drawing. */
   svg: string;
   /**
@@ -299,6 +333,7 @@ export const createBuiltin = ({
   parts = [],
   scale = 1,
   padding,
+  outline,
   ...overrides
 }: BuiltinParams): Builtin => {
   const spec: Builtin = {
@@ -314,5 +349,6 @@ export const createBuiltin = ({
     strokeScaled: false,
   };
   if (padding != null) Object.defineProperty(spec, PADDING, { value: padding });
+  if (outline != null) Object.defineProperty(spec, OUTLINE, { value: outline });
   return spec;
 };

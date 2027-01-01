@@ -174,8 +174,8 @@
   happen, and the dialog says "A global record can use only global records." or "A
   project cannot use another project's records."
 - A channel or folder that a user creates with no folder picked goes at the top of the
-  open project. One created in a folder goes in the folder's tier. A task's channels
-  stay global.
+  open project. One created in a folder goes in the folder's tier. A new channel of a
+  task goes in the folder that its name gives, and with none it is global.
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.

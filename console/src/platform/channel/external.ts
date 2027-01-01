@@ -30,11 +30,13 @@ export {
   useFolders,
 } from "@/platform/channel/folders";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
+export { isBlocked } from "@/platform/channel/isBlocked";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { FolderMenu, MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/OperationFields";
 export { PathInput } from "@/platform/channel/PathInput";
 export { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";
+export * from "@/platform/channel/unitChoice";
 export { UnitUses } from "@/platform/channel/UnitUses";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";

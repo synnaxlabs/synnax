@@ -23,6 +23,11 @@
     border-bottom-right-radius: 0;
 }
 
+/* The light goes round the button and not its strip. */
+.pluto-symbol-button__light {
+    height: calc(100% - var(--pluto-symbol-strip-height));
+}
+
 /* A filled button is rounder than a field. */
 .pluto-symbol-strip.pluto-symbol-button__strip {
     border-radius: 0 0 var(--pluto-border-radius-small) var(--pluto-border-radius-small);

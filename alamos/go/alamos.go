@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,8 +21,8 @@
 // The Tracer (T) uses OpenTelemetry to provide tracing. It can also propagate tracing
 // information across RPC boundaries.
 //
-// The Reporter (R) allows for attaching metadata to the instrumentation, and is ideal
-// for recording the configuration of the application.
+// The Reporter (R) holds no metadata. A part that describes itself, such as with its
+// config, implements ReportProvider.
 package alamos
 
 // Instrumentation is the Alamos core data type, and represents a collection of
@@ -66,7 +66,7 @@ type Instrumentation struct {
 	L *Logger
 	// T records trace spans. A nil T records none.
 	T *Tracer
-	// R attaches reports (key-value metadata) to this instrumentation.
+	// R is the reporter of this instrumentation. It holds no reports.
 	R *Reporter
 	// Meta holds the key and the path of this instrumentation in the hierarchy.
 	Meta InstrumentationMeta

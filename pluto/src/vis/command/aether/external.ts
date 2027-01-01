@@ -9,3 +9,4 @@
 
 export * from "@/vis/command/aether/agree";
 export * from "@/vis/command/aether/check";
+export * from "@/vis/command/aether/wait";
