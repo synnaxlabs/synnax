@@ -7,4 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/ui/modal/Modal";
+package v4_test
+
+import (
+	"uuid"
+
+	v4 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	. "github.com/synnaxlabs/synnax/pkg/service/testutil"
+)
+
+var _ = DescribeNameMigration(
+	v4.NameMigration,
+	"Project",
+	func(name string) *v4.Project {
+		return &v4.Project{Key: uuid.New(), Name: name}
+	},
+	func(e *v4.Project) string { return e.Name },
+)

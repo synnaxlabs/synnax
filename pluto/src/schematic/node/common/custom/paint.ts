@@ -272,22 +272,38 @@ const enumerationKeys = (
     s.type === "enumeration" && s.enumeration != null ? [s.enumeration] : [],
   );
 
+// colorRefs returns each color that a look of spec or an entry of its states names.
+const colorRefs = (
+  looks: schematic.symbol.Look[],
+  enumerations: Iterable<enumeration.Enumeration>,
+): clientColor.Ref[] => [
+  ...looks.flatMap(({ stroke, fill }) =>
+    [stroke, fill].flatMap((paint) => (paint?.type === "color" ? [paint.value] : [])),
+  ),
+  ...[...enumerations].flatMap(({ entries }) =>
+    entries.flatMap(({ color }) => (color == null ? [] : [color])),
+  ),
+];
+
 /**
  * @returns the context that resolves the looks of spec, with no readings, or undefined
  * while the enumerations of its states load. An entry with no color draws nodeColor,
  * else the default color of a symbol. An enumeration that fails to load gives its
- * entries no color.
+ * entries no color. The caller renders again only for the named colors of the looks and
+ * the entries.
  */
 const usePaintContext = (
-  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+  spec: Pick<schematic.symbol.Spec, "states" | "looks"> | undefined,
   nodeColor?: color.Crude,
 ): Omit<PaintContext, "readings"> | undefined => {
-  const resolve = Color.useResolve();
   const t = Theming.use();
   const enumerations = useEnumerations(spec);
+  const refs = colorRefs(spec?.looks ?? [], enumerations?.values() ?? []);
+  const values = Color.useValues(refs);
   if (enumerations == null) return undefined;
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
   return {
-    resolve,
+    resolve: (ref) => colors.get(ref),
     enumerations,
     nodeColor: nodeColor == null ? undefined : color.construct(nodeColor),
     defaultColor: theme.symbolColor(t),
