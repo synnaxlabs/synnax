@@ -1441,11 +1441,9 @@ TEST(ProcessorTest, HoldKeepsLaterEnd) {
     });
     for (const auto &result: results)
         ASSERT_NIL_P(result);
-    const auto [held, err] = proc.execute(
-        make_gated_request(server->base_url(), "/long", 2)
-    );
-    ASSERT_OCCURRED_AS(err, errors::HELD_ERROR);
-    EXPECT_EQ(held.hold.value().remaining, 5 * x::telem::SECOND);
+    const auto held = proc.execute(make_gated_request(server->base_url(), "/long", 2));
+    ASSERT_OCCURRED_AS_P(held, errors::HELD_ERROR);
+    EXPECT_EQ(held.first.hold.value().remaining, 5 * x::telem::SECOND);
     EXPECT_EQ(server->received_requests().size(), 2);
 }
 

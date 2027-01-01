@@ -19,7 +19,7 @@
 #include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
-#include "driver/http/retryafter/retryafter.h"
+#include "driver/http/retry_after/retry_after.h"
 
 namespace driver::http {
 namespace {
@@ -321,7 +321,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
 void Processor::start_hold(CURL *handle, const std::string &base_url, Response &resp) {
     if (resp.status_code != 429 && resp.status_code != 503) return;
-    const auto wait = retryafter::parse(
+    const auto wait = retry_after::parse(
         header(handle, "Retry-After"),
         header(handle, "Date"),
         this->clock.wall()
