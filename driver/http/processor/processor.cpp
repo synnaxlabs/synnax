@@ -253,6 +253,7 @@ std::size_t Processor::header_callback(
     if (absl::StartsWithIgnoreCase(std::string_view(line, bytes), "HTTP/")) {
         auto *t = static_cast<ActiveTransfer *>(data);
         t->answered_after = t->stopwatch.elapsed();
+        curl_easy_getinfo(t->handle, CURLINFO_REDIRECT_COUNT, &t->answered_follows);
     }
     return bytes;
 }
@@ -261,6 +262,12 @@ std::pair<Response, x::errors::Error>
 Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     long status_code = 0;
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status_code);
+    long follows = 0;
+    curl_easy_getinfo(handle, CURLINFO_REDIRECT_COUNT, &follows);
+    // curl keeps the status of the response before a request that gets no answer. A
+    // refused redirect sends no such request.
+    if (follows > t.answered_follows && t.refused_origin.empty() && t.moved_to.empty())
+        status_code = 0;
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
@@ -496,6 +503,7 @@ bool Processor::log_in(const CURLcode code, ActiveTransfer &t) {
     t.stopwatch.reset();
     t.sent_after = x::telem::TimeSpan::ZERO();
     t.answered_after = x::telem::TimeSpan::ZERO();
+    t.answered_follows = 0;
     t.logged_in = true;
     t.response_body.clear();
     curl_easy_setopt(t.handle, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);

@@ -2163,6 +2163,53 @@ TEST(DigestTest, CutResponseAfterLoginIsTemporary) {
             }
 }
 
+/// @brief it should give no status code when the last request with the login gets no
+/// answer, since the 401 of an earlier request is not its answer.
+TEST(DigestTest, NoStatusWithNoAnswerToLogin) {
+    testutil::RawResponse stale{
+        .bytes = "HTTP/1.1 401 Unauthorized\r\n"
+                 "WWW-Authenticate: Digest realm=\"d\", nonce=\"n2\", "
+                 "algorithm=SHA-256, qop=\"auth\", stale=true\r\n"
+                 "Content-Length: 0\r\n\r\n",
+    };
+    for (const auto &answers:
+         {std::vector{challenge_answer()}, std::vector{challenge_answer(), stale}})
+        for (const bool idempotent: {false, true}) {
+            SCOPED_TRACE(std::to_string(answers.size()) + " answers");
+            testutil::HangupServer server(
+                testutil::Hangup::CLOSE,
+                {.answers = answers}
+            );
+            ASSERT_NIL(server.start());
+            auto req = make_request(server.base_url(), "/r", Method::POST);
+            req.idempotent = idempotent;
+            req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+            Processor proc;
+            const auto resp = ASSERT_OCCURRED_AS_P(
+                proc.execute(req),
+                errors::TEMPORARY_ERROR
+            );
+            EXPECT_TRUE(resp.sent);
+            EXPECT_EQ(resp.status_code, 0);
+        }
+}
+
+/// @brief it should give no status code when the request with the login times out.
+TEST(DigestTest, NoStatusWhenLoginTimesOut) {
+    auto route = run_route(Method::POST);
+    route.delay = 10 * x::telem::SECOND;
+    const auto server = serve_digest({route});
+    auto req = run_request(*server, Method::POST);
+    req.timeout = 300 * x::telem::MILLISECOND;
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(resp.status_code, 0);
+}
+
 /// @brief it should count the timeout of a request from its first try.
 TEST(DigestTest, TimeoutCoversBothTries) {
     auto route = run_route(Method::GET);

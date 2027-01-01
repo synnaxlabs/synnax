@@ -79,6 +79,8 @@ private:
         x::telem::TimeSpan sent_after;
         /// @brief time from start until the last response began.
         x::telem::TimeSpan answered_after;
+        /// @brief responses that led to another request before the last response began.
+        long answered_follows = 0;
         CURL *handle = nullptr;
         /// @brief scheme, host, and port of the request URL.
         std::string origin;
