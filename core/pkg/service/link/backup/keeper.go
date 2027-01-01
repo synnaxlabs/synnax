@@ -276,7 +276,7 @@ func (k *keeper) backUp(
 func (s *Service) claim(core uuid.UUID) (release func(), ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.downloading.Contains(core) {
+	if s.downloading.Contains(core) && core.Compare(core) != 0 {
 		return nil, false
 	}
 	s.downloading.Add(core)
