@@ -104,6 +104,17 @@ describe("UDP.Socket.useConnectModal", () => {
     expect(socket.remote).toBeUndefined();
   });
 
+  it("should keep a space at an end while a person types and save without it", async () => {
+    const { result, rack } = await openNew();
+    const name = uniqueName("udp");
+    const input = screen.getByPlaceholderText<HTMLInputElement>("Device name");
+    fireEvent.change(input, { target: { value: ` ${name} ` } });
+    expect(input.value).toBe(` ${name} `);
+    commitFieldInput(portInputs()[0], "5032");
+    const socket = await saveAndRetrieve(result, rack.key);
+    expect(socket.name).toBe(name);
+  });
+
   it("should test the addresses as the socket stores them", async () => {
     const { rack } = await openNew();
     const name = screen.getByPlaceholderText<HTMLInputElement>("Device name").value;

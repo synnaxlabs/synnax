@@ -63,7 +63,6 @@ const Properties = () => (
       />
       <Task.Fields.NaNFill />
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 
@@ -278,6 +277,7 @@ const Endpoints: FC<EndpointsProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     sources: root.config.endpoints,
     sourceOf: (ep) => (readsICD(ep) ? ep : null),
@@ -495,12 +495,11 @@ const Endpoints: FC<EndpointsProps> = ({
           prior.bindings.length > 0
             ? added.filter((f) => f.key !== time)
             : ICD.fieldsToBind(added, time);
-        ctx.set(
-          path,
-          toBind.reduce<icd.ReadMessage>((r, f) => ICD.withRead(r, f.key, true), {
-            ...prior,
-            time,
-          }),
+        readFields(
+          key,
+          read,
+          toBind.map((f) => f.key),
+          time,
         );
         tree.expand(key);
       }

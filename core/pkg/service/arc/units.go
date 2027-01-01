@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,17 +59,17 @@ func (s *Service) AdoptUnits(
 	if len(first) == 0 {
 		return nil
 	}
-	arcs, err := s.users(ctx, tx, slices.Collect(maps.Keys(first))...)
+	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(first))...)
 	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
-	for _, a := range arcs {
-		b := a.Base()
+	for _, u := range users {
+		b := u.arc.Base()
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(b.Units, w.held.all(b), first)
+		units := channel.IgnoreUnits(b.Units, u.channels, first)
 		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
@@ -87,13 +87,13 @@ func (s *Service) KeepUnits(
 	move channel.UnitMove,
 	keep func(holder gorp.Target) bool,
 ) error {
-	arcs, err := s.users(ctx, tx, key)
+	users, err := s.unitUsers(ctx, tx, key)
 	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
-	for _, a := range arcs {
-		b := a.Base()
+	for _, u := range users {
+		b := u.arc.Base()
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
@@ -248,10 +248,7 @@ func (s *Service) analyzeUnits(
 	case GraphSource:
 		_, found = graph.Analyze(ctx, src.Graph, scope.root)
 	}
-	if found == nil {
-		return nil, nil
-	}
-	return *found, nil
+	return lo.FromPtr(found), nil
 }
 
 // unitChanges returns what differs in after, the diagnostics of a source with other

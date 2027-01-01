@@ -38,12 +38,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Server.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Server.Select />;
 
 const WRITE_METHODS: readonly xhttp.Method[] = ["POST", "PUT", "PATCH"];
 
@@ -112,7 +107,6 @@ const useGiveRequest = (): ((icdKey: icd.Key, message: icd.Message) => void) => 
 const duplicate = (ep: WriteEndpoint): WriteEndpoint => ({
   ...ep,
   key: id.create(),
-  message: ep.message == null ? undefined : ICD.Write.unbind(ep.message),
 });
 
 interface DetailsProps {

@@ -638,6 +638,10 @@ struct ReadBinding {
     std::optional<::synnax::scale::Key> scale;
     /// @brief raw says where the task saves the readings, if it does.
     std::optional<::synnax::scale::RawReadings> raw;
+    /// @brief name is the path of the channel that a deploy creates for the field, such
+    /// as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+    /// in a dot, gives the channel its default name.
+    std::string name = "";
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1016,6 +1020,10 @@ struct ChannelWriteBinding : public WriteBaseBinding {
     /// for the field. Absent takes float64 for a scaled field and the default of the
     /// field's kind for any other. The Core ignores it once the channel exists.
     std::optional<::x::telem::DataType> data_type;
+    /// @brief name is the path of the command channel that a deploy creates for the
+    /// field, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+    /// path that ends in a dot, gives the channel its default name.
+    std::string name = "";
 
     static ChannelWriteBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

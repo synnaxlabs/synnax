@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, type record, TimeSpan, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -87,6 +87,15 @@ const numberSource = () => {
   };
 };
 
+const boxed = (b: box.Box): record.Unknown => ({ box: b });
+
+const ring = (b: box.Box): record.Unknown => ({
+  position: box.topLeft(b),
+  track: { variant: "round", shape: "two_thirds" },
+  size: "small",
+  scale: { bands: [], smooth: false },
+});
+
 describe("diagram render counts", () => {
   specTextRedraws({
     mount,
@@ -113,11 +122,11 @@ describe("diagram render counts", () => {
 
   // Each element asks for a frame with its own key, so the frame clears only near it.
   it.each([
-    [value.Value.TYPE, numberSource],
-    [stringValue.StringValue.TYPE, stringSource],
-    [gauge.Gauge.TYPE, numberSource],
-    [scale.Scale.TYPE, numberSource],
-  ])("should clear only near a %s that changes", (type, source) => {
+    [value.Value.TYPE, numberSource, boxed],
+    [stringValue.StringValue.TYPE, stringSource, boxed],
+    [gauge.Gauge.TYPE, numberSource, ring],
+    [scale.Scale.TYPE, numberSource, boxed],
+  ])("should clear only near a %s that changes", (type, source, place) => {
     const m = mountCanvas({
       region: REGION,
       registry: {
@@ -133,11 +142,11 @@ describe("diagram render counts", () => {
     m.stack.driver.update(path, diagram.Diagram.TYPE, STATE);
     const changed = source();
     m.stack.driver.update([...path, "changed"], type, {
-      box: box.construct(0, 0, 100, 100),
+      ...place(box.construct(0, 0, 100, 100)),
       telem: changed.telem,
     });
     m.stack.driver.update([...path, "other"], type, {
-      box: other,
+      ...place(other),
       telem: source().telem,
     });
     m.frame();

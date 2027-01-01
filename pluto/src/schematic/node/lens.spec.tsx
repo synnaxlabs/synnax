@@ -145,4 +145,13 @@ describe("Node lens facts", () => {
       expect(await isFaded("active", variant, { channel: NO_DATA })).toBe(false);
     },
   );
+
+  it.each<Node.Variant>(["gauge", "scale"])(
+    "should keep a %s out of its limits bright under the active lens",
+    async (variant) => {
+      const high = { key: "high", threshold: 30, color: "#ff0000", flashing: false };
+      const redline = { bands: [{ ...high, normal: false }], smooth: false };
+      expect(await isFaded("active", variant, { channel: STATE, redline })).toBe(false);
+    },
+  );
 });

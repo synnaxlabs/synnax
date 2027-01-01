@@ -53,7 +53,7 @@ const scaleZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is the name of the scale. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** rawUnit is the unit of the raw readings that the scale takes, such as V. */
   rawUnit: z.string().default(""),
   /** scaledUnit is the unit of the scaled values that the scale gives, such as psi. */
@@ -111,7 +111,7 @@ const cursorZSchema = z.object({
   /** key is the key of the scale at the position. */
   key: keyZ,
   /** name is the name of the scale at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

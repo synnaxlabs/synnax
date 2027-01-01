@@ -2845,6 +2845,10 @@ type ReadBinding struct {
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 	// Raw says where the task saves the readings, if it does.
 	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
+	// Name is the path of the channel that a deploy creates for the field, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
+	Name string `json:"name" msgpack:"name"`
 }
 
 // ReadMessage reads one message of an ICD.
@@ -3175,6 +3179,10 @@ type ChannelWriteBinding struct {
 	// field. Absent takes float64 for a scaled field and the default of the field's
 	// kind for any other. The Core ignores it once the channel exists.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Name is the path of the command channel that a deploy creates for the field, such
+	// as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends
+	// in a dot, gives the channel its default name.
+	Name string `json:"name" msgpack:"name"`
 }
 
 func (ChannelWriteBinding) isWriteBindingVariant() {}

@@ -25,7 +25,8 @@ const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const HORIZONTAL = box.construct({ x: 0, y: 0 }, { width: 200, height: 60 });
 
-const GUTTER = scale.gutter({ showScale: true });
+// The room beside the bar for the ticks and their labels.
+const GUTTER = 26;
 
 const ACCENT = color.construct("#00ff00");
 
@@ -550,10 +551,14 @@ describe("scale/aether/Scale", () => {
   });
 
   describe("gutter", () => {
-    it("should reserve room only for a scale drawn inside the box", () => {
-      expect(GUTTER).toBeGreaterThan(0);
-      expect(scale.gutter({ showScale: false })).toEqual(0);
-      expect(scale.gutter({ showScale: true, externalScale: true })).toEqual(0);
+    it("should give the bar the whole box when the scale is outside it", () => {
+      const { recorder } = setup({
+        externalScale: true,
+        showCaret: false,
+        color: ACCENT,
+      });
+      const [, , width] = fillRegions(recorder)[0] as number[];
+      expect(width).toEqual(box.width(BOX));
     });
 
     it("should shrink the bar by the gutter beside it", () => {

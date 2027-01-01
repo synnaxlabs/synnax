@@ -21,41 +21,40 @@ import {
   type SendFieldProps,
   SetButton,
 } from "@/vis/command/Field";
-import { useDraft } from "@/vis/command/useDraft";
+import type { Draft } from "@/vis/command/useDraft";
 import { Options } from "@/vis/options";
 
-export interface SelectFieldProps extends SendFieldProps<number> {
+export interface SelectFieldProps extends Omit<SendFieldProps<number>, "draft"> {
+  /** draft holds the key of the option that the field shows. */
+  draft: Draft<string>;
   options: Options.State[];
-  /** value is the key of the last sent option, or null when none is known. */
-  value?: string | null;
 }
 
 const DIALOG_PROPS: Dialog.DialogProps = {
   className: CSS.BE("command-select", "dialog"),
 };
 
-/** SelectField picks one of several states and sends its value to a command channel. */
+/**
+ * SelectField picks one of several states and sends its value to a command channel. Its
+ * Set button shows only while a pick waits.
+ */
 export const SelectField = ({
   options,
-  value = null,
+  draft,
   onSend,
   onClickDelay,
   size,
   level,
   disabled,
-  compact = false,
   className,
   children,
   ...rest
 }: SelectFieldProps): ReactElement => {
-  const draft = useDraft(value);
   const matched = options.find((o) => o.key === draft.value);
-  // A compact field shows Set only for an edit, so a repeat of the last option counts.
-  const dirty = draft.dirty || (compact && draft.staged);
   return (
     <Field
       {...rest}
-      dirty={dirty}
+      dirty={draft.dirty}
       disabled={disabled}
       className={CSS.cls(CSS.B("command-select"), className)}
     >
@@ -76,7 +75,7 @@ export const SelectField = ({
             </Select.Item>
           ))}
         </Select.Simple>
-        {(!compact || dirty) && (
+        {draft.dirty && (
           <SetButton
             size={size}
             level={level}

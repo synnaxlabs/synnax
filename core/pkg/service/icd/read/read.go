@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -432,7 +432,7 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 // claimRaw takes key for the raw readings of writer, as claim does.
 func (c Checker) claimRaw(key channel.Key, writer string, path []string) error {
 	c.raw.Add(key)
-	return c.claim(key, rawOf(writer), path)
+	return c.claim(key, "raw readings of "+writer, path)
 }
 
 // Tag checks the channels of t and claims them. takes reports whether a channel of a
@@ -492,9 +492,6 @@ func (c Checker) checkRawTime(key channel.Key, raw icdv0.Channel) error {
 		raw.Name, ch.Name,
 	)
 }
-
-// rawOf names the raw readings of writer, a field or tag, in an error.
-func rawOf(writer string) string { return "raw readings of " + writer }
 
 // describe names ch and its data type in an error.
 func describe(ch icdv0.Channel) string {
