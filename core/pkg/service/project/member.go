@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -228,4 +228,32 @@ func TopParentProject(top *resource.ID, t resource.Type) (*Key, error) {
 		return nil, err
 	}
 	return &k, nil
+}
+
+// Move moves the entries of table with keys that are not in p into p, through tx, and
+// returns the keys of the entries it moved. field returns the project field of an
+// entry.
+func Move[K gorp.Key, E gorp.Entry[K]](
+	ctx context.Context,
+	tx gorp.Tx,
+	table *gorp.Table[K, E],
+	p Key,
+	keys []K,
+	field func(e E) **Key,
+) ([]K, error) {
+	var moved []K
+	err := table.NewUpdate().
+		Where(gorp.And(
+			gorp.MatchKeys[K, E](keys...),
+			gorp.Match(func(_ gorp.Context, e E) (bool, error) {
+				return *field(e) == nil || **field(e) != p, nil
+			}),
+		)).
+		Change(func(_ gorp.Context, e E) E {
+			moved = append(moved, e.GorpKey())
+			*field(e) = &p
+			return e
+		}).
+		Exec(ctx, tx)
+	return moved, err
 }

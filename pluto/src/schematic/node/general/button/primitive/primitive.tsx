@@ -10,6 +10,7 @@
 import "@/schematic/node/general/button/button.css";
 
 import type { schematic } from "@synnaxlabs/client";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import type { color } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEventHandler, ReactElement } from "react";
 
@@ -29,6 +30,8 @@ interface ButtonProps extends Partial<
   fillColor?: color.Crude;
   className?: string;
   disabled?: boolean;
+  /** state is what the device reports. A button without one has no strip. */
+  state?: { color?: color.Crude };
   onClick?: MouseEventHandler<HTMLButtonElement>;
   onMouseDown?: MouseEventHandler<HTMLButtonElement>;
   onMouseUp?: () => void;
@@ -45,14 +48,19 @@ export const Button = ({
   size = "medium",
   mode = "fire",
   onClickDelay,
-  disabled,
+  disabled = false,
+  state,
 }: ButtonProps): ReactElement => {
+  const t = Theming.use();
   const style: CSSProperties = {
     textAlign: label == null ? undefined : Label.TEXT_ALIGNS[label.align],
     maxInlineSize: label?.maxInlineSize,
   };
   return (
-    <Primitive.Div orientation={orientation}>
+    <Primitive.Div
+      orientation={orientation}
+      className={CSS.cls(state != null && Primitive.STRIPPED_CLASS)}
+    >
       <BaseButton.Button
         className={CSS.B("symbol-button")}
         style={style}
@@ -69,6 +77,13 @@ export const Button = ({
       >
         {text}
       </BaseButton.Button>
+      {state != null && (
+        <Primitive.ControlStrip
+          className={CSS.BE("symbol-button", "strip")}
+          value={state.color}
+          strokeColor={disabled ? undefined : (fillColor ?? t.colors.primary.z)}
+        />
+      )}
       <Handle.Rectangle
         orientation={orientation}
         left={0}

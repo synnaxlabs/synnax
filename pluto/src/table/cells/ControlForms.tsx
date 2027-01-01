@@ -78,6 +78,12 @@ export const ButtonForm = (props: FormProps): ReactElement => {
         <Form.TextField path={buttonPath.label} label="Label" padHelpText={false} />
       }
     >
+      <Command.StateSection>
+        <Enumeration.Field
+          path={buttonPath.enumeration}
+          draftName={CONTROL_NAMES.button}
+        />
+      </Command.StateSection>
       <Form.Section title="Command">
         <Command.ChannelField />
       </Form.Section>
@@ -90,18 +96,31 @@ export const ButtonForm = (props: FormProps): ReactElement => {
         {/* A momentary button acts for as long as it is held, so it has no delay. */}
         {mode !== "momentary" && <Command.DelayField />}
       </Form.Section>
+      <Form.Section title="Staleness">
+        <Staleness.TimeoutField />
+      </Form.Section>
     </ControlForm>
   );
 };
 
+interface SettableFormProps extends ControlFormProps {
+  /** The fields after the command channel. */
+  commandFields?: ReactNode;
+}
+
 /**
  * The form of a control that follows a state. The children go after the state channel.
  */
-export const SettableForm = ({ children, ...rest }: ControlFormProps): ReactElement => (
+export const SettableForm = ({
+  commandFields,
+  children,
+  ...rest
+}: SettableFormProps): ReactElement => (
   <ControlForm {...rest}>
     <Command.StateSection>{children}</Command.StateSection>
     <Form.Section title="Command">
       <Command.ChannelField />
+      {commandFields}
       <Command.DelayField />
     </Form.Section>
     <Form.Section title="Staleness">
@@ -113,6 +132,7 @@ export const SettableForm = ({ children, ...rest }: ControlFormProps): ReactElem
 export const SetpointForm = (props: FormProps): ReactElement => (
   <SettableForm
     {...props}
+    commandFields={<Command.StepField />}
     appearance={
       <>
         <Command.UnitsField />
