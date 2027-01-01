@@ -227,7 +227,7 @@ move to a second ring around the color.
 | You see                      | It means                                                                    |
 | ---------------------------- | --------------------------------------------------------------------------- |
 | An arrow in place of a line  | The value is past the end of the range. The number is still the true value. |
-| A faded ring and number      | The data is old: no sample arrived within the **Timeout** of the symbol.    |
+| A clock indicator            | The data is old: no sample arrived within the **Timeout** of the symbol.    |
 | An empty ring and two dashes | No sample has arrived yet.                                                  |
 
 To lay a scale down, select it and click its rotate button. To change its length, drag
@@ -713,8 +713,8 @@ number shows. With no units, a rate with a range of 0 to 100 shows `%`.
 
 <Note.Note variant="info">
   A symbol is stale when no new sample has arrived within the timeout. A stale symbol
-  shows a clock indicator and keeps its colors. A gauge or a scale also fades. Give it a
-  timeout longer than the longest gap you expect between changes.
+  shows a clock indicator and keeps its colors. Give it a timeout longer than the
+  longest gap you expect between changes.
 </Note.Note>
 
 ### Control tab

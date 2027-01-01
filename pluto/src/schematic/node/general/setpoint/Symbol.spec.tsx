@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ describe("Setpoint.Symbol", () => {
     expect(await readoutTag(Wrapper, createNode({ size: "large" }))).toBe("H4");
   });
 
-  // A setpoint with no data stays blank, as a readout with no data does not.
+  // With no data the reported value stays blank, as a readout does not.
   it("should send an empty placeholder to its readback", async () => {
     const placeholders: string[] = [];
     class Probe extends value.Value {
