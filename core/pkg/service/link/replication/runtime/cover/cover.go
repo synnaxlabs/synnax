@@ -202,7 +202,7 @@ func (c *Coverage) Lose(
 		return false
 	}
 	if crosses {
-		if !c.isRead || c.policies.Seq < c.changed {
+		if !c.isRead {
 			c.undecided = append(c.undecided, undecided{
 				channel: key, timeRange: tr, end: end, from: c.changed,
 			})
