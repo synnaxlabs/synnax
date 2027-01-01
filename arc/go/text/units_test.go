@@ -457,6 +457,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("a factor that a variable takes",
 			"func f() {\n    v f64 psi $= 1psi\n    v *= p_bar\n}\nplain -> f()",
 			"p_bar converts from bar to psi"),
+		Entry("the result of a compound product",
+			"func f() {\n    v f64 psi $= 1psi\n    v *= 50pct\n}\nplain -> f()",
+			"the value for 'v' converts from psi·% to psi"),
 	)
 
 	DescribeTable("Should report no conversion of",

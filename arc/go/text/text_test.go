@@ -1149,6 +1149,8 @@ var _ = Describe("Text", func() {
 				"xs := [5psi]\nys := xs * 1Pa", 1),
 			Entry("a comparison by a factor that is not whole",
 				"xs := [5psi]\nbs := xs > 1Pa", 1),
+			Entry("a compound product by a factor that is not whole",
+				"xs := [5psi]\nxs *= 50pct", 1),
 			Entry("a series by a factor that is not whole",
 				"xs := [5psi]\nps := [5Pa]\nys := xs + ps", 1),
 			Entry("a write to a larger unit",

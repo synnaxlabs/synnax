@@ -137,6 +137,36 @@ var _ = Describe("Units of a calculation", func() {
 			"f_n * 1000mm + e_j -> out", "N·m", 100.0),
 	)
 
+	DescribeTable("Should convert the result of a compound calculation",
+		func(
+			ctx SpecContext,
+			declaration, target, op, value, result string,
+			expected float64,
+		) {
+			for _, line := range []string{
+				target + " " + op + "= " + value,
+				target + " = " + target + " " + op + " " + value,
+			} {
+				source := "func f(p f64 psi) f64 {\n" + declaration + "\n" + line +
+					"\nreturn f64(" + result + ")\n}\nf(p_psi) -> out"
+				Expect(write(ctx, source, "")).To(Equal(expected), line)
+			}
+		},
+		Entry("a percent of a value", "x := p", "x", "*", "50pct", "x", 25.0),
+		Entry("a value over a percent", "x := p", "x", "/", "50pct", "x", 100.0),
+		Entry("a percent of an integer", "x := 5psi", "x", "*", "50pct", "x", 2.0),
+		Entry("a percent of a narrow integer",
+			"x i8 psi := 2psi", "x", "*", "50pct", "x", 1.0),
+		Entry("a percent of a percent", "x := 50pct", "x", "*", "50pct", "x", 25.0),
+		Entry("a percent of a stateful variable",
+			"x f64 psi $= 50psi", "x", "*", "50pct", "x", 25.0),
+		Entry("a percent of a series", "x := [p]", "x", "*", "50.0pct", "x[0]", 25.0),
+		Entry("a percent of an element",
+			"x := [p]", "x[0]", "*", "50pct", "x[0]", 25.0),
+		Entry("a ratio of two units", "x := p", "x", "*", "50cm / 1m", "x", 25.0),
+		Entry("a value with no unit", "x := p", "x", "*", "2", "x", 100.0),
+	)
+
 	DescribeTable("Should compile to the same code as with no units",
 		func(ctx SpecContext, source, p, t string) {
 			compile := func(p, t string) []byte {

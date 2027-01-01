@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -279,6 +279,35 @@ func compileCompoundValue(
 	return exprType, elem, nil
 }
 
+// compileCompoundResult compiles the value that op joins to the target on the stack. It
+// leaves the result in the type and the unit of the target.
+func compileCompoundResult(
+	ctx context.Context[parser.IAssignmentContext],
+	op string,
+	target types.Type,
+) error {
+	value, calc, err := compileCompoundValue(ctx, op, target)
+	if err != nil {
+		return errors.Wrap(err, "failed to compile value expression")
+	}
+	elem := target.Unwrap()
+	switch {
+	case target.Kind == types.KindSeries:
+		err = ctx.Resolver.EmitSeriesArithmetic(
+			ctx.Writer, ctx.WriterID, op, elem, value.Kind != types.KindSeries,
+		)
+	case elem.Kind == types.KindString && op == "+":
+		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
+	default:
+		err = expression.EmitScalarArithmetic(ctx, op, calc, elem)
+	}
+	if err != nil {
+		return err
+	}
+	unit := expression.ResultUnit(op, elem.Unit, value.Unwrap().Unit, elem.Unit)
+	return expression.EmitCast(ctx, types.WithUnit(target, unit), target)
+}
+
 // compileIndexedCompoundAssignment handles indexed compound assignment statements
 // (series[i] += value).
 //
@@ -309,20 +338,8 @@ func compileIndexedCompoundAssignment(
 	ctx.Resolver.EmitSeriesIndex(ctx.Writer, ctx.WriterID, elemType)
 	// Stack: [handle, index, current_value]
 
-	_, calc, err := compileCompoundValue(ctx, op, elemType)
-	if err != nil {
-		return errors.Wrap(err, "failed to compile value expression")
-	}
-	// Stack: [handle, index, current_value, expr_value]
-
-	if elemType.Kind == types.KindString && op == "+" {
-		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
-	} else {
-		if err = expression.EmitScalarArithmetic(
-			ctx, op, calc, elemType,
-		); err != nil {
-			return err
-		}
+	if err := compileCompoundResult(ctx, op, elemType); err != nil {
+		return err
 	}
 	// Stack: [handle, index, new_value]
 
@@ -348,18 +365,7 @@ func compileSeriesCompoundAssignment(
 
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	exprType, _, err := compileCompoundValue(ctx, op, varType)
-	if err != nil {
-		return errors.Wrap(err, "failed to compile value expression")
-	}
-	isScalar := exprType.Kind != types.KindSeries
-	if err = ctx.Resolver.EmitSeriesArithmetic(
-		ctx.Writer,
-		ctx.WriterID,
-		op,
-		elemType,
-		isScalar,
-	); err != nil {
+	if err := compileCompoundResult(ctx, op, varType); err != nil {
 		return err
 	}
 
@@ -402,19 +408,9 @@ func compileCompoundAssignment(
 	op := compoundOpToString(compoundOp)
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	_, calc, err := compileCompoundValue(ctx, op, varType)
-	if err != nil {
+	if err := compileCompoundResult(ctx, op, varType); err != nil {
 		return err
 	}
-
-	if varType.Kind == types.KindString && op == "+" {
-		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
-	} else {
-		if err = expression.EmitScalarArithmetic(ctx, op, calc, varType); err != nil {
-			return err
-		}
-	}
-
 	return emitCompoundStore(ctx, scope)
 }
 

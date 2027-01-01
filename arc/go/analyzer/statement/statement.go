@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
@@ -1895,37 +1896,20 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	source, target types.Type,
 ) bool {
-	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
+	if divides := op.SLASH_ASSIGN() != nil; divides || op.STAR_ASSIGN() != nil {
 		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
+		operator := lo.Ternary(divides, parser.ArcLexerSLASH, parser.ArcLexerSTAR)
+		to := target.Unwrap().Unit
+		unit := atypes.OperatorUnit(ctx.Config, operator, to, source.Unwrap().Unit)
+		source = types.WithUnit(source, unit)
+		if types.WriteConverts(unit, to) {
+			// The result of op converts, and not expr.
+			expr = nil
+		}
 	}
-	_, ok := checkUnits(
-		ctx,
-		varScope.Name,
-		declaration,
-		expr,
-		compoundSource(ctx.Config, op, source, target),
-		target,
-	)
+	_, ok := checkUnits(ctx, varScope.Name, declaration, expr, source, target)
 	return ok
-}
-
-// compoundSource returns value in the unit of the result that op writes to target.
-func compoundSource(
-	cfg parser.Config,
-	op parser.ICompoundOpContext,
-	value, target types.Type,
-) types.Type {
-	operator := parser.ArcLexerSTAR
-	switch {
-	case op.STAR_ASSIGN() != nil:
-	case op.SLASH_ASSIGN() != nil:
-		operator = parser.ArcLexerSLASH
-	default:
-		return value
-	}
-	left, right := target.Unwrap().Unit, value.Unwrap().Unit
-	return types.WithUnit(value, atypes.OperatorUnit(cfg, operator, left, right))
 }
 
 // checkUnits applies the unit rules to a write of expr to the variable name.
