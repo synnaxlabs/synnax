@@ -223,8 +223,7 @@ func (h *fuzzHarness) cycle(
 }
 
 // isRuntimeDefect reports whether err comes from a Go panic that no program may cause.
-// A
-// WASM node reports a panic of its own Go code as text, and only a panic for too many
+// A WASM node reports a panic of its own Go code as text, and only a panic for too many
 // strings or series is the fault of the program.
 func isRuntimeDefect(err error) bool {
 	if _, ok := errors.AsType[runtime.Error](err); ok {
