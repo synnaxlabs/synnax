@@ -43,7 +43,7 @@ import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
 /** The height of the calculated kind in pixels, so a change of kind moves no field. */
-const FULL_HEIGHT = 654;
+const FULL_HEIGHT = 720;
 
 const path = Channel.formPath;
 const calculatedPath = Channel.calculatedFormPath;

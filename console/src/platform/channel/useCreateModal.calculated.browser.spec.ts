@@ -11,7 +11,14 @@ import { type channel, DataType, type group, type project } from "@synnaxlabs/cl
 import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -191,6 +198,18 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       body.style.height = "200px";
       body.style.flex = "none";
       expect(lines.map((line) => line.offsetHeight)).toEqual(heights);
+    });
+
+    it("should open at one place for every kind", async () => {
+      await resizePage(1280, 800);
+      const tops: string[] = [];
+      for (const kind of ["data", "calculated"] as const) {
+        await renderModalOpener(Channel.useCreateModal, [{ kind }], { client });
+        await screen.findByPlaceholderText("Channel name");
+        tops.push(getComputedStyle(getBySelector(document, ".lyra-modal")).top);
+        cleanup();
+      }
+      expect(tops[1]).toBe(tops[0]);
     });
 
     it("should give the editor the height of its line", async () => {
