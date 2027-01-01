@@ -258,11 +258,11 @@ export const Browser = <N extends BrowserNode>({
           message: `Some ${noun}s are missing`,
           description: result.warning,
         });
-      store.setItem(result.nodes);
-      if (result.children != null)
-        for (const nodes of result.children.values()) store.setItem(nodes);
       let additions = createTreeNodes(result.nodes, result.children);
       if (parent == null) {
+        store.setItem(result.nodes);
+        if (result.children != null)
+          for (const nodes of result.children.values()) store.setItem(nodes);
         loadedRef.current = new Set(result.children?.keys());
         setLoading(false);
         setTreeNodes(additions);
@@ -290,6 +290,18 @@ export const Browser = <N extends BrowserNode>({
         collectKeys([old], replaced);
         return node;
       });
+      // A kept child keeps its mark, and the entries under it stay in step with the
+      // tree.
+      store.setItem(
+        result.nodes.map((node) =>
+          kept.has(node.key)
+            ? { ...node, error: store.getItem(node.key)?.error }
+            : node,
+        ),
+      );
+      if (result.children != null)
+        for (const [key, nodes] of result.children)
+          if (!kept.has(key)) store.setItem(nodes);
       loadedRef.current = new Set([
         ...[...loadedRef.current].filter((key) => !replaced.has(key)),
         ...(result.warning == null ? [parent.key] : []),

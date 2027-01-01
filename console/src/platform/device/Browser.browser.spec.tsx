@@ -239,6 +239,33 @@ describe("Browser", () => {
     expect(browsed).toEqual(["", "tank", "valve", "tank"]);
   });
 
+  it("should keep the mark on a child when its parent loads again", async () => {
+    const answers: Record<string, Result[]> = {
+      "": [{ nodes: [{ key: "tank", name: "Tank" }] }],
+      tank: [
+        { nodes: [{ key: "valve", name: "Valve" }], warning: "Partial tank" },
+        { nodes: [{ key: "valve", name: "Valve" }] },
+      ],
+      valve: [
+        {
+          nodes: [{ key: "seal", name: "Seal", leaf: true }],
+          warning: "Partial valve",
+        },
+      ],
+    };
+    await renderBrowser(async (_, parent) => answers[parent?.key ?? ""].shift()!);
+    fireEvent.click(await screen.findByText("Tank"));
+    fireEvent.click(await screen.findByText("Valve"));
+    await screen.findByText("Seal");
+    expect(screen.getByLabelText("Partial valve")).toBeDefined();
+    fireEvent.click(screen.getByText("Tank"));
+    await waitFor(() => expect(screen.queryByText("Valve")).toBeNull());
+    fireEvent.click(screen.getByText("Tank"));
+    await waitFor(() => expect(screen.queryByLabelText("Partial tank")).toBeNull());
+    expect(items()).toEqual(["Tank", "Valve", "Seal"]);
+    expect(screen.getByLabelText("Partial valve")).toBeDefined();
+  });
+
   it("should load a node once when it opens again before it loads", async () => {
     const tank = Promise.withResolvers<Result>();
     const browsed: string[] = [];
