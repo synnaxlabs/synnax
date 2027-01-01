@@ -237,11 +237,38 @@ func (b *heldBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
+// lateReader waits before each read, as a slow line does.
+type lateReader struct {
+	io.Reader
+	wait time.Duration
+}
+
+// Read implements io.Reader.
+func (r *lateReader) Read(p []byte) (int, error) {
+	time.Sleep(r.wait)
+	return r.Reader.Read(p)
+}
+
 // serverRecorder is a recorder that a handler can use as the writer of a server.
 type serverRecorder struct{ *httptest.ResponseRecorder }
 
 // EnableFullDuplex does what the writer of a server does for HTTP/2.
 func (serverRecorder) EnableFullDuplex() error { return nil }
+
+// SetReadDeadline does nothing, as the recorder has no connection.
+func (serverRecorder) SetReadDeadline(time.Time) error { return nil }
+
+// deadlineRecorder records how long a handler gives the read of its request.
+type deadlineRecorder struct {
+	serverRecorder
+	bound time.Duration
+}
+
+// SetReadDeadline records the time left until deadline.
+func (r *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	r.bound = time.Until(deadline)
+	return nil
+}
 
 // readParts reads "first" of the answer to req, closes release, and reads the rest.
 func readParts(
@@ -439,6 +466,44 @@ var _ = Describe("Pass", func() {
 			Expect(string(first)).To(Equal("first"))
 			Expect(string(rest)).To(Equal("last"))
 		})
+
+	It("Should pass a body that takes longer than the read timeout of the server",
+		func(ctx SpecContext) {
+			const readTimeout = 50 * time.Millisecond
+			a.api = func(w http.ResponseWriter, r *http.Request) {
+				defer GinkgoRecover()
+				MustSucceed(w.Write(MustSucceed(io.ReadAll(r.Body))))
+			}
+			srv := httptest.NewUnstartedServer(pass)
+			srv.Config.ReadTimeout = readTimeout
+			// The default is the read timeout, which a busy machine can miss.
+			srv.Config.ReadHeaderTimeout = 10 * time.Second
+			srv.Start()
+			DeferCleanup(srv.Close)
+			address = srv.URL + "/pass/"
+			req := newRequest(ctx, http.MethodPost, "schematic/dispatch", "")
+			req.ContentLength = int64(len("first last"))
+			req.Body = io.NopCloser(io.MultiReader(
+				strings.NewReader("first "),
+				&lateReader{Reader: strings.NewReader("last"), wait: 4 * readTimeout},
+			))
+			got := send(req)
+			Expect(string(got.Body)).To(Equal("first last"))
+			Expect(got.StatusCode).To(Equal(http.StatusOK))
+		})
+
+	DescribeTable("Should bound only the read of a body",
+		func(ctx SpecContext, body string, bound time.Duration) {
+			w := &deadlineRecorder{
+				serverRecorder: serverRecorder{httptest.NewRecorder()},
+			}
+			pass(w, newRequest(ctx, http.MethodPost, "channel/retrieve", body))
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(w.bound).To(BeNumerically("~", bound, time.Second))
+		},
+		Entry("with a body", "{}", time.Minute),
+		Entry("without a body", "", time.Duration(0)),
+	)
 
 	Describe("To a Core of another minor release", func() {
 		reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
