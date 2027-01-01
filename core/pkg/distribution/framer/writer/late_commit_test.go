@@ -58,6 +58,7 @@ var _ = Describe("Late commits", func() {
 			Start:            90 * telem.SecondTS,
 			Authorities:      []control.Authority{auth},
 			EnableAutoCommit: new(autoCommit),
+			Sync:             new(true),
 		})))
 	}
 	committed := func(key channel.Key, first, last telem.TimeStamp) cesium.HistoryChange {
@@ -169,6 +170,7 @@ var _ = Describe("Late commits", func() {
 			Mode:             writer.ModePersistOnly,
 			TimeOf:           keys[0],
 			EnableAutoCommit: new(false),
+			Sync:             new(true),
 		})))
 		Expect(w.Write(clockedFrame(w, channel.Keys{derived}, 90, 91))).To(BeTrue())
 		Expect(commits).To(BeEmpty())
@@ -186,6 +188,7 @@ var _ = Describe("Late commits", func() {
 			TimeGroups:       []channel.Keys{keys, {other}},
 			Start:            90 * telem.SecondTS,
 			EnableAutoCommit: new(false),
+			Sync:             new(true),
 		})))
 		Expect(w.Write(clockedFrame(w, keys, 91, 92))).To(BeTrue())
 		Expect(w.Write(clockedFrame(w, channel.Keys{other}, 100))).To(BeTrue())
