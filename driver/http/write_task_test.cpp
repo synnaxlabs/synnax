@@ -2124,9 +2124,10 @@ TEST(HTTPWriteTask, GETOnReusedConnectionThatClosesIsNotResent) {
 TEST(HTTPWriteTask, RedirectedGETIsNotResent) {
     testutil::HangupServer server(
         testutil::Hangup::CLOSE,
-        {.answers = {
-             "HTTP/1.1 302 Found\r\nLocation: /new\r\nContent-Length: 0\r\n\r\n",
-         }}
+        {.answers = {{
+             .bytes = "HTTP/1.1 302 Found\r\nLocation: /new\r\n"
+                      "Content-Length: 0\r\n\r\n",
+         }}}
     );
     ASSERT_NIL(server.start());
     auto cfg = write_config({endpoint("GET", "/relay", 1)});
