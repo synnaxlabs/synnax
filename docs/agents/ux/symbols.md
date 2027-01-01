@@ -383,9 +383,9 @@
   empty, and an enumeration with no colors gives no strip. Rejected: the asked state in
   the strip, because it shows a command as a fact.
 - A button with a state always has its strip. With no enumeration, zero is Off and every
-  other value is On. Of a button, an entry other than zero with no color takes the
-  primary color, because the built-in On has none. A button with no state channel has no
-  strip.
+  other value is On. While no entry has a color, each entry other than zero takes the
+  primary color, because the built-in On has none. Once one entry has a color, an entry
+  with none leaves the strip empty. A button with no state channel has no strip.
 - A switch has no strip. Its track takes the color of On.
 - A color tints each surface of a field and colors each of its lines. The field and the
   reported value take 8% of it, over gray l1 and l0. A step button takes 20%, 30% under
