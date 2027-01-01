@@ -15,9 +15,9 @@ import { StaleBadge, type StaleBadgeProps } from "@/table/cells/StaleBadge";
 import { Problem } from "@/vis/problem";
 
 const NONE: channel.Key[] = [];
+const NO_CELLS: string[] = [];
 
-export interface ProblemsProps extends StaleBadgeProps {
-  cellKey: string;
+export interface CellProblems {
   /** The channel that the cell reads, or 0 for none. */
   channel?: channel.Key;
   stale?: boolean;
@@ -31,23 +31,21 @@ export interface ProblemsProps extends StaleBadgeProps {
   deleted?: channel.Key[];
 }
 
-/**
- * Tells the table what is wrong with a cell, and shows a clock in its corner while its
- * reading is stale. Render one in a cell at a time, directly in its content.
- */
-export const Problems = ({
-  cellKey,
-  channel = 0,
-  stale = false,
-  received = true,
-  unmatched = false,
-  unreadable = false,
-  deleted = NONE,
-  side,
-}: ProblemsProps): ReactElement | null => {
-  const read = primitive.isZero(channel) ? NONE : [channel];
+/** Tells the table what is wrong with the cells, which all have the same problems. */
+export const useProblems = (
+  cells: readonly string[],
+  {
+    channel = 0,
+    stale = false,
+    received = true,
+    unmatched = false,
+    unreadable = false,
+    deleted = NONE,
+  }: CellProblems,
+): void => {
+  const read = cells.length === 0 || primitive.isZero(channel) ? NONE : [channel];
   const missing = Problem.useMissing(received || unreadable ? NONE : read);
-  const report = Problem.useReport(cellKey, {
+  Problem.useSharedReport(cells, {
     name: "",
     stale: stale ? read : NONE,
     missing,
@@ -55,5 +53,25 @@ export const Problems = ({
     unreadable: unreadable ? read : NONE,
     deleted,
   });
-  return report.stale.length > 0 ? <StaleBadge side={side} /> : null;
+};
+
+export interface ProblemsProps extends StaleBadgeProps, CellProblems {
+  cellKey: string;
+  /** Whether the table reports the problems of the cell, so the cell must not. */
+  watched?: boolean;
+}
+
+/**
+ * Tells the table what is wrong with a cell, and shows a clock in its corner while its
+ * reading is stale. Render one in a cell at a time, directly in its content.
+ */
+export const Problems = ({
+  cellKey,
+  watched = false,
+  side,
+  ...problems
+}: ProblemsProps): ReactElement | null => {
+  useProblems(watched ? NO_CELLS : [cellKey], problems);
+  const { stale = false, deleted = NONE } = problems;
+  return stale && deleted.length === 0 ? <StaleBadge side={side} /> : null;
 };

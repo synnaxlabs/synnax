@@ -29,6 +29,8 @@ import { createCalculation } from "@/feature/channel/testutil";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { Logix } from "@/feature/logix";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
@@ -157,6 +159,26 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(await reply(shown))).toBeTruthy();
   });
 
+  // A scanner notifies its replies only once its rack has a device.
+  const createController = async (rack: rack.Key) =>
+    await client.logix.controllers.create({
+      rack,
+      name: uniqueName("controller"),
+      address: { host: "plc.local" },
+    });
+  const createModbusServer = async (rack: rack.Key) =>
+    await client.modbus.servers.create({
+      rack,
+      name: uniqueName("modbus_server"),
+      connection: { transport: "tcp", address: { host: "plc.local" } },
+    });
+  const createOPCUAServer = async (rack: rack.Key) =>
+    await client.opcua.servers.create({
+      rack,
+      name: uniqueName("opcua_server"),
+      connection: { endpoint: "opc.tcp://plc.local:4840" },
+    });
+
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
     ["CAN", can.SCAN_TYPE, async () => {}],
@@ -180,12 +202,15 @@ describe("Notifications.useForward", () => {
           brokers: [{ host: "localhost", port: 9092 }],
         }),
     ],
+    ["Allen-Bradley", Logix.Controller.SCANNER.scanType, createController],
+    ["Modbus", Modbus.Device.SCAN_TYPE, createModbusServer],
     ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
+    ["OPC UA", OPCUA.Device.SCAN_TYPE, createOPCUAServer],
     ["Serial", serial.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),
-      integrations: ["kafka"],
+      integrations: ["kafka", "logix"],
     });
     await connect(r.key);
     const create = async (type: string, internal: boolean): Promise<task.Task> =>

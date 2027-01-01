@@ -18,6 +18,7 @@
 
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/channel/json.gen.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -30,9 +31,9 @@
 namespace synnax::arc {
 
 inline Base Base::parse(x::json::Parser parser) {
-    return Base{
+    Base result{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .source = parser.has("source") ? parse_source(parser.child("source"))
                                        : Source{std::in_place_type<TextSource>},
         .folder = parser.field<std::optional<x::uuid::UUID>>("folder"),
@@ -49,6 +50,9 @@ inline Base Base::parse(x::json::Parser parser) {
             std::vector<::synnax::channel::UnitUse>{}
         ),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json Base::to_json() const {
@@ -132,7 +136,7 @@ inline x::json::json Calculation::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

@@ -88,7 +88,7 @@ func (a Account) DownloadPicture(ctx context.Context) ([]byte, error) {
 			return nil, err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, picture, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, picture, http.NoBody)
 	if err != nil {
 		return nil, err
 	}

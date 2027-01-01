@@ -24,8 +24,8 @@ import { ConnectFrame } from "@/platform/device/ConnectFrame";
 
 export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
   extends
-    Pick<Flux.UseFormReturn<Schema>, "form" | "save" | "status" | "variant">,
-    Pick<ConnectFooterProps, "reason" | "onCancel" | "onBack">,
+    Pick<Flux.UseFormReturn<Schema>, "form">,
+    ConnectFooterProps,
     Pick<Modal.FrameProps, "fullHeight">,
     PropsWithChildren {
   icon: Icon.ReactElement;
@@ -36,18 +36,20 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
 
 /**
  * The connect step of a device whose form has a `name` field. It renders the name
- * field above the sections in its children, and a footer that saves the form. Spread
- * the return value of the device's Flux form hook onto it.
+ * field above the sections in its children, and a footer that connects. Spread the
+ * return value of the hook from `createUseConnectForm` onto it.
  */
 export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   form,
-  save,
-  status,
   variant,
+  message,
+  testing,
   icon,
   title,
   namePlaceholder,
   reason,
+  onConnect,
+  onSaveAnyway,
   onCancel,
   onBack,
   fullHeight,
@@ -69,8 +71,10 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
     <ConnectFooter
       reason={reason}
       variant={variant}
-      message={status.description}
-      onConnect={() => save()}
+      message={message}
+      testing={testing}
+      onConnect={onConnect}
+      onSaveAnyway={onSaveAnyway}
       onCancel={onCancel}
       onBack={onBack}
     />
