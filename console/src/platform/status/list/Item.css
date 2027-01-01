@@ -36,14 +36,9 @@
     }
 }
 
-/* Each box around the tags can shrink, so they fold into a count before the name
-   truncates. */
+/* Each box around the tags can shrink, so the tags fold into a count. */
 .console-status__list-item-labels {
     display: flex;
     min-width: 0;
     overflow: hidden;
-
-    & > * {
-        min-width: 0;
-    }
 }
