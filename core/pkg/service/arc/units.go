@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -257,10 +257,7 @@ func analyzeSource(
 	case GraphSource:
 		_, found = graph.Analyze(ctx, src.Graph, root)
 	}
-	if found == nil {
-		return nil
-	}
-	return *found
+	return lo.FromPtr(found)
 }
 
 // unitChanges returns what differs in after, the diagnostics of a source with other

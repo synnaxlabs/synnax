@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package marshal
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
@@ -174,11 +174,11 @@ func renderTestCodecFile(
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse test template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, r.fo); err != nil {
+	content, err := plugin.Render(tmpl, r.fo)
+	if err != nil {
 		return nil, errors.Wrap(err, "failed to execute test template")
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // importsName reports whether an import in imports binds name.

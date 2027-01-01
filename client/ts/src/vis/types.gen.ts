@@ -79,14 +79,6 @@ export interface StalenessConfigZ extends StalenessConfigZSchema {}
 export const stalenessConfigZ: StalenessConfigZ = stalenessConfigZSchema;
 export interface StalenessConfig extends z.infer<typeof stalenessConfigZ> {}
 
-const buttonConfigZSchema = commandConfigZ.extend({
-  mode: buttonModeZ.default("fire"),
-});
-type ButtonConfigZSchema = typeof buttonConfigZSchema;
-export interface ButtonConfigZ extends ButtonConfigZSchema {}
-export const buttonConfigZ: ButtonConfigZ = buttonConfigZSchema;
-export interface ButtonConfig extends z.infer<typeof buttonConfigZ> {}
-
 const readoutConfigZSchema = numericTelemConfigZ.extend(stalenessConfigZ.shape).extend({
   enumeration: zod.nullToUndefined(enumeration.keyZ),
   units: z.string().default(""),
@@ -128,8 +120,18 @@ export interface SelectConfigZ extends SelectConfigZSchema {}
 export const selectConfigZ: SelectConfigZ = selectConfigZSchema;
 export interface SelectConfig extends z.infer<typeof selectConfigZ> {}
 
+const buttonConfigZSchema = settableConfigZ.extend({
+  mode: buttonModeZ.default("fire"),
+  enumeration: zod.nullToUndefined(enumeration.keyZ),
+});
+type ButtonConfigZSchema = typeof buttonConfigZSchema;
+export interface ButtonConfigZ extends ButtonConfigZSchema {}
+export const buttonConfigZ: ButtonConfigZ = buttonConfigZSchema;
+export interface ButtonConfig extends z.infer<typeof buttonConfigZ> {}
+
 const setpointConfigZSchema = settableConfigZ.extend({
   units: z.string().default(""),
+  step: zod.nullToUndefined(z.number().gt(0)),
 });
 type SetpointConfigZSchema = typeof setpointConfigZSchema;
 export interface SetpointConfigZ extends SetpointConfigZSchema {}
