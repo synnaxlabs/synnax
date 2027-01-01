@@ -47,6 +47,7 @@ import {
 } from "@/feature/channel/explorer/Heading";
 import { Line } from "@/feature/channel/explorer/Line";
 import { NoChannels } from "@/feature/channel/NoChannels";
+import { useHeld } from "@/feature/channel/useHeld";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -179,13 +180,6 @@ const GroupingSelect = ({
     ))}
   </Select.Simple>
 );
-
-/** @returns the last answer while the query for the next one is under way. */
-const useHeld = <T,>(data: T | undefined): T | undefined => {
-  const [held, setHeld] = useState(data);
-  if (data !== undefined && data !== held) setHeld(data);
-  return data ?? held;
-};
 
 const NONE: channel.Channel[] = [];
 
