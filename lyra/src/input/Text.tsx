@@ -129,16 +129,19 @@ export const Text = ({
   // Set by an Esc, so no blur commits until the next edit.
   const discardedRef = useRef(false);
   const internalRef = useRef<HTMLInputElement>(null);
-  const focusedRef = useRef(false);
+  // True from when the window leaves with the focus in the input until the next press or
+  // key, since the focus comes back with the window.
+  const windowLeftRef = useRef(false);
+  // Whether the release of the press under way selects the text.
+  const pressSelectsRef = useRef(false);
   // A focus with no pointer has no mouse up to select the text.
   useEffect(() => {
     if (!autoFocus || !selectOnFocus) return;
     internalRef.current?.select();
-    focusedRef.current = true;
   }, []);
 
   const handleBlur = (e: React.FocusEvent<HTMLInputElement>): void => {
-    focusedRef.current = false;
+    windowLeftRef.current = document.activeElement === e.currentTarget;
     let committed: string | null = null;
     // Only the user's edit commits, so a change from elsewhere while focused stays.
     if (resetOnBlurIfEmpty && e.target.value.trim() === "")
@@ -171,37 +174,37 @@ export const Text = ({
     cachedFocusRef.current = e.target.value;
   };
 
-  // Selects the text at the press that focuses the input, and at no later one.
-  const selectOnPress = (): boolean => {
-    if (!selectOnFocus || focusedRef.current) return false;
-    focusedRef.current = true;
-    internalRef.current?.select();
-    return true;
-  };
-
   // Start and end content ignore the pointer, and a textarea leaves slack around
   // itself, so a press on the frame focuses the input. Preventing the default keeps
   // the press from first moving focus to the body. A button in a slot, or in a dialog
   // that it opens, keeps its own press.
   const handleFrameMouseDown = (e: React.MouseEvent<HTMLDivElement>): void => {
-    if (disabled || internalRef.current == null || e.target === internalRef.current)
-      return;
+    const input = internalRef.current;
+    if (disabled || input == null) return;
+    const selects =
+      selectOnFocus && (document.activeElement !== input || windowLeftRef.current);
+    windowLeftRef.current = false;
+    pressSelectsRef.current = selects && e.target === input;
+    if (e.target === input) return;
     if (!(e.target instanceof Element)) return;
     if (e.target.closest(`.${CSS.B("btn")}`) !== e.currentTarget) return;
     e.preventDefault();
-    internalRef.current?.focus();
-    // The mouse up lands on the frame, so the input never gets one.
-    selectOnPress();
+    input.focus();
+    if (selects) input.select();
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLInputElement>): void => {
     // This looks hacky, but it's the only way to consistently select the text
     // after the focus event. Chromium keeps the selection of a blurred input. By
     // default, the release of a press on selected text clears it.
-    if (selectOnPress()) e.preventDefault();
+    if (!pressSelectsRef.current) return;
+    pressSelectsRef.current = false;
+    e.currentTarget.select();
+    e.preventDefault();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    windowLeftRef.current = false;
     const commits = e.key === "Enter" && (!area || e.metaKey || e.ctrlKey);
     if (onlyChangeOnBlur && commits) e.currentTarget.blur();
     onKeyDown?.(e);

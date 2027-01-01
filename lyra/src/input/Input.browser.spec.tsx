@@ -66,7 +66,7 @@ describe("Input", () => {
       );
       return {
         input: getByRole("textbox").element() as HTMLInputElement,
-        elsewhere: getByText("Elsewhere").element(),
+        elsewhere: getByText("Elsewhere").element() as HTMLButtonElement,
       };
     };
 
@@ -98,6 +98,38 @@ describe("Input", () => {
       await userEvent.click(input);
       await userEvent.click(page.getByText("psi"), { force: true });
       expect(document.activeElement).toBe(input);
+      expect(selected(input)).toBe("");
+    });
+
+    it.each([
+      ["the value", "80"],
+      ["the units", "psi"],
+    ])(
+      "should place the caret at a click on %s of an input that a key focused",
+      async (_, text) => {
+        const { input, elsewhere } = await setup();
+        act(() => elsewhere.focus());
+        await userEvent.tab({ shift: true });
+        expect(document.activeElement).toBe(input);
+        act(() => input.setSelectionRange(2, 2));
+        await userEvent.click(text === "80" ? input : page.getByText(text), {
+          force: true,
+        });
+        expect(selected(input)).toBe("");
+      },
+    );
+
+    it("should select the whole value at a click that brings the window back", async () => {
+      const { input } = await setup();
+      await userEvent.click(input);
+      await userEvent.click(input);
+      expect(selected(input)).toBe("");
+      // A window that leaves keeps the input as its active element.
+      fireEvent.blur(input);
+      fireEvent.focus(input);
+      await userEvent.click(input);
+      expect(selected(input)).toBe("80");
+      await userEvent.click(input);
       expect(selected(input)).toBe("");
     });
 
