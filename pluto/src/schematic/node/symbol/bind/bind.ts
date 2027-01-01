@@ -68,7 +68,7 @@ export const channels = (bindings: Sourced[]): channel.Key[] =>
     ),
   );
 
-/** ChannelTarget is a channel that a command writes, in the unit of its state. */
+/** ChannelTarget is a channel that a command writes, in the unit of its binding. */
 export interface ChannelTarget {
   type: "channel";
   channel: channel.Key;
@@ -93,7 +93,8 @@ export const target = (
 ): Target | undefined => {
   if (command.state == null) {
     const binding = commands.find(({ key }) => key === command.key);
-    return binding == null ? undefined : { type: "channel", channel: binding.channel };
+    if (binding == null) return undefined;
+    return { type: "channel", channel: binding.channel, units: binding.units };
   }
   const { source, units } = states.find(({ key }) => key === command.state) ?? {};
   if (source?.type === "local") return { type: "local", state: command.state };
