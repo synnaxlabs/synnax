@@ -244,9 +244,16 @@ it, the copy stays.
 
 ## Deletes
 
+Before you delete samples on Engine to free disk space, look at the policy of the
+channel. A copy keeps what the policy said when the samples crossed: if it copied
+averages then, Central has only averages of that time, also when you change the policy
+later.
+
+{/* TODO: say here what "copy everything again" brings back, once the spec of Links on a copy that holds averages is in. */}
+
 - **You delete samples on Engine** -> they are deleted on Central too, when a policy
-  covers the channel. To keep them there, set `keep_deleted` (`keepDeleted`) in the call
-  that sets `from`.
+  covers the channel. To keep them there, first set `keep_deleted` (`keepDeleted`) in
+  the call that sets `from`.
 - **A retention rule deletes samples on Engine** -> Central keeps them. The rule waits
   for samples that are not copied yet, except when the disk is full.
 - **You delete a channel on Engine** -> Central keeps the copy.
@@ -315,8 +322,9 @@ await client.replication.rules.delete(policy.key);
 
 ## Troubleshooting
 
-Each link with a policy has one status, with the name of the link. It says **Every
-sample is copied** when Central has everything.
+Each link with a policy has one status, with the name of the link. It says **Nothing
+waits to be copied** when Central has all that the policies send. With averages, or a
+start date, that is less than what Engine has.
 
 {/* OPEN WITH THE USER: do copies count toward the license there? Then add "N channels not copied". */}
 
