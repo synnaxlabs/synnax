@@ -599,9 +599,11 @@ export const Setpoint = (
   const draft = Command.useDraft(value, lost);
   const widths = SETPOINT_WIDTHS[level];
   const width = box.width(props.box);
-  const hasSteps = step != null && width >= widths.number + stepsWidth(props);
+  const hasState = showsState(props, widths.state);
+  // Steps never take the room of the state, so a new step cannot hide it.
+  const taken = primitive.isNonZero(stateChannel) ? widths.state : widths.number;
+  const hasSteps = step != null && width >= taken + stepsWidth(props);
   const steps = hasSteps ? stepsWidth(props) : 0;
-  const hasState = showsState(props, setpointWidth(props));
   const number = useNumberState({
     ...props,
     units,

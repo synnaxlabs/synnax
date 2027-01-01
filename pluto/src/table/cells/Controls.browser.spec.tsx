@@ -633,12 +633,15 @@ describe("Cell.Setpoint", () => {
       const config = { ...SETPOINT, level, step } as const;
       const { number, state } = Cell.SETPOINT_WIDTHS[level];
       const width = Cell.setpointWidth(config);
-      // The narrowest cell with the state, and the narrowest one with the steps alone.
-      for (const narrowest of [width, width - state + number]) {
-        const s = await setup(config, {
-          values: { [COMMAND]: 70, [STATE]: 68 },
-          width: narrowest,
-        });
+      // The narrowest cell with a state, and the narrowest one with no state channel.
+      for (const [stateChannel, narrowest] of [
+        [STATE, width],
+        [0, width - state + number],
+      ]) {
+        const s = await setup(
+          { ...config, stateChannel },
+          { values: { [COMMAND]: 70, [STATE]: 68 }, width: narrowest },
+        );
         await typeAndPressSet(s, "1000.5");
         const { scrollWidth, clientWidth } = s.getByRole("textbox");
         expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
@@ -663,8 +666,9 @@ describe("Cell.Setpoint", () => {
 
   it.each([
     ["the state and the steps", 0, true, true],
-    ["only the steps", 1, false, true],
-    ["neither", 400, false, false],
+    ["only the state", 1, true, false],
+    ["only the state", 120, true, false],
+    ["neither", 121, false, false],
   ])("should keep %s in a cell %d px too narrow", async (_, less, state, steps) => {
     const config = { ...SETPOINT, level: "h1", step: 5 } as const;
     const width = Cell.setpointWidth(config) - less;

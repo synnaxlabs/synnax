@@ -423,9 +423,8 @@
 - A cell too narrow for the state or the units leaves them out, because a cut number can
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
-  beside them. Both widths follow the size of its text. Its step buttons go last, where
-  six characters no longer fit beside Set. A change of type widens a column that is too
-  narrow.
+  beside them. Both widths follow the size of its text. Its step buttons go first, so a
+  new step never hides the state. A change of type widens a column that is too narrow.
 - A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
