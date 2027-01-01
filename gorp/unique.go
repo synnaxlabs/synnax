@@ -32,8 +32,8 @@ type UniqueError struct {
 	// Value is the value that clashed.
 	Value any
 	// Held is the value that Holder holds: Value, or for a value with an owner (Owned),
-	// the same value with another owner or none. A folded index gives the folded form
-	// of it.
+	// the same value with another owner or none. A folded index can give the folded
+	// form of it, since that is what it keeps.
 	Held any
 }
 

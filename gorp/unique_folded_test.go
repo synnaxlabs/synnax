@@ -60,7 +60,7 @@ var _ = Describe("NewFoldedUniqueIndex", func() {
 	}
 
 	DescribeTable(
-		"Should refuse a value that differs only in case, and keep both as written",
+		"Should refuse a value that differs only in case",
 		func(ctx SpecContext, stored, written string) {
 			Expect(set(ctx, db, 1, stored, "Ox_PT")).To(Succeed())
 			err := set(ctx, db, 2, written, "ox_pt")
@@ -70,7 +70,7 @@ var _ = Describe("NewFoldedUniqueIndex", func() {
 					Space:  uniqueSpaceName,
 					Holder: gorp.NewTarget("valve", uint32(1)),
 					Value:  ownedName{Stand: written, Name: "ox_pt"},
-					Held:   ownedName{Stand: stored, Name: "Ox_PT"},
+					Held:   ownedName{Stand: stored, Name: "ox_pt"},
 				}))
 		},
 		Entry("one owner twice", "stand_3", "stand_3"),
@@ -127,7 +127,7 @@ var _ = Describe("NewFoldedUniqueIndex", func() {
 				Expect(key).To(Equal(uint32(3)))
 				clash, taken := MustSucceed2(index.Taken(ctx, tx, asked))
 				Expect(taken).To(BeTrue())
-				Expect(clash.Held).To(Equal(ownedName{Name: "Ox_PT"}))
+				Expect(clash.Held).To(Equal(ownedName{Name: "ox_pt"}))
 				return nil
 			})).To(Succeed())
 		})
