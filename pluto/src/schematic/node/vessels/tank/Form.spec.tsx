@@ -125,7 +125,7 @@ describe("Tank supports form", () => {
 
 describe("Tank display form", () => {
   const wrapper = createSynnaxWrapper({ client: null });
-  const DISPLAY = ["Fill", "Value", "Scale"];
+  const DISPLAY = ["Fill", "Readout", "Scale"];
   const create = (
     input: Partial<schematic.TankNodeConfig> = {},
   ): schematic.TankNodeConfig => ({ ...createTank(7), ...input });
@@ -159,7 +159,7 @@ describe("Tank display form", () => {
     fireEvent.click(getByRole("checkbox", { name: "Scale" }));
     await waitFor(() => expect(value(path.scaleVisible)).toBe(true));
     expect(value(path.readoutVisible)).toBe(false);
-    fireEvent.click(getByRole("checkbox", { name: "Value" }));
+    fireEvent.click(getByRole("checkbox", { name: "Readout" }));
     await waitFor(() => expect(value(path.readoutVisible)).toBe(true));
     expect(value(path.scaleVisible)).toBe(true);
   });

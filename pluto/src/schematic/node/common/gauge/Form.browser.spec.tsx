@@ -171,9 +171,9 @@ describe("Gauge form", () => {
       expect(value(gaugePath.scaleVisible)).toBe(true);
     });
 
-    it("should show the value and the numbers of a scale until a person hides them", () => {
+    it("should show the readout and the numbers of a scale until a person hides them", () => {
       const { value } = renderScale();
-      for (const name of ["Value", "Scale"]) {
+      for (const name of ["Readout", "Scale"]) {
         const box = screen.getByRole<HTMLInputElement>("checkbox", { name });
         expect(box.checked).toBe(true);
         fireEvent.click(box);
