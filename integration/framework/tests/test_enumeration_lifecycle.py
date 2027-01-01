@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -32,26 +32,35 @@ class Projects:
         self.deleted.append(key)
 
 
+def create_case(
+    monkeypatch: pytest.MonkeyPatch, status: STATUS
+) -> tuple[EnumerationLifecycle, Projects, list[bool]]:
+    """Returns a case in status whose page crashes, the projects of its client, and the
+    list that the base teardown appends to."""
+    base: list[bool] = []
+    monkeypatch.setattr(ConsoleCase, "teardown", lambda _: base.append(True))
+    case = EnumerationLifecycle.__new__(EnumerationLifecycle)
+    projects = Projects()
+    client = SimpleNamespace(
+        projects=projects,
+        enumerations=SimpleNamespace(retrieve=lambda names: []),
+    )
+    monkeypatch.setattr(case, "client", client, raising=False)
+    console = SimpleNamespace(enumerations=Enumerations())
+    monkeypatch.setattr(case, "console", console, raising=False)
+    monkeypatch.setattr(case, "log", lambda _: None)
+    monkeypatch.setattr(case, "_error_message", None, raising=False)
+    monkeypatch.setattr(case, "_status", status, raising=False)
+    return case, projects, base
+
+
 class TestEnumerationLifecycleTeardown:
     """Runs the base teardown when a cleanup step fails."""
 
     def test_should_run_the_base_teardown_when_the_page_crashed(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        base: list[bool] = []
-        monkeypatch.setattr(ConsoleCase, "teardown", lambda _: base.append(True))
-        case = EnumerationLifecycle.__new__(EnumerationLifecycle)
-        projects = Projects()
-        client = SimpleNamespace(
-            projects=projects,
-            enumerations=SimpleNamespace(retrieve=lambda names: []),
-        )
-        monkeypatch.setattr(case, "client", client, raising=False)
-        console = SimpleNamespace(enumerations=Enumerations())
-        monkeypatch.setattr(case, "console", console, raising=False)
-        monkeypatch.setattr(case, "log", lambda _: None)
-        monkeypatch.setattr(case, "_error_message", None, raising=False)
-        monkeypatch.setattr(case, "_status", STATUS.PASSED, raising=False)
+        case, projects, base = create_case(monkeypatch, STATUS.PASSED)
         monkeypatch.setattr(case, "users", SimpleNamespace(key=7), raising=False)
         case.name = "name"
         case.replaced = "replaced"
@@ -63,18 +72,6 @@ class TestEnumerationLifecycleTeardown:
     def test_should_run_the_base_teardown_when_the_setup_failed(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        base: list[bool] = []
-        monkeypatch.setattr(ConsoleCase, "teardown", lambda _: base.append(True))
-        case = EnumerationLifecycle.__new__(EnumerationLifecycle)
-        client = SimpleNamespace(
-            projects=Projects(),
-            enumerations=SimpleNamespace(retrieve=lambda names: []),
-        )
-        monkeypatch.setattr(case, "client", client, raising=False)
-        console = SimpleNamespace(enumerations=Enumerations())
-        monkeypatch.setattr(case, "console", console, raising=False)
-        monkeypatch.setattr(case, "log", lambda _: None)
-        monkeypatch.setattr(case, "_error_message", None, raising=False)
-        monkeypatch.setattr(case, "_status", STATUS.FAILED, raising=False)
+        case, _, base = create_case(monkeypatch, STATUS.FAILED)
         case.teardown()
         assert base == [True]

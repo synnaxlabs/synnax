@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -80,7 +80,7 @@ class KafkaInvalidConfig(KafkaCase):
         label = "a bad ICD binding"
         assert_text(
             label,
-            assert_create_refused(self.client, task, label),
+            assert_create_refused(self, task, label),
             "config.topics.0.records.0.messages.0.bindings.0.field: field "
             f"{missing} does not exist in message plant.sensors",
         )
@@ -100,7 +100,7 @@ class KafkaInvalidConfig(KafkaCase):
         label = "a missing channel"
         assert_text(
             label,
-            assert_create_refused(self.client, task, label),
+            assert_create_refused(self, task, label),
             "config.targets.0.message.bindings.0.channel: channel 999999999 does not "
             "exist",
         )
