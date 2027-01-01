@@ -11,16 +11,28 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-from clean_caches import clean
+import clean_caches
+from clean_caches import Found, clean
 
 SCRIPT = Path(__file__).resolve().parents[1] / "clean_caches.py"
 HOUR = 3600
 DAY = 24 * HOUR
 NOW = 1_800_000_000.0
+
+
+def link(path: Path, target: Path) -> None:
+    """Links a path to a folder, as Bazel does on each system."""
+    if os.name == "nt":
+        command = ["cmd", "/c", "mklink", "/J", str(path), str(target)]
+        subprocess.run(command, check=True)
+    else:
+        path.symlink_to(target)
 
 
 def age(path: Path, seconds: float) -> None:
@@ -36,6 +48,16 @@ def home(tmp_path: Path) -> Path:
     path = tmp_path / "home" / "me"
     path.mkdir(parents=True)
     return path
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Takes all access to a folder away."""
+    path.chmod(0)
+    try:
+        yield
+    finally:
+        path.chmod(0o700)
 
 
 def run(home: Path, cap: int = 0, dry_run: bool = False) -> None:
@@ -95,6 +117,41 @@ class TestCaches:
         assert entry.exists()
         assert "1 caches: 0.0 GB, would free 0.0 GB" in capsys.readouterr().out
 
+    def test_overlap(self, home: Path) -> None:
+        """Should count a cache once when two of the folders hold it."""
+        entry = self.entry(self.cache(home / "cache"), "00/1-a", 30)
+        clean([home.parent, home], 150, home, NOW, False)
+        assert entry.exists()
+
+    def test_other_file(self, home: Path) -> None:
+        """Should delete only the names that Go gives its entries."""
+        cache = self.cache(home / "cache")
+        kept = [self.entry(cache, name, 30) for name in ("00/notes.txt", "README")]
+        entry = self.entry(cache, "00/1-d", 30)
+        run(home)
+        assert all(path.exists() for path in kept)
+        assert not entry.exists()
+
+    def test_link(self, home: Path) -> None:
+        """Should not delete what a link in a cache leads to."""
+        source = home / "synnax" / "main.go"
+        source.parent.mkdir()
+        source.write_text("package main")
+        cache = self.cache(home / "cache")
+        link(cache / "00" / "1-d", source.parent)
+        link(cache / "ff", source.parent)
+        # Windows cannot set the time of a link, so the links are old in the future.
+        clean([home], 0, home, time.time() + DAY, False)
+        assert source.read_text() == "package main"
+
+    def test_unreadable(self, home: Path) -> None:
+        """Should trim the rest of a cache when it may not read a part."""
+        cache = self.cache(home / "cache")
+        entry = self.entry(cache, "00/1-a", 30)
+        with locked(cache / "01"):
+            run(home)
+        assert not entry.exists()
+
 
 class TestScratch:
     @pytest.mark.parametrize(("hours", "kept"), [(4, True), (6, False)])
@@ -108,9 +165,44 @@ class TestScratch:
 
     def test_interrupted(self, home: Path) -> None:
         """Should finish a delete that was interrupted."""
-        folder = home / "go-build123.deleting"
+        folder = home / "go-build123.clean-caches-deleting"
         folder.mkdir()
         age(folder, 0)
+        run(home)
+        assert not folder.exists()
+
+    @pytest.mark.parametrize("name", ["go-build", "go-build1.bak", "photos.deleting"])
+    def test_other_name(self, home: Path, name: str) -> None:
+        """Should keep a folder that no go command made."""
+        folder = home / name
+        folder.mkdir()
+        age(folder, 30 * DAY)
+        run(home)
+        assert folder.exists()
+
+    def test_stuck(self, home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """Should go on with the rest when it cannot delete a folder."""
+        stuck = home / "go-build1.clean-caches-deleting"
+        program = stuck / "b001" / "a.out"
+        program.parent.mkdir(parents=True)
+        program.touch()
+        folder = home / "go-build2"
+        folder.mkdir()
+        age(folder, DAY)
+        # Windows refuses to delete an open file, and the others look at the folder.
+        with program.open(), locked(program.parent):
+            run(home)
+        assert f"could not delete {stuck}: " in capsys.readouterr().out
+        assert not folder.exists()
+
+    def test_ends(self, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should go past a go command that ends after the folders are listed."""
+        ended, folder = home / "go-build1", home / "go-build2"
+        folder.mkdir()
+        age(folder, DAY)
+        monkeypatch.setattr(
+            clean_caches, "find", lambda *_: Found(scratch={ended, folder})
+        )
         run(home)
         assert not folder.exists()
 
@@ -150,16 +242,11 @@ class TestBases:
         source.parent.mkdir()
         source.write_text("package main")
         base = home / "b"
-        link = base / "execroot" / "_main" / "driver"
-        link.parent.mkdir(parents=True)
-        if os.name == "nt":
-            subprocess.run(
-                ["cmd", "/c", "mklink", "/J", str(link), str(source.parent)], check=True
-            )
-        else:
-            link.symlink_to(source.parent)
+        driver = base / "execroot" / "_main" / "driver"
+        driver.parent.mkdir(parents=True)
+        link(driver, source.parent)
         (base / "DO_NOT_BUILD_HERE").write_text(str(source.parent))
-        for path in (base / "DO_NOT_BUILD_HERE", link.parent, link.parents[1], base):
+        for path in (base / "DO_NOT_BUILD_HERE", *driver.parents[:3]):
             os.utime(path, (NOW - 15 * DAY, NOW - 15 * DAY))
         run(home)
         assert not base.exists()
@@ -186,39 +273,89 @@ class TestBases:
         run(home)
         assert all(base.exists() for base in bases)
 
+    def test_source(self, home: Path) -> None:
+        """Should keep a source folder with a file that has the name of the marker."""
+        source = home / "tools"
+        source.mkdir()
+        (source / "DO_NOT_BUILD_HERE").write_text("Build in ../synnax.")
+        age(source, 100 * DAY)
+        run(home)
+        assert source.exists()
+
+    @pytest.mark.parametrize("marker", [b"", b"synnax", b"/synnax/\xff"])
+    def test_marker(
+        self, home: Path, marker: bytes, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should keep a base when its marker does not tell whose it is."""
+        base = self.base(home / "b", home / "gone", 100)
+        (base / "DO_NOT_BUILD_HERE").write_bytes(marker)
+        age(base, 100 * DAY)
+        run(home)
+        assert base.exists()
+        assert f"kept {base}: its marker names no workspace" in capsys.readouterr().out
+
+    def test_unreadable_workspace(self, home: Path) -> None:
+        """Should not take a workspace that it may not read for one that is gone."""
+        workspace = home / "locked" / "synnax"
+        workspace.mkdir(parents=True)
+        base = self.base(home / "b", workspace, 2)
+        with locked(workspace.parent):
+            run(home)
+        assert base.exists()
+
 
 class TestFind:
     def test_unreadable(self, home: Path) -> None:
         """Should go past a folder that the user may not read."""
-        locked = home / "locked"
-        locked.mkdir()
+        private = home / "private"
+        private.mkdir()
         folder = home / "go-build1"
         folder.mkdir()
         age(folder, DAY)
-        locked.chmod(0)
-        try:
+        with locked(private):
             run(home)
-        finally:
-            locked.chmod(0o700)
         assert not folder.exists()
+
+    def test_windows_drive(self, home: Path) -> None:
+        """Should leave the Windows drives alone in WSL."""
+        folder = home.parent.parent / "mnt" / "c" / "Users" / "other" / "go-build1"
+        folder.mkdir(parents=True)
+        age(folder, DAY)
+        run(home)
+        assert folder.exists()
+
+
+def start(home: Path, *args: str | Path) -> subprocess.CompletedProcess[str]:
+    """Starts the script in the folder that holds a home."""
+    return subprocess.run(
+        [sys.executable, SCRIPT, *args, "--cap-gb", "1"],
+        cwd=home.parent,
+        env=os.environ | {"HOME": str(home), "USERPROFILE": str(home)},
+        capture_output=True,
+        text=True,
+    )
 
 
 class TestMain:
-    def test_folder_missing(self, tmp_path: Path) -> None:
+    def test_folder_missing(self, home: Path) -> None:
         """Should fail when a folder to look in does not exist."""
-        result = subprocess.run(
-            [sys.executable, SCRIPT, tmp_path / "no", "--cap-gb", "1"],
-            capture_output=True,
-            text=True,
-        )
+        result = start(home, home / "no")
         assert result.returncode == 1
         assert "is not a folder" in result.stderr
 
-    def test_clean(self, tmp_path: Path) -> None:
-        """Should clean the folders it is given."""
-        folder = tmp_path / "go-build1"
-        folder.mkdir()
+    def test_relative(self, home: Path) -> None:
+        """Should know the home of another user below a relative folder."""
+        folders = [home / "go-build1", home.parent / "other" / "go-build1"]
         old = time.time() - DAY
-        os.utime(folder, (old, old))
-        subprocess.run([sys.executable, SCRIPT, tmp_path, "--cap-gb", "1"], check=True)
-        assert not folder.exists()
+        for folder in folders:
+            folder.mkdir(parents=True)
+            os.utime(folder, (old, old))
+        result = start(home, ".")
+        assert result.returncode == 0, result.stderr
+        assert [folder.exists() for folder in folders] == [False, True]
+
+    def test_system_account(self, tmp_path: Path) -> None:
+        """Should refuse an account whose home does not show where the others are."""
+        result = start(Path(os.environ.get("SYSTEMROOT", "/root")), tmp_path)
+        assert result.returncode == 1
+        assert "not as a system account" in result.stderr

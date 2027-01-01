@@ -18,30 +18,32 @@ files that the tools write into them:
 - Bazel output bases: deleted after 14 days without use, or after 1 day when their
   workspace is gone. Bazel never deletes one.
 
-It leaves the home folders of other users alone, and the output bases of their
-workspaces.
+It leaves the home folders of other users alone, and the output bases of the workspaces
+in them.
 
 Usage: clean_caches.py <folder>... --cap-gb <size> [--dry-run]
 """
 
 import argparse
+import math
 import os
 import re
 import shutil
 import stat
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 _HOUR = 3600
 _DAY = 24 * _HOUR
 _GB = 1024**3
-# Go marks a used entry at most once an hour, and a go command can read an entry until
-# it ends. No go command on a station takes longer than this.
-_ENTRY_KEEP = 6 * _HOUR
+# No go command on a station takes longer than this.
 _SCRATCH_KEEP = 5 * _HOUR
+# A go command can read an entry until it ends, and Go marks a used one at most once an
+# hour.
+_ENTRY_KEEP = _SCRATCH_KEEP + _HOUR
 _BASE_KEEP = 14 * _DAY
 _ORPHAN_KEEP = _DAY
 # Deep enough for C:/Users/<user>/AppData/Local/Temp/go-build123.
@@ -49,6 +51,8 @@ _DEPTH = 6
 _SKIP = {
     ".git",
     "$Recycle.Bin",
+    # The Windows drives in WSL. Their home folders are not next to the one in WSL.
+    "mnt",
     "node_modules",
     "Program Files",
     "Program Files (x86)",
@@ -57,16 +61,18 @@ _SKIP = {
     "Windows",
 }
 _BASE_MARKER = "DO_NOT_BUILD_HERE"
-_DELETING = ".deleting"
+_DELETING = ".clean-caches-deleting"
 
 
 @dataclass
 class Found:
     """The folders that the cleaner looks after."""
 
-    caches: list[Path] = field(default_factory=list)
-    scratch: list[Path] = field(default_factory=list)
-    bases: list[Path] = field(default_factory=list)
+    caches: set[Path] = field(default_factory=set)
+    scratch: set[Path] = field(default_factory=set)
+    bases: set[Path] = field(default_factory=set)
+    stopped: set[Path] = field(default_factory=set)
+    """The folders that an earlier start did not delete in full."""
 
 
 def _list(path: Path) -> tuple[set[str], list[Path]]:
@@ -81,8 +87,8 @@ def _list(path: Path) -> tuple[set[str], list[Path]]:
                 names.add(entry.name)
                 if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
                     folders.append(Path(entry.path))
-    except (FileNotFoundError, PermissionError):
-        # Another process removed it, or it belongs to another user.
+    except OSError:
+        # Another process removed it, or this user may not read it.
         pass
     return names, folders
 
@@ -104,30 +110,57 @@ def find(roots: list[Path], home: Path) -> Found:
         path, depth = pending.pop()
         if _foreign(path, home):
             continue
-        if re.fullmatch(r"go-build\d+", path.name) or path.suffix == _DELETING:
-            found.scratch.append(path)
+        if path.suffix == _DELETING:
+            found.stopped.add(path)
+            continue
+        if re.fullmatch(r"go-build\d+", path.name):
+            found.scratch.add(path)
             continue
         names, folders = _list(path)
-        if _BASE_MARKER in names:
-            found.bases.append(path)
+        # A person can also write a file with the name of the marker.
+        if {_BASE_MARKER, "execroot"} <= names:
+            found.bases.add(path)
         elif {"trim.txt", "00"} <= names:
-            found.caches.append(path)
+            found.caches.add(path)
         elif depth < _DEPTH:
             pending += [(p, depth + 1) for p in folders if p.name not in _SKIP]
     return found
 
 
 def _last_use(path: Path) -> float:
-    """Returns the newest change of a folder and the two levels below it."""
-    newest = path.lstat().st_mtime
-    for folder in (path, *_list(path)[1]):
-        try:
+    """Returns the newest change of a folder and the two levels below it.
+
+    A folder that another process removes during the look, or that this user may not
+    read, is always in use.
+    """
+    try:
+        newest = path.lstat().st_mtime
+        for folder in (path, *_list(path)[1]):
             with os.scandir(folder) as entries:
                 for entry in entries:
                     newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
-        except (FileNotFoundError, PermissionError):
-            continue
+    except OSError:
+        return math.inf
     return newest
+
+
+def _workspace(base: Path) -> Path | None:
+    """Returns the workspace of an output base, or None when its marker names none."""
+    try:
+        text = (base / _BASE_MARKER).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    workspace = Path(text.strip())
+    return workspace if workspace.is_absolute() else None
+
+
+def _gone(path: Path) -> bool:
+    """Returns whether a path does not exist. One that cannot be read can exist."""
+    try:
+        path.stat()
+    except OSError as e:
+        return isinstance(e, FileNotFoundError)
+    return False
 
 
 def _remove(path: Path) -> None:
@@ -162,7 +195,9 @@ def _entry(path: str) -> tuple[float, int]:
     return max(i.st_mtime for i in infos), sum(i.st_size for i in infos)
 
 
-def trim(caches: list[Path], cap: int, now: float, dry_run: bool) -> tuple[int, int]:
+def trim(
+    caches: Iterable[Path], cap: int, now: float, dry_run: bool
+) -> tuple[int, int]:
     """Deletes the entries used longest ago until the caches fit the cap together.
 
     Returns the size before and the size deleted.
@@ -172,11 +207,14 @@ def trim(caches: list[Path], cap: int, now: float, dry_run: bool) -> tuple[int, 
         for folder in _list(cache)[1]:
             if not re.fullmatch(r"[0-9a-f]{2}", folder.name):
                 continue
-            for name in os.listdir(folder):
+            for name in _list(folder)[0]:
+                # Go trims only these names too.
+                if not re.fullmatch(r"[0-9a-f]+-[ad]", name):
+                    continue
                 path = os.path.join(folder, name)
                 try:
                     entries.append((*_entry(path), path))
-                except FileNotFoundError:
+                except OSError:
                     continue
     total = sum(size for _, size, _ in entries)
     freed = 0
@@ -193,8 +231,9 @@ def trim(caches: list[Path], cap: int, now: float, dry_run: bool) -> tuple[int, 
                 else:
                     os.remove(path)
             except FileNotFoundError:
-                continue
-            except PermissionError:
+                # Another process deleted it, so its space is free.
+                pass
+            except OSError:
                 # Windows refuses to delete a file that a command reads.
                 continue
         freed += size
@@ -202,31 +241,38 @@ def trim(caches: list[Path], cap: int, now: float, dry_run: bool) -> tuple[int, 
 
 
 def _delete(path: Path, why: str, dry_run: bool) -> None:
-    """Deletes a folder that nothing uses."""
-    if not dry_run:
-        # Windows refuses to rename a folder in use, so it never loses only a part.
+    """Deletes a folder that nothing uses, or prints why it could not."""
+    if dry_run:
+        print(f"would delete {path}: {why}")
+        return
+    try:
+        target = path
         if path.suffix != _DELETING:
-            try:
-                path = path.rename(path.with_name(path.name + _DELETING))
-            except PermissionError:
-                print(f"kept {path}: in use")
-                return
-        _remove(path)
-    print(f"{'would delete' if dry_run else 'deleted'} {path}: {why}")
+            # Windows refuses to rename a folder in use, so it never loses only a part.
+            target = path.rename(path.with_name(path.name + _DELETING))
+        _remove(target)
+    except OSError as e:
+        print(f"could not delete {path}: {e}")
+        return
+    print(f"deleted {path}: {why}")
 
 
 def clean(roots: list[Path], cap: int, home: Path, now: float, dry_run: bool) -> None:
     """Cleans the caches below the roots, and prints what it deletes."""
     found = find(roots, home)
-    for path in found.scratch:
-        # A delete that was interrupted goes on.
-        if path.suffix == _DELETING or _last_use(path) < now - _SCRATCH_KEEP:
+    for path in sorted(found.stopped):
+        _delete(path, "an earlier delete stopped", dry_run)
+    for path in sorted(found.scratch):
+        if _last_use(path) < now - _SCRATCH_KEEP:
             _delete(path, "left by a go command", dry_run)
-    for path in found.bases:
-        workspace = Path((path / _BASE_MARKER).read_text(encoding="utf-8").strip())
+    for path in sorted(found.bases):
+        workspace = _workspace(path)
+        if workspace is None:
+            print(f"kept {path}: its marker names no workspace")
+            continue
         if _foreign(workspace, home):
             continue
-        orphan = not workspace.is_dir()
+        orphan = _gone(workspace)
         if _last_use(path) < now - (_ORPHAN_KEEP if orphan else _BASE_KEEP):
             why = "its workspace is gone" if orphan else "unused for 14 days"
             _delete(path, f"{why}, {workspace}", dry_run)
@@ -246,8 +292,13 @@ def main() -> None:
     for folder in args.folders:
         if not folder.is_dir():
             sys.exit(f"{folder} is not a folder")
+    home = Path.home().resolve()
+    # The home of a system account is not next to the home folders of the users.
+    if home.is_relative_to(os.environ.get("SYSTEMROOT", "/root")):
+        sys.exit("start it as a user, not as a system account")
     print(time.strftime("%Y-%m-%d %H:%M"))
-    clean(args.folders, args.cap_gb * _GB, Path.home(), time.time(), args.dry_run)
+    roots = [folder.resolve() for folder in args.folders]
+    clean(roots, args.cap_gb * _GB, home, time.time(), args.dry_run)
 
 
 if __name__ == "__main__":
