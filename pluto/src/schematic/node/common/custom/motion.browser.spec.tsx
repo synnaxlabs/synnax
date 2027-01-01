@@ -683,6 +683,30 @@ describe("Custom.Drawing motion", () => {
       expect(attr(".liquid", "clip-path")).toBe("inset(25% 0 0 0)");
     });
 
+    it("should clip each shape of a part by its own box", async () => {
+      const parts = PARTS.map((p) =>
+        p.key === "liquid" ? { ...p, selectors: [".liquid", ".rotor"] } : p,
+      );
+      const { attr } = await setup({
+        spec: { ...level(), parts },
+        readings: { speed: reading(25) },
+      });
+      expect(attr(".liquid", "clip-path")).toBe("inset(75% 0 0 0)");
+      expect(attr(".rotor", "clip-path")).toBe("inset(75% 0 0 0)");
+    });
+
+    it("should replace the clip-path of a shape", async () => {
+      const markup = MARKUP.replace(
+        'class="liquid"',
+        'class="liquid" clip-path="circle(2px)"',
+      );
+      const { attr } = await setup({
+        spec: { ...level(), drawing: { type: "svg", markup } },
+        readings: { speed: reading(25) },
+      });
+      expect(attr(".liquid", "clip-path")).toBe("inset(75% 0 0 0)");
+    });
+
     it("should draw an empty level while its state is unknown", async () => {
       const { pending, attr, rerender } = await setup({
         spec: level(),
