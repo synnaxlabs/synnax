@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -247,11 +247,7 @@ const OpenFormat = ({ icdKey, onChange }: OpenFormatProps): null => {
   ICD.useCheck({ key: icdKey, form });
   // An ICD edit changes the config hash of each task that uses it, and a deploy pins
   // its start to the hash that the cache holds.
-  Task.useFlushFirst(async () => {
-    if (!(await flush())) return false;
-    await settled();
-    return true;
-  });
+  Task.useFlushFirst(flush, settled);
   useLayoutEffect(() => {
     onChange(icdKey, form);
     return () => onChange(icdKey, null);
