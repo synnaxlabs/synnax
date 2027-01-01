@@ -179,6 +179,15 @@ func (s *sender) awaitPolicies(ctx context.Context) {
 	s.loseStatus(ctx, spare)
 }
 
+// stopCopies stores to, deletes the policies of its link, and waits until nothing
+// copies
+// over that link. A new copy has no status yet, so the lack of one proves nothing.
+func (s *sender) stopCopies(ctx context.Context, to replication.Destination) {
+	GinkgoHelper()
+	s.apply(ctx, policies{Destination: to})
+	s.awaitPolicies(ctx)
+}
+
 // reopen closes the runtime of s and opens a new one, as a restart of the Core does.
 func (s *sender) reopen(ctx context.Context) {
 	GinkgoHelper()
@@ -1165,8 +1174,7 @@ var _ = Describe("Copy", func() {
 		It("Should stay deleted when the policies are made again", func(
 			ctx SpecContext,
 		) {
-			here.apply(ctx, policies{Link: line})
-			here.loseStatus(ctx, line)
+			here.stopCopies(ctx, replication.Destination{Link: line})
 			here.apply(ctx, everything())
 			here.store(ctx, keys, 5)
 			here.arrive(ctx, other, keys[1:], 1, 2, 5)
@@ -1243,8 +1251,7 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, everything())
 			here.arrive(ctx, other, keys, 1)
 			// No policy starts a new progress then.
-			here.apply(ctx, policies{Link: line})
-			here.loseStatus(ctx, line)
+			here.stopCopies(ctx, replication.Destination{Link: line})
 			Expect(here.memories(ctx)).ToNot(BeZero())
 			saved := make(chan struct{})
 			var once sync.Once
@@ -2255,8 +2262,7 @@ var _ = Describe("Copy", func() {
 		here.apply(ctx, p)
 		here.arrive(ctx, other, keys, 10)
 		here.settle(ctx, keys, 10)
-		here.apply(ctx, policies{Link: line, From: p.From})
-		here.loseStatus(ctx, line)
+		here.stopCopies(ctx, p.Destination)
 		here.store(ctx, keys, 6)
 		here.apply(ctx, everything())
 		here.arrive(ctx, other, keys, 1, 2, 6, 10)
