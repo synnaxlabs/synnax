@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Task } from "@/feature/core-link/task";
 import type { Notifications } from "@/platform/notifications";
+
+/** Starts the key of the status of the copies over each link. */
+const REPLICATION_KEY_PREFIX = "replication:";
 
 /** A copy notifies only on a problem, and on a warning only if it lasts 5 s. */
 const COPY_RULE: Notifications.Rule = {
@@ -25,8 +27,7 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
   descriptionsSilent: true,
 };
 
-/** The notification rules of the progress of a copy, which no thing owns. */
+/** The notification rules of the copies over a link, which no thing owns. */
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
-  [Task.PROGRESS_KEY_PREFIX]: COPY_RULE,
-  [Task.RANGES_PROGRESS_KEY_PREFIX]: COPY_RULE,
+  [REPLICATION_KEY_PREFIX]: COPY_RULE,
 };

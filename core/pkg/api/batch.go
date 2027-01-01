@@ -67,6 +67,7 @@ const (
 	PathMQTTBrokerDispatch      = "/mqtt/broker/dispatch"
 	PathKafkaClusterDispatch    = "/kafka/cluster/dispatch"
 	PathLinkDispatch            = "/link/dispatch"
+	PathReplicationRuleDispatch = "/link/replication/rule/dispatch"
 	PathGitRemoteDispatch       = "/git/remote/dispatch"
 	PathSiftEnvironmentDispatch = "/sift/environment/dispatch"
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
@@ -135,6 +136,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
 		PathLinkDispatch:            batch.Route(l.Link.Dispatch),
+		PathReplicationRuleDispatch: batch.Route(l.Replication.Dispatch),
 		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),

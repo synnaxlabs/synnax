@@ -104,23 +104,23 @@ linters:
             - "!**/core/pkg/service/layer.go"
             - "!**/core/pkg/api/link/**"
             - "!**/core/pkg/api/errors.go"
-            - "!**/core/pkg/transport/http/link_backup_test.go"
+            - "!**/core/pkg/transport/http/link_*_test.go"
           deny:
             - pkg: "github.com/synnaxlabs/synnax/pkg/service/link"
               desc: a feature must not know of links, so take what it needs as an input
-        link-copy:
+        link-replication:
           files:
             - "$all"
-            - "!**/core/pkg/service/link/copy/**"
+            - "!**/core/pkg/service/link/replication/runtime/**"
           deny:
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
-              desc: only the copy task sends copies
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/reduce"
-              desc: only the copy task sends copies
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
-              desc: only the copy task sends copies
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
-              desc: only the copy task sends copies
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
+              desc: only the replication runtime sends copies
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+              desc: only the replication runtime sends copies
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
+              desc: only the replication runtime sends copies
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
+              desc: only the replication runtime sends copies
     errcheck:
       check-blank: true
     errchkjson:

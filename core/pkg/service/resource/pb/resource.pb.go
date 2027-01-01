@@ -36,61 +36,63 @@ const (
 type Type int32
 
 const (
-	Type_TYPE_ARC              Type = 0
-	Type_TYPE_BUILTIN          Type = 1
-	Type_TYPE_CHANNEL          Type = 2
-	Type_TYPE_DEVICE           Type = 3
-	Type_TYPE_FRAMER           Type = 4
-	Type_TYPE_GROUP            Type = 5
-	Type_TYPE_LABEL            Type = 6
-	Type_TYPE_LINEPLOT         Type = 7
-	Type_TYPE_LOG              Type = 8
-	Type_TYPE_NODE             Type = 9
-	Type_TYPE_PANEL            Type = 10
-	Type_TYPE_POLICY           Type = 11
-	Type_TYPE_PROJECT          Type = 12
-	Type_TYPE_RACK             Type = 13
-	Type_TYPE_RANGE            Type = 14
-	Type_TYPE_ROLE             Type = 16
-	Type_TYPE_SCHEMATIC        Type = 17
-	Type_TYPE_SCHEMATIC_SYMBOL Type = 18
-	Type_TYPE_STATUS           Type = 19
-	Type_TYPE_TABLE            Type = 20
-	Type_TYPE_TASK             Type = 21
-	Type_TYPE_USER             Type = 22
-	Type_TYPE_VIEW             Type = 23
-	Type_TYPE_ETHERCAT_MASTER  Type = 24
-	Type_TYPE_ETHERCAT_SLAVE   Type = 25
-	Type_TYPE_HTTP_SERVER      Type = 26
-	Type_TYPE_LABJACK_DEVICE   Type = 27
-	Type_TYPE_MODBUS_SERVER    Type = 28
-	Type_TYPE_NI_CHASSIS       Type = 29
-	Type_TYPE_NI_DEVICE        Type = 30
-	Type_TYPE_OPCUA_SERVER     Type = 31
-	Type_TYPE_SECRET           Type = 33
-	Type_TYPE_CERTIFICATE      Type = 34
-	Type_TYPE_COLOR            Type = 35
-	Type_TYPE_ICD              Type = 36
-	Type_TYPE_ENUMERATION      Type = 37
-	Type_TYPE_MQTT_BROKER      Type = 38
-	Type_TYPE_KAFKA_CLUSTER    Type = 39
-	Type_TYPE_SIFT_ENVIRONMENT Type = 40
-	Type_TYPE_TCP_SERVER       Type = 41
-	Type_TYPE_UDP_SOCKET       Type = 42
-	Type_TYPE_SERIAL_PORT      Type = 43
-	Type_TYPE_CAN_BUS          Type = 44
-	Type_TYPE_CALCULATION      Type = 45
-	Type_TYPE_WEBSOCKET_SERVER Type = 46
-	Type_TYPE_RTSP_CAMERA      Type = 47
-	Type_TYPE_VIDEO            Type = 48
-	Type_TYPE_LOGIX_CONTROLLER Type = 49
-	Type_TYPE_COMMIT           Type = 50
-	Type_TYPE_SCALE            Type = 51
-	Type_TYPE_GIT_REMOTE       Type = 52
-	Type_TYPE_RETENTION_RULE   Type = 53
-	Type_TYPE_TEXT_STYLE       Type = 54
-	Type_TYPE_ARC_FOLDER       Type = 55
-	Type_TYPE_CORE_LINK        Type = 56
+	Type_TYPE_ARC                     Type = 0
+	Type_TYPE_BUILTIN                 Type = 1
+	Type_TYPE_CHANNEL                 Type = 2
+	Type_TYPE_DEVICE                  Type = 3
+	Type_TYPE_FRAMER                  Type = 4
+	Type_TYPE_GROUP                   Type = 5
+	Type_TYPE_LABEL                   Type = 6
+	Type_TYPE_LINEPLOT                Type = 7
+	Type_TYPE_LOG                     Type = 8
+	Type_TYPE_NODE                    Type = 9
+	Type_TYPE_PANEL                   Type = 10
+	Type_TYPE_POLICY                  Type = 11
+	Type_TYPE_PROJECT                 Type = 12
+	Type_TYPE_RACK                    Type = 13
+	Type_TYPE_RANGE                   Type = 14
+	Type_TYPE_ROLE                    Type = 16
+	Type_TYPE_SCHEMATIC               Type = 17
+	Type_TYPE_SCHEMATIC_SYMBOL        Type = 18
+	Type_TYPE_STATUS                  Type = 19
+	Type_TYPE_TABLE                   Type = 20
+	Type_TYPE_TASK                    Type = 21
+	Type_TYPE_USER                    Type = 22
+	Type_TYPE_VIEW                    Type = 23
+	Type_TYPE_ETHERCAT_MASTER         Type = 24
+	Type_TYPE_ETHERCAT_SLAVE          Type = 25
+	Type_TYPE_HTTP_SERVER             Type = 26
+	Type_TYPE_LABJACK_DEVICE          Type = 27
+	Type_TYPE_MODBUS_SERVER           Type = 28
+	Type_TYPE_NI_CHASSIS              Type = 29
+	Type_TYPE_NI_DEVICE               Type = 30
+	Type_TYPE_OPCUA_SERVER            Type = 31
+	Type_TYPE_SECRET                  Type = 33
+	Type_TYPE_CERTIFICATE             Type = 34
+	Type_TYPE_COLOR                   Type = 35
+	Type_TYPE_ICD                     Type = 36
+	Type_TYPE_ENUMERATION             Type = 37
+	Type_TYPE_MQTT_BROKER             Type = 38
+	Type_TYPE_KAFKA_CLUSTER           Type = 39
+	Type_TYPE_SIFT_ENVIRONMENT        Type = 40
+	Type_TYPE_TCP_SERVER              Type = 41
+	Type_TYPE_UDP_SOCKET              Type = 42
+	Type_TYPE_SERIAL_PORT             Type = 43
+	Type_TYPE_CAN_BUS                 Type = 44
+	Type_TYPE_CALCULATION             Type = 45
+	Type_TYPE_WEBSOCKET_SERVER        Type = 46
+	Type_TYPE_RTSP_CAMERA             Type = 47
+	Type_TYPE_VIDEO                   Type = 48
+	Type_TYPE_LOGIX_CONTROLLER        Type = 49
+	Type_TYPE_COMMIT                  Type = 50
+	Type_TYPE_SCALE                   Type = 51
+	Type_TYPE_GIT_REMOTE              Type = 52
+	Type_TYPE_RETENTION_RULE          Type = 53
+	Type_TYPE_TEXT_STYLE              Type = 54
+	Type_TYPE_ARC_FOLDER              Type = 55
+	Type_TYPE_CORE_LINK               Type = 56
+	Type_TYPE_REPLICATION_RULE        Type = 57
+	Type_TYPE_REPLICATION_DESTINATION Type = 58
 )
 
 // Enum value maps for Type.
@@ -151,63 +153,67 @@ var (
 		54: "TYPE_TEXT_STYLE",
 		55: "TYPE_ARC_FOLDER",
 		56: "TYPE_CORE_LINK",
+		57: "TYPE_REPLICATION_RULE",
+		58: "TYPE_REPLICATION_DESTINATION",
 	}
 	Type_value = map[string]int32{
-		"TYPE_ARC":              0,
-		"TYPE_BUILTIN":          1,
-		"TYPE_CHANNEL":          2,
-		"TYPE_DEVICE":           3,
-		"TYPE_FRAMER":           4,
-		"TYPE_GROUP":            5,
-		"TYPE_LABEL":            6,
-		"TYPE_LINEPLOT":         7,
-		"TYPE_LOG":              8,
-		"TYPE_NODE":             9,
-		"TYPE_PANEL":            10,
-		"TYPE_POLICY":           11,
-		"TYPE_PROJECT":          12,
-		"TYPE_RACK":             13,
-		"TYPE_RANGE":            14,
-		"TYPE_ROLE":             16,
-		"TYPE_SCHEMATIC":        17,
-		"TYPE_SCHEMATIC_SYMBOL": 18,
-		"TYPE_STATUS":           19,
-		"TYPE_TABLE":            20,
-		"TYPE_TASK":             21,
-		"TYPE_USER":             22,
-		"TYPE_VIEW":             23,
-		"TYPE_ETHERCAT_MASTER":  24,
-		"TYPE_ETHERCAT_SLAVE":   25,
-		"TYPE_HTTP_SERVER":      26,
-		"TYPE_LABJACK_DEVICE":   27,
-		"TYPE_MODBUS_SERVER":    28,
-		"TYPE_NI_CHASSIS":       29,
-		"TYPE_NI_DEVICE":        30,
-		"TYPE_OPCUA_SERVER":     31,
-		"TYPE_SECRET":           33,
-		"TYPE_CERTIFICATE":      34,
-		"TYPE_COLOR":            35,
-		"TYPE_ICD":              36,
-		"TYPE_ENUMERATION":      37,
-		"TYPE_MQTT_BROKER":      38,
-		"TYPE_KAFKA_CLUSTER":    39,
-		"TYPE_SIFT_ENVIRONMENT": 40,
-		"TYPE_TCP_SERVER":       41,
-		"TYPE_UDP_SOCKET":       42,
-		"TYPE_SERIAL_PORT":      43,
-		"TYPE_CAN_BUS":          44,
-		"TYPE_CALCULATION":      45,
-		"TYPE_WEBSOCKET_SERVER": 46,
-		"TYPE_RTSP_CAMERA":      47,
-		"TYPE_VIDEO":            48,
-		"TYPE_LOGIX_CONTROLLER": 49,
-		"TYPE_COMMIT":           50,
-		"TYPE_SCALE":            51,
-		"TYPE_GIT_REMOTE":       52,
-		"TYPE_RETENTION_RULE":   53,
-		"TYPE_TEXT_STYLE":       54,
-		"TYPE_ARC_FOLDER":       55,
-		"TYPE_CORE_LINK":        56,
+		"TYPE_ARC":                     0,
+		"TYPE_BUILTIN":                 1,
+		"TYPE_CHANNEL":                 2,
+		"TYPE_DEVICE":                  3,
+		"TYPE_FRAMER":                  4,
+		"TYPE_GROUP":                   5,
+		"TYPE_LABEL":                   6,
+		"TYPE_LINEPLOT":                7,
+		"TYPE_LOG":                     8,
+		"TYPE_NODE":                    9,
+		"TYPE_PANEL":                   10,
+		"TYPE_POLICY":                  11,
+		"TYPE_PROJECT":                 12,
+		"TYPE_RACK":                    13,
+		"TYPE_RANGE":                   14,
+		"TYPE_ROLE":                    16,
+		"TYPE_SCHEMATIC":               17,
+		"TYPE_SCHEMATIC_SYMBOL":        18,
+		"TYPE_STATUS":                  19,
+		"TYPE_TABLE":                   20,
+		"TYPE_TASK":                    21,
+		"TYPE_USER":                    22,
+		"TYPE_VIEW":                    23,
+		"TYPE_ETHERCAT_MASTER":         24,
+		"TYPE_ETHERCAT_SLAVE":          25,
+		"TYPE_HTTP_SERVER":             26,
+		"TYPE_LABJACK_DEVICE":          27,
+		"TYPE_MODBUS_SERVER":           28,
+		"TYPE_NI_CHASSIS":              29,
+		"TYPE_NI_DEVICE":               30,
+		"TYPE_OPCUA_SERVER":            31,
+		"TYPE_SECRET":                  33,
+		"TYPE_CERTIFICATE":             34,
+		"TYPE_COLOR":                   35,
+		"TYPE_ICD":                     36,
+		"TYPE_ENUMERATION":             37,
+		"TYPE_MQTT_BROKER":             38,
+		"TYPE_KAFKA_CLUSTER":           39,
+		"TYPE_SIFT_ENVIRONMENT":        40,
+		"TYPE_TCP_SERVER":              41,
+		"TYPE_UDP_SOCKET":              42,
+		"TYPE_SERIAL_PORT":             43,
+		"TYPE_CAN_BUS":                 44,
+		"TYPE_CALCULATION":             45,
+		"TYPE_WEBSOCKET_SERVER":        46,
+		"TYPE_RTSP_CAMERA":             47,
+		"TYPE_VIDEO":                   48,
+		"TYPE_LOGIX_CONTROLLER":        49,
+		"TYPE_COMMIT":                  50,
+		"TYPE_SCALE":                   51,
+		"TYPE_GIT_REMOTE":              52,
+		"TYPE_RETENTION_RULE":          53,
+		"TYPE_TEXT_STYLE":              54,
+		"TYPE_ARC_FOLDER":              55,
+		"TYPE_CORE_LINK":               56,
+		"TYPE_REPLICATION_RULE":        57,
+		"TYPE_REPLICATION_DESTINATION": 58,
 	}
 )
 
@@ -308,7 +314,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\xc3\b\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\x80\t\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -373,7 +379,9 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\x13TYPE_RETENTION_RULE\x105\x12\x13\n" +
 	"\x0fTYPE_TEXT_STYLE\x106\x12\x13\n" +
 	"\x0fTYPE_ARC_FOLDER\x107\x12\x12\n" +
-	"\x0eTYPE_CORE_LINK\x108\"\x04\b\x0f\x10\x0f\"\x04\b \x10 B\xcc\x01\n" +
+	"\x0eTYPE_CORE_LINK\x108\x12\x19\n" +
+	"\x15TYPE_REPLICATION_RULE\x109\x12 \n" +
+	"\x1cTYPE_REPLICATION_DESTINATION\x10:\"\x04\b\x0f\x10\x0f\"\x04\b \x10 B\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (

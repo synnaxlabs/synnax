@@ -82,7 +82,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/service/link/backup"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	replicationruntime "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
@@ -408,11 +409,11 @@ type Layer struct {
 	// LinkBackup keeps the backups of linked Cores, and owns the stored configuration
 	// records of the link_backup task type.
 	LinkBackup *linkbackup.Service
-	// LinkCopy stores the configuration records of the tasks that copy channels to
-	// other Cores.
-	LinkCopy *linkcopy.Service
-	// LinkCopyFactory runs and plans those copies. Their progress outlives their tasks.
-	LinkCopyFactory *linkcopy.Factory
+	// Replication is for working with the rules that say what the linked Cores get a
+	// copy of.
+	Replication *replication.Service
+	// ReplicationRuntime makes those copies.
+	ReplicationRuntime *replicationruntime.Runtime
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// RangeConfiguration attaches the configuration of the Core to ranges.
@@ -623,7 +624,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	g.Go(func() error { return l.Link.Run(ctx) })
-	g.Go(func() error { return l.LinkCopyFactory.Run(ctx) })
+	g.Go(func() error { return l.ReplicationRuntime.Run(ctx) })
 	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
@@ -766,8 +767,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel and retention services open after the group service, so the hook
-		// reads them when it runs.
+		// The channel, retention, and replication services open after the group
+		// service, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
@@ -775,6 +776,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				groups []group.Key,
 			) error {
 				if err := l.Retention.NewWriter(tx).
+					DeleteGroups(ctx, groups...); err != nil {
+					return err
+				}
+				if err := l.Replication.NewWriter(tx).
 					DeleteGroups(ctx, groups...); err != nil {
 					return err
 				}
@@ -1528,6 +1533,46 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	if l.Replication, err = replication.OpenService(ctx, replication.ServiceConfig{
+		Instrumentation: cfg.Child("replication"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+		ClusterKey:      cfg.Distribution.Identity.Key,
+		// Metrics opens later, and before the first save of a rule.
+		MetricsFolder: func() group.Key { return l.Metrics.Folder() },
+		IsMetric:      func(ch channel.Channel) bool { return l.Metrics.IsMetric(ch) },
+	}); !ok(err, l.Replication) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[replication.Key, *replication.Rule]{
+			Changes:  l.Replication.Changes,
+			Resource: replication.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[link.Key, *replication.Destination]{
+			Changes:  l.Replication.DestinationChanges,
+			Resource: replication.DestinationID,
+			SetKey:   signals.UnmarshalEntryKey[link.Key, *replication.Destination],
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[replication.Key, replication.Action]{
+			Name:     "sy_replication_rule_action_set",
+			Actions:  l.Replication.Actions(),
+			Resource: replication.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1948,13 +1993,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Link) {
 		return nil, err
 	}
-	if l.LinkCopy, err = linkcopy.OpenService(ctx, linkcopy.ServiceConfig{
-		Instrumentation: cfg.Child("link_copy"),
-		DB:              cfg.Distribution.DB,
-		Group:           l.Group,
-	}); !ok(err, l.LinkCopy) {
-		return nil, err
-	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
@@ -1987,7 +2025,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 		l.LinkBackup.Stores(),
-		l.LinkCopy.Stores(),
 	)
 	if taskConfigs, err = taskconfig.NewRegistry(configStores...); !ok(err, nil) {
 		return nil, err
@@ -2077,58 +2114,60 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if l.Resource, err = resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:             l.Arc.Resources(),
-			resource.TypeArcFolder:       l.Arc.FolderResources(),
-			resource.TypeCalculation:     l.Calculation.Resources(),
-			resource.TypeCANBus:          l.CAN.Buses.Resources(),
-			resource.TypeCertificate:     l.Certificate.Resources(),
-			resource.TypeChannel:         l.Channel.Resources(),
-			resource.TypeRetentionRule:   l.Retention.Resources(),
-			resource.TypeColor:           l.Color.Resources(),
-			resource.TypeCommit:          l.Commit.Resources(),
-			resource.TypeCoreLink:        l.Link.Resources(),
-			resource.TypeEnumeration:     l.Enumeration.Resources(),
-			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
-			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
-			resource.TypeGitRemote:       l.GitRemote.Resources(),
-			resource.TypeGroup:           l.Group.Resources(),
-			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
-			resource.TypeICD:             l.ICD.Resources(),
-			resource.TypeKafkaCluster:    l.Kafka.Clusters.Resources(),
-			resource.TypeLabel:           l.Label.Resources(),
-			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
-			resource.TypeLineplot:        l.LinePlot.Resources(),
-			resource.TypeLog:             l.Log.Resources(),
-			resource.TypeLogixController: l.Logix.Controllers.Resources(),
-			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
-			resource.TypeRTSPCamera:      l.RTSP.Cameras.Resources(),
-			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
-			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
-			resource.TypeNIDevice:        l.NI.Devices.Resources(),
-			resource.TypeNode:            l.Node.Resources(),
-			resource.TypeOPCUAServer:     l.OPCUA.Servers.Resources(),
-			resource.TypePanel:           l.Panel.Resources(),
-			resource.TypePolicy:          l.RBAC.Policy.Resources(),
-			resource.TypeProject:         l.Project.Resources(),
-			resource.TypeRack:            l.Rack.Resources(),
-			resource.TypeRange:           l.Ranger.Resources(),
-			resource.TypeRole:            l.RBAC.Role.Resources(),
-			resource.TypeScale:           l.Scale.Resources(),
-			resource.TypeSchematic:       l.Schematic.Resources(),
-			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
-			resource.TypeSecret:          l.Secret.Resources(),
-			resource.TypeSerialPort:      l.Serial.Ports.Resources(),
-			resource.TypeSiftEnvironment: l.Sift.Environments.Resources(),
-			resource.TypeStatus:          l.Status.Resources(),
-			resource.TypeTable:           l.Table.Resources(),
-			resource.TypeTCPServer:       l.TCP.Servers.Resources(),
-			resource.TypeTextStyle:       l.Text.Resources(),
-			resource.TypeTask:            l.Task.Resources(),
-			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
-			resource.TypeUser:            l.User.Resources(),
-			resource.TypeVideo:           l.Video.Resources(),
-			resource.TypeView:            l.View.Resources(),
-			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
+			resource.TypeArc:                    l.Arc.Resources(),
+			resource.TypeArcFolder:              l.Arc.FolderResources(),
+			resource.TypeCalculation:            l.Calculation.Resources(),
+			resource.TypeCANBus:                 l.CAN.Buses.Resources(),
+			resource.TypeCertificate:            l.Certificate.Resources(),
+			resource.TypeChannel:                l.Channel.Resources(),
+			resource.TypeRetentionRule:          l.Retention.Resources(),
+			resource.TypeReplicationRule:        l.Replication.Resources(),
+			resource.TypeReplicationDestination: l.Replication.DestinationResources(),
+			resource.TypeColor:                  l.Color.Resources(),
+			resource.TypeCommit:                 l.Commit.Resources(),
+			resource.TypeCoreLink:               l.Link.Resources(),
+			resource.TypeEnumeration:            l.Enumeration.Resources(),
+			resource.TypeEtherCATMaster:         l.EtherCAT.Masters.Resources(),
+			resource.TypeEtherCATSlave:          l.EtherCAT.Slaves.Resources(),
+			resource.TypeGitRemote:              l.GitRemote.Resources(),
+			resource.TypeGroup:                  l.Group.Resources(),
+			resource.TypeHTTPServer:             l.HTTP.Servers.Resources(),
+			resource.TypeICD:                    l.ICD.Resources(),
+			resource.TypeKafkaCluster:           l.Kafka.Clusters.Resources(),
+			resource.TypeLabel:                  l.Label.Resources(),
+			resource.TypeLabjackDevice:          l.LabJack.Devices.Resources(),
+			resource.TypeLineplot:               l.LinePlot.Resources(),
+			resource.TypeLog:                    l.Log.Resources(),
+			resource.TypeLogixController:        l.Logix.Controllers.Resources(),
+			resource.TypeMqttBroker:             l.MQTT.Brokers.Resources(),
+			resource.TypeRTSPCamera:             l.RTSP.Cameras.Resources(),
+			resource.TypeModbusServer:           l.Modbus.Servers.Resources(),
+			resource.TypeNIChassis:              l.NI.Chassis.Resources(),
+			resource.TypeNIDevice:               l.NI.Devices.Resources(),
+			resource.TypeNode:                   l.Node.Resources(),
+			resource.TypeOPCUAServer:            l.OPCUA.Servers.Resources(),
+			resource.TypePanel:                  l.Panel.Resources(),
+			resource.TypePolicy:                 l.RBAC.Policy.Resources(),
+			resource.TypeProject:                l.Project.Resources(),
+			resource.TypeRack:                   l.Rack.Resources(),
+			resource.TypeRange:                  l.Ranger.Resources(),
+			resource.TypeRole:                   l.RBAC.Role.Resources(),
+			resource.TypeScale:                  l.Scale.Resources(),
+			resource.TypeSchematic:              l.Schematic.Resources(),
+			resource.TypeSchematicSymbol:        l.Schematic.Symbol.Resources(),
+			resource.TypeSecret:                 l.Secret.Resources(),
+			resource.TypeSerialPort:             l.Serial.Ports.Resources(),
+			resource.TypeSiftEnvironment:        l.Sift.Environments.Resources(),
+			resource.TypeStatus:                 l.Status.Resources(),
+			resource.TypeTable:                  l.Table.Resources(),
+			resource.TypeTCPServer:              l.TCP.Servers.Resources(),
+			resource.TypeTextStyle:              l.Text.Resources(),
+			resource.TypeTask:                   l.Task.Resources(),
+			resource.TypeUDPSocket:              l.UDP.Sockets.Resources(),
+			resource.TypeUser:                   l.User.Resources(),
+			resource.TypeVideo:                  l.Video.Resources(),
+			resource.TypeView:                   l.View.Resources(),
+			resource.TypeWebsocketServer:        l.WebSocket.Servers.Resources(),
 		},
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
@@ -2409,25 +2448,28 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
-	if l.LinkCopyFactory, err = linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
-		Instrumentation: cfg.Child("link_copy"),
-		DB:              cfg.Distribution.DB,
-		Status:          l.Status,
-		Link:            l.Link,
-		ClusterKey:      cfg.Distribution.Identity.Key,
-		Project:         l.Project,
-		Group:           l.Group,
-		Channel:         l.Channel,
-		Framer:          l.Framer,
-		Range:           l.Ranger,
-		Pair:            l.RangeMetadata,
-		Label:           l.Label,
-		Color:           l.Color,
-		Task:            l.Task,
-		// Metrics opens later, and before the first task starts.
-		MetricsFolder: func() group.Key { return l.Metrics.Folder() },
-		IsMetric:      func(ch channel.Channel) bool { return l.Metrics.IsMetric(ch) },
-	}); !ok(err, l.LinkCopyFactory) {
+	if l.ReplicationRuntime, err = replicationruntime.Open(
+		ctx,
+		replicationruntime.Config{
+			Instrumentation: cfg.Child("replication_runtime"),
+			Replication:     l.Replication,
+			DB:              cfg.Distribution.DB,
+			Status:          l.Status,
+			Link:            l.Link,
+			ClusterKey:      cfg.Distribution.Identity.Key,
+			Project:         l.Project,
+			Group:           l.Group,
+			Channel:         l.Channel,
+			Framer:          l.Framer,
+			Range:           l.Ranger,
+			Pair:            l.RangeMetadata,
+			Label:           l.Label,
+			Color:           l.Color,
+		},
+	); !ok(
+		err,
+		l.ReplicationRuntime,
+	) {
 		return nil, err
 	}
 	if l.RetentionRuntime, err = retentionruntime.NewService(
@@ -2453,13 +2495,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 						}
 					},
 				)
-				copying, err := l.LinkCopyFactory.Unsent(ctx)
+				copying, err := l.ReplicationRuntime.Owed(ctx)
 				if err != nil {
 					return nil, err
 				}
-				for _, u := range copying {
+				for _, o := range copying {
 					needs = append(needs, retentionruntime.Need{
-						By: u.Task, Channel: u.Channel, TimeRange: u.TimeRange,
+						By:      "the copy to " + o.Link,
+						Channel: o.Channel, TimeRange: o.TimeRange,
 					})
 				}
 				return needs, nil
@@ -2495,7 +2538,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			kafkaFactory,
 			l.mqttFactory,
 			l.siftFactory,
-			l.LinkCopyFactory,
 			fileFactory,
 			rtspFactory,
 			backupFactory,
@@ -2509,6 +2551,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:   l.Channel,
 		Group:     l.Group,
 		Retention: l.Retention,
+		EntriesOf: l.Replication.FolderEntries,
 		RecordOf:  l.TaskHolders.RecordOf,
 		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
@@ -2654,6 +2697,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
+			{Table: "replication_rule", Name: "target"}:                      keep,
+			{Table: "replication_rule", Name: "except"}:                      keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "units.channel"}:                    retarget,

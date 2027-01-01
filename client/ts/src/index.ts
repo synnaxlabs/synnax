@@ -114,6 +114,7 @@ export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { reference } from "@/reference";
+export { replication } from "@/replication";
 export { resource } from "@/resource";
 export { retention } from "@/retention";
 export { rtsp } from "@/rtsp";

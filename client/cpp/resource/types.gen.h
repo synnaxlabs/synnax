@@ -68,4 +68,6 @@ constexpr const char *TYPE_RETENTION_RULE = "retention_rule";
 constexpr const char *TYPE_TEXT_STYLE = "text_style";
 constexpr const char *TYPE_ARC_FOLDER = "arc_folder";
 constexpr const char *TYPE_CORE_LINK = "core_link";
+constexpr const char *TYPE_REPLICATION_RULE = "replication_rule";
+constexpr const char *TYPE_REPLICATION_DESTINATION = "replication_destination";
 }

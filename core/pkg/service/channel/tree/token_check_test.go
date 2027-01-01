@@ -62,6 +62,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			Channel:     channels,
 			Group:       groups,
 			Retention:   rules,
+			EntriesOf:   noEntries,
 			RecordOf:    recordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{},

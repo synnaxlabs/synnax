@@ -123,6 +123,12 @@ TYPE_ARC_FOLDER: Literal["arc_folder"] = "arc_folder"
 
 TYPE_CORE_LINK: Literal["core_link"] = "core_link"
 
+TYPE_REPLICATION_RULE: Literal["replication_rule"] = "replication_rule"
+
+TYPE_REPLICATION_DESTINATION: Literal["replication_destination"] = (
+    "replication_destination"
+)
+
 
 Type = Literal[
     "arc",
@@ -180,4 +186,6 @@ Type = Literal[
     "text_style",
     "arc_folder",
     "core_link",
+    "replication_rule",
+    "replication_destination",
 ]

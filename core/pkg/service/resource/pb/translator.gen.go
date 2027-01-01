@@ -183,6 +183,10 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_ARC_FOLDER, nil
 	case resource.TypeCoreLink:
 		return Type_TYPE_CORE_LINK, nil
+	case resource.TypeReplicationRule:
+		return Type_TYPE_REPLICATION_RULE, nil
+	case resource.TypeReplicationDestination:
+		return Type_TYPE_REPLICATION_DESTINATION, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -301,6 +305,10 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeArcFolder, nil
 	case Type_TYPE_CORE_LINK:
 		return resource.TypeCoreLink, nil
+	case Type_TYPE_REPLICATION_RULE:
+		return resource.TypeReplicationRule, nil
+	case Type_TYPE_REPLICATION_DESTINATION:
+		return resource.TypeReplicationDestination, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

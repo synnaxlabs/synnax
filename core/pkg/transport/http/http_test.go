@@ -655,6 +655,26 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/retention/rule/applied",
 			),
+			Entry(
+				"unary replication rule create",
+				http.MethodPost,
+				"/api/v1/link/replication/rule/create",
+			),
+			Entry(
+				"unary replication rule preview",
+				http.MethodPost,
+				"/api/v1/link/replication/rule/preview",
+			),
+			Entry(
+				"unary replication destination set",
+				http.MethodPost,
+				"/api/v1/link/replication/destination/set",
+			),
+			Entry(
+				"unary replication copy again",
+				http.MethodPost,
+				"/api/v1/link/replication/copy_again",
+			),
 		)
 
 		DescribeTable("Should not register a route for a deleted endpoint",

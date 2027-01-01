@@ -48,7 +48,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
+	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -412,7 +412,17 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		linkbackup.DownloadResponse,
 	]{}
 	t.LinkBackupDelete = noop.UnaryServer[linkbackup.DeleteRequest, struct{}]{}
-	t.LinkCopyPlan = noop.UnaryServer[linkcopy.PlanRequest, linkcopy.PlanResponse]{}
+	t.ReplicationRuleCreate = noop.UnaryServer[replication.CreateRequest, replication.CreateResponse]{}
+	t.ReplicationRuleRetrieve = noop.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]{}
+	t.ReplicationRuleDelete = noop.UnaryServer[replication.DeleteRequest, struct{}]{}
+	t.ReplicationRuleDispatch = noop.UnaryServer[replication.DispatchRequest, struct{}]{}
+	t.ReplicationRulePreview = noop.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]{}
+	t.ReplicationRuleApplied = noop.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]{}
+	t.ReplicationDestinationRetrieve = noop.UnaryServer[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse]{}
+	t.ReplicationDestinationSet = noop.UnaryServer[replication.SetDestinationRequest, struct{}]{}
+	t.ReplicationCopyAgain = noop.UnaryServer[replication.CopyAgainRequest, struct{}]{}
+	t.ReplicationReadBack = noop.UnaryServer[replication.ReadBackRequest, struct{}]{}
+	t.ReplicationStopReadBack = noop.UnaryServer[replication.StopReadBackRequest, struct{}]{}
 	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 	t.LinkPass = noop.UnaryServer[struct{}, struct{}]{}
 

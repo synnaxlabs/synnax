@@ -257,6 +257,7 @@ func (s *Service) roleOf(
 		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 		resource.TypeGitRemote, resource.TypeRetentionRule,
+		resource.TypeReplicationRule, resource.TypeReplicationDestination,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
 		resource.TypeTextStyle,

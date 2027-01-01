@@ -124,7 +124,14 @@ var allObjects = slices.Concat([]resource.ID{
 
 // linkObjects are in policies of their own. A type in allObjects would reach only the
 // Cores that start for the first time, because a stored policy never changes.
-var linkObjects = []resource.ID{{Type: resource.TypeCoreLink}}
+var linkObjects = append(
+	[]resource.ID{{Type: resource.TypeCoreLink}}, replicationObjects...,
+)
+
+var replicationObjects = []resource.ID{
+	{Type: resource.TypeReplicationRule},
+	{Type: resource.TypeReplicationDestination},
+}
 
 var (
 	ownerRoleName = "Owner"
@@ -185,6 +192,14 @@ var (
 			Name:     "Engineer Link View Access",
 			Objects:  linkObjects,
 			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("72e0525f-08dc-4afc-ab45-999bcdb8054a"),
+			Role:     engineerKey,
+			Name:     "Engineer Replication Access",
+			Objects:  replicationObjects,
+			Actions:  access.AllActions,
 			Internal: true,
 		},
 	}

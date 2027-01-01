@@ -122,6 +122,10 @@ const (
 	TypeArcFolder Type = versions.TypeArcFolder
 	// TypeCoreLink identifies a link to another Core.
 	TypeCoreLink Type = versions.TypeCoreLink
+	// TypeReplicationRule identifies a replication rule.
+	TypeReplicationRule Type = versions.TypeReplicationRule
+	// TypeReplicationDestination identifies what holds for all copies on a linked Core.
+	TypeReplicationDestination Type = versions.TypeReplicationDestination
 )
 
 // ID is a unique identifier for a Resource. An example:

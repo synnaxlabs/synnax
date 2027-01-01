@@ -1789,6 +1789,52 @@ var _ = Describe("Connections", func() {
 			})
 	})
 
+	Describe("Connected", func() {
+		It("Should tell each connection of a link once, and no end of one", func(
+			ctx SpecContext,
+		) {
+			// ups records the links that came up on c.
+			ups := func(c *runningCore) func() []link.Key {
+				var (
+					mu   sync.Mutex
+					keys []link.Key
+				)
+				DeferCleanup(c.link.Connected().OnChange(
+					func(_ context.Context, key link.Key) {
+						mu.Lock()
+						defer mu.Unlock()
+						keys = append(keys, key)
+					},
+				))
+				return func() []link.Key {
+					mu.Lock()
+					defer mu.Unlock()
+					return slices.Clone(keys)
+				}
+			}
+			onA, onB := ups(a), ups(b)
+			toB := a.keepAnswering(ctx)
+			toA := b.dial(ctx, a, "Core A", true)
+			b.keep()
+			Eventually(onA).Should(Equal([]link.Key{toB}))
+			Eventually(onB).Should(Equal([]link.Key{toA}))
+			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+			Eventually(b.statusOf).WithArguments(ctx, toA).Should(beConnected())
+
+			a.line.cut()
+			Eventually(a.statusOf).WithArguments(ctx, toB).
+				ShouldNot(beConnected())
+			Eventually(b.statusOf).WithArguments(ctx, toA).
+				ShouldNot(beConnected())
+			Expect(onA()).To(Equal([]link.Key{toB}))
+			Expect(onB()).To(Equal([]link.Key{toA}))
+
+			b.clock.Advance(waitOf())
+			Eventually(onA).Should(Equal([]link.Key{toB, toB}))
+			Eventually(onB).Should(Equal([]link.Key{toA, toA}))
+		})
+	})
+
 	Describe("Leave", func() {
 		DescribeTable("the status on the other Core, whoever dialed",
 			func(ctx SpecContext, isDialer bool, end func(*runningCore), want func(

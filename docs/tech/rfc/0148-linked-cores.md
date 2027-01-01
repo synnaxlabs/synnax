@@ -13,8 +13,8 @@ Cores that it links to. A Core can keep a copy of the data of another Core, and 
 of its records. Each Core keeps working when it is cut off.
 
 Another Core is one more thing outside this Core. So the links stand at doors that a
-Core already has: a pass-through at the edge of the network, and two tasks among the
-integrations. No other service knows of them.
+Core already has: a pass-through at the edge of the network, a service that copies what
+its rules say, and a backup task. No other service knows of them.
 
 ## 1 Motivation
 
@@ -158,44 +158,60 @@ holds no type of Core A.
 - In TypeScript and Python, `client.links.open(...)` returns an ordinary client of the
   other Core.
 
-### 3.4 Copy task: channels and samples
+### 3.4 Replication: channels and samples
 
-The task runs in the Core that owns the data. Each receiving Core has one copy task at
-most, so one place says what goes there.
+A link alone copies nothing. Rules on the Core that owns the data say what goes to which
+Core, as retention rules say what a Core keeps (RFC 0144). Nothing starts or stops, and
+there is no task: a new channel in a covered folder is copied by itself.
 
 ```oracle
-Config struct extends task.StartConfig {
-    link          link.Key
-    sources       Source[]
-    projects      ProjectPair[]       // Where a person picked another project there.
-    from          telem.TimeStamp = 0
-    keeps_deleted bool = false        // Keep there what a person deletes here.
+Rule struct {
+    key     Key
+    link    link.Key       // The Core that gets the copies. The rule goes with it.
+    target  resource.ID?   // A project, a folder, or a channel. Absent for the Core.
+    except  resource.ID[]  // The parts inside the target that stay out.
+    samples Samples        // All of them, or one value for each group of samples.
 }
 
-Source struct {
-    item     Item?       // A project, a folder, or a channel. Absent for all.
-    every    uint32 = 1  // Copies one value for each N samples.
-    // Phase 17 adds: aggregation telem.Aggregation = decimate
-    // (first sample, average, or extremes).
-    excluded bool = false
+Destination struct {
+    link         link.Key
+    from         telem.TimeStamp = 0
+    keep_deleted bool = false      // Keep there what a person deletes here.
+    projects     ProjectPair[]     // Where a person picked another project there.
 }
 ```
 
-- **What it copies**: The nearest source applies to a channel, as in RFC 0144 §3.1. A
-  new channel in a copied folder is copied by itself.
+- **Which rule applies**: A link has one rule at most for each target. The nearest one
+  answers whole for a channel, and only its own `except` counts. A nearer rule inside a
+  part that is left out still answers for its own part.
+- **What holds for a Core as a whole**: The destination holds it, not each rule. Else a
+  rule for one folder could turn off `keep_deleted` by accident, and a delete here would
+  take the only other copy.
+- **Who edits them**: Owners and Engineers, as for retention rules. A person on the Core
+  that gets the copies does it through the link, so one place can set up many Cores.
+- **Before a save**: A preview says how many channels newly cross, how large their
+  samples are, and which channels stop.
+- **Before an ungroup or a move**: The plan of an ungroup names each rule that changes.
+  Not built yet: a move names them too, and both name the channels that newly cross.
+- **What the Core remembers**: How far each copy is, and what a person deleted there. It
+  goes with the link, not with the last rule. So a rule that comes back brings nothing
+  back that a person deleted there. To send all of it again, a person copies again.
+- **One link for each Core**: The status of a second link to a Core says why it copies
+  nothing.
 - **What it leaves out**: Virtual channels, the metrics of the Core, and copies. So data
   never goes in a loop, and data from Core A reaches Core C only over a link between the
-  two. A calculated channel stays on its Core, and a person can stream it through the
+  two. A channel that Synnax made for its own work is copied only by a rule that names
+  it. A calculated channel stays on its Core, and a person can stream it through the
   link.
 - **Origin**: A copy stores the cluster key of the Core that made it and the key there.
-  The pair is unique, so the task finds its copies by it, and people can move them.
-- **Place**: A channel goes to the project with the same name, which the task makes when
-  it is missing, at its own path. A Global channel goes to Global. The pair then holds
-  by key. A path that something else holds is not copied, and the task names it. It
-  never mixes two sources in one channel. Open: the default place is the project of the
-  same name, at the same path.
+  The pair is unique, so the Core finds its copies by it, and people can move them.
+- **Place**: A channel goes to the project with the same name, which is made when it is
+  missing, at its own path. A Global channel goes to Global. The pair then holds by key.
+  A path that something else holds is not copied, and the status names it. It never
+  mixes two sources in one channel. Open: the default place is the project of the same
+  name, at the same path.
 - **One writer for each field**: The Core that made a channel writes its name, data
-  type, description, and units. The task follows changes while it works, about each 5 s.
+  type, description, and units. The copy follows changes about each 5 s.
 - **Units**: A copy has the units of its origin under the same keys, and keeps an entry
   that only it has. A person sets the unit of a copy on the Core that it comes from.
   After a rebuild from an older backup, this Core can lack the unit of a channel. The
@@ -205,32 +221,35 @@ Source struct {
 - **Live first**: New samples go as this Core commits them, in one writer. What a cut or
   a slow line held back becomes a late span, and a second writer sends it behind the
   live samples. A live sample waits 2 s at most.
-- **Never twice**: The other Core refuses a time that it holds. The task then asks which
-  times it holds, and sends the rest.
+- **Never twice**: The other Core refuses a time that it holds. This Core then asks
+  which times those are, and sends the rest.
 - **Same gaps**: The copy ends a domain where the original ends one. Without that,
   samples written later into an old gap would never arrive.
-- **Deletes**: A delete by a person crosses, unless `keeps_deleted` is set. A delete by
-  a retention rule does not cross, and neither does a loss in storage. For this,
-  `framer.HistoryChange` says why samples went. A channel that a person deleted there
-  stays deleted.
-- **Hold**: A retention rule keeps what a copy still has to send. A full disk does not,
-  and the status names the time that the copy lacks.
-- **Averages and extremes** (Phase 17): A source can send the average, or the minimum
-  and maximum, of each N samples. They come from stored samples, in whole groups, so
-  they arrive some seconds later. A group is made again when its samples change. The
-  copy notes that it held such values, so they never come back as samples (§3.7).
+- **Deletes**: A delete by a person crosses, unless `keep_deleted` is set or no rule
+  covers the channel. Both must allow it when the person deletes, and again when the
+  delete goes out. So a person can stop a copy and clean up here without a loss there. A
+  delete by a retention rule does not cross, and neither does a loss in storage. For
+  this, `framer.HistoryChange` says why samples went. A channel that a person deleted
+  there stays deleted.
+- **Hold**: A retention rule keeps what a copy still has to send, also when nothing of
+  the channel crossed yet. The status names the hold and its reason. A full disk does
+  not hold, and the status names the time that the copy lacks.
+- **Averages and extremes** (Phase 17): A rule can send the average, or the minimum and
+  maximum, of each N samples. They come from stored samples, in whole groups, so they
+  arrive some seconds later. A group is made again when its samples change. The copy
+  notes that it held such values, so they never come back as samples (§3.7).
 
-### 3.5 Copy task: ranges
+### 3.5 Replication: ranges
 
-The same task copies each range that was made on its Core and ends after `from`, under
-the same key. There is no setting: a forgotten label must not lose a test.
+A Core with a rule also copies each range that was made on it and ends after `from`,
+under the same key. There is no setting: a forgotten label must not lose a test.
 
 - What is added or changed here crosses. What is removed here does not, so a machine
   that empties its disk keeps its ranges on the central Core.
 - The Core that made a range writes its name, times, color, and metadata. People on the
   other Core write the rest, such as more labels and more ranges in it.
 - A label goes by name. A parent goes before its children.
-- A range that a person deleted there is not made again. The task keeps the ranges that
+- A range that a person deleted there is not made again. This Core keeps the ranges that
   it sent, so it can tell.
 
 ### 3.6 Backups
@@ -255,13 +274,15 @@ folder.
 - It moves the counters of channel keys forward. Else a new channel could take the key
   of a lost one, and its samples would go to the wrong copy.
 - The first start turns off the auto start of every task.
-- **Samples come back**: On the rebuilt Core, a person tells the copy task to read them
-  back, for all time or from a time on. They go into the original channels. A copy that
-  holds averages or extremes (Phase 17) gives nothing back. The task asks once what the
-  other Core holds, takes away what is here, and reads the rest, newest part first.
+- **Samples come back**: On the rebuilt Core, a person starts a read-back, for all time
+  or for a part of it, and can stop it. It needs no rule. The samples go into the
+  original channels. A copy that holds averages or extremes (Phase 17) gives nothing
+  back. The Core asks once what the other Core holds, takes away what is here, and reads
+  the rest, newest part first. What a person deletes here meanwhile does not come back.
+  When samples are missing at the end, the status says so, also after a restart, until a
+  person asks again or stops it.
 - **A receiving Core that was rebuilt**: The connectivity check returns the key of its
-  data store. A copy task that finds another store there sends again what that Core
-  lost.
+  data store. A Core that finds another store there sends again what that Core lost.
 
 ### 3.8 Drivers
 
@@ -272,8 +293,8 @@ signatures (RFC 0102 §3.5).
 
 ### 3.9 The Console
 
-- **Settings**: Link two Cores, set up a copy and a backup, and see the state of each
-  link.
+- **Settings**: Link two Cores, set up a backup, and see the rules and the state of each
+  link. A channel, a folder, and a project have "Replication" beside "Retention rule".
 - **One list of Cores**: Settings, About lists every linked Core with its name, its
   worst problem in words, and a release that differs. A linked Core opens the same part
   that shows this Core, through the client of its link. That part shows the free disk
@@ -291,10 +312,11 @@ signatures (RFC 0102 §3.5).
 
 ## 4 Compatibility
 
-The name of a Core, the link, the configs of the two tasks, and the progress of a copy
-are new shapes. A session gets the optional scope, a channel gets `origin` (and
-`reduced` in Phase 17), and a range gets `origin`, each through a migration. The
-built-in roles get new policies for links, which the Core creates at its start.
+The name of a Core, the link, the replication rules and destinations, the config of the
+backup task, and the progress of a copy are new shapes. A session gets the optional
+scope, a channel gets `origin` (and `reduced` in Phase 17), and a range gets `origin`,
+each through a migration. The built-in roles get new policies for links, which the Core
+creates at its start.
 
 ## 5 Limits
 
@@ -304,8 +326,19 @@ built-in roles get new policies for links, which the Core creates at its start.
 - While the disk of a Core is full, its new samples reach only the copy.
 - Changes made after the last backup are lost. When one of them corrected the label of a
   unit, the older label crosses to the copy again.
+- Samples that this Core erased and the other Core kept win. A sample stored here later
+  at a time inside that kept stretch does not reach the other Core, and no status says
+  so. A person then deletes the whole stretch on the other Core and copies again. To
+  delete only the time of the new sample there is not enough.
+- For about 1 s after a change of any rule, or of the settings of a link such as
+  `keep_deleted`, the Core does not yet know which deletes cross. Samples that a person
+  deletes here in that time stay on the other Core. A person then deletes them there
+  too.
+- When the session on the other Core ends in the moment between its check and the
+  handshake of a stream, the client gets the reason of the other Core, and does not log
+  in again by itself.
 - A store that lost samples but kept its identity, such as an old image of a disk, is
-  not seen. To send everything again, a person deletes the task and makes it again.
+  not seen. To send everything again, a person copies again.
 
 ## 6 Out of scope
 
@@ -339,15 +372,15 @@ to 16 are on the branch. Phases 9, 12, and 16 took more than one PR each.
 | 6     | Test three linked Cores with network faults           | `integration`                                                            | 5          |
 | 7     | Manage links in the Console                           | `console/src`                                                            | 5          |
 | 8     | Share the late data list and report deletes           | `core/pkg/service/sift`, `core/pkg/distribution/framer`, `cesium`        | -          |
-| 9     | Copy channels, samples, and ranges to a linked Core   | `core/pkg/service/link/copy`, `schemas/synnax`                           | 4, 8       |
-| 10    | Set up a copy task in the Console                     | `console/src`                                                            | 7, 9       |
+| 9     | Copy channels, samples, and ranges to a linked Core   | `core/pkg/service/link/replication`, `schemas/synnax`, `client`          | 4, 8       |
+| 10    | Set up replication in the Console                     | `console/src`                                                            | 7, 9       |
 | 11    | Back up a running Core                                | `core/pkg/storage`, `core/pkg/api/core`, `client`, `console/src`         | -          |
 | 12    | Keep backups of a linked Core                         | `core/pkg/service/link/backup`, `console/src`                            | 4, 11      |
 | 13    | Read the recent log of a Driver from its Core         | `driver/log`, `core/pkg/service/rack`, `console/src`                     | -          |
 | 14    | Serve Driver releases from the Core                   | `core/pkg/driver`, `core/pkg/release`                                    | -          |
 | 15    | Update or restart a Driver from its Core              | `driver/update`, `core/pkg/service/rack`, `console/src`                  | 14         |
-| 16    | Rebuild a lost Core from its backup and its copies    | `core/pkg/storage`, `core/cmd/restore`, `core/pkg/service/link/copy`     | 10, 11     |
-| 17    | Copy averages and extremes                            | `core/pkg/service/link/copy`, `schemas/synnax`, `console/src`            | 9          |
+| 16    | Rebuild a lost Core from its backup and its copies    | `core/pkg/storage`, `core/cmd/restore`, `core/pkg/service/link`          | 10, 11     |
+| 17    | Copy averages and extremes                            | `core/pkg/service/link/replication`, `schemas/synnax`, `console/src`     | 9          |
 | 18    | Show the state of every linked Core in Settings       | `console/src`                                                            | 7, 12      |
 | 19    | Show items of linked Cores in one tree and one search | `console/src`, `pluto/src`                                               | 7, 9       |
 | 20    | Update linked Cores in order                          | `core/pkg/service/link`, `console/src`, `site/docs`                      | 15, 16, 18 |

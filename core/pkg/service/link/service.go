@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	xtime "github.com/synnaxlabs/x/time"
@@ -137,7 +138,9 @@ type Service struct {
 	listener *conn.Listener
 	// changed wakes Run.
 	changed chan struct{}
-	peers   struct {
+	// connected tells the key of each link that comes up.
+	connected observe.Observer[Key]
+	peers     struct {
 		sync.Mutex
 		byKey map[Key]*peer
 	}
@@ -163,8 +166,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		state:   actions.NewState[Key, Action](cfg.DB),
 		errs:    NewErrorCodec(),
 
-		listener: conn.NewListener(cfg.Instrumentation),
-		changed:  make(chan struct{}, 1),
+		listener:  conn.NewListener(cfg.Instrumentation),
+		changed:   make(chan struct{}, 1),
+		connected: observe.New[Key](),
 	}
 	s.peers.byKey = make(map[Key]*peer)
 	s.visitors.connected = make(map[visitor]chan struct{})
@@ -220,6 +224,16 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Connected notifies with the key of a link each time a connection of the link comes
+// up, whichever Core opened it. Calls over the link work by then. The link waits for
+// the handler, so a handler must not block.
+func (s *Service) Connected() observe.Observable[Key] { return s.connected }
+
+// Changes returns the changes that c made to links.
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Link] {
+	return s.table.Changes(c)
 }
 
 // Idempotency returns the idempotency index of links.

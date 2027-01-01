@@ -45,8 +45,8 @@ import (
 // The records of a table with no owner count as global, so their links to records of a
 // project are refused. A new table that forgets its owner fails here.
 var _ = Describe("Tables with links to records of a project", func() {
-	It("Should each have an owner, except labels, ranges, and the records of deployed "+
-		"programs", func(ctx SpecContext) {
+	It("Should each have an owner, except labels, ranges, replication rules, and the "+
+		"records of deployed programs", func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		MustOpenContext(svclayer.Open(ctx, node))
@@ -73,7 +73,7 @@ var _ = Describe("Tables with links to records of a project", func() {
 			}
 		}
 		Expect(holders.Difference(owned).Slice()).
-			To(ConsistOf("label", "range", arc.DriftTable))
+			To(ConsistOf("label", "range", "replication_rule", arc.DriftTable))
 	})
 })
 

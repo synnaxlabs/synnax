@@ -8,154 +8,160 @@
 // included in the file licenses/APL.txt.
 
 Type enum {
-    arc              = "arc" {
+    arc                     = "arc" {
         @doc value "identifies an Arc module."
     }
-    builtin          = "builtin" {
+    builtin                 = "builtin" {
         @doc value "identifies a resource that the Core defines."
     }
-    channel          = "channel" {
+    channel                 = "channel" {
         @doc value "identifies a channel."
     }
-    device           = "device" {
+    device                  = "device" {
         @doc value "identifies a device."
     }
-    framer           = "framer" {
+    framer                  = "framer" {
         @doc value "identifies the telemetry of a channel."
     }
-    group            = "group" {
+    group                   = "group" {
         @doc value "identifies a group of resources."
     }
-    label            = "label" {
+    label                   = "label" {
         @doc value "identifies a label."
     }
-    lineplot         = "lineplot" {
+    lineplot                = "lineplot" {
         @doc value "identifies a line plot."
     }
-    log              = "log" {
+    log                     = "log" {
         @doc value "identifies a log."
     }
-    node             = "node" {
+    node                    = "node" {
         @doc value "identifies a node of a cluster."
     }
-    panel            = "panel" {
+    panel                   = "panel" {
         @doc value "identifies a panel."
     }
-    policy           = "policy" {
+    policy                  = "policy" {
         @doc value "identifies an access control policy."
     }
-    project          = "project" {
+    project                 = "project" {
         @doc value "identifies a project."
     }
-    rack             = "rack" {
+    rack                    = "rack" {
         @doc value "identifies a rack."
     }
-    range            = "range" {
+    range                   = "range" {
         @doc value "identifies a range."
     }
-    role             = "role" {
+    role                    = "role" {
         @doc value "identifies an access control role."
     }
-    schematic        = "schematic" {
+    schematic               = "schematic" {
         @doc value "identifies a schematic."
     }
-    schematic_symbol = "schematic_symbol" {
+    schematic_symbol        = "schematic_symbol" {
         @doc value "identifies a schematic symbol."
     }
-    status           = "status" {
+    status                  = "status" {
         @doc value "identifies a status."
     }
-    table            = "table" {
+    table                   = "table" {
         @doc value "identifies a table."
     }
-    task             = "task" {
+    task                    = "task" {
         @doc value "identifies a task."
     }
-    user             = "user" {
+    user                    = "user" {
         @doc value "identifies a user."
     }
-    view             = "view" {
+    view                    = "view" {
         @doc value "identifies a view."
     }
-    ethercat_master  = "ethercat_master"
-    ethercat_slave   = "ethercat_slave"
-    http_server      = "http_server"
-    labjack_device   = "labjack_device"
-    modbus_server    = "modbus_server"
-    ni_chassis       = "ni_chassis"
-    ni_device        = "ni_device"
-    opcua_server     = "opcua_server"
-    secret           = "secret" {
+    ethercat_master         = "ethercat_master"
+    ethercat_slave          = "ethercat_slave"
+    http_server             = "http_server"
+    labjack_device          = "labjack_device"
+    modbus_server           = "modbus_server"
+    ni_chassis              = "ni_chassis"
+    ni_device               = "ni_device"
+    opcua_server            = "opcua_server"
+    secret                  = "secret" {
         @doc value "identifies a secret."
     }
-    certificate      = "certificate" {
+    certificate             = "certificate" {
         @doc value "identifies a certificate."
     }
-    color            = "color" {
+    color                   = "color" {
         @doc value "identifies a named color."
     }
-    icd              = "icd" {
+    icd                     = "icd" {
         @doc value "identifies an interface control document."
     }
-    enumeration      = "enumeration" {
+    enumeration             = "enumeration" {
         @doc value "identifies an enumeration."
     }
-    mqtt_broker      = "mqtt_broker" {
+    mqtt_broker             = "mqtt_broker" {
         @doc value "identifies an MQTT broker."
     }
-    kafka_cluster    = "kafka_cluster" {
+    kafka_cluster           = "kafka_cluster" {
         @doc value "identifies a Kafka cluster."
     }
-    sift_environment = "sift_environment" {
+    sift_environment        = "sift_environment" {
         @doc value "identifies a Sift environment."
     }
-    tcp_server       = "tcp_server" {
+    tcp_server              = "tcp_server" {
         @doc value "identifies a TCP server."
     }
-    udp_socket       = "udp_socket" {
+    udp_socket              = "udp_socket" {
         @doc value "identifies a UDP socket."
     }
-    serial_port      = "serial_port" {
+    serial_port             = "serial_port" {
         @doc value "identifies a serial port."
     }
-    can_bus          = "can_bus" {
+    can_bus                 = "can_bus" {
         @doc value "identifies a CAN bus."
     }
-    calculation      = "calculation" {
+    calculation             = "calculation" {
         @doc value "identifies a calculation."
     }
-    websocket_server = "websocket_server" {
+    websocket_server        = "websocket_server" {
         @doc value "identifies a WebSocket server."
     }
-    rtsp_camera      = "rtsp_camera" {
+    rtsp_camera             = "rtsp_camera" {
         @doc value "identifies an RTSP camera."
     }
-    video            = "video" {
+    video                   = "video" {
         @doc value "identifies a video view."
     }
-    logix_controller = "logix_controller" {
+    logix_controller        = "logix_controller" {
         @doc value "identifies a Logix controller."
     }
-    commit           = "commit" {
+    commit                  = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }
-    scale            = "scale" {
+    scale                   = "scale" {
         @doc value "identifies a scale."
     }
-    git_remote       = "git_remote" {
+    git_remote              = "git_remote" {
         @doc value "identifies the Git repository that the Core reads."
     }
-    retention_rule   = "retention_rule" {
+    retention_rule          = "retention_rule" {
         @doc value "identifies a retention rule."
     }
-    text_style       = "text_style" {
+    text_style              = "text_style" {
         @doc value "identifies a text style."
     }
-    arc_folder       = "arc_folder" {
+    arc_folder              = "arc_folder" {
         @doc value "identifies a folder of Arcs."
     }
-    core_link        = "core_link" {
+    core_link               = "core_link" {
         @doc value "identifies a link to another Core."
+    }
+    replication_rule        = "replication_rule" {
+        @doc value "identifies a replication rule."
+    }
+    replication_destination = "replication_destination" {
+        @doc value "identifies what holds for all copies on a linked Core."
     }
 
     @doc value             "is the type of the resource."

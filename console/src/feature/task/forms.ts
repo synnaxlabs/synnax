@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { CAN } from "@/feature/can";
-import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -29,7 +28,6 @@ import type { Task } from "@/platform/task";
 
 /** The form of each task type. A type that no user edits, such as a scan, has none. */
 export const FORMS: Task.Forms = {
-  ...CoreLink.Task.FORMS,
   ...EtherCAT.Task.FORMS,
   ...HTTP.Task.FORMS,
   ...Kafka.Task.FORMS,

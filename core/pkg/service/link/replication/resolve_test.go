@@ -1,0 +1,379 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package replication_test
+
+import (
+	"strings"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Resolve", func() {
+	var (
+		tx gorp.Tx
+		// rig is a folder at the top of the project engine, and motor is in rig.
+		engine           project.Key
+		rig, motor       group.Key
+		inRig, inMotor   channel.Key
+		global, inEngine channel.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		tx = DeferClose(core.DB.OpenTx())
+		engine = createProject(ctx, tx)
+		rig = createFolder(
+			ctx, tx, "Vibration rig", new(project.ResourceID(engine)),
+		)
+		motor = createFolder(ctx, tx, "Motor", new(group.ResourceID(rig)))
+		inRig, inMotor = createChannel(ctx, tx, &rig), createChannel(ctx, tx, &motor)
+		global = createChannel(ctx, tx, nil)
+		inEngine = createChannel(
+			ctx, tx, nil, func(c *channel.Channel) { c.Project = &engine },
+		)
+	})
+	// create stores a rule of link l and returns its key.
+	create := func(
+		ctx SpecContext,
+		l link.Key,
+		target *resource.ID,
+		samples replication.Samples,
+		except ...resource.ID,
+	) replication.Key {
+		GinkgoHelper()
+		r := replication.Rule{
+			Link: l, Target: target, Samples: samples, Except: except,
+		}
+		Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+		return r.Key
+	}
+
+	Describe("Resolve", func() {
+		copied := func(ctx SpecContext) map[channel.Key]replication.Samples {
+			GinkgoHelper()
+			return lo.SliceToMap(
+				MustSucceed(svc.Resolve(ctx, tx, plant)).Copied,
+				func(c replication.Copied) (channel.Key, replication.Samples) {
+					return c.Key(), c.Samples
+				},
+			)
+		}
+
+		It("Should copy nothing for a link with no rule", func(ctx SpecContext) {
+			create(ctx, cloud, nil, every())
+			res := MustSucceed(svc.Resolve(ctx, tx, plant))
+			Expect(res.HasRules).To(BeFalse())
+			Expect(res.Copied).To(BeEmpty())
+			Expect(res.Stored.Contains(global)).To(BeTrue())
+		})
+
+		It("Should copy each stored channel for the whole Core", func(ctx SpecContext) {
+			createChannel(
+				ctx, tx, nil, func(c *channel.Channel) { c.Virtual = true },
+			)
+			create(ctx, plant, nil, every())
+			Expect(copied(ctx)).To(Equal(map[channel.Key]replication.Samples{
+				inRig: every(), inMotor: every(), global: every(), inEngine: every(),
+			}))
+		})
+
+		It("Should leave out a metric that a person moved out of its folder", func(
+			ctx SpecContext,
+		) {
+			var metrics []channel.Channel
+			Expect(core.Channel.NewRetrieve().
+				Where(channel.MatchGroups(core.Metrics.Folder())).
+				Entries(&metrics).
+				Exec(ctx, tx)).To(Succeed())
+			// A calculation reads the two sizes, so they cannot move into a project.
+			moved := MustBeOK(lo.Find(metrics, func(ch channel.Channel) bool {
+				return strings.HasSuffix(ch.Name, "_cpu_percentage")
+			}))
+			Expect(core.Channel.NewWriter(tx).SetGroup(ctx, &rig, moved.Key())).
+				To(Succeed())
+			create(ctx, plant, new(group.ResourceID(rig)), every())
+			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig, inMotor))
+			Expect(svc.NewWriter(tx).Create(ctx, &replication.Rule{
+				Link: plant, Target: new(channel.ResourceID(moved.Key())),
+				Samples: every(),
+			})).To(beInvalid(moved.Name + " cannot be copied. It is a metric"))
+		})
+
+		It("Should use the rule nearest to each channel", func(ctx SpecContext) {
+			create(ctx, plant, nil, every())
+			create(
+				ctx, plant, new(project.ResourceID(engine)),
+				reduced(2, telem.AggregationDecimate),
+			)
+			create(
+				ctx, plant, new(group.ResourceID(rig)),
+				reduced(3, telem.AggregationDecimate),
+			)
+			create(
+				ctx, plant, new(channel.ResourceID(inMotor)),
+				reduced(4, telem.AggregationDecimate),
+			)
+			Expect(copied(ctx)).To(Equal(map[channel.Key]replication.Samples{
+				global:   every(),
+				inEngine: reduced(2, telem.AggregationDecimate),
+				inRig:    reduced(3, telem.AggregationDecimate),
+				inMotor:  reduced(4, telem.AggregationDecimate),
+			}))
+		})
+
+		It("Should leave out except, but not a nearer rule inside it", func(
+			ctx SpecContext,
+		) {
+			create(
+				ctx, plant, nil, every(),
+				group.ResourceID(rig), channel.ResourceID(global),
+			)
+			create(ctx, plant, new(channel.ResourceID(inMotor)), every())
+			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inEngine, inMotor))
+		})
+
+		It("Should ignore an entry of except that a move put around the target", func(
+			ctx SpecContext,
+		) {
+			create(
+				ctx, plant, new(group.ResourceID(rig)), every(),
+				group.ResourceID(motor),
+			)
+			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig))
+			w := core.Group.NewWriter(tx)
+			Expect(w.SetParent(ctx, new(project.ResourceID(engine)), motor)).
+				To(Succeed())
+			Expect(w.SetParent(ctx, new(group.ResourceID(motor)), rig)).To(Succeed())
+			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig))
+		})
+	})
+
+	Describe("Applied", func() {
+		It("Should say what each link does with each channel", func(ctx SpecContext) {
+			virtual := createChannel(
+				ctx, tx, &rig, func(c *channel.Channel) { c.Virtual = true },
+			)
+			rule := create(
+				ctx, plant, new(group.ResourceID(rig)), every(),
+				group.ResourceID(motor),
+			)
+			applied := MustSucceed(svc.Applied(
+				ctx, tx, []link.Key{plant, cloud}, inRig, inMotor, virtual, global,
+			))
+			outcome := func(l link.Key, ch channel.Key) any {
+				GinkgoHelper()
+				return MustBeOK(lo.Find(applied, func(a replication.Applied) bool {
+					return a.Link == l && a.Channel == ch
+				})).Outcome.Variant
+			}
+			Expect(applied).To(HaveLen(8))
+			Expect(outcome(plant, inRig)).
+				To(Equal(replication.CopiedOutcome{Rule: rule}))
+			Expect(outcome(plant, inMotor)).
+				To(Equal(replication.LeftOutOutcome{Rule: rule}))
+			Expect(outcome(plant, virtual)).To(Equal(replication.RefusedOutcome{
+				Reason: "It is virtual, so it has no stored samples.",
+			}))
+			Expect(outcome(plant, global)).To(Equal(replication.UncoveredOutcome{}))
+			Expect(outcome(cloud, inRig)).To(Equal(replication.UncoveredOutcome{}))
+		})
+
+		It("Should return an error for a channel that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Applied(
+				ctx, tx, []link.Key{plant}, distchannel.NewKey(1, 1<<19),
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Covers", func() {
+		It("Should return the channels that a rule of the link copies", func(
+			ctx SpecContext,
+		) {
+			virtual := createChannel(
+				ctx, tx, &rig, func(c *channel.Channel) { c.Virtual = true },
+			)
+			create(
+				ctx, plant, new(group.ResourceID(rig)), every(),
+				group.ResourceID(motor),
+			)
+			create(ctx, cloud, nil, every())
+			Expect(svc.Covers(ctx, tx, plant, inRig, inMotor, virtual, global)).
+				To(ConsistOf(inRig))
+			Expect(svc.Covers(ctx, tx, cloud, inRig, inMotor, virtual, global)).
+				To(ConsistOf(inRig, inMotor, global))
+		})
+
+		It("Should return nothing for a link with no rule", func(ctx SpecContext) {
+			create(ctx, cloud, nil, every())
+			Expect(svc.Covers(ctx, tx, plant, inRig)).To(BeEmpty())
+		})
+
+		It("Should leave out a channel that does not exist", func(ctx SpecContext) {
+			create(ctx, plant, nil, every())
+			Expect(svc.Covers(
+				ctx, tx, plant, inRig, distchannel.NewKey(1, 1<<19),
+			)).To(ConsistOf(inRig))
+		})
+	})
+
+	Describe("Draft", func() {
+		It("Should give one change for each way that channels are copied now", func(
+			ctx SpecContext,
+		) {
+			whole := create(
+				ctx, plant, new(project.ResourceID(engine)),
+				reduced(10, telem.AggregationAverage),
+			)
+			own := create(ctx, plant, new(channel.ResourceID(inMotor)), every())
+			p, keys := MustSucceed2(svc.Draft(
+				ctx, tx, replication.Rule{Link: plant, Samples: every()},
+			))
+			Expect(p).To(Equal(replication.Preview{
+				Changes: []replication.Change{{Channels: 1}},
+				Nearer:  p.Nearer,
+			}))
+			Expect(p.Nearer).To(ConsistOf(whole, own))
+			Expect(keys).To(ConsistOf(global))
+			p, keys = MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
+				Link: plant, Target: new(group.ResourceID(rig)), Samples: every(),
+			}))
+			Expect(p).To(Equal(replication.Preview{
+				Changes: []replication.Change{{
+					Channels: 1,
+					Rule:     &whole,
+					Samples:  new(reduced(10, telem.AggregationAverage)),
+				}},
+				Nearer: []replication.Key{own},
+			}))
+			Expect(keys).To(ConsistOf(inRig))
+		})
+
+		It("Should put the channels that no rule copies now first", func(
+			ctx SpecContext,
+		) {
+			create(ctx, cloud, nil, every())
+			own := create(ctx, plant, nil, every(), group.ResourceID(rig))
+			p, keys := MustSucceed2(svc.Draft(
+				ctx, tx, replication.Rule{Link: plant, Samples: every()},
+			))
+			Expect(p).To(Equal(replication.Preview{Changes: []replication.Change{
+				{Channels: 2},
+				{Channels: 2, Rule: &own, Samples: new(every())},
+			}, Nearer: []replication.Key{}}))
+			Expect(keys).To(ConsistOf(inRig, inMotor, global, inEngine))
+		})
+
+		It("Should count the channels that no rule copies any more", func(
+			ctx SpecContext,
+		) {
+			own := create(ctx, plant, nil, every())
+			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
+				Link:    plant,
+				Except:  []resource.ID{group.ResourceID(rig)},
+				Samples: every(),
+			}))
+			Expect(p).To(Equal(replication.Preview{
+				Changes: []replication.Change{
+					{Channels: 2, Rule: &own, Samples: new(every())},
+				},
+				Stopped: 2,
+				Nearer:  []replication.Key{},
+			}))
+			Expect(keys).To(ConsistOf(global, inEngine))
+		})
+
+		It("Should accept an entry of except that a move took out of the target", func(
+			ctx SpecContext,
+		) {
+			own := create(
+				ctx, plant, new(group.ResourceID(rig)), every(),
+				group.ResourceID(motor),
+			)
+			Expect(core.Group.NewWriter(tx).SetParent(
+				ctx, new(project.ResourceID(engine)), motor,
+			)).To(Succeed())
+			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
+				Link:    plant,
+				Target:  new(group.ResourceID(rig)),
+				Except:  []resource.ID{group.ResourceID(motor)},
+				Samples: reduced(2, telem.AggregationAverage),
+			}))
+			Expect(p).To(Equal(replication.Preview{
+				Changes: []replication.Change{
+					{Channels: 1, Rule: &own, Samples: new(every())},
+				},
+				Nearer: []replication.Key{},
+			}))
+			Expect(keys).To(ConsistOf(inRig))
+		})
+
+		It("Should refuse an entry of except that does not exist", func(
+			ctx SpecContext,
+		) {
+			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
+				Link: plant, Except: []resource.ID{group.ResourceID(uuid.New())},
+				Samples: every(),
+			})
+			Expect(err).To(beInvalid("except.0: does not exist"))
+			Expect(p).To(BeZero())
+			Expect(keys).To(BeEmpty())
+		})
+
+		It("Should store nothing", func(ctx SpecContext) {
+			MustSucceed2(svc.Draft(
+				ctx, tx, replication.Rule{Link: plant, Samples: every()},
+			))
+			Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
+		})
+
+		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
+			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
+				Link: plant, Samples: reduced(5, telem.AggregationMinMax),
+			})
+			Expect(err).To(beInvalid("samples.every"))
+			Expect(p).To(BeZero())
+			Expect(keys).To(BeEmpty())
+		})
+
+		DescribeTable("Should refuse, as a save does,",
+			func(ctx SpecContext, r func() replication.Rule, path string) {
+				refusal := SatisfyAll(beInvalid(path), beInvalid("does not exist"))
+				p, keys, err := svc.Draft(ctx, tx, r())
+				Expect(err).To(refusal)
+				Expect(p).To(BeZero())
+				Expect(keys).To(BeEmpty())
+				Expect(svc.NewWriter(tx).Create(ctx, new(r()))).To(refusal)
+			},
+			Entry("a link that does not exist", func() replication.Rule {
+				return replication.Rule{Link: uuid.New(), Samples: every()}
+			}, "link: "),
+			Entry("a target that does not exist", func() replication.Rule {
+				return replication.Rule{
+					Link: plant, Target: new(group.ResourceID(uuid.New())),
+					Samples: every(),
+				}
+			}, "target: "),
+		)
+	})
+})
