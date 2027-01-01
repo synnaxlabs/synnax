@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box, color, type dimensions, xy } from "@synnaxlabs/x";
+import { color, type dimensions } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -196,12 +196,22 @@ describe("Group.layOut", () => {
       part("a", 0, 0, { parent: "g" }),
       part("b", 0, 50, { parent: "g" }),
     );
-    const drawnOf = drawn({ a: { above: 20, below: 4, icon: "bottom" } });
+    const drawnOf = drawn({ a: { above: 20, below: 4 } });
     expect(run(s, [at("g", 0, 0)], { drawnOf })).toEqual({
       g: [0, 0],
       a: [0, 20],
-      b: [0, 20 + 40 + 4 + 24 + 10],
+      b: [0, 20 + 40 + 4 + 10],
     });
+  });
+
+  it("should leave room for the control icon of a part that sends commands", () => {
+    const config = { variant: "setpoint", commandChannel: 1 } as const;
+    const s = doc(
+      group("g", 0, 0, { layout: COLUMN }),
+      part("a", 0, 0, { parent: "g", config }),
+      part("b", 0, 50, { parent: "g" }),
+    );
+    expect(run(s, [at("g", 0, 0)])).toMatchObject({ b: [0, 40 + 24 + 10] });
   });
 
   it("should count the name of a part at the top of a row", () => {
@@ -377,30 +387,5 @@ describe("Group.layOut", () => {
     expect(
       run(s, [schematic.setNode({ node }), join("a", "g"), join("b", "g")]),
     ).toEqual({ g: [0, 0], a: [0, 0], b: [50, 0] });
-  });
-});
-
-describe("Group.laidOutBoxOf", () => {
-  it("should give the box of a group with a layout only", () => {
-    const s = row(group("free", 500, 0), part("z", 500, 0, { parent: "free" }));
-    const boxOf = Group.laidOutBoxOf(s.nodes, drawn());
-    expect(boxOf("g")).toEqual(box.construct(xy.ZERO, { width: 140, height: 40 }));
-    expect(boxOf("free")).toBeNull();
-    expect(boxOf("a")).toBeNull();
-  });
-
-  it("should give none when the canvas does not draw a part", () => {
-    expect(Group.laidOutBoxOf(row().nodes, drawn({ b: null }))("g")).toBeNull();
-  });
-
-  it("should give the places of the parts while a person holds one", () => {
-    const s = doc(
-      group("g", 0, 0, { layout: ROW }),
-      part("a", 400, 400, { parent: "g" }),
-      part("b", 0, 0, { parent: "g" }),
-    );
-    expect(Group.laidOutBoxOf(s.nodes, drawn(), new Set(["a"]))("g")).toEqual(
-      box.construct(xy.ZERO, { width: 90, height: 40 }),
-    );
   });
 });

@@ -21,6 +21,7 @@ export * from "@/schematic/node/groupBox/mark";
 export * from "@/schematic/node/groupBox/outline";
 export * from "@/schematic/node/groupBox/slots";
 export * from "@/schematic/node/groupBox/trace";
+export * from "@/schematic/node/groupBox/useFrame";
 export * from "@/schematic/node/groupBox/WallFields";
 
 const Preview = (): ReactElement => <div />;
@@ -33,7 +34,7 @@ export const spec: Spec<typeof VARIANT, Config> = {
   Node: Symbol,
   Preview,
   zIndex: -1,
-  // A container draws its face on the canvas at its position.
+  // A container and a fill draw on the canvas at the position of the group.
   needsPosition: true,
   routing: "through",
   labelInside: true,

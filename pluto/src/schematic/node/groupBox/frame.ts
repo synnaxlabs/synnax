@@ -58,18 +58,17 @@ export const fitsNames = (config: Config): boolean =>
 
 /**
  * partBox returns the box that a part draws in, which its names and its readout can
- * make higher than its body. In a layout, the part also keeps the room of its control
- * icon, whoever has control.
+ * make higher than its body.
+ * @param icon - The side that the part keeps free for its control icon, whoever has
+ * control.
  */
 export const partBox = (
   body: box.Box,
-  extent: Keepout.Extent | undefined,
-  laidOut: boolean,
+  extent: Pick<Keepout.Extent, "above" | "below"> | undefined,
+  icon?: Keepout.IconRoom,
 ): box.Box => {
-  if (extent == null) return body;
-  let { above, below } = extent;
-  if (laidOut && extent.icon === "top") above += ICON_ROOM;
-  if (laidOut && extent.icon === "bottom") below += ICON_ROOM;
+  const above = Math.max(extent?.above ?? 0, icon === "top" ? ICON_ROOM : 0);
+  const below = Math.max(extent?.below ?? 0, icon === "bottom" ? ICON_ROOM : 0);
   return box.construct(xy.translateY(box.topLeft(body), -above), {
     width: box.width(body),
     height: box.height(body) + above + below,

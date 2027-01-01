@@ -65,18 +65,22 @@ describe("GroupBox.partBox", () => {
   const body = box.construct({ x: 10, y: 20 }, { width: 40, height: 40 });
 
   it("should hold what the part draws above and below its body", () => {
-    expect(partBox(body, { above: 18, below: 6, icon: "bottom" }, false)).toEqual(
+    expect(partBox(body, { above: 18, below: 6 })).toEqual(
       box.construct({ x: 10, y: 2 }, { width: 40, height: 64 }),
     );
   });
 
-  it.each([
-    ["top", 20 - 18 - 24],
-    ["bottom", 20 - 18],
-  ] as const)("should keep room for a control icon at the %s", (icon, top) => {
-    expect(partBox(body, { above: 18, below: 6, icon }, true)).toEqual(
-      box.construct({ x: 10, y: top }, { width: 40, height: 88 }),
+  it("should keep room for a control icon on its side", () => {
+    expect(partBox(body, { above: 18, below: 6 }, "bottom")).toEqual(
+      box.construct({ x: 10, y: 2 }, { width: 40, height: 82 }),
     );
+    expect(partBox(body, { above: 0, below: 18 }, "top")).toEqual(
+      box.construct({ x: 10, y: -4 }, { width: 40, height: 82 }),
+    );
+  });
+
+  it("should be the body before the canvas reads the part", () => {
+    expect(partBox(body, undefined)).toEqual(body);
   });
 });
 

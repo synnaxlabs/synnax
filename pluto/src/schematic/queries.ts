@@ -222,7 +222,9 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
     }),
 });
 
-const preprocess = createPreprocess({ drawnOf });
+/** preprocess rewrites a batch of actions before it applies, for a transaction, which
+ * applies a batch as it is. A dispatch does so itself. */
+export const preprocess = createPreprocess({ drawnOf });
 
 export const {
   useDispatch,
@@ -250,6 +252,22 @@ const { useSingleDispatch: useHeldDispatchBase } = Flux.createDispatch<
  * the nodes that it moves stay where the pointer holds them, and the others make room.
  */
 export const useHeldDispatch = Scope.bindHook(useHeldDispatchBase);
+
+/**
+ * useInsert returns a dispatch for a batch that adds nodes. The places that the nodes
+ * take in a group with a layout, once the canvas draws them, undo with the add in one
+ * step.
+ */
+export const useInsert = (): ((actions: schematic.Action[]) => void) => {
+  const key = Scope.use();
+  const read = useRead();
+  const { dispatch, beginTransaction } = useDispatch();
+  return (actions) => {
+    const tx = read() == null ? null : beginTransaction({ key });
+    dispatch({ key, actions });
+    void tx?.commit({ gathers: true });
+  };
+};
 
 /**
  * useRead returns a function that reads the cached schematic when it is called, or

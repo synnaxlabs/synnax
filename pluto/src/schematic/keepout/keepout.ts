@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, deep, type dimensions, observe } from "@synnaxlabs/x";
-import { createContext, type RefObject, use, useLayoutEffect } from "react";
+import { box, deep, destructor, type dimensions, observe } from "@synnaxlabs/x";
+import {
+  createContext,
+  type RefObject,
+  use,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
 
 import { CSS } from "@/css";
 
@@ -24,11 +30,12 @@ export interface Extent {
   above: number;
   /** below is how far they reach below the box. */
   below: number;
-  /** icon is the side that the node keeps free for a control icon that floats. */
-  icon?: "top" | "bottom";
   /** label is the size of the label that a group draws inside its frame. */
   label?: dimensions.Dimensions;
 }
+
+/** IconRoom is the side of a node that stays free for a control icon that floats. */
+export type IconRoom = "top" | "bottom";
 
 /**
  * Store holds, for each node, the boxes outside its body that lines keep clear of: its
@@ -50,6 +57,10 @@ export interface Store {
   subscribeExtents: (onChange: () => void) => () => void;
   /** extents holds the extent of each node. */
   extents: () => ReadonlyMap<string, Extent>;
+  /** iconRoom returns the side that a node keeps free for its control icon. */
+  iconRoom: (node: string) => IconRoom | undefined;
+  /** keepIcon sets the side that a node keeps free, which counts as its extent. */
+  keepIcon: (node: string, side: IconRoom | undefined) => void;
   /** refits counts the reads that refit asked for. Each notifies the subscribers of the
    * items. */
   refits: () => number;
@@ -110,9 +121,6 @@ export const FRAME_CLASS = CSS.BE("group-box", "frame");
 /** LABEL_CLASS marks the label inside the frame of a group. */
 export const LABEL_CLASS = CSS.BE("group-box", "label");
 
-/** ICON_ATTRIBUTE names the side of a node that stays free for its control icon. */
-export const ICON_ATTRIBUTE = "data-icon-room";
-
 /**
  * reachOf reads how far the names, the readout, and the frame of a node reach above and
  * below its box now, in diagram units.
@@ -152,9 +160,6 @@ export const extentOf = (nodeEl: HTMLElement): Extent | null => {
   const scale = nodeEl.getBoundingClientRect().width / offsetWidth;
   const { above, below } = reachOf(nodeEl, scale);
   const extent: Extent = { above: Math.round(above), below: Math.round(below) };
-  const icon = nodeEl.querySelector(`[${ICON_ATTRIBUTE}]`);
-  const side = icon?.getAttribute(ICON_ATTRIBUTE);
-  if (side === "top" || side === "bottom") extent.icon = side;
   const label = nodeEl.querySelector<HTMLElement>(`.${LABEL_CLASS}`);
   if (label != null)
     extent.label = { width: label.offsetWidth, height: label.offsetHeight };
@@ -212,6 +217,7 @@ export const createStore = (
   const readouts = new Map<string, box.Box>();
   const icons = new Map<string, box.Box>();
   let extents = new Map<string, Extent>();
+  const rooms = new Map<string, IconRoom>();
   const listeners = new observe.Observer<void>();
   const itemListeners = new observe.Observer<void>();
   const extentListeners = new observe.Observer<void>();
@@ -277,6 +283,14 @@ export const createStore = (
     icons: () => icons,
     subscribeExtents: (onChange) => extentListeners.onChange(onChange),
     extents: () => extents,
+    iconRoom: (node) => rooms.get(node),
+    keepIcon: (node, side) => {
+      if (rooms.get(node) === side) return;
+      if (side == null) rooms.delete(node);
+      else rooms.set(node, side);
+      extents = new Map(extents);
+      extentListeners.notify();
+    },
     refits: () => refits,
     report,
     refit: (node) => {
@@ -303,6 +317,10 @@ export const createStore = (
   };
 };
 
+const EMPTY_EXTENTS: ReadonlyMap<string, Extent> = new Map();
+const NO_EXTENTS = (): ReadonlyMap<string, Extent> => EMPTY_EXTENTS;
+const NO_SUBSCRIPTION = (): destructor.Destructor => destructor.NOOP;
+
 export const Context = createContext<Store | null>(null);
 Context.displayName = "Keepout.Context";
 
@@ -325,8 +343,7 @@ export const useReport = (
     store.report(node, el);
     const observer = new ResizeObserver(() => store.report(node, el));
     observer.observe(el);
-    for (const p of el.querySelectorAll(`${PART}, ${READOUT}, .${LABEL_CLASS}`))
-      observer.observe(p);
+    for (const p of el.querySelectorAll(`${PART}, ${READOUT}`)) observer.observe(p);
     return () => observer.disconnect();
   }, [store, node, inner, layout]);
   useLayoutEffect(() => {
@@ -348,6 +365,47 @@ export const useRemeasure = (inner: RefObject<Element | null>, key: unknown): vo
     if (store == null || el == null || node == null) return;
     store.report(node, el);
   }, [store, inner, key]);
+};
+
+/** useIconRoom keeps the side of the node free for its control icon. */
+export const useIconRoom = (node: string, side: IconRoom | undefined): void => {
+  const store = use(Context);
+  useLayoutEffect(() => {
+    store?.keepIcon(node, side);
+  }, [store, node, side]);
+  useLayoutEffect(() => {
+    if (store == null) return;
+    return () => store.keepIcon(node, undefined);
+  }, [store, node]);
+};
+
+/**
+ * useObserve queues a read of the node that holds ref whenever the element of ref
+ * resizes, for a part that comes and goes while its node stays.
+ */
+export const useObserve = (ref: RefObject<HTMLElement | null>): void => {
+  const store = use(Context);
+  useLayoutEffect(() => {
+    const el = nodeOf(ref);
+    const node = el?.dataset.id;
+    if (store == null || el == null || node == null || ref.current == null) return;
+    const observer = new ResizeObserver(() => store.report(node, el));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [store, ref]);
+};
+
+/**
+ * useExtents returns the store and draws its caller again when the extent of a node
+ * changes. Outside a schematic that routes lines it returns null.
+ */
+export const useExtents = (): Pick<Store, "extents" | "iconRoom"> | null => {
+  const store = use(Context);
+  useSyncExternalStore(
+    store?.subscribeExtents ?? NO_SUBSCRIPTION,
+    store?.extents ?? NO_EXTENTS,
+  );
+  return store;
 };
 
 /**

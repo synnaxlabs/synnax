@@ -17,7 +17,7 @@ import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
 import { Order } from "@/schematic/order";
 import { type Land, useRegistry } from "@/schematic/placement/placement";
-import { useDispatch, useRead } from "@/schematic/queries";
+import { preprocess, useDispatch, useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Diagram } from "@/vis/diagram";
 
@@ -27,6 +27,8 @@ const GAP = Diagram.snap.MAJOR_GRID;
 export interface PlacerProps {
   /** Called with the key of each node the placer lands, on the next frame. */
   onLand: (key: string) => void;
+  /** boxOf returns the box a node draws in, or null before it has one. */
+  boxOf: Group.BoxOf;
 }
 
 /** A node added with no position, waiting for its size. */
@@ -52,7 +54,7 @@ interface Landed {
  * under the first node of the row. Else it lands at the center of the view. It snaps as
  * a drag does. The add and the move are one undo step. Render it inside the diagram.
  */
-export const Placer = ({ onLand }: PlacerProps): null => {
+export const Placer = ({ onLand, boxOf }: PlacerProps): null => {
   const key = Scope.use();
   const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
@@ -61,6 +63,7 @@ export const Placer = ({ onLand }: PlacerProps): null => {
   const { snap } = Diagram.useContext();
   const snapRef = useSyncedRef(snap);
   const onLandRef = useSyncedRef(onLand);
+  const boxOfRef = useSyncedRef(boxOf);
   const landedRef = useRef<Landed | null>(null);
 
   useEffect(() => {
@@ -135,19 +138,18 @@ export const Placer = ({ onLand }: PlacerProps): null => {
         const moves: schematic.Action[] = [
           schematic.setNodePosition({ key: nodeKey, position }),
         ];
-        if (findParent) {
-          const current = read();
-          if (current != null) {
-            const { width = 0, height = 0 } = node.measured;
-            const center = box.center(box.construct(position, { width, height }));
-            moves.push(
-              ...Group.settleActions({
-                nodes: current.nodes,
-                moved: [nodeKey],
-                centerOf: () => center,
-              }),
-            );
-          }
+        const current = read();
+        if (findParent && current != null) {
+          const { width = 0, height = 0 } = node.measured;
+          const center = box.center(box.construct(position, { width, height }));
+          moves.push(
+            ...Group.settleActions({
+              nodes: current.nodes,
+              moved: [nodeKey],
+              centerOf: () => center,
+              boxOf: boxOfRef.current,
+            }),
+          );
         }
         const delta = xy.sub(position, node.position);
         for (const m of members)
@@ -157,7 +159,8 @@ export const Placer = ({ onLand }: PlacerProps): null => {
               position: xy.translate(m.position, delta),
             }),
           );
-        tx.add(moves);
+        // A node that lands in a group with a layout takes its place there at once.
+        tx.add(current == null ? moves : preprocess(current, moves));
         void tx.commit();
         landedRef.current = { key: nodeKey, position, row };
         // React Flow measures a node in a ResizeObserver callback. A selection there
@@ -205,6 +208,7 @@ export const Placer = ({ onLand }: PlacerProps): null => {
     beginTransaction,
     snapRef,
     onLandRef,
+    boxOfRef,
   ]);
   return null;
 };

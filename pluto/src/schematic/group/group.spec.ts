@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { color, xy } from "@synnaxlabs/x";
+import { box as spatial, color, xy } from "@synnaxlabs/x";
 import { assert, describe, expect, it } from "vitest";
 
 import { Group } from "@/schematic/group";
@@ -1280,15 +1280,41 @@ describe("group", () => {
         return n == null ? null : { x: n.position.x + 10, y: n.position.y + 10 };
       };
 
+    const notDrawn: Group.BoxOf = () => null;
+
+    const laidOut = (key: string, x = 0, y = 0, parent?: string): schematic.Node =>
+      node(
+        key,
+        x,
+        y,
+        parent,
+        Node.GroupBox.createConfig({
+          layout: { type: "row", gap: 10, align: "start" },
+        }),
+      );
+
+    // Each group draws 100 by 100 pixels, 20 of them over its position at the origin.
+    const drawn: Group.BoxOf = () =>
+      spatial.construct({ x: 0, y: -20 }, { width: 100, height: 100 });
+
+    const junction = schematic.nodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "cross_junction" },
+    });
+    const tee = (key: string, x: number, y: number, parent?: string): schematic.Node =>
+      node(key, x, y, parent, junction);
+
     describe("containerAt", () => {
       it("should return the container whose wall holds the point", () => {
         const nodes = [container("c", 100, 100)];
-        expect(Group.containerAt(nodes, { x: 150, y: 150 })).toBe("c");
-        expect(Group.containerAt(nodes, { x: 301, y: 150 })).toBeNull();
+        expect(Group.containerAt(nodes, { x: 150, y: 150 }, notDrawn)).toBe("c");
+        expect(Group.containerAt(nodes, { x: 301, y: 150 }, notDrawn)).toBeNull();
       });
 
       it("should hold a point on the wall itself", () => {
-        expect(Group.containerAt([container("c", 0, 0)], { x: 200, y: 100 })).toBe("c");
+        expect(
+          Group.containerAt([container("c", 0, 0)], { x: 200, y: 100 }, notDrawn),
+        ).toBe("c");
       });
 
       it("should pick the nearest of nested containers", () => {
@@ -1300,8 +1326,8 @@ describe("group", () => {
           container("outer", 0, 0, undefined, outer),
           container("inner", 50, 50, "outer"),
         ];
-        expect(Group.containerAt(nodes, { x: 100, y: 100 })).toBe("inner");
-        expect(Group.containerAt(nodes, { x: 300, y: 300 })).toBe("outer");
+        expect(Group.containerAt(nodes, { x: 100, y: 100 }, notDrawn)).toBe("inner");
+        expect(Group.containerAt(nodes, { x: 300, y: 300 }, notDrawn)).toBe("outer");
       });
 
       it("should pick the smaller of two overlapping containers at one depth", () => {
@@ -1313,22 +1339,26 @@ describe("group", () => {
           container("big", 0, 0, undefined, big),
           container("small", 10, 10),
         ];
-        expect(Group.containerAt(nodes, { x: 50, y: 50 })).toBe("small");
+        expect(Group.containerAt(nodes, { x: 50, y: 50 }, notDrawn)).toBe("small");
       });
 
       it("should not put a container inside itself or a container it holds", () => {
         const nodes = [container("outer"), container("inner", 10, 10, "outer")];
-        expect(Group.containerAt(nodes, { x: 50, y: 50 }, "outer")).toBeNull();
-        expect(Group.containerAt(nodes, { x: 50, y: 50 }, "inner")).toBe("outer");
+        expect(
+          Group.containerAt(nodes, { x: 50, y: 50 }, notDrawn, "outer"),
+        ).toBeNull();
+        expect(Group.containerAt(nodes, { x: 50, y: 50 }, notDrawn, "inner")).toBe(
+          "outer",
+        );
       });
 
       it("should not take a group box with no wall as a container", () => {
-        expect(Group.containerAt([group("g")], { x: 0, y: 0 })).toBeNull();
+        expect(Group.containerAt([group("g")], { x: 0, y: 0 }, notDrawn)).toBeNull();
       });
 
       it("should not take a locked container, which acts as the canvas", () => {
         const nodes = [{ ...container("c"), locked: true }];
-        expect(Group.containerAt(nodes, { x: 50, y: 50 })).toBeNull();
+        expect(Group.containerAt(nodes, { x: 50, y: 50 }, notDrawn)).toBeNull();
       });
 
       it("should not take a container inside a locked one, but the one outside it", () => {
@@ -1341,7 +1371,21 @@ describe("group", () => {
           { ...container("middle", 20, 20, "outer"), locked: true },
           container("inner", 30, 30, "middle"),
         ];
-        expect(Group.containerAt(nodes, { x: 50, y: 50 })).toBe("outer");
+        expect(Group.containerAt(nodes, { x: 50, y: 50 }, notDrawn)).toBe("outer");
+      });
+
+      it("should take a point inside the drawn box of a group with a layout", () => {
+        const nodes = [laidOut("g")];
+        const at = { x: 10, y: -10 };
+        expect(Group.containerAt(nodes, at, drawn)).toBe("g");
+        expect(Group.containerAt(nodes, { x: 10, y: -21 }, drawn)).toBeNull();
+        expect(Group.containerAt(nodes, at, notDrawn)).toBeNull();
+      });
+
+      it("should pick the group inside another one", () => {
+        const nodes = [laidOut("outer"), laidOut("inner", 0, 0, "outer")];
+        expect(Group.containerAt(nodes, { x: 5, y: 5 }, drawn)).toBe("inner");
+        expect(Group.containerAt(nodes, { x: 5, y: 5 }, drawn, "inner")).toBe("outer");
       });
     });
 
@@ -1349,49 +1393,84 @@ describe("group", () => {
       it("should put a node dropped inside a container in it", () => {
         const nodes = [container("c"), node("v", 50, 40)];
         expect(
-          Group.settleActions({ nodes, moved: ["v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([schematic.set({ path: ["nodes", "v", "parent"], value: "c" })]);
       });
 
       it("should take a node dragged out of its container out of it", () => {
         const nodes = [container("c"), node("v", 500, 40, "c")];
         expect(
-          Group.settleActions({ nodes, moved: ["v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([schematic.remove({ path: ["nodes", "v"], key: "parent" })]);
       });
 
       it("should move a node dragged from one container to another", () => {
         const nodes = [container("a"), container("b", 300, 0), node("v", 350, 40, "a")];
         expect(
-          Group.settleActions({ nodes, moved: ["v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([schematic.set({ path: ["nodes", "v", "parent"], value: "b" })]);
       });
 
       it("should leave a node that stays inside its container", () => {
         const nodes = [container("c"), node("v", 40, 40, "c")];
         expect(
-          Group.settleActions({ nodes, moved: ["v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([]);
       });
 
       it("should leave the members of a group that is not a container", () => {
         const nodes = [container("c"), group("g", 500, 500), node("v", 40, 40, "g")];
         expect(
-          Group.settleActions({ nodes, moved: ["v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([]);
       });
 
       it("should put a group dropped inside a container in it", () => {
         const nodes = [container("c"), group("g", 30, 30), node("v", 50, 50, "g")];
         expect(
-          Group.settleActions({ nodes, moved: ["g", "v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["g", "v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([schematic.set({ path: ["nodes", "g", "parent"], value: "c" })]);
       });
 
       it("should keep the members of a container that moves with it", () => {
         const nodes = [container("c", 400, 0), node("v", 410, 10, "c")];
         expect(
-          Group.settleActions({ nodes, moved: ["c", "v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["c", "v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([]);
       });
 
@@ -1410,6 +1489,7 @@ describe("group", () => {
             nodes,
             moved: ["big", "v"],
             centerOf: centerOf(nodes),
+            boxOf: notDrawn,
           }),
         ).toEqual([]);
       });
@@ -1417,15 +1497,60 @@ describe("group", () => {
       it("should keep a member that a shrunk container left outside its wall", () => {
         const nodes = [container("c", 0, 0), node("v", 400, 40, "c")];
         expect(
-          Group.settleActions({ nodes, moved: ["c", "v"], centerOf: centerOf(nodes) }),
+          Group.settleActions({
+            nodes,
+            moved: ["c", "v"],
+            centerOf: centerOf(nodes),
+            boxOf: notDrawn,
+          }),
         ).toEqual([]);
       });
 
       it("should skip a node with no size yet", () => {
         const nodes = [container("c"), node("v", 50, 40)];
         expect(
-          Group.settleActions({ nodes, moved: ["v"], centerOf: () => null }),
+          Group.settleActions({
+            nodes,
+            moved: ["v"],
+            centerOf: () => null,
+            boxOf: notDrawn,
+          }),
         ).toEqual([]);
+      });
+
+      it("should put a node dropped in a group with a layout in it", () => {
+        const nodes = [laidOut("g"), node("v", 30, 10)];
+        const params = { nodes, moved: ["v"], centerOf: centerOf(nodes), boxOf: drawn };
+        const joins = [schematic.set({ path: ["nodes", "v", "parent"], value: "g" })];
+        expect(Group.settleActions(params)).toEqual(joins);
+        expect(Group.settleActions({ ...params, held: true })).toEqual(joins);
+      });
+
+      it("should take a node dragged out of a group with a layout out of it", () => {
+        const nodes = [laidOut("g"), node("v", 300, 10, "g")];
+        const params = { nodes, moved: ["v"], centerOf: centerOf(nodes), boxOf: drawn };
+        const leaves = [schematic.remove({ path: ["nodes", "v"], key: "parent" })];
+        expect(Group.settleActions({ ...params, held: true })).toEqual(leaves);
+      });
+
+      it("should wait for the drop to put a held node in a container", () => {
+        const nodes = [container("c"), node("v", 50, 40)];
+        const params = { nodes, moved: ["v"], centerOf: centerOf(nodes), boxOf: drawn };
+        expect(Group.settleActions({ ...params, held: true })).toEqual([]);
+      });
+
+      it("should not put a tee in a layout or take it out of one", () => {
+        const outside = [laidOut("g"), tee("t", 30, 10)];
+        const inside = [laidOut("g"), tee("t", 300, 10, "g")];
+        for (const nodes of [outside, inside]) {
+          const params = {
+            nodes,
+            moved: ["t"],
+            centerOf: centerOf(nodes),
+            boxOf: drawn,
+          };
+          expect(Group.settleActions(params)).toEqual([]);
+        }
       });
     });
 

@@ -8,7 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { deep, type dimensions, map, patch, unique, uuid, xy } from "@synnaxlabs/x";
+import {
+  box,
+  deep,
+  type dimensions,
+  map,
+  patch,
+  unique,
+  uuid,
+  xy,
+} from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
@@ -674,39 +683,54 @@ export interface SettleParams {
   moved: readonly string[];
   /** centerOf returns the center of a node as drawn, or null before it has a size. */
   centerOf: (key: string) => xy.XY | null;
+  boxOf: BoxOf;
+  /** held is true while a person still drags the nodes. A wall then takes no node yet,
+   * but a group with a layout does, so that it makes room. */
+  held?: boolean;
 }
 
-// holds returns whether the wall of a container whose top left is at position holds the
-// point.
-const holds = (position: xy.XY, wall: schematic.Wall, at: xy.XY): boolean => {
-  const { x, y } = position;
-  const { width, height } = wall.dimensions;
-  return at.x >= x && at.x <= x + width && at.y >= y && at.y <= y + height;
-};
+/** BoxOf returns the box that a node draws in, or null while the canvas draws none. */
+export interface BoxOf {
+  (key: string): box.Box | null;
+}
+
+// holds returns whether the point is in the box, its edges included.
+const holds = (b: box.Box, { x, y }: xy.XY): boolean =>
+  x >= box.left(b) && x <= box.right(b) && y >= box.top(b) && y <= box.bottom(b);
+
+const NOWHERE: BoxOf = () => null;
+
+/** takesParts returns whether a part that lands inside the group joins it: a container
+ * and a group with a layout do, and the other groups never do. */
+const takesParts = (config: schematic.NodeConfig | undefined): boolean =>
+  isContainer(config) || isLaidOut(config);
 
 /**
- * containerAt returns the key of the nearest container whose wall holds the point, or
- * null when none does. The nearest is the one inside the most groups, then the
- * smallest. A container never holds itself or a node inside it, so skip names the node
- * that looks for a container. A pinned container takes no node, as a locked one acts
- * as the canvas.
+ * containerAt returns the key of the nearest group that takes parts where the point is:
+ * a container whose wall holds the point, or a group with a layout that draws around
+ * it. The nearest is the one inside the most groups, then the smallest. A group never
+ * holds itself or a node inside it, so skip names the node that looks for a group. A
+ * pinned group takes no node, as a locked one acts as the canvas.
  */
 export const containerAt = (
   nodes: readonly schematic.Node[],
   at: xy.XY,
+  boxOf: BoxOf,
   skip?: string,
 ): string | null => {
   const parentOf = buildParentOf(nodes);
   const locked = lockedOf(nodes);
   let best: { key: string; depth: number; area: number } | null = null;
-  for (const node of nodes) {
-    const { config, key } = node;
-    if (!isContainer(config) || key === skip) continue;
+  for (const { config, key, position } of nodes) {
+    if (!takesParts(config) || key === skip) continue;
     if (skip != null && isInside(key, skip, parentOf)) continue;
     if (locked.has(key) || isInsideAny(key, locked, parentOf)) continue;
-    if (!holds(node.position, config.wall, at)) continue;
+    const b = isContainer(config)
+      ? box.construct(position, config.wall.dimensions)
+      : boxOf(key);
+    if (b == null || !holds(b, at)) continue;
     const depth = depthOf(key, parentOf);
-    const area = config.wall.dimensions.width * config.wall.dimensions.height;
+    const area = box.area(b);
     if (
       best == null ||
       depth > best.depth ||
@@ -725,28 +749,37 @@ const reparent = (key: string, parent: string | null): schematic.Action =>
 
 /**
  * settleActions returns the actions that put each moved node in the nearest container
- * whose wall holds its center, and take it out of a container whose wall no longer
- * holds it. A member of a group that is not a container stays in its group, as a drag
- * inside a group moves its member within it, and so does a member that moved with its
- * container.
+ * or group with a layout that holds its center, and take it out of one that no longer
+ * does. A member of any other group stays in its group, as a drag inside a group moves
+ * its member within it, and so does a member that moved with its group. A tee joins no
+ * layout, as it is part of its lines.
  */
 export const settleActions = ({
   nodes,
   moved,
   centerOf,
+  boxOf,
+  held = false,
 }: SettleParams): schematic.Action[] => {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const configOf = (key: string | null): schematic.NodeConfig | undefined =>
+    key == null ? undefined : byKey.get(key)?.config;
   const traveled = new Set(moved);
   return unique.unique(moved).flatMap((key) => {
     const node = byKey.get(key);
     if (node == null) return [];
     const parent = node.parent ?? null;
     if (parent != null && traveled.has(parent)) return [];
-    if (parent != null && !isContainer(byKey.get(parent)?.config)) return [];
+    if (parent != null && !takesParts(configOf(parent))) return [];
+    const junction = Node.isJunction(node.config);
+    const isPart = isLaidOut(configOf(parent));
+    if (isPart && junction) return [];
     const center = centerOf(key);
     if (center == null) return [];
-    const next = containerAt(nodes, center, key);
-    return next === parent ? [] : [reparent(key, next)];
+    const next = containerAt(nodes, center, junction ? NOWHERE : boxOf, key);
+    if (next === parent) return [];
+    if (held && !isPart && !isLaidOut(configOf(next))) return [];
+    return [reparent(key, next)];
   });
 };
 
@@ -800,7 +833,8 @@ export const convertActions = ({
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;
     const center = centerOf(n.key);
-    return center != null && holds(node.position, wall, center);
+    const walled = box.construct(node.position, size);
+    return center != null && holds(walled, center);
   });
   return [converted, ...adopted.map((n) => reparent(n.key, key))];
 };

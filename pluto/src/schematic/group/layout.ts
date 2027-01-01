@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box, type dimensions, map, xy } from "@synnaxlabs/x";
+import { box, type dimensions, map, patch, xy } from "@synnaxlabs/x";
 
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
@@ -35,7 +35,7 @@ export interface Drawn extends Keepout.Extent {
   size: dimensions.Dimensions;
 }
 
-/** DrawnOf returns what the canvas draws of a node, or null when it does not draw it. */
+/** DrawnOf returns what the canvas draws of a node, or null when it draws none. */
 export interface DrawnOf {
   (key: string): Drawn | null;
 }
@@ -82,7 +82,8 @@ class Boxes {
       const drawn = this.drawnOf(key);
       if (drawn == null) return null;
       const body = box.construct(position, drawn.size);
-      return names ? partBox(body, drawn, laidOut) : body;
+      if (!names) return body;
+      return partBox(body, drawn, laidOut ? Node.iconRoomOf(config) : undefined);
     }
     const parts = this.partsOf(key, config);
     if (parts == null) return null;
@@ -112,20 +113,6 @@ class Boxes {
   }
 }
 
-/**
- * laidOutBoxOf returns a function that gives the box that a group with a layout draws in, or
- * null for any other node, and for a group that the canvas does not draw.
- * @param held - The nodes that a person drags.
- */
-export const laidOutBoxOf = (
-  nodes: readonly schematic.Node[],
-  drawnOf: DrawnOf,
-  held?: ReadonlySet<string>,
-): ((key: string) => box.Box | null) => {
-  const boxes = new Boxes(nodes, drawnOf, held);
-  return (key) => (isLaidOut(boxes.nodes.get(key)?.config) ? boxes.of(key) : null);
-};
-
 export interface LayOutParams {
   current: schematic.Schematic;
   actions: schematic.Action[];
@@ -146,6 +133,43 @@ const bringsLayout = (action: schematic.Action): boolean => {
   if (action.type !== "set") return false;
   const [root, , field, part] = action.set.path;
   return root === "nodes" && field === "config" && (part == null || part === "layout");
+};
+
+// editedOf returns the key of the node that the action adds, or whose name or config it
+// changes, or null for any other action.
+const editedOf = (action: schematic.Action): string | null => {
+  if (action.type === "set_node") return action.setNode.node.key;
+  if (action.type !== "set" && action.type !== "remove") return null;
+  const [root, key, field] = patch.pathOf(action);
+  return root === "nodes" && (field === "config" || field === "name") ? key : null;
+};
+
+/**
+ * resizedBy returns the nodes that can draw at another size after an edit and that a
+ * group with a layout holds or is. A still move of each one, once the canvas draws the
+ * edit, puts the parts of those groups in their places.
+ */
+export const resizedBy = (
+  nodes: readonly schematic.Node[],
+  actions: readonly schematic.Action[],
+): string[] => {
+  const laidOut = new Set(nodes.filter((n) => isLaidOut(n.config)).map((n) => n.key));
+  if (laidOut.size === 0) return [];
+  const parentOf = new Map(
+    nodes.flatMap(({ key, parent }) => (parent == null ? [] : [[key, parent]])),
+  );
+  const keys = new Set<string>();
+  for (const action of actions) {
+    const key = editedOf(action);
+    if (key == null) continue;
+    const around = ancestorsOf(key, parentOf);
+    if (![key, ...around].some((k) => laidOut.has(k))) continue;
+    // A new part takes the place that it is at. A part that grows keeps its place, so
+    // the group around it lays out with no part that moves.
+    if (action.type === "set_node") keys.add(key);
+    else if (around.length > 0) keys.add(around[0]);
+  }
+  return [...keys];
 };
 
 /** Plan moves the parts of the groups that a batch touches into their places. */
@@ -288,9 +312,9 @@ class Plan {
 
 /**
  * layOut keeps the parts of each group with a layout in their places. It lays out the
- * groups that the batch changes, from the innermost out: one that gains, loses, or moves
- * a part, one whose config changes, and one that the batch moves by nothing, which asks
- * for it. A group with a part that the canvas does not draw stays as it is.
+ * groups that the batch changes, from the innermost out: one that gains, loses, or
+ * moves a part, one whose config changes, and one that the batch moves by nothing,
+ * which asks for it. A group with a part that the canvas does not draw stays as it is.
  * @returns the actions, with the moves that put the parts in their places.
  */
 export const layOut = (params: LayOutParams): schematic.Action[] => {

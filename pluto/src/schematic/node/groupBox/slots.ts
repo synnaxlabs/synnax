@@ -43,7 +43,7 @@ const columnsOf = (layout: schematic.GroupLayout, count: number): number => {
   return layout.type === "column" ? 1 : layout.columns;
 };
 
-// startsOf returns where each track starts, and then where the one after the last would.
+// startsOf returns where each track starts, and then where one after the last would.
 const startsOf = (sizes: number[], gap: number): number[] => {
   const starts = [0];
   for (const size of sizes) starts.push(starts[starts.length - 1] + size + gap);
@@ -108,9 +108,9 @@ export const slotsOf = (
   };
 };
 
-// A grid reads line by line. In one that is laid out, an item starts a new line when the
-// line has an item in its column, or ends above it: both hold however the items align
-// and whatever grew since. Loose items start one below the middle of the first.
+// A grid reads line by line. In one that is laid out, an item starts a new line when
+// the line has an item in its column, or ends above it: both hold however the items
+// align and whatever grew since. Loose items start one below the middle of the first.
 const linesOf = (items: readonly Item[], loose: boolean): Item[][] => {
   const lines: Item[][] = [];
   let bottom = 0;
