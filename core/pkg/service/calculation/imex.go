@@ -284,10 +284,7 @@ func (w Writer) unitsOfFile(
 	result, err := w.newAnalyzer().AnalyzeExpression(
 		ctx, output, c.Expression, compiler.HasDerivative(c.Operations), uses,
 	)
-	if _, failed := errors.AsType[*diagnostics.Diagnostics](
-		err,
-	); err != nil &&
-		!failed {
+	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err
 	}
 	return w.channels.PinFirstUnits(
