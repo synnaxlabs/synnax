@@ -94,6 +94,8 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     integrations?: string[];
     /** Shows the Console as Synnax Desktop. */
     desktop?: boolean;
+    /** Shows a part that only a dev server draws, so the capture needs a URL. */
+    devServer?: boolean;
     /** Holds frames to a fixed pace, for a script that waits on live events. */
     live?: boolean;
     /** The OS the Console draws for. The OS of a Mac when left out. */
@@ -105,6 +107,11 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     throw new Error(
       `${opts.scriptPath} exports os = ${JSON.stringify(mod.os)}, ` +
         `but os must be one of ${osZ.options.join(", ")}`,
+    );
+  if (mod.devServer === true && opts.url == null)
+    throw new Error(
+      `${opts.scriptPath} shows a part of the Console that only a dev server draws. ` +
+        "Start one with pnpm dev:console-vite and pass its address in --url.",
     );
   const desktop = mod.desktop ?? false;
   const { desktopUrl = DESKTOP_URL } = opts;

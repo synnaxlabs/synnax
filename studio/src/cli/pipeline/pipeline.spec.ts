@@ -47,6 +47,20 @@ describe("runCapture", { timeout: 30_000 }, () => {
     );
   });
 
+  it("should reject a script that needs a dev server when no URL is given", async () => {
+    const scriptPath = path.join(dir, "script.mjs");
+    await writeFile(
+      scriptPath,
+      "export default async () => {};\nexport const devServer = true;\n",
+    );
+    await expect(
+      runCapture({ scriptPath, outDir: dir, theme: "dark", core: "external" }),
+    ).rejects.toThrow(
+      `${scriptPath} shows a part of the Console that only a dev server draws. ` +
+        "Start one with pnpm dev:console-vite and pass its address in --url.",
+    );
+  });
+
   it("should open the Console that the Core serves when no URL is given", async () => {
     const scriptPath = path.join(dir, "script.mjs");
     await writeFile(scriptPath, "export default async () => {};\n");
