@@ -81,9 +81,9 @@ export interface CaptureOptions {
    */
   rehearsal?: boolean;
   /**
-   * Gives each recorded frame at least LIVE_FRAME_MS of real time, except in a
-   * rehearsal. Set it for a script that waits on live events, so a faster capture does
-   * not make its video longer.
+   * Gives each recorded frame at least LIVE_FRAME_MS of real time, in a rehearsal too.
+   * Set it for a script that waits on live events, so a faster capture does not make
+   * its video longer.
    */
   live?: boolean;
 }
