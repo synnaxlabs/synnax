@@ -20,7 +20,10 @@ const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 export interface ExpressionEditorProps
   extends
     Input.Control<string>,
-    Pick<Code.EditorProps, "autoFocus" | "plain" | "resource"> {
+    Pick<
+      Code.EditorProps,
+      "autoFocus" | "onSemanticTokensChange" | "plain" | "resource"
+    > {
   /** True when the form edits a calculation that the Core stores. */
   stored?: boolean;
 }
