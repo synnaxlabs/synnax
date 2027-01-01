@@ -453,6 +453,7 @@ TEST_P(ReusedHangupTest, SendsRedirectedRequestThatIsNotIdempotentOnce) {
         errors::TEMPORARY_ERROR
     );
     EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(resp.status_code, 307);
     EXPECT_EQ(server->requests(), 2);
 }
 

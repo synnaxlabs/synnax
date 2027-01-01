@@ -1391,6 +1391,23 @@ TEST(HTTPScanTask, CheckDigestLogin) {
     }
 }
 
+/// @brief it should say that the health check failed, not that the server is
+/// unreachable, when the server redirects the check and then gives no answer.
+TEST(HTTPScanTask, CheckRedirectWithNoAnswer) {
+    testutil::HangupServer mock(
+        testutil::Hangup::CLOSE,
+        {.answers = {{
+             .bytes = "HTTP/1.1 307 Temporary Redirect\r\nLocation: /moved\r\n"
+                      "Content-Length: 0\r\n\r\n",
+         }}}
+    );
+    ASSERT_NIL(mock.start());
+    const auto status = check(make_server(mock.base_url()));
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_TRUE(status.details.connected);
+}
+
 /// @brief it should pass a POST health check of a path that needs no login on a server
 /// with a Digest login.
 TEST(HTTPScanTask, CheckOpenPOSTOfDigestServer) {

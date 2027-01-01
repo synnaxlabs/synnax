@@ -264,10 +264,9 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status_code);
     long follows = 0;
     curl_easy_getinfo(handle, CURLINFO_REDIRECT_COUNT, &follows);
-    // curl keeps the status of the response before a request that gets no answer. A
-    // refused redirect sends no such request.
-    if (follows > t.answered_follows && t.refused_origin.empty() && t.moved_to.empty())
-        status_code = 0;
+    // A 401 that another request follows is a challenge, not the answer. curl keeps its
+    // status when that request gets no answer.
+    if (status_code == 401 && follows > t.answered_follows) status_code = 0;
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
