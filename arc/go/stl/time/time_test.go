@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -788,6 +788,29 @@ var _ = Describe("Time", func() {
 				}
 				Expect(factory.Create(cfg)).Error().To(BeAValidationPathError())
 			},
+		)
+		DescribeTable(
+			"Should take a period or duration with no unit as nanoseconds",
+			func(nodeType, param string) {
+				create := func(value int64) (node.Node, error) {
+					return factory.Create(node.Config{
+						Node: ir.Node{
+							Type: nodeType,
+							Inputs: types.Params{{
+								Name: param, Type: types.TimeSpan(), Value: value,
+							}},
+						},
+						State: s.Node("interval_1"),
+					})
+				}
+				Expect(MustSucceed(create(10))).ToNot(BeNil())
+				Expect(create(0)).Error().To(SatisfyAll(
+					BeAValidationPathError(),
+					MatchError(ContainSubstring(param+": must be positive, not 0s")),
+				))
+			},
+			Entry("in an interval", "interval", "period"),
+			Entry("in a wait", "wait", "duration"),
 		)
 		It(
 			"Should error at construction when the period is zero",

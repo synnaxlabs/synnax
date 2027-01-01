@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -351,8 +351,9 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 }
 
 // validateSpan returns query.ErrNotFound when the named span input is missing, and a
-// validation error when a compile-time value is not a positive telem.TimeSpan. A
-// var-bound input passes; the runtime guard covers its live values.
+// validation error when a compile-time value is not a positive span. An int64 is the
+// nanoseconds of a variable with no unit. A var-bound input passes; the runtime guard
+// covers its live values.
 func validateSpan(inputs types.Params, name string) error {
 	p, ok := inputs.Get(name)
 	if !ok {
@@ -361,8 +362,13 @@ func validateSpan(inputs types.Params, name string) error {
 	if p.Type.Kind == types.KindVarRef {
 		return nil
 	}
-	span, ok := p.Value.(telem.TimeSpan)
-	if !ok {
+	var span telem.TimeSpan
+	switch v := p.Value.(type) {
+	case telem.TimeSpan:
+		span = v
+	case int64:
+		span = telem.TimeSpan(v)
+	default:
 		return validate.PathedError(
 			errors.Wrapf(
 				validate.ErrInvalidType,
