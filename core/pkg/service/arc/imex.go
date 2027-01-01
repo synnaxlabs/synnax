@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
@@ -355,12 +356,12 @@ func (s *Service) reportRepeats(
 	return nil
 }
 
-// report stores or logs st as opts.Report does.
+// report stores or logs st as report.Write does.
 func (s *Service) report(
 	ctx context.Context,
 	tx gorp.Tx,
 	opts imex.ImportOptions,
 	st status.Status[any],
 ) error {
-	return opts.Report(ctx, tx, s.cfg.Status, s.cfg.Instrumentation, st)
+	return report.Write(ctx, tx, opts, s.cfg.Status, s.cfg.Instrumentation, st)
 }

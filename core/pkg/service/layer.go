@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1569,6 +1569,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Listeners:       cfg.Listeners,
 	}); !ok(err, l.Certificate) {
 		return nil, err
+	}
+	// Some of these services open before the registry, so none registers itself.
+	for _, ie := range []imex.ImportExporter{
+		l.Label,
+		l.Color,
+		l.Enumeration,
+		l.RBAC.Role,
+		l.RBAC.Policy,
+		l.Secret,
+		l.Certificate,
+	} {
+		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if l.GitRemote, err = remote.OpenService(ctx, remote.ServiceConfig{
 		Instrumentation: cfg.Child("git.remote"),

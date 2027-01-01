@@ -187,11 +187,12 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Renames a certificate.
+   * Renames a certificate, and the secret of its private key when the Core named that
+   * secret and no other record uses it.
    * @throws {PathError} if the name is empty or has whitespace at an end.
    * @throws {NotFoundError} if no certificate has the key.
-   * @throws {AccessDeniedError} if the caller may not update the certificate, or the
-   * secret of its private key, which takes the new name.
+   * @throws {AccessDeniedError} if the caller may not update the certificate, or a
+   * secret that takes the new name.
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
@@ -211,22 +212,23 @@ export class Client extends query.Retriever<
 
   /**
    * Applies the actions to the cached certificate until the Core echoes them, and sends
-   * them to the Core to apply in one transaction. Path actions edit only the name, and
-   * a new name also renames the secret of the private key.
+   * them to the Core to apply in one transaction. Path actions edit only the name. A
+   * new name also renames the secret of the private key, as in rename.
    * @throws {Error} if the cached certificate cannot hold an action, before any send.
    * @throws {ValidationError} if the certificate cannot hold an action.
    * @throws {NotFoundError} if the certificate does not exist.
-   * @throws {AccessDeniedError} if the caller may not update the certificate, or the
-   * secret of its private key.
+   * @throws {AccessDeniedError} if the caller may not update the certificate, or a
+   * secret that takes the new name.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await this.dispatcher.send(key, array.toArray(actions));
   }
 
   /**
-   * Deletes certificates and the secrets that hold their private keys.
-   * @throws {AccessDeniedError} if the caller may not delete a certificate or the
-   * secret of its private key.
+   * Deletes certificates and the secrets that the Core made for their private keys. A
+   * secret stays when another record uses it or when a person named it.
+   * @throws {AccessDeniedError} if the caller may not delete a certificate, or a secret
+   * that goes with it.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     await query.optimisticDelete({

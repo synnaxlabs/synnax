@@ -209,6 +209,7 @@ emptyable
 endable
 endgroup
 enumerationv
+enumerationversions
 errchkjson
 errgroup
 errmatch

@@ -481,6 +481,23 @@ func (e *env) resolveKey(ctx SpecContext, c certificate.Certificate) []byte {
 	return MustSucceed(e.secrets.Reveal(ctx, e.db, key))[key]
 }
 
+// createNumbered creates two certificates with the given name and a private key, and
+// returns the second one, whose name has a number.
+func (e *env) createNumbered(ctx SpecContext, name string) certificate.Certificate {
+	GinkgoHelper()
+	var c certificate.Certificate
+	for range 2 {
+		key := newKey()
+		c = stored(name, newCertificate(key, "a", time.Hour))
+		Expect(e.write(ctx, func(w certificate.Writer) error {
+			return w.WithRenameIfTaken(true).Create(ctx, &c, encodeKey(key))
+		})).To(Succeed())
+	}
+	Expect(c.Base().Name).To(Equal(name + " (1)"))
+	Expect(e.keyName(ctx, c)).To(Equal(name + " private key (1)"))
+	return c
+}
+
 // keyName returns the name of the private key secret of c.
 func (e *env) keyName(ctx SpecContext, c certificate.Certificate) string {
 	GinkgoHelper()

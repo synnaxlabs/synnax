@@ -46,19 +46,15 @@ func readTree(
 	if err = checkVersion(env, format); err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	// No file holds a status, so a link to one keeps its key.
-	links := slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-		return l.Type == resource.TypeChannel || l.Type == resource.TypeStatus
-	})
+	if env, err = env.WithoutFields(format.Carried...); err != nil {
+		return imex.Envelope{}, nil, err
+	}
+	links := recordLinks(format)
 	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
 	if env, err = resolveLinks(env, links, recs); err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	var folder resource.ID
-	if opts.Group != nil {
-		folder = group.ResourceID(*opts.Group)
-	}
-	id, ok, err := recs.at(format.Type, folder, env.Name)
+	id, ok, err := recordOf(env, format, opts.Group, recs)
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
@@ -70,16 +66,52 @@ func readTree(
 		return imex.Envelope{}, nil, err
 	}
 	env, err = env.Keep(stored, links, func(l imex.Link, key string) (bool, error) {
-		path, err := recs.pathOf(resource.ID{Type: l.Type, Key: key})
+		name, err := recs.nameOf(l, key)
 		if err != nil {
 			return false, err
 		}
-		return path == "", nil
+		return name == imex.Name{}, nil
 	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
 	return env, &id, nil
+}
+
+// recordLinks returns the links of format that readTree and Tree resolve. The channel
+// links go through the readers and writers of the channel service. A link by key to a
+// record that no file holds, such as the status of an alert, keeps its key.
+func recordLinks(format imex.Format) []imex.Link {
+	return slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
+		return l.Type == resource.TypeChannel || !l.ID && outside.Contains(l.Type)
+	})
+}
+
+// recordOf returns the record that env updates: the built-in record that it names, or
+// the one with its name in the folder in. ok is false when there is none.
+func recordOf(
+	env imex.Envelope,
+	format imex.Format,
+	in *group.Key,
+	recs *records,
+) (id resource.ID, ok bool, err error) {
+	if shipped, ok := env.Field(imex.BuiltinField); ok {
+		key, ok := format.Builtins[shipped]
+		if !ok {
+			return resource.ID{}, false, validate.PathedError(errors.Wrapf(
+				validate.ErrValidation,
+				"this Core has no built-in %s %q",
+				format.Type,
+				shipped,
+			), imex.BuiltinField)
+		}
+		return resource.ID{Type: format.Type, Key: key}, true, nil
+	}
+	var folder resource.ID
+	if in != nil {
+		folder = group.ResourceID(*in)
+	}
+	return recs.at(format.Type, folder, env.Name)
 }
 
 // exportFor returns the export of the record id, which env updates. It returns an error
@@ -141,17 +173,20 @@ func resolveLinks(
 	env, err := env.MapLinks(links, func(
 		l imex.Link,
 		at []string,
-		path string,
-	) (string, bool, error) {
-		id, err := recs.find(l.Type, path)
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		if l.ID && name == (imex.Name{}) {
+			return name, true, nil
+		}
+		id, err := recs.resolve(l, name)
 		if errors.Is(err, validate.ErrValidation) {
 			wrong = append(wrong, validate.PathedError(err, at...))
-			return path, true, nil
+			return name, true, nil
 		}
 		if err != nil {
-			return "", false, err
+			return imex.Name{}, false, err
 		}
-		return id.Key, true, nil
+		return imex.Name{Text: id.Key}, true, nil
 	})
 	if err = errors.Join(append(wrong, err)...); err != nil {
 		return imex.Envelope{}, err

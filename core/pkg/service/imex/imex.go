@@ -316,7 +316,7 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 		return errors.Wrap(err, "encode envelope")
 	}
 	typ, name := e.Type, e.Name
-	// The headers come first. An import makes a new key, and a new handle, as the
+	// The headers come first. An import makes a new key and a new handle, because the
 	// record that the file came from can still hold its own.
 	members := make([]member, 3, len(fields)+3)
 	var left []member
@@ -580,6 +580,9 @@ type ImportOptions struct {
 	// can hold is in the project Parent, or global when Parent is zero. Without it, a
 	// shared item is always global.
 	Tree bool
+	// Rack is the rack of a new record that needs one and whose file names none, such
+	// as a secret in a file on a rack. It is zero for none.
+	Rack resource.ID
 	// Record is the record to update, of the type of the Importer. Nil makes a new
 	// record.
 	Record *resource.ID
@@ -599,6 +602,21 @@ type ImportOptions struct {
 	// upgrade removed. It is nil for a file of a later version. Service sets it, so a
 	// caller leaves it nil.
 	Move gorp.MoveFunc
+}
+
+// CheckTree returns a validation error unless the envelope is a file of a tree. The
+// importers of access records and credentials call it, because their files name records
+// that a key does not name on another Core.
+func (o ImportOptions) CheckTree(t resource.Type) error {
+	if o.Tree {
+		return nil
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"a %s file cannot be imported by itself, only with the whole folder of an "+
+			"export",
+		t,
+	), "type")
 }
 
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the

@@ -79,6 +79,18 @@ var _ = Describe("Service", func() {
 	}
 	d1 := resource.ID{Type: "device", Key: "d1"}
 
+	Describe("Resources", func() {
+		It("Should keep a certificate that an entry uses with no pin in view", func(
+			ctx SpecContext,
+		) {
+			c := e.create(ctx, stored("Server", pemText), nil)
+			Expect(create(ctx, c)).To(Succeed())
+			Expect(e.svc.Resources().Placed(ctx, e.db)).To(HaveExactElements(SatisfyAll(
+				HaveField("ID", c.ResourceID()), HaveField("Internal", false),
+			)))
+		})
+	})
+
 	Describe("Uses", func() {
 		It("Should return no device for a certificate that nothing references",
 			func(ctx SpecContext) {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package imex_test
+package report_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -25,19 +26,19 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-var _ = Describe("ImportOptions.Report", func() {
+var _ = Describe("Write", func() {
 	var (
-		reportDB *gorp.DB
+		db       *gorp.DB
 		statuses *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		reportDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(reportDB.Run)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: reportDB}))
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
-			DB: reportDB, Name: string(resource.TypeRack),
+			DB: db, Name: string(resource.TypeRack),
 		}))
-		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: reportDB}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	})
 	DescribeTable("Should store the status only for a person who may",
 		func(
@@ -47,8 +48,8 @@ var _ = Describe("ImportOptions.Report", func() {
 		) {
 			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			opts := imex.ImportOptions{Allows: allows}
-			Expect(reportDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return opts.Report(ctx, tx, statuses, ins, status.Status[any]{
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return report.Write(ctx, tx, opts, statuses, ins, status.Status[any]{
 					Variant:     status.VariantInfo,
 					Name:        "Press",
 					Message:     "Imported a part",
@@ -56,7 +57,7 @@ var _ = Describe("ImportOptions.Report", func() {
 				})
 			})).To(Succeed())
 			var all []status.Status[any]
-			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, reportDB)).
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
 				To(Succeed())
 			Expect(all).To(HaveLen(stored))
 			if stored > 0 {
