@@ -63,6 +63,21 @@ _SKIP = {
     "System Volume Information",
     "Windows",
 }
+if sys.platform == "darwin":
+    # macOS asks the user before it opens these. A scheduled job then waits forever,
+    # because nobody sees the question.
+    _SKIP |= {
+        "CloudStorage",
+        "Containers",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Group Containers",
+        "Mobile Documents",
+        "Movies",
+        "Music",
+        "Pictures",
+    }
 _BASE_MARKER = "DO_NOT_BUILD_HERE"
 _DELETING = ".clean-caches-deleting"
 
