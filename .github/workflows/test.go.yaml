@@ -217,14 +217,6 @@ jobs:
             echo "specific=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # The Ubuntu image ships toolchains lint never uses, and the restored cache plus a
-      # compile overflows the disk they leave free.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -441,12 +433,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -606,11 +592,12 @@ jobs:
           Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
           Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
 
-      # The Ubuntu image ships toolchains these tests never use. Ginkgo keeps every
-      # --race --cover test binary of the Core until its last suite ends, which
-      # overflows the disk they leave free.
+      # Ginkgo keeps every --race --cover test binary of the Core until its last suite
+      # ends. A change to a module that the Core imports also rebuilds most of the Core
+      # next to the restored cache. The toolchains that these tests never use can leave
+      # too little room for both.
       - name: Free disk space
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && inputs.directory == 'core'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /usr/local/.ghcup /opt/hostedtoolcache/CodeQL

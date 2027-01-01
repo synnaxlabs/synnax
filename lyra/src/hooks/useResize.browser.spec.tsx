@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, type Mock, vi } from "vitest";
@@ -209,7 +210,7 @@ describe("useResize", () => {
       await observed(second);
       vi.advanceTimersByTime(DEBOUNCE.milliseconds);
       expect(onResize).toHaveBeenCalledTimes(1);
-      expect(onResize.mock.calls[0][1]).toBe(second);
+      expect(mustAt(onResize.mock.calls, 0)[1]).toBe(second);
     } finally {
       vi.useRealTimers();
     }
@@ -266,6 +267,6 @@ describe("useResize", () => {
     await clickInPage(page.getByRole("button", { name: "Grow" }));
     await clickInPage(page.getByRole("button", { name: "Toggle" }));
     await expectReports(onResize, 2);
-    expect(box.width(onResize.mock.calls[1][0])).toBe(BOX.width + 10);
+    expect(box.width(mustAt(onResize.mock.calls, 1)[0])).toBe(BOX.width + 10);
   });
 });

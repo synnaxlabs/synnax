@@ -23,6 +23,7 @@ import (
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
@@ -36,6 +37,8 @@ import (
 )
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v6.Key
@@ -676,7 +679,7 @@ type Table struct {
 	// Handle names the table in files, links, and scripts. It is unique in its folder.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Gridlines is when the table shows the thin lines between its cells.
 	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
 	// FrozenRow is the key of the last row that stays in view while the other rows
@@ -728,6 +731,9 @@ func (t Table) Validate() error {
 	v.MaxLength("handle", t.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", t.Name)
+	if t.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(t.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if t.FrozenRow != nil {
 		v.NotEmptyString("frozen_row", *t.FrozenRow)
 	}

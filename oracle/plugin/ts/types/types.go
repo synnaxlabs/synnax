@@ -13,11 +13,11 @@ package types
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -1750,11 +1750,10 @@ func (p *Plugin) detailsSchemaRef(
 }
 
 func coalesceTSType(tsType string, typeParams []typeParamData) string {
-	sorted := make([]typeParamData, len(typeParams))
-	copy(sorted, typeParams)
-	sort.Slice(sorted, func(i, j int) bool {
-		return len(sorted[i].Name) > len(sorted[j].Name)
-	})
+	sorted := slices.SortedFunc(
+		slices.Values(typeParams),
+		func(a, b typeParamData) int { return cmp.Compare(len(b.Name), len(a.Name)) },
+	)
 	result := tsType
 	for _, tp := range sorted {
 		// Match the type-param name only as a whole identifier so a name that
