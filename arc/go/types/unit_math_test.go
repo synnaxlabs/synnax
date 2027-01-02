@@ -213,6 +213,19 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return power("m", 127) }, "m^127", "m^127"),
 	)
 
+	DescribeTable("OperandUnit",
+		func(op, a, b string, expected *types.Unit) {
+			Expect(types.OperandUnit(op, read(a), read(b))).To(Equal(expected))
+		},
+		Entry("the smaller of two that convert", "/", "bar", "psi", read("psi")),
+		Entry("none for two that do not convert", "*", "V", "A", nil),
+		Entry("none for a value over one per ratio", "/", "mA", "mA/%", nil),
+		Entry("none for a torque over one per degree", "/", "N·m", "N·m/°", nil),
+		Entry("one for two per ratio", "/", "mA/%", "A/%", read("mA/%")),
+		Entry("one for a value per ratio over a value", "/", "mA/%", "mA", read("mA")),
+		Entry("one for a sum", "+", "mA", "mA/%", read("mA")),
+	)
+
 	DescribeTable("Result with no size",
 		func(u func() *types.Unit, name string) {
 			Expect(u()).To(Equal(&types.Unit{Name: name}))

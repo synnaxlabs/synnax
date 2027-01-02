@@ -217,7 +217,9 @@ func validateType[T, N antlr.ParserRuleContext](
 			return
 		}
 		unit = basetypes.CommonUnit(unit, nextType.Unit)
-		reportOperands(ctx, items[0], items[i], meets, nextType)
+		if basetypes.OperandUnit(opName, meets.Unit, nextType.Unit) != nil {
+			reportOperands(ctx, items[0], items[i], meets, nextType)
+		}
 	}
 	checkSeriesLengths(ctx)
 }

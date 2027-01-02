@@ -103,6 +103,8 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("a percent from units that cancel", "10hz * 1ms -> out", "%", 1.0),
 		Entry("an angle from a voltage per degree",
 			"v_v / (100V / 360deg) -> out", "°", 180.0),
+		Entry("an angle from a torque per degree",
+			"tau / (100Nm / 50deg) -> out", "°", 25.0),
 		Entry("the turns of a counter",
 			"100count / (200count / 1rev) -> out", "°", 180.0),
 		Entry("a percent from a current loop",

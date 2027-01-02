@@ -136,37 +136,39 @@ func UnitKind(u *Unit) unit.Kind {
 	return shared.Kind
 }
 
+// OperandUnit returns the unit that a value in a and a value in b convert to before the
+// operator op, or nil when they keep their units. A value over one per turn or per ratio
+// keeps its unit, because mA over mA/% is in %.
+func OperandUnit(op string, a, b *Unit) *Unit {
+	if UnitsIncompatible(a, b) || op == "/" && isPer(b) && !isPer(a) {
+		return nil
+	}
+	return CommonUnit(a, b)
+}
+
 // OperatorUnit returns the unit of a value in a and a value in b with the arithmetic
 // operator op between them. Only the operands of "*" and "/" can measure two things.
 func OperatorUnit(op string, a, b *Unit) *Unit {
+	power := 1.0
 	switch op {
 	case "*":
-		return combine(a, b, 1)
 	case "/":
-		return combine(a, b, -1)
+		power = -1
 	default:
 		return CommonUnit(a, b)
 	}
+	if b == nil || a == nil && op == "*" {
+		return lo.CoalesceOrEmpty(a, b)
+	}
+	if common := OperandUnit(op, a, b); a != nil && common != nil {
+		a, b = common, common
+	}
+	return newUnit(multiply(multiply(nil, a, 1), b, power))
 }
 
 // PowerUnit returns the unit of a value in base raised to exponent.
 func PowerUnit(base *Unit, exponent float64) *Unit {
 	return newUnit(multiply(nil, base, exponent))
-}
-
-// combine returns the unit of a times b raised to power. Two units that convert meet in
-// their common unit first. They do not when only b is per turn or per ratio, because
-// mA over mA/% is in %.
-func combine(a, b *Unit, power float64) *Unit {
-	if b == nil || a == nil && power > 0 {
-		return lo.CoalesceOrEmpty(a, b)
-	}
-	if a != nil && !UnitsIncompatible(a, b) &&
-		(!isPer(multiply(nil, b, 1)) || isPer(multiply(nil, a, 1))) {
-		a = CommonUnit(a, b)
-		b = a
-	}
-	return newUnit(multiply(multiply(nil, a, 1), b, power))
 }
 
 // fromShared returns u as a unit of Arc. °C and °F get no scale, because a scale holds
@@ -275,10 +277,10 @@ func factorsIn(text string, isArc bool) []factor {
 	return factors
 }
 
-// isPer reports whether factors has an angle or a ratio below the line, such as mm/rev
-// and mA/%.
-func isPer(factors []factor) bool {
-	return lo.SomeBy(factors, func(f factor) bool {
+// isPer reports whether u has an angle or a ratio below the line, such as mm/rev and
+// mA/%.
+func isPer(u *Unit) bool {
+	return lo.SomeBy(multiply(nil, u, 1), func(f factor) bool {
 		d := kindDimensions[f.unit.Kind]
 		return f.power < 0 && (d == DimAngle || d == DimNone)
 	})
@@ -305,8 +307,9 @@ func newUnit(factors []factor) *Unit {
 		if d.IsZero() && math.Abs(size-1) < sizeTolerance {
 			return nil
 		}
-		if shared, ok = quantityOf(d, size); !ok || isPer(factors) {
-			return sizedUnit(name, d, size)
+		named := sizedUnit(name, d, size)
+		if shared, ok = quantityOf(d, size); !ok || isPer(named) {
+			return named
 		}
 	}
 	u := fromShared(shared)

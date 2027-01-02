@@ -168,13 +168,7 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 	compile func(context.Context[O]) (types.Type, error),
 ) (Operand, error) {
 	hint := left.Unwrap()
-	unit := hint.Unit
-	if next := ctx.TypeMap[operand].Unwrap().Unit; !types.UnitsIncompatible(
-		unit,
-		next,
-	) {
-		unit = types.CommonUnit(unit, next)
-	}
+	unit := types.OperandUnit(op, hint.Unit, ctx.TypeMap[operand].Unwrap().Unit)
 	calc, wide := calculationType(op, left, ctx.TypeMap[operand])
 	var err error
 	if wide {
