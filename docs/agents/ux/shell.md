@@ -181,6 +181,19 @@
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.
+- The end of a channel's line says where the channel comes from, then its newest value:
+  "DAQ left AIN2 2.15". All of it is gray, so the names stand out. The device and the
+  port read as one place: one space between them, one tooltip, and the device a step
+  dimmer. Two columns of them were rejected.
+- A device with a problem colors its own name. A folder shows how many channels are in
+  it, those of its folders included, and a status dot while a device that feeds one of
+  them has a problem.
+- The name of a channel never gives up room. A long device name fades, or hides when too
+  little of it would show. A narrow toolbar drops the same fact on every line: the
+  device, then the value, then the port.
+- An eye in the header opens a menu that shows and hides the device, the port, and the
+  value (`menus.md`). The choice belongs to the person, on every Core.
+- A search hit shows its folder in place of the device and the port.
 - A double click adds the channel to the plot or log in focus, when it fits there and
   the user can edit it. With anything else in focus, it opens the page of the channel. A
   double click never changes a schematic or a table, because the user must choose the

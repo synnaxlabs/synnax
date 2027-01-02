@@ -24,10 +24,8 @@ var (
 	// be returned when caller provided data (whether user or internal) fails to meet
 	// specific rules or criteria defined to ensure its correctness, completeness, or
 	// format.
-	ErrValidation  = errors.New("validation error")
-	ErrInvalidType = errors.Wrapf(ErrValidation, "invalid type")
-	ErrConversion  = errors.Wrap(ErrValidation, "conversion error")
-	ErrRequired    = errors.Wrap(ErrValidation, "required")
+	ErrValidation = errors.New("validation error")
+	ErrRequired   = errors.Wrap(ErrValidation, "required")
 )
 
 type PathError struct {
@@ -117,15 +115,6 @@ func (p PathError) Error() string {
 
 // Unwrap returns the error at the path, so errors.Is and errors.As see through p.
 func (p PathError) Unwrap() error { return p.Err }
-
-func NewInvalidTypeError(expected, received string) error {
-	return errors.Wrapf(
-		ErrInvalidType,
-		"expected %s but received %s",
-		expected,
-		received,
-	)
-}
 
 // flatten returns the errors of each join in err, outside of a PathError, or err alone.
 // The text before a join goes to its first error, so the messages stay the same. A join

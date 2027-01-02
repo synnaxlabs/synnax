@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -167,6 +167,7 @@ class Channel(Payload):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
@@ -177,10 +178,14 @@ class Channel(Payload):
         :param time: The time of each sample in data.
         :param arrival_timed: When True, the Core stamps the samples when they arrive,
         so the write holds no time.
+        :param unit: The unit of the samples, such as "psi", or a mapping of channel to
+        unit. It wins over the unit of a series. A channel that it does not name takes
+        samples in its own unit, and a write of a series in another unit fails. The unit
+        of a channel stays as it is.
         :returns: None.
         """
         self._frame_client.write(
-            start, self.key, data, time=time, arrival_timed=arrival_timed
+            start, self.key, data, time=time, arrival_timed=arrival_timed, unit=unit
         )
 
     def rename(self, name: str) -> None:

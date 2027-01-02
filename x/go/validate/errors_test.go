@@ -210,16 +210,6 @@ var _ = Describe("Errors", func() {
 				errors.Wrap(validate.ErrRequired, "name"),
 				"name: required",
 			),
-			Entry(
-				"conversion",
-				errors.Wrap(validate.ErrConversion, "rate"),
-				"rate: conversion error",
-			),
-			Entry(
-				"invalid type",
-				validate.NewInvalidTypeError("int", "string"),
-				"expected int but received string: invalid type",
-			),
 		)
 
 		It("Should send the message of a path error", func() {
@@ -391,16 +381,6 @@ var _ = Describe("Errors", func() {
 			)
 			Expect(validate.Replace(err, named)).To(BeIdenticalTo(err))
 			Expect(validate.Replace(nil, named)).To(Succeed())
-		})
-	})
-
-	Describe("InvalidTypeError", func() {
-		It("Should format the error message correctly", func() {
-			err := validate.NewInvalidTypeError("cat", "dog")
-			Expect(err).To(MatchError(validate.ErrInvalidType))
-			Expect(
-				err,
-			).To(MatchError(ContainSubstring("expected cat but received dog")))
 		})
 	})
 })
