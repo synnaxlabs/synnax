@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -163,19 +163,18 @@ func (r *fileReader) readCoreRule(unit *unitFiles, p string) error {
 	return err
 }
 
-// readFolderRule reads the retention rule in the file at p, the file of a folder of
-// records of type typ. names are the names of the folder and of those above it.
+// readFolderRule reads the retention rule in the file at p, the file of a folder in the
+// top folder top. names are the names of the folder and of those above it.
 func (r *fileReader) readFolderRule(
 	unit *unitFiles,
-	p string,
-	typ resource.Type,
+	p, top string,
 	names []string,
 ) error {
 	rule, err := r.readRule(p, names)
 	if err != nil || rule == nil {
 		return err
 	}
-	if typ != resource.TypeChannel {
+	if top != typeFolders[resource.TypeChannel] {
 		return validate.PathedError(errors.Wrap(
 			validate.ErrValidation,
 			"only a folder of channels can have a retention rule",
