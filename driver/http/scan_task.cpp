@@ -101,7 +101,7 @@ std::pair<Request, x::errors::Error> health_check_request(
     for (const auto &h: hc.headers)
         cfg.headers[h.name] = h.value;
     for (const auto &q: hc.query_params)
-        cfg.query_params[q.parameter] = q.value;
+        cfg.query_params.emplace_back(q.parameter, q.value);
     const std::string body = has_request_body(method) ? hc.body : "";
     if (!body.empty()) cfg.request_content_type = "application/json";
     auto request = device::build_request(conn, cfg);
@@ -314,6 +314,12 @@ void Scanner::test_connection(
     };
     set_reply(health, server, resp, exec_err);
     if (health.variant != synnax::status::VARIANT_SUCCESS) {
+        // A refused login is a problem of the login, not of the health check.
+        const bool refused = resp.status_code == 401 || resp.status_code == 403;
+        if (health.details.connected && !refused)
+            status.details.data = x::json::json::object_t{
+                {"health_check_failed", true}
+            };
         fail(health.message, health.description);
         return;
     }

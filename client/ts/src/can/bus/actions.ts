@@ -7,23 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/can/bus/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/can/bus/actions.gen";
 import { type Bus, busZ } from "@/can/bus/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   adapter: busZ.shape.adapter,
   bitrate: busZ.shape.bitrate,
   fd: zod.nullToUndefined(busZ.shape.fd),
@@ -31,12 +26,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Bus>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { bus }) => actions.replace(state, bus),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

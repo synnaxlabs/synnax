@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -286,6 +286,57 @@ describe("error", () => {
       const decoded = errors.decode(errors.encode(original));
       expect(PathError.matches(decoded)).toBe(true);
       expect((decoded as PathError).path).toEqual(["field"]);
+    });
+
+    test("encodes a path error with nothing around it as its path and error", () => {
+      const { data } = errors.encode(
+        new PathError("field", new ValidationError("bad")),
+      );
+      expect(Object.keys(JSON.parse(data))).toEqual(["path", "error"]);
+    });
+
+    test("round trips the text before a path error and the errors beside it", () => {
+      const original = new PathError(
+        ["channels", "0"],
+        new ValidationError("no channel"),
+        {
+          prefix: "logs/events.json",
+          others: [
+            new ValidationError("plain"),
+            new PathError("name", new ValidationError("taken"), {
+              prefix: "logs/faults.json",
+            }),
+          ],
+        },
+      );
+      const decoded = errors.decode(errors.encode(original));
+      if (!PathError.matchExact(decoded)) throw new Error("the error has no path");
+      expect(decoded.message).toBe(
+        "logs/events.json: channels.0: no channel\nplain\n" +
+          "logs/faults.json: name: taken",
+      );
+      expect(decoded.path).toEqual(["channels", "0"]);
+      expect(decoded.error.message).toBe("no channel");
+      const [plain, nested] = decoded.others;
+      expect(ValidationError.matches(plain)).toBe(true);
+      if (!PathError.matchExact(nested)) throw new Error("the error has no path");
+      expect(nested.prefix).toBe("logs/faults.json");
+      expect(nested.path).toEqual(["name"]);
+    });
+
+    test("decodes the others of the Core in the order of its join", () => {
+      const decoded = errors.decode({
+        type: PathError.TYPE,
+        data: JSON.stringify({
+          error: { type: ValidationError.TYPE, data: "required" },
+          path: ["name"],
+          others: [
+            { type: ValidationError.TYPE, data: "first" },
+            { type: ValidationError.TYPE, data: "third" },
+          ],
+        }),
+      });
+      expect(decoded).toHaveProperty("message", "name: required\nfirst\nthird");
     });
 
     test("returns null for foreign typed errors so the registry falls through", () => {

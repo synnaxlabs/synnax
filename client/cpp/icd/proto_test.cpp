@@ -164,6 +164,7 @@ const x::json::json JSON_MESSAGE = {
 
 const x::json::json FULL_ICD = {
     {"key", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e00"},
+    {"handle", "rig"},
     {"name", "Rig"},
     {"messages", {BINARY_MESSAGE, TEXT_MESSAGE, JSON_MESSAGE}},
 };

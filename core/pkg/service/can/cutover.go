@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,18 +58,12 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				if err := moveDevice(
-					ctx, tx, ins, cfg, buses, d, &renames,
-				); err != nil {
-					return err
-				}
-				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, cfg.Status)
+			return cfg.Legacy.Move(
+				ctx, tx, ins, cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					return moveDevice(ctx, tx, ins, cfg, buses, d, renames)
+				},
+			)
 		},
 	)
 }
@@ -96,6 +90,7 @@ func moveDevice(
 	next := newBus(key, d, p)
 	if err = buses.NewWriter(tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err

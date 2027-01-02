@@ -331,6 +331,16 @@ describe("bridge", () => {
     ]);
   });
 
+  it("should reach further along the line on top, and no wider", () => {
+    const crossing = { at: { x: 50, y: 50 }, under: 10, direction: { x: 0, y: 1 } };
+    expect(joints.bridge(over, crossing, 2)).toEqual([
+      { x: 42, y: 42 },
+      { x: 58, y: 42 },
+      { x: 58, y: 58 },
+      { x: 42, y: 58 },
+    ]);
+  });
+
   it("should run the sides of the cut along a line passed over at a slant", () => {
     const direction = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     const [a, b, c, d] = joints.bridge(over, {

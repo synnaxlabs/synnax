@@ -39,7 +39,9 @@ struct ReadConfig;
 struct BaseReadChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
@@ -64,9 +66,13 @@ struct BaseWriteChannel {
     ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
     /// @brief state_channel is the Synnax channel the output state is written to.
     ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
+    /// @brief cmd_channel_name is the path of the command channel that a deploy
+    /// creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+    /// path that ends in a dot, gives the channel its default name.
     std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
+    /// @brief state_channel_name is the path of the state channel that a deploy
+    /// creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or
+    /// a path that ends in a dot, gives the channel its default name.
     std::string state_channel_name = "";
     /// @brief device is the key of the slave the channel writes to, if any.
     std::optional<::synnax::ethercat::slave::Key> device;
@@ -197,6 +203,8 @@ WriteChannel parse_write_channel(x::json::Parser parser);
 /// @brief SlaveStartupParameters holds the startup parameters that a read task writes
 /// to one slave.
 struct SlaveStartupParameters {
+    /// @brief key uniquely identifies the entry within the task.
+    std::string key;
     /// @brief device is the key of the slave the parameters are written to, if any.
     std::optional<::synnax::ethercat::slave::Key> device;
     /// @brief parameters are the parameters written to the slave, in order.

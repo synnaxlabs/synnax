@@ -21,11 +21,13 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 )
 
 // NewMigrations returns the ordered migration chain for stored arcs. root is the
-// folder that holds each Arc stored in no folder.
-func NewMigrations(root uuid.UUID) []gorp.Migration {
+// folder that holds each Arc stored in no folder. The migration that corrects the
+// names of Arcs renames their statuses in statuses.
+func NewMigrations(root uuid.UUID, statuses *status.Service) []gorp.Migration {
 	return slices.Concat(
 		[]gorp.Migration{v0.NormalizeKeys, v0.Migration},
 		v1.Migrations,
@@ -37,9 +39,11 @@ func NewMigrations(root uuid.UUID) []gorp.Migration {
 			v4.NameMigration,
 			v4.ApplyNameMigration,
 			v5.Migration,
+			v5.HoldStructMigration,
 			v5.ParenMigration,
 			v5.BodyVariableMigration,
 			v5.HoistMigration,
+			v5.NewNameMigration(statuses),
 		},
 	)
 }

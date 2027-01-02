@@ -34,7 +34,9 @@ from synnax.exceptions import (
     Busy,
     ExpiredToken,
     InvalidToken,
+    PasswordChanged,
     SessionEnded,
+    SessionRevoked,
 )
 from synnax.user.types_gen import User
 from x.sensitive import SensitiveModel
@@ -95,6 +97,8 @@ _API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
 _MAX_RETRIES = 3
+# A person ended the session, so only a person may open the next one with a password.
+_REVOKED_ERRORS = (SessionRevoked, PasswordChanged)
 _TOKEN_PREFIX = "Bearer "
 
 
@@ -122,6 +126,8 @@ class Client:
         self.session = None
         self.user = None
         self.authenticated = False
+        # Why the Core revoked the session, until authenticate opens another.
+        self._revocation: AuthError | None = None
         self._login_lock = threading.RLock()
         # Held for a whole rotation, so that a second one never sends a token that the
         # first one replaces.
@@ -146,8 +152,11 @@ class Client:
         )
 
     def authenticate(self) -> None:
-        """Opens a session with the stored proof."""
+        """Opens a session with the stored proof, also after the Core revoked the last
+        one.
+        """
         res = self._create_session()
+        self._revocation = None
         self.token = res.token
         self.session = res.session
         self.user = res.user
@@ -241,6 +250,7 @@ class Client:
         if isinstance(self.proof, PasswordProof):
             self.proof = self.proof.model_copy(update={"password": password})
         self._unanswered.clear()
+        self._revocation = None
         self.token = token
         self.session = session
         self.authenticated = True
@@ -279,17 +289,51 @@ class Client:
         )
         self.log_out()
 
-    def _forget(self, token: str) -> None:
+    def _forget(self, token: str, err: Exception) -> None:
+        """Forgets the session of token. After a revocation, a client without an API
+        key does not log in again.
+        """
+        keyed = isinstance(self.proof, APIKeyProof)
+        # An ended stream does not say why, so the retry asks with the same token.
+        if isinstance(err, SessionEnded) and not keyed:
+            return
         # A failure on an older session must not erase one logged in since.
         with self._login_lock:
-            if self.token == token:
-                self.authenticated = False
+            if self.token != token:
+                return
+            self.authenticated = False
+            if isinstance(err, _REVOKED_ERRORS) and not keyed:
+                self._revocation = err
 
     def _log_in(self) -> None:
-        """Logs in unless a concurrent renewal already did."""
+        """Logs in unless a concurrent renewal already did.
+
+        :raises AuthError: if the Core revoked the last session.
+        """
         with self._login_lock:
-            if not self.authenticated:
-                self.authenticate()
+            if self.authenticated:
+                return
+            if self._revocation is not None:
+                if not self._recover():
+                    raise self._revocation.with_traceback(None)
+                return
+            self.authenticate()
+
+    def _recover(self) -> bool:
+        """Logs in with a password whose change got no answer, when the Core ended the
+        session for a password change. Tries once, and reports whether it logged in.
+        """
+        if not isinstance(self._revocation, PasswordChanged) or not self._unanswered:
+            return False
+        try:
+            self.authenticate()
+        except Busy:
+            raise
+        except AuthError:
+            # A change still in flight proves the old password, so the Core refuses it.
+            self._unanswered.clear()
+            return False
+        return True
 
     def _prepare(self, ctx: Context) -> bool:
         """Attaches a logout's token. Reports whether the request needs a session."""
@@ -314,10 +358,10 @@ class Client:
             sent = self.token
             try:
                 return _next(ctx)
-            except _RETRY_ON_ERRORS:
+            except _RETRY_ON_ERRORS as e:
                 if not retry or retries >= _MAX_RETRIES:
                     raise
-                self._forget(sent)
+                self._forget(sent, e)
                 return attempt(ctx, _next, retries + 1)
 
         def mw(ctx: Context, _next: Next) -> Context:
@@ -336,11 +380,11 @@ class Client:
             sent = self.token
             try:
                 return await _next(ctx)
-            except _RETRY_ON_ERRORS:
+            except _RETRY_ON_ERRORS as e:
                 if not retry or retries >= _MAX_RETRIES:
                     raise
                 # A login can hold the lock that _forget waits on.
-                await asyncio.to_thread(self._forget, sent)
+                await asyncio.to_thread(self._forget, sent, e)
                 return await attempt(ctx, _next, retries + 1)
 
         async def mw(ctx: Context, _next: AsyncNext) -> Context:

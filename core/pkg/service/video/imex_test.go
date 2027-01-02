@@ -130,7 +130,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
 		// A range is not in a file, so the copy opens at live video.
 		v.Key, v.Range = MustSucceed(uuid.Parse(id.Key)), nil
-		v.Name = "Exported (1)"
+		v.Name, v.Handle = "Exported (1)", "exported_2"
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
 	})
 
@@ -168,6 +168,18 @@ var _ = Describe("ImEx", func() {
 		Expect(res.Range).To(HaveValue(Equal(key)))
 	})
 
+	It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := imexSvc.Import(ctx, tx, envelope(
+				`{"version": 0, "type": "video", "name": "Loose"}`,
+			), imex.ImportOptions{})
+			return err
+		})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("parent: must be a project")),
+		))
+	})
+
 	It("Should refuse an unknown version", func(ctx SpecContext) {
 		Expect(importVideo(ctx, envelope(
 			`{"version": 99, "type": "video", "name": "Future"}`,
@@ -190,9 +202,10 @@ var _ = Describe("ImEx", func() {
 		var res video.Video
 		Expect(svc.NewRetrieve().Where(video.MatchKeys(v.Key)).Entry(&res).
 			Exec(ctx, tx)).To(Succeed())
-		Expect(res).To(Equal(
-			video.Video{Key: v.Key, Name: "After", Project: &proj.Key},
-		))
+		// A file holds no handle, so the view keeps the one it has.
+		Expect(res).To(Equal(video.Video{
+			Key: v.Key, Handle: v.Handle, Name: "After", Project: &proj.Key,
+		}))
 	})
 
 	It("Should return not found for a video view to replace that does not exist", func(
@@ -212,10 +225,10 @@ var _ = Describe("ImEx", func() {
 
 	It("Should report the form of the files that an export writes", func() {
 		Expect(svc.Format("video")).To(Equal(imex.Format{
-			Type:    resource.TypeVideo,
-			Version: versions.Latest,
-			Links:   versions.Links,
-			Updates: true,
+			Type:       resource.TypeVideo,
+			Version:    versions.Latest,
+			Definition: "video.Video",
+			Links:      versions.Links,
 		}))
 	})
 

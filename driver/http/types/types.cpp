@@ -113,7 +113,7 @@ std::pair<MessageRequest, x::errors::Error> request_config(
         if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
             segments[p.name] = *value;
         else if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_QUERY)
-            cfg.query_params.emplace(p.name, *value);
+            cfg.query_params.emplace_back(p.name, *value);
         else if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER)
             cfg.headers.emplace(p.name, *value);
     }

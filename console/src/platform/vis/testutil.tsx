@@ -98,6 +98,14 @@ export const inPointer = (Component: ComponentType): ComponentType => {
   return InPointer;
 };
 
+/** @returns the opacity that a person sees the element at. */
+export const opacityOf = (el: Element | null): number => {
+  let opacity = 1;
+  for (; el != null; el = el.parentElement)
+    opacity *= Number(getComputedStyle(el).opacity);
+  return opacity;
+};
+
 type Visualization = record.KeyedNamed<string> & project.Member;
 
 export interface DescribeContextMenuParams<R extends Visualization> {
@@ -153,7 +161,14 @@ export const describeContextMenu = <R extends Visualization>({
       expect(onRename).toHaveBeenCalledWith(
         expect.objectContaining({ key: created.key }),
       );
-      for (const item of ["Copy", "Export", "Copy link", "Copy as JSON", "Delete"])
+      for (const item of [
+        "Change handle",
+        "Copy",
+        "Export",
+        "Copy link",
+        "Copy as JSON",
+        "Delete",
+      ])
         expect(screen.getByText(item)).toBeTruthy();
     });
 
@@ -214,7 +229,7 @@ export const describeContextMenu = <R extends Visualization>({
       expect(current.getAttribute("aria-disabled")).toBe("true");
     });
 
-    it("should withhold Rename and Delete from a viewer", async () => {
+    it("should withhold Rename, Change handle, and Delete from a viewer", async () => {
       const created = await createInProject();
       await renderResourceMenu(
         <ContextMenu keys={[created.key]} onRename={() => {}} />,
@@ -222,6 +237,7 @@ export const describeContextMenu = <R extends Visualization>({
       );
       expect(await screen.findByText("Copy link")).toBeTruthy();
       expect(screen.queryByText("Rename")).toBeNull();
+      expect(screen.queryByText("Change handle")).toBeNull();
       expect(screen.queryByText("Delete")).toBeNull();
     });
   });

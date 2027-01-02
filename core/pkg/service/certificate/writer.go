@@ -11,13 +11,15 @@ package certificate
 
 import (
 	"context"
+	"crypto/x509"
+	"regexp"
 	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding"
@@ -34,7 +36,8 @@ type Writer struct {
 	named      group.NamedTable[Key, *Certificate]
 	handled    group.HandledTable[Key, *Certificate]
 	now        func() telem.TimeStamp
-	secrets    secret.Writer
+	secrets    *secret.Service
+	keys       secret.Writer
 	statuses   status.Writer
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -67,14 +70,6 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 		v.Ternary("source", true, "required")
 		return v.Error()
 	}
-	base := c.Base()
-	if base.Key == uuid.Nil() {
-		base.Key = uuid.New()
-		c.SetBase(base)
-	}
-	if err := w.handled.Take(ctx, w.tx, c); err != nil {
-		return err
-	}
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -90,11 +85,79 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 			return err
 		}
 	}
+	return w.create(ctx, c)
+}
+
+// create writes c, which the caller checked, with its expiry status. It gives c a key
+// when it has none.
+func (w Writer) create(ctx context.Context, c *Certificate) error {
+	base := c.Base()
+	if base.Key == uuid.Nil() {
+		base.Key = uuid.New()
+		c.SetBase(base)
+	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
 	return w.writeStatus(ctx, Certificate{}, *c)
+}
+
+// replace gives c, which the caller checked, the key of the stored certificate id, and
+// writes c in its place with its expiry status. A file certificate keeps its rack, and
+// it keeps its details while its path stays. The secret of the private key keeps its
+// name. It returns an error wrapping query.ErrNotFound when there is no such
+// certificate, and one wrapping validate.ErrValidation when c has another source.
+func (w Writer) replace(ctx context.Context, id resource.ID, c *Certificate) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	base := c.Base()
+	base.Key = key
+	var prev Certificate
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Certificate](key)).
+		ChangeErr(func(_ gorp.Context, stored *Certificate) (*Certificate, error) {
+			prev = *stored
+			base.Handle = stored.Base().Handle
+			c.SetBase(base)
+			switch old := stored.Variant.(type) {
+			case StoredCertificate:
+				if _, ok := c.Variant.(StoredCertificate); !ok {
+					return nil, sourceError(old.Name, secret.SourceStored)
+				}
+			case FileCertificate:
+				next, ok := c.Variant.(FileCertificate)
+				if !ok {
+					return nil, sourceError(old.Name, secret.SourceFile)
+				}
+				next.Rack, next.Details = old.Rack, nil
+				if next.Path == old.Path {
+					next.Details = old.Details
+				}
+				c.Variant = next
+			}
+			return c, c.Validate()
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return group.SiblingError(err)
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Certificate: *c}))
+	return w.writeStatus(ctx, prev, *c)
+}
+
+func sourceError(name string, source secret.Source) error {
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"cannot change the source of certificate %q from %q; delete the certificate "+
+			"first",
+		name,
+		source,
+	), "source")
 }
 
 // Refresh saves the details that a rack read from the file of the file certificate
@@ -169,42 +232,96 @@ func (w Writer) prepareStored(
 	c StoredCertificate,
 	privateKey []byte,
 ) (StoredCertificate, error) {
-	chain, leaf, err := parseChain(c.Pem)
+	c, leaf, err := readStored(c)
 	if err != nil {
 		return StoredCertificate{}, err
 	}
-	c.Pem = chain
-	c.Details = newDetails(leaf)
 	c.PrivateKey = nil
 	if len(privateKey) == 0 {
 		return c, nil
 	}
 	privateKey = encoding.TrimBOM(privateKey)
-	if err := checkPrivateKey(leaf, privateKey); err != nil {
+	if err := checkPrivateKey(leaf, privateKey, "private_key_pem"); err != nil {
 		return StoredCertificate{}, err
 	}
 	key := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: keyName(c.Name)},
 	}}
-	if err := w.secrets.Create(ctx, &key, privateKey); err != nil {
+	if err := w.keys.Create(ctx, &key, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
 	c.PrivateKey = new(key.Base().Key)
 	return c, nil
 }
 
+// readStored returns c with only the certificate blocks of its PEM and the details of
+// its leaf, and the leaf.
+func readStored(c StoredCertificate) (StoredCertificate, *x509.Certificate, error) {
+	chain, leaf, err := parseChain(c.Pem)
+	if err != nil {
+		return StoredCertificate{}, nil, err
+	}
+	c.Pem, c.Details = chain, newDetails(leaf)
+	return c, leaf, nil
+}
+
 // keyName is the name of the secret that holds the private key of the certificate with
 // the given name. A create numbers the name when another secret holds it.
 func keyName(certificate string) string { return certificate + " private key" }
 
-func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string) error {
-	if c.PrivateKey == nil || c.Name == prev {
-		return nil
+// numberSuffix matches the number at the end of a name that another record held.
+var numberSuffix = regexp.MustCompile(` \(\d+\)$`)
+
+// ownsKey reports whether the secret of the private key of c, which has or had name,
+// goes with c: it has the name that Create gave it, and only the certificates with the
+// keys in users use it. Create numbers the names of the certificate and of the secret
+// apart. A person can name one secret in the files of two certificates.
+func ownsKey(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	secrets *secret.Service,
+	c StoredCertificate,
+	name string,
+	users []Key,
+) (bool, error) {
+	if c.PrivateKey == nil {
+		return false, nil
 	}
-	return w.secrets.Rename(ctx, *c.PrivateKey, keyName(c.Name))
+	var key secret.Secret
+	if err := secrets.NewRetrieve().
+		Where(secret.MatchKeys(*c.PrivateKey)).
+		Entry(&key).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		return false, err
+	}
+	created := numberSuffix.ReplaceAllString(key.Base().Name, "")
+	if created != keyName(name) &&
+		created != keyName(numberSuffix.ReplaceAllString(name, "")) {
+		return false, nil
+	}
+	uses, err := secrets.Uses(ctx, snap, *c.PrivateKey)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(uses, func(id resource.ID) bool {
+		return !slices.ContainsFunc(users, func(k Key) bool {
+			return id == ResourceID(k)
+		})
+	}), nil
 }
 
-// Apply applies the actions to the certificate with the given key, renames its key
+func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string) error {
+	if c.Name == prev {
+		return nil
+	}
+	owns, err := ownsKey(ctx, w.tx, w.secrets, c, prev, []Key{c.Key})
+	if err != nil || !owns {
+		return err
+	}
+	return w.keys.Rename(ctx, *c.PrivateKey, keyName(c.Name))
+}
+
+// Apply applies the actions to the certificate with the given key, renames its own key
 // secret after a new name, rewrites its expiry status, and attaches the actions to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. The
 // broadcast of a PEM replace is a PEM change that holds the new PEM and its details.
@@ -241,6 +358,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					added = append(added, broadcast[i])
 				}
 			}
+			if err := w.handled.CheckChange(&prev, &next); err != nil {
+				return nil, err
+			}
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}
@@ -261,7 +381,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	return added, nil
 }
 
-// Rename renames the certificate with the given key, its key secret, and its expiry
+// Rename renames the certificate with the given key, its own key secret, and its expiry
 // status by applying a set of the name.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	_, err := w.Apply(
@@ -272,13 +392,12 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	return err
 }
 
-// Delete deletes the certificates with the given keys, the secrets that hold their
-// private keys, and their expiry statuses. Delete is idempotent.
+// Delete deletes the certificates with the given keys, the secrets that Create made for
+// their private keys, and their expiry statuses. It keeps a secret that another record
+// uses or that a person named. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	var certs []Certificate
-	if err := gorp.BindValues(w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Certificate](keys...)), &certs).
-		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+	owned, err := ownedSecrets(ctx, w.tx, w.table, w.secrets, keys)
+	if err != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
@@ -286,19 +405,49 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	privateKeys := lo.FilterMap(certs, func(c Certificate, _ int) (secret.Key, bool) {
-		key := privateKey(c)
-		return lo.FromPtr(key), key != nil
-	})
-	if len(privateKeys) == 0 {
+	if len(owned) == 0 {
 		return nil
 	}
-	return w.secrets.Delete(ctx, privateKeys...)
+	return w.keys.Delete(ctx, owned...)
 }
 
-func privateKey(c Certificate) *secret.Key {
-	if stored, ok := c.Variant.(StoredCertificate); ok {
-		return stored.PrivateKey
+// OwnedSecrets returns the secrets in snap that Writer.Delete deletes with the
+// certificates with keys: those that a create made for their private keys, and that no
+// other record uses.
+func (s *Service) OwnedSecrets(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) ([]secret.Key, error) {
+	return ownedSecrets(ctx, snap, s.table, s.cfg.Secret, keys)
+}
+
+func ownedSecrets(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	table *gorp.Table[Key, *Certificate],
+	secrets *secret.Service,
+	keys []Key,
+) ([]secret.Key, error) {
+	var certs []Certificate
+	if err := gorp.BindValues(table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Certificate](keys...)), &certs).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		return nil, err
 	}
-	return nil
+	var owned []secret.Key
+	for _, c := range certs {
+		stored, ok := c.Variant.(StoredCertificate)
+		if !ok {
+			continue
+		}
+		owns, err := ownsKey(ctx, snap, secrets, stored, stored.Name, keys)
+		if err != nil {
+			return nil, err
+		}
+		if owns && !slices.Contains(owned, *stored.PrivateKey) {
+			owned = append(owned, *stored.PrivateKey)
+		}
+	}
+	return owned, nil
 }

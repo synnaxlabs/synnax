@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -74,6 +74,7 @@ from synnax import (
     task,
     tcp as tcp_,
     text,
+    tree as tree_,
     udp as udp_,
     user,
     video,
@@ -268,7 +269,7 @@ class Synnax(framer.Client):
         this computer, comes before the default. The credentials and the TLS options
         (insecure, ca_cert) each come whole from the first source that sets one of them.
 
-        :param host: Hostname of a Core in the Synnax cluster.
+        :param host: Hostname of the Core.
         :param port: Port of the Core.
         :param username: Username to authenticate with.
         :param password: Password to authenticate with.
@@ -282,6 +283,8 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
+            An export, a plan, and an apply of a tree have no limit, and neither do an
+            export and an import of a project.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
@@ -633,7 +636,7 @@ class Synnax(framer.Client):
     @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
-        return opcua_.Client(client=self._transport.unary)
+        return opcua_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def can(self) -> can_.Client:
@@ -677,7 +680,16 @@ class Synnax(framer.Client):
     def projects(self) -> project.Client:
         return project.Client(
             client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            files=self._transport.no_read_timeout,
+        )
+
+    @_Lazy
+    def tree(self) -> tree_.Client:
+        """The files of the records of the Core, as a person keeps them in Git."""
+        return tree_.Client(
+            client=self._transport.unary,
+            files=self._transport.no_read_timeout,
+            projects=self.projects,
         )
 
     @_Lazy

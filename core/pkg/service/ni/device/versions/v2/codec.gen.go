@@ -12,7 +12,7 @@
 package v2
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
@@ -256,6 +256,7 @@ func (cp *CounterPort) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Write(d.Key[:])
+	w.String(d.Handle)
 	w.Uint32(uint32(d.Rack))
 	w.String(d.Name)
 	if d.Serial != nil {
@@ -306,6 +307,9 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 func (d *Device) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(d.Key[:]); err != nil {
+		return err
+	}
+	if d.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

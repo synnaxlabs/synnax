@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/color"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/handle"
 import "schemas/x/patch"
@@ -32,9 +33,10 @@ Label struct {
             names the label in files, links, and scripts. It is unique in the Core.
         """
         @index sibling
+        @patch
         @search
     }
-    name   string        {
+    name   resource.Name {
         @doc value     "is a human-readable name for the label."
         @index sibling
         @index sorted
@@ -72,6 +74,7 @@ Label struct {
         can be attached to resources like ranges for organization and filtering.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type   "label"

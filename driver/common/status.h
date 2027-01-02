@@ -98,7 +98,7 @@ enum class Background {
     LateSamples,
     /// @brief a deploy removed the tare of a channel.
     Tare,
-    /// @brief a channel does not hold its scaled values exactly.
+    /// @brief a channel does not hold its values exactly.
     Scaling,
 };
 
@@ -204,6 +204,17 @@ struct StatusHandler {
         if (this->last.has_value()) this->defer(this->shown(*this->last));
     }
 
+    /// @brief sets a fact about a task that runs well, which shows as the description
+    /// of its status while the task has no other description, warning, or error. A note
+    /// never changes the variant. An empty note, a stop, and reset clear it. The
+    /// flusher thread sends the change, so the caller never writes to the Core.
+    void set_note(const std::string &note) {
+        std::lock_guard lock(this->mu);
+        if (this->closed || this->note == note) return;
+        this->note = note;
+        if (this->last.has_value()) this->defer(this->shown(*this->last));
+    }
+
     /// @brief sends the text and data of a task that runs with no error, at most once
     /// per window. A task that does not run, or that has an error, sends nothing and
     /// keeps its data. An active warning keeps its text and takes only the data. The
@@ -297,6 +308,7 @@ struct StatusHandler {
             description += (description.empty() ? "" : " ") + warning.description;
             warning = {};
         }
+        this->note.clear();
         this->set_status(lock);
     }
 
@@ -379,6 +391,8 @@ private:
     bool closed = false;
     /// @brief the background warning of each source, indexed by Background.
     std::array<Warning, BACKGROUND_SOURCES> background;
+    /// @brief the note that shows while the task runs well. Empty when there is none.
+    std::string note;
     /// @brief the last status the task sent, before background is applied.
     std::optional<synnax::task::Status> last;
     /// @brief sends the pending status when its window ends. Started on first use.
@@ -402,6 +416,7 @@ private:
         this->accumulated_err = x::errors::NIL;
         this->accumulated_msg.clear();
         this->background = {};
+        this->note.clear();
     }
 
     /// @brief implements error. Requires mu.
@@ -447,7 +462,7 @@ private:
                a.details.data == b.details.data;
     }
 
-    /// @brief returns status with background applied. Requires mu.
+    /// @brief returns status with background and the note applied. Requires mu.
     [[nodiscard]] synnax::task::Status shown(synnax::task::Status status) const {
         if (!status.details.running ||
             status.variant != synnax::status::VARIANT_SUCCESS)
@@ -457,8 +472,9 @@ private:
             status.variant = synnax::status::VARIANT_WARNING;
             status.message = warning.message;
             status.description = warning.description;
-            break;
+            return status;
         }
+        if (status.description.empty()) status.description = this->note;
         return status;
     }
 

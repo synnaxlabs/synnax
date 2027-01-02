@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { record } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +25,7 @@ const FILES = ["alpha.ts", "bravo.ts", "charlie.ts"].map(
 // Lists the files under the typed path.
 const Files = (): ReactElement => {
   const [path, setPath] = useState("");
-  const [file, setFile] = useState<string | null>(FILES[0]);
+  const [file, setFile] = useState<string | null>(() => mustAt(FILES, 0));
   return (
     <>
       <input aria-label="Path" value={path} onChange={(e) => setPath(e.target.value)} />

@@ -103,6 +103,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Device: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -139,10 +150,10 @@ class Client:
     ) -> Device | list[Device]:
         """Retrieves NI devices. With no arguments, retrieves every device.
 
-        Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        ``alias``, ``rack``, and ``chassis``) takes a value, a list of values, or an
-        operator, and a device must match every field. ``nested=True`` selects the
-        devices in a chassis, and ``nested=False`` the standalone devices.
+        Each filter field (``key``, ``handle``, ``name``, ``serial``, ``resource_name``,
+        ``model``, ``alias``, ``rack``, and ``chassis``) takes a value, a list of
+        values, or an operator, and a device must match every field. ``nested=True``
+        selects the devices in a chassis, and ``nested=False`` the standalone devices.
 
         :param key: Retrieves the one device with this key.
         :param where: A filter tree that the devices must also match.
@@ -152,8 +163,8 @@ class Client:
         :param after: Retrieves the devices past this position in the order.
         :param include_status: Whether to populate the status of each device.
         :param one: Returns one device for any filter.
-        :returns: One device for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of devices.
+        :returns: One device for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of devices.
         :raises NotFoundError: If one device is wanted and none matches.
         :raises MultipleFoundError: If one device is wanted and more than one matches.
         """
@@ -190,7 +201,7 @@ class Client:
         :param key: The key of the device.
         :param name: The new name of the device.
         :raises NotFoundError: If no device has the key.
-        :raises ValidationError: If the name is empty.
+        :raises ValidationError: If the name is empty or has whitespace at an end.
         """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))

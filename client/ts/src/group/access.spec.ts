@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
@@ -80,7 +81,10 @@ describe("group", () => {
       const parentID = group.resourceID(parent.key);
       await client.groups.create({ parent: parentID, name: "a" });
       await client.groups.create({ parent: parentID, name: "b" });
-      const [first] = await client.groups.retrieve({ parents: [parentID], limit: 1 });
+      const first = mustAt(
+        await client.groups.retrieve({ parents: [parentID], limit: 1 }),
+        0,
+      );
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [group.resourceID(first.key)],
