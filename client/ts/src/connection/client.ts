@@ -307,7 +307,8 @@ export class Client implements Handle {
   private readonly deniedStreamProbeAfter: number;
   private readonly stream?: ClientParams["stream"];
   private readonly onInternalError: (error: Error) => void;
-  private readonly onWarning: (message: string) => void;
+  /** Sends a warning to the caller. Never throws. */
+  readonly onWarning: (message: string) => void;
   private readonly observer = new observe.Observer<Status>();
   private readonly notifier = new sync.Notifier();
   private readonly loop: Promise<void>;

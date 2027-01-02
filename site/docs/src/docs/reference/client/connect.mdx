@@ -1173,6 +1173,48 @@ A Node.js script does not exit until you close the client.
   key](#connect-with-an-api-key).
 </Field.Item>
 
+<Field.Item name="saveAPIKey" id="typescript-save-api-key" type="function">
+
+Saves a new token of the API key. With it, the client renews the key before it expires,
+so its streams stay open. It needs `apiKey`. Save the token where your script reads it
+at its next start:
+
+```typescript
+import { readFile, writeFile } from "node:fs/promises";
+
+import { Synnax } from "@synnaxlabs/client";
+
+const KEY_FILE = "synnax-api-key.txt";
+
+const client = new Synnax({
+  host: "core.example.com",
+  port: 9090,
+  apiKey: (await readFile(KEY_FILE, "utf8")).trim(),
+  saveAPIKey: async (token) => await writeFile(KEY_FILE, token),
+});
+```
+
+The client uses the new token only after the save succeeds. When the save fails, the
+client keeps the old token and tries again. Without `saveAPIKey`, the client does not
+renew the key, and gives [`onWarning`](#typescript-on-warning) a message before the key
+expires. Give each client its own key: after a renewal, another client with the old
+token fails at its next login. Do not renew the key of Synnax Desktop, also when you
+copied it to `apiKey`. Synnax Desktop makes a new key before the old one expires, so
+create the client again to use it.
+
+</Field.Item>
+
+<Field.Item
+  name="apiKeyRenewLead"
+  id="typescript-api-key-renew-lead"
+  type="number"
+  default="0.2"
+>
+  The part of the lifetime of the API key that is left when the client renews it, or
+  warns that it expires. It must be more than 0 and less than 1. With the default, a key
+  of 30 days renews 6 days before its expiry.
+</Field.Item>
+
 <Field.Item name="username" id="typescript-username" type="string">
   The username to log in with.
 </Field.Item>
@@ -1306,10 +1348,10 @@ A Node.js script does not exit until you close the client.
 </Field.Item>
 
 <Field.Item name="onWarning" id="typescript-on-warning" type="function">
-  Called with the message of each warning about clock skew or a Core version that does
-  not match the client, and when the clock is in sync again. By default, the client logs
-  the message with `console.warn`. To silence the warnings, give a function that does
-  nothing.
+  Called with the message of each warning about clock skew, a Core version that does not
+  match the client, or an API key that expires or fails to renew, and when the clock is
+  in sync again. By default, the client logs the message with `console.warn`. To silence
+  the warnings, give a function that does nothing.
 </Field.Item>
 
 </Field.List>

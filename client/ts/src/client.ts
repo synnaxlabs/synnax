@@ -107,6 +107,18 @@ export const synnaxParamsZ = z.object({
   /** An API key to log in with, in place of a username and password. */
   apiKey: zod.sensitive(z.string().min(1, "API key is required")).optional(),
   /**
+   * Stores a new token of apiKey. With it, the client renews the key before it expires,
+   * for as long as the client is open. The client uses the token only after the save
+   * succeeds, and tries a failed save again.
+   */
+  // custom, not z.function: parse would wrap the save and check every call
+  saveAPIKey: z.custom<auth.SaveAPIKey>((v) => typeof v === "function").optional(),
+  /**
+   * The part of the API key's lifetime that is left when the client renews it, or warns
+   * that it expires. Greater than 0 and less than 1. Defaults to 0.2.
+   */
+  apiKeyRenewLead: z.number().gt(0).lt(1).optional(),
+  /**
    * An OpenID Connect authorization code to log in with once, in place of a username
    * and password.
    */
@@ -184,9 +196,10 @@ export const synnaxParamsZ = z.object({
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
     .optional(),
   /**
-   * Receives each warning about clock skew between this host and the Core, or about a
-   * client version that does not match the Core, and the notice that the clock is in
-   * sync again. Defaults to console.warn.
+   * Receives each warning about clock skew between this host and the Core, about a
+   * client version that does not match the Core, or about an API key that expires or
+   * fails to renew, and the notice that the clock is in sync again. Defaults to
+   * console.warn.
    */
   onWarning: z
     .function({ input: z.tuple([z.string()]), output: z.unknown() })
@@ -232,7 +245,7 @@ export interface ParsedSynnaxParams extends z.infer<typeof synnaxParamsZ> {}
 
 interface ClientParams extends Omit<
   ParsedSynnaxParams,
-  "password" | "apiKey" | "token" | "oidc" | "secure"
+  "password" | "apiKey" | "saveAPIKey" | "token" | "oidc" | "secure"
 > {
   /** @deprecated Use insecure, its inverse. Removed in 0.64. */
   readonly secure: boolean;
@@ -483,6 +496,7 @@ export default class Synnax extends framer.Client {
   private readonly cache: query.Cache;
   private readonly transport: Transport;
   private readonly conn: connection.Client;
+  private readonly renewer: auth.APIKeyRenewer;
   // stops the key helper of Synnax Desktop when the client closes
   private readonly closing = new AbortController();
 
@@ -501,6 +515,14 @@ export default class Synnax extends framer.Client {
    * password. Defaults to SYNNAX_CLIENT_API_KEY, then the key of Synnax Desktop when it
    * gives the host. Used only when no credentials, token, or OpenID Connect code are
    * given.
+   * @param params.saveAPIKey - Stores a new token of the API key. With it, the client
+   * renews the key before it expires, for as long as the client is open. It needs
+   * params.apiKey, and the next start must read the token that it stored. Without it,
+   * the client warns before the key expires. Give each client its own key, because a
+   * renewal ends the use of the old token in every other client.
+   * @param params.apiKeyRenewLead - The part of the key's lifetime that is left when
+   * the client renews it, or warns. The default, 0.2, renews a key of 30 days 6 days
+   * before its expiry.
    * @param params.oidc - An OpenID Connect authorization code to log in with once.
    * Later logins resume the session it opened.
    * @param params.token - The token of an earlier login to resume instead.
@@ -540,15 +562,21 @@ export default class Synnax extends framer.Client {
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
    * read, if Synnax Desktop is too old, if params.tlsProxy is set with params.insecure
-   * true or params.secure false, or if params.caCert is set in a page, such as a
-   * browser or an Electron renderer.
+   * true or params.secure false, if params.caCert is set in a page, such as a browser
+   * or an Electron renderer, or if params.saveAPIKey is set without params.apiKey.
    * @throws {Error} if params.caCert is set with params.insecure true or with
-   * params.tlsProxy, or if params.tlsProxy is not an http or https URL.
+   * params.tlsProxy, if params.tlsProxy is not an http or https URL, or if
+   * params.apiKeyRenewLead is not greater than 0 and less than 1.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
     checkRuntime();
+    if (params.saveAPIKey != null && params.apiKey == null)
+      throw new ValidationError(
+        "saveAPIKey needs apiKey. The client renews only a key that the caller loads, " +
+          "not one from Synnax Desktop or SYNNAX_CLIENT_API_KEY.",
+      );
     // A page, such as an Electron renderer with nodeIntegration, reads no variables.
     const node = runtime.usesNodeNetwork();
     const { loadAPIKey, ...resolved } = env.resolveParams(
@@ -670,8 +698,17 @@ export default class Synnax extends framer.Client {
     };
     this.auth = new auth.Client(transport.unaryNoRetry, authority, {
       onUser: (u) => identity.notify(u),
-      onSuccess: (session) => this.conn.notify({ type: "auth.success", session }),
+      onSuccess: (session) => {
+        this.renewer.start();
+        this.conn.notify({ type: "auth.success", session });
+      },
       onFailure: (error) => this.conn.notify({ type: "auth.failure", error }),
+    });
+    this.renewer = new auth.APIKeyRenewer(this.auth, {
+      save: parsedParams.saveAPIKey,
+      renewLead: parsedParams.apiKeyRenewLead,
+      clockSkew: () => this.conn.status.details.clockSkew,
+      onWarning: this.conn.onWarning,
     });
     transport.use(this.auth.middleware());
     if (parsedParams.middleware != null) transport.use(...parsedParams.middleware);
@@ -680,7 +717,15 @@ export default class Synnax extends framer.Client {
     this.createdAt = TimeStamp.now();
     // Built apart from the field so the deprecated key does not flag the build.
     const clientParams = {
-      ...record.omit(parsedParams, "password", "apiKey", "token", "oidc", "secure"),
+      ...record.omit(
+        parsedParams,
+        "password",
+        "apiKey",
+        "saveAPIKey",
+        "token",
+        "oidc",
+        "secure",
+      ),
       secure: !parsedParams.insecure,
     };
     this.params = clientParams;
@@ -957,16 +1002,22 @@ export default class Synnax extends framer.Client {
   }
 
   /**
-   * Closes the client: stops the connection check loop, tears down the query cache and
-   * its change stream, then lets go of the session. A session this client logged in
-   * with ends; one resumed from a saved token or cookie stays open. Waits at most
-   * 3 seconds for the Core to end it. When the Core cannot be reached or does not
-   * answer in time, the session is left to idle out.
+   * Closes the client: stops the connection check loop and the renewal of the API key,
+   * tears down the query cache and its change stream, then lets go of the session. A
+   * session this client logged in with ends; one resumed from a saved token or cookie
+   * stays open. Waits at most 3 seconds for a save of a new API key, and as long for
+   * the Core to end the session. When the Core cannot be reached or does not answer in
+   * time, the session is left to idle out.
    * @throws {AggregateError} carrying every underlying close failure.
    */
   async close(): Promise<void> {
     this.closing.abort();
-    const results = await Promise.allSettled([this.conn.close(), this.cache.close()]);
+    const results = await Promise.allSettled([
+      this.conn.close(),
+      this.cache.close(),
+      // A save can close the client, and then waits for this close.
+      Promise.race([this.renewer.stop(), sleep.sleep(LOGOUT_DEADLINE)]),
+    ]);
     const failures: unknown[] = results
       .filter((r) => r.status === "rejected")
       .map((r) => r.reason);

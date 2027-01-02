@@ -11,5 +11,6 @@ export * from "@/auth/apikey";
 export * from "@/auth/auth";
 export * from "@/auth/oidc";
 export * from "@/auth/password";
+export * from "@/auth/renewer";
 export * from "@/auth/session";
 export * from "@/auth/types.gen";

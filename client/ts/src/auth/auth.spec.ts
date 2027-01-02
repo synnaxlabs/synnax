@@ -1191,6 +1191,34 @@ describe("auth", () => {
       await owner.apiKeys.delete(third.key.key);
     });
 
+    it("should send a rotation that waits with the token of the one before it", async () => {
+      const sent: unknown[] = [];
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (_, req, __, resSchema) => {
+          sent.push(req);
+          return resSchema.parse({
+            token: `syk_${sent.length}`,
+            key: {
+              key: uuid.create(),
+              subject: { type: "user", key: uuid.create() },
+              name: "rotated",
+              created: 0,
+              expires: 1,
+              rotated: 0,
+            },
+          });
+        },
+      };
+      const keyed = new auth.Client(unary, { apiKey: "syk_0" });
+      let second: Promise<auth.RotatedAPIKey> | undefined;
+      await keyed.rotateAPIKey(() => {
+        second = keyed.rotateAPIKey();
+      });
+      await second;
+      expect(sent).toEqual([{ token: "syk_0" }, { token: "syk_1" }]);
+    });
+
     it("should keep the lifetime of the old key", async () => {
       const owner = createTestClient().auth;
       const lifetime = TimeSpan.days(30);
