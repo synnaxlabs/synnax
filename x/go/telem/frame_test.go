@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -722,7 +722,7 @@ var _ = Describe("Frame", func() {
 	Describe("Get", func() {
 		It("Should return all series matching a key", func() {
 			fr := telem.MultiFrame(
-				[]int32{1, 2, 1}, // Note: duplicate key
+				[]int32{1, 2, 1}, // 1 is a duplicate key
 				[]telem.Series{
 					telem.NewSeriesV[int32](1, 2),
 					telem.NewSeriesV[int32](3, 4),
