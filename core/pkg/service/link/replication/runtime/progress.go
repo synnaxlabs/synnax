@@ -678,21 +678,16 @@ func (p *progress) endBack(ctx context.Context, back backState) {
 	p.unsaved.Store(true)
 }
 
-// older returns the channels here whose copy in held is from before the progress, with
-// nobody asking to replace it: those of here that it does not hold, and the lost ones.
+// older returns the channels of here whose copy in held is from before the progress,
+// with nobody asking to replace it: those that it does not hold, and the lost ones.
 func (p *progress) older(here []copied, held holdings) channel.Keys {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	keys := lo.FilterMap(here, func(c copied, _ int) (channel.Key, bool) {
-		return c.Key(), !lo.HasKey(p.positions, c.Key())
-	})
-	for key := range p.positions {
-		if !p.asked.Contains(key) && p.isLostLocked(key, held) {
-			keys = append(keys, key)
-		}
-	}
-	return lo.Filter(keys, func(key channel.Key, _ int) bool {
-		return lo.HasKey(held.copies, key)
+	return lo.FilterMap(here, func(c copied, _ int) (channel.Key, bool) {
+		key := c.Key()
+		isOlder := !lo.HasKey(p.positions, key) ||
+			!p.asked.Contains(key) && p.isLostLocked(key, held)
+		return key, isOlder && lo.HasKey(held.copies, key)
 	})
 }
 
@@ -712,8 +707,6 @@ func (p *progress) know(
 	named := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
 		return c.Key()
 	})...)
-	// What a person asked for ends with its rule.
-	p.asked.Keep(named.Contains)
 	clear(p.left)
 	for key := range p.positions {
 		if !stored.Contains(key) {
@@ -847,7 +840,8 @@ func (p *progress) begin(
 	}
 }
 
-// cover makes the policies of from those that decide which deletes cross, unless the
+// cover makes the policies of from those that decide which deletes cross, and ends what
+// a person asked for of the channels that they do not cover. It does nothing when the
 // progress is that of another link by now.
 func (p *progress) cover(from *placement) {
 	p.mu.Lock()
@@ -855,11 +849,13 @@ func (p *progress) cover(from *placement) {
 	if p.memory.Link != from.destination.Link {
 		return
 	}
+	covered := set.New(lo.Map(
+		from.here, func(c copied, _ int) channel.Key { return c.Key() },
+	)...)
+	p.asked.Keep(covered.Contains)
 	if p.coverage.Set(cover.Policies{
-		Seq: from.seq,
-		Covered: set.New(lo.Map(
-			from.here, func(c copied, _ int) channel.Key { return c.Key() },
-		)...),
+		Seq:          from.seq,
+		Covered:      covered,
 		KeepsDeleted: from.destination.KeepDeleted,
 	}) {
 		p.unsaved.Store(true)

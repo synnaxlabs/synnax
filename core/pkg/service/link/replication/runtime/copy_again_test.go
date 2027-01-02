@@ -156,12 +156,12 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			ctx, held, (2 * telem.SecondTS).Range(4*telem.SecondTS),
 		)).To(Succeed())
 		By("Writing another value there, which a copy that is replaced would lose")
-		there := sender{Core: other}
-		w := MustSucceed(there.openWriter(ctx, held))
-		MustSucceed(w.Write(framer.Frame{}.
+		w := openControlled(ctx, other, held)
+		Expect(MustSucceed(w.Write(framer.Frame{}.
 			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(2)).
-			Append(held[0], telem.NewSeriesV[int64](9))))
+			Append(held[0], telem.NewSeriesV[int64](9))))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
+		Expect(other.Stored(ctx, held[0])).To(ContainElement(int64(9)))
 		again(ctx)
 		here.restore(line)
 		becomes(ctx, other, 1, 9, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24)
@@ -395,6 +395,23 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		}),
 	)
 
+	It(
+		"Should delete nothing there once the rule that a person asked for is gone",
+		func(
+			ctx SpecContext,
+		) {
+			storeOld(ctx)
+			copyAs(ctx, all, all.values...)
+			here.cut(line)
+			again(ctx)
+			here.stopCopies(ctx, replication.Destination{Link: line})
+			here.apply(ctx, wholeCoreAs(line, eachFourth.Samples))
+			here.restore(line)
+			here.settle(ctx, keys, 24)
+			becomes(ctx, other, all.values...)
+		},
+	)
+
 	It("Should fill only the groups that a taken over copy lacks", func(
 		ctx SpecContext,
 	) {
@@ -423,8 +440,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		backup := other.Backup(ctx)
 		here.cut(line)
 		other = testutil.ServeRebuilt(ctx, "Core B", backup)
-		there := sender{Core: other}
-		w := MustSucceed(there.openWriter(ctx, held))
+		w := openControlled(ctx, other, held)
 		MustSucceed(w.Write(framer.Frame{}.
 			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(1)).
 			Append(held[0], telem.NewSeriesV[int64](9))))

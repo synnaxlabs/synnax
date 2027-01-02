@@ -282,6 +282,27 @@ func (s *sender) openWriter(
 	})
 }
 
+// openControlled opens a writer to keys on core once nobody else controls them. The
+// writer of a copy keeps control for a moment after its link was cut, and the samples
+// of a writer with no control are dropped with no error.
+func openControlled(
+	ctx context.Context,
+	core testutil.Core,
+	keys channel.Keys,
+) (w *framer.Writer) {
+	GinkgoHelper()
+	Eventually(func() (err error) {
+		w, err = core.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:              keys,
+			TimeGroups:        []channel.Keys{keys},
+			ControlSubject:    control.Subject{Name: "Recorder"},
+			ErrOnUnauthorized: new(true),
+		})
+		return err
+	}).WithTimeout(20 * time.Second).Should(Succeed())
+	return w
+}
+
 // deleteLink deletes the link with key and its policies.
 func (s *sender) deleteLink(ctx context.Context, key link.Key) {
 	GinkgoHelper()
