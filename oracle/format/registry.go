@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,7 +50,7 @@ func NewRegistry() *Registry {
 // include the leading dot (e.g. ".go", ".cpp"). When a file matches multiple
 // formatters, they run sequentially in registration order, each receiving
 // the previous formatter's output.
-func (r *Registry) Register(ext string, f formatter) {
+func (r *Registry) Register(ext string, f Formatter) {
 	r.registerBatch(ext, eachFile{f: f})
 }
 
@@ -122,7 +122,7 @@ func formatChain(
 }
 
 // eachFile runs a per-file formatter once for each file of a batch.
-type eachFile struct{ f formatter }
+type eachFile struct{ f Formatter }
 
 func (e eachFile) formatBatch(
 	ctx context.Context,
