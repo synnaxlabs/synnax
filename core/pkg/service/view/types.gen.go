@@ -102,6 +102,16 @@ const (
 	StatusSortName StatusSort = versions.StatusSortName
 )
 
+// ChannelSort is the order of the channels in a channel view.
+type ChannelSort = versions.ChannelSort
+
+const (
+	// ChannelSortName puts the channels in order of name.
+	ChannelSortName ChannelSort = versions.ChannelSortName
+	// ChannelSortLargest puts the channel with the most saved data first.
+	ChannelSortLargest ChannelSort = versions.ChannelSortLargest
+)
+
 // Where is a filter that selects views.
 type Where struct {
 	// And matches when every child matches.

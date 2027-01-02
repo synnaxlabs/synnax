@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -505,22 +505,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version, in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {
@@ -596,6 +581,7 @@ var _ = Describe("Service", func() {
 					Position:     []string{"channels", "0", "channel"},
 					NamePosition: []string{"channels", "0", "name"},
 					Exclusive:    true,
+					Scale:        &factors[0].Key,
 				},
 				{
 					Entry:     "the raw reading of Pump temp (NS=2;S=T)",
@@ -603,6 +589,7 @@ var _ = Describe("Service", func() {
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
 					RawOf:     true,
+					Scale:     &factors[0].Key,
 				},
 				{
 					Name:         "pump_on",
@@ -635,6 +622,7 @@ var _ = Describe("Service", func() {
 				Accepts:      []telem.DataType{telem.StringT},
 				Misfit:       config.MisfitKeep,
 				Exclusive:    true,
+				Command:      true,
 				Path:         []string{"channels", "a", "cmd_channel"},
 				Position:     []string{"channels", "0", "cmd_channel"},
 				NamePosition: []string{"channels", "0", "name"},

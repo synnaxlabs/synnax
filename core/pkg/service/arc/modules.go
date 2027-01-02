@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,9 +21,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // moduleSource returns a loader source that reads the text of the module at an
@@ -111,6 +113,48 @@ func (s *Service) modulePaths(
 	}
 }
 
+// Imported returns the key of each module that the Arcs with keys import in snap,
+// directly or through another module, each once. It leaves out an import path at which
+// the Arc sees no module. It returns query.ErrNotFound when no Arc has one of keys.
+func (s *Service) Imported(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) ([]Key, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var arcs []Arc
+	if err := s.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&arcs).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var found []Key
+	for _, a := range arcs {
+		reader := a.Base().Project
+		seen := set.New[Key]()
+		for queue := []Arc{a}; len(queue) > 0; queue = queue[1:] {
+			for _, path := range s.importsOf(queue[0]) {
+				m, err := s.retrieveArc(ctx, snap, reader, path)
+				if errors.Is(err, symbol.ErrModuleNotFound) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				if key := m.Base().Key; m.Type() == TypeModule && !seen.Contains(key) {
+					seen.Add(key)
+					found = append(found, key)
+					queue = append(queue, m)
+				}
+			}
+		}
+	}
+	return lo.Uniq(found), nil
+}
+
 // checkedModuleSource returns a loader source like moduleSource that records each read
 // in lookups. A read gives the same answer when it gives the same text and units, or
 // the same error.
@@ -139,6 +183,34 @@ func (s *Service) checkedModuleSource(
 	}
 }
 
+// importLoader returns a loader of the modules in tx that a program of the project
+// reader sees, for the text of an imported file.
+func (s *Service) importLoader(tx gorp.Tx, reader *project.Key) *arctext.Loader {
+	channels := func(units []channel.UnitUse) symbol.Resolver {
+		return readOnlyTimes{
+			Resolver:     resolver.New(s.cfg.Channel, tx, reader, units...),
+			calculations: s.cfg.Calculation,
+			snap:         tx,
+		}
+	}
+	return newLoader(s.moduleSource(tx, reader, channels), nil, true)
+}
+
+// StoredModules returns a source of the text of each Core-wide module in tx, for a
+// migration that runs before FillHandles. It reads each segment of a path as a name, as
+// a v0.62 Core did.
+func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
+	named := func(name string) Filter { return MatchNames(name) }
+	return func(ctx context.Context, path string) (string, error) {
+		a, err := s.retrieveAt(ctx, tx, nil, path, folder.MatchNames, named)
+		if err != nil {
+			return "", err
+		}
+		m, err := moduleTextOf(a, path)
+		return m.text.Raw, err
+	}
+}
+
 func (s *Service) retrieveModuleText(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -146,9 +218,20 @@ func (s *Service) retrieveModuleText(
 	path string,
 	filters ...Filter,
 ) (moduleText, error) {
-	a, err := s.retrieveModule(ctx, snap, reader, path, filters...)
+	a, err := s.retrieveArc(ctx, snap, reader, path, filters...)
 	if err != nil {
 		return moduleText{}, err
+	}
+	return moduleTextOf(a, path)
+}
+
+// moduleTextOf returns the text of a, the Arc at an import path, or an error when a is
+// no module with a text.
+func moduleTextOf(a Arc, path string) (moduleText, error) {
+	if a.Type() != TypeModule {
+		return moduleText{}, errors.Newf(
+			"%q is an automation and cannot be imported", path,
+		)
 	}
 	src, ok := a.Base().Source.Variant.(TextSource)
 	if !ok {
@@ -157,25 +240,6 @@ func (s *Service) retrieveModuleText(
 		)
 	}
 	return moduleText{text: src.Text.Materialize(), units: a.Base().Units}, nil
-}
-
-// retrieveModule returns the module that a program of the project reader sees at an
-// import path and that every filter matches.
-func (s *Service) retrieveModule(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	reader *project.Key,
-	path string,
-	filters ...Filter,
-) (Arc, error) {
-	a, err := s.retrieveArc(ctx, snap, reader, path, filters...)
-	if err != nil {
-		return Arc{}, err
-	}
-	if a.Type() != TypeModule {
-		return Arc{}, errors.Newf("%q is an automation and cannot be imported", path)
-	}
-	return a, nil
 }
 
 // retrieveArc returns the Arc of either type that a program of the project reader sees
@@ -188,15 +252,33 @@ func (s *Service) retrieveArc(
 	path string,
 	filters ...Filter,
 ) (Arc, error) {
+	return s.retrieveAt(
+		ctx, snap, reader, path, folder.MatchHandles,
+		func(h string) Filter {
+			return And(append([]Filter{MatchHandles(h)}, filters...)...)
+		},
+	)
+}
+
+// retrieveAt returns the Arc that reader sees at path. matchFolders and matchArcs match
+// the folders and the Arcs that one segment of path names.
+func (s *Service) retrieveAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	reader *project.Key,
+	path string,
+	matchFolders func(...string) folder.Filter,
+	matchArcs func(string) Filter,
+) (Arc, error) {
 	notFound := errors.Wrapf(symbol.ErrModuleNotFound, "unknown module %q", path)
 	segments := strings.Split(path, ".")
 	parent := s.root
-	for _, h := range segments[:len(segments)-1] {
+	for _, segment := range segments[:len(segments)-1] {
 		var folders []folder.Folder
 		if err := s.folders.NewRetrieve().
 			Where(folder.And(
 				folder.MatchParents(parent),
-				folder.MatchHandles(h),
+				matchFolders(segment),
 			)).
 			Entries(&folders).
 			Exec(ctx, snap); err != nil {
@@ -211,14 +293,10 @@ func (s *Service) retrieveArc(
 		parent = d.Key
 	}
 	var arcs []Arc
-	q := s.NewRetrieve().Where(And(
-		MatchFolders(parent),
-		MatchHandles(segments[len(segments)-1]),
-	))
-	for _, f := range filters {
-		q = q.Where(f)
-	}
-	if err := q.Entries(&arcs).Exec(ctx, snap); err != nil {
+	if err := s.NewRetrieve().
+		Where(And(MatchFolders(parent), matchArcs(segments[len(segments)-1]))).
+		Entries(&arcs).
+		Exec(ctx, snap); err != nil {
 		return Arc{}, err
 	}
 	a, ok := lo.Find(arcs, func(a Arc) bool { return sees(reader, a.Base().Project) })

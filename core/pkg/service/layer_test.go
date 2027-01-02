@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -34,6 +35,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -118,6 +120,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
@@ -2463,6 +2466,10 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
+		vid := defaults.Fill(video.Video{Name: "Video", Group: &g.Key})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Video.NewWriter(tx).Create(ctx, &vid)
+		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
 			Expect(l.Schematic.NewRetrieve().
@@ -2477,7 +2484,12 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
+			Expect(l.Video.NewRetrieve().
+				Where(video.MatchKeys(vid.Key)).Entry(&vid).Exec(ctx, db)).
+				To(Succeed())
+			return []*project.Key{
+				sch.Project, lp.Project, lg.Project, tb.Project, vid.Project,
+			}
 		}
 	})
 
@@ -2498,14 +2510,12 @@ var _ = Describe("Group moves", Ordered, func() {
 	)
 
 	It(
-		"Should reject a move of a group that holds visualizations to the top level",
+		"Should make the visualizations of a group global when it leaves its project",
 		func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
-			})).To(MatchError(
-				"parent: a project group sits only under a project: validation error",
-			))
-			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
+			})).To(Succeed())
+			Expect(owners(ctx)).To(HaveEach(BeNil()))
 		},
 	)
 })
@@ -2642,6 +2652,103 @@ var _ = Describe("LayerConfig", func() {
 			})),
 			SecretsKey: secret.EncryptionKey{1},
 		})).Error().To(MatchError(ContainSubstring("storage: must be non-nil")))
+	})
+
+	It("Should close what it opened when its ctx ends late", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		openCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		// Open creates the folder of the metrics channels after the tasks and devices.
+		DeferCleanup(node.DB.Observe().OnChange(
+			func(_ context.Context, c gorp.Commit) {
+				if slices.ContainsFunc(c.Changes, func(ch gorp.Change) bool {
+					return ch.Record.Table == "group" &&
+						bytes.Contains(ch.Value, []byte("Metrics"))
+				}) {
+					cancel()
+				}
+			},
+		))
+		Expect(svclayer.Open(openCtx, node)).Error().To(MatchError(context.Canceled))
+		MustOpenContext(svclayer.Open(ctx, node))
+	})
+
+	It("Should save the late data of Sift under the ctx of Close", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		first := MustOpenContext(svclayer.Open(ctx, node))
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		stream := task.Task{Name: "Stream", Type: sift.StreamTaskType}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := first.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			stream.Config = msgpack.EncodedJSON{
+				"asset": "rig", "channels": []any{float64(ch.Key())},
+			}
+			if err := first.Task.NewWriter(tx).Create(ctx, &stream); err != nil {
+				return err
+			}
+			return first.Status.NewWriter(tx).Set(ctx, &sift.ProgressStatus{
+				Key:     sift.ProgressKey(stream.Key),
+				Name:    stream.Name,
+				Variant: status.VariantInfo,
+				Time:    telem.Now(),
+				Details: sift.StreamDetails{
+					Start: telem.SecondTS, RunsThrough: telem.SecondTS,
+				},
+			})
+		})).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
+
+		// Nothing runs this layer, so only its Close saves.
+		second := MustOpenContext(svclayer.Open(ctx, node))
+		store := func(seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(second.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:             channel.Keys{ch.Key()},
+				Start:            seconds[0] * telem.SecondTS,
+				Mode:             framer.WriterModePersistOnly,
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+			}))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(seconds...),
+					telem.NewSeries(make([]float64, len(seconds))),
+				},
+			)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		store(10)
+		store(5, 6)
+		type closeMarker struct{}
+		var saves []bool
+		defer node.DB.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+			for _, change := range c.Changes {
+				if change.Record.Key == sift.ProgressKey(stream.Key) {
+					saves = append(saves, ctx.Value(closeMarker{}) != nil)
+				}
+			}
+		})()
+		Expect(second.Close(context.WithValue(ctx, closeMarker{}, true))).
+			To(Succeed())
+		Expect(saves).To(HaveExactElements(BeTrue()))
+
+		third := MustOpenContext(svclayer.Open(ctx, node))
+		var progress sift.ProgressStatus
+		Expect(third.Status.NewRetrieve[sift.StreamDetails]().
+			Where(status.MatchKeys[sift.StreamDetails](
+				sift.ProgressKey(stream.Key),
+			)).
+			Entry(&progress).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(progress.Details.Fills).To(ContainElement(sift.Fill{
+			Channel:   ch.Key(),
+			TimeRange: (5 * telem.SecondTS).Range(6*telem.SecondTS + 1),
+		}))
 	})
 
 	It("Should reject an unknown auth method", func() {

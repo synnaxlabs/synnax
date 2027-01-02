@@ -73,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
@@ -252,11 +253,26 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ImpactApply = noop.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]{}
 	t.ImpactImportPlan = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
+	t.ImpactTreeExport = noop.UnaryServer[
+		apiimpact.TreeExportRequest,
+		imex.ExportedFiles,
+	]{}
+	t.ImpactTreeSchema = noop.UnaryServer[struct{}, apiimpact.TreeSchemaResponse]{}
+	t.ImpactUnitFind = noop.UnaryServer[
+		apiimpact.UnitFindRequest,
+		apiimpact.UnitFindResponse,
+	]{}
+	t.ImpactUnitPlan = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
+	t.ImpactUnitApply = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[
 		apichannel.CountLimitedRequest,
 		apichannel.CountLimitedResponse,
+	]{}
+	t.ChannelCountWithin = noop.UnaryServer[
+		apichannel.CountWithinRequest,
+		apichannel.CountWithinResponse,
 	]{}
 	t.ChannelDispatch = noop.UnaryServer[
 		apichannel.DispatchRequest,
@@ -401,6 +417,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// GIT UNIT
 	t.GitUnitRetrieve = noop.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]{}
+	t.GitChangeRetrieve = noop.UnaryServer[unit.ChangesRequest, unit.ChangesResponse]{}
+	t.GitCommit = noop.UnaryServer[unit.CommitRequest, unit.CommitResponse]{}
 	t.GitPush = noop.UnaryServer[unit.PushRequest, unit.PushResponse]{}
 
 	// SIFT ENVIRONMENT

@@ -11,6 +11,7 @@ package v4
 
 import (
 	"context"
+	"uuid"
 
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
@@ -58,10 +59,15 @@ func MigrateBaseWriteChannel(
 }
 
 // MigrateSlaveStartupParameters lifts v3 startup parameters to v4. It keys the slave by
-// the key that the device cutover gives it.
+// the key that the device cutover gives it, and gives the entry a new key.
 func MigrateSlaveStartupParameters(
 	ctx context.Context,
 	old v3.SlaveStartupParameters,
 ) (SlaveStartupParameters, error) {
-	return autoMigrateSlaveStartupParameters(ctx, old)
+	p, err := autoMigrateSlaveStartupParameters(ctx, old)
+	if err != nil {
+		return SlaveStartupParameters{}, err
+	}
+	p.Key = uuid.New().String()
+	return p, nil
 }

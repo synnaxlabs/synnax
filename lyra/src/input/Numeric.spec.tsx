@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -389,6 +389,21 @@ describe("Input.Numeric", () => {
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });
+
+    it("should still discard typed text for a caller that handles keys", () => {
+      const onChange = vi.fn();
+      const onKeyDown = vi.fn();
+      const c = render(
+        <Input.Numeric value={10} onChange={onChange} onKeyDown={onKeyDown} />,
+      );
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: "25" } });
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(onKeyDown).toHaveBeenCalledOnce();
+      expect(input.value).toBe("10");
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("expression", () => {
@@ -461,6 +476,20 @@ describe("Input.Numeric", () => {
 
     it("should drop the commit when the typed row with no key is removed", async () => {
       expect(await commitInTable(2, remove(2))).toEqual([[1], [2]]);
+    });
+
+    it("should keep text typed while an invalid expression evaluates", async () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={5} onChange={onChange} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "2 *" } });
+      fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+      fireEvent.change(input, { target: { value: "7" } });
+      await settleMath();
+      expect(input.value).toBe("7");
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(7);
     });
 
     it("should commit to the onChange of the render where the edit ended", async () => {

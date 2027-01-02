@@ -28,7 +28,10 @@ const (
 	branchDigits = 10
 )
 
-var errSettings = errors.New("the settings of the Git remote changed during the push")
+var (
+	errSettings = errors.New("the settings of the Git remote changed during the push")
+	errNoRemote = errors.Wrap(query.ErrNotFound, "the Core has no Git remote")
+)
 
 // Taken is a push that the followed branch took.
 type Taken struct {
@@ -60,7 +63,7 @@ func (s *Service) Push(
 		return Push{}, err
 	}
 	if !exists {
-		return Push{}, errors.Wrap(query.ErrNotFound, "the Core has no Git remote")
+		return Push{}, errNoRemote
 	}
 	p := pusher{Service: s, author: author, record: record}
 	start := t.remote
@@ -166,22 +169,13 @@ func (p *pusher) join(
 		return own, nil, nil
 	}
 	base, err := p.cfg.Git.NewReader(p.cfg.DB).MergeBase(ctx, own, head)
-	switch {
-	case err != nil, base == "":
+	if err != nil || base == "" {
 		return "", nil, err
-	case base == own:
-		return head, nil, nil
-	case base == head:
-		return own, nil, nil
 	}
+	f := Followed{Remote: t.remote, Own: own, Theirs: head}
 	if err = p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		to, conflicts, err = p.cfg.Git.NewWriter(tx).Merge(ctx, git.Merge{
-			Author:  p.author,
-			Message: "Merge changes from Synnax into " + t.remote.Branch,
-			Base:    base,
-			Into:    head,
-			From:    own,
-		})
+		to, conflicts, err = p.cfg.Git.NewWriter(tx).
+			Merge(ctx, mergeOf(f, base, p.author))
 		return err
 	}); err != nil {
 		return "", nil, err

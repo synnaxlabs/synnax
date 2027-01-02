@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,7 @@ import {
 } from "react";
 
 import type { EditorExtension } from "@/code/language";
+import { ZERO_OPTIONS } from "@/code/options";
 import { type Monaco, useLanguage, useMonaco, useRetry } from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
@@ -42,27 +43,6 @@ import { Errors } from "@/errors";
 export const RENAME_COMMAND = "code_rename";
 /** Formats the code. */
 export const FORMAT_COMMAND = "code_format";
-
-const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
-  automaticLayout: true,
-  minimap: { enabled: false },
-  bracketPairColorization: { enabled: false },
-  lineNumbersMinChars: 3,
-  folding: true,
-  links: false,
-  contextmenu: false,
-  renderControlCharacters: false,
-  renderWhitespace: "none",
-  scrollBeyondLastLine: false,
-  wordWrap: "off",
-  renderLineHighlight: "none",
-  formatOnPaste: false,
-  formatOnType: true,
-  suggestOnTriggerCharacters: true,
-  showFoldingControls: "mouseover",
-  hover: { above: false },
-  autoClosingQuotes: "always",
-};
 
 const PLAIN_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   lineNumbers: "off",

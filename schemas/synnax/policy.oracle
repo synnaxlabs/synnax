@@ -82,6 +82,7 @@ Policy struct {
         its role.
     """
     @go entry
+    @go imex         schema
     @go marshal
     @go migrate
     @resource type   "policy"

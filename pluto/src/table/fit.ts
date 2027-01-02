@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,7 +28,7 @@ import { useRead } from "@/table/queries";
 import { Text } from "@/text";
 import { text } from "@/text/aether";
 import { Options } from "@/vis/options";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 // The numbers that a readout leaves room for, as its next value can be wider than the
 // one it shows. A column cannot grow, so it is wider than what a schematic starts from.
@@ -156,16 +156,16 @@ const readoutWidth = (
   // The next text can have any length, so the column never gets narrower.
   if (textChannels.has(config.channel)) return current;
   // A readout keeps this room on both sides for the sign. It drops decimals to do so.
-  const edge = value.groupEdge({
+  const edge = readout.groupEdge({
     base: sizes.base,
     fontHeight: size,
     signWidth: measure("-", digits),
   });
-  const widest = value.widestOf(precision, notation, WIDE_RANGE);
+  const widest = readout.widestOf(precision, notation, WIDE_RANGE);
   const number = measure(widest, digits) + 2 * edge;
   if (sparkline.visible) return number + (sparkline.overlaid ? 0 : SPARKLINE_ROOM);
   if (units === "") return number;
-  return number + UNITS_GAP * sizes.base + measure(units, value.unitsLook(size));
+  return number + UNITS_GAP * sizes.base + measure(units, readout.unitsLook(size));
 };
 
 // contentWidth returns the width in px that shows all of a cell, or undefined for an

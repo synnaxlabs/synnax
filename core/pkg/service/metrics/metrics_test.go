@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -791,6 +792,40 @@ var _ = Describe("Metrics", func() {
 			},
 		)
 	})
+})
+
+var _ = Describe("Keeps", func() {
+	It("Should keep each channel that the service makes", func(ctx SpecContext) {
+		svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+			Status:      statusSvc,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+			Group:       groupSvc,
+			Framer:      framerSvc,
+			DB:          dist.DB,
+			HostKey:     dist.Identity.HostKey,
+			Storage:     dist.Storage,
+		}))
+		Expect(svc.Close()).To(Succeed())
+		var channels []channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchNames(getNames(dist.Identity.HostKey)...)).
+			Entries(&channels).
+			Exec(ctx, dist.DB)).To(Succeed())
+		Expect(channels).To(HaveLen(5))
+		Expect(channels).To(HaveEach(Satisfy(metrics.Keeps)))
+	})
+
+	DescribeTable("Should keep no other channel",
+		func(ch channel.Channel) { Expect(metrics.Keeps(ch)).To(BeFalse()) },
+		Entry("with a name of its own", channel.Channel{Name: "cpu_percentage"}),
+		Entry("with a name that holds the name of a metric", channel.Channel{
+			Name: "old_sy_node_1_metrics_cpu_percentage",
+		}),
+		Entry("in a project", channel.Channel{
+			Name: "sy_node_1_metrics_cpu_percentage", Project: new(project.Key{}),
+		}),
+	)
 })
 
 func getNames(hostKey node.Key) []string {

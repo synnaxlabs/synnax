@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { unzipSync } from "fflate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { zip } from "@/zip";
 
@@ -29,6 +29,27 @@ describe("create", () => {
     expect(Object.keys(entries).toSorted()).toEqual(["a.json", "nested/b.json"]);
     expect(new TextDecoder().decode(entries["a.json"])).toBe("{}");
     expect(new TextDecoder().decode(entries["nested/b.json"])).toBe("[]");
+  });
+
+  it("compresses the files when asked", async () => {
+    const files = [source("a.json", "[]".repeat(10_000))];
+    const stored = await collect(zip.create(files));
+    const compressed = await collect(zip.create(files, { compressed: true }));
+    expect(stored.length).toBeGreaterThan(20_000);
+    expect(compressed.length).toBeLessThan(1_000);
+    expect(unzipSync(compressed)["a.json"]).toEqual(unzipSync(stored)["a.json"]);
+  });
+
+  it("gives equal bytes for equal files at any time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const createAt = async (time: string) => {
+      vi.setSystemTime(time);
+      return await collect(zip.create([source("a.json", "{}")]));
+    };
+    expect(await createAt("2026-01-02")).toEqual(await createAt("2027-03-04"));
   });
 
   it("reads Blob sources", async () => {

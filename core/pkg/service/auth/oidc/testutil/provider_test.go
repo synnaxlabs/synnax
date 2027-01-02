@@ -71,6 +71,21 @@ var _ = Describe("Provider", func() {
 		Expect(json.Unmarshal(MustSucceed(signed.Verify(key[0])), &c)).To(Succeed())
 		return c
 	}
+	It("Should issue a logout token with the changed claims", func() {
+		token := p.LogoutToken("ada", map[string]any{"aud": "other", "exp": nil})
+		Expect(p.KeyReads()).To(BeZero())
+		c := claims(map[string]any{"id_token": token})
+		Expect(p.KeyReads()).To(Equal(int64(1)))
+		Expect(c).To(HaveKeyWithValue("iss", p.Issuer()))
+		Expect(c).To(HaveKeyWithValue("sub", "ada"))
+		Expect(c).To(HaveKeyWithValue("aud", "other"))
+		Expect(c).To(HaveKeyWithValue(
+			"events",
+			HaveKeyWithValue(testutil.LogoutEvent, BeEmpty()),
+		))
+		Expect(c).To(HaveKey("jti"))
+		Expect(c).ToNot(HaveKey("exp"))
+	})
 	It("Should serve a discovery document for its issuer", func() {
 		res := get("/.well-known/openid-configuration")
 		data := MustSucceed(io.ReadAll(res.Body))

@@ -42,9 +42,10 @@ var _ = Describe("Codec", func() {
 				Time: telem.TimeStamp(2),
 				Commits: []v5.UnitCommit{
 					{
-						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-						Hash:    "test_4",
-						Path:    "test_5",
+						Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+						Hash:     "test_4",
+						Path:     "test_5",
+						Modified: new(bool(false)),
 					},
 				},
 			}),
@@ -74,9 +75,10 @@ var _ = Describe("Codec", func() {
 					Time: telem.TimeStamp(12),
 					Commits: []v5.UnitCommit{
 						{
-							Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-							Hash:    "test_14",
-							Path:    "test_15",
+							Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+							Hash:     "test_14",
+							Path:     "test_15",
+							Modified: new(bool(false)),
 						},
 					},
 				}),
@@ -117,14 +119,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v5.UnitCommit{
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-				Hash:    "test_2",
-				Path:    "test_3",
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Hash:     "test_2",
+				Path:     "test_3",
+				Modified: new(bool(false)),
 			}),
 			Entry("zero values", v5.UnitCommit{
-				Project: nil,
-				Hash:    "",
-				Path:    "",
+				Project:  nil,
+				Hash:     "",
+				Path:     "",
+				Modified: nil,
 			}),
 		)
 	})
@@ -135,9 +139,10 @@ func BenchmarkEncodeDecodeConfiguration(b *testing.B) {
 		Time: telem.TimeStamp(2),
 		Commits: []v5.UnitCommit{
 			{
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-				Hash:    "test_4",
-				Path:    "test_5",
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Hash:     "test_4",
+				Path:     "test_5",
+				Modified: new(bool(false)),
 			},
 		},
 	}
@@ -168,9 +173,10 @@ func BenchmarkEncodeDecodeRange(b *testing.B) {
 			Time: telem.TimeStamp(12),
 			Commits: []v5.UnitCommit{
 				{
-					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-					Hash:    "test_14",
-					Path:    "test_15",
+					Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+					Hash:     "test_14",
+					Path:     "test_15",
+					Modified: new(bool(false)),
 				},
 			},
 		}),
@@ -192,9 +198,10 @@ func BenchmarkEncodeDecodeRange(b *testing.B) {
 
 func BenchmarkEncodeDecodeUnitCommit(b *testing.B) {
 	seed := v5.UnitCommit{
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-		Hash:    "test_2",
-		Path:    "test_3",
+		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Hash:     "test_2",
+		Path:     "test_3",
+		Modified: new(bool(false)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -217,9 +224,10 @@ func FuzzDecodeConfiguration(f *testing.F) {
 			Time: telem.TimeStamp(2),
 			Commits: []v5.UnitCommit{
 				{
-					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-					Hash:    "test_4",
-					Path:    "test_5",
+					Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+					Hash:     "test_4",
+					Path:     "test_5",
+					Modified: new(bool(false)),
 				},
 			},
 		}
@@ -280,9 +288,10 @@ func FuzzDecodeRange(f *testing.F) {
 				Time: telem.TimeStamp(12),
 				Commits: []v5.UnitCommit{
 					{
-						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-						Hash:    "test_14",
-						Path:    "test_15",
+						Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+						Hash:     "test_14",
+						Path:     "test_15",
+						Modified: new(bool(false)),
 					},
 				},
 			}),
@@ -350,9 +359,10 @@ func FuzzDecodeRange(f *testing.F) {
 func FuzzDecodeUnitCommit(f *testing.F) {
 	{
 		seed := v5.UnitCommit{
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-			Hash:    "test_2",
-			Path:    "test_3",
+			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Hash:     "test_2",
+			Path:     "test_3",
+			Modified: new(bool(false)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -362,9 +372,10 @@ func FuzzDecodeUnitCommit(f *testing.F) {
 	}
 	{
 		seed := v5.UnitCommit{
-			Project: nil,
-			Hash:    "",
-			Path:    "",
+			Project:  nil,
+			Hash:     "",
+			Path:     "",
+			Modified: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

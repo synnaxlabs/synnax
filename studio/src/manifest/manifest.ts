@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,13 +46,13 @@ export const entryZ = z.object({
   themed: z.boolean().optional(),
   /**
    * Pins the capture's core to this port, overriding the port the run assigns.
-   * For shots that put the address on screen: the docs show 9090. Pinned
-   * entries produce one at a time, since they cannot take a free port.
+   * For shots that put the address on screen: the docs show 9090. Pinned entries
+   * produce one at a time, and one theme at a time, since they cannot take a free port.
    */
   port: z.int().positive().optional(),
   /**
-   * Produces the entry one at a time, never beside another. For shots that bind a
-   * fixed port besides the core's, such as a simulator whose address the form shows.
+   * Produces the entry by itself, one theme at a time. For shots that bind a fixed port
+   * besides the core's, such as a simulator whose address the form shows.
    */
   serial: z.boolean().optional(),
   /**

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package group
 
 import (
-	"bytes"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/domain/group"
@@ -89,16 +88,15 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			Scope:      constant(m.Scope),
 			Pinned:     m.Pinned,
 			Namespaced: m.Namespaced,
-			Tiered:     m.Tiered,
 		})
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, td); err != nil {
+	content, err := plugin.Render(fileTemplate, td)
+	if err != nil {
 		return nil, err
 	}
 	resp.Files = append(resp.Files, plugin.File{
 		Path:    outputPath + "/" + p.Options.FilenamePattern,
-		Content: buf.Bytes(),
+		Content: content,
 	})
 	return resp, nil
 }
@@ -122,8 +120,6 @@ type memberData struct {
 	Pinned bool
 	// Namespaced is true when the names in one group are unique.
 	Namespaced bool
-	// Tiered is true when a group of the scope can sit directly under a project.
-	Tiered bool
 }
 
 var fileTemplate = template.Must(
@@ -153,8 +149,6 @@ type memberRule struct {
 	// namespaced is true when the names of the records and the groups in one group are
 	// unique.
 	namespaced bool
-	// tiered is true when a group of the scope can sit directly under a project.
-	tiered bool
 }
 
 // memberRules holds the rule of each type that can sit in a group.
@@ -162,8 +156,7 @@ var memberRules = map[{{.Enum}}]memberRule{
 {{- range .Members}}
 	{{.Type}}: {scope: {{.Scope}}
 {{- if .Pinned}}, pinned: true{{end}}
-{{- if .Namespaced}}, namespaced: true{{end}}
-{{- if .Tiered}}, tiered: true{{end}}},
+{{- if .Namespaced}}, namespaced: true{{end}}},
 {{- end}}
 }
 `),

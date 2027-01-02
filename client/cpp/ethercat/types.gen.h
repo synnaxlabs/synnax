@@ -203,6 +203,8 @@ WriteChannel parse_write_channel(x::json::Parser parser);
 /// @brief SlaveStartupParameters holds the startup parameters that a read task writes
 /// to one slave.
 struct SlaveStartupParameters {
+    /// @brief key uniquely identifies the entry within the task.
+    std::string key;
     /// @brief device is the key of the slave the parameters are written to, if any.
     std::optional<::synnax::ethercat::slave::Key> device;
     /// @brief parameters are the parameters written to the slave, in order.
