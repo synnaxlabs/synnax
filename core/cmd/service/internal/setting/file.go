@@ -414,12 +414,19 @@ func (f *file) listenItem(source string) (*yaml.Node, error) {
 	return item, nil
 }
 
-// isSet returns the boolean key in the mapping node, or false when there is none.
-func isSet(node *yaml.Node, key string) (is bool, err error) {
-	if value := find(node, key); value != nil {
-		err = value.Decode(&is)
+// isSet returns the boolean key in the mapping node as the Core reads it, or false when
+// there is none.
+func isSet(node *yaml.Node, key string) (bool, error) {
+	found := find(node, key)
+	if found == nil {
+		return false, nil
 	}
-	return is, err
+	var value any
+	if err := found.Decode(&value); err != nil {
+		return false, err
+	}
+	is, err := listener.ParseBool(value)
+	return is, errors.Wrapf(err, "invalid %s", key)
 }
 
 func setCertSource(item *yaml.Node, source string) {

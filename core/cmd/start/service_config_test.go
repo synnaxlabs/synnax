@@ -76,6 +76,12 @@ var _ = Describe("FIPS setting", func() {
 		Expect(fips()).To(BeNil())
 	})
 
+	It("Should be not set when the config file has empty text", func() {
+		parseFlags()
+		readConfig(servicePath, "config-version: 2\nfips: \"\"\n")
+		Expect(fips()).To(BeNil())
+	})
+
 	It("Should count a false flag as set", func() {
 		parseFlags("--fips=false")
 		Expect(fips()).To(BeFalse())

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -122,9 +122,9 @@ var _ = Describe("Listener", func() {
 		})
 
 		DescribeTable("Should parse a boolean field, false when absent",
-			func(key string, field func(listener.Config) bool) {
+			func(key string, value any, field func(listener.Config) bool) {
 				set := listenerObj("localhost:9090", "file")
-				set[key] = true
+				set[key] = value
 				viper.Set(listener.FlagListen, []any{
 					set,
 					listenerObj("node01:9091", "file"),
@@ -133,10 +133,33 @@ var _ = Describe("Listener", func() {
 				Expect(field(configs[0])).To(BeTrue())
 				Expect(field(configs[1])).To(BeFalse())
 			},
-			Entry("loopback", "loopback",
+			Entry("advertise as text", "advertise", "true",
+				func(c listener.Config) bool { return c.Advertise }),
+			Entry("loopback", "loopback", true,
 				func(c listener.Config) bool { return c.Loopback }),
-			Entry("plain-loopback", "plain-loopback",
+			Entry("loopback as text", "loopback", "true",
+				func(c listener.Config) bool { return c.Loopback }),
+			Entry("plain-loopback", "plain-loopback", true,
 				func(c listener.Config) bool { return c.PlainLoopback }),
+			Entry("plain-loopback as text", "plain-loopback", "true",
+				func(c listener.Config) bool { return c.PlainLoopback }),
+		)
+
+		DescribeTable("Should refuse a value that is not a boolean",
+			func(key string, value any, message string) {
+				l := listenerObj("localhost:9090", "file")
+				l[key] = value
+				viper.Set(listener.FlagListen, []any{l})
+				Expect(listener.Parse(viper.GetViper())).
+					Error().
+					To(MatchError("invalid listen[0]." + message))
+			},
+			Entry("advertise", "advertise", "yes",
+				`advertise: "yes" is not true or false`),
+			Entry("loopback", "loopback", "plenty",
+				`loopback: "plenty" is not true or false`),
+			Entry("plain-loopback", "plain-loopback", []any{true},
+				`plain-loopback: "[true]" is not true or false`),
 		)
 
 		It("Should parse the networks of a listener", func() {
@@ -270,6 +293,27 @@ var _ = Describe("Listener", func() {
 					configs.AdvertiseAddress(),
 				).To(Equal(addr("localhost", 9091)))
 			},
+		)
+	})
+
+	Describe("ParseBool", func() {
+		DescribeTable("Should convert",
+			func(value any, expected bool) {
+				Expect(listener.ParseBool(value)).To(Equal(expected))
+			},
+			Entry("a boolean", true, true),
+			Entry("true as text", "true", true),
+			Entry("false as text", "false", false),
+			Entry("a number", 1, true),
+			Entry("empty text", "", false),
+			Entry("no value", nil, false),
+		)
+		DescribeTable("Should refuse",
+			func(value any, message string) {
+				Expect(listener.ParseBool(value)).Error().To(MatchError(message))
+			},
+			Entry("other text", "yes", `"yes" is not true or false`),
+			Entry("a list", []any{true}, `"[true]" is not true or false`),
 		)
 	})
 

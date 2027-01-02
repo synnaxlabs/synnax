@@ -447,6 +447,20 @@ var _ = Describe("Core", func() {
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 		}, SpecTimeout(startTimeout+time.Minute))
 
+		It("Should keep the default reserve for empty text", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			viper.Set(start.FlagDiskReserve, "")
+			core := newCore(start.CoreConfig{Reporter: reporter})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(HaveField("Disk", HaveValue(
+					HaveField("Reserve", BeNumerically(">", 0)),
+				)))
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		}, SpecTimeout(startTimeout+time.Minute))
+
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
 			// bound on one interface only.

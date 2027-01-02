@@ -31,6 +31,7 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sift-stack/sift/go v0.4.1-0.20261209215608-e169a4a4899e
 	github.com/soheilhy/cmux v0.1.5
+	github.com/spf13/cast v1.10.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
@@ -145,7 +146,6 @@ require (
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/spf13/afero v1.16.1 // indirect
-	github.com/spf13/cast v1.10.0 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
 	github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect

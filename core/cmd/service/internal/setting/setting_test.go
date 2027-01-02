@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -214,6 +214,13 @@ var _ = Describe("Read", func() {
 			},
 			Driver: true,
 		}),
+		Entry("switches as text",
+			"listen: localhost:9090\ninsecure: \"true\"\nno-driver: \"true\"\n"+
+				"verbose: \"true\"\n",
+			installation.Settings{
+				Listener: &installation.ListenerSettings{Port: 9090, Networks: "all"},
+				Verbose:  true,
+			}),
 		Entry("each setting",
 			"listen:\n  - address: localhost:9091\n    loopback: true\n"+
 				"insecure: true\nno-driver: true\nverbose: true\ndisk-reserve: 2000\n",
@@ -264,11 +271,11 @@ var _ = Describe("Read", func() {
 			"listen:\n  - address: localhost:9090\n    networks: 7\n",
 			"cannot unmarshal"),
 		Entry("a Driver that is no boolean",
-			"listen: localhost:9090\nno-driver: 7\n", "cannot unmarshal"),
+			"listen: localhost:9090\nno-driver: yes\n", `"yes" is not true or false`),
 		Entry("a log that is no boolean",
-			"listen: localhost:9090\nverbose: 7\n", "cannot unmarshal"),
+			"listen: localhost:9090\nverbose: yes\n", `"yes" is not true or false`),
 		Entry("an insecure that is no boolean",
-			"listen: localhost:9090\ninsecure: 7\n", "cannot unmarshal"),
+			"listen: localhost:9090\ninsecure: yes\n", `"yes" is not true or false`),
 		Entry("a reserve that is no number",
 			"listen: localhost:9090\ndisk-reserve: much\n",
 			"disk-reserve is not a number"),
@@ -394,8 +401,11 @@ var _ = Describe("Changes", func() {
 			"listen:\n  - name: a\n", "has no listen address"),
 		Entry("no port", "listen: localhost\n", "has no port"),
 		Entry("a port that is no number", "listen: localhost:a\n", "invalid port"),
-		Entry("a loopback that is no boolean",
-			"listen:\n  - address: a:9090\n    loopback: 7\n", "cannot unmarshal"),
+		Entry(
+			"a loopback that is no boolean",
+			"listen:\n  - address: a:9090\n    loopback: yes\n",
+			`"yes" is not true or false`,
+		),
 		Entry("no content", "", "the file is empty"),
 		Entry("a list", "- listen\n", "has no listen address"),
 		Entry("text that is not YAML", "listen: [\n", "failed to read "),
@@ -938,7 +948,7 @@ var _ = Describe("Changes", func() {
 		It("Should save nothing when one of the changes fails", func(
 			ctx SpecContext,
 		) {
-			config := installed() + "verbose: 7\n"
+			config := installed() + "verbose: yes\n"
 			write(config)
 			Expect(apply(ctx, "encryption", "on", "verbose", "on")).
 				To(MatchError(ContainSubstring("the setting verbose: ")))
@@ -1002,8 +1012,13 @@ var _ = Describe("Changes", func() {
 			Entry("no networks with a host name", "networks", "none",
 				"insecure: true\nlisten: core.example.com:9090\n",
 				"must use the host localhost or 127.0.0.1, not \"core.example.com\""),
-			Entry("an insecure that is no boolean", "encryption", "on",
-				"insecure: 7\nlisten: localhost:9090\n", "cannot unmarshal"),
+			Entry(
+				"an insecure that is no boolean",
+				"encryption",
+				"on",
+				"insecure: yes\nlisten: localhost:9090\n",
+				`"yes" is not true or false`,
+			),
 		)
 
 		It("Should refuse a file with several networks", func(ctx SpecContext) {

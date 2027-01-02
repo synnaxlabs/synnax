@@ -33,7 +33,7 @@ func fipsFromViper(
 		return nil, err
 	}
 	var fips *bool
-	if viper.IsSet(FlagFIPS) {
+	if isSet(FlagFIPS) {
 		fips = new(viper.GetBool(FlagFIPS))
 	}
 	ins.L.Info("read the FIPS setting", zap.Boolp(FlagFIPS, fips))
