@@ -15,6 +15,7 @@ import { ContextMenu } from "@/feature/table/ContextMenu";
 import { Fields } from "@/feature/table/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const tree = Group.createPanelTree({
   type: "table",
@@ -24,6 +25,10 @@ const tree = Group.createPanelTree({
   useUpdate: Table.useRename,
   ContextMenu,
   retriever: (client) => client.tables,
+  delete: async ({ client, store, keys }) => {
+    store.dispatch(Session.Table.remove({ keys }));
+    await client.tables.delete(keys);
+  },
   Fields,
 });
 

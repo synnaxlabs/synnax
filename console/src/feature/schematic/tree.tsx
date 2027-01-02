@@ -15,6 +15,7 @@ import { ContextMenu } from "@/feature/schematic/ContextMenu";
 import { Fields } from "@/feature/schematic/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const tree = Group.createPanelTree({
   type: "schematic",
@@ -24,6 +25,10 @@ const tree = Group.createPanelTree({
   useUpdate: Schematic.useRename,
   ContextMenu,
   retriever: (client) => client.schematics,
+  delete: async ({ client, store, keys }) => {
+    store.dispatch(Session.Schematic.remove({ keys }));
+    await client.schematics.delete(keys);
+  },
   Fields,
 });
 

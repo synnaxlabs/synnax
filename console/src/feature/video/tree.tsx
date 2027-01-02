@@ -24,6 +24,7 @@ const tree = Group.createPanelTree({
   useUpdate: Video.useRename,
   ContextMenu,
   retriever: (client) => client.videos,
+  delete: async ({ client, keys }) => await client.videos.delete(keys),
   Fields,
 });
 

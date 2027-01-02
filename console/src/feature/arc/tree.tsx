@@ -93,6 +93,7 @@ const TreeItem = Tree.createItem({
   useOnSelect: Panel.useOpenResource,
   useRename,
   ContextMenu: TreeContextMenu,
+  delete: async ({ client, keys }) => await client.arcs.delete(keys),
 });
 
 const useRenameFolder = Tree.createUseRename({

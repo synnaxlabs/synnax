@@ -21,7 +21,13 @@ import type { FC, ReactElement, ReactNode } from "react";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
-import type { ContextMenu, EditName, Menu, Resource } from "@/platform/tree/types";
+import type {
+  BaseProps,
+  ContextMenu,
+  EditName,
+  Menu,
+  Resource,
+} from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
@@ -100,6 +106,15 @@ export interface HaulPreview {
   (props: HaulPreviewProps): ReactNode;
 }
 
+export interface DeleteProps extends Pick<BaseProps, "client" | "store"> {
+  keys: string[];
+}
+
+/** Deletes resources of one type without a prompt. */
+export interface Delete {
+  (props: DeleteProps): Promise<void>;
+}
+
 /**
  * Item renders one resource in the resource tree. The component carries the static
  * behavior of its resource type (children, order, drag, context menu) as properties,
@@ -122,6 +137,11 @@ export interface Item extends FC<ItemProps> {
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
+  /**
+   * Deletes resources of this type without a prompt. A selection of several types
+   * offers Delete only when each of its types has one.
+   */
+  delete?: Delete;
   /** The menu that a surface outside a tree, such as a select, opens on a record. */
   Menu?: Menu;
   /** A deep link opens a resource of this type. */
@@ -213,6 +233,8 @@ export interface CreateItemParams {
   /** Overrides the default drag preview: the icon, the name, and the type name. */
   haulPreview?: HaulPreview;
   ContextMenu?: ContextMenu;
+  /** Deletes resources of this type without a prompt. */
+  delete?: Delete;
   /** The menu that a surface outside a tree, such as a select, opens on a record. */
   Menu?: Menu;
   /** A deep link opens a resource of this type. */
@@ -234,6 +256,7 @@ export const createItem = ({
   typeName,
   haulPreview,
   ContextMenu,
+  delete: deleteResources,
   Menu,
   linkable = false,
   Content: ContentComp,
@@ -288,6 +311,7 @@ export const createItem = ({
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
+  item.delete = deleteResources;
   item.Menu = Menu;
   item.linkable = linkable;
   item.typeName = typeName;

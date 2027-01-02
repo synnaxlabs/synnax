@@ -37,6 +37,8 @@ export interface CreatePanelTreeParams<D extends record.KeyedNamed<string>> {
   ContextMenu: ComponentType<TreeMenuProps<D>>;
   /** Returns the typed client of the panel records. */
   retriever: (client: Synnax) => Tree.Retriever<{ groups: string[] }, D>;
+  /** Deletes panel records and removes their window state, without a prompt. */
+  delete: Tree.Delete;
   /**
    * The facts that tell two of the type apart, as the search palette shows them. The
    * hover card of an item shows them under its head.
@@ -53,6 +55,7 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
   useUpdate,
   ContextMenu,
   retriever,
+  delete: deleteResources,
   Fields,
 }: CreatePanelTreeParams<D>): { GROUP_MEMBER: Member; TreeItem: Tree.Item } => {
   const toResource = Tree.toResource(type);
@@ -85,6 +88,7 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
       useRename,
       haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
       ContextMenu: TreeContextMenu,
+      delete: deleteResources,
       Content: createPanelItemContent(Fields),
     }),
   };
