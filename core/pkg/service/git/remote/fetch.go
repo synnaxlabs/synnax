@@ -309,13 +309,13 @@ func (f *fetcher) pushed(
 	return own, nil
 }
 
-// current returns the remote under key as tx sees it, or none after a delete.
+// current returns the remote under key as snap holds it, or none after a delete.
 func (s *Service) current(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key Key,
 ) (r Remote, err error) {
-	err = s.NewRetrieve().Where(MatchKeys(key)).Entry(&r).Exec(ctx, tx)
+	err = s.NewRetrieve().Where(MatchKeys(key)).Entry(&r).Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
 		return Remote{}, nil
 	}
