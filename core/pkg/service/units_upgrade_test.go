@@ -44,6 +44,7 @@ var _ = Describe("Unit upgrade", func() {
 		plain := "func f() i64 { return 3 * 2 / 4 }"
 		arcs := storeArcs(ctx, n, []string{raw, plain}, []string{"{ x := 10 / 2s }"})
 		upgrade := func() {
+			GinkgoHelper()
 			l := MustSucceed(layer.Open(ctx, n))
 			defer func() { Expect(l.Close(ctx)).To(Succeed()) }()
 			Expect(sourceOf(ctx, n, m)).To(Equal(
