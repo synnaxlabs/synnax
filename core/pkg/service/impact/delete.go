@@ -10,11 +10,9 @@
 package impact
 
 import (
-	"cmp"
 	"context"
 	"iter"
 	"slices"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -50,7 +48,7 @@ type batch struct {
 
 // CompareEntries orders entries by record type, then key.
 func CompareEntries(a, b Entry) int {
-	return compareRecords(a.Record, b.Record)
+	return a.Record.Compare(b.Record)
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
@@ -361,24 +359,14 @@ func byType(records []resource.ID) iter.Seq2[resource.Type, []resource.ID] {
 	}
 }
 
-// compareRecords orders records by type, then key.
-func compareRecords(a, b resource.ID) int {
-	return cmp.Or(
-		strings.Compare(string(a.Type), string(b.Type)),
-		strings.Compare(a.Key, b.Key),
-	)
-}
-
 // SortedRecords returns records sorted by type, then key, with no repeats: the order in
 // which Token hashes them. It does not change records.
 func SortedRecords(records []resource.ID) []resource.ID {
 	sorted := records
-	if !slices.IsSortedFunc(records, compareRecords) {
-		sorted = slices.SortedFunc(slices.Values(records), compareRecords)
+	if !slices.IsSortedFunc(records, resource.ID.Compare) {
+		sorted = slices.SortedFunc(slices.Values(records), resource.ID.Compare)
 	}
-	return slices.CompactFunc(slices.Clone(sorted), func(a, b resource.ID) bool {
-		return compareRecords(a, b) == 0
-	})
+	return slices.Compact(slices.Clone(sorted))
 }
 
 // Token returns the token of p, the plan of a change to records: a hash of kind,

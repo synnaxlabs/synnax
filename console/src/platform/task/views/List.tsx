@@ -37,6 +37,7 @@ export interface ListProps<C extends Channel>
       | "emptyContent"
       | "addLabel"
       | "tareable"
+      | "foreignNames"
       | keyof Haul.UseDropTargetReturn
     >,
     Required<Pick<ChannelListProps<C>, "createChannel">> {

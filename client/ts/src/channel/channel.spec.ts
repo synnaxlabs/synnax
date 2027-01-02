@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import { control, DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { beforeAll, describe, expect, it, test, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, test, vi } from "vitest";
 
 import { calculation } from "@/calculation";
 import { channel } from "@/channel";
@@ -23,6 +23,7 @@ import {
 import { query } from "@/query";
 import {
   countRequests,
+  createChannelGroup,
   createProxiedTestClient,
   createTestClient,
   expectDeleted,
@@ -425,6 +426,28 @@ describe("Channel", () => {
       // exact count is pinned in the Core's specs.
       await newStoredChannel(client);
       expect(await client.channels.countLimited()).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe("countWithin", () => {
+    it("should count each group with one request for calls in the same tick", async () => {
+      const outer = await createChannelGroup(client);
+      const inner = await createChannelGroup(client, outer);
+      const empty = await createChannelGroup(client);
+      for (const { key } of [outer, inner, inner])
+        await client.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT32,
+          group: key,
+        });
+      const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
+      const groups = [inner, empty, outer].map(({ key }) => key);
+      const counts = await Promise.all(
+        groups.map(async (key) => await client.channels.countWithin(key)),
+      );
+      expect(counts).toEqual([2, 0, 3]);
+      expect(requestsTo(send, "/channel/count-within")).toEqual([{ within: groups }]);
     });
   });
 

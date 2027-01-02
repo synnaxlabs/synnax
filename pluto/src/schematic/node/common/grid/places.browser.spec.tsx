@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import type { CSSProperties, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
+import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
 
@@ -199,6 +200,23 @@ describe("Grid places", () => {
     expect(document.querySelector('[data-testid="body"]')?.textContent).toBe("2");
     expect(counts.get("label") ?? 0).toBe(0);
   });
+
+  it.each([
+    ["left", 0],
+    ["right", 24],
+  ] as const)(
+    "should keep the room of a scale on the %s beside the body, with a foot of %s px",
+    async (side, foot) => {
+      await renderThemed(<Host scale={{ side, gap: 5, width: 36 }} foot={foot} />);
+      const room = rectOf(`.${Keepout.SCALE_CLASS}`);
+      const body = boxOf("body");
+      expect(box.width(room)).toBeCloseTo(36, 0);
+      expect(box.top(room)).toBeCloseTo(box.top(body), 0);
+      expect(box.bottom(room)).toBeCloseTo(box.bottom(body) - foot, 0);
+      if (side === "left") expect(box.left(body) - box.right(room)).toBeCloseTo(5, 0);
+      else expect(box.left(room) - box.right(body)).toBeCloseTo(5, 0);
+    },
+  );
 
   it("should draw the same with editing on and off", async () => {
     const places = allOn("right", "y", "end");

@@ -619,6 +619,15 @@ var _ = Describe("Writer", func() {
 				Expect(e.keyName(ctx, c)).To(Equal("After private key (1)"))
 			},
 		)
+		It("Should rename the private key secret of a certificate with a number",
+			func(ctx SpecContext) {
+				c := e.createNumbered(ctx, "Before")
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Rename(ctx, c.Base().Key, "After")
+				})).To(Succeed())
+				Expect(e.keyName(ctx, c)).To(Equal("After private key"))
+			},
+		)
 		It("Should reject an empty name", func(ctx SpecContext) {
 			c := e.create(
 				ctx,
@@ -703,6 +712,34 @@ var _ = Describe("Writer", func() {
 				Expect(found).To(BeEmpty())
 			},
 		)
+		It("Should delete the key of a certificate with a number", func(
+			ctx SpecContext,
+		) {
+			c := e.createNumbered(ctx, "Plant")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
+		It("Should delete the key that two certificates share with both", func(
+			ctx SpecContext,
+		) {
+			key := newKey()
+			c := e.create(
+				ctx,
+				stored("Plant", newCertificate(key, "a", time.Hour)),
+				encodeKey(key),
+			)
+			other := e.share(ctx, c, "Plant (1)")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key, other.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
 		It("Should delete the file certificates of a rack that is deleted", func(
 			ctx SpecContext,
 		) {

@@ -88,25 +88,27 @@ class Client:
         return res.certificates[0] if is_single else res.certificates
 
     def delete(self, keys: Key | list[Key]) -> None:
-        """Deletes certificates and the secrets that hold their private keys.
+        """Deletes certificates and the secrets that the Core made for their private
+        keys. A secret stays when another record uses it or when a person named it.
 
         :param keys: The keys of the certificates to delete.
-        :raises AccessDenied: If the caller may not delete a certificate or the secret
-            of its private key.
+        :raises AccessDenied: If the caller may not delete a certificate, or a secret
+            that goes with it.
         """
         self._client.send(
             "/certificate/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def rename(self, key: Key, name: str) -> None:
-        """Renames a certificate.
+        """Renames a certificate, and the secret of its private key when the Core named
+        that secret and no other record uses it.
 
         :param key: The key of the certificate to rename.
         :param name: The new name for the certificate.
         :raises PathError: If the name is empty or has whitespace at an end.
         :raises NotFoundError: If no certificate has the given key.
-        :raises AccessDenied: If the caller may not update the certificate, or the
-            secret of its private key, which takes the new name.
+        :raises AccessDenied: If the caller may not update the certificate, or a
+            secret that takes the new name.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])

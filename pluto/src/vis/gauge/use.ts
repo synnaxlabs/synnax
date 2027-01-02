@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,12 +14,13 @@ import { Aether } from "@/aether";
 import { bands } from "@/vis/bands/aether";
 import { gauge } from "@/vis/gauge/aether";
 
+export const attachedRoom = gauge.attachedRoom;
 export const dimensionsOf = gauge.dimensionsOf;
 export const takesNumbers = gauge.takesNumbers;
 
 export interface UseProps extends Omit<
   z.input<typeof gauge.Gauge.z>,
-  "clock" | "offNominal" | "scale" | "stale" | "received"
+  "clock" | "numberWidth" | "offNominal" | "scale" | "stale" | "received"
 > {
   aetherKey: string;
   scale: color.Scale;
@@ -31,6 +32,8 @@ export interface UseReturn {
   received: boolean;
   /** Whether the latest value is in a band that has a color and is not normal. */
   offNominal: boolean;
+  /** The width of the widest number along the track, in px, or 0 with no numbers. */
+  numberWidth: number;
 }
 
 /** Draws a gauge on the canvas, and reports what the page shows of its value. */
@@ -40,5 +43,10 @@ export const use = ({ aetherKey, ...rest }: UseProps): UseReturn =>
     type: gauge.Gauge.TYPE,
     schema: gauge.Gauge.z,
     props: { ...rest, clock: bands.clockSource(rest.scale) },
-    select: ({ stale, received, offNominal }) => ({ stale, received, offNominal }),
+    select: ({ stale, received, offNominal, numberWidth }) => ({
+      stale,
+      received,
+      offNominal,
+      numberWidth,
+    }),
   }).reported;

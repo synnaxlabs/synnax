@@ -1,0 +1,25 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_4",
+  "raw_unit": "A",
+  "scaled_unit": "amps-custom",
+  "curve": {
+    "type": "table",
+    "breakpoints": [
+      {
+        "raw": 0.001,
+        "scaled": 1.5
+      },
+      {
+        "raw": 0.002,
+        "scaled": 3.5
+      },
+      {
+        "raw": 0.004,
+        "scaled": 7.5
+      }
+    ]
+  },
+  "serial_number": ""
+}

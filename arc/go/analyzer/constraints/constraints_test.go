@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -300,7 +300,7 @@ var _ = Describe("Constraint System", func() {
 		})
 	})
 
-	Describe("ResolveExpression", func() {
+	Describe("ApplySubstitutions of a literal", func() {
 		var (
 			constraint = types.IntegerConstraint()
 			bound      = types.I64()
@@ -311,8 +311,8 @@ var _ = Describe("Constraint System", func() {
 			tv := types.Variable("T", &constraint)
 			system.AddLiteral(tv)
 			system.Substitutions["T"] = bound
-			Expect(system.ResolveExpression(tv)).To(Equal(types.I64()))
-			Expect(system.ResolveExpression(types.Series(tv))).
+			Expect(system.ApplySubstitutions(tv)).To(Equal(types.I64()))
+			Expect(system.ApplySubstitutions(types.Series(tv))).
 				To(Equal(types.Series(types.I64())))
 		})
 
@@ -321,14 +321,14 @@ var _ = Describe("Constraint System", func() {
 			tv.Unit = &types.Unit{Name: "s", Scale: 1e9}
 			system.AddLiteral(tv)
 			system.Substitutions["T"] = bound
-			Expect(system.ResolveExpression(tv).Unit).To(Equal(tv.Unit))
+			Expect(system.ApplySubstitutions(tv).Unit).To(Equal(tv.Unit))
 		})
 
 		It("Should give any other variable the unit of its bound type", func() {
 			tv := types.Variable("T", &constraint)
 			system.AddVariable(tv)
 			system.Substitutions["T"] = bound
-			Expect(system.ResolveExpression(tv)).To(Equal(bound))
+			Expect(system.ApplySubstitutions(tv)).To(Equal(bound))
 		})
 	})
 
