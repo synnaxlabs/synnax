@@ -208,16 +208,6 @@ func (g Group) Join(next Group) Group {
 	return g.merge(next)
 }
 
-// rankExtremes replaces the sample indices of the extremes with from and from + 1, in
-// the order of the two.
-func (g *Group) rankExtremes(from uint32) {
-	if g.highAt < g.lowAt {
-		g.lowAt, g.highAt = from+1, from
-	} else {
-		g.lowAt, g.highAt = from, from+1
-	}
-}
-
 // Points returns the points that the group reduces to, encoded as its data type: two
 // for extremes, and one for any other aggregation.
 func (g Group) Points() []byte { return g.data() }
@@ -247,6 +237,16 @@ type tally struct {
 	numeric       bool
 	sum           float64
 	sumHi, sumLo  uint64
+}
+
+// rankExtremes replaces the sample indices of the extremes with from and from + 1, in
+// the order of the two.
+func (t *tally) rankExtremes(from uint32) {
+	if t.highAt < t.lowAt {
+		t.lowAt, t.highAt = from+1, from
+	} else {
+		t.lowAt, t.highAt = from, from+1
+	}
 }
 
 // summary is the summary of the samples of one group of type T. See Group.
