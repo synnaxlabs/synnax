@@ -220,7 +220,7 @@ Two listed units convert when they measure the same: psi converts to bar, and a 
 in N·m does not convert to an energy in J. A product, a quotient, or a power converts to
 each unit with its dimensions, so a force times a distance goes to N·m and to J. It
 takes the name of a listed unit that has its size and is the only one it can mean: V·A
-is W.
+is W. A unit per angle, such as mm/rev, does not convert to the unit alone.
 
 A reading in °C or °F does not count from absolute zero, so such a channel in a product,
 a quotient, or a power that gives another unit is an error. A unit with no known size,
