@@ -1872,7 +1872,8 @@ var _ = Describe("Engine", func() {
 					DataType: telem.Float64T,
 					Units: map[channel.UnitKey]string{
 						channel.UnlabeledUnit: "kPa",
-						40_000:                "bar",
+						40000:                 "bar",
+						50000:                 "",
 					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
