@@ -23,12 +23,14 @@ import {
 import {
   awaitScaleOf,
   clickNewScale,
+  createScale,
   expectRawChannel,
   saveRawReading,
 } from "@/platform/scale/testutil";
 import {
   awaitChannelSlots,
   clickDeploy,
+  commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -500,4 +502,61 @@ describe("CounterRead disabled channels", () => {
     const second = await renderCounterRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
   });
+});
+
+describe("CounterRead range units", () => {
+  const expectRangeUnits = (units: string) =>
+    waitFor(() => {
+      for (const label of ["Minimum value", "Maximum value"]) {
+        const input = screen.getByLabelText(label);
+        expect(
+          within(input.parentElement as HTMLElement).getByText(units),
+        ).toBeTruthy();
+      }
+    });
+
+  it.each([
+    ["ci_period", "s", {}],
+    ["ci_frequency", "ticks", { units: "Ticks" }],
+    ["ci_velocity_angular", "°/s", { units: "Degrees/s" }],
+    ["ci_duty_cycle", "Hz", {}],
+  ] as const)("should show a %s range in %s", async (type, units, overrides) => {
+    await renderCounterRead(
+      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits(units);
+  });
+
+  it("should follow the selected units", async () => {
+    await renderCounterRead(
+      createConfig([createChannel("ci_period", 0, { name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits("s");
+    await selectFromDropdown("Seconds", "Ticks");
+    await expectRangeUnits("ticks");
+  });
+
+  it("should convert a period range typed in another unit", async () => {
+    await renderCounterRead(
+      createConfig([createChannel("ci_period", 0, { name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    const max = await screen.findByLabelText<HTMLInputElement>("Maximum value");
+    commitFieldInput(max, "50 ms");
+    await waitFor(() => expect(max.value).toBe("0.05"));
+  });
+
+  it.each(["ci_frequency", "ci_duty_cycle"] as const)(
+    "should show a scaled %s range in Hz",
+    async (type) => {
+      const scale = await createScale(client, { rawUnit: "", scaledUnit: "rpm" });
+      await renderCounterRead(
+        createConfig([createChannel(type, 0, { scale: scale.key, name: "chan" })]),
+      );
+      fireEvent.click(await findChannelListItem("chan"));
+      await expectRangeUnits("Hz");
+    },
+  );
 });

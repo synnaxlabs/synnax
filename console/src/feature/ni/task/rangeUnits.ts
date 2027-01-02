@@ -70,20 +70,24 @@ const AO_FIXED_UNIT_SYMBOLS: Partial<Record<AOChannelType, string>> = {
   ao_voltage: "V",
 };
 
-const CI_UNIT_SYMBOLS = {
-  Hz: "Hz",
-  Seconds: "s",
-  Ticks: "ticks",
-  "m/s": "m/s",
-  "in/s": "in/s",
-  RPM: "RPM",
-  "Radians/s": "rad/s",
-  "Degrees/s": "°/s",
-  Meters: "m",
-  Inches: "in",
-  Degrees: "°",
-  Radians: "rad",
-} as const satisfies Record<Extract<CIChannel, { units: unknown }>["units"], string>;
+type CIUnits = Extract<CIChannel, { units: unknown }>["units"];
+
+// The symbol and the mathjs unit of each counter units option. Ticks and RPM have no
+// mathjs unit.
+const CI_UNITS = {
+  Hz: { units: "Hz", unit: "Hz" },
+  Seconds: { units: "s", unit: "s" },
+  Ticks: { units: "ticks" },
+  "m/s": { units: "m/s", unit: "m/s" },
+  "in/s": { units: "in/s", unit: "in/s" },
+  RPM: { units: "RPM" },
+  "Radians/s": { units: "rad/s", unit: "rad/s" },
+  "Degrees/s": { units: "°/s", unit: "deg/s" },
+  Meters: { units: "m", unit: "m" },
+  Inches: { units: "in", unit: "in" },
+  Degrees: { units: "°", unit: "deg" },
+  Radians: { units: "rad", unit: "rad" },
+} as const satisfies Record<CIUnits, RangeUnits>;
 
 // Every fixed symbol but strain is a mathjs unit.
 const fixedUnits = (units: string | undefined): RangeUnits => ({
@@ -105,11 +109,21 @@ export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
 
 /**
+ * @returns the units of a counter input channel's range, which is in the units of the
+ * reading, before any scale.
+ */
+export const ciRangeUnits = (
+  channel: Extract<CIChannel, { range: unknown }>,
+): RangeUnits =>
+  // The range of a duty cycle channel is the frequency of the signal.
+  channel.type === "ci_duty_cycle" ? CI_UNITS.Hz : CI_UNITS[channel.units];
+
+/**
  * @returns the symbol of the units a counter input channel reads in. Undefined for an
  * edge count and a duty cycle, which are plain numbers.
  */
 export const ciReadingUnits = (channel: CIChannel): string | undefined =>
-  "units" in channel ? CI_UNIT_SYMBOLS[channel.units] : undefined;
+  "units" in channel ? CI_UNITS[channel.units].units : undefined;
 
 type RangesField =
   "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
