@@ -111,6 +111,37 @@ var _ = Describe("Conversion", func() {
 		Entry("a unit and no text", "psi", "", false),
 	)
 
+	DescribeTable("Between",
+		func(from, to string) {
+			Expect(MustBeOK(unit.Between(from, to))).
+				To(Equal(MustBeOK(unit.NewConversion(find(from), find(to)))))
+		},
+		Entry("two units of one quantity", "psi", "bar"),
+		Entry("two spellings of one unit", "um", " µm "),
+	)
+
+	DescribeTable("Between that returns false",
+		func(from, to string) {
+			_, ok := unit.Between(from, to)
+			Expect(ok).To(BeFalse())
+			_, ok = unit.Between(to, from)
+			Expect(ok).To(BeFalse())
+		},
+		Entry("for units of two quantities", "psi", "V"),
+		Entry("for a text that names no unit", "psi", "widgets"),
+		Entry("for no text", "psi", ""),
+	)
+
+	It("Should be the identity only between two units of one size", func() {
+		for _, u := range unit.Units() {
+			Expect(MustBeOK(unit.Between(u.Symbol, u.Symbol)).Identity()).
+				To(BeTrue(), u.Symbol)
+		}
+		Expect(MustBeOK(unit.Between("hPa", "mbar")).Identity()).To(BeTrue())
+		Expect(MustBeOK(unit.Between("psi", "bar")).Identity()).To(BeFalse())
+		Expect(MustBeOK(unit.Between("degC", "K")).Identity()).To(BeFalse())
+	})
+
 	It("Should change no value between two units of one size", func() {
 		value := 0.1 + 0.2
 		for _, u := range unit.Units() {
