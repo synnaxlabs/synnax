@@ -72,5 +72,8 @@ func (s *Service) sourceChannels(
 	a Arc,
 ) ([]channel.Key, error) {
 	named, err := s.namedBy(ctx, snap, a, make(set.Set[Key]))
-	return lo.Union(heldChannels{params: s.params}.all(a.Base()), named), err
+	if err != nil {
+		return nil, err
+	}
+	return lo.Union(heldChannels{params: s.params}.all(a.Base()), named), nil
 }
