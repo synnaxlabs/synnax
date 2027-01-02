@@ -114,10 +114,10 @@ describe("queries", () => {
         });
         await client.statuses.delete(owned.key);
         const local = createTestClient();
-        await local.racks.retrieve(testRack.key);
         const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-        // The cache fetches its racks again when its change stream goes live.
+        // A read in flight when the change stream goes live fetches its rack again.
         await waitForCacheCurrent(local);
+        await local.racks.retrieve(testRack.key);
         const send = spyOnSend(local);
         const render = async () =>
           await renderHookSuspended(() => Rack.use({ key: testRack.key }), {
