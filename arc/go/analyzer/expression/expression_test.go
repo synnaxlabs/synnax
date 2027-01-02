@@ -1162,6 +1162,31 @@ var _ = Describe("Expressions", func() {
 		)
 	})
 
+	DescribeTable("Should give a caller the channel that it passes to a chan parameter",
+		func(specCtx SpecContext, arg string) {
+			ast := MustSucceed(parser.Parse(`
+			func write(x f32, c chan f32) {
+				c = x
+			}
+			func f() {
+				write(1.0, ` + arg + `)
+			}`))
+			ctx := context.NewRoot(specCtx, ast, NewRoot(nil, symbol.Symbol{
+				Name: "ch",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   10,
+			}))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+			Expect(fn.Channels.Write).To(Equal(map[uint32]string{10: "ch"}))
+		},
+		Entry("a name", "ch"),
+		Entry("a name in parentheses", "(ch)"),
+		Entry("a name in two parentheses", "((ch))"),
+	)
+
 	Describe("Optional Parameter Function Calls", func() {
 		DescribeTable("valid optional parameter calls",
 			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
