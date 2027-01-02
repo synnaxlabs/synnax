@@ -335,7 +335,8 @@ export class Store {
     this.parts.forEach(({ name }, key) => {
       const { holder } = this.get(key);
       if (holder == null) return;
-      const id = `${holder.key} ${holder.absolute}`;
+      // This view can have more than one writer, each with a subject of its own.
+      const id = `${holder.mine ? "" : holder.key} ${holder.absolute}`;
       const group = groups.get(id);
       if (group == null) {
         groups.set(id, { holder, items: [{ key, name }] });
@@ -346,7 +347,7 @@ export class Store {
     });
     return [...groups.values()].sort(({ holder: a }, { holder: b }) => {
       if (a.mine !== b.mine) return a.mine ? -1 : 1;
-      if (a.key === b.key) return Number(a.absolute) - Number(b.absolute);
+      if (a.mine || a.key === b.key) return Number(a.absolute) - Number(b.absolute);
       return compare.text(a.name, b.name) || compare.text(a.key, b.key);
     });
   }
