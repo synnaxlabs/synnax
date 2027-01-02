@@ -1958,6 +1958,7 @@ var _ = Describe("Construction validation", func() {
 		Entry("min", "min"),
 		Entry("max", "max"),
 		Entry("derivative", "derivative"),
+		Entry("moving_avg", "moving_avg"),
 	)
 	createWith := func(
 		ctx SpecContext,
@@ -1994,6 +1995,7 @@ var _ = Describe("Construction validation", func() {
 		Entry("avg", "avg"),
 		Entry("min", "min"),
 		Entry("max", "max"),
+		Entry("moving_avg", "moving_avg"),
 	)
 	It("Should not take the derivative of a string", func(ctx SpecContext) {
 		Expect(createWith(ctx, "derivative", types.Param{

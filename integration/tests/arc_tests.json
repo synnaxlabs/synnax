@@ -184,6 +184,10 @@
       "sequence_name": "stl",
       "tests": [
         { "case": "arc/stl_math", "parameters": { "rack_key": [65537, 65538] } },
+        {
+          "case": "arc/stl_moving_avg",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
         { "case": "arc/stl_ranges", "parameters": { "rack_key": [65537, 65538] } },
         { "case": "arc/stl_status", "parameters": { "rack_key": [65537, 65538] } },
         { "case": "arc/stl_string", "parameters": { "rack_key": [65537, 65538] } },

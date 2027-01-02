@@ -464,7 +464,7 @@ func consultTrigger[T antlr.ParserRuleContext](
 		mismatch := codes.TypeMismatch.Atf(
 			ctx.AST,
 			"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
-			upstreamType,
+			ctx.Constraints.ApplySubstitutions(upstreamType),
 			name,
 			target,
 			targetParam.Type,

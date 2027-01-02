@@ -17,6 +17,7 @@ import (
 	stdstrings "strings"
 	"uuid"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -334,7 +335,11 @@ const colorIndex = 2
 
 // analyzeCreateArguments validates the color argument across both call forms: it binds
 // by name ("color") or, when positional, by index.
-func analyzeCreateArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {
+func analyzeCreateArguments(
+	diags *diagnostics.Diagnostics,
+	_ antlr.ParserRuleContext,
+	args []symbol.Argument,
+) {
 	for _, arg := range args {
 		if arg.Name == "color" || (arg.Name == "" && arg.Index == colorIndex) {
 			checkColorLiteral(diags, arg.Expr)
