@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1089,6 +1089,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		LinkRetrieve: unary[link.RetrieveRequest, link.RetrieveResponse](
 			router,
 			"/api/v1/link/retrieve",
+		),
+		LinkTrafficRetrieve: unary[link.RetrieveTrafficRequest, link.RetrieveTrafficResponse](
+			router,
+			"/api/v1/link/traffic/retrieve",
 		),
 		LinkDispatch: unary[link.DispatchRequest, struct{}](
 			router,

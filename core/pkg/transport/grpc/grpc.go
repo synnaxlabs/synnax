@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -403,6 +403,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// LINK
 	t.LinkCreate = noop.UnaryServer[link.CreateRequest, link.CreateResponse]{}
+	t.LinkTrafficRetrieve = noop.UnaryServer[link.RetrieveTrafficRequest, link.RetrieveTrafficResponse]{}
 	t.LinkRetrieve = noop.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]{}
 	t.LinkDispatch = noop.UnaryServer[link.DispatchRequest, struct{}]{}
 	t.LinkDelete = noop.UnaryServer[link.DeleteRequest, struct{}]{}
