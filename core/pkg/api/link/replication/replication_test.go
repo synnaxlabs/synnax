@@ -352,7 +352,7 @@ var _ = Describe("Service", func() {
 					replication.SetPayload{
 						Path: []string{"samples"},
 						Value: replication.Samples{Variant: replication.ReducedSamples{
-							Every: 10, Aggregation: telem.AggregationAverage,
+							Rate: 10, Aggregation: telem.AggregationAverage,
 						}},
 					},
 				)},
