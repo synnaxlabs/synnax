@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -189,8 +189,8 @@ class Client:
         :returns: The plan that was applied.
         :raises PlanChangedError: If the plan is no longer the same, before any write.
         :raises ValidationError: If a line of the plan needs a pick, if a record that
-            holds a deleted one refuses the delete, or if the plan has neither a project
-            nor new_project.
+            holds a deleted one refuses the delete, or if the plan has the folder of a
+            project and neither a project nor new_project.
         :raises AccessDenied: If the caller cannot make each change.
         """
         req = impact.PullApplyRequest.model_validate(
