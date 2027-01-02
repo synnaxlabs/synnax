@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"unsafe"
 
 	"github.com/synnaxlabs/x/errors"
-	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
 )
 
@@ -172,7 +171,7 @@ func (r *Reader) Int8() (int8, error) {
 	if err != nil {
 		return 0, err
 	}
-	return xmath.Reinterpret[int8](v), nil
+	return int8(v), nil
 }
 
 // Int16 reads a signed 16-bit integer.
@@ -181,7 +180,7 @@ func (r *Reader) Int16() (int16, error) {
 	if err != nil {
 		return 0, err
 	}
-	return xmath.Reinterpret[int16](v), nil
+	return int16(v), nil
 }
 
 // Int32 reads a signed 32-bit integer.
@@ -190,7 +189,7 @@ func (r *Reader) Int32() (int32, error) {
 	if err != nil {
 		return 0, err
 	}
-	return xmath.Reinterpret[int32](v), nil
+	return int32(v), nil
 }
 
 // Int64 reads a signed 64-bit integer.
@@ -199,7 +198,7 @@ func (r *Reader) Int64() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return xmath.Reinterpret[int64](v), nil
+	return int64(v), nil
 }
 
 // Float32 reads a 32-bit float.
