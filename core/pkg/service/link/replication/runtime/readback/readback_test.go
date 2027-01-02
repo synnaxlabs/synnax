@@ -222,7 +222,6 @@ var _ = Describe("Run", func() {
 			})
 		}
 		cfg.BeforeStore = func(tr telem.TimeRange, channels channel.Keys) {
-			defer GinkgoRecover()
 			for _, key := range channels {
 				for _, second := range here.Stored(ctx, key) {
 					at := telem.TimeStamp(second) * telem.SecondTS
@@ -233,7 +232,9 @@ var _ = Describe("Run", func() {
 		}
 		Expect(readback.Run(ctx, cfg)).To(BeZero())
 		for _, key := range keys {
-			for _, second := range here.Stored(ctx, key) {
+			seconds := here.Stored(ctx, key)
+			Expect(seconds).To(HaveExactElements(int64(1), int64(2), int64(60)))
+			for _, second := range seconds {
 				at := telem.TimeStamp(second) * telem.SecondTS
 				Expect(holds(key, at)).To(BeTrue())
 			}

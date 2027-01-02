@@ -352,7 +352,7 @@ func (s *lateSender) ask(ctx context.Context, spans []*span) (bool, error) {
 		held := answers[i]
 		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
 		sp.asked, sp.held = true, held
-		s.cfg.AskFirst.drop(sp.Channel, sp.TimeRange)
+		s.cfg.AskFirst.drop(sp.Channel, sp.ranges)
 		if !s.replaces(sp.Channel) {
 			sp.ranges = without(sp.ranges, held)
 		}

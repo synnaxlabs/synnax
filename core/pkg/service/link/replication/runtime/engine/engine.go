@@ -121,9 +121,9 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Asked *Asked
-	// AskFirst holds the times for which the Engine asks what the other Core holds
-	// before it sends late samples of copies of every sample. For the others it asks
-	// only once that Core refused them.
+	// AskFirst holds the times at which the Engine asks what the other Core holds
+	// before it sends late samples to a copy of every sample. At other times it asks
+	// only for a copy that it replaces, or once that Core refused the samples.
 	//
 	// [REQUIRED]
 	AskFirst *AskFirst
