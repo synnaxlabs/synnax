@@ -189,7 +189,8 @@ keeps the select.
   the input, and the text widens no input. A long reason, such as why the TLS proxy did
   not start, can go under the whole row. Some older rows still show the error on hover.
   Do not copy them. A grid shows the errors of its cells in one line under it: see
-  "Table input".
+  "Table input". A list with compact rows does the same at its bottom: see "Record
+  tables" in `lists.md`.
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.

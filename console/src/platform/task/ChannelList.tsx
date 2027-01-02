@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -145,6 +145,12 @@ const ContextMenu = <C extends Channel>({
   );
 };
 
+/** Names the fields of the rows that show no help text, for the line under the list. */
+export type RowErrors<C extends Channel> = Pick<
+  Form.RowsProps<C>,
+  "rowName" | "fields"
+>;
+
 export interface ChannelListItemProps extends List.ItemProps<string> {
   /** The item shows a tare button for a float channel. */
   tareable?: boolean;
@@ -160,6 +166,8 @@ export interface ChannelListProps<C extends Channel>
     Pick<Haul.UseDropTargetReturn, "data-droppable" | "data-drag-over"> {
   emptyContent: ReactElement;
   header: ReactNode;
+  /** Shows the first error of the rows' fields in a line under the list. */
+  rowErrors?: RowErrors<C>;
   /** Pinned below the list; a create action in the list's own idiom. */
   footer?: ReactNode;
   listItem: Component.RenderProp<ChannelListItemProps>;
@@ -196,6 +204,7 @@ export const ChannelList = <C extends Channel>({
   checkable = false,
   columns,
   ports,
+  rowErrors,
   ...rest
 }: ChannelListProps<C>) => {
   const { onSelect, path, data, tareable = false } = rest;
@@ -208,7 +217,7 @@ export const ChannelList = <C extends Channel>({
     if (headingsRef.current != null)
       headingsRef.current.scrollLeft = e.currentTarget.scrollLeft;
   };
-  const content = (
+  const list = (
     <Flex.Box
       className={CSS.B("channel-list")}
       empty
@@ -280,9 +289,20 @@ export const ChannelList = <C extends Channel>({
           <Text.Text level="small">{status.message}</Text.Text>
         </Note.Note>
       )}
+      {rowErrors != null && (
+        <Form.RowErrorLine className={CSS.BE("channel-list", "errors")} />
+      )}
       {footer}
     </Flex.Box>
   );
+  const content =
+    rowErrors == null ? (
+      list
+    ) : (
+      <Form.Rows path={path} {...rowErrors}>
+        {list}
+      </Form.Rows>
+    );
   if (columns == null) return content;
   return <List.Columns columns={columns}>{content}</List.Columns>;
 };

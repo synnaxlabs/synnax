@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,6 +47,7 @@ interface HarnessProps {
   onDuplicate?: (channels: Task.Channel[], keys: string[]) => void;
   tareable?: boolean;
   ports?: ReactNode;
+  rowErrors?: Task.RowErrors<Task.Channel>;
 }
 
 const Harness = ({
@@ -55,6 +56,7 @@ const Harness = ({
   onDuplicate,
   tareable,
   ports,
+  rowErrors,
 }: HarnessProps) => {
   const { data, remove } = Form.useFieldList(path.config.channels);
   return (
@@ -70,6 +72,7 @@ const Harness = ({
       onDuplicate={onDuplicate}
       tareable={tareable}
       ports={ports}
+      rowErrors={rowErrors}
     />
   );
 };
@@ -138,6 +141,27 @@ describe("ChannelList", () => {
       ).toBeTruthy();
     },
   );
+
+  it("should show the first error of the rows under the channels", async () => {
+    const { form } = await renderInTaskForm(
+      <Harness
+        rowErrors={{ rowName: ({ key }) => `ai_${key}`, fields: { disabled: "" } }}
+      />,
+      { values: twoChannels },
+    );
+    const last = (await screen.findAllByRole("option")).at(-1);
+    assertDefined(last, "no channel option");
+    act(() =>
+      form.current?.setStatus(path.config.channels.b.disabled, {
+        variant: "error",
+        message: "Port taken",
+      }),
+    );
+    const line = await screen.findByText("ai_b: Port taken");
+    expect(
+      last.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 
   it("should select the clicked channel", async () => {
     const onSelect = vi.fn();

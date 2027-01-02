@@ -117,6 +117,11 @@ export interface ItemProps extends Flex.BoxProps {
   padHelpText?: boolean;
   status?: Status.Variant;
   showHelpText?: boolean;
+  /**
+   * The id of a text outside the item that shows the message, such as an
+   * {@link ErrorLine}. An item with no help text then shows it in no tooltip.
+   */
+  messageID?: string;
 }
 
 const maybeDefaultAlignment = (
@@ -148,23 +153,24 @@ export const Item = ({
   padHelpText = false,
   status,
   showHelpText = true,
+  messageID,
   ...rest
 }: ItemProps): ReactNode => {
   const dir = Flex.parseDirection(direction, x, y, false);
   const labelID = useId();
-  const messageID = `${labelID}-help`;
+  const helpID = `${labelID}-help`;
   const labelShown = showLabel && primitive.isNonZero(label);
   const value: ItemContextValue = {
     labelID: labelShown ? labelID : undefined,
     status,
     message: helpText,
-    messageID: showHelpText ? messageID : undefined,
+    messageID: showHelpText ? helpID : messageID,
     helpTextHidden: !showHelpText,
   };
   if (!labelShown && !showHelpText)
     return <ItemContext value={value}>{children}</ItemContext>;
   const help = showHelpText && (padHelpText || primitive.isNonZero(helpText)) && (
-    <HelpText id={messageID} variant={status}>
+    <HelpText id={helpID} variant={status}>
       {helpText}
     </HelpText>
   );
