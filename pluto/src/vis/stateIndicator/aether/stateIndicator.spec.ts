@@ -63,6 +63,12 @@ describe("stateIndicator/aether/StateIndicator", () => {
       },
     );
 
+    it("should match an option by the shortest text of its float32", () => {
+      const options = [{ key: "vent", value: 14.6959488 }];
+      const { h } = setup({ sourceValue: 14.695949, options });
+      expect(h.state).toMatchObject({ key: "vent", unmatched: false });
+    });
+
     it("should prefer the option that is exactly the source value", () => {
       const sourceValue = Math.fround(4.2);
       const options = [

@@ -115,8 +115,17 @@ describe("Cell.changeConfig", () => {
       ...Cell.changeConfig(CONFIGS[from], to),
     };
     const moved = new Set(["variant", "channel", "stateChannel", "fillColor"]);
+    if (from === "readout" && to === "select") moved.add("units");
     for (const [field, value] of Object.entries(CONFIGS[from]))
       if (field in changed && !moved.has(field)) expect(changed[field]).toEqual(value);
+  });
+
+  it.each([
+    ["without names", null, "psi"],
+    ["with names, which ignores them", KEY, ""],
+  ])("should give a select the units of a readout %s", (_, enumeration, units) => {
+    const readout = parse({ variant: "readout", units: "psi", enumeration });
+    expect(Cell.changeConfig(readout, "select").units).toBe(units);
   });
 
   it.each(PAIRS)("should keep a control color from a %s to a %s only", (from, to) => {
