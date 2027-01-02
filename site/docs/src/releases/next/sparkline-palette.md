@@ -6,4 +6,4 @@ section: minor
   show, the search palette now shows its newest value, a small plot of its last 2
   minutes of data, and what writes and reads it. Press **Ctrl+P** (**Cmd+P** on macOS)
   and type part of a name. See
-  [finding a channel](/reference/channels/find#find-a-channel-in-the-console).
+  [finding a channel](/reference/channels/find?client=console#by-name-or-key).
