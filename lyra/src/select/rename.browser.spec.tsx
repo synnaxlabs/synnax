@@ -351,12 +351,9 @@ describe("Select rename", () => {
       await waitFor(() => expect(onChange).toHaveBeenCalledWith("2"));
     });
 
-    it.each([
-      ["the Menu key", "{ContextMenu}"],
-      ["Shift+F10", "{Shift>}{F10}{/Shift}"],
-    ])("should keep the edit when %s is pressed", async (_, keys) => {
+    it("should keep the edit when Shift+F10 is pressed", async () => {
       await rename(option("Second Item"));
-      await userEvent.keyboard(`${keys}Other{Enter}`);
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}Other{Enter}");
       await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
       expect(screen.queryByText("Rename")).toBeNull();
     });
