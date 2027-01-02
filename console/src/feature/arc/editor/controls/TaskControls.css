@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -56,7 +56,7 @@
             flex-basis: auto;
         }
 
-        > .console-task-controls__actions {
+        &.console-task-controls--expanded > .console-task-controls__actions {
             flex-shrink: 0;
         }
 
@@ -78,6 +78,14 @@
 /* The default Driver name, Node 1 Embedded Driver, fits in the list at every width. */
 .console-rack-select__dialog {
     min-width: min(40rem, var(--pluto-dialog-available-width, 100vw));
+}
+
+/* The actions are under the status at this width, so they keep their height. Beside it,
+   they shrink, so the stop button stays in view. */
+@container (max-width: 600px) {
+    .console-arc .console-arc-editor__controls > .console-task-controls__actions {
+        flex-shrink: 0;
+    }
 }
 
 /* Below this width the rack name needs the room, so the performance select, auto start,

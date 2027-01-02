@@ -132,7 +132,9 @@
   opens on the bank of the channel's port, and the Ports view shows every bank.
 - As the Arc task controls get narrow, the Driver name keeps its space longest. Below
   450 px, the performance select, auto start, and redeploy show only their icons. Below
-  280 px, the Driver select shows only its icon too.
+  280 px, the Driver select shows only its icon too. Above 600 px, while the status is
+  collapsed, the actions are beside it, and there only the Driver select shrinks. It
+  never gets narrower than it is just above 450 px, where the others show their labels.
 - The Arc task controls show the Driver, performance, and auto start as task-wide
   settings: they stay, read-only, for a user who cannot command the task.
 

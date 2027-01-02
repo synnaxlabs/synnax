@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import {
   awaitCommand,
   clickRedeploy,
   expectRedeployTooltip,
+  getControlsFrame,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
@@ -34,6 +35,7 @@ import {
   createConsoleWrapper,
   findDialogTrigger,
   findDialogTriggerByText,
+  findIconButton,
   getIconButton,
   pickOption,
   queryIcon,
@@ -96,6 +98,24 @@ describe("TaskControls", () => {
     await waitFor(() =>
       expect(getIconButton(container, "play").getAttribute("aria-disabled")).toBeNull(),
     );
+  });
+
+  it("should keep the start button in view at every width", async () => {
+    const a = await createAutomation();
+    await client.arcs.updateTask(a.key, { rack: (await createArcRack()).key });
+    const { container } = await renderControls(a.key);
+    const play = await findIconButton(container, "play");
+    const bar = getControlsFrame(container);
+    const pane = bar.parentElement;
+    if (pane == null) throw new Error("the controls have no pane");
+    pane.classList.add("console-arc");
+    // 601 is the least width with the actions beside the status.
+    [320, 600, 601, 621, 900].forEach((width) => {
+      pane.style.width = `${width}px`;
+      expect(pane.getBoundingClientRect().width).toBe(width);
+      const { right } = play.getBoundingClientRect();
+      expect(right, `at ${width} px`).toBeLessThan(bar.getBoundingClientRect().right);
+    });
   });
 
   it("should start the arc from the play button", async () => {
