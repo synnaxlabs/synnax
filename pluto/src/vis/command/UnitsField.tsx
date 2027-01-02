@@ -17,16 +17,14 @@ import { Unit } from "@/unit";
 const path = deep.path<{ commandChannel: channel.Key; units: string }>();
 
 /** UnitsField edits the unit of a command. */
-export const UnitsField = (
-  props: Pick<Unit.FieldProps<Unit.Settings>, "optional">,
-): ReactElement => {
+export const UnitsField = ({ optional }: { optional?: boolean }): ReactElement => {
   const { value, onChange } = Form.useField(path);
   return (
     <Unit.Field
-      {...props}
       channel={value.commandChannel}
       settings={value}
       onChange={onChange}
+      optional={optional}
     />
   );
 };
