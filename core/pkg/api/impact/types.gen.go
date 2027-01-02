@@ -14,6 +14,7 @@ package impact
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // ChangeType is the "type" value that selects a variant of Change.
 type ChangeType string
@@ -947,6 +950,9 @@ type PullPlanRequest struct {
 // schema constraints.
 func (p PullPlanRequest) Validate() error {
 	v := validate.New()
+	if p.Commit != nil {
+		v.Ternary("commit", !validatePattern0.MatchString(string(*p.Commit)), "must be a full commit hash")
+	}
 	for i := range p.Picks {
 		v.Exec(func() error { return validate.PathedError(p.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
 	}
@@ -990,5 +996,80 @@ type PullPlan struct {
 func (p PullPlan) Validate() error {
 	v := validate.New()
 	v.Exec(p.UnitPlan.Validate)
+	return v.Error()
+}
+
+// RestorePlanRequest asks what a restore of one unit does. A restore takes the records
+// of a unit back to how a commit has them.
+type RestorePlanRequest struct {
+	// Project is the project to restore. Absent restores the Global tier, or with the
+	// folder of a project, makes a new project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Folder is the folder of the unit at the commit from the root of the repository,
+	// as the configuration of a range holds it. The Global tier can have an empty one.
+	// Absent lets the Core find the folder below the one that it follows.
+	Folder *string `json:"folder,omitzero" msgpack:"folder,omitempty"`
+	// Commit is the hash of the commit to restore. The branch does not need to hold it.
+	Commit string `json:"commit" msgpack:"commit"`
+	// NewProject makes a new project for the folder of a project when the request names
+	// none. Without it, the apply then refuses.
+	NewProject bool `json:"new_project" msgpack:"new_project"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.UnitPick `json:"picks" msgpack:"picks"`
+	// HolderPicks maps the text form of a record that holds a deleted record to the
+	// pick for it.
+	HolderPicks map[string]serviceimpact.Effect `json:"holder_picks" msgpack:"holder_picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RestorePlanRequest) Validate() error {
+	v := validate.New()
+	v.Ternary("commit", !validatePattern0.MatchString(string(r.Commit)), "must be a full commit hash")
+	for i := range r.Picks {
+		v.Exec(func() error { return validate.PathedError(r.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// RestoreApplyRequest restores one unit, and commits the files that change.
+type RestoreApplyRequest struct {
+	RestorePlanRequest
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RestoreApplyRequest) Validate() error {
+	v := validate.New()
+	v.Exec(r.RestorePlanRequest.Validate)
+	return v.Error()
+}
+
+// RestorePlan is what the restore of one unit does.
+type RestorePlan struct {
+	serviceimpact.UnitPlan
+	// Folder is the folder that the Core read at the commit, from the root of the
+	// repository.
+	Folder string `json:"folder" msgpack:"folder"`
+	// Commit is the hash of the commit that the restore applies.
+	Commit string `json:"commit" msgpack:"commit"`
+	// BaseCommit is the commit that the unit last applied, which tells what changed
+	// since. Absent for a unit that applied none.
+	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
+	// LostEdits is how many lines take back an edit that no commit holds. To keep the
+	// edits in Git, commit them first.
+	LostEdits uint32 `json:"lost_edits" msgpack:"lost_edits"`
+	// Restored is the hash of the commit that the restore made. Absent in a plan, and
+	// when no file on the branch changed.
+	Restored *string `json:"restored,omitzero" msgpack:"restored,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RestorePlan) Validate() error {
+	v := validate.New()
+	v.Exec(r.UnitPlan.Validate)
 	return v.Error()
 }

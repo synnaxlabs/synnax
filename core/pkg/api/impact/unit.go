@@ -69,6 +69,27 @@ type unitRequest struct {
 	picks       []impact.UnitPick
 	holderPicks map[string]impact.Effect
 	token       string
+	// restore calls apply, the plan or the apply of unit, in tx, and commits what it
+	// changed. It returns what apply returned. Nil for a unit that is no restore.
+	restore func(
+		ctx context.Context,
+		tx gorp.Tx,
+		allowed bind.Retrievable,
+		apply func() (session.UnitResult, error),
+	) (session.UnitResult, error)
+}
+
+// do calls apply in tx as r asks.
+func (r unitRequest) do(
+	ctx context.Context,
+	tx gorp.Tx,
+	allowed bind.Retrievable,
+	apply func() (session.UnitResult, error),
+) (session.UnitResult, error) {
+	if r.restore == nil {
+		return apply()
+	}
+	return r.restore(ctx, tx, allowed, apply)
 }
 
 // Named implements bind.Named: the subject needs retrieve on the project.
@@ -140,6 +161,7 @@ func optionsOf(
 		Token:       req.token,
 		Retrievable: allowed,
 		Allows:      rights.Allows,
+		Restore:     req.restore != nil,
 	}
 	if subject := auth.GetSubject(ctx); subject.Type == resource.TypeUser {
 		key, err := user.KeyFromResourceID(subject)
@@ -188,7 +210,14 @@ func (s *Service) planUnit(
 		if err = s.checkFolder(ctx, tx, rights, req); err != nil {
 			return impact.UnitPlan{}, err
 		}
-		res, err := s.cfg.Applier.Plan(ctx, tx, req.unit, opts)
+		res, err := req.do(
+			ctx,
+			tx,
+			opts.Retrievable,
+			func() (session.UnitResult, error) {
+				return s.cfg.Applier.Plan(ctx, tx, req.unit, opts)
+			},
+		)
 		return res.UnitPlan, redactUnit(ctx, err, opts.Retrievable)
 	})
 }
@@ -245,14 +274,17 @@ func (s *Service) applyUnit(
 			if err = s.checkFolder(ctx, tx, rights, req); err != nil {
 				return impact.UnitPlan{}, err
 			}
-			res, err := s.cfg.Applier.Apply(ctx, tx, req.unit, opts)
-			if err != nil {
-				return impact.UnitPlan{}, err
-			}
-			if stops = res.Stops; len(stops) > 0 && !stopped {
-				return impact.UnitPlan{}, errStopFirst
-			}
-			return res.UnitPlan, nil
+			res, err := req.do(ctx, tx, visible, func() (session.UnitResult, error) {
+				res, err := s.cfg.Applier.Apply(ctx, tx, req.unit, opts)
+				if err != nil {
+					return session.UnitResult{}, err
+				}
+				if stops = res.Stops; len(stops) > 0 && !stopped {
+					return session.UnitResult{}, errStopFirst
+				}
+				return res, nil
+			})
+			return res.UnitPlan, err
 		}
 		write := bind.WriteRights(binder, apply)
 		plan, err := write(ctx, req)

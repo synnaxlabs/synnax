@@ -17,6 +17,12 @@ import { PushStreamer } from "@/testutil";
 
 const PROJECT = "3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11";
 const COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e";
+const NOT_FULL_HASHES = [
+  ["the short form", COMMIT.slice(0, 10)],
+  ["capitals", COMMIT.toUpperCase()],
+  ["a space", `${COMMIT} `],
+  ["no text", ""],
+];
 
 // The test Core has no Git host, so these specs answer the requests. Each request and
 // response passes its schema, as it does on the wire.
@@ -189,5 +195,108 @@ describe("git.Client", () => {
       );
       expect(requests).toEqual([]);
     });
+
+    it.each(NOT_FULL_HASHES)(
+      "should refuse %s of a hash before any request",
+      async (_, commit) => {
+        const { client, requests } = answering(PLAN);
+        await expect(client.planPull({ commit })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        await expect(client.pull({ commit }, { token: "5e" })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        expect(requests).toEqual([]);
+      },
+    );
+  });
+
+  describe("restore", () => {
+    const PLAN: impact.RestorePlan = {
+      project: PROJECT,
+      lines: [],
+      holders: { entries: [], kept: 0, token: "", records: [] },
+      token: "5e",
+      folder: "config/projects/rig",
+      commit: COMMIT,
+      baseCommit: COMMIT,
+      lostEdits: 2,
+    };
+    const PICKS: impact.UnitPick[] = [{ path: "logs/events.json", choice: "keep" }];
+    const HOLDER: impact.Pick = {
+      record: { type: "schematic", key: PROJECT },
+      effect: "delete",
+    };
+    const GLOBAL = { commit: COMMIT, newProject: false, picks: [], holderPicks: {} };
+
+    it.each<[string, git.Restore, object]>([
+      ["the Global tier with no options", { commit: COMMIT }, GLOBAL],
+      [
+        "a project",
+        { commit: COMMIT, project: PROJECT },
+        { ...GLOBAL, project: PROJECT },
+      ],
+      [
+        "the root of the repository",
+        { commit: COMMIT, folder: "" },
+        { ...GLOBAL, folder: "" },
+      ],
+      [
+        "a folder into a new project",
+        { commit: COMMIT, folder: "config/projects/rig", newProject: true },
+        { ...GLOBAL, folder: "config/projects/rig", newProject: true },
+      ],
+    ])("should plan a restore of %s", async (_, restore, req) => {
+      const { client, requests } = answering(PLAN);
+      expect(await client.planRestore(restore)).toEqual(PLAN);
+      expect(requests).toEqual([["/impact/restore/plan", req]]);
+    });
+
+    it("should restore once with the token and the picks of the plan", async () => {
+      const done = { ...PLAN, restored: COMMIT };
+      const { client, requests, unaryNoRetry } = answering(done);
+      const restore = { project: PROJECT, commit: COMMIT };
+      const options = { picks: PICKS, holderPicks: [HOLDER] };
+      await client.planRestore(restore, options);
+      expect(await client.restore(restore, { ...options, token: "5e" })).toEqual(done);
+      const req = {
+        ...GLOBAL,
+        ...restore,
+        picks: PICKS,
+        holderPicks: { [`schematic:${PROJECT}`]: "delete" },
+      };
+      expect(requests).toEqual([
+        ["/impact/restore/plan", req],
+        ["/impact/restore/apply", { ...req, token: "5e" }],
+      ]);
+      expect(unaryNoRetry.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("should refuse two picks for one path before any request", async () => {
+      const { client, requests } = answering(PLAN);
+      const picks = [...PICKS, ...PICKS];
+      const restore = { commit: COMMIT };
+      await expect(client.planRestore(restore, { picks })).rejects.toThrow(
+        "two picks for the path logs/events.json",
+      );
+      await expect(client.restore(restore, { picks, token: "5e" })).rejects.toThrow(
+        "two picks for the path logs/events.json",
+      );
+      expect(requests).toEqual([]);
+    });
+
+    it.each(NOT_FULL_HASHES)(
+      "should refuse %s of a hash before any request",
+      async (_, commit) => {
+        const { client, requests } = answering(PLAN);
+        await expect(client.planRestore({ commit })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        await expect(client.restore({ commit }, { token: "5e" })).rejects.toThrow(
+          "must be a full commit hash",
+        );
+        expect(requests).toEqual([]);
+      },
+    );
   });
 });

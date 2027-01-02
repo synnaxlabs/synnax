@@ -62,9 +62,42 @@ class PullPlan:
     _request: impact.PullPlanRequest = field(repr=False)
 
 
+@dataclass(frozen=True)
+class RestorePlan:
+    """What the restore of one unit does. A unit is one project, or the Global tier.
+
+    Attributes:
+        folder: Is the folder of the unit that the Core read at the commit, from the
+            root of the repository.
+        project: Is the key of the project. None for the Global tier, and for a project
+            that the restore makes.
+        commit: Is the hash of the commit whose files the restore applies.
+        base_commit: Is the hash of the commit that the unit applied last, or None.
+        lost_edits: Is how many lines take back an edit that no commit holds. To keep
+            the edits in Git, commit them first.
+        restored: Is the hash of the commit that the restore made. None in a plan, and
+            when no file on the branch changed.
+        lines: Are the differences between the files and the Core, sorted by path. A
+            line with no choice needs a pick before a restore.
+        holders: Is the plan of the deletes, with the records that hold the deleted
+            ones.
+    """
+
+    folder: str
+    project: project_.Key | None
+    commit: str
+    base_commit: str | None
+    lost_edits: int
+    restored: str | None
+    lines: list[impact.UnitLine]
+    holders: impact.Plan
+    _token: str = field(repr=False)
+    _request: impact.RestorePlanRequest = field(repr=False)
+
+
 class Client:
-    """The clients of the Git resources in a Core, its commits, and its pushes to and
-    pulls from its Git remote.
+    """The clients of the Git resources in a Core, its commits, its pushes to and pulls
+    from its Git remote, and its restores of old commits.
     """
 
     _no_read_timeout: UnaryClient
@@ -149,9 +182,9 @@ class Client:
         :param path: The folder to pull in the tree on the branch, such as
             ``"projects/stand 3"``. With none, the Core finds the folder of the project.
             With a path alone, the Core finds the project that the folder belongs to.
-        :param commit: The hash of the commit to pull, which the branch must hold. When
-            None, the Core fetches the branch and takes its head. To plan again with
-            picks, give the commit of the plan before.
+        :param commit: The full hash of the commit to pull, which the branch must hold.
+            When None, the Core fetches the branch and takes its head. To plan again
+            with picks, give the commit of the plan before.
         :param new_project: Whether the pull makes a new project when the Core has none
             that the files belong to.
         :param no_base: Whether to plan as if the unit never applied a commit: the plan
@@ -161,6 +194,7 @@ class Client:
         :raises ValidationError: If a file cannot be applied, if the commit is not on
             the branch, if the folder holds no project, or if two picks name one path or
             record.
+        :raises pydantic.ValidationError: If the commit is not a full hash.
         :raises PlanChangedError: If the unit applied or pushed a later commit of the
             branch than commit, since a pull never goes back.
         :raises NotFoundError: If the Core has no Git remote, if the project does not
@@ -206,6 +240,91 @@ class Client:
             candidates=res.candidates,
             commit=res.commit,
             base_commit=res.base_commit,
+            lines=res.lines,
+            holders=res.holders,
+            _token=res.token,
+            _request=req,
+        )
+
+    def plan_restore(
+        self,
+        commit: str,
+        *,
+        project: project_.Key | None = None,
+        folder: str | None = None,
+        new_project: bool = False,
+        picks: list[impact.UnitPick] | None = None,
+        holder_picks: list[impact.Pick] | None = None,
+    ) -> RestorePlan:
+        """Returns what a restore of one unit does with the picks. Writes nothing. A
+        restore takes the records of the unit back to how the commit has them. Each line
+        takes the old file by default, also over a change that no commit holds, and a
+        pick of ``"keep"`` leaves a record as it is. With neither a project nor a
+        folder, the unit is the Global tier.
+
+        :param commit: The full hash of the commit to restore, which the branch does not
+            need to hold.
+        :param project: The key of the project to restore.
+        :param folder: The folder of the unit at the commit from the root of the
+            repository, as the configuration of a range holds it. With none, the Core
+            finds the unit below the folder that it follows. The folder of a project
+            alone makes a new project.
+        :param new_project: Whether the restore makes a new project for the folder of a
+            project when there is no project key.
+        :param picks: The picks for the lines of the plan, at most one for each path.
+        :param holder_picks: The picks for the records that hold a deleted one.
+        :raises ValidationError: If a file cannot be applied, if the folder is not the
+            one of a unit, if two picks name one path or record, or if the caller is not
+            a user.
+        :raises pydantic.ValidationError: If the commit is not a full hash.
+        :raises PullFirst: If the branch has another change of a file that the restore
+            changes.
+        :raises NotFoundError: If the Core has no Git remote, if the project does not
+            exist, if the commit has no tree or no folder of the project, or if the Core
+            cannot get the commit or the one that the unit applied last.
+        :raises AccessDenied: If the caller cannot write the commit of the unit, or
+            cannot retrieve a record of the plan or one that it links to.
+        """
+        req = impact.RestorePlanRequest(
+            project=project,
+            folder=folder,
+            commit=commit,
+            new_project=new_project,
+            picks=_one_per_path(picks),
+            holder_picks=_wire_picks(holder_picks),
+        )
+        return self._send_restore("/impact/restore/plan", req)
+
+    def restore(self, plan: RestorePlan) -> RestorePlan:
+        """Takes the records of the unit back to the files of plan, with the picks that
+        the plan was made with, and commits the files that change with the caller as the
+        author, in one transaction. The commit stays in the Core until a push. A record
+        that comes back gets a new key. It deploys nothing: a running task goes on with
+        its old config. It stops a running task that it deletes.
+
+        :returns: The plan that was applied, with the hash of the commit.
+        :raises PlanChangedError: If the plan is no longer the same, before any write.
+        :raises ValidationError: If a line of the plan needs a pick, if a record that
+            holds a deleted one refuses the delete, or if the plan has the folder of a
+            project and neither a project nor new_project.
+        :raises PullFirst: If the branch has another change of a file that the restore
+            changes.
+        :raises AccessDenied: If the caller cannot make each change.
+        """
+        req = impact.RestoreApplyRequest.model_validate(
+            {**dict(plan._request), "token": plan._token}
+        )
+        return self._send_restore("/impact/restore/apply", req)
+
+    def _send_restore(self, target: str, req: impact.RestorePlanRequest) -> RestorePlan:
+        res = self._no_read_timeout.send(target, req, impact.RestorePlan)
+        return RestorePlan(
+            folder=res.folder,
+            project=res.project,
+            commit=res.commit,
+            base_commit=res.base_commit,
+            lost_edits=res.lost_edits,
+            restored=res.restored,
             lines=res.lines,
             holders=res.holders,
             _token=res.token,

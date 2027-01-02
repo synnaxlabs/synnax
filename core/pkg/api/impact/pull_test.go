@@ -512,6 +512,24 @@ var _ = Describe("Pull", func() {
 		Eventually(answered).Should(Receive(MatchError(context.Canceled)))
 	})
 
+	DescribeTable("Should refuse a commit that is not a full hash",
+		func(ctx SpecContext, commit string) {
+			// With no remote, a request that passes the check returns another error.
+			allow(ctx, resource.TypeCommit)
+			Expect(
+				plan(ctx, apiimpact.PullPlanRequest{Commit: &commit}),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("must be a full commit hash")),
+				))
+		},
+		Entry("the short form", "3b4fcf4924"),
+		Entry("with a space", " 3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"),
+		Entry("in capitals", "3B4FCF4924F0C1D2E3F405162738495A6B7C8D9E"),
+		Entry("none", ""),
+	)
+
 	It("Should fail when the Core has no remote", func(ctx SpecContext) {
 		allow(ctx, resource.TypeCommit)
 		Expect(plan(ctx, apiimpact.PullPlanRequest{})).Error().

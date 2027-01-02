@@ -296,6 +296,14 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/impact/pull/apply",
 		),
+		ImpactRestorePlan: unary[apiimpact.RestorePlanRequest, apiimpact.RestorePlan](
+			router,
+			"/api/v1/impact/restore/plan",
+		),
+		ImpactRestoreApply: unary[apiimpact.RestoreApplyRequest, apiimpact.RestorePlan](
+			router,
+			"/api/v1/impact/restore/apply",
+		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
 			channel.CountLimitedResponse,

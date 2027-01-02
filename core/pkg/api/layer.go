@@ -200,6 +200,16 @@ type Transport struct {
 		apiimpact.PullApplyRequest,
 		apiimpact.PullPlan,
 	]
+	// ImpactRestorePlan returns what a restore of a unit from a commit would do.
+	ImpactRestorePlan freighter.UnaryServer[
+		apiimpact.RestorePlanRequest,
+		apiimpact.RestorePlan,
+	]
+	// ImpactRestoreApply restores a unit from a commit with the caller's picks.
+	ImpactRestoreApply freighter.UnaryServer[
+		apiimpact.RestoreApplyRequest,
+		apiimpact.RestorePlan,
+	]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -881,6 +891,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactUnitApply,
 		t.ImpactPullPlan,
 		t.ImpactPullApply,
+		t.ImpactRestorePlan,
+		t.ImpactRestoreApply,
 		t.ChannelCountLimited,
 		t.ChannelCountWithin,
 		t.ChannelDispatch,
@@ -1354,6 +1366,12 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.PullPlanHandler(l.binder),
 	)
 	t.ImpactPullApply.BindHandler(l.Impact.PullApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactRestorePlan,
+		l.Impact.RestorePlanHandler(l.binder),
+	)
+	t.ImpactRestoreApply.BindHandler(l.Impact.RestoreApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	bind.Retrieve(l.binder, t.ChannelCountWithin, l.Channel.CountWithin)
 	t.ChannelDispatch.BindHandler(bind.WritePrepared(

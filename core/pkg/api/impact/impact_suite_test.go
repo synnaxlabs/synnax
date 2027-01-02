@@ -19,9 +19,9 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -80,15 +80,7 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Applier:  layer.Applier,
 		GitUnit:  layer.GitUnit,
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		IdempotencySecret: []byte("secret"),
-		Holders:           layer.TaskHolders,
-		DB:                db,
-		RBAC:              layer.RBAC,
-		Held:              apiauth.HeldTables(),
-		Mirrors:           channel.MirrorTables(),
-	}))
-	return svc, binder
+	return svc, NewBinder(db, layer)
 }
 
 // planOf returns a handler that answers as h does, with the plan of the delete that

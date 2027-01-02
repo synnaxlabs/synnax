@@ -480,6 +480,74 @@ pull from another folder, needs a role that can read every project.
 
 <Divider.Divider x />
 
+## Restore an old version
+
+A restore takes the records of one project back to how a commit has them, such as the
+commit that a [range](#record-the-configuration-of-a-test) recorded. Plan it first, then
+restore the plan:
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+plan = client.git.plan_restore(
+    commit="8c1f0a47d2f9c3b6e5a1d4c7f0b3e6a9d2c5f8b1",
+    project=stand_3.key,
+)
+for line in plan.lines:
+    print(line.change, line.path, line.choice or "needs a pick")
+print(plan.lost_edits, "edits that no commit holds are lost")
+
+client.git.restore(plan)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const morning = {
+  project: stand3.key,
+  commit: "8c1f0a47d2f9c3b6e5a1d4c7f0b3e6a9d2c5f8b1",
+};
+const old = await client.git.planRestore(morning);
+for (const { change, path, choice } of old.lines)
+  console.log(change, path, choice ?? "needs a pick");
+console.log(old.lostEdits, "edits that no commit holds are lost");
+
+await client.git.restore(morning, { token: old.token });
+```
+
+  </Fragment>
+</Client.Tabs>
+
+A restore takes the file for each line, also when only Synnax changed the record. A line
+with the `side` `core` or `both` shows such a change. To keep the record, plan again
+with a pick, as [for a pull](#pull-a-project). The delete of a channel with recorded
+data always needs a pick. A record that you made in Synnax since the last pull or push
+of the project stays.
+
+The plan counts the edits in Synnax that no commit holds and that the restore takes
+back. To be able to get them back later, [commit them](#commit-your-changes) first.
+
+When the restore changes a file on the branch, it makes a commit such as "Restored Stand
+3 from 8c1f0a47d2". The commit stays in the Core until you
+[push](#push-to-the-repository) it. When the branch has another change of such a file,
+the restore fails and changes nothing. Pull the project first, then restore.
+
+To restore the Global tier, name no project. To bring back a deleted project, give its
+`folder` at that commit, from the root of the repository, and set `new_project`
+(`newProject` in TypeScript). A record that comes back gets a new key, so a script that
+holds the old key fails. Look the record up by its name again.
+
+A restore never deploys. A running task goes on with its old configuration until you
+deploy it again. The restore stops a running task only when it deletes the task.
+
+Only the **Owner** and **Engineer** roles can restore. You also need access to each
+record that the restore changes. A custom role that covers only some projects has the
+same limit as [for a pull](#pull-a-project).
+
+<Divider.Divider x />
+
 ## Record the configuration of a test
 
 Attach the configuration to a [range](/reference/ranges) when a test starts. The range

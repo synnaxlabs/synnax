@@ -115,7 +115,10 @@ func (s *Service) ReadPull(
 		return out, nil
 	}
 	out.Base = &out.Last.Hash
-	out.BaseFiles, err = s.readBase(ctx, *out.Last, followed.Remote.Folder)
+	out.BaseFiles, err = s.readBase(
+		ctx, *out.Last, followed.Remote.Folder,
+		"To pull without that commit, pull with no base",
+	)
 	if err != nil {
 		return Pulled{}, err
 	}
@@ -254,14 +257,11 @@ func (s *Service) findFolder(
 	last lastCommits,
 	files tree,
 ) (string, error) {
-	var p project.Project
-	if err := s.cfg.Project.NewRetrieve().
-		Where(project.MatchKeys(key)).
-		Entry(&p).
-		Exec(ctx, snap); err != nil {
+	p, err := s.projectOf(ctx, snap, &key)
+	if err != nil {
 		return "", err
 	}
-	folder := last.folderOf(p, files)
+	folder := last.folderOf(*p, files)
 	if folder == "" {
 		return "", errors.Wrapf(
 			query.ErrNotFound,
@@ -273,39 +273,47 @@ func (s *Service) findFolder(
 	return folder, nil
 }
 
+// fetchCommit fetches the commit hash when the Core lacks it. When it cannot, it
+// returns why, and what a person can do now.
+func (s *Service) fetchCommit(
+	ctx context.Context,
+	hash git.Hash,
+) (why string, err error) {
+	missing, err := s.cfg.Git.NewReader(s.cfg.DB).Missing(ctx, hash)
+	if err != nil || len(missing) == 0 {
+		return "", err
+	}
+	failures, err := s.cfg.Remote.FetchCommits(ctx, hash)
+	return failures[hash], err
+}
+
 // readBase returns the files of the unit at its last commit by their paths from root,
-// the folder of the configuration. It fetches the commit when the Core lacks it.
+// the folder of the configuration. It fetches the commit when the Core lacks it. The
+// error for a commit that it cannot read ends with instead, what a person can do
+// without the commit.
 func (s *Service) readBase(
 	ctx context.Context,
 	last commit.Commit,
-	root string,
+	root, instead string,
 ) (tree, error) {
-	const noBase = "To pull without that commit, pull with no base"
-	r := s.cfg.Git.NewReader(s.cfg.DB)
-	missing, err := r.Missing(ctx, last.Hash)
+	why, err := s.fetchCommit(ctx, last.Hash)
 	if err != nil {
 		return nil, err
 	}
-	if len(missing) > 0 {
-		failures, err := s.cfg.Remote.FetchCommits(ctx, last.Hash)
-		if err != nil {
-			return nil, err
-		}
-		if why, failed := failures[last.Hash]; failed {
-			return nil, errors.Wrapf(
-				query.ErrNotFound,
-				"the Core lacks %s, the last commit of the unit, and could not fetch "+
-					"it. %s. %s",
-				last.Hash, why, noBase,
-			)
-		}
+	if why != "" {
+		return nil, errors.Wrapf(
+			query.ErrNotFound,
+			"the Core lacks %s, the last commit of the unit, and could not fetch it. "+
+				"%s. %s",
+			last.Hash, why, instead,
+		)
 	}
-	files, err := readTree(ctx, r, last.Hash, root, "")
+	files, err := readTree(ctx, s.cfg.Git.NewReader(s.cfg.DB), last.Hash, root, "")
 	if err != nil {
 		return nil, err
 	}
 	if len(files.unit(last.Path)) == 0 {
-		return nil, errors.Wrapf(ErrNoFolder, "%s. %s", last.Hash, noBase)
+		return nil, errors.Wrapf(ErrNoFolder, "%s. %s", last.Hash, instead)
 	}
 	return files.withFormat(last.Path), nil
 }

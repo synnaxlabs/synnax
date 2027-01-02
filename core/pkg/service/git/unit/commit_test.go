@@ -980,4 +980,483 @@ var _ = Describe("The changes of the Core", func() {
 			})).To(MatchError(git.ErrMoved))
 		})
 	})
+
+	Describe("Restore", func() {
+		var first git.Hash
+		ofFirst := func() unit.Restore {
+			return unit.Restore{Project: &rig.Key, Commit: first}
+		}
+		// tryRestore restores r as Ana for a person whom allowed lets see a record.
+		tryRestore := func(
+			ctx context.Context,
+			r unit.Restore,
+			allowed func(resource.ID) bool,
+			picks ...impact.UnitPick,
+		) (restored unit.Restored, err error) {
+			GinkgoHelper()
+			found := MustSucceed(svc.ReadRestore(ctx, r, func(project.Key) bool {
+				return true
+			}))
+			read := MustSucceed(e.Applier.Read(ctx, found.Unit))
+			err = e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				restored, err = svc.Restore(
+					ctx, tx, found, ana.Key, allowed,
+					func() (session.UnitResult, error) {
+						return e.Applier.Apply(ctx, tx, read, session.UnitOptions{
+							Picks:   picks,
+							Restore: true,
+							Allows:  func(access.Action, resource.ID) bool { return true },
+						})
+					},
+				)
+				return err
+			})
+			return restored, err
+		}
+		restore := func(ctx context.Context, picks ...impact.UnitPick) unit.Restored {
+			GinkgoHelper()
+			return MustSucceed(tryRestore(ctx, ofFirst(), all, picks...))
+		}
+		// commitAll commits every change of the project, removed files included.
+		commitAll := func(ctx context.Context) {
+			GinkgoHelper()
+			commit(ctx, lo.Map(
+				changes(ctx, all),
+				func(f unit.FileChange, _ int) string { return f.Path },
+			)...)
+		}
+		// start pushes the project as first.
+		start := func(ctx context.Context) {
+			GinkgoHelper()
+			commit(ctx)
+			first = push(ctx)
+		}
+		head := func(ctx context.Context) git.Hash {
+			GinkgoHelper()
+			return MustSucceed(e.Git.NewReader(e.db).Head(ctx, "main"))
+		}
+		renameLog := func(ctx context.Context, key log.Key, name string) {
+			GinkgoHelper()
+			e.write(ctx, func(tx gorp.Tx) error {
+				_, err := e.Log.NewWriter(tx).Apply(ctx, key, log.NewSetAction(
+					log.SetPayload{Path: []string{"name"}, Value: name},
+				))
+				return err
+			})
+		}
+		renamed := func(ctx context.Context, name string) {
+			GinkgoHelper()
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Project.NewWriter(tx).Rename(ctx, rig.Key, name)
+			})
+		}
+
+		DescribeTable("Should commit the files of the old commit after",
+			func(ctx SpecContext, setUp func(context.Context) func()) {
+				change := setUp(ctx)
+				start(ctx)
+				change()
+				commitAll(ctx)
+				second := push(ctx)
+				Expect(inGit(ctx, second)).ToNot(Equal(inGit(ctx, first)))
+				restored := restore(ctx)
+				Expect(restored.Commit).ToNot(BeEmpty())
+				Expect(inGit(ctx, restored.Commit)).To(Equal(inGit(ctx, first)))
+				Expect(restored.LostEdits).To(BeZero())
+				Expect(changes(ctx, all)).To(BeEmpty())
+				Expect(plan(ctx, first).Lines).To(BeEmpty())
+			},
+			Entry("a change of a record", func(ctx context.Context) func() {
+				return func() { edit(ctx) }
+			}),
+			Entry("a new record", func(ctx context.Context) func() {
+				return func() { createLog(ctx, "Alarms", nil) }
+			}),
+			Entry("a delete of a record", func(ctx context.Context) func() {
+				return func() { remove(ctx) }
+			}),
+			Entry("a new name of a record", func(ctx context.Context) func() {
+				return func() {
+					renameLog(ctx, record.Key, "Feed")
+				}
+			}),
+			Entry("a new name of a folder", func(ctx context.Context) func() {
+				feed := createGroup(ctx, "Feed")
+				createLog(ctx, "Alarms", &feed.Key)
+				return func() {
+					e.write(ctx, func(tx gorp.Tx) error {
+						return e.Group.NewWriter(tx).Rename(ctx, feed.Key, "Purge line")
+					})
+				}
+			}),
+			Entry("a new name of the project", func(ctx context.Context) func() {
+				return func() { renamed(ctx, "Test stand") }
+			}),
+			Entry("a delete of one record in a list", func(ctx context.Context) func() {
+				gone, stays := virtual("feed_pt"), virtual("feed_tc")
+				e.write(ctx, func(tx gorp.Tx) error {
+					w := e.Channel.NewWriter(tx)
+					return errors.Join(w.Create(ctx, &gone), w.Create(ctx, &stays))
+				})
+				return func() {
+					e.write(ctx, func(tx gorp.Tx) error {
+						return e.Channel.NewWriter(tx).Delete(ctx, gone.Key(), false)
+					})
+				}
+			}),
+			Entry("a new record with a file of text", func(ctx context.Context) func() {
+				return func() {
+					program := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+						Name: "Start", Project: &rig.Key, Source: arc.Source{
+							Variant: arc.TextSource{Text: text.Text{Raw: "a := 1\n"}},
+						},
+					}}}
+					e.write(ctx, func(tx gorp.Tx) error {
+						return e.Arc.NewWriter(tx).Create(ctx, &program)
+					})
+				}
+			}),
+		)
+
+		It("Should name the project, the old commit, and the author", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			renamed(ctx, "Test stand")
+			commit(ctx)
+			hash := restore(ctx).Commit
+			Expect(e.Git.NewReader(e.db).Retrieve(ctx, hash)).To(SatisfyAll(
+				HaveField("Message", ContainSubstring("Restored Rig from "+first[:10])),
+				HaveField("Author", HaveField("Name", "Ana Ruiz")),
+			))
+			Expect(head(ctx)).To(Equal(hash))
+		})
+
+		It("Should restore the Global tier", func(ctx SpecContext) {
+			hot := color.Named{Name: "Hot"}
+			MustSucceed(tryCommit(ctx, ofGlobal(), all))
+			first = push(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Color.NewWriter(tx).Create(ctx, &hot)
+			})
+			MustSucceed(tryCommit(ctx, ofGlobal(), all))
+			push(ctx)
+			restored := MustSucceed(tryRestore(ctx, unit.Restore{Commit: first}, all))
+			Expect(inGit(ctx, restored.Commit)).To(Equal(inGit(ctx, first)))
+			Expect(e.Git.NewReader(e.db).Retrieve(ctx, restored.Commit)).To(HaveField(
+				"Message", ContainSubstring("Restored the Global tier from "),
+			))
+		})
+
+		It("Should count the edits that no commit holds and that it takes back", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			edit(ctx)
+			createLog(ctx, "Alarms", nil)
+			restored := restore(ctx)
+			Expect(restored.LostEdits).To(BeEquivalentTo(1))
+			// Git holds the old file still, so there is nothing to commit.
+			Expect(restored.Commit).To(BeEmpty())
+			Expect(changes(ctx, all)).To(HaveExactElements(HaveField("Path", alarms)))
+		})
+
+		It("Should count a delete that no commit holds", func(ctx SpecContext) {
+			start(ctx)
+			remove(ctx)
+			Expect(restore(ctx)).To(SatisfyAll(
+				HaveField("LostEdits", BeEquivalentTo(1)),
+				HaveField("Commit", BeEmpty()),
+			))
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		It("Should count a delete in a list that no commit holds", func(
+			ctx SpecContext,
+		) {
+			gone, stays := virtual("feed_pt"), virtual("feed_tc")
+			e.write(ctx, func(tx gorp.Tx) error {
+				w := e.Channel.NewWriter(tx)
+				return errors.Join(w.Create(ctx, &gone), w.Create(ctx, &stays))
+			})
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Channel.NewWriter(tx).Delete(ctx, gone.Key(), false)
+			})
+			Expect(restore(ctx)).To(SatisfyAll(
+				HaveField("LostEdits", BeEquivalentTo(1)),
+				HaveField("Commit", BeEmpty()),
+			))
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should count a change of a retention rule that no commit holds",
+			func(
+				ctx SpecContext,
+				change func(context.Context, retention.Writer, retention.Key) error,
+			) {
+				rule := retention.Rule{
+					Target: new(rig.ResourceID()), Keep: new(30 * telem.Day),
+				}
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Create(ctx, &rule)
+				})
+				start(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return change(ctx, e.Retention.NewWriter(tx), rule.Key)
+				})
+				Expect(restore(ctx, impact.UnitPick{
+					Path: "project.json:retention", Choice: new(impact.UnitChoiceApply),
+				})).To(SatisfyAll(
+					HaveField("LostEdits", BeEquivalentTo(1)),
+					HaveField("Commit", BeEmpty()),
+				))
+				Expect(changes(ctx, all)).To(BeEmpty())
+			},
+			Entry("an edit", func(
+				ctx context.Context, w retention.Writer, key retention.Key,
+			) error {
+				return w.Apply(ctx, key, retention.NewSetAction(retention.SetPayload{
+					Path: []string{"keep"}, Value: 60 * telem.Day,
+				}))
+			}),
+			Entry("a delete", func(
+				ctx context.Context, w retention.Writer, key retention.Key,
+			) error {
+				return w.Delete(ctx, key)
+			}),
+		)
+
+		It("Should not count the edits of a list that a commit holds", func(
+			ctx SpecContext,
+		) {
+			list := lo.Map(
+				[]string{"feed_pt", "feed_tc", "feed_lt", "purge_pt", "purge_tc"},
+				func(name string, _ int) channel.Channel { return virtual(name) },
+			)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Channel.NewWriter(tx).CreateMany(ctx, &list)
+			})
+			start(ctx)
+			change := func(renamed, gone channel.Channel) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					w := e.Channel.NewWriter(tx)
+					return errors.Join(
+						w.Rename(ctx, renamed.Key(), renamed.Name+"_2", false),
+						w.Delete(ctx, gone.Key(), false),
+					)
+				})
+			}
+			change(list[0], list[1])
+			commitAll(ctx)
+			change(list[3], list[4])
+			restored := restore(ctx)
+			Expect(restored.Lines).To(HaveLen(4))
+			Expect(restored.LostEdits).To(BeEquivalentTo(2))
+		})
+
+		It("Should not count an edit that a pick keeps", func(ctx SpecContext) {
+			start(ctx)
+			edit(ctx)
+			Expect(restore(ctx, impact.UnitPick{
+				Path: "logs/events.json", Choice: new(impact.UnitChoiceKeep),
+			})).To(SatisfyAll(
+				HaveField("LostEdits", BeZero()),
+				HaveField("Commit", BeEmpty()),
+			))
+			Expect(changes(ctx, all)).To(HaveExactElements(HaveField("Path", events)))
+		})
+
+		It("Should keep the name that a person gave a file in Git", func(
+			ctx SpecContext,
+		) {
+			const named = folder + "/logs/main log.json"
+			start(ctx)
+			theirs(ctx, func(f files) {
+				f[named] = f[events]
+				delete(f, events)
+			})
+			pulled := head(ctx)
+			e.apply(ctx, &rig.Key, pulled, folder)
+			edit(ctx)
+			Expect(inGit(ctx, commit(ctx))).
+				To(HaveKeyWithValue(named, ContainSubstring("true")))
+			Expect(inGit(ctx, restore(ctx).Commit)).To(Equal(inGit(ctx, pulled)))
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		It("Should leave a change of another file uncommitted", func(ctx SpecContext) {
+			start(ctx)
+			edit(ctx)
+			commit(ctx)
+			createLog(ctx, "Alarms", nil)
+			restored := restore(ctx)
+			Expect(inGit(ctx, restored.Commit)).To(Equal(inGit(ctx, first)))
+			Expect(changes(ctx, all)).To(HaveExactElements(HaveField("Path", alarms)))
+		})
+
+		It("Should leave a change that both sides merge uncommitted", func(
+			ctx SpecContext,
+		) {
+			alarm := createLog(ctx, "Alarms", nil)
+			start(ctx)
+			edit(ctx)
+			commit(ctx)
+			theirs(ctx, func(f files) {
+				f["README.md"] = "The rig"
+			})
+			renameLog(ctx, alarm.Key, "Alerts")
+			restored := restore(ctx, impact.UnitPick{
+				Path: "logs/alarms.json", Choice: new(impact.UnitChoiceKeep),
+			})
+			Expect(inGit(ctx, restored.Commit)).To(Equal(lo.Assign(
+				inGit(ctx, first), files{"README.md": "The rig"},
+			)))
+			Expect(changes(ctx, all)).To(ConsistOf(
+				HaveField(
+					"Path",
+					alarms,
+				),
+				HaveField("Path", folder+"/logs/alerts.json"),
+			))
+		})
+
+		It("Should not move the branch when no record changes", func(ctx SpecContext) {
+			start(ctx)
+			edit(ctx)
+			own := commit(ctx)
+			theirs(ctx, func(f files) { f["README.md"] = "The rig" })
+			Expect(restore(ctx, impact.UnitPick{
+				Path: "logs/events.json", Choice: new(impact.UnitChoiceKeep),
+			}).Commit).To(BeEmpty())
+			Expect(head(ctx)).To(Equal(own))
+		})
+
+		It("Should change nothing when Git has another change of a file", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			edit(ctx)
+			commit(ctx)
+			push(ctx)
+			theirs(ctx, func(f files) {
+				f[events] = strings.Replace(f[events], "Events", "Feed", 1)
+			})
+			before := head(ctx)
+			Expect(tryRestore(ctx, ofFirst(), all)).Error().
+				To(MatchError(ContainSubstring("pull first")))
+			Expect(head(ctx)).To(Equal(before))
+			Expect(changes(ctx, all)).To(BeEmpty())
+			Expect(plan(ctx, first).Lines).To(HaveLen(1))
+		})
+
+		It("Should make a project again from its folder", func(ctx SpecContext) {
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Project.NewWriter(tx).Delete(ctx, rig.Key)
+			})
+			restored := MustSucceed(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all))
+			// The branch has each file still.
+			Expect(restored.Commit).To(BeEmpty())
+			Expect(restored.Owner).ToNot(HaveValue(Equal(rig.Key)))
+			rig.Key = *restored.Owner
+			Expect(plan(ctx, first).Lines).To(BeEmpty())
+		})
+
+		It("Should commit each file of a deleted project that the branch lacks", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Project.NewWriter(tx).Delete(ctx, rig.Key)
+			})
+			theirs(ctx, func(f files) {
+				maps.DeleteFunc(f, func(p, _ string) bool {
+					return strings.HasPrefix(p, folder+"/")
+				})
+			})
+			restored := MustSucceed(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all))
+			Expect(restored.Commit).ToNot(BeEmpty())
+			Expect(inGit(ctx, restored.Commit)).To(Equal(inGit(ctx, first)))
+		})
+
+		It("Should not make a project again over another change in Git", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Project.NewWriter(tx).Delete(ctx, rig.Key)
+			})
+			theirs(ctx, func(f files) {
+				changed := strings.Replace(f[events], "false", "true", 1)
+				Expect(changed).ToNot(Equal(f[events]))
+				f[events] = changed
+			})
+			before := head(ctx)
+			Expect(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all)).Error().To(MatchError(ContainSubstring("pull first")))
+			Expect(head(ctx)).To(Equal(before))
+			Expect(e.Project.NewRetrieve().
+				Where(project.MatchNames("Rig")).
+				Exists(ctx, e.db)).To(BeFalse())
+		})
+
+		It("Should leave the project that has the folder now alone", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			renamed(ctx, "Test stand")
+			commit(ctx)
+			want := inGit(ctx, push(ctx))
+			for p, text := range inGit(ctx, first) {
+				if name, ok := strings.CutPrefix(p, folder+"/"); ok {
+					want["projects/rig (1)/"+name] = text
+				}
+			}
+			restored := MustSucceed(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all))
+			Expect(restored.Owner).ToNot(HaveValue(Equal(rig.Key)))
+			Expect(inGit(ctx, restored.Commit)).To(Equal(want))
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		It("Should refuse a file that the person cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			edit(ctx)
+			commit(ctx)
+			before := head(ctx)
+			Expect(tryRestore(ctx, ofFirst(), except(record.ResourceID()))).Error().
+				To(BeAssignableToTypeOf(resource.DeniedError{}))
+			Expect(head(ctx)).To(Equal(before))
+			Expect(plan(ctx, first).Lines).To(HaveLen(1))
+		})
+
+		It("Should return the error of the apply", func(ctx SpecContext) {
+			start(ctx)
+			found := MustSucceed(svc.ReadRestore(
+				ctx, ofFirst(), func(project.Key) bool { return true },
+			))
+			failure := errors.New("no")
+			before := head(ctx)
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Restore(ctx, tx, found, ana.Key, all, func() (
+					session.UnitResult, error,
+				) {
+					return session.UnitResult{}, failure
+				})
+				return err
+			})).To(MatchError(failure))
+			Expect(head(ctx)).To(Equal(before))
+		})
+	})
 })

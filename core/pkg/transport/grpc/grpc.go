@@ -269,6 +269,14 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiimpact.PullApplyRequest,
 		apiimpact.PullPlan,
 	]{}
+	t.ImpactRestorePlan = noop.UnaryServer[
+		apiimpact.RestorePlanRequest,
+		apiimpact.RestorePlan,
+	]{}
+	t.ImpactRestoreApply = noop.UnaryServer[
+		apiimpact.RestoreApplyRequest,
+		apiimpact.RestorePlan,
+	]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[
