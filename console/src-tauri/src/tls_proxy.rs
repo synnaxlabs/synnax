@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,7 +47,6 @@ use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, ServerName};
-use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsConnector;
@@ -56,6 +55,7 @@ use crate::background::Background;
 use crate::certificate::{self, Fingerprint};
 use crate::crypto::{cnsa2_provider, default_provider};
 use crate::failure::{self, FileError};
+use crate::trust;
 
 mod pool;
 
@@ -126,13 +126,13 @@ fn extra_roots(ca: Option<&OsStr>) -> io::Result<Vec<CertificateDer<'static>>> {
     }
 }
 
-fn config_trusting(
+pub(crate) fn config_trusting(
     roots: Vec<CertificateDer<'static>>,
     provider: CryptoProvider,
 ) -> io::Result<ClientConfig> {
     let provider = Arc::new(provider);
     let verifier =
-        Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
+        trust::Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
     config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
 }
 

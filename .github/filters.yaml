@@ -301,6 +301,7 @@ console_fips:
   - console/src-tauri/src/crypto.rs
   - console/src-tauri/src/fips.rs
   - console/src-tauri/src/tls_proxy.rs
+  - console/src-tauri/src/trust.rs
   - console/src-tauri/tests/fips.rs
   - console/src-tauri/tests/name_constraints.rs
   - vendor/openssl_fips.bzl
