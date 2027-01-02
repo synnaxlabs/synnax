@@ -42,6 +42,7 @@ func BaseToPB(r arc.Base) (*Base, error) {
 	}
 	pb := &Base{
 		Name:   r.Name,
+		Handle: r.Handle,
 		Reads:  lo.Map(r.Reads, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Writes: lo.Map(r.Writes, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Key:    r.Key.String(),
@@ -81,6 +82,7 @@ func BaseFromPB(pb *Base) (arc.Base, error) {
 		return arc.Base{}, err
 	}
 	r.Name = pb.Name
+	r.Handle = pb.Handle
 	r.Reads = lo.Map(pb.Reads, func(v uint32, _ int) channel.Key { return channel.Key(v) })
 	r.Writes = lo.Map(pb.Writes, func(v uint32, _ int) channel.Key { return channel.Key(v) })
 	if pb.Folder != nil {
@@ -291,6 +293,13 @@ func WhereToPB(r arc.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -337,6 +346,13 @@ func WhereFromPB(pb *Where) (arc.Where, error) {
 			return arc.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return arc.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import { type label, ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -117,6 +117,16 @@ describe("Range.ContextMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
   });
 
+  it("should keep the items of the surface for a deleted range", async () => {
+    const { wrapper } = await createConsoleWrapper({ client });
+    await renderSuspended(
+      <Range.ContextMenu keys={[uuid.create()]} primaryMenuItems="Surface items" />,
+      { wrapper },
+    );
+    expect(await screen.findByText("Surface items")).toBeDefined();
+    expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
+  });
+
   describe("replaced items", () => {
     const renderReplaced = async (
       rng: ranger.Range,
@@ -139,11 +149,26 @@ describe("Range.ContextMenu", () => {
     it("should leave out the items the surface replaces", async () => {
       await renderReplaced(
         await createTestRange(client, { name: uniqueName("replaced") }),
-        ["open", "plot"],
+        ["open", "plot", "rename"],
       );
       expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Plot" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     });
+  });
+
+  it("should rename the range through a dialog when the surface edits no name", async () => {
+    const rng = await createTestRange(client);
+    await renderMenu([rng]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue(rng.name);
+    const name = createTestRangeName(client, "renamed");
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () =>
+      expect((await client.ranges.retrieve(rng.key)).name).toBe(name),
+    );
   });
 
   it("should create the child of an ended range with the time of its parent", async () => {

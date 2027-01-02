@@ -31,7 +31,7 @@ export interface QueueUploadParams extends Pick<
   source: ranger.Key | CrudeTimeRange;
   /** Runs once the Core queues the upload. */
   onQueued?: () => void;
-  /** Runs when the Core rejects the upload. */
+  /** Runs when the Core rejects the upload, in place of the status that reports it. */
   onRejection?: (rejection: Rejection) => void;
 }
 
@@ -66,9 +66,11 @@ export const useQueueUpload = (): UseQueueUploadReturn => {
         try {
           await client.sift.upload(env, { asset, channels, ...from });
         } catch (e) {
-          // The reply of the scan task notifies a rejection on its own.
-          if (e instanceof UploadRejectedError) return onRejection?.(e.toStatus());
-          throw errors.fromUnknown(e);
+          if (!(e instanceof UploadRejectedError)) throw errors.fromUnknown(e);
+          const rejection = e.toStatus();
+          if (onRejection != null) onRejection(rejection);
+          else addStatus({ variant: "error", name, ...rejection });
+          return;
         }
         addStatus({ variant: "success", name, message: "Queued upload to Sift" });
         onQueued?.();

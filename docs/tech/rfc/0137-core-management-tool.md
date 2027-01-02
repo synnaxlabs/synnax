@@ -55,7 +55,8 @@ depends on the tool; and no internet need except for the license key.
 
 - **Tool**: The Core management tool. Its name on screen is "Synnax Core Manager". The
   Core, its service, and the installed product are "Synnax Core".
-- **Panel**: What opens from the icon.
+- **Menu**: What opens from the icon on macOS.
+- **Panel**: What opens from the icon on Windows.
 - **State folder**: The folder of §4.0, which local users read and only administrators
   write.
 - **Hold**: A stop by an administrator that also blocks a start, until an administrator
@@ -259,10 +260,11 @@ Windows, the button that opens the UAC question has the shield, as Windows asks.
   the service off in the operating system (start type Disabled, or `launchctl disable`),
   also after a reboot. On Windows a user's start then fails natively; on macOS the
   control job checks the hold itself, because launchd sees only root.
-  `synnax service start` by an administrator removes the hold. Every stop from the tool
-  is a hold; without the flag, `stop` acts as it does today. An update or an undo
-  refuses while a hold is on, before it changes a file: an update ends with a start, and
-  an undo can put back a Core that has no command to end a hold.
+  `synnax service start` by an administrator removes the hold, and so does a change of
+  the settings that restarts the Core (§5.6). Every stop from the tool is a hold;
+  without the flag, `stop` acts as it does today. An update or an undo refuses while a
+  hold is on, before it changes a file: an update ends with a start, and an undo can put
+  back a Core that has no command to end a hold.
 - **What counts as a hold on Windows**: The start type of the service, which only an
   administrator can change. A hold is on only while the service is Disabled, and
   `hold.json` tells who stopped the Core, when, and the start type to restore. A record
@@ -324,6 +326,13 @@ would bring the bundle, the login, and the update path of the Console to a windo
 five buttons. Two native programs, Win32 and AppKit, were rejected: they double the work
 and cannot share the look.
 
+The menu on macOS is the one part that the system draws. A panel in its place looked
+foreign there: every other icon of the menu bar opens a real menu, which also brings the
+keyboard, VoiceOver, and a press that drags to an item. A page with no window decides
+what the menu holds and does what a person picks, so the menu and the panel share one
+list of actions, and the Rust side only draws it. Tauri's own menu was rejected: it has
+no second line, no section, and no place for the state.
+
 `Mark` moves from the Console to Lyra, because two programs now draw it. Windows draws
 the title bar of the window, and the border and corners of the panel, in the colors of
 the theme.
@@ -332,7 +341,10 @@ the theme.
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
 Console's Core menu, and a fixed 420 by 668 window on the standard background, with no
-image or effect. A question, such as a stop, takes over the window.
+image or effect. A question from the window takes over the window. From the icon, a
+restart that interrupts a recording asks in a small dialog of the system, and a stop
+asks nothing, because its item counts what it interrupts and the system asks for an
+administrator. An update, a fix, and the setup need the window, so their items open it.
 
 | State               | Icon badge | Main button                               |
 | ------------------- | ---------- | ----------------------------------------- |
@@ -353,10 +365,11 @@ image or effect. A question, such as a stop, takes over the window.
   version of the Core. The window then shows the recordings, the address, the
   certificate code, and the data: its size, the free space, and its folder. Actions that
   a person rarely uses, such as a copy button, show on hover and keep their space.
-- The panel removes the icon with "Remove from Menu Bar", or "Remove from system tray"
-  on Windows, which are the names that each system uses.
-- A stop or restart names what it interrupts. It also names the tasks that will not
-  start again by themselves, which are those with **Auto start** off.
+- "Remove from Menu Bar" in the menu, and "Remove from system tray" in the panel, remove
+  the icon. Each system uses those names.
+- The question before a stop or a restart names what it interrupts. It also counts the
+  tasks that will not start again by themselves, which are those with **Auto start**
+  off.
 - The icon can be hidden by the user or the system, so the window also opens from the
   Start menu or Applications.
 - "Just installed" shows only while the password in the `root-password` file still logs
@@ -491,8 +504,12 @@ the text editor that the person has.
   a save keeps a change that someone made in the file. Only updates from the Console
   need no restart.
 - **Recordings**: The save button says how many recordings it interrupts, and asks
-  first. A stopped Core gets **Save and start**. While a hold is on, the page saves
-  nothing that needs a restart, and says why.
+  first. A stopped Core gets **Save and start**. That ends a hold too, because only an
+  administrator can save. A hold that begins during the restart stays, also when the old
+  file comes back. To refuse the save until someone starts the Core was rejected: a
+  person often stops the Core to change its settings.
+- **Ports**: The page and `synnax service set` refuse each port that web browsers block,
+  because the Console uses the engine of a browser.
 - **The keys**: `synnax service set` takes `networks` (§7.1) in place of
   `other-computers`, with `none`, `all`, or one network. It takes three new keys:
   `disk-reserve`, `driver`, and `verbose`. A `disk-reserve` of `default` gives the

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -399,6 +399,9 @@ describe("Menu.Sub", () => {
         <Menu.Menu onChange={onPick}>
           <Menu.Item itemKey="up">Up</Menu.Item>
           <Menu.Item itemKey="down">Down</Menu.Item>
+          <Menu.Item itemKey="away" disabled>
+            Away
+          </Menu.Item>
         </Menu.Menu>
       </Menu.Dialog>
     </Menu.Sub>
@@ -734,6 +737,16 @@ describe("Menu.Sub", () => {
       expect(onPick).toHaveBeenCalledExactlyOnceWith("down");
       expect(screen.queryByRole("menu")).toBeNull();
       expect(document.activeElement).toBe(opener);
+    });
+
+    it("should stay open on a click on a disabled item of a submenu", () => {
+      const onPick = vi.fn();
+      const opener = openContextMenu(<ContextMenu onPick={onPick} />);
+      press("ArrowRight", closed("Move"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Away" }));
+      expect(onPick).not.toHaveBeenCalled();
+      expect(content("Move")).toBeTruthy();
+      expect(document.activeElement).not.toBe(opener);
     });
   });
 });

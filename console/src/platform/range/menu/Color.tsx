@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,8 +64,7 @@ export interface ColorProps {
 export const Color = ({ ranges }: ColorProps): ReactElement => {
   const { update } = Ranger.useSetColor();
   const { colors } = Theming.use();
-  const resolve = PColor.useResolve();
-  const values = ranges.map((r) => resolve(r.color));
+  const values = PColor.useValues(ranges.map((r) => r.color));
   const first = values[0];
   const shared = values.every((v) =>
     v == null || first == null ? v === first : xcolor.equals(v, first),

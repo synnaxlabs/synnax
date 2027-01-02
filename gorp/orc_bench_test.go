@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
@@ -124,7 +125,7 @@ func openOrcDB(b *testing.B, n, description int) *gorp.DB {
 // which has the Core's options.
 func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
 	b.Helper()
-	logger := pebblekv.NewNoopLogger()
+	logger := NewNoopLogger()
 	// The Core's in-memory cache size.
 	cache := pebble.NewCache(int64(256 * telem.Megabyte))
 	store, err := pebble.Open("", pebblekv.Options(vfs.NewMem(), cache, logger))

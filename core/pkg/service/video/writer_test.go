@@ -58,6 +58,18 @@ var _ = Describe("Writer", func() {
 			Expect(retrieveVideo(ctx, v.Key).Channel).To(BeNil())
 		})
 
+		It("Should create a global video view", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			v := video.Video{Name: "Global"}
+			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())
+			var res video.Video
+			Expect(svc.NewRetrieve().
+				Where(video.MatchKeys(v.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
+
 		DescribeTable("Should refuse an invalid video view",
 			func(ctx SpecContext, change func(*video.Video), message string) {
 				tx := DeferClose(db.OpenTx())
@@ -69,7 +81,6 @@ var _ = Describe("Writer", func() {
 				))
 			},
 			Entry("no name", func(v *video.Video) { v.Name = "" }, "name: required"),
-			Entry("no project", func(v *video.Video) { v.Project = nil }, "project"),
 			Entry("a project that does not exist", func(v *video.Video) {
 				v.Project = new(uuid.New())
 			}, "does not exist"),
@@ -194,9 +205,6 @@ var _ = Describe("Writer", func() {
 				video.NewSetAction(video.SetPayload{
 					Path: []string{"channel"}, Value: 404,
 				}), "channel 404 was never issued"),
-			Entry("for a remove of the project", video.NewRemoveAction(
-				video.RemovePayload{Key: "project"},
-			), "project"),
 			Entry("for an insert", video.NewInsertAction(video.InsertPayload{
 				Path: []string{"name"}, Value: "A",
 			}), "name"),

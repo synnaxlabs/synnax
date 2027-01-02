@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -87,7 +87,13 @@ const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
 
 // A click on one of these chooses it: a menu item that opens no submenu, or an element
 // that closes the menu.
-const CHOOSABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
+const SELECTABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
+
+// A click on a disabled item chooses nothing, so the menu stays open.
+const DISABLED = '[role="menuitem"][aria-disabled="true"]';
+
+const disabled = (target: EventTarget): boolean =>
+  target instanceof Element && target.closest(DISABLED) != null;
 
 const findTarget = (target: HTMLElement): HTMLElement => {
   let candidate = target;
@@ -280,8 +286,23 @@ export const useContextMenu = ({
   };
 };
 
+/** Saves a new name. Resolves to whether it did. */
+export interface SaveName {
+  (name: string): Promise<boolean>;
+}
+
+/**
+ * Edits a name where it shows, and calls `save` when the user commits another one. The
+ * edit shows the new name until `save` settles, and the promise settles with the edit.
+ */
+export interface EditName {
+  (save: SaveName): Promise<void>;
+}
+
 export interface ContextMenuMenuProps extends ContextMenuState {
   keys: string[];
+  /** Edits the name that the menu opened over. Absent where no name can be edited. */
+  editName?: EditName;
 }
 
 export interface ContextMenuProps
@@ -338,13 +359,14 @@ const Surface = ({
       // acts, since React can render between the capture and bubble phases.
       onClickCapture={(e) => {
         // React also sends the clicks in a context menu over a submenu of this one.
-        const item = e.target instanceof Element ? e.target.closest(CHOOSABLE) : null;
+        const item = e.target instanceof Element ? e.target.closest(SELECTABLE) : null;
         const menu = item?.closest(`.${CONTEXT_MENU_CLASS}`) ?? e.currentTarget;
-        if (item != null && menu === e.currentTarget) returnFocus();
+        if (item != null && menu === e.currentTarget && !disabled(e.target))
+          returnFocus();
         onClickCapture?.(e);
       }}
       onClick={(e) => {
-        close();
+        if (!disabled(e.target)) close();
         onClick?.(e);
       }}
       gap="tiny"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -189,6 +189,27 @@ var _ = Describe("Writer", func() {
 			Expect(e.retrieve(ctx, s.Base().Key).Base().Name).To(Equal("After"))
 			Expect(reveal(ctx, s.Base().Key)).To(Equal("hunter2"))
 		})
+		It(
+			"Should keep the name that the secret holds when it renames to a free name",
+			func(ctx SpecContext) {
+				s := e.createStored(ctx, "Key", "hunter2")
+				Expect(e.write(ctx, func(w secret.Writer) error {
+					return w.WithRenameIfTaken(true).Rename(ctx, s.Base().Key, "Key")
+				})).To(Succeed())
+				Expect(e.retrieve(ctx, s.Base().Key).Base().Name).To(Equal("Key"))
+			},
+		)
+		It(
+			"Should number a name that another secret holds when it renames to a free name",
+			func(ctx SpecContext) {
+				e.createStored(ctx, "Key", "a")
+				s := e.createStored(ctx, "Other", "b")
+				Expect(e.write(ctx, func(w secret.Writer) error {
+					return w.WithRenameIfTaken(true).Rename(ctx, s.Base().Key, "Key")
+				})).To(Succeed())
+				Expect(e.retrieve(ctx, s.Base().Key).Base().Name).To(Equal("Key (1)"))
+			},
+		)
 		It("Should reject an empty name", func(ctx SpecContext) {
 			s := e.createStored(ctx, "Before", "hunter2")
 			Expect(e.write(ctx, func(w secret.Writer) error {

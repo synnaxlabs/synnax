@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,14 +52,29 @@ type Service struct {
 	relay    *relay.Relay
 	writer   *writer.Service
 	iterator *iterator.Service
-	// resolver looks up the records of the channels of a delete and of a unit reader.
-	// Set once at startup via SetChannelResolver; a delete of a channel that is not
-	// free, and a unit reader, fail until it is set.
-	resolver atomic.Pointer[channel.Resolver]
+	resolver lateResolver
 	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
 	// delete of samples that a clock times fails until it is set.
 	clocks atomic.Pointer[Clocks]
 	cfg    ServiceConfig
+}
+
+// lateResolver passes each lookup to the resolver of SetChannelResolver, and fails
+// until there is one. The channel service, which has it, opens after the framer.
+type lateResolver struct {
+	inner atomic.Pointer[channel.Resolver]
+}
+
+// Resolve implements channel.Resolver.
+func (r *lateResolver) Resolve(
+	ctx context.Context,
+	keys channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	resolver := r.inner.Load()
+	if resolver == nil {
+		return nil, errors.New("no channel resolver configured")
+	}
+	return (*resolver).Resolve(ctx, keys)
 }
 
 // ServiceConfig is the configuration for the Service.
@@ -121,6 +136,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
 		Instrumentation: cfg.Child("iterator"),
 		TS:              cfg.TS,
+		Resolver:        &s.resolver,
 	}); err != nil {
 		return nil, err
 	}
@@ -128,12 +144,14 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	if s.relay, err = relay.Open(relay.Config{
 		Instrumentation: cfg.Child("relay"),
 		Writes:          writes,
+		Resolver:        &s.resolver,
 	}); err != nil {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
 		Instrumentation: cfg.Child("writer"),
 		TS:              cfg.TS,
+		Resolver:        &s.resolver,
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
 		DiskFull:        cfg.DiskFull,
@@ -243,11 +261,7 @@ func (s *Service) NewUnitReader(
 	selection UnitSelection,
 	keys channel.Keys,
 ) (*UnitReader, error) {
-	resolver := s.resolver.Load()
-	if resolver == nil {
-		return nil, errors.New("cannot convert units: no channel resolver configured")
-	}
-	r := units.NewReader(*resolver)
+	r := units.NewReader(&s.resolver)
 	if err := r.Update(ctx, selection, keys); err != nil {
 		return nil, err
 	}
@@ -258,10 +272,7 @@ func (s *Service) NewUnitReader(
 // readers, and deletes use to look up the records of channels. It must be called before
 // opening one of them, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
-	s.iterator.SetChannelResolver(resolver)
-	s.writer.SetChannelResolver(resolver)
-	s.relay.SetChannelResolver(resolver)
-	s.resolver.Store(&resolver)
+	s.resolver.inner.Store(&resolver)
 }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
