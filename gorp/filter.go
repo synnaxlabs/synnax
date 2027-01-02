@@ -407,8 +407,8 @@ func andEval[K Key, E Entry[K]](filters []Filter[K, E]) evalFunc[K, E] {
 // Or returns a filter that matches when ANY child matches.
 //
 // Composition rules:
-//   - keys combine into one union only when every child has keys. A single unbounded
-//     child makes the union unbounded.
+//   - keys are unioned only when every child has keys; a single
+//     unbounded child collapses the union to unbounded.
 //   - raw survives as a pre-screen only when every child is raw-only
 //     (no eval, no keys); otherwise the raw paths dispatch inside
 //     eval at decode time.
