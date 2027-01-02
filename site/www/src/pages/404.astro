@@ -21,7 +21,7 @@ import LostSignal from "@synnaxlabs/site-common/LostSignal.astro";
 
 <Layout title="Page not found" description="No page exists at this address.">
     <Flex.Box el="section" className="section-hero-wrapper not-found">
-        <Text.Text level="h5" variant="code" className="section-label">
+        <Text.Text level="h5" el="p" variant="code" className="section-label">
             404 -&gt; Signal lost
         </Text.Text>
         <div class="section-hero">
@@ -31,6 +31,7 @@ import LostSignal from "@synnaxlabs/site-common/LostSignal.astro";
             <Flex.Box y gap={6} align="start">
                 <Text.Text
                     level="h4"
+                    el="p"
                     className="section-hero-description section-description"
                 >
                     No page exists at this address. The page can have moved, or the

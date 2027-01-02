@@ -13,6 +13,7 @@ import { API_HOST } from "@synnaxlabs/site-common/analytics";
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import NotFound from "@/pages/404.astro";
 import Company from "@/pages/company.astro";
 import Contact from "@/pages/contact.astro";
 import Index from "@/pages/index.astro";
@@ -374,6 +375,39 @@ describe("pages", () => {
     it("should render under its own title", async () => {
       const doc = await render(Terms, "/terms");
       expect(doc.title).toBe("Terms of service | Synnax");
+    });
+  });
+
+  describe.each([
+    ["/", Index],
+    ["/404", NotFound],
+    ["/company", Company],
+    ["/contact", Contact],
+    ["/privacy", Privacy],
+    ["/sponsorships", Sponsorships],
+    ["/terms", Terms],
+  ])("accessibility of %s", (path, page) => {
+    let doc: Document;
+
+    beforeAll(async () => {
+      stubImageSize(1600, 900);
+      doc = await render(page, path);
+    });
+
+    it("should name every link", () => {
+      for (const a of all<HTMLAnchorElement>(doc, "a"))
+        expect(a.getAttribute("aria-label") ?? a.textContent.trim(), a.href).not.toBe(
+          "",
+        );
+    });
+
+    it("should not skip a heading level", () => {
+      const levels = all(doc, "h1, h2, h3, h4, h5, h6").map((h) =>
+        Number(h.tagName[1]),
+      );
+      expect(levels[0]).toBe(1);
+      for (const [i, level] of levels.slice(1).entries())
+        expect(level - levels[i], `heading ${i + 2}`).toBeLessThanOrEqual(1);
     });
   });
 

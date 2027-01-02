@@ -41,8 +41,12 @@ const root = rootOf(version);
             align="center"
         >
             <Flex.Box direction="x" align="center" gap={4}>
-                <a href="https://synnaxlabs.com" class="logo-link">
-                    <Logo.Logo variant="title" />
+                <a
+                    href="https://synnaxlabs.com"
+                    class="logo-link"
+                    aria-label="Synnax home"
+                >
+                    <Logo.Logo variant="title" aria-hidden="true" />
                 </a>
                 <Flex.Box direction="x" className="header-nav" align="center" gap={1}>
                     <Button.Button
