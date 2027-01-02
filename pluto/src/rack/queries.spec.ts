@@ -10,6 +10,7 @@
 import { rack, status, TimeStamp } from "@synnaxlabs/client";
 import {
   createTestClient,
+  holdChanges,
   spyOnSend,
   waitForCacheCurrent,
 } from "@synnaxlabs/client/testutil";
@@ -112,10 +113,14 @@ describe("queries", () => {
         const [owned] = await client.statuses.retrieve({
           owners: [rack.resourceID(testRack.key)],
         });
-        await client.statuses.delete(owned.key);
         const local = createTestClient();
+        const changes = holdChanges(local);
         const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-        // A read in flight when the change stream goes live fetches its rack again.
+        changes.engage();
+        await client.statuses.delete(owned.key);
+        // A go-live, a drop, or a miss of the change stream fetches the rack again. A
+        // held change keeps the stream still, so none comes during the count.
+        await expect.poll(changes.held).toBeGreaterThan(0);
         await waitForCacheCurrent(local);
         await local.racks.retrieve(testRack.key);
         const send = spyOnSend(local);
