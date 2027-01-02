@@ -23,7 +23,6 @@ import { Readout } from "@/schematic/node/common/readout";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Accessories } from "@/schematic/node/vessels/accessories";
-import { Coil } from "@/schematic/node/vessels/coil";
 import {
   INSIDE,
   readoutStart,
@@ -72,6 +71,7 @@ const Body = ({
   const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   // The node's box holds the supports below the tank, which keep their height.
   const hasCoil = Accessories.useHasCoil(nodeKey);
+  const least = leastSize(shape, hasCoil);
   const below = floor(shape, supports);
   const start = useRef({ box: dimensions, tank: dimensions });
   return (
@@ -84,7 +84,7 @@ const Body = ({
         keepAspectRatio: shape === "sphere",
         // A resize stops the node's box at the least tank plus its supports, so the
         // bottom of a tank on supports stays put.
-        minHeight: leastSize(shape, hasCoil).height + below,
+        minHeight: least.height + below,
         foot: below,
         scale,
         onResizeStart: (from) => {
@@ -96,13 +96,13 @@ const Body = ({
           // included, so the tank keeps its own aspect and its supports their height.
           const { box: from, tank } = start.current;
           const kept = width !== from.width && height !== from.height;
-          const next = {
-            width,
-            height: kept
-              ? Math.round((width * tank.height) / tank.width)
-              : height - below,
+          const tall = kept
+            ? Math.round((width * tank.height) / tank.width)
+            : height - below;
+          const size = {
+            width: Math.max(width, least.width),
+            height: Math.max(tall, least.height),
           };
-          const size = hasCoil ? Coil.growTank(next, shape) : next;
           onConfigChange({ dimensions: size });
           return { width: size.width, height: size.height + below };
         },

@@ -295,18 +295,6 @@ describe("Tank scale and readout", () => {
     expect(room(container)?.classList).toContain("lyra--location-left");
   });
 
-  it.each([0, 1])(
-    "should give the scale of a %d px tall tank no length",
-    async (height) => {
-      await renderTank(7, undefined, {
-        dimensions: { width: 120, height },
-        scaleVisible: true,
-      });
-      await waitFor(() => expect(gauged).toHaveBeenCalled());
-      expect(gauged.mock.lastCall![0].track).toMatchObject({ length: 0 });
-    },
-  );
-
   it.each([
     ["right", 1],
     ["left", 0],

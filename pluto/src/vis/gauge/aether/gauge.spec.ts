@@ -769,10 +769,17 @@ describe("gauge/aether/Gauge", () => {
       [35, ["0", "100"]],
       [18, ["0", "100"]],
       [17, []],
-      [0, []],
+      [-2, []],
     ])("should number a track of %d px with %j", (length, expected) => {
       const { texts } = attached("right", { length });
       expect(texts().map(({ text }) => text)).toEqual(expected);
+    });
+
+    it("should draw a bar with no length for a length below zero", () => {
+      const { shapes } = attached("right", { length: -2, state: { numbered: false } });
+      const [top, bottom] = heightsOf(fillsIn(shapes, gray.l4)[0]);
+      expect(top).toBeCloseTo(0);
+      expect(bottom).toBeCloseTo(0);
     });
 
     it("should number the ends of a short track that do not start at a round number", () => {
