@@ -12,7 +12,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
-import { useDialog } from "@/platform/impact/Dialog";
+import { touchesNothing, useDialog } from "@/platform/impact/Dialog";
 
 /** A rename through the change dialog, in the form of an update hook. */
 export interface UseRenameReturn<K extends record.Key> {
@@ -23,8 +23,9 @@ export interface UseRenameReturn<K extends record.Key> {
 
 /**
  * Renames a channel through the change dialog, which applies the rename at once when it
- * changes no other record. A handle that comes from the name follows it. When another
- * record has the new handle, a status says that the handle stays.
+ * changes no other record. A handle that comes from the name follows it, and a status
+ * says so when no dialog did. When another record has the new handle, a status says
+ * that the handle stays.
  */
 export const useRenameChannel = (): UseRenameReturn<channel.Key> => {
   const client = Synnax.use();
@@ -51,6 +52,16 @@ export const useRenameChannel = (): UseRenameReturn<channel.Key> => {
     });
     if (applied == null) return false;
     const { follow } = applied;
+    // The dialog names the new handle itself, when it shows.
+    if (follow?.stays === false && follow.handle !== handle && touchesNothing(applied))
+      addStatus({
+        variant: "info",
+        name,
+        message: `The handle is now ${follow.handle}`,
+        description:
+          `Scripts that use ${handle} stop working. To set it back, select "Change ` +
+          `handle" in the menu of the channel.`,
+      });
     if (follow?.stays === true) {
       const holder = await holderOf(follow.holder);
       addStatus({
