@@ -205,15 +205,21 @@ class Task:
     def execute_command(
         self, type_: str, *, args: Mapping[str, object] | None = None
     ) -> str:
-        """Executes a command on the task and returns the unique key assigned to the
-        command.
+        """Sends a command to the task and does not wait for the Driver to answer. A
+        command to a Driver that is down can be lost, with no error.
 
         :param type_: The type of command to execute.
         :param args: The arguments to pass to the command.
         :returns: The unique key assigned to the command.
+        :raises RuntimeError: If the Driver of the task is starting. Nothing is sent.
         """
         cmd = self._command(type_, args)
-        _write_commands(self._frame_client, [cmd])
+        _send_commands(
+            self._frame_client,
+            [cmd],
+            status_client=self._status_client,
+            rack_ids=_rack_ids([self]),
+        )
         return cmd.key
 
     @deprecate_positional("args", "timeout")
@@ -242,12 +248,11 @@ class Task:
         while the command waits, or if that Driver is starting. While it starts, nothing
         is sent.
         """
-        rack_ids = [rack_.resource_id(self.rack)] if self.rack is not None else []
         [status] = _execute_commands_sync(
             self._frame_client,
             [self._command(type_, args)],
             status_client=self._status_client,
-            rack_ids=rack_ids,
+            rack_ids=_rack_ids([self]),
             timeout=timeout,
             timer=timer,
         )
@@ -304,7 +309,23 @@ def _fill_config_hashes(
     ]
 
 
-def _write_commands(client: framer.Client, commands: Sequence[Command]) -> None:
+def _rack_ids(tasks: Iterable[Task]) -> list[ID]:
+    """Returns the ID of each rack that runs one of the tasks, once each."""
+    racks = dict.fromkeys(t.rack for t in tasks if t.rack is not None)
+    return [rack_.resource_id(r) for r in racks]
+
+
+def _send_commands(
+    client: framer.Client,
+    commands: Sequence[Command],
+    *,
+    status_client: status_.Client | None,
+    rack_ids: Sequence[ID],
+) -> None:
+    """Sends the commands, or raises and sends nothing when the Driver of one of the
+    racks is starting."""
+    if status_client is not None:
+        _raise_if_rack_starting(status_client, rack_ids)
     w = client.open_writer(channels=_TASK_CMD_CHANNEL)
     w.write(_TASK_CMD_CHANNEL, [c.model_dump(mode="json") for c in commands])
     w.close()
@@ -332,9 +353,7 @@ def _execute_commands_sync(
     acknowledged: set[str] = set()
     replies: dict[str, Status] = {}
     with client.open_streamer([_TASK_STATE_CHANNEL]) as s:
-        if status_client is not None:
-            _raise_if_rack_starting(status_client, rack_ids)
-        _write_commands(client, commands)
+        _send_commands(client, commands, status_client=status_client, rack_ids=rack_ids)
         wait = timer(span)
         while len(replies) < len(keys):
             # The channel carries every status in the cluster, so the wait is a
@@ -921,17 +940,24 @@ class Client:
             _raise_if_failed(self.execute_commands_sync([command])[0])
 
     def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
-        """Sends commands to tasks and does not wait for the Driver to answer.
+        """Sends commands to tasks and does not wait for the Driver to answer. A command
+        to a Driver that is down can be lost, with no error.
 
         :param commands: The commands to send.
         :returns: The unique key of each command, in the order of the commands.
+        :raises RuntimeError: If the Driver of one of the tasks is starting. Nothing is
+            sent. A caller that cannot retrieve every commanded task gets no error.
         """
         if not commands:
             return []
-        unset = any(c.config_hash is None for c in commands)
-        stored = self._retrieve_commanded(commands) if unset else None
+        stored = self._retrieve_commanded(commands)
         keyed = [c._keyed() for c in _fill_config_hashes(commands, stored)]
-        _write_commands(self._frame_client, keyed)
+        _send_commands(
+            self._frame_client,
+            keyed,
+            status_client=self._statuses,
+            rack_ids=_rack_ids(stored or []),
+        )
         return [c.key for c in keyed]
 
     def execute_commands_sync(
@@ -964,7 +990,6 @@ class Client:
         if not commands:
             return []
         stored = self._retrieve_commanded(commands)
-        rack_ids: list[ID] = []
         if stored is not None:
             found = {t.key for t in stored}
             missing = list(
@@ -974,13 +999,11 @@ class Client:
                 raise NotFoundError(
                     f"no tasks with keys {', '.join(str(k) for k in missing)}"
                 )
-            racks = dict.fromkeys(t.rack for t in stored if t.rack is not None)
-            rack_ids = [rack_.resource_id(r) for r in racks]
         return _execute_commands_sync(
             self._frame_client,
             [c._keyed() for c in _fill_config_hashes(commands, stored)],
             status_client=self._statuses,
-            rack_ids=rack_ids,
+            rack_ids=_rack_ids(stored or []),
             timeout=timeout,
             timer=timer,
         )

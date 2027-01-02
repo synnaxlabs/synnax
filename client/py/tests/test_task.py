@@ -647,8 +647,19 @@ class TestTaskClient:
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
 
-    @pytest.mark.parametrize("call", ["task", "start", "stop", "batch"])
-    def test_execute_command_sync_sends_nothing_while_the_driver_starts(
+    @pytest.mark.parametrize(
+        "call",
+        [
+            "task",
+            "start",
+            "stop",
+            "batch",
+            "task without a wait",
+            "batch without a wait",
+            "batch with a hash without a wait",
+        ],
+    )
+    def test_commands_send_nothing_while_the_driver_starts(
         self, client: sy.Synnax, call: str
     ) -> None:
         """A Driver that starts loses a command, so its status raises at once."""
@@ -664,11 +675,26 @@ class TestTaskClient:
             "batch": lambda: client.tasks.execute_commands_sync(
                 [sy.task.NewCommand(task=tsk.key, type="test")], timeout=1
             ),
+            "task without a wait": lambda: tsk.execute_command("test"),
+            "batch without a wait": lambda: client.tasks.execute_commands(
+                [sy.task.NewCommand(task=tsk.key, type="test")]
+            ),
+            "batch with a hash without a wait": lambda: client.tasks.execute_commands(
+                [sy.task.NewCommand(task=tsk.key, type="test", config_hash="hash")]
+            ),
         }
         _set_starting(client, rack.key)
         with client.open_streamer("sy_task_cmd") as s:
             with pytest.raises(RuntimeError, match="Driver is starting"):
                 calls[call]()
+            client.statuses.set(
+                sy.rack.Status(
+                    variant=sy.status.VARIANT_SUCCESS,
+                    message="Driver is running",
+                    details=sy.rack.StatusDetails(running=True),
+                    owner=sy.rack.resource_id(rack.key),
+                )
+            )
             # Any command of the call would come before this one.
             last = tsk.execute_command("last")
             keys: list[str] = []
@@ -678,6 +704,29 @@ class TestTaskClient:
                 cmds = [sy.task.Command.model_validate(c) for c in f["sy_task_cmd"]]
                 keys.extend(c.key for c in cmds if c.task == tsk.key)
         assert keys == [last]
+
+    @pytest.mark.parametrize("call", ["task", "batch", "batch with a hash"])
+    def test_commands_without_read_access_send_while_the_driver_starts(
+        self, client: sy.Synnax, call: str
+    ) -> None:
+        """A caller that cannot see that the Driver starts sends its command with no
+        error."""
+        rack = client.racks.create(name=random_name())
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        _set_starting(client, rack.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            if call == "task":
+                reader = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+                key = reader.tasks.retrieve(key=tsk.key).execute_command("test")
+            else:
+                config_hash = "hash" if call == "batch with a hash" else None
+                cmd = sy.task.NewCommand(
+                    task=tsk.key, type="test", config_hash=config_hash
+                )
+                [key] = _commanding_client(client).tasks.execute_commands([cmd])
+            assert _sent_command(s, key)["task"] == str(tsk.key)
 
     def test_execute_command_sync_sends_without_read_access_to_statuses(
         self, client: sy.Synnax, silent_rack: sy.Rack
