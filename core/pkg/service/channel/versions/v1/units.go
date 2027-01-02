@@ -108,17 +108,17 @@ func (w *unitWriter) casts() []text.Edit {
 			w.value(value)
 		}
 	}
-	// A wrap can hold others. The outer one opens first and shuts last.
+	// A wrap can hold others. The outer one opens first.
 	slices.SortFunc(w.wraps, func(a, b wrap) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
-	var opens, shuts []text.Edit
+	edits := make([]text.Edit, 0, 2*len(w.wraps))
 	for _, o := range w.wraps {
-		opens = append(opens, text.Edit{Start: o.start, End: o.start, Text: o.open})
-		shuts = append(shuts, text.Edit{Start: o.end, End: o.end, Text: o.shut})
+		edits = append(edits,
+			text.Edit{Start: o.start, End: o.start, Text: o.open},
+			text.Edit{Start: o.end, End: o.end, Text: o.shut})
 	}
-	slices.Reverse(shuts)
-	return joined(append(shuts, opens...))
+	return joined(edits)
 }
 
 // value adds the wraps of node, unless it is a part of another value.
