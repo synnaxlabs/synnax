@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package graph_test
 
 import (
-	"context"
 	"sync"
 	"time"
 
@@ -30,7 +29,7 @@ import (
 func holdGraph(g *graph.Graph, gate string) (held <-chan struct{}, release func()) {
 	h, r := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	g.Observe().OnChange(func(_ context.Context, b graph.Changes) {
+	g.Observe().OnChange(func(b graph.Changes) {
 		if !batchWrites(b, gate) {
 			return
 		}
@@ -45,7 +44,7 @@ func holdGraph(g *graph.Graph, gate string) (held <-chan struct{}, release func(
 func waitForBatch(g *graph.Graph, name string) <-chan struct{} {
 	done := make(chan struct{})
 	var once sync.Once
-	g.Observe().OnChange(func(_ context.Context, b graph.Changes) {
+	g.Observe().OnChange(func(b graph.Changes) {
 		if batchWrites(b, name) {
 			once.Do(func() { close(done) })
 		}

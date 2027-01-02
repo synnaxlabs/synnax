@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1004,7 +1004,7 @@ func (s *Service) openWriter(
 	// Storage picks a clock only for a channel that it stores.
 	endActivity = func() {}
 	if cfg.Mode != framer.WriterModeStreamOnly && len(opened.Clocks) > 0 {
-		endActivity = s.cfg.Activity.OpenWriter(ctx, subject, cfg.ControlSubject)
+		endActivity = s.cfg.Activity.OpenWriter(subject, cfg.ControlSubject)
 	}
 	replied := replyClocks(channels, opened.Clocks)
 	if len(cfg.TimeGroups) > 0 {

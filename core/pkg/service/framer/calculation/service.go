@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -282,7 +282,7 @@ func (s *Service) rejectDefinition(
 	s.logStatusError(ch.Key(), s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st))
 }
 
-func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
+func (s *Service) handleChange(reader calcgraph.Changes) {
 	var (
 		changed []channel.Channel
 		deleted channel.Keys
@@ -294,7 +294,8 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 			changed = append(changed, *cg.Value)
 		}
 	}
-	err := s.do(ctx.Done(), func(ctx context.Context) error {
+	// The Graph sends each change once, so this waits until Run takes it or ends.
+	err := s.do(nil, func(ctx context.Context) error {
 		return s.applyChanges(ctx, changed, deleted)
 	})
 	// A change after Run stops changes no running calculation.
@@ -848,7 +849,8 @@ func (s *Service) Run(ctx context.Context) (err error) {
 
 // do runs f on the goroutine of Run and returns its error. Before Run starts, do queues
 // f for Run and returns nil. do returns errStopped after Run returns or the Service
-// closes, and errCanceled when cancel closes before Run takes f.
+// closes, and errCanceled when cancel closes before Run takes f. A nil cancel never
+// closes.
 func (s *Service) do(cancel <-chan struct{}, f func(ctx context.Context) error) error {
 	s.mu.Lock()
 	select {

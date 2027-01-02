@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -777,7 +777,7 @@ var _ = Describe("Control", func() {
 		It("Should let a handler read the control states", func(ctx SpecContext) {
 			var count atomic.Int64
 			DeferCleanup(db.svc.OnControlUpdate(
-				func(context.Context, writer.ControlUpdate) {
+				func(writer.ControlUpdate) {
 					count.Store(int64(len(db.svc.ControlStates())))
 				},
 			))
@@ -791,7 +791,7 @@ var _ = Describe("Control", func() {
 			func(ctx SpecContext) {
 				var updates atomic.Int64
 				disconnect := db.svc.OnControlUpdate(
-					func(context.Context, writer.ControlUpdate) { updates.Add(1) },
+					func(writer.ControlUpdate) { updates.Add(1) },
 				)
 				a := openWriter(ctx, controlConfig("a", 1, v1))
 				Expect(updates.Load()).To(BeEquivalentTo(1))
@@ -807,7 +807,7 @@ var _ = Describe("Control", func() {
 			entered, unblock := make(chan struct{}), make(chan struct{})
 			var first atomic.Bool
 			DeferCleanup(db.svc.OnControlUpdate(
-				func(context.Context, writer.ControlUpdate) {
+				func(writer.ControlUpdate) {
 					if first.CompareAndSwap(false, true) {
 						close(entered)
 						<-unblock

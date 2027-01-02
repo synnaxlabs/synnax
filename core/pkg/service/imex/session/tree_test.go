@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -198,7 +199,14 @@ var _ = Describe("Tree files", func() {
 	) (p impact.Plan, err error) {
 		err = db.WithTx(ctx, func(tx gorp.Tx) error {
 			p, err = session.ApplyImport(
-				ctx, l.ImEx, l.Channel, l.Resource, tx, f,
+				ctx,
+				l.ImEx,
+				l.Channel,
+				l.Resource,
+				l.Status,
+				alamos.Instrumentation{},
+				tx,
+				f,
 				impact.ApplyOptions{Token: token},
 			)
 			return err

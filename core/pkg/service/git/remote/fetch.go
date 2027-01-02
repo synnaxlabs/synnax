@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,7 +58,7 @@ type refusal struct {
 func (s *Service) Run(ctx context.Context) error {
 	changed := make(chan struct{}, 1)
 	stopObserving := s.table.Observe().OnChange(
-		func(context.Context, gorp.TxReader[Key, *Remote]) {
+		func(gorp.TxReader[Key, *Remote]) {
 			select {
 			case changed <- struct{}{}:
 			default:
@@ -309,13 +309,13 @@ func (f *fetcher) pushed(
 	return own, nil
 }
 
-// current returns the remote under key as tx sees it, or none after a delete.
+// current returns the remote under key as snap holds it, or none after a delete.
 func (s *Service) current(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key Key,
 ) (r Remote, err error) {
-	err = s.NewRetrieve().Where(MatchKeys(key)).Entry(&r).Exec(ctx, tx)
+	err = s.NewRetrieve().Where(MatchKeys(key)).Entry(&r).Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
 		return Remote{}, nil
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,11 +15,13 @@ import (
 	"strconv"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -82,14 +84,17 @@ func PlanImport(
 // ApplyImport imports f in tx with the picks of opts, as PlanImport plans it, and
 // returns a plan whose records hold the record that it wrote. It fails with an
 // impact.PlanChangedError before any write when opts.Token names another plan; an empty
-// token skips the check. With no picks and no token, the plan holds no entries, and
-// the import writes what the import route writes. Each link of an entry that takes
+// token skips the check. With no picks and no token, the plan holds no entries, and the
+// import writes what the import route writes: it drops the keys that Import.DropNew
+// drops, and reports the rest through ReportKeyLinks. Each link of an entry that takes
 // drop or detach holds 0 when the importer writes the record.
 func ApplyImport(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
 	resources *resource.Service,
+	statuses *status.Service,
+	ins alamos.Instrumentation,
 	tx gorp.Tx,
 	f File,
 	opts impact.ApplyOptions,
@@ -119,6 +124,24 @@ func ApplyImport(
 	id, err := write(ctx, tx, p.options)
 	if err != nil {
 		return impact.Plan{}, err
+	}
+	if chosen == nil {
+		links, err := p.imp.KeyLinks()
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		if err = ReportKeyLinks(
+			ctx,
+			tx,
+			p.options,
+			statuses,
+			resources,
+			ins,
+			id,
+			links,
+		); err != nil {
+			return impact.Plan{}, err
+		}
 	}
 	p.plan.Records = []resource.ID{id}
 	p.plan.Token = opts.Token
@@ -172,6 +195,9 @@ func planFile(
 		return filePlan{}, err
 	}
 	imp := NewImport(ctx, registry, channels, snap, proj, f.Options.Retrievable)
+	if chosen == nil {
+		imp.DropNew()
+	}
 	write, err := imp.Decode(env, f.Options.Filename)
 	if err != nil {
 		return filePlan{}, err
@@ -206,7 +232,10 @@ func (p *filePlan) planKeys(
 	required bool,
 	chosen impact.Picks,
 ) error {
-	keys := p.imp.links.RawKeys()
+	var keys []channel.Key
+	for _, f := range p.imp.raw {
+		keys = append(keys, f.keys...)
+	}
 	paths, err := channels.LinkPaths(ctx, snap, opts.Retrievable, keys...)
 	if err != nil {
 		return err

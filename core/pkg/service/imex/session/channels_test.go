@@ -11,14 +11,18 @@ package session_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -111,6 +115,8 @@ func (c core) applyChannels(
 				c.ImEx,
 				c.Channel,
 				c.Resource,
+				c.Status,
+				alamos.Instrumentation{},
 				tx,
 				session.File{Text: e.text, Tree: true, Options: e.opts},
 				impact.ApplyOptions{},
@@ -281,6 +287,69 @@ var _ = Describe("Tree of channels", func() {
 				))
 				Expect(names(stand.Key)).To(ConsistOf(names(made.Project.Key)))
 			})
+
+		// A raw key is what an export writes for a channel that its person cannot see.
+		It(
+			"Should list the reset channels that the files hold by key, and refuse them "+
+				"on a new Core",
+			func(ctx SpecContext) {
+				on := openCoreOn(ctx, testutil.NewUpgradedNode(ctx))
+				owner := on.createProject(ctx, "stand_4")
+				site := on.createGroup(ctx, group.Group{
+					Name: "Site", Scope: resource.TypeChannel,
+				})
+				resets := make(map[string]channel.Channel)
+				for _, name := range []string{"left", "right"} {
+					resets[name] = on.createChannel(
+						ctx, name+"_reset", telem.BooleanT, site, nil, nil,
+					)
+					folder := on.createGroup(ctx, group.Group{
+						Name:   name,
+						Scope:  resource.TypeChannel,
+						Parent: new(owner.ResourceID()),
+					})
+					on.createChannel(
+						ctx, "raw", telem.Float32T, folder, &owner.Key, nil,
+					)
+					on.createChannel(ctx, "peak", telem.Float32T, folder, &owner.Key,
+						&calculation.Calculation{
+							Expression: "return " + name + ".raw",
+							Operations: []calculation.Operation{{
+								Variant: calculation.MaxOperation{
+									Window: calculation.Window{
+										Reset: new(resets[name].Key()),
+									},
+								},
+							}},
+						})
+				}
+				files := exported(ctx, on, owner.Key)
+				links := make([]session.KeyLink, 0, len(resets))
+				for name, reset := range resets {
+					at := "projects/stand_4/channels/" + name + "/channels.json"
+					byPath := fmt.Sprintf("%q", "Site."+name+"_reset")
+					Expect(files).To(HaveKeyWithValue(at, ContainSubstring(byPath)))
+					files[at] = strings.Replace(
+						files[at],
+						byPath,
+						strconv.FormatUint(uint64(reset.Key()), 10),
+						1,
+					)
+					links = append(links, session.KeyLink{
+						File: at, Key: reset.Key(), Path: "Site." + name + "_reset",
+					})
+				}
+				Expect(
+					MustSucceed(copyTo(ctx, on, files)).KeyLinks,
+				).To(ConsistOf(links))
+				Expect(copyTo(ctx, openCore(ctx), files)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"left/channels.json: channels.0.calculation.operations.0.reset",
+					)),
+				))
+			},
+		)
 
 		It("Should refuse a global channel that is not on the Core", func(
 			ctx SpecContext,

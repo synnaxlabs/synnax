@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,21 +7,64 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from collections.abc import Iterator
-from typing import override
-from uuid import uuid4
+from typing import Any, override
+from uuid import UUID, uuid4
 
+import pydantic
 import pytest
 from pydantic import BaseModel
 
 import synnax as sy
+from freighter import UnaryClient
 from freighter.mock import MockUnaryClient
-from synnax import git, secret
-from synnax.git import remote
+from synnax import git, impact, resource, secret
+from synnax.git import remote, unit
+from tests.http_core import HTTPCore
 from x.testutil import assert_eventually
 
 # Nothing listens on this port, so each fetch ends at once with an error.
 URL = "https://127.0.0.1:9/fridge/rig.git"
+
+PROJECT = UUID("3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11")
+COLOR = resource.ID(type="color", key=str(PROJECT))
+COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"
+NOT_FULL_HASHES = [COMMIT[:10], COMMIT.upper(), f"{COMMIT} ", ""]
+EVENTS = "projects/rig/logs/events.json"
+PLAN: dict[str, Any] = {
+    "project": str(PROJECT),
+    "lines": [],
+    "holders": {"entries": [], "kept": 0, "token": "", "records": []},
+    "token": "5e",
+    "path": "projects/rig",
+    "commit": COMMIT,
+    "candidates": [],
+}
+RESTORE_PLAN: dict[str, Any] = {
+    "project": str(PROJECT),
+    "lines": [],
+    "holders": {"entries": [], "kept": 0, "token": "", "records": []},
+    "token": "5e",
+    "folder": "config/projects/rig",
+    "commit": COMMIT,
+    "lost_edits": 2,
+}
+NO_PULL: dict[str, Any] = {
+    "path": "",
+    "new_project": False,
+    "no_base": False,
+    "picks": [],
+    "holder_picks": {},
+}
+
+
+GLOBAL_RESTORE: dict[str, Any] = {
+    "commit": COMMIT,
+    "new_project": False,
+    "picks": [],
+    "holder_picks": {},
+}
 
 
 @pytest.fixture
@@ -40,12 +83,13 @@ def created(client: sy.Synnax, token: secret.Secret) -> Iterator[remote.Remote]:
     client.git.remotes.delete(r.key)
 
 
-class _PushClient(MockUnaryClient):
-    """Answers a push with push, because the test Core has no Git host."""
+class _GitClient(MockUnaryClient):
+    """Answers each request with res, because the test Core has no Git host."""
 
-    def __init__(self, push: remote.Push) -> None:
+    def __init__(self, res: dict[str, Any]) -> None:
         super().__init__()
-        self.push = push
+        self.res = res
+        self.sent: list[tuple[str, dict[str, Any]]] = []
 
     @override
     def send[RQ: BaseModel, RS: BaseModel](
@@ -56,8 +100,50 @@ class _PushClient(MockUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> RS:
-        assert target == "/git/push"
-        return res_t.model_validate({"push": self.push.model_dump(mode="json")})
+        self.sent.append((target, req.model_dump(mode="json", exclude_none=True)))
+        return res_t.model_validate(self.res)
+
+
+def git_client(client: UnaryClient) -> git.Client:
+    return git.Client(client=client, no_read_timeout=client)
+
+
+@pytest.mark.git
+def test_slow_host() -> None:
+    """Should wait longer than the read timeout for a request that can wait for the Git
+    host, and send each one once.
+    """
+    core = HTTPCore()
+    try:
+        transport = core.slow()
+        client = git.Client(
+            client=transport.unary, no_read_timeout=transport.no_read_timeout
+        )
+        core.replies = [
+            (200, '{"units": []}'),
+            (200, f'{{"commit": "{COMMIT}"}}'),
+            (200, '{"push": {"type": "up_to_date"}}'),
+            (200, json.dumps(PLAN)),
+            (200, json.dumps(PLAN)),
+            (200, json.dumps(RESTORE_PLAN)),
+            (200, json.dumps(RESTORE_PLAN)),
+        ]
+        assert client.changes.retrieve() == []
+        assert client.commit("Change the colors") == COMMIT
+        assert client.push() == remote.UpToDatePush()
+        client.pull(client.plan_pull())
+        client.restore(client.plan_restore(COMMIT))
+        assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
+            "/git/change/retrieve",
+            "/git/commit",
+            "/git/push",
+            "/impact/pull/plan",
+            "/impact/pull/apply",
+            "/impact/restore/plan",
+            "/impact/restore/apply",
+        ]
+    finally:
+        core.close()
 
 
 @pytest.mark.git
@@ -131,7 +217,7 @@ class TestGitRemote:
         "push",
         [
             remote.UpToDatePush(),
-            remote.PushedPush(commit="3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"),
+            remote.PushedPush(commit=COMMIT),
             remote.ConflictPush(
                 branch="synnax/3b4fcf4924", files=["channels/pumps.json"]
             ),
@@ -144,7 +230,62 @@ class TestGitRemote:
     )
     def test_push(self, push: remote.Push) -> None:
         """Should return what became of the push."""
-        assert git.Client(client=_PushClient(push)).push() == push
+        client = _GitClient({"push": push.model_dump(mode="json")})
+        assert git_client(client).push() == push
+        assert client.sent == [("/git/push", {})]
+
+    def test_changes(self) -> None:
+        """Should return the changed files of each unit."""
+        units = [
+            unit.Changes(
+                files=[
+                    unit.FileChange(
+                        path="colors/colors.json", kind="added", records=[COLOR]
+                    )
+                ]
+            ),
+            unit.Changes(
+                project=PROJECT,
+                files=[
+                    unit.FileChange(
+                        path=EVENTS, kind="removed", records=[], conflict=True
+                    )
+                ],
+            ),
+        ]
+        client = _GitClient({"units": [u.model_dump(mode="json") for u in units]})
+        assert git_client(client).changes.retrieve() == units
+        assert client.sent == [("/git/change/retrieve", {})]
+
+    def test_commit_global(self) -> None:
+        """Should commit the Global tier when no project is given."""
+        client = _GitClient({"commit": COMMIT})
+        assert git_client(client).commit("Change the colors") == COMMIT
+        assert client.sent == [("/git/commit", {"message": "Change the colors"})]
+
+    @pytest.mark.parametrize("paths", [[EVENTS], []])
+    def test_commit_paths(self, paths: list[str]) -> None:
+        """Should send the given files of a project, also when there are none."""
+        client = _GitClient({"commit": COMMIT})
+        git_client(client).commit("Change the rig", project=PROJECT, paths=paths)
+        assert client.sent == [
+            (
+                "/git/commit",
+                {
+                    "message": "Change the rig",
+                    "project": str(PROJECT),
+                    "paths": paths,
+                },
+            )
+        ]
+
+    def test_changes_no_remote(self, client: sy.Synnax, created: remote.Remote) -> None:
+        """Should fail to list and to commit when the Core has no remote."""
+        client.git.remotes.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.git.changes.retrieve()
+        with pytest.raises(sy.NotFoundError):
+            client.git.commit("Change the colors")
 
     def test_push_unreachable(self, client: sy.Synnax, created: remote.Remote) -> None:
         """Should fail to push when the host does not answer."""
@@ -156,3 +297,131 @@ class TestGitRemote:
         client.git.remotes.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             client.git.push()
+
+    def test_plan_pull_no_remote(
+        self, client: sy.Synnax, created: remote.Remote
+    ) -> None:
+        """Should fail to plan a pull when the Core has no remote."""
+        client.git.remotes.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.git.plan_pull()
+
+    def test_plan_pull_global(self) -> None:
+        """Should plan a pull of the Global tier when no unit is given."""
+        client = _GitClient(PLAN)
+        git_client(client).plan_pull()
+        assert client.sent == [("/impact/pull/plan", NO_PULL)]
+
+    def test_pull(self) -> None:
+        """Should pull the commit of the plan with its request and its token."""
+        client = _GitClient(PLAN)
+        c = git_client(client)
+        plan = c.plan_pull(
+            project=PROJECT,
+            picks=[impact.UnitPick(path="logs/events.json", choice="apply")],
+            holder_picks=[impact.Pick(record=COLOR, effect="delete")],
+        )
+        assert plan.path == "projects/rig"
+        assert plan.commit == COMMIT
+        assert plan.base_commit is None
+        assert c.pull(plan).project == PROJECT
+        req = {
+            **NO_PULL,
+            "project": str(PROJECT),
+            "picks": [{"path": "logs/events.json", "choice": "apply"}],
+            "holder_picks": {str(COLOR): "delete"},
+        }
+        assert client.sent == [
+            ("/impact/pull/plan", req),
+            ("/impact/pull/apply", {**req, "commit": COMMIT, "token": "5e"}),
+        ]
+
+    def test_plan_pull_new_project(self) -> None:
+        """Should name a folder at a commit, for a new project with no base."""
+        client = _GitClient(PLAN)
+        git_client(client).plan_pull(
+            path="projects/rig", commit=COMMIT, new_project=True, no_base=True
+        )
+        [(_, req)] = client.sent
+        assert req == {
+            **NO_PULL,
+            "path": "projects/rig",
+            "commit": COMMIT,
+            "new_project": True,
+            "no_base": True,
+        }
+
+    def test_plan_pull_two_picks(self) -> None:
+        """Should refuse two picks for one path before any request."""
+        client = _GitClient(PLAN)
+        with pytest.raises(sy.ValidationError, match="two picks for the path logs/"):
+            git_client(client).plan_pull(
+                picks=[impact.UnitPick(path="logs/events.json")] * 2
+            )
+        assert client.sent == []
+
+    @pytest.mark.parametrize("commit", NOT_FULL_HASHES)
+    def test_plan_pull_not_a_full_hash(self, commit: str) -> None:
+        """Should refuse a commit that is not a full hash before any request."""
+        client = _GitClient(PLAN)
+        with pytest.raises(pydantic.ValidationError, match="commit"):
+            git_client(client).plan_pull(commit=commit)
+        assert client.sent == []
+
+    def test_plan_restore_global(self) -> None:
+        """Should plan a restore of the Global tier when no unit is given."""
+        client = _GitClient(RESTORE_PLAN)
+        git_client(client).plan_restore(COMMIT)
+        assert client.sent == [("/impact/restore/plan", GLOBAL_RESTORE)]
+
+    def test_restore(self) -> None:
+        """Should restore with the request and the token of the plan."""
+        client = _GitClient(RESTORE_PLAN)
+        c = git_client(client)
+        plan = c.plan_restore(
+            COMMIT,
+            project=PROJECT,
+            picks=[impact.UnitPick(path="logs/events.json", choice="keep")],
+            holder_picks=[impact.Pick(record=COLOR, effect="delete")],
+        )
+        assert plan.folder == "config/projects/rig"
+        assert plan.commit == COMMIT
+        assert plan.lost_edits == 2
+        assert plan.restored is None
+        client.res = {**RESTORE_PLAN, "restored": COMMIT}
+        assert c.restore(plan).restored == COMMIT
+        req = {
+            **GLOBAL_RESTORE,
+            "project": str(PROJECT),
+            "picks": [{"path": "logs/events.json", "choice": "keep"}],
+            "holder_picks": {str(COLOR): "delete"},
+        }
+        assert client.sent == [
+            ("/impact/restore/plan", req),
+            ("/impact/restore/apply", {**req, "token": "5e"}),
+        ]
+
+    @pytest.mark.parametrize("folder", ["config/projects/rig", ""])
+    def test_plan_restore_folder(self, folder: str) -> None:
+        """Should name a folder, also the root of the repository."""
+        client = _GitClient(RESTORE_PLAN)
+        git_client(client).plan_restore(COMMIT, folder=folder, new_project=True)
+        [(_, req)] = client.sent
+        assert req == {**GLOBAL_RESTORE, "folder": folder, "new_project": True}
+
+    def test_plan_restore_two_picks(self) -> None:
+        """Should refuse two picks for one path before any request."""
+        client = _GitClient(RESTORE_PLAN)
+        with pytest.raises(sy.ValidationError, match="two picks for the path logs/"):
+            git_client(client).plan_restore(
+                COMMIT, picks=[impact.UnitPick(path="logs/events.json")] * 2
+            )
+        assert client.sent == []
+
+    @pytest.mark.parametrize("commit", NOT_FULL_HASHES)
+    def test_plan_restore_not_a_full_hash(self, commit: str) -> None:
+        """Should refuse a commit that is not a full hash before any request."""
+        client = _GitClient(RESTORE_PLAN)
+        with pytest.raises(pydantic.ValidationError, match="commit"):
+            git_client(client).plan_restore(commit)
+        assert client.sent == []

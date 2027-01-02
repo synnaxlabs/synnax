@@ -31,6 +31,7 @@ import { Ranger } from "@/ranger";
 import { Scale } from "@/scale";
 import { Task } from "@/task";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Text } from "@/text";
 
 type Client = ReturnType<typeof createTestClient>;
 
@@ -54,6 +55,13 @@ const useTaskForm = Task.createForm({
 });
 
 const CASES: Record<string, Case> = {
+  "text style": {
+    target: "/text/style/dispatch",
+    create: async (c, name) =>
+      await c.textStyles.create({ name, size: 20, weight: 600 }),
+    retrieve: async (c, key) => await c.textStyles.retrieve(key),
+    useForm: Text.useForm,
+  },
   color: {
     target: "/color/dispatch",
     create: async (c, name) => await c.colors.create({ name, light: "#00FF00" }),

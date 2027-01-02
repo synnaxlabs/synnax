@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -154,6 +154,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
+		Status:  statusSvc,
 		Resource: MustSucceed(resource.NewService(resource.ServiceConfig{
 			Providers: map[resource.Type]resource.Provider{
 				resource.TypeChannel: channelSvc.Resources(),

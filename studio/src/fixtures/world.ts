@@ -151,8 +151,9 @@ const approach = (value: number, target: number, tau: number, dt: number): numbe
 
 /**
  * bind replaces names in a world file with the keys of what the world created: channel
- * names in `channel` fields, plot axis lists, and plot line keys, and `@`-prefixed
- * range names in plot range lists and line keys.
+ * names in plot line keys, and `@`-prefixed range names in plot range lists and line
+ * keys. The Core links each other channel by its name, and refuses one that it does not
+ * have.
  */
 const bind = (
   value: unknown,
@@ -174,9 +175,6 @@ const bind = (
   if (value == null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([k, v]) => {
-      if (k === "channel" && typeof v === "string") return [k, resolve(v)];
-      if (/^y[1-4]$/.test(k) && Array.isArray(v))
-        return [k, v.map((n) => (typeof n === "string" ? resolve(n) : n))];
       if (/^x[12]$/.test(k) && Array.isArray(v))
         return [k, v.map((n) => (typeof n === "string" ? range(n) : n))];
       if (k === "key" && typeof v === "string" && /^y[1-4]---/.test(v)) {

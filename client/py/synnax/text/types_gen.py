@@ -62,7 +62,7 @@ class Style(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     size: int = Field(ge=8, le=120)
     weight: int = Field(ge=1, le=1000)
     color: color_.Ref | None = None
@@ -130,7 +130,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class NamedRef(BaseModel):

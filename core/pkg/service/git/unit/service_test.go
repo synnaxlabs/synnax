@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -210,7 +210,7 @@ var _ = Describe("Service", func() {
 			e.apply(ctx, p, first, stand)
 			svc = e.open()
 			changes = make(chan string, 10)
-			DeferCleanup(svc.Observe().OnChange(func(_ context.Context, s string) {
+			DeferCleanup(svc.Observe().OnChange(func(s string) {
 				changes <- s
 			}))
 			StartRun(svc.Run)
@@ -235,7 +235,7 @@ var _ = Describe("Service", func() {
 		It("Should follow a new branch of the remote", func(ctx SpecContext) {
 			e.push(ctx, "stands/bf_03", "", files{"README.md": "1"})
 			e.write(ctx, func(tx gorp.Tx) error {
-				return e.remote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
+				return e.GitRemote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
 					remote.SetPayload{Path: []string{"branch"}, Value: "stands/bf_03"},
 				))
 			})
@@ -248,7 +248,7 @@ var _ = Describe("Service", func() {
 			moved := e.push(ctx, "main", first, files{"synnax/" + a: "1"})
 			expectUnits(ctx, unitOf(p, unit.MissingState{}))
 			e.write(ctx, func(tx gorp.Tx) error {
-				return e.remote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
+				return e.GitRemote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
 					remote.SetPayload{Path: []string{"folder"}, Value: "synnax"},
 				))
 			})
@@ -259,7 +259,7 @@ var _ = Describe("Service", func() {
 
 		It("Should drop a project that is deleted", func(ctx SpecContext) {
 			e.write(ctx, func(tx gorp.Tx) error {
-				return e.projects.NewWriter(tx).Delete(ctx, *p)
+				return e.Project.NewWriter(tx).Delete(ctx, *p)
 			})
 			expectUnits(ctx)
 		})
@@ -268,7 +268,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			e.write(ctx, func(tx gorp.Tx) error {
-				return e.remote.NewWriter(tx).Delete(ctx, r.Key)
+				return e.GitRemote.NewWriter(tx).Delete(ctx, r.Key)
 			})
 			expectUnits(ctx)
 		})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package actions_test
 
 import (
-	"context"
 	"encoding/json/v2"
 	"uuid"
 
@@ -206,7 +205,7 @@ var _ = Describe("State", func() {
 
 	It("Should give each batch the Seq of its commit", func(ctx SpecContext) {
 		var commits []gorp.Commit
-		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 			commits = append(commits, c)
 		}))
 		other := actions.NewState[uuid.UUID, testAction](db)
@@ -250,7 +249,7 @@ var _ = Describe("State", func() {
 	It("Should stop calling a handler after Disconnect", func(ctx SpecContext) {
 		var hits int
 		disconnect := state.OnChange(
-			func(context.Context, actions.Scoped[uuid.UUID, testAction]) { hits++ },
+			func(actions.Scoped[uuid.UUID, testAction]) { hits++ },
 		)
 		attach(ctx, state.Dispatcher(), uuid.New())
 		disconnect()
@@ -261,7 +260,7 @@ var _ = Describe("State", func() {
 	Describe("Of", func() {
 		It("Should return the batches of a commit", func(ctx SpecContext) {
 			var commits []gorp.Commit
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				commits = append(commits, c)
 			}))
 			key := uuid.New()

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -106,6 +106,15 @@ describe("ChannelNameField", () => {
         expect((await client.channels.retrieve(ch.key)).name).toBe(name),
       );
       await screen.findByDisplayValue(name);
+    });
+
+    it("should save the name without the space at each end", async () => {
+      const ch = await createChannel();
+      const name = uniqueName("renamed");
+      await renameIn(ch, ` ${name} `);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      );
     });
 
     it("should keep the old name when the user cancels the rename", async () => {

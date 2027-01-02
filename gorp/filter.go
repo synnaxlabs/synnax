@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,8 +104,8 @@ func (f *Filter[K, E]) bind(res resolved[K, E], err error) error {
 	return nil
 }
 
-// A resolver can restrict its work to point when a sibling in the same And bounds
-// the result to that key.
+// resolveFilter resolves a filter. It can restrict its work to point when a sibling in
+// the same And bounds the result to that key.
 type resolveFilter[K Key, E Entry[K]] func(
 	ctx context.Context,
 	snap Snapshot,
@@ -407,8 +407,8 @@ func andEval[K Key, E Entry[K]](filters []Filter[K, E]) evalFunc[K, E] {
 // Or returns a filter that matches when ANY child matches.
 //
 // Composition rules:
-//   - keys are unioned only when every child has keys; a single
-//     unbounded child collapses the union to unbounded.
+//   - keys combine into one union only when every child has keys. A single unbounded
+//     child makes the union unbounded.
 //   - raw survives as a pre-screen only when every child is raw-only
 //     (no eval, no keys); otherwise the raw paths dispatch inside
 //     eval at decode time.

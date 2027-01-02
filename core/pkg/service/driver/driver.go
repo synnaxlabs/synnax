@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -343,7 +343,6 @@ func (d *Driver) registerRack(ctx context.Context) error {
 // the returned closer stops watching task changes.
 func (d *Driver) watchDeleted() io.NoFailCloserFunc {
 	return io.NoFailCloserFunc(d.cfg.Task.Observe().OnChange(func(
-		_ context.Context,
 		r gorp.TxReader[task.Key, *task.Task],
 	) {
 		if d.markDeleted(r) {

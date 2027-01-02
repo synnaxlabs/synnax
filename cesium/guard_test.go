@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,7 +129,7 @@ var _ = Describe("Skip guard", func() {
 			func(ctx context.Context) { Expect(db.Close(ctx)).To(Succeed()) },
 		),
 		Entry("OnHistoryChange", func(context.Context) {
-			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
+			db.OnHistoryChange(func(cesium.HistoryChange) {})
 		}),
 		Entry("Delete", func(context.Context) {
 			Expect(db.Delete([]cesium.ChannelKey{index2})).To(Succeed())

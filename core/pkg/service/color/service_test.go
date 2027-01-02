@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package color_test
 
 import (
-	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -60,7 +59,7 @@ var _ = Describe("Changes", func() {
 		)
 		var names []string
 		DeferCleanup(
-			db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+			db.Observe().OnChange(func(c gorp.Commit) {
 				for ch := range svc.Changes(c) {
 					names = append(names, ch.Value.Name)
 				}

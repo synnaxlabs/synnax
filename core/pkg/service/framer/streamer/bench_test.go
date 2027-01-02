@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,7 @@ import (
 type benchStreamerEnv struct {
 	node        testutil.Node
 	closer      io.MultiCloser
+	stopGraph   func() error
 	stopCalc    func() error
 	channelSvc  *channel.Service
 	creator     calctestutil.Creator
@@ -116,6 +117,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 			Channel:     records.channel,
 			Calculation: records.calculation,
 		},
+		stopGraph:   xtestutil.GoRun(ctx, channelGraph.Run),
 		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
 		streamerSvc: streamerSvc,
 	}
@@ -171,6 +173,9 @@ func (e *benchStreamerEnv) close(b *testing.B) {
 	b.Helper()
 	if err := e.stopCalc(); err != nil {
 		b.Errorf("failed to stop calculations: %v", err)
+	}
+	if err := e.stopGraph(); err != nil {
+		b.Errorf("failed to stop the calculation graph: %v", err)
 	}
 	if err := e.closer.Close(); err != nil {
 		b.Errorf("failed to close env: %v", err)

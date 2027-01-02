@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,6 +46,7 @@ var _ = Describe("Export of a calculation", Ordered, func() {
 			ImEx:     layer.ImEx,
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
+			Status:   layer.Status,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			IdempotencySecret: []byte("secret"),

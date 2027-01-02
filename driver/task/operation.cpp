@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -146,8 +146,11 @@ void Operation::answer(synnax::task::Status status) {
         else {
             if (status.variant == synnax::status::VARIANT_LOADING)
                 this->begin_step(status);
-            else
+            else {
                 this->finished = true;
+                if (status.variant == synnax::status::VARIANT_ERROR)
+                    this->error = status;
+            }
             this->unanswered.clear();
             keys = this->keys();
         }
@@ -155,12 +158,26 @@ void Operation::answer(synnax::task::Status status) {
     this->send(std::move(status), keys);
 }
 
+void Operation::fail(synnax::task::Status status) {
+    std::lock_guard write_lock{this->write_mu};
+    {
+        std::lock_guard lock{this->mu};
+        this->error = status;
+    }
+    this->write(status);
+}
+
+std::optional<synnax::task::Status> Operation::failure() {
+    std::lock_guard lock{this->mu};
+    return this->error;
+}
+
 void Operation::check(const x::telem::Timestamp now) {
     std::lock_guard write_lock{this->write_mu};
     std::vector<std::pair<synnax::task::Status, std::vector<std::string>>> out;
     {
         std::lock_guard lock{this->mu};
-        if (this->closed || this->finished) return;
+        if (this->closed || this->finished || this->error.has_value()) return;
         if (this->current.has_value() && !this->unanswered.empty())
             out.emplace_back(*this->current, std::exchange(this->unanswered, {}));
         if (this->stopping.has_value()) {
@@ -207,7 +224,7 @@ std::vector<synnax::task::Command> Operation::close(const std::string &deployed_
         if (this->finished) return {};
         if (this->breaker.running()) return std::exchange(this->joined, {});
         if (this->cmd.type != synnax::task::START_CMD_TYPE) {
-            this->stop_answered = this->stopped;
+            this->stop_answered = this->stopped && !this->error.has_value();
             return {};
         }
         this->finished = true;

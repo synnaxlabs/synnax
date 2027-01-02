@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,13 +66,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 func openGraph(ctx context.Context) *graph.Graph {
 	GinkgoHelper()
-	return MustOpen(graph.Open(ctx, graph.Config{
+	g, _ := runGraph(ctx)
+	return g
+}
+
+// runGraph opens a graph and runs it until stop, or until the end of the current Ginkgo
+// scope.
+func runGraph(ctx context.Context) (g *graph.Graph, stop func()) {
+	GinkgoHelper()
+	g = MustOpen(graph.Open(ctx, graph.Config{
 		DB:          db,
 		Channel:     channelSvc,
 		Calculation: creator.Calculation,
 		Status:      statusSvc,
 		Group:       groupSvc,
 	}))
+	return g, StartRun(g.Run)
 }
 
 func fetchStatus(ctx context.Context, key channel.Key) (calculation.Status, bool) {
@@ -279,7 +288,7 @@ var _ = Describe("Graph", func() {
 					Name: "hy_valid_calc", DataType: telem.Int64T,
 					Expression: "return hy_valid_base * 2",
 				}))
-				g := openGraph(ctx)
+				g, stop := runGraph(ctx)
 				Expect(g.SetRuntimeStatus(
 					ctx,
 					calc.Key(),
@@ -292,6 +301,7 @@ var _ = Describe("Graph", func() {
 					},
 				)).To(Succeed())
 				expectStatus(ctx, calc.Key())
+				stop()
 				Expect(g.Close()).To(Succeed())
 				openGraph(ctx)
 				eventuallyExpectNoStatus(ctx, calc.Key())
@@ -616,7 +626,7 @@ var _ = Describe("Graph", func() {
 					Expect(statuses).To(BeEmpty())
 					var batches atomic.Int64
 					handled := make(chan struct{}, 1)
-					g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+					g.Observe().OnChange(func(r graph.Changes) {
 						batches.Add(1)
 						if batchWrites(r, "hy_cycle_after") {
 							handled <- struct{}{}
@@ -1326,7 +1336,7 @@ var _ = Describe("Graph", func() {
 					settle(ctx, "rc_unres_chain_settle")
 					told := make(chan struct{}, 1)
 					defer g.Observe().
-						OnChange(func(_ context.Context, r graph.Changes) {
+						OnChange(func(r graph.Changes) {
 							if batchWrites(r, "rc_unres_chain_c2") {
 								select {
 								case told <- struct{}{}:
@@ -1634,7 +1644,7 @@ var _ = Describe("Graph", func() {
 				}))
 				g := openGraph(ctx)
 				statusCommitted := make(chan bool, 16)
-				g.Observe().OnChange(func(ctx context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					for range r {
 					}
 					_, ok := fetchStatus(ctx, calc.Key())
@@ -1658,7 +1668,7 @@ var _ = Describe("Graph", func() {
 				}))
 				g := openGraph(ctx)
 				repaired := make(chan bool, 16)
-				g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					if batchWrites(r, "obs_repair_dep") {
 						repaired <- batchWrites(r, "obs_repair")
 					}
@@ -1698,10 +1708,7 @@ var _ = Describe("Graph", func() {
 			)
 			// The Graph notifies after it derives the data type and before it writes
 			// it.
-			DeferCleanup(g.Observe().OnChange(func(
-				ctx context.Context,
-				r graph.Changes,
-			) {
+			DeferCleanup(g.Observe().OnChange(func(r graph.Changes) {
 				defer GinkgoRecover()
 				if batchWrites(r, "retype_race_after") {
 					settled <- struct{}{}
@@ -1956,7 +1963,7 @@ var _ = Describe("Graph", func() {
 				// first dependency can still arrive here, after the graph marked the
 				// channel invalid. Only the batch that restores the dependency carries
 				// the clear this spec must outlive.
-				g.Observe().OnChange(func(ctx context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					if !batchRestores(r, broken) {
 						return
 					}
@@ -2058,7 +2065,7 @@ var _ = Describe("Graph", func() {
 					depDeleted = make(chan struct{})
 					once       sync.Once
 				)
-				g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					for c := range r {
 						if c.Kind == gorp.ChangeDelete && c.Key == dep.Key() {
 							once.Do(func() { close(depDeleted) })
@@ -2293,13 +2300,7 @@ var _ = Describe("Graph", func() {
 		})
 
 		It("Should disconnect observer on Close", func(ctx SpecContext) {
-			g := MustSucceed(graph.Open(ctx, graph.Config{
-				DB:          db,
-				Channel:     channelSvc,
-				Calculation: creator.Calculation,
-				Status:      statusSvc,
-				Group:       groupSvc,
-			}))
+			g, stop := runGraph(ctx)
 			base := channel.Channel{
 				Name:     "lc_disc_base",
 				DataType: telem.Int64T,
@@ -2313,6 +2314,7 @@ var _ = Describe("Graph", func() {
 			eventuallyExpectNoStatus(ctx, calc.Key())
 
 			By("Closing the graph to disconnect the observer")
+			stop()
 			Expect(g.Close()).To(Succeed())
 
 			By("Deleting the base after close should not set error status")
@@ -2368,6 +2370,28 @@ var _ = Describe("Graph", func() {
 				Group:       groupSvc,
 			}))
 			Expect(g.Close()).To(Succeed())
+		})
+	})
+
+	Describe("Run", func() {
+		It("Should reconcile a change that comes before Run", func(ctx SpecContext) {
+			g := MustOpen(graph.Open(ctx, graph.Config{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: creator.Calculation,
+				Status:      statusSvc,
+				Group:       groupSvc,
+			}))
+			calc := createBrokenCalc(ctx, "run_early_calc", "run_early_dep")
+			StartRun(g.Run)
+			expectStatus(ctx, calc.Key())
+		})
+
+		It("Should fail a second Run and a Close during Run", func(ctx SpecContext) {
+			g := openGraph(ctx)
+			Expect(g.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+			Expect(g.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
 		})
 	})
 

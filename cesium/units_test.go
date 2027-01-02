@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -173,19 +173,7 @@ var _ = Describe("Units", func() {
 					Reduction:     limitTo(uint32(limit), telem.AggregationAverage),
 					AutoChunkSize: chunk,
 				}))
-				var got []telem.Series
-				if backward {
-					Expect(i.SeekLast(ctx)).To(BeTrue())
-					for i.Prev(ctx, cesium.AutoSpan) {
-						got = slices.Concat(i.Value().Get(data).Series, got)
-					}
-				} else {
-					Expect(i.SeekFirst(ctx)).To(BeTrue())
-					for i.Next(ctx, cesium.AutoSpan) {
-						got = append(got, i.Value().Get(data).Series...)
-					}
-				}
-				Expect(i.Error()).To(Succeed())
+				got := readAuto(ctx, i, data, backward)
 				points := map[uint16][]float64{}
 				for _, sr := range got {
 					points[sr.Unit] = append(

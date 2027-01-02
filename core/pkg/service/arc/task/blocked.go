@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package task
 
 import (
-	"context"
 	"maps"
 	"slices"
 	"strconv"
@@ -199,7 +198,7 @@ func (b *blocked) signal() {
 }
 
 // apply records the transfers of u. It never blocks, so storage calls it inline.
-func (b *blocked) apply(_ context.Context, u framer.ControlUpdate) {
+func (b *blocked) apply(u framer.ControlUpdate) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, t := range u.Transfers {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package series_test
 
 import (
-	"context"
 	"math"
 	"strconv"
 	"testing"
@@ -44,7 +43,7 @@ func benchLogical(
 	b.Helper()
 	for _, size := range benchSizes {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
-			ctx := context.Background()
+			ctx := b.Context()
 			rt := testutil.NewRuntime(ctx)
 			defer func() {
 				if err := rt.Close(ctx); err != nil {
@@ -89,7 +88,7 @@ func benchConversion(b *testing.B, fn string, args ...uint64) {
 	b.Helper()
 	for _, size := range []int{1, 1024, 1_000_000} {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
-			ctx := context.Background()
+			ctx := b.Context()
 			rt := testutil.NewRuntime(ctx)
 			defer func() {
 				if err := rt.Close(ctx); err != nil {

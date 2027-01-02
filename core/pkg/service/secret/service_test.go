@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -316,7 +316,7 @@ var _ = Describe("Service", func() {
 				deleted := e.createStored(ctx, "Deleted", "b")
 				var changes []gorp.EntryChange[secret.Key, *secret.Secret]
 				DeferCleanup(
-					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+					e.db.Observe().OnChange(func(c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
 							changes = append(changes, ch)
 						}
@@ -359,7 +359,6 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx)
 				var kinds []gorp.ChangeKind
 				DeferCleanup(e.svc.Observe().OnChange(func(
-					_ context.Context,
 					r gorp.TxReader[secret.Key, *secret.Secret],
 				) {
 					for ch := range r {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -23,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -34,6 +36,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -134,6 +137,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -2650,6 +2654,109 @@ var _ = Describe("LayerConfig", func() {
 			})),
 			SecretsKey: secret.EncryptionKey{1},
 		})).Error().To(MatchError(ContainSubstring("storage: must be non-nil")))
+	})
+
+	It("Should close what it opened when its ctx ends late", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		openCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		// Open creates the folder of the metrics channels after the tasks and devices.
+		DeferCleanup(node.DB.Observe().OnChange(
+			func(c gorp.Commit) {
+				if slices.ContainsFunc(c.Changes, func(ch gorp.Change) bool {
+					return ch.Record.Table == "group" &&
+						bytes.Contains(ch.Value, []byte("Metrics"))
+				}) {
+					cancel()
+				}
+			},
+		))
+		Expect(svclayer.Open(openCtx, node)).Error().To(MatchError(context.Canceled))
+		MustOpenContext(svclayer.Open(ctx, node))
+	})
+
+	It("Should save the late data of Sift under the ctx of Close", func(
+		ctx SpecContext,
+	) {
+		node, _ := newHookedNode(ctx)
+		first := MustOpenContext(svclayer.Open(ctx, node))
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		stream := task.Task{Name: "Stream", Type: sift.StreamTaskType}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := first.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			stream.Config = msgpack.EncodedJSON{
+				"asset": "rig", "channels": []any{float64(ch.Key())},
+			}
+			if err := first.Task.NewWriter(tx).Create(ctx, &stream); err != nil {
+				return err
+			}
+			return first.Status.NewWriter(tx).Set(ctx, &sift.ProgressStatus{
+				Key:     sift.ProgressKey(stream.Key),
+				Name:    stream.Name,
+				Variant: status.VariantInfo,
+				Time:    telem.Now(),
+				Details: sift.StreamDetails{
+					Start: telem.SecondTS, RunsThrough: telem.SecondTS,
+				},
+			})
+		})).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
+
+		// Nothing runs this layer, so only its Close saves.
+		second := MustOpenContext(svclayer.Open(ctx, node))
+		store := func(seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(second.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:             channel.Keys{ch.Key()},
+				Start:            seconds[0] * telem.SecondTS,
+				Mode:             framer.WriterModePersistOnly,
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+			}))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(seconds...),
+					telem.NewSeries(make([]float64, len(seconds))),
+				},
+			)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		store(10)
+		store(5, 6)
+		// A commit calls its readers after its hook, on the same goroutine.
+		var (
+			hooked atomic.Bool
+			saves  []bool
+		)
+		defer node.DB.Observe().OnChange(func(c gorp.Commit) {
+			underClose := hooked.Swap(false)
+			for _, change := range c.Changes {
+				if change.Record.Key == sift.ProgressKey(stream.Key) {
+					saves = append(saves, underClose)
+				}
+			}
+		})()
+		Expect(second.Close(hookkv.WithHook(ctx, func(commit func() error) error {
+			hooked.Store(true)
+			return commit()
+		}))).To(Succeed())
+		Expect(saves).To(HaveExactElements(BeTrue()))
+
+		third := MustOpenContext(svclayer.Open(ctx, node))
+		var progress sift.ProgressStatus
+		Expect(third.Status.NewRetrieve[sift.StreamDetails]().
+			Where(status.MatchKeys[sift.StreamDetails](
+				sift.ProgressKey(stream.Key),
+			)).
+			Entry(&progress).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(progress.Details.Fills).To(ContainElement(sift.Fill{
+			Channel:   ch.Key(),
+			TimeRange: (5 * telem.SecondTS).Range(6*telem.SecondTS + 1),
+		}))
 	})
 
 	It("Should reject an unknown auth method", func() {

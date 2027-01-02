@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,31 +30,26 @@ import (
 
 var _ = Describe("Listener", func() {
 	Describe("CheckPort", func() {
-		// hold binds a free port and returns it as a listener of the Core.
-		hold := func() (net.Listener, server.Listener) {
-			GinkgoHelper()
-			held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		It("Should let go of a port that the Core can bind", func(ctx SpecContext) {
+			listener := server.Listener{
+				Address:  xnet.Address{Host: "localhost", Port: new(freePort())},
+				Loopback: true,
+			}
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+		})
+
+		It("Should name the program that holds the port", func(ctx SpecContext) {
+			held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
-			return held, server.Listener{
+			listener := server.Listener{
 				Address: xnet.Address{
 					Host: "localhost",
 					Port: new(uint16(addr.Port)),
 				},
 				Loopback: true,
 			}
-		}
-
-		It("Should let go of a port that the Core can bind", func(ctx SpecContext) {
-			held, listener := hold()
-			Expect(held.Close()).To(Succeed())
-			Expect(listener.CheckPort(ctx)).To(Succeed())
-			Expect(listener.CheckPort(ctx)).To(Succeed())
-		})
-
-		It("Should name the program that holds the port", func(ctx SpecContext) {
-			held, listener := hold()
-			DeferClose(held)
 			inUse := MustBeOK(
 				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
 			)
@@ -171,15 +166,10 @@ var _ = Describe("Listener", func() {
 			if external == "" {
 				Skip("no non-loopback IPv4 interface")
 			}
-			free := MustSucceed(net.Listen("tcp", external+":0"))
-			addr, ok := free.Addr().(*net.TCPAddr)
-			Expect(ok).To(BeTrue())
-			Expect(free.Close()).To(Succeed())
-			listener := server.Listener{
-				Address: xnet.Address{Host: external, Port: new(uint16(addr.Port))},
-			}
+			address := xnet.Address{Host: external, Port: new(freePort())}
+			listener := server.Listener{Address: address}
 			Expect(listener.CheckPort(ctx)).To(Succeed())
-			DeferClose(MustSucceed(net.Listen("tcp", addr.String())))
+			DeferClose(MustSucceed(net.Listen("tcp", xnet.HostPort(address, 0))))
 			inUse := MustBeOK(
 				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
 			)
@@ -413,28 +403,42 @@ var _ = Describe("PortInUseError", func() {
 	})
 })
 
-// holdSilently binds a port on ip until the spec ends and does not listen on it. The
-// port is below the ephemeral ports of Linux, macOS, and Windows, so no other spec or
-// program that binds port 0 can listen on it at another address.
+// holdSilently binds a port on ip until the spec ends and does not listen on it.
 func holdSilently(ip net.IP) uint16 {
 	GinkgoHelper()
-	var err error
-	for range 100 {
-		port := 20000 + rand.N[uint16](10000)
-		if _, err = bindSilently(ip, port); err == nil {
-			return port
-		}
-	}
-	Fail(fmt.Sprintf("no port below the ephemeral ports is free on %s: %v", ip, err))
-	return 0
+	return choosePort(func(port uint16) error {
+		_, err := bindSilently(ip, port)
+		return err
+	})
 }
 
 // freePort returns a port that no program holds.
 func freePort() uint16 {
 	GinkgoHelper()
-	held := MustSucceed(net.ListenTCP("tcp", nil))
-	addr, ok := held.Addr().(*net.TCPAddr)
-	Expect(ok).To(BeTrue())
-	Expect(held.Close()).To(Succeed())
-	return uint16(addr.Port)
+	return choosePort(func(port uint16) error {
+		held, err := net.ListenTCP("tcp", &net.TCPAddr{Port: int(port)})
+		if err != nil {
+			return err
+		}
+		return held.Close()
+	})
+}
+
+// choosePort returns a random port that bind accepts. The port is below the ephemeral
+// ports of Linux, macOS, and Windows, so no program that binds port 0 can get it. Each
+// parallel process of the suite chooses from its own ports, so no two can get the same.
+func choosePort(bind func(port uint16) error) uint16 {
+	GinkgoHelper()
+	suite, _ := GinkgoConfiguration()
+	count := 10000 / suite.ParallelTotal
+	first := 20000 + count*(suite.ParallelProcess-1)
+	var err error
+	for range 100 {
+		port := uint16(first + rand.IntN(count))
+		if err = bind(port); err == nil {
+			return port
+		}
+	}
+	Fail(fmt.Sprintf("no port below the ephemeral ports is free: %v", err))
+	return 0
 }

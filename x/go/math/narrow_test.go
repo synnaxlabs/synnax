@@ -100,8 +100,10 @@ var _ = Describe("MustNarrow", func() {
 	})
 
 	It("Should panic with ErrOverflow for a value that does not fit", func() {
-		Expect(func() { math.MustNarrow[uint32](-1) }).
-			To(PanicWith(MatchError(math.ErrOverflow)))
+		Expect(func() { math.MustNarrow[uint32](-1) }).To(PanicWith(SatisfyAll(
+			MatchError(math.ErrOverflow),
+			MatchError(ContainSubstring("-1 does not fit in uint32")),
+		)))
 	})
 })
 
@@ -143,7 +145,9 @@ var _ = Describe("Reinterpret", func() {
 	)
 
 	It("Should panic with ErrOverflow when the target type drops bits", func() {
-		Expect(func() { math.Reinterpret[uint8](int64(256)) }).
-			To(PanicWith(MatchError(math.ErrOverflow)))
+		Expect(func() { math.Reinterpret[uint8](int64(256)) }).To(PanicWith(SatisfyAll(
+			MatchError(math.ErrOverflow),
+			MatchError(ContainSubstring("256 does not fit in uint8")),
+		)))
 	})
 })

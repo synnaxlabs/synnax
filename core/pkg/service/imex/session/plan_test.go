@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,10 +18,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -36,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -98,7 +102,7 @@ var _ = Describe("Import plans", func() {
 		dev     ljdevice.Device
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
+		node := testutil.NewUpgradedNode(ctx)
 		db = node.DB
 		l = MustOpenContext(layer.Open(ctx, node))
 		proj = project.Project{Name: "Stand"}
@@ -454,6 +458,8 @@ var _ = Describe("Import plans", func() {
 				l.ImEx,
 				l.Channel,
 				l.Resource,
+				l.Status,
+				alamos.Instrumentation{},
 				tx,
 				f,
 				opts,
@@ -571,6 +577,39 @@ var _ = Describe("Import plans", func() {
 			Expect(applied.Token).To(BeEmpty())
 			Expect(k.links(ctx, applied.Records[0])).
 				To(Equal([]channel.Key{kept.Key(), dropped.Key()}))
+			reported := func() []status.Status[any] {
+				GinkgoHelper()
+				var all []status.Status[any]
+				Expect(l.Status.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+					To(Succeed())
+				return lo.Filter(all, func(s status.Status[any], _ int) bool {
+					return s.Message == "Imported with links by channel key"
+				})
+			}
+			Expect(reported()).To(BeEmpty())
+			By("Importing as a person who may create a status")
+			f.Options.Allows = func(access.Action, resource.ID) bool { return true }
+			f.Options.RenameIfTaken = true
+			made := MustSucceed(apply(ctx, f, impact.ApplyOptions{})).Records
+			names := MustSucceed(l.Resource.Names(ctx, db, made))
+			Expect(names[0]).To(HaveSuffix(" (1)"))
+			Expect(reported()).To(ConsistOf(SatisfyAll(
+				HaveField("Name", names[0]),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring(
+						"key %d is `%s.%s`",
+						kept.Key(),
+						folder.Name,
+						kept.Name,
+					),
+					ContainSubstring("key %d is `%s`", dropped.Key(), dropped.Name),
+					ContainSubstring("key %d", lost.Key()),
+				)),
+			)))
+			By("Importing with a plan, which shows each link")
+			p := plan(ctx, f, nil)
+			MustSucceed(apply(ctx, f, impact.ApplyOptions{Token: p.Token}))
+			Expect(reported()).To(HaveLen(1))
 		},
 	)
 

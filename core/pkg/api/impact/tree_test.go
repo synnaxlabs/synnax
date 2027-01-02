@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
@@ -232,13 +234,97 @@ var _ = Describe("ExportTree", func() {
 		}
 		Expect(export(ctx, reader(ctx, shown...), req)).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("a record that it cannot retrieve")),
+			MatchError(ContainSubstring(
+				"projects/stand/channels/channels.json needs a record that user:",
+			)),
 			Not(MatchError(ContainSubstring(hidden.Key().String()))),
 			Not(MatchError(ContainSubstring(hidden.Name))),
 		))
 		all := append(slices.Clone(shown), channel.ResourceID(hidden.Key()))
 		Expect(MustSucceed(export(ctx, reader(ctx, all...), req)).Files).
 			To(HaveKey("projects/stand/channels/channels.json"))
+	})
+
+	Describe("A link to a channel", func() {
+		const at = "projects/stand/logs/feed/pressures.json"
+		var (
+			site      channel.Channel
+			feed      group.Group
+			pressures log.Log
+			req       apiimpact.TreeExportRequest
+		)
+		BeforeEach(func(ctx SpecContext) {
+			site = channel.Channel{
+				Name: "site_pressure", DataType: telem.Float32T, Virtual: true,
+			}
+			feed = group.Group{Name: "Feed", Parent: new(proj.ResourceID())}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Channel.NewWriter(tx).Create(ctx, &site); err != nil {
+					return err
+				}
+				if err := layer.Group.NewWriter(tx).Create(ctx, &feed); err != nil {
+					return err
+				}
+				pressures = defaults.Fill(log.Log{
+					Name:     "Pressures",
+					Project:  &proj.Key,
+					Group:    &feed.Key,
+					Channels: []log.ChannelEntry{{Channel: site.Key()}},
+				})
+				return layer.Log.NewWriter(tx).Create(ctx, &pressures)
+			})).To(Succeed())
+			req = apiimpact.TreeExportRequest{Projects: []project.Key{proj.Key}}
+		})
+		without := func(ctx SpecContext, hidden ...resource.ID) user.User {
+			GinkgoHelper()
+			shown := []resource.ID{
+				proj.ResourceID(),
+				events.ResourceID(),
+				program.ResourceID(),
+				pressures.ResourceID(),
+				feed.ResourceID(),
+				channel.ResourceID(site.Key()),
+			}
+			return reader(ctx, lo.Without(shown, hidden...)...)
+		}
+
+		It("Should hold the path of the channel", func(ctx SpecContext) {
+			res := MustSucceed(export(ctx, without(ctx), req))
+			Expect(res.Files[at]).To(ContainSubstring(`"channel": "site_pressure"`))
+		})
+
+		It("Should refuse a channel that the subject cannot read, by the file", func(
+			ctx SpecContext,
+		) {
+			u := without(ctx, channel.ResourceID(site.Key()))
+			Expect(export(ctx, u, req)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(at+" needs a record that user:")),
+				Not(MatchError(ContainSubstring(site.Key().String()))),
+				Not(MatchError(ContainSubstring(site.Name))),
+			))
+		})
+
+		It("Should not name a file that the subject cannot read", func(
+			ctx SpecContext,
+		) {
+			u := without(ctx, pressures.ResourceID(), channel.ResourceID(site.Key()))
+			Expect(export(ctx, u, req)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(pressures.Key.String())),
+				Not(MatchError(ContainSubstring("pressures"))),
+			))
+		})
+
+		It("Should refuse a folder that the subject cannot read", func(
+			ctx SpecContext,
+		) {
+			u := without(ctx, feed.ResourceID())
+			Expect(export(ctx, u, req)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(feed.Key.String())),
+			))
+		})
 	})
 
 	It("Should refuse a project that the subject cannot read", func(ctx SpecContext) {

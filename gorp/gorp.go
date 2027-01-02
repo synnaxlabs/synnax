@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -511,7 +511,7 @@ func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	t.end(err == nil)
 	t.state.committing.Store(false)
 	t.state.runAfterEnd(err == nil)
-	t.db.delivery.run(ctx, t.ticket, &t.state)
+	t.db.delivery.run(t.ticket, &t.state)
 	return err
 }
 

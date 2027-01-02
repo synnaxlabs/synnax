@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,9 +19,9 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -77,17 +77,11 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Channel:  layer.Channel,
 		Resource: layer.Resource,
 		ImEx:     layer.ImEx,
+		Status:   layer.Status,
 		Applier:  layer.Applier,
+		GitUnit:  layer.GitUnit,
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		IdempotencySecret: []byte("secret"),
-		Holders:           layer.TaskHolders,
-		DB:                db,
-		RBAC:              layer.RBAC,
-		Held:              apiauth.HeldTables(),
-		Mirrors:           channel.MirrorTables(),
-	}))
-	return svc, binder
+	return svc, NewBinder(db, layer)
 }
 
 // planOf returns a handler that answers as h does, with the plan of the delete that

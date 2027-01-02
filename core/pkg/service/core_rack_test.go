@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,7 +71,7 @@ func newLegacyDeviceNode(
 	GinkgoHelper()
 	probe := testutil.NewNode(ctx)
 	rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-	node := testutil.NewNode(ctx)
+	node := testutil.NewUpgradedNode(ctx)
 	storeLegacyDevices(ctx, node.DB, rackKey, devices...)
 	return node, rackKey
 }

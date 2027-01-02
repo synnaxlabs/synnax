@@ -158,6 +158,12 @@ func ItImports(imports func() Imports) {
 				ToNot(gomega.Equal("11111111-2222-3333-4444-555555555555"))
 		},
 	)
+	itReplaces(imports)
+	itLifts(imports)
+}
+
+// itReplaces adds the specs of ItImports for a record that the options name.
+func itReplaces(imports func() Imports) {
 	ginkgo.It(
 		"Should replace the record that the options name",
 		func(ctx ginkgo.SpecContext) {
@@ -184,6 +190,10 @@ func ItImports(imports func() Imports) {
 			)).Error().To(gomega.MatchError(query.ErrNotFound))
 		},
 	)
+}
+
+// itLifts adds the specs of ItImports for Format and Lift.
+func itLifts(imports func() Imports) {
 	ginkgo.It(
 		"Should report the form of the files that an export writes",
 		func(ctx ginkgo.SpecContext) {

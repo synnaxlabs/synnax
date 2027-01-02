@@ -329,10 +329,7 @@ func (n *edgeNode) brokerConfig(
 
 // onBrokerChange runs in the commit of a broker change, so it wakes followBroker and
 // never waits.
-func (e *edgeSession) onBrokerChange(
-	_ context.Context,
-	r gorp.TxReader[broker.Key, *broker.Broker],
-) {
+func (e *edgeSession) onBrokerChange(r gorp.TxReader[broker.Key, *broker.Broker]) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
 			continue
@@ -599,12 +596,7 @@ func (n *edgeNode) endSession() {
 func (e *edgeSession) publishDeath(client *session) {
 	pub, err := e.death()
 	if err == nil {
-		// The session ends stateTimeout after its context, which also ends this
-		// publish.
-		token := client.Publish(
-			context.Background(), pub.Topic, pub.QoS, pub.Retained, pub.Payload,
-		)
-		err = waitTimeout(token, stateTimeout)
+		err = waitTimeout(client.publishLast(pub), stateTimeout)
 	}
 	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))

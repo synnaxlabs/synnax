@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,10 +16,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -31,7 +33,9 @@ var _ = Describe("ServiceConfig", func() {
 			Channel:  &channel.Service{},
 			Resource: &resource.Service{},
 			ImEx:     &imex.Service{},
+			Status:   &status.Service{},
 			Applier:  &session.Applier{},
+			GitUnit:  &unit.Service{},
 		}
 	}
 
@@ -47,6 +51,11 @@ var _ = Describe("ServiceConfig", func() {
 				unset(&cfg)
 				Expect(cfg.Validate()).To(MatchError(msg))
 			},
+			Entry(
+				"status",
+				func(c *apiimpact.ServiceConfig) { c.Status = nil },
+				"status: must be non-nil",
+			),
 			Entry(
 				"rbac",
 				func(c *apiimpact.ServiceConfig) { c.RBAC = nil },
@@ -81,6 +90,11 @@ var _ = Describe("ServiceConfig", func() {
 				"applier",
 				func(c *apiimpact.ServiceConfig) { c.Applier = nil },
 				"applier: must be non-nil",
+			),
+			Entry(
+				"git unit",
+				func(c *apiimpact.ServiceConfig) { c.GitUnit = nil },
+				"git_unit: must be non-nil",
 			),
 		)
 	})

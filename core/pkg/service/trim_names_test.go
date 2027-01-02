@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -187,10 +188,41 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			&label.Label{Key: uuid.New(), Name: "Tank ", Color: c},
 		)).To(Succeed())
 		forgetApplied(ctx, n.DB, "Label", "v63_trim_names")
-		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
+		forgetApplied(ctx, n.DB, "Composition", "v63_number_trimmed_names")
 		l := MustOpenContext(layer.Open(ctx, n))
 		var stored []label.Label
 		Expect(l.Label.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).To(Succeed())
+		Expect(stored).To(ConsistOf(
+			HaveField("Name", "Tank"),
+			HaveField("Name", "Tank (1)"),
+		))
+	})
+
+	It("Should number a group whose trimmed name is taken", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		parent := group.Group{Key: uuid.New(), Name: "Rig", Scope: resource.TypeColor}
+		inRig := func(name string) *group.Group {
+			return &group.Group{
+				Key:    uuid.New(),
+				Name:   name,
+				Scope:  resource.TypeColor,
+				Parent: new(parent.ResourceID()),
+			}
+		}
+		Expect(gorp.WrapWriter[group.Key, *group.Group](n.DB).Set(
+			ctx, &parent, inRig("Tank"), inRig(" Tank"),
+		)).To(Succeed())
+		forgetApplied(ctx, n.DB, "Group", "v63_trim_names")
+		forgetApplied(ctx, n.DB, "Composition", "v63_number_trimmed_names")
+		// A build of main numbered names under this key before it trimmed any.
+		markApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
+		l := MustOpenContext(layer.Open(ctx, n))
+		var stored []group.Group
+		Expect(l.Group.NewRetrieve().
+			Where(group.MatchParents(parent.ResourceID())).
+			Entries(&stored).
+			Exec(ctx, n.DB)).To(Succeed())
 		Expect(stored).To(ConsistOf(
 			HaveField("Name", "Tank"),
 			HaveField("Name", "Tank (1)"),
@@ -290,7 +322,7 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 				To(Succeed())
 		}
 		forgetApplied(ctx, n.DB, "Arc", "v63_trim_names")
-		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
+		forgetApplied(ctx, n.DB, "Composition", "v63_number_trimmed_names")
 		l := MustOpenContext(layer.Open(ctx, n))
 		var upgraded []arc.Arc
 		Expect(l.Arc.NewRetrieve().Entries(&upgraded).Exec(ctx, n.DB)).To(Succeed())

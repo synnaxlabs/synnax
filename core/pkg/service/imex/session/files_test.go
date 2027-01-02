@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -43,6 +44,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
@@ -59,6 +61,7 @@ var sharedTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeScale,
+	resource.TypeTextStyle,
 	resource.TypeLabel,
 	resource.TypeSchematicSymbol,
 	resource.TypeICD,
@@ -76,7 +79,11 @@ type core struct {
 
 func openCore(ctx SpecContext) core {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	return openCoreOn(ctx, testutil.NewNode(ctx))
+}
+
+func openCoreOn(ctx SpecContext, node testutil.Node) core {
+	GinkgoHelper()
 	return core{Layer: MustOpenContext(layer.Open(ctx, node)), db: node.DB}
 }
 
@@ -150,6 +157,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 		colors       []color.Named
 		enumerations []enumeration.Enumeration
 		scales       []scale.Scale
+		styles       []text.Style
 		labels       []label.Label
 		symbols      []symbol.Symbol
 		icds         []icd.ICD
@@ -162,6 +170,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	Expect(c.Enumeration.NewRetrieve().Entries(&enumerations).Exec(ctx, c.db)).
 		To(Succeed())
 	Expect(c.Scale.NewRetrieve().Entries(&scales).Exec(ctx, c.db)).To(Succeed())
+	Expect(c.Text.NewRetrieve().Entries(&styles).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Label.NewRetrieve().Entries(&labels).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Schematic.Symbol.NewRetrieve().Entries(&symbols).Exec(ctx, c.db)).
 		To(Succeed())
@@ -176,6 +185,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 		resource.TypeColor:           colors,
 		resource.TypeEnumeration:     enumerations,
 		resource.TypeScale:           scales,
+		resource.TypeTextStyle:       styles,
 		resource.TypeLabel:           labels,
 		resource.TypeSchematicSymbol: symbols,
 		resource.TypeICD:             icds,
@@ -292,6 +302,8 @@ func (c core) apply(
 					c.ImEx,
 					c.Channel,
 					c.Resource,
+					c.Status,
+					alamos.Instrumentation{},
 					tx,
 					session.File{Text: text, Tree: true, Options: opts},
 					impact.ApplyOptions{},
@@ -375,6 +387,23 @@ var _ = Describe("Tree", func() {
 					SerialNumber: "88213",
 					Calibrated:   new(telem.TimeStamp(20454 * telem.Day)),
 					Project:      &proj.Key,
+				},
+			}); err != nil {
+				return err
+			}
+			if err := c.Text.NewWriter(tx).CreateMany(ctx, []text.Style{
+				{
+					Name:   "Banner",
+					Size:   24,
+					Weight: 700,
+					Color:  &color.Ref{Variant: color.NamedRef{Key: open.Key}},
+				},
+				{
+					Name:    "Caption",
+					Size:    10,
+					Weight:  400,
+					Color:   &color.Ref{Variant: color.NamedRef{Key: trip.Key}},
+					Project: &proj.Key,
 				},
 			}); err != nil {
 				return err
@@ -495,6 +524,12 @@ var _ = Describe("Tree", func() {
 			"secrets/plc password.json",
 			"symbols/valves/ball valve.json",
 			"symbols/valves/folder.json",
+			"text-styles/banner.json",
+			"text-styles/heading.json",
+			"text-styles/label.json",
+			"text-styles/note.json",
+			"text-styles/readout.json",
+			"text-styles/title.json",
 		))
 		Expect(slices.IsSorted(paths(files))).To(BeTrue())
 		Expect(paths(c.files(ctx, proj.ResourceID(), nil, sharedTypes...))).
@@ -504,6 +539,7 @@ var _ = Describe("Tree", func() {
 				"projects/fridge/enumerations/chiller.json",
 				"projects/fridge/icds/pump controller.json",
 				"projects/fridge/scales/pt-104.json",
+				"projects/fridge/text-styles/caption.json",
 			}))
 	})
 
@@ -534,6 +570,17 @@ var _ = Describe("Tree", func() {
 			"curve":{"type":"linear","slope":125,"offset":0},
 			"serial_number":"88213","calibrated":"2026-01-01"
 		}`))
+		Expect(wide["text-styles/banner.json"]).To(MatchJSON(`{
+			"version":0,"type":"text_style","name":"Banner",
+			"size":24,"weight":700,
+			"color":{"type":"named","key":"Status A/B.Open"}
+		}`))
+		Expect(wide["text-styles/title.json"]).To(MatchJSON(`{
+			"version":0,"type":"text_style","name":"Title","builtin":"Title",
+			"size":27,"weight":600
+		}`))
+		Expect(own["projects/fridge/text-styles/caption.json"]).
+			To(ContainSubstring(`"key":"Alarms.Trip"`))
 		Expect(wide["symbols/valves/ball valve.json"]).
 			To(ContainSubstring(`"enumeration":"Vent"`))
 		Expect(wide["certificates/plant.json"]).
@@ -618,6 +665,32 @@ var _ = Describe("Tree", func() {
 		Expect(got.Name).To(Equal("House red"))
 		Expect(next.Color.NewRetrieve().Count(ctx, next.db)).
 			To(Equal(len(color.Builtins())))
+	})
+
+	It("Should find a built-in text style that a person renamed", func(
+		ctx SpecContext,
+	) {
+		builtin := text.Builtins()[0]
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Text.NewWriter(tx).Apply(ctx, builtin.Key, text.NewSetAction(
+				text.SetPayload{Path: []string{"name"}, Value: "Banner"},
+			))
+		})
+		files := c.files(ctx, resource.ID{}, nil, resource.TypeTextStyle)
+		Expect(texts(files)["text-styles/banner.json"]).To(SatisfyAll(
+			ContainSubstring(`"name":"Banner"`),
+			ContainSubstring(`"builtin":"Title"`),
+		))
+		next := openCore(ctx)
+		next.apply(ctx, files, resource.ID{}, resource.TypeTextStyle)
+		var got text.Style
+		Expect(next.Text.NewRetrieve().
+			Where(text.MatchKeys(builtin.Key)).
+			Entry(&got).
+			Exec(ctx, next.db)).To(Succeed())
+		Expect(got.Name).To(Equal("Banner"))
+		Expect(next.Text.NewRetrieve().Count(ctx, next.db)).
+			To(Equal(len(text.Builtins())))
 	})
 
 	It("Should leave out and list each object that no path can name", func(
@@ -744,8 +817,6 @@ var _ = Describe("Tree", func() {
 			resource.TypeCalculation,
 			resource.TypeArcFolder,
 			resource.TypeCommit,
-			// No file holds a text style yet.
-			resource.TypeTextStyle,
 		))
 	})
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ export type RetrieveQuery = channel.RetrieveSingleParams;
 
 export const retrieveDefinition: flux.Definition<RetrieveQuery, channel.Channel> = {
   name: RESOURCE_NAME,
-  retrieve: async ({ client, query: { key } }) => await client.channels.retrieve(key),
+  retrieve: async ({ client, query }) => await client.channels.retrieve(query),
   onChange: ({ client, query }, handler) =>
     client.channels.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.channels.watch(query).getCached(),

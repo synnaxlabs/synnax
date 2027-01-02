@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,11 +29,11 @@ func scoped(dispatchKey string, seq uint64) actions.Scoped[string, testAction] {
 var _ = Describe("Recorder", func() {
 	It(
 		"Should return recorded actions in the order they were received",
-		func(ctx SpecContext) {
+		func() {
 			rec := &Recorder[string, testAction]{}
-			rec.Record(ctx, scoped("a", 0))
-			rec.Record(ctx, scoped("b", 1))
-			rec.Record(ctx, scoped("c", 2))
+			rec.Record(scoped("a", 0))
+			rec.Record(scoped("b", 1))
+			rec.Record(scoped("c", 2))
 			seen := rec.Snapshot()
 			Expect(seen).To(HaveLen(3))
 			Expect(seen[0].DispatchKey).To(Equal("a"))
@@ -49,12 +49,12 @@ var _ = Describe("Recorder", func() {
 
 	It(
 		"Should return a copy that does not alias the internal slice",
-		func(ctx SpecContext) {
+		func() {
 			rec := &Recorder[string, testAction]{}
-			rec.Record(ctx, scoped("a", 0))
+			rec.Record(scoped("a", 0))
 			first := rec.Snapshot()
 			first[0].DispatchKey = "mutated"
-			rec.Record(ctx, scoped("b", 1))
+			rec.Record(scoped("b", 1))
 			second := rec.Snapshot()
 			Expect(second).To(HaveLen(2))
 			Expect(second[0].DispatchKey).To(Equal("a"))
@@ -62,7 +62,7 @@ var _ = Describe("Recorder", func() {
 		},
 	)
 
-	It("Should record concurrently without data races", func(ctx SpecContext) {
+	It("Should record concurrently without data races", func() {
 		rec := &Recorder[string, testAction]{}
 		const goroutines, perGoroutine = 8, 50
 		var wg sync.WaitGroup
@@ -71,7 +71,7 @@ var _ = Describe("Recorder", func() {
 			go func() {
 				defer wg.Done()
 				for range perGoroutine {
-					rec.Record(ctx, scoped("x", 0))
+					rec.Record(scoped("x", 0))
 				}
 			}()
 		}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { runtime } from "@synnaxlabs/x";
+import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { commands, server, userEvent } from "vitest/browser";
 
 import { Haul } from "@/haul";
 import { List } from "@/list";
+import { Portal } from "@/portal";
 import { Shortcut } from "@/shortcut";
 import {
   computed,
@@ -304,5 +306,87 @@ describe("virtual", () => {
     await frames(3);
     parent.append(host);
     await expect.poll(() => document.getElementById("item-0")).not.toBeNull();
+  });
+
+  describe("in a tab that hides and shows", () => {
+    interface TabProps {
+      shown: boolean;
+      data: string[];
+    }
+
+    const Tab = ({ shown, data }: TabProps): ReactElement => (
+      <Portal.Context>
+        <Portal.In itemKey="tab">
+          <List.Frame data={data} virtual itemHeight={40}>
+            <List.Scroll full="y">
+              <List.Items>
+                {({ key, ...rest }: List.ItemProps<string>) => (
+                  <List.Item key={key} {...rest}>
+                    {rest.itemKey}
+                  </List.Item>
+                )}
+              </List.Items>
+            </List.Scroll>
+          </List.Frame>
+        </Portal.In>
+        {shown && <Portal.Out itemKey="tab" style={{ height: 600 }} />}
+      </Portal.Context>
+    );
+
+    const keysOf = (count: number): string[] =>
+      Array.from({ length: count }, (_, i) => `item-${i}`);
+
+    const scroller = (): HTMLElement => {
+      const el = document.querySelector<HTMLElement>(".lyra-list__scroll");
+      if (el == null) throw new Error("the list is not on the page");
+      return el;
+    };
+
+    /** @returns the items in view from top to bottom, and the scroll position. */
+    const inView = () => {
+      const box = scroller().getBoundingClientRect();
+      const items = Array.from(document.querySelectorAll(".lyra-list__item"))
+        .map((el) => ({ el, box: el.getBoundingClientRect() }))
+        .filter((i) => i.box.bottom > box.top && i.box.top < box.bottom)
+        .sort((a, b) => a.box.top - b.box.top)
+        .map(({ el }) => el.textContent);
+      return { items, top: scroller().scrollTop };
+    };
+
+    const renderScrolled = async (count: number) => {
+      const c = render(<Tab shown data={keysOf(count)} />);
+      await frames(3);
+      scroller().scrollTop = 6000;
+      await expect.poll(() => inView().items.length).toBeGreaterThan(14);
+      await frames(3);
+      return c;
+    };
+
+    it.each([
+      ["stays the same", 300],
+      ["grows by a page", 400],
+    ])("should show the same items at once when its data %s", async (_, count) => {
+      const { rerender } = await renderScrolled(300);
+      const before = inView();
+      rerender(<Tab shown={false} data={keysOf(300)} />);
+      await frames(5);
+      rerender(<Tab shown={false} data={keysOf(count)} />);
+      await frames(5);
+      rerender(<Tab shown data={keysOf(count)} />);
+      // The second frame starts once the first has painted.
+      await frames(2);
+      expect(inView()).toEqual(before);
+    });
+
+    it("should show its last items when its data shrinks while hidden", async () => {
+      const { rerender } = await renderScrolled(300);
+      rerender(<Tab shown={false} data={keysOf(300)} />);
+      await frames(5);
+      rerender(<Tab shown={false} data={keysOf(50)} />);
+      await frames(5);
+      rerender(<Tab shown data={keysOf(50)} />);
+      await expect.poll(() => inView().items.at(-1)).toBe("item-49");
+      expect(inView().items.length).toBeGreaterThan(14);
+    });
   });
 });

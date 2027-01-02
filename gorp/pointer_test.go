@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -95,7 +95,7 @@ func keepsStoredNames[T gorp.Entry[int32], P forms[T]](
 		},
 	)
 	var tables []string
-	DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+	DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 		for _, ch := range c.Changes {
 			tables = append(tables, ch.Record.Table)
 		}
@@ -283,7 +283,6 @@ var _ = Describe("Pointer entries", func() {
 			func(ctx SpecContext) {
 				var changes []gorp.EntryChange[int32, *pointerEntry]
 				DeferCleanup(table.Observe().OnChange(func(
-					_ context.Context,
 					r gorp.TxReader[int32, *pointerEntry],
 				) {
 					for ch := range r {

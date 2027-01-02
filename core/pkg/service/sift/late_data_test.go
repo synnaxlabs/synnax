@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -284,11 +285,30 @@ var _ = Describe("Late data", func() {
 			startLive(ctx)
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 			f = openFactory(factoryConfig())
 			start(ctx)
 			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		})
+
+	It("Should save under the ctx of Close the late data that no save holds yet",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
+			// Only Run saves at an interval, so a factory that does not run leaves the
+			// save to Close.
+			idle := MustOpenContext(sift.OpenFactory(ctx, factoryConfig()))
+			store(ctx, 5, 6, 7)
+			Expect(fillsOf(ctx)).To(BeEmpty())
+			saves := 0
+			Expect(idle.Close(hookkv.WithHook(ctx, func(commit func() error) error {
+				saves++
+				return commit()
+			}))).To(Succeed())
+			Expect(saves).To(Equal(1))
+			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 		})
 
 	Describe("Unsent", func() {
@@ -510,7 +530,7 @@ var _ = Describe("Late data", func() {
 			remove(ctx, 20, 21)
 			store(ctx, 15)
 			if reopen {
-				Expect(f.Close()).To(Succeed())
+				Expect(f.Close(ctx)).To(Succeed())
 				f = openFactory(factoryConfig())
 			}
 			start(ctx)
@@ -610,7 +630,7 @@ var _ = Describe("Late data", func() {
 			})).To(Succeed())
 			store(ctx, 5, 6)
 			// The close saves what no save holds yet.
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 			f = openFactory(factoryConfig())
 			Eventually(telem.Now).Should(BeNumerically(">", at(12)))
@@ -642,7 +662,7 @@ var _ = Describe("Late data", func() {
 			_, err := progressOf(ctx)
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		Expect(f.Close()).To(Succeed())
+		Expect(f.Close(ctx)).To(Succeed())
 		Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 	})
 })

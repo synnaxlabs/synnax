@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,7 +64,7 @@ type Checker struct {
 	// reads paces the bytes that the jobs read, and files the check files.
 	reads, files *rewrite.Pacer
 	// history receives the time range of each cut, for each key that lost samples.
-	history func(context.Context, store.HistoryChange)
+	history func(store.HistoryChange)
 	// retry is the time from a round that a claim or a change cut short to the next
 	// one.
 	retry time.Duration
@@ -125,7 +125,7 @@ func NewChecker(
 	l *alamos.Logger,
 	reads, files *rewrite.Limiter,
 	retry time.Duration,
-	history func(context.Context, store.HistoryChange),
+	history func(store.HistoryChange),
 ) *Checker {
 	c := &Checker{
 		e:       e,
@@ -227,7 +227,7 @@ func (c *Checker) check(ctx context.Context, t target) (retry bool, err error) {
 		return false, c.readFailed(t, err, fields)
 	}
 	if c.sg.rise != nil && len(c.sg.rise.bad()) > 0 {
-		err = c.cut(ctx, t.key, c.sg.rise.bad())
+		err = c.cut(t.key, c.sg.rise.bad())
 	}
 	if err == nil {
 		err = c.logCheck(t.key, seg)
@@ -436,7 +436,7 @@ func (c *Checker) agree(off int64, size int) ([]byte, error) {
 // already be cut, and the next check of the segment finds the others. It cuts the last
 // span first. Then each pointer after a span starts at a kept stamp when the span goes,
 // so the range of the span reaches none of them.
-func (c *Checker) cut(ctx context.Context, clock channel.Key, spans []badSpan) error {
+func (c *Checker) cut(clock channel.Key, spans []badSpan) error {
 	slices.SortFunc(spans, func(a, b badSpan) int {
 		aFrom, _ := a.alignments()
 		bFrom, _ := b.alignments()
@@ -459,7 +459,7 @@ func (c *Checker) cut(ctx context.Context, clock channel.Key, spans []badSpan) e
 			tr = tr.Union(b.timeRange())
 		}
 		for _, key := range keys {
-			c.history(ctx, store.HistoryChange{
+			c.history(store.HistoryChange{
 				Key:       key,
 				TimeRange: tr,
 				Kind:      store.HistoryLost,

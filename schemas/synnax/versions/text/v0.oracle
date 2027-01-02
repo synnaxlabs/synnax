@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ Style struct {
             project.
         """
     }
-    name    string         {
+    name    resource.Name  {
         @doc value           "is the name of the text style."
         @validate min_length 1
     }
@@ -61,6 +61,7 @@ Style struct {
 
     @doc value     "is a size, a weight, and an optional color for text, with a name."
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type "text_style"

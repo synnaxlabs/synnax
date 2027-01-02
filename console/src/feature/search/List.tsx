@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,7 +67,7 @@ export const List = ({ items, ...rest }: ListProps): ReactElement => {
       <Part key={keys[0]} items={items} itemKey={keys[0]} part="ContextMenu" />
     ) : null;
   const listProps = Resource.useList({
-    query: { types: record.keys(items) },
+    query: { types: record.keys(items), byPoint: true },
     pageSize: PAGE_SIZE,
   });
   return (

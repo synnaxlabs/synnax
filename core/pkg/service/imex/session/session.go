@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ package session
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -67,7 +68,18 @@ type Import struct {
 	imex  *imex.Service
 	links *channel.LinkReader
 	// options decode the channel links of every file through links.
-	options json.Options
+	options  json.Options
+	channels *channel.Service
+	snap     gorp.Snapshot
+	readable func(resource.ID) bool
+	// raw holds the raw keys of each decoded file that has one.
+	raw []rawKeys
+}
+
+// rawKeys are the keys that the file with name holds as numbers, sorted.
+type rawKeys struct {
+	name string
+	keys []channel.Key
 }
 
 // ProjectOf returns the project of the record that the import of env with opts makes,
@@ -103,12 +115,39 @@ func NewImport(
 	readable func(resource.ID) bool,
 ) *Import {
 	links := channels.NewLinkReader(ctx, snap, project, readable)
-	return &Import{ctx: ctx, imex: registry, links: links, options: links.Options()}
+	return &Import{
+		ctx:      ctx,
+		imex:     registry,
+		links:    links,
+		options:  links.Options(),
+		channels: channels,
+		snap:     snap,
+		readable: readable,
+	}
 }
 
 // Decode decodes env as imex.Service.Decode does, with its channel paths resolved.
 func (i *Import) Decode(env imex.Envelope, file string) (imex.Write, error) {
-	return i.imex.Decode(i.ctx, env.WithDecodeOptions(i.options), file)
+	// A read with options outside Decode can leave raw keys of other files.
+	i.links.TakeRawKeys()
+	write, err := i.imex.Decode(i.ctx, env.WithDecodeOptions(i.options), file)
+	i.addRawKeys(file, i.links.TakeRawKeys())
+	return write, err
+}
+
+// addRawKeys adds keys to those of file. An import can decode one file twice.
+func (i *Import) addRawKeys(file string, keys []channel.Key) {
+	if len(keys) == 0 {
+		return
+	}
+	at := slices.IndexFunc(i.raw, func(f rawKeys) bool { return f.name == file })
+	if at < 0 {
+		i.raw = append(i.raw, rawKeys{name: file, keys: keys})
+		return
+	}
+	keys = append(keys, i.raw[at].keys...)
+	slices.Sort(keys)
+	i.raw[at].keys = slices.Compact(keys)
 }
 
 // Err returns a validation error that lists each channel path of a decoded file that

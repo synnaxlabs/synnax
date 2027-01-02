@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package rack_test
 
 import (
-	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -262,7 +261,6 @@ var _ = Describe("CopyOutages", func() {
 		reported := make(chan struct{})
 		var once sync.Once
 		DeferCleanup(stat.Observe().OnChange(func(
-			_ context.Context,
 			changes gorp.TxReader[status.Key, *status.Status[any]],
 		) {
 			for ch := range changes {

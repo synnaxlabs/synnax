@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,6 @@
 package git_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -39,7 +37,6 @@ var _ = Describe("Service", func() {
 		It("Should tell which branch moved", func(ctx SpecContext) {
 			var moved []git.Ref
 			DeferCleanup(svc.Observe().OnChange(func(
-				_ context.Context,
 				r gorp.TxReader[string, *git.Ref],
 			) {
 				for c := range r {

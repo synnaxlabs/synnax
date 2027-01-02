@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -129,6 +130,66 @@ var _ = Describe("Service", func() {
 				},
 				Denied: map[resource.Type]resource.Denial{resource.TypeChannel: nil},
 			})).Error().To(MatchError(ContainSubstring("denied.channel: must be non-nil")))
+		})
+	})
+
+	Describe("ByPoint", func() {
+		// byPoint finds the channel "3", "valve", for any term.
+		var queries []search.Query[resource.ID]
+		byPoint := func(
+			_ context.Context,
+			_ gorp.Snapshot,
+			q search.Query[resource.ID],
+		) (search.Result[resource.ID], error) {
+			queries = append(queries, q)
+			idx := search.New[resource.ID]()
+			idx.Set(channels.id("3"), q.Term)
+			return idx.Search(q), nil
+		}
+		open := func(s map[resource.Type]resource.SearchFunc) (*resource.Service, error) {
+			return resource.NewService(resource.ServiceConfig{
+				Providers: map[resource.Type]resource.Provider{
+					resource.TypeChannel: channels.provider,
+					resource.TypeRack:    racks.provider,
+				},
+				ByPoint: s,
+			})
+		}
+		BeforeEach(func() { queries = nil })
+
+		It("Should search a type by point only when the query asks for it", func(
+			ctx SpecContext,
+		) {
+			svc := MustSucceed(open(map[resource.Type]resource.SearchFunc{
+				resource.TypeChannel: byPoint,
+			}))
+			q := resource.SearchQuery{Term: "station", Limit: 5}
+			rack := resource.Resource{ID: racks.id("2"), Name: "pump station rack"}
+			Expect(svc.Search(ctx, db, q)).To(Equal([]resource.Resource{rack}))
+			Expect(queries).To(BeEmpty())
+			q.ByPoint = true
+			Expect(svc.Search(ctx, db, q)).To(Equal([]resource.Resource{
+				{ID: channels.id("3"), Name: "valve"}, rack,
+			}))
+			Expect(queries).To(HaveExactElements(SatisfyAll(
+				HaveField("Term", "station"), HaveField("Limit", 5),
+			)))
+		})
+
+		It("Should refuse a search of a type with no Provider", func() {
+			Expect(open(map[resource.Type]resource.SearchFunc{
+				resource.TypeLabel: byPoint,
+			})).Error().To(MatchError(
+				ContainSubstring(`by_point.label: no provider for type "label"`),
+			))
+		})
+
+		It("Should refuse a nil search", func() {
+			Expect(open(map[resource.Type]resource.SearchFunc{
+				resource.TypeChannel: nil,
+			})).Error().To(MatchError(
+				ContainSubstring("by_point.channel: must be non-nil"),
+			))
 		})
 	})
 

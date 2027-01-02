@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,8 +9,10 @@
 
 import { actions, rack, resource, serial } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "Serial port";
 
@@ -18,43 +20,16 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = serial.port.RetrieveSingleParams;
 
-/** The serial port with the key, with its status, from the typed port table. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  serial.port.Port
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.serial.ports.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.serial.ports.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.serial.ports.watch(query).getCached(),
-});
-
-/** The serial ports that match the query, from the typed port table. */
-export const { use: useMultiple } = Flux.createRetrieve<
+/** The serial ports, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useDelete } = Device.createQueries<
+  serial.port.Port,
   serial.port.RetrieveRequest,
-  serial.port.Port[]
+  serial.port.Action
 >({
-  name: "Serial ports",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.serial.ports.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.serial.ports.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.serial.ports.watch(query).getCached()?.records,
-});
-
-export type DeleteParams = serial.port.Key | serial.port.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.serial.ports.delete(data);
-    return data;
-  },
+  pluralName: "Serial ports",
+  table: (client) => client.serial.ports,
+  set: serial.port.set,
 });
 
 const IDENTITY_FIELDS = ["rack", "name", "path", "line"] as const;
