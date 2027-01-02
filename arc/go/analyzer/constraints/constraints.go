@@ -201,8 +201,7 @@ func (s *System) applySubstitutionsToParams(
 }
 
 // applyUnitOf returns the number type of t in the unit that types.WithUnitOf gives it,
-// or
-// t when nothing binds its variable yet.
+// or t when nothing binds its variable yet.
 func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
 	variable := t
 	variable.Elem = nil

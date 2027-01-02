@@ -34,8 +34,7 @@ import (
 // in a v0.62 Core, so that it keeps its number when math gives a unit. It also takes
 // the unit off each operand of a sum or a remainder that a v0.62 Core read as a bare
 // number, and off each value that flows into a derivative. It returns the analysis of
-// the
-// new text, or false for a text that does not parse.
+// the new text, or false for a text that does not parse.
 func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, error) {
 	a, ok, err := c.analyze(ctx, s)
 	for _, write := range []func(*unitWriter) []text.Edit{
@@ -349,8 +348,7 @@ func (w *unitWriter) cast(node, last antlr.ParserRuleContext, unit *types.Unit) 
 
 // rates returns the edits that take the unit off each value that flows into a
 // derivative, which gave no unit in a v0.62 Core. A flow from a function has no place
-// for a cast, so
-// the value flows through a new function for its type.
+// for a cast, so the value flows through a new function for its type.
 func (w *unitWriter) rates() []text.Edit {
 	var (
 		edits     []text.Edit

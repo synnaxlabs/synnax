@@ -225,8 +225,7 @@ func PowerUnit(base *Unit, exponent float64) *Unit {
 }
 
 // UnitPer returns the unit of a value in u for each per, such as psi/s, or u when
-// either
-// is nil. Nothing converts, so ms per s is ms/s, and not a plain number.
+// either is nil. Nothing converts, so ms per s is ms/s, and not a plain number.
 func UnitPer(u, per *Unit) *Unit {
 	if u == nil || per == nil {
 		return u
