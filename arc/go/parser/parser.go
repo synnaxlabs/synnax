@@ -56,8 +56,9 @@ type Config struct {
 	// text of such a Core sets it. Without it, the parse is the same for now.
 	FreeLines bool
 	// UnitlessProducts gives no unit to a product and a quotient of two units, and to a
-	// power, as a v0.62 Core did. Only the upgrade of the text of such a Core sets it,
-	// and only to analyze the text: the compiler does not read it.
+	// power, and accepts each sum and remainder that a v0.62 Core accepted. Only the
+	// upgrade of the text of such a Core sets it, and only to analyze the text: the
+	// compiler does not read it.
 	UnitlessProducts bool
 }
 
