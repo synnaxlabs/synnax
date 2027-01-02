@@ -1325,9 +1325,11 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         await expect.poll(status).toEqual("acquired");
         for (const unit of units)
           await client.channels.dispatch(ch.key, channel.setUnit({ unit }));
+        // When a unit comes back, its text matches before the client has every change.
+        const { unitKey, units: all } = await client.channels.retrieve(ch.key);
         await expect
-          .poll(async () => (await controller.client?.channels.retrieve(ch.key))?.unit)
-          .toEqual(units.at(-1));
+          .poll(async () => await controller.client?.channels.retrieve(ch.key))
+          .toMatchObject({ unitKey, units: all });
         const streamer = await client.openStreamer(ch.key);
         onTestFinished(() => streamer.close());
         const next = async () => {
