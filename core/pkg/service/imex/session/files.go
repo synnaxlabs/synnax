@@ -345,9 +345,10 @@ func (f *treeFolder) add(rec record) {
 	in.records = append(in.records, rec.Resource)
 }
 
-// open returns the folder at names below f, and adds each one that f lacks.
-func (f *treeFolder) open(names []resource.Resource) *treeFolder {
-	for _, in := range names {
+// open returns the last of folders, each of which is in the one before it, with the
+// first in f. It adds those that f lacks.
+func (f *treeFolder) open(folders []resource.Resource) *treeFolder {
+	for _, in := range folders {
 		next, ok := f.below[in.ID]
 		if !ok {
 			if f.below == nil {
