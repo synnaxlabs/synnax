@@ -231,19 +231,24 @@ var _ = Describe("ResolveNodeTypes", func() {
 		Expect(diag).To(HaveNoDiagnostics())
 	})
 
-	It("Should error when a required input has no incoming edge", func() {
-		nodes := ir.Nodes{
-			{
-				Key:    "sel",
-				Type:   "select",
-				Inputs: types.Params{{Name: "output", Type: types.U8()}},
-			},
-		}
-		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeFalse())
-		Expect(diag.String()).To(ContainSubstring(
-			"node 'sel' (select) missing required input 'output'",
-		))
-	})
+	DescribeTable("Should error when a required input has no incoming edge",
+		func(nodeType, name string) {
+			nodes := ir.Nodes{
+				{
+					Key:    "sel",
+					Type:   nodeType,
+					Inputs: types.Params{{Name: "output", Type: types.U8()}},
+				},
+			}
+			Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).
+				To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"node 'sel' (" + name + ") missing required input 'output'",
+			))
+		},
+		Entry("of a built-in function", "select", "select"),
+		Entry("of a function with the name of a built-in one", "write$user", "write"),
+	)
 
 	It("Should give a configured value the Go type of its input", func() {
 		nodes := ir.Nodes{{

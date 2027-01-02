@@ -144,7 +144,7 @@ func checkRequiredInputs(
 				nil,
 				"node '%s' (%s) missing required input '%s'",
 				nodes[ni].Key,
-				nodes[ni].Type,
+				symbol.FunctionName(nodes[ni].Type),
 				p.Name,
 			))
 			satisfied = false
