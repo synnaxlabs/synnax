@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1150,6 +1150,34 @@ describe("Input.Table", () => {
   });
 
   describe("paste", () => {
+    it("should keep a block pasted over text typed into a number cell", () => {
+      render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
+      const input = cell("Raw", "1");
+      input.focus();
+      fireEvent.change(input, { target: { value: "5" } });
+      firePaste(input, "7\t70\n8\t80");
+      fireEvent.blur(input);
+      expect(cell("Raw", "1").value).toBe("7");
+      expect(cell("Scaled", "1").value).toBe("70");
+      expect(cell("Raw", "2").value).toBe("8");
+    });
+
+    it("should keep a block pasted over text typed into a cell that commits on blur", () => {
+      const columns = ["Name", "Value"].map((name) => (
+        <Input.TableColumn key={name} name={name} type="string">
+          {(p) => <Input.Text {...p} onlyChangeOnBlur />}
+        </Input.TableColumn>
+      ));
+      render(<Stateful initial={[["a", "b"]]}>{columns}</Stateful>);
+      const input = cell("Name", "1");
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: "typed" } });
+      firePaste(input, "x\ty");
+      fireEvent.blur(input);
+      expect(cell("Name", "1").value).toBe("x");
+      expect(cell("Value", "1").value).toBe("y");
+    });
+
     it("should fill the grid from the focused cell, adding rows", () => {
       const onChange = renderTable();
       paste(cell("Raw", "1"), "1\t10\n2\t20\n3\t30");
