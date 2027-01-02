@@ -60,6 +60,18 @@ export const { useUpdate: useSetRole } = Flux.createUpdate<SetRoleParams>({
   },
 });
 
+export interface SetDisabledParams extends Pick<user.User, "key" | "disabled"> {}
+
+/** Disables or enables a user. The Core ends the sessions of a user it disables. */
+export const { useUpdate: useSetDisabled } = Flux.createUpdate<SetDisabledParams>({
+  name: "user access",
+  verbs: { present: "change", past: "changed", participle: "changing" },
+  update: async ({ client, data }) => {
+    await client.users.setDisabled(data.key, data.disabled);
+    return data;
+  },
+});
+
 const AVATAR_RESOURCE_NAME = "picture";
 
 export interface SetAvatarParams {

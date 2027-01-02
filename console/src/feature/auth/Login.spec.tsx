@@ -21,6 +21,7 @@ import {
   PasswordChangedError,
   SessionEndedError,
   SessionRevokedError,
+  UserDisabledError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -1200,6 +1201,11 @@ describe("Auth login", () => {
       "an expired token",
       new ExpiredTokenError("expired token"),
       "Your session was idle for too long. Log in again.",
+    ],
+    [
+      "a disabled user",
+      new UserDisabledError("the user is disabled"),
+      "Your user is disabled. Ask your administrator to enable it.",
     ],
     [
       "an unknown auth error",

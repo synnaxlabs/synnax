@@ -23,6 +23,7 @@ import {
   SessionEndedError,
   SessionRevokedError,
   user,
+  UserDisabledError,
   ValidationError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -89,6 +90,8 @@ const errorMessage = (status: connection.Status): string | undefined => {
   const { error } = status.details;
   if (error == null || MissingCredentialsError.matches(error)) return undefined;
   if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
+  if (UserDisabledError.matches(error))
+    return "Your user is disabled. Ask your administrator to enable it.";
   if (PasswordChangedError.matches(error))
     return "Your password changed. Log in with the new one.";
   if (SessionRevokedError.matches(error))

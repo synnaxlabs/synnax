@@ -215,6 +215,51 @@ describe("User.Members", () => {
     await expect.poll(async () => (await client.users.retrieve(u.key)).name).toBe(name);
   });
 
+  it("should disable a user after confirming, and enable them again", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    await openContextMenu(u.name);
+    await clickAndSettle("Disable");
+    expect(await screen.findByText(`Disable ${u.name}?`)).toBeTruthy();
+    expect((await client.users.retrieve(u.key)).disabled).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: /^Disable/ }));
+    expect(await screen.findByText("Disabled")).toBeTruthy();
+    expect((await client.users.retrieve(u.key)).disabled).toBe(true);
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Enable")).toBeTruthy();
+    expect(screen.queryByText("Disable")).toBeNull();
+    await clickAndSettle("Enable");
+    await waitFor(() => expect(screen.queryByText("Disabled")).toBeNull());
+    expect((await client.users.retrieve(u.key)).disabled).toBe(false);
+  });
+
+  it("should not disable a user when the confirm is canceled", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    await openContextMenu(u.name);
+    await clickAndSettle("Disable");
+    await clickAndSettle("Cancel");
+    await waitFor(() => expect(screen.queryByText(`Disable ${u.name}?`)).toBeNull());
+    expect((await client.users.retrieve(u.key)).disabled).toBe(false);
+  });
+
+  it("should not offer Disable to a user who may not delete users", async () => {
+    const u = await createUser("Operator");
+    const limited = await createTestClientWithPolicy(client, {
+      name: uniqueName("policy"),
+      objects: [user.TYPE_RESOURCE_ID, access.role.TYPE_RESOURCE_ID],
+      actions: ["retrieve", "update"],
+    });
+    await awaitGranted(limited, user.TYPE_RESOURCE_ID, "update");
+    await renderMembers(limited);
+    await search(u.name);
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Rename")).toBeTruthy();
+    expect(screen.queryByText("Disable")).toBeNull();
+  });
+
   it("should delete a user after confirming", async () => {
     const u = await createUser("Operator");
     await renderMembers();
@@ -366,6 +411,7 @@ describe("User.Members", () => {
     await openContextMenu(root.name);
     expect(await screen.findByText("Manage sign-in")).toBeTruthy();
     expect(screen.queryByText("Delete")).toBeNull();
+    expect(screen.queryByText("Disable")).toBeNull();
     const picker = await within(line).findByRole("button", { name: /Owner/ });
     expect(picker.getAttribute("aria-disabled")).toBe("true");
   });
@@ -387,6 +433,7 @@ describe("User.Members", () => {
       await openContextMenu(owner.name);
       expect(await screen.findByText("Manage sign-in")).toBeTruthy();
       expect(screen.queryByText("Delete")).toBeNull();
+      expect(screen.queryByText("Disable")).toBeNull();
     });
 
     it("should not let the user delete a selection that includes them", async () => {

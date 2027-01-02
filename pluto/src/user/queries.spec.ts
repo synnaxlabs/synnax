@@ -175,6 +175,20 @@ describe("User queries", () => {
     });
   });
 
+  describe("useSetDisabled", () => {
+    it("should disable a user and enable them again", async () => {
+      const { key } = await client.users.create({ name: "Test User", role: role.key });
+      const { result } = renderHook(() => User.useSetDisabled(), { wrapper });
+      for (const disabled of [true, false]) {
+        await act(async () => {
+          await result.current.updateAsync({ key, disabled });
+        });
+        expect(result.current.variant).toEqual("success");
+        expect((await client.users.retrieve(key)).disabled).toBe(disabled);
+      }
+    });
+  });
+
   describe("useRename", () => {
     it("should change a user's name", async () => {
       const testUser = await client.users.create({
