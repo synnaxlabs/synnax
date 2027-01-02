@@ -21,9 +21,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// dimTorque has an angle that only tells a torque from an energy and from a force times
-// a
-// length.
+// dimTorque has an angle that only tells a torque from an energy and from a product of
+// a force and a length.
 var dimTorque = Dimensions{Mass: 1, Length: 2, Time: -2, Angle: -1}
 
 // kindDimensions holds the dimensions of each kind of unit in the shared list.
@@ -139,8 +138,7 @@ func UnitKind(u *Unit) unit.Kind {
 
 // OperandUnit returns the unit that a value in a and a value in b convert to before the
 // operator op, or nil when they keep their units. A value over one per turn or per
-// ratio
-// keeps its unit, because mA over mA/% is in %.
+// ratio keeps its unit, because mA over mA/% is in %.
 func OperandUnit(op string, a, b *Unit) *Unit {
 	if UnitsIncompatible(a, b) || op == "/" && isPer(b) && !isPer(a) {
 		return nil
