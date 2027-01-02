@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -90,6 +90,9 @@ export const rename: (payload: z.input<typeof renamePayloadZ>) => Action =
 /**
  * Changes the unit of the new samples of a channel, such as to psi. The samples that it
  * has keep theirs. To correct a wrong unit, use {@link labelUnit}.
+ *
+ * The Core picks the entry of the unit. Until it answers, the cached channel shows the
+ * new `unit` beside its old `unitKey` and `units`.
  */
 export const setUnit: (payload: z.input<typeof setUnitPayloadZ>) => Action =
   /* @__PURE__ */ build("set_unit", "setUnit");

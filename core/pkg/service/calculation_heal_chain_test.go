@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,6 +40,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
+		StartRun(layer.Run)
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {

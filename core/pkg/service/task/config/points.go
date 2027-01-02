@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,9 @@ type Point struct {
 	// Address names the place on Device in the words of its integration, such as a
 	// port, a register, or a topic. It is empty when Device alone names the place.
 	Address string
+	// Names are the other names of Address on Device, such as the terminal of a digital
+	// line.
+	Names []string
 	// Needs are the other addresses of Device that the reading depends on, such as the
 	// cold junction of a thermocouple.
 	Needs []string

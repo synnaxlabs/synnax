@@ -74,9 +74,12 @@ const (
 // newTracer returns a Tracer that exports to the dev collector.
 func newTracer(serviceName string) *alamos.Tracer {
 	ginkgo.GinkgoHelper()
-	commit := testutil.MustSucceed(exec.Command("git", "rev-parse", "HEAD").Output())
+	ctx := ginkgo.GinkgoT().Context()
+	commit := testutil.MustSucceed(
+		exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output(),
+	)
 	exporter := testutil.MustSucceed(otlptracehttp.New(
-		context.Background(),
+		ctx,
 		otlptracehttp.WithEndpoint(devEndpoint),
 		otlptracehttp.WithInsecure(),
 		otlptracehttp.WithHeaders(map[string]string{"uptrace-dsn": devDSN}),

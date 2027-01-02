@@ -67,6 +67,7 @@ var typeFolders = map[resource.Type]string{
 	resource.TypeTable:           "tables",
 	resource.TypeTask:            "tasks",
 	resource.TypeTCPServer:       devicesFolder,
+	resource.TypeTextStyle:       "text-styles",
 	resource.TypeUDPSocket:       devicesFolder,
 	resource.TypeVideo:           "videos",
 	resource.TypeWebsocketServer: devicesFolder,

@@ -44,7 +44,10 @@ type unitLine struct {
 }
 
 func (l *unitLine) applies() bool {
-	return l.Choice == nil || *l.Choice == impact.UnitChoiceApply
+	if l.Choice == nil {
+		return !l.needsDevice()
+	}
+	return *l.Choice == impact.UnitChoiceApply
 }
 
 // checkPicks returns a validation error for each second pick for one path, and for each
@@ -118,7 +121,11 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		wrong []error
 		made  = make(map[*match]*unitLine)
 	)
-	for _, c := range slices.Concat(m.matches, m.deleted(), rules) {
+	// The choice of a device decides that of each record that uses it.
+	devices, rest := lo.FilterReject(m.matches, func(c *match, _ int) bool {
+		return resource.IsDevice(c.target.typ)
+	})
+	for _, c := range slices.Concat(devices, rest, m.deleted(), rules) {
 		l, ok := lineOf(c, w.request.Restore)
 		if !ok {
 			continue
@@ -131,7 +138,14 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		if pick := w.picks[l.Path].Choice; pick != nil {
 			l.Choice = pick
 		}
-		err := w.pickRack(l)
+		if l.needsDevice() && l.applies() {
+			// A person must pick its device.
+			l.Choice = nil
+		}
+		err := w.waitForDevices(l)
+		if err == nil {
+			err = w.pickRack(l)
+		}
 		if err == nil {
 			err = w.checkDelete(l)
 		}
@@ -191,6 +205,10 @@ func lineOf(c *match, restore bool) (l *unitLine, ok bool) {
 			// Someone deleted the record, or left it out of an earlier apply.
 			l.Side, l.Choice = impact.UnitSideBoth, &coreChoice
 		}
+	case c.device:
+		l.Path, l.Type, l.Change = t.path, t.typ, impact.UnitChangeRename
+		l.From = &s.path
+		return l, true
 	case t.same(s):
 		return nil, false
 	default:
@@ -206,6 +224,10 @@ func lineOf(c *match, restore bool) (l *unitLine, ok bool) {
 		l.Side, l.Choice = impact.UnitSideCore, &coreChoice
 	}
 	l.Path, l.Type = t.path, t.typ
+	if c.needsDevice() {
+		l.Devices = idsOf(c.devices, func(r *unitRecord) resource.ID { return r.id })
+		return l, true
+	}
 	for _, f := range c.fits {
 		l.Fits = append(l.Fits, f.path)
 	}
@@ -227,6 +249,13 @@ func noChoiceError(l *unitLine) error {
 		return l.base.at(errors.Wrap(
 			validate.ErrValidation,
 			"holds recorded data, so a person must pick its delete",
+		))
+	}
+	if l.needsDevice() {
+		return l.target.at(errors.Wrap(
+			validate.ErrValidation,
+			"a scan finds this device, so a person must pick the device that it is, or "+
+				"leave the file out",
 		))
 	}
 	return l.target.at(errors.Wrap(
@@ -504,6 +533,8 @@ func (w *unitApply) finish() (UnitResult, error) {
 	for i, l := range w.lines {
 		l.Fits = append([]string{}, l.Fits...)
 		l.Racks = append([]rack.Key{}, l.Racks...)
+		l.Devices = append([]resource.ID{}, l.Devices...)
+		l.WaitsFor = append([]string{}, l.WaitsFor...)
 		l.Unmatched = append([]impact.UnmatchedLink{}, l.Unmatched...)
 		w.res.Lines[i] = l.UnitLine
 	}
