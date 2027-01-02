@@ -216,7 +216,11 @@ func validateType[T, N antlr.ParserRuleContext](
 		); !ok {
 			return
 		}
-		unit = basetypes.CommonUnit(unit, nextType.Unit)
+		if ctx.Config.UnitlessProducts {
+			unit = firstType.Unit
+		} else {
+			unit = basetypes.CommonUnit(unit, nextType.Unit)
+		}
 		if basetypes.OperandUnit(opName, meets.Unit, nextType.Unit) != nil {
 			reportOperands(ctx, items[0], items[i], meets, nextType)
 		}
@@ -448,9 +452,8 @@ func analyzeMultiplicative(
 }
 
 // checkReading reports operand, of type t, when it is a reading in °C or °F in a
-// product
-// or a power in the unit result. Such a unit does not count from absolute zero, so only
-// a result in the same unit or in none is right.
+// product or a power in the unit result. Such a unit does not count from absolute zero,
+// so only a result in the same unit or in none is right.
 func checkReading[N, O antlr.ParserRuleContext](
 	ctx context.Context[N],
 	operand O,
@@ -513,7 +516,7 @@ func checkMixedModulo(
 	unaries []parser.IUnaryExpressionContext,
 ) {
 	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
-	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 {
+	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 || ctx.Config.UnitlessProducts {
 		return
 	}
 	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()

@@ -17,6 +17,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 )
 
 // dropUnit takes the unit off each product, quotient, and power of src that had none
@@ -66,6 +68,8 @@ type unitWriter struct {
 	solved *constraints.System
 	// expr holds the types of the nodes of one value before solved binds them.
 	expr acontext.Context[parser.IExpressionContext]
+	// refused is true for a text in which a v0.62 Core found units that do not fit.
+	refused bool
 	// number is the type of a cast around only literals, which take it, or invalid.
 	number types.Type
 	wraps  []wrap
@@ -106,6 +110,12 @@ func (w *unitWriter) casts() []text.Edit {
 			break // A v0.62 Core refused the text too.
 		}
 	}
+	w.refused = slices.ContainsFunc(
+		*w.ctx.Diagnostics,
+		func(d diagnostics.Diagnostic) bool {
+			return d.Code == codes.DimensionMismatch.Code
+		},
+	)
 	for node := range w.ctx.TypeMap {
 		if value, ok := node.(parser.IExpressionContext); ok {
 			w.value(value)
@@ -239,6 +249,10 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 			a = next.unit
 		}
 		series = series || w.typeOf(operand).Kind == types.KindSeries
+		if !product && !w.refused && types.UnitsIncompatible(a, b) {
+			w.drop(operand)
+			continue
+		}
 		if !product || b == nil || a == nil && op == "*" {
 			// A whole number that starts n lost its fraction in the unit of operand.
 			start.cut = start.cut || a == nil && b != nil &&
@@ -252,22 +266,37 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 			continue
 		}
 		start.cut = true
-		if !series {
+		switch {
+		case !series:
 			w.cast(n, operand, nil)
-			continue
+		case same:
+			w.divide(operands[i], operand, next.unit, next.unit)
+		default:
+			w.divide(operands[i], operand, a, b)
 		}
-		// A series has no cast, so each operand is divided by 1 in its unit.
-		if same {
-			a, b = next.unit, next.unit
-		}
-		if a != nil {
-			_, end := w.span(operands[i])
-			w.wraps = append(w.wraps, wrap{end, end, " / 1" + a.Name, ""})
-		}
-		from, to := w.span(operand)
-		w.wraps = append(w.wraps, wrap{from, to, "(", " / 1" + b.Name + ")"})
 	}
 	w.read(first, start)
+}
+
+// drop adds the wrap that takes the unit off operand. A v0.62 Core took its number
+// where the unit did not fit the operands before it.
+func (w *unitWriter) drop(operand antlr.ParserRuleContext) {
+	if t := w.typeOf(operand); t.Kind == types.KindSeries {
+		w.divide(nil, operand, nil, t.Elem.Unit)
+		return
+	}
+	w.cast(operand, operand, nil)
+}
+
+// divide adds the wraps that divide the chain that ends with last by 1 in a, unless it
+// is nil, and operand by 1 in b. A series has no cast that takes its unit off.
+func (w *unitWriter) divide(last, operand antlr.ParserRuleContext, a, b *types.Unit) {
+	if a != nil {
+		_, end := w.span(last)
+		w.wraps = append(w.wraps, wrap{end, end, " / 1" + a.Name, ""})
+	}
+	start, end := w.span(operand)
+	w.wraps = append(w.wraps, wrap{start, end, "(", " / 1" + b.Name + ")"})
 }
 
 // cast adds the wrap that casts node, up to the end of its operand last, to unit, or to

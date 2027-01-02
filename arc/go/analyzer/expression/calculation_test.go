@@ -375,6 +375,56 @@ var _ = Describe("CheckOperandUnits", func() {
 	)
 })
 
+var _ = Describe("IsReading", func() {
+	degC, psi := types.ReadUnit("degC"), types.ReadUnit("psi")
+	root := func() *symbol.Symbol {
+		in := func(unit *types.Unit) types.Type { return types.WithUnit(types.F64(), unit) }
+		return NewRoot(
+			nil,
+			symbol.Symbol{
+				Name: "temp", Kind: symbol.KindChannel, Type: types.Chan(in(degC)),
+			},
+			symbol.Symbol{
+				Name: "pressure", Kind: symbol.KindChannel, Type: types.Chan(in(psi)),
+			},
+			symbol.Symbol{Name: "param", Kind: symbol.KindInput, Type: in(degC)},
+			symbol.Symbol{
+				Name:    "copied",
+				Kind:    symbol.KindVariable,
+				Type:    in(degC),
+				Reading: true,
+			},
+			symbol.Symbol{Name: "typed", Kind: symbol.KindVariable, Type: in(degC)},
+		)
+	}
+
+	DescribeTable("the value of an expression",
+		func(bCtx SpecContext, source string, reading bool) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			ctx := acontext.NewRoot(bCtx, expr, root())
+			expression.Analyze(ctx)
+			Expect(ctx.Diagnostics.Errors()).To(BeEmpty())
+			Expect(expression.IsReading(ctx, expr)).To(Equal(reading))
+		},
+		Entry("a channel", "temp", true),
+		Entry("a parameter", "param", true),
+		Entry("a variable that starts as a reading", "copied", true),
+		Entry("a variable that starts as a number", "typed", false),
+		Entry("a literal", "20degC", false),
+		Entry("a sum with a reading", "20degC + temp", true),
+		Entry("a difference", "temp - 20degC", false),
+		Entry("the opposite of a reading", "-param", true),
+		Entry("a reading in parentheses", "(temp)", true),
+		Entry("a channel in another unit", "pressure", false),
+	)
+
+	It("Should report nothing for no node", func(bCtx SpecContext) {
+		expr := MustSucceed(parser.ParseExpression("temp"))
+		Expect(expression.IsReading(acontext.NewRoot(bCtx, expr, root()), nil)).
+			To(BeFalse())
+	})
+})
+
 var _ = Describe("TakeUnit", func() {
 	seconds := types.WithUnit(types.I64(), unitS)
 

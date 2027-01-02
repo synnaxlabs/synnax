@@ -17,10 +17,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -118,6 +120,37 @@ var _ = Describe("Type map", func() {
 		analyzer.AnalyzeProgram(ctx)
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 	})
+
+	DescribeTable(
+		"Should check the units of an operand as v0.62 did with UnitlessProducts",
+		func(bCtx SpecContext, source string, old ...diagnostics.ErrorCode) {
+			found := func(cfg parser.Config) []diagnostics.ErrorCode {
+				GinkgoHelper()
+				ast := MustSucceed(parser.Parse(
+					"func f(d i64 m, t i64 s, n i64) { y := "+source+" }", cfg,
+				))
+				ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil)).
+					WithConfig(cfg)
+				analyzer.AnalyzeProgram(ctx)
+				return lo.Map(ctx.Diagnostics.Errors(),
+					func(d diagnostics.Diagnostic, _ int) diagnostics.ErrorCode {
+						return d.Code
+					})
+			}
+			mismatch := codes.DimensionMismatch.Code
+			Expect(found(parser.Config{})).To(ConsistOf(mismatch))
+			Expect(found(parser.Config{UnitlessProducts: true})).To(ConsistOf(old))
+		},
+		Entry("a sum that starts with no unit", "n + d + t"),
+		Entry("a literal before an operand with no unit", "8s - n - d"),
+		Entry("a remainder after a product", "d * 3 % t"),
+		Entry(
+			"a sum that starts with a unit",
+			"d + n + t",
+			codes.DimensionMismatch.Code,
+		),
+		Entry("a remainder alone", "d % t", codes.DimensionMismatch.Code),
+	)
 
 	It("Should give a literal the type that its calculation gives it", func(
 		bCtx SpecContext,
