@@ -1449,7 +1449,7 @@ var _ = Describe("Codec", func() {
 
 				frame := frame.NewMulti(
 					channel.Keys{1, 1},
-					[]telem.Series{s1, s2},
+					[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
 				)
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1485,7 +1485,7 @@ var _ = Describe("Codec", func() {
 
 				frame := frame.NewMulti(
 					channel.Keys{1, 1, 1},
-					[]telem.Series{s1, s2, s3},
+					[]telem.Series{clocked(s1, 9), clocked(s2, 9), clocked(s3, 9)},
 				)
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1514,7 +1514,7 @@ var _ = Describe("Codec", func() {
 
 				frame := frame.NewMulti(
 					channel.Keys{1, 1},
-					[]telem.Series{s1, s2},
+					[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
 				)
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1548,7 +1548,12 @@ var _ = Describe("Codec", func() {
 
 				frame := frame.NewMulti(
 					channel.Keys{1, 1, 1, 1},
-					[]telem.Series{s1, s2, s3, s4},
+					[]telem.Series{
+						clocked(s1, 9),
+						clocked(s2, 9),
+						clocked(s3, 9),
+						clocked(s4, 9),
+					},
 				)
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1590,7 +1595,12 @@ var _ = Describe("Codec", func() {
 
 				frame := frame.NewMulti(
 					channel.Keys{1, 1, 2, 2},
-					[]telem.Series{s1Ch1, s2Ch1, s1Ch2, s2Ch2},
+					[]telem.Series{
+						clocked(s1Ch1, 9),
+						clocked(s2Ch1, 9),
+						clocked(s1Ch2, 9),
+						clocked(s2Ch2, 9),
+					},
 				)
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1623,7 +1633,10 @@ var _ = Describe("Codec", func() {
 				s2 := telem.NewSeriesV[int32](3, 4)
 				s2.Alignment = telem.NewAlignment(0, 6)
 				s2.AlignmentMultiple = 3
-				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
+				fr := frame.NewMulti(
+					channel.Keys{1, 1},
+					[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
+				)
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(1))
 				merged := SeriesAt(decoded, 0)
@@ -1641,13 +1654,29 @@ var _ = Describe("Codec", func() {
 				s1.AlignmentMultiple = 2
 				s2 := telem.NewSeriesV[int32](3, 4)
 				s2.Alignment = telem.NewAlignment(0, 4)
-				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
+				fr := frame.NewMulti(
+					channel.Keys{1, 1},
+					[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
+				)
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(2))
 				Expect(SeriesAt(decoded, 0).AlignmentMultiple).To(Equal(uint32(2)))
 				Expect(SeriesAt(decoded, 1).AlignmentMultiple).To(BeZero())
 			},
 		)
+
+		It("Should keep the batches of a channel with no clock apart", func(
+			ctx SpecContext,
+		) {
+			c := codec.NewStatic(channel.Keys{1}, []telem.DataType{telem.Uint8T})
+			press, release := telem.NewSeriesV[uint8](1), telem.NewSeriesV[uint8](0)
+			release.Alignment = 1
+			fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{press, release})
+			decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+			Expect(decoded.Get(1).Series).To(HaveExactElements(
+				MatchSeriesData(press), MatchSeriesData(release),
+			))
+		})
 
 		It("Should merge series with zero alignments", func(ctx SpecContext) {
 			keys := channel.Keys{1}
@@ -1662,7 +1691,7 @@ var _ = Describe("Codec", func() {
 
 			frame := frame.NewMulti(
 				channel.Keys{1, 1},
-				[]telem.Series{s1, s2},
+				[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
 			)
 
 			encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1695,7 +1724,7 @@ var _ = Describe("Codec", func() {
 
 			frame := frame.NewMulti(
 				channel.Keys{1, 1},
-				[]telem.Series{s1, s2},
+				[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
 			)
 
 			encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -1726,7 +1755,7 @@ var _ = Describe("Codec", func() {
 
 				frame := frame.NewMulti(
 					channel.Keys{1, 1},
-					[]telem.Series{s1, s2},
+					[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
 				)
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
@@ -2152,7 +2181,10 @@ func BenchmarkAlignmentCompression_TwoContiguous(b *testing.B) {
 	s2 := telem.NewSeriesV[int32](4, 5, 6)
 	s2.Alignment = 3
 
-	frame := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
+	frame := frame.NewMulti(
+		channel.Keys{1, 1},
+		[]telem.Series{clocked(s1, 9), clocked(s2, 9)},
+	)
 
 	b.Run("Enabled", func(b *testing.B) {
 		cd := codec.NewStatic(keys, dataTypes)
@@ -2176,6 +2208,7 @@ func BenchmarkAlignmentCompression_ManyContiguous(b *testing.B) {
 		seriesKeys[i] = 1
 		s := telem.NewSeriesV(int32(i*10), int32(i*10+1), int32(i*10+2))
 		s.Alignment = telem.Alignment(i * 3)
+		s.Clock = 9
 		seriesList[i] = s
 	}
 
@@ -2191,6 +2224,50 @@ func BenchmarkAlignmentCompression_ManyContiguous(b *testing.B) {
 	})
 }
 
+// Benchmark contiguous batches of one sample, of a channel with and without a clock.
+func BenchmarkBatches(b *testing.B) {
+	for _, kind := range []struct {
+		name  string
+		clock uint32
+	}{{name: "virtual"}, {name: "indexed", clock: 9}} {
+		for _, count := range []int{1, 2, 1000} {
+			keys := make(channel.Keys, count)
+			batches := make([]telem.Series, count)
+			for i := range count {
+				keys[i] = 1
+				batches[i] = clocked(telem.NewSeriesV(float64(i)), kind.clock)
+				batches[i].Alignment = telem.Alignment(i)
+			}
+			var (
+				fr = frame.NewMulti(keys, batches)
+				cd = codec.NewStatic(
+					channel.Keys{1},
+					[]telem.DataType{telem.Float64T},
+				)
+				name = fmt.Sprintf("%s/%d", kind.name, count)
+			)
+			encoded := steadyFrame(b, cd, fr)
+			b.Run("Encode/"+name, func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := cd.Encode(b.Context(), fr); err != nil {
+						b.Fatalf("failed to encode: %v", err)
+					}
+				}
+				b.ReportMetric(float64(len(encoded)), "bytes")
+			})
+			b.Run("Decode/"+name, func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := cd.Decode(encoded); err != nil {
+						b.Fatalf("failed to decode: %v", err)
+					}
+				}
+			})
+		}
+	}
+}
+
 // Benchmark alignment compression with mixed contiguous/non-contiguous.
 func BenchmarkAlignmentCompression_MixedContiguity(b *testing.B) {
 	keys := channel.Keys{1}
@@ -2204,6 +2281,7 @@ func BenchmarkAlignmentCompression_MixedContiguity(b *testing.B) {
 		seriesKeys[i] = 1
 		s := telem.NewSeriesV(int32(i*10), int32(i*10+1))
 		s.Alignment = alignment
+		s.Clock = 9
 		seriesList[i] = s
 
 		// Every 5 series, add a gap
@@ -2251,6 +2329,7 @@ func BenchmarkAlignmentCompression_MultiChannel(b *testing.B) {
 				s = telem.NewSeriesV(uint8(i), uint8(i+1))
 			}
 			s.Alignment = alignment
+			s.Clock = 9
 			alignment += 2
 			seriesList[idx] = s
 		}
@@ -2280,6 +2359,7 @@ func BenchmarkAlignmentCompression_BandwidthSavings(b *testing.B) {
 		seriesKeys[i] = 1
 		s := telem.NewSeriesV(int32(i*10), int32(i*10+1), int32(i*10+2))
 		s.Alignment = telem.Alignment(i * 3)
+		s.Clock = 9
 		seriesList[i] = s
 	}
 

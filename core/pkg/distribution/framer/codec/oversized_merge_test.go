@@ -60,11 +60,16 @@ var _ = Describe("Frames over 4 GiB", func() {
 			// series of 2^32 samples passes the length field, so the encoder keeps them
 			// apart.
 			failsOnlyOnKey7(c.EncodeStream(ctx, io.Discard, multi(
-				keyed{6, telem.Series{DataType: telem.Uint8T, Data: data[:half]}},
+				keyed{6, telem.Series{
+					DataType: telem.Uint8T,
+					Data:     data[:half],
+					Clock:    9,
+				}},
 				keyed{6, telem.Series{
 					DataType:  telem.Uint8T,
 					Data:      data[half:],
 					Alignment: half,
+					Clock:     9,
 				}},
 				keyed{7, telem.Series{DataType: telem.Uint8T, Data: data}},
 			)))
@@ -93,6 +98,7 @@ var _ = Describe("Frames over 4 GiB", func() {
 					DataType:  telem.Uint8T,
 					Data:      data[lo:hi],
 					Alignment: telem.Alignment(lo),
+					Clock:     9,
 				}
 			}
 			failsOnlyOnKey7(c.EncodeStream(ctx, io.Discard, multi(

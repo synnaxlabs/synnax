@@ -93,9 +93,15 @@ var _ = Describe("Series order", func() {
 			},
 			Entry(
 				"contiguous, same clock and type",
+				clocked(telem.NewSeriesSecondsTSV(1, 2), 5),
+				clocked(telem.NewSeriesSecondsTSV(3, 4), 5),
+				1,
+			),
+			Entry(
+				"contiguous, no clock",
 				telem.NewSeriesSecondsTSV(1, 2),
 				telem.NewSeriesSecondsTSV(3, 4),
-				1,
+				2,
 			),
 			Entry(
 				"contiguous, different clocks",
@@ -105,8 +111,8 @@ var _ = Describe("Series order", func() {
 			),
 			Entry(
 				"contiguous, different types",
-				telem.NewSeriesSecondsTSV(1, 2),
-				telem.NewSeriesV[int64](3, 4),
+				clocked(telem.NewSeriesSecondsTSV(1, 2), 5),
+				clocked(telem.NewSeriesV[int64](3, 4), 5),
 				2,
 			),
 		)

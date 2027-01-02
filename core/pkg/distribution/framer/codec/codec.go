@@ -470,10 +470,12 @@ func (c *Codec) encodeState() *state {
 
 // mergeable returns true when s2 can join s1 in one series: both have the same clock,
 // unit, data type, and alignment multiple, and s2 starts at the alignment where s1
-// ends. A type with no density never merges, since its alignment bounds cannot be
-// computed.
+// ends. Series with no clock never merge: only the bounds of a series tell a reader
+// which of its samples came together, and an Arc handles each batch by itself. A type
+// with no density never merges, since its alignment bounds cannot be computed.
 func mergeable(s1, s2 telem.Series) bool {
-	return s1.Clock == s2.Clock &&
+	return s1.Clock != 0 &&
+		s1.Clock == s2.Clock &&
 		s1.Unit == s2.Unit &&
 		s1.DataType == s2.DataType &&
 		(s1.DataType.IsVariable() || s1.DataType.Density() != telem.UnknownDensity) &&
