@@ -532,6 +532,9 @@ export class Controller
       const converted = await this.convert(key, values, units);
       // The conversion can wait for the Core too.
       if (dropOld() || (late && end?.outcome != null)) return;
+      // A commit answers for each write since the last one, so this one takes the
+      // refusals of earlier commands. Its own failure also fails the write.
+      if (end != null) writer.commitResult().catch(() => {});
       await writer.write(key, converted);
       used = writer;
       sent = true;
@@ -541,14 +544,16 @@ export class Controller
       sent = false;
       const command = this.claim(key, tenure).then(async () => {
         const resent = await this.withRetry(write, { tenure, quiet });
-        if (!sent || (!resent && !quiet)) return;
+        if (!sent || (!resent && end == null)) return;
         await this.confirm(used);
       });
       this.commands.add(command);
       try {
         await command;
       } catch (err) {
-        if (end == null || Controller.isRefused(err)) throw errors.fromUnknown(err);
+        // The end of the writer that showed this error did not refuse the command.
+        const refused = err !== this.lostErr && Controller.isRefused(err);
+        if (end == null || refused) throw errors.fromUnknown(err);
         sent = false;
       } finally {
         this.commands.delete(command);

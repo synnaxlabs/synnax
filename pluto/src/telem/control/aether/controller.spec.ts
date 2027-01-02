@@ -956,6 +956,83 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(await stored()).toEqual([1]);
     });
 
+    it("should send it again when the writer ends before the Core confirms it", async () => {
+      const died = Promise.withResolvers<void>();
+      const write = vi.fn<(value: unknown) => void>();
+      let frozen = false;
+      const openWriter = vi.fn<control.OpenWriter>(async (client, config) => {
+        const first = openWriter.mock.calls.length === 1;
+        return await openWrapped(client, config, (w) => ({
+          // A frozen link takes the frame, and the Core never gets it.
+          write: async (...args: Parameters<typeof w.write>) => {
+            write(args[1]);
+            if (!first || !frozen) await w.write(...args);
+          },
+          commitResult: async () => {
+            if (!first || !frozen) return await w.commitResult();
+            await died.promise;
+            throw new StreamClosed();
+          },
+        }));
+      });
+      const { command, stored } = await setupHeld(openWriter, undefined, undefined, {
+        baseInterval: TimeSpan.milliseconds(1),
+      });
+      command.set(1);
+      await expect.poll(stored).toEqual([1]);
+      frozen = true;
+      command.endHold(0);
+      await expect.poll(() => write).toHaveBeenLastCalledWith([0]);
+      frozen = false;
+      died.resolve();
+      await expect.poll(stored).toEqual([1, 0]);
+    });
+
+    it("should not hold back a newer command while the Core confirms it", async () => {
+      const answer = Promise.withResolvers<void>();
+      const openWriter: control.OpenWriter = async (client, config) =>
+        await openWrapped(client, config, (w) => ({
+          commitResult: async () => {
+            const res = w.commitResult();
+            await answer.promise;
+            return await res;
+          },
+        }));
+      const { command, statuses, stored } = await setupHeld(openWriter);
+      command.set(1);
+      command.endHold(0);
+      command.set(2);
+      await expect.poll(stored).toEqual([1, 0, 2]);
+      answer.resolve();
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should not fail for a write to another channel that the Core refused", async () => {
+      const [ch, other] = await Promise.all([createStored(), createStored()]);
+      const { controller, status } = await setup([ch.key, other.key]);
+      commandOn(controller, ch.key);
+      commandOn(controller, other.key);
+      await expect.poll(() => controller.state.needsControlOf).toHaveLength(2);
+      controller.acquire();
+      await expect.poll(status).toEqual("acquired");
+      await hold(other.key, { authorities: 255 });
+      await controller.command(other.key, [1]);
+      await controller.command(ch.key, [0], { anyAge: true });
+      expect(await valuesOf(ch.key)).toEqual([0]);
+      expect(await valuesOf(other.key)).toEqual([]);
+    });
+
+    it("should fail when another has control of its channel", async () => {
+      const { controller, ch, statuses, stored } = await setupHeld();
+      await controller.command(ch.key, [1]);
+      await hold(ch.key, { authorities: 255 });
+      await expect(controller.command(ch.key, [0], { anyAge: true })).rejects.toThrow(
+        "Control was lost",
+      );
+      expect(await stored()).toEqual([1]);
+      expect(statuses()).toEqual([]);
+    });
+
     it("should end its wait when the controller is disabled", async () => {
       const { ch, command, setDown, setState, statuses } = await setupHold();
       setDown(true);
