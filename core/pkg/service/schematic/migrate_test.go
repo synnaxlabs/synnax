@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	gorptestutil "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -127,7 +126,7 @@ func openService(ctx SpecContext, db *gorp.DB) *schematic.Service {
 	groups := MustOpen(
 		group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			group.ServiceConfig{DB: db},
 		),
 	)
 	return MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
@@ -1518,7 +1517,7 @@ var _ = Describe("Stored v13 selects", func() {
 		groups := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc := MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{

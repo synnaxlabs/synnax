@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -131,7 +131,7 @@ describe("changeSource", () => {
       deviceName: device.name,
       task: key,
     };
-    expect(await client.tasks.changeSource({ channel: a.name, address: 9 })).toEqual({
+    expect(await client.tasks.changeSource({ channel: a.handle, address: 9 })).toEqual({
       moved: [
         {
           channels: [a.key],
@@ -326,7 +326,7 @@ describe("changeSource", () => {
           { channel: ch.key, address: 4, device: other.name },
           { deploy: true },
         ),
-      ).rejects.toThrow(`channel ${text.name} holds string`);
+      ).rejects.toThrow(`channel ${text.handle} holds string`);
       await client.tasks.executeCommand({ task: next.key, type: "start" });
     });
     // Commands arrive in order, so a stop would come before this start.

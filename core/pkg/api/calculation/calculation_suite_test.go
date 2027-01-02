@@ -114,7 +114,7 @@ func createVirtual(ctx SpecContext) channel.Channel {
 func createVirtualOf(ctx SpecContext, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     "calc_" + uuid.New().String()[:8],
+		Handle:   "calc_" + uuid.New().String()[:8],
 		DataType: dt,
 		Virtual:  true,
 	}

@@ -310,7 +310,9 @@ func (a *Analyzer) AnalyzeExpression(
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
-			t, "the expression of calculated channel %q returns no value", output.Name,
+			t,
+			"the expression of calculated channel %q returns no value",
+			output.Handle,
 		))
 		return AnalysisResult{
 			Deps: reads(aCtx, t),
@@ -439,12 +441,12 @@ func (a *Analyzer) placeUnstored(
 	output channel.Channel,
 	t types.Type,
 ) error {
-	path := output.Name
+	path := output.Handle
 	if output.Group != nil {
 		if a.snap == nil {
 			return errors.Newf(
 				"cannot analyze channel %q: it is in a folder and not stored yet",
-				output.Name,
+				output.Handle,
 			)
 		}
 		paths, err := channel.Paths(ctx, a.snap, []channel.Channel{output})

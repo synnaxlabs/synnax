@@ -677,7 +677,7 @@ describe("impact dialog", () => {
       await pickChoice(task.name, REMOVE);
       await settle();
       const renamed = uniqueName("ch");
-      const rename = impact.renameChannel(ch.key, renamed);
+      const rename = impact.editChannel(ch.key, { handle: renamed, name: renamed });
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
       await createAlarm(client, ch.key, renamed);
@@ -701,7 +701,7 @@ describe("impact dialog", () => {
       await openDelete(userClient, [ch]);
       await waitForDelete();
       const renamed = uniqueName("ch");
-      const rename = impact.renameChannel(ch.key, renamed);
+      const rename = impact.editChannel(ch.key, { handle: renamed, name: renamed });
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
       await createAlarm(client, ch.key);

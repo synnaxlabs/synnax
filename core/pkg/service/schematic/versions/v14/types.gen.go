@@ -39,7 +39,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
@@ -3072,7 +3072,7 @@ func (s Schematic) Validate() error {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
 	}
 	v.MaxLength("handle", s.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
 		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")

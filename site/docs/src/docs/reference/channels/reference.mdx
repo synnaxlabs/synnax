@@ -1,6 +1,6 @@
 ---
 title: "Channel reference"
-description: "Channel properties, data types, name rules, and error messages."
+description: "Channel properties, data types, handle rules, and error messages."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -24,17 +24,30 @@ return.
   and the key never changes. Plots, schematics, and tasks refer to channels by key.
 </Field.Item>
 
-<Field.Item label="Name" field="name" type="string" required changeable>
-  The name of the channel. It must follow the [name rules](#name-rules). To change it,
-  [rename the channel](/reference/channels/rename-and-delete#rename-channels).
+<Field.Item label="Handle" field="handle" type="string" changeable>
+  How scripts, Arc automations, and calculated channels refer to the channel. It must
+  follow the [handle rules](#handle-rules). With no handle, the Core makes one from the
+  name. See [change a handle](/reference/channels/rename-and-delete#change-a-handle).
 </Field.Item>
 
-<Field.Item label="Description" field="description" type="string" default='""'>
+<Field.Item label="Name" field="name" type="string" default='""' changeable>
+  Free text for people, at most 1,024 characters. Two channels can have the same name.
+  With no name, the Console shows the handle. A channel needs a name or a handle at
+  creation. To change the name, [rename the
+  channel](/reference/channels/rename-and-delete#rename-channels).
+</Field.Item>
+
+<Field.Item
+  label="Description"
+  field="description"
+  type="string"
+  default='""'
+  changeable
+>
   Free text that says what the channel holds, at most 1,024 characters. A channel search
-  also finds the channel by the words of its description, but a match in the name ranks
-  first. You can set the description when you create the channel. To change it later in
-  the Console, right-click the channel, select **Open**, and click the text below the
-  name.
+  also finds the channel by the words of its description, but a match in the handle
+  ranks first. To change it in the Console, right-click the channel, select **Open**,
+  and click the text below the name.
 </Field.Item>
 
 <Field.Item
@@ -114,9 +127,9 @@ the values of one calculated channel.
 </Field.Item>
 
 <Field.Item label="Output" field="output" type="number" changeable={false}>
-  The key of the channel that the calculation writes. If you pass `name` at creation,
-  Synnax creates a virtual channel and sets `output` to its key. A channel has at most
-  one calculation. Deleting the channel also deletes its calculation.
+  The key of the channel that the calculation writes. If you pass `name` or `handle` at
+  creation, Synnax creates a virtual channel and sets `output` to its key. A channel has
+  at most one calculation. Deleting the channel also deletes its calculation.
 </Field.Item>
 
 <Field.Item label="Expression" field="expression" type="string" required changeable>
@@ -206,78 +219,80 @@ A channel of any data type can store its samples or be virtual.
 
 <Divider.Divider x />
 
-## Name rules
+## Handle rules
 
-- A name can hold any visible text, such as `PT-01` or `Tank pressure`.
-- A name cannot hold a `.`, which separates the folders of a channel path.
-- A name cannot hold an invisible character, such as a tab, a line break, or a
-  zero-width space.
-- Each name is unique in its folder. Two channels in different folders can have the same
-  name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
-  different names.
-- A name at the top level of a project cannot be at the top level of Global. Two
-  projects can have the same name at their top levels.
+- The handle of a channel has 1 to 128 characters, and the handle of a folder has 1 to
+  63: letters, digits, and `_`. It does not start with a digit.
+- A new handle cannot be a keyword of Arc or Python, such as `next` or `if`.
+- Each handle is unique in its folder, among channels and folders together. Two channels
+  in different folders can have the same handle. Case does not count, so a folder that
+  holds `Tank_Pressure` cannot also hold `tank_pressure`, and a script finds the channel
+  with either. Arc does count case: write the handle as the channel has it.
+- A handle at the top level of a project cannot be at the top level of Global. Two
+  projects can have the same handle at their top levels.
 
-The Core stores each name in Unicode Normalization Form C (NFC), so two names that
-differ only in their Unicode form are the same name.
+When you create a channel with a name and no handle, the Core makes the handle from the
+name, in lowercase: `Tank Pressure` becomes `tank_pressure`. The create fails when that
+handle is taken. A
+[new name](/reference/channels/rename-and-delete#what-a-new-name-changes) gives the
+channel a new handle in the same way, until you set a handle of your own.
 
-In Arc and in the expression of a calculated channel, put a name in single quotes when
-it is not an [identifier](/reference/control/arc/reference/syntax#identifiers): when it
-holds more than letters, digits, and underscores, starts with a digit, or is a keyword
-such as `next`. For example, `'PT-01'`.
+In Arc and in the expression of a calculated channel, put a handle in single quotes when
+it is a keyword, such as `'next'`. Only a channel that an update from 0.62 kept can have
+such a handle.
 
 <Divider.Divider x />
 
 ## Errors
 
-### Names
+### Handles
 
 <Problem.List>
 
 <Problem.Item
   message={[
-    "a channel named <name> already exists in the same group",
-    "a channel named <name> already exists",
-    "a group named <name> already exists in the same group",
-    "a group named <name> already exists",
+    "a channel with the handle <handle> already exists in the same group",
+    "a channel with the handle <handle> already exists",
+    "a group with the handle <handle> already exists in the same group",
+    "a group with the handle <handle> already exists",
   ]}
 >
   <Problem.Cause>
-    Another channel or a group in the same group has this name. The top level counts as
-    one group.
+    Another channel or a group in the same group has this handle. The top level counts
+    as one group. With no handle given, the Core made this one from the name.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the folder in another folder.
+    Select a different handle, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item
   message={[
-    "a channel named <name> already exists in Global",
-    "a channel named <name> already exists in the project <project>",
-    "a group named <name> already exists in Global",
-    "a group named <name> already exists in the project <project>",
+    "a channel with the handle <handle> already exists in Global",
+    "a channel with the handle <handle> already exists in the project <project>",
+    "a group with the handle <handle> already exists in Global",
+    "a group with the handle <handle> already exists in the project <project>",
   ]}
 >
   <Problem.Cause>
-    A project and Global cannot have the same name at their top levels. The error says
-    which one has the name.
+    A project and Global cannot have the same handle at their top levels. The error says
+    which one has the handle.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the folder in another folder.
+    Select a different handle, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item
-  message={"'<name>' must hold a visible character, and no '.' or invisible character"}
+  message={
+    "the name <name> has no letter or digit that a handle can hold, so give the channel a handle"
+  }
 >
   <Problem.Cause>
-    You created or renamed a channel or a folder, and its name does not follow the [name
-    rules](#name-rules). The name is only spaces, or holds a `.`, an invisible character
-    such as a tab or a zero-width space, or text that is not valid UTF-8.
+    The Core makes the handle from the name, and this name gives none.
   </Problem.Cause>
   <Problem.Fix>
-    Give the channel or the folder a name without these characters.
+    Pass a `handle` that follows the [handle rules](#handle-rules).
   </Problem.Fix>
 </Problem.Item>
 
@@ -381,9 +396,9 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.List>
 
-<Problem.Item message={"undefined symbol: <name>"}>
-  <Problem.Cause>An expression uses a name that no channel has.</Problem.Cause>
-  <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
+<Problem.Item message={"undefined symbol: <handle>"}>
+  <Problem.Cause>An expression uses a handle that no channel has.</Problem.Cause>
+  <Problem.Fix>Correct the handle, or create the channel.</Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"channel <path> does not exist"}>
@@ -421,8 +436,8 @@ such as `next`. For example, `'PT-01'`.
 <Problem.List>
 
 <Problem.Item message={"NotFoundError"}>
-  <Problem.Cause>No channel matches the name or key.</Problem.Cause>
-  <Problem.Fix>Check the name or key. Names are case-sensitive.</Problem.Fix>
+  <Problem.Cause>No channel matches the handle, path, or key.</Problem.Cause>
+  <Problem.Fix>Check the handle, path, or key.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

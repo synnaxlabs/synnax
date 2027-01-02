@@ -12,6 +12,7 @@ import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
 
@@ -27,7 +28,7 @@ Base struct extends v4.Base {
     folder  uuid?             {
         @doc value "is the key of the folder that holds the Arc."
     }
-    handle  string = "" {
+    handle  handle.Text = "" {
         @doc value           """
             names the Arc in files, links, and scripts. The handle of a module is the
             last segment of its import path. It is unique in its folder. In a create, an

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -251,7 +251,8 @@ public:
         for (const auto &ch: channels) {
             this->cmd_channels.push_back(ch.key);
             this->units.emplace(ch.key, unit_of(ch));
-            if (!ch.name.empty()) this->names.emplace(ch.key, ch.name);
+            if (const auto &name = synnax::channel::display_name(ch); !name.empty())
+                this->names.emplace(ch.key, name);
         }
     }
 

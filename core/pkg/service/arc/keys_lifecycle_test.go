@@ -123,7 +123,8 @@ var _ = Describe("Compile keys lifecycle", Ordered, ContinueOnFailure, func() {
 		Eventually(deployed(ctx, key)).Should(Equal(want(old, out)))
 		first := retrieveTask(ctx, db, tk).ConfigHash
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Rename(ctx, old.Key(), "kb_rn_was", false)
+			return channelSvc.NewWriter(tx).
+				ChangeHandle(ctx, old.Key(), "kb_rn_was", false)
 		})).To(Succeed())
 		fresh := newChannel(ctx, "kb_rn_in")
 		Expect(deploy(ctx, key)).To(Equal(tk))
@@ -296,7 +297,11 @@ export sequence s() { stage a { 1.0 -> kb_mseq } }
 
 	It("Should hold the channels of an automation's sequence and of the module "+
 		"functions it calls", func(ctx SpecContext) {
-		trig := channel.Channel{Name: "kb_trig", Virtual: true, DataType: telem.Uint8T}
+		trig := channel.Channel{
+			Handle:   "kb_trig",
+			Virtual:  true,
+			DataType: telem.Uint8T,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &trig)
 		fn := newChannel(ctx, "kb_fn")
 		seqOut := newChannel(ctx, "kb_seq_out")

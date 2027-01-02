@@ -84,31 +84,12 @@ export interface WriteChannelOptions extends WriteOptions {
   time?: CrudeSeries;
 }
 
-// The lookup of a property of a record in a one-shot write. No channel has a key below
-// MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is the
-// key of a channel that was never created.
-const propertyLookup = (property: string): channel.Lookup => {
-  const lookup = channel.recordLookup(property);
-  if (typeof lookup === "string" || lookup === 0 || lookup >= channel.MIN_KEY)
-    return lookup;
-  return property;
-};
-
 /** Config for {@link Client}. */
 export interface ClientConfig {
   stream: WebSocketClient;
   unary: UnaryClient;
   file: FileTransport;
   retrieveChannels: ChannelRetriever;
-  /**
-   * Retrieves the channels of names that are in no group, in the project and the
-   * Global tier, or in every project without one. It leaves out a name that finds no
-   * channel, or one that the caller cannot retrieve.
-   */
-  retrieveTopLevel: (
-    names: channel.Name[],
-    project?: project.Lookup,
-  ) => Promise<channel.Payload[]>;
   /** Looks up the key of a project. See {@link project.Client.lookUpKey}. */
   lookUpProject: (lookup: project.Lookup) => Promise<project.Key>;
   /** Receives each failed reconnect attempt of a feed's stream. */
@@ -136,7 +117,7 @@ export class Client {
 
   /**
    * Opens a new iterator over the given channels within the provided time range.
-   * @param channels - The channels to iterate over, as channels, keys, or names.
+   * @param channels - The channels to iterate over, as channels, keys, or paths.
    * @param opts - see {@link IteratorConfig}
    * @returns a new {@link Iterator}.
    */
@@ -166,8 +147,8 @@ export class Client {
 
   /**
    * Opens a new streamer with the provided configuration.
-   * @param config - The channels to stream values from, as a channel, a key, a name,
-   * or a list of them, or a full {@link StreamerConfig}.
+   * @param config - The channels to stream values from, as a channel, a key, a path, or
+   * a list of them, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
     return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
@@ -209,13 +190,13 @@ export class Client {
 
   async write(
     start: CrudeTimeStamp,
-    data: Record<channel.Key | channel.Name, CrudeSamples>,
+    data: Record<channel.Key | channel.Path, CrudeSamples>,
     opts?: WriteOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    channels: channel.Params | Record<channel.Key | channel.Path, CrudeSamples>,
     dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
     opts?: WriteChannelOptions,
   ): Promise<void>;
@@ -224,7 +205,7 @@ export class Client {
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
    * and closes before it returns, so the samples land on disk. The data takes the same
    * forms as in {@link Writer.write}. `time` in the data holds the time of the samples,
-   * never a channel of that name.
+   * never a channel with that handle.
    *
    * @param start - The timestamp of the first sample.
    * @param channels - A channel or a list of channels, with the data after it, or a
@@ -236,15 +217,14 @@ export class Client {
    * channel. Control of a channel at another time does not refuse the write.
    * @throws {ValidationError} if the data type does not match the channel's, or if
    * the `time` option is given for a write of more than one channel, or if `time` in
-   * the data is the time of no channel in the write, or if a property of a record
-   * reads as a key and is also the name of a top-level channel with another key, or
-   * if samples after `start` reach a time that another writer holds.
+   * the data is the time of no channel in the write, or if samples after `start` reach
+   * a time that another writer holds.
    * @throws {DiskFullError} if the disk of the Core is full. Write the samples again
    * later.
    */
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    channels: channel.Params | Record<channel.Key | channel.Path, CrudeSamples>,
     dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
     opts?: WriteChannelOptions,
   ): Promise<void> {
@@ -256,11 +236,10 @@ export class Client {
       throw new ValidationError(
         'time is only for a write of one channel. Put "time" in the data.',
       );
-    if (isRecord) await this.checkProperties(Object.keys(channels), project);
     const w = await this.openWriter({
       start,
       channels: channelsOfWrite(
-        isRecord ? Object.keys(channels).map(propertyLookup) : channels,
+        isRecord ? Object.keys(channels).map(channel.recordLookup) : channels,
       ),
       arrivalTimed,
       project,
@@ -281,26 +260,6 @@ export class Client {
       throw errors.fromUnknown(err);
     }
     await w.close();
-  }
-
-  // Fails when a property that a one-shot write reads as a key is also the name of
-  // another channel, since the data could go to the wrong one.
-  private async checkProperties(
-    properties: string[],
-    project?: project.Lookup,
-  ): Promise<void> {
-    const digits = properties.filter((p) => {
-      const lookup = propertyLookup(p);
-      return typeof lookup === "number" && lookup !== 0;
-    });
-    if (digits.length === 0) return;
-    const named = await this.cfg.retrieveTopLevel(digits, project);
-    named.forEach(({ name, key }) => {
-      if (channel.recordLookup(name) === key) return;
-      throw new ValidationError(
-        `${name} is the name of channel ${key}, and a record reads it as the key ${name}. Write a list of channels, with the key as a number or the name as a string.`,
-      );
-    });
   }
 
   /**
@@ -324,7 +283,7 @@ export class Client {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The
    * samples of every range arrive in time order.
-   * @param channels - the channels to read, as channels, keys, or names.
+   * @param channels - the channels to read, as channels, keys, or paths.
    * @param opts - see {@link ReadOptions}.
    * @returns a MultiSeries for one channel, or a Frame for a list, even a list of one.
    */
@@ -349,7 +308,7 @@ export class Client {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The CSV
    * has one header, then the rows of every range in time order.
-   * @param channels - the channels to read, as channels, keys, or names.
+   * @param channels - the channels to read, as channels, keys, or paths.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
@@ -372,7 +331,7 @@ export class Client {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The file
    * holds the samples of every range in time order.
-   * @param channels - the channels to read, as channels, keys, or names.
+   * @param channels - the channels to read, as channels, keys, or paths.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
@@ -403,7 +362,7 @@ export class Client {
   /**
    * Reads the latest n samples from the given channel(s). If fewer than n samples are
    * available, returns only the samples that exist.
-   * @param channels - A channel, a key, a name, or a list of them.
+   * @param channels - A channel, a key, a path, or a list of them.
    * @param n - The maximum number of samples to read. Defaults to 1.
    * @param opts - see {@link ReadLatestOptions}.
    * @returns A MultiSeries for one channel, or a Frame for a list, even a list of one.
@@ -428,7 +387,7 @@ export class Client {
    * not start one.
    *
    * @param tr - the time range to look in.
-   * @param channel - the channel, by key or by name.
+   * @param channel - the channel, by key or by path.
    * @param opts - see {@link channel.ProjectOptions}.
    * @returns the time ranges in time order, cut to tr, with none that overlap or touch.
    * It is empty when the channel stores nothing in tr.
@@ -438,7 +397,7 @@ export class Client {
    */
   async timesWithData(
     tr: CrudeTimeRange,
-    channel: channel.Key | channel.Name,
+    channel: channel.Key | channel.Path,
     { project }: channel.ProjectOptions = {},
   ): Promise<TimeRange[]> {
     const { unary, retrieveChannels } = this.cfg;
@@ -522,12 +481,12 @@ export class Client {
     project?: project.Lookup,
   ): Promise<Channels> {
     const lookups = channel.lookups(params);
-    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
+    const paths = lookups.filter((l): l is channel.Path => typeof l === "string");
     return {
       keys: lookups.filter((l): l is channel.Key => typeof l === "number"),
-      names,
+      names: paths,
       project:
-        project == null || names.length === 0
+        project == null || paths.length === 0
           ? undefined
           : await this.cfg.lookUpProject(project),
     };

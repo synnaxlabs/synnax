@@ -110,7 +110,7 @@ var _ = Describe("JSON", func() {
 				},
 			))
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(jsonSetChannelName)).
+				Where(channel.MatchHandles(jsonSetChannelName)).
 				Entry(&ch).
 				Exec(ctx, db),
 			).To(Succeed())

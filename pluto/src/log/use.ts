@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { log as clientLog } from "@synnaxlabs/client";
+import { channel, type log as clientLog } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { box, type color, type optional, TimeSpan, type xy } from "@synnaxlabs/x";
@@ -99,7 +99,7 @@ export const use = ({
   });
   const names: Record<string, string> = {};
   if (retrievedChannels != null)
-    for (const ch of retrievedChannels) names[String(ch.key)] = ch.name;
+    for (const ch of retrievedChannels) names[String(ch.key)] = channel.displayName(ch);
   const channelNames = names;
   const types: Record<string, string> = {};
   if (retrievedChannels != null)

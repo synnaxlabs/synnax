@@ -42,57 +42,61 @@ var _ = Describe("Module clash upgrade", func() {
 		}, f)
 	}
 
-	It("Should rename a top-level folder through which a stored Arc reads a module "+
-		"member, so the text and the graph body read the member", func(
-		ctx SpecContext,
-	) {
-		n := testutil.NewNode(ctx)
-		math := folder("math")
-		inf := storeIn(ctx, n, math, "inf")[0]
-		arcs := storeArcs(
-			ctx,
-			n,
-			[]string{"import math\nx := math.inf"},
-			[]string{"{ return math.inf }"},
-		)
-		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
-		Expect(renameStatuses(ctx, n)["math_2"].Description).To(Equal(
-			`The upgrade renamed folder "math" to "math_2", because an Arc reads a ` +
-				`member of the module "math", and a path through the folder would ` +
-				"now also name it. Update each reference to the old name outside " +
-				"Synnax.",
-		))
-		root := func() *symbol.Symbol {
-			return symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil))
-		}
-		text := MustSucceed(arc.CompileText(
-			ctx,
-			arc.Text{Raw: sourceOf(ctx, n, arcs[0])},
-			root(),
-		))
-		body := MustSucceed(arc.CompileGraph(ctx, arc.Graph{
-			Functions: ir.Functions{{
-				Key:     "f",
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
-				Body:    ir.Body{Raw: sourceOf(ctx, n, arcs[1])},
-			}},
-		}, root()))
-		for _, prog := range []arc.Program{text, body} {
-			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
-			Expect(deps.Reads.Contains(inf.Key())).To(BeFalse())
-		}
-	})
+	It(
+		"Should change the handle of a top-level folder through which a stored Arc reads a module "+
+			"member, so the text and the graph body read the member",
+		func(
+			ctx SpecContext,
+		) {
+			n := testutil.NewNode(ctx)
+			math := folder("math")
+			inf := storeIn(ctx, n, math, "inf")[0]
+			arcs := storeArcs(
+				ctx,
+				n,
+				[]string{"import math\nx := math.inf"},
+				[]string{"{ return math.inf }"},
+			)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(folderOf(ctx, n, math.Key).Handle).To(Equal("math_2"))
+			Expect(folderOf(ctx, n, math.Key).Name).To(Equal("math"))
+			Expect(renameStatuses(ctx, n)).To(BeEmpty())
+			root := func() *symbol.Symbol {
+				return symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil))
+			}
+			text := MustSucceed(arc.CompileText(
+				ctx,
+				arc.Text{Raw: sourceOf(ctx, n, arcs[0])},
+				root(),
+			))
+			body := MustSucceed(arc.CompileGraph(ctx, arc.Graph{
+				Functions: ir.Functions{
+					{
+						Key: "f",
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.F64()},
+						},
+						Body: ir.Body{Raw: sourceOf(ctx, n, arcs[1])},
+					},
+				},
+			}, root()))
+			for _, prog := range []arc.Program{text, body} {
+				deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
+				Expect(deps.Reads.Contains(inf.Key())).To(BeFalse())
+			}
+		},
+	)
 
-	DescribeTable("Should keep the name of a folder through which no stored Arc reads "+
-		"a module member",
+	DescribeTable(
+		"Should keep the handle of a folder through which no stored Arc reads "+
+			"a module member",
 		func(ctx SpecContext, name, member, text, body string) {
 			n := testutil.NewNode(ctx)
 			f := folder(name)
 			storeIn(ctx, n, f, member)
 			storeArcs(ctx, n, []string{text}, []string{body})
 			MustOpenContext(layer.Open(ctx, n))
-			Expect(folderName(ctx, n, f.Key)).To(Equal(name))
+			Expect(folderOf(ctx, n, f.Key).Handle).To(Equal(name))
 			Expect(renameStatuses(ctx, n)).To(BeEmpty())
 		},
 		Entry("a folder that holds no channel named like the member",
@@ -103,20 +107,17 @@ var _ = Describe("Module clash upgrade", func() {
 			"stand", "inf", "import math\nx := stand.inf", "{ return stand.inf }"),
 	)
 
-	It("Should give the folder the next free suffix when another rename of the "+
-		"upgrade took the first", func(ctx SpecContext) {
+	It("Should give the folder the next free suffix when another folder "+
+		"took the first", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		first, second := folder("math"), folder("math")
 		storeIn(ctx, n, first, "inf")
 		storeIn(ctx, n, second, "nan")
 		storeArcs(ctx, n, nil, []string{"{ return math.inf + math.nan }"})
 		MustOpenContext(layer.Open(ctx, n))
-		names := []string{folderName(ctx, n, first.Key), folderName(ctx, n, second.Key)}
-		Expect(names).To(ConsistOf("math_2", "math_3"))
-		statuses := renameStatuses(ctx, n)
-		Expect(statuses["math_2"].Description).
-			To(ContainSubstring("another folder beside it held the same name"))
-		Expect(statuses["math_3"].Description).
-			To(ContainSubstring(`an Arc reads a member of the module "math"`))
+		Expect([]string{
+			folderOf(ctx, n, first.Key).Handle,
+			folderOf(ctx, n, second.Key).Handle,
+		}).To(ConsistOf("math_2", "math_3"))
 	})
 })

@@ -439,7 +439,10 @@ describe("LabJack device", async () => {
         ]);
         await client.tasks.retrieve({ key });
         const { moved } = await client.labjack.devices.replace(old.key, t4.key, {
-          ports: [{ channel: channels[1].name, port: 1 }, { channel: channels[2].key }],
+          ports: [
+            { channel: channels[1].handle, port: 1 },
+            { channel: channels[2].key },
+          ],
         });
         expect(moved.map(({ to }) => to.address)).toEqual(["AIN1"]);
         const cached = client.tasks.watch(key).getCached();

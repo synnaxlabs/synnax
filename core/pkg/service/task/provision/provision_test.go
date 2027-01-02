@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -77,11 +78,11 @@ func createDevice(ctx SpecContext, identifier string) device.Key {
 	return d.Key
 }
 
-func createServer(ctx SpecContext) server.Key {
+func createServer(ctx SpecContext, name string) server.Key {
 	GinkgoHelper()
 	s := server.Server{
 		Rack: racks.EmbeddedKey,
-		Name: uuid.New().String(),
+		Name: name,
 		Connection: server.Connection{Variant: server.TCPConnection{
 			Timeout: telem.Second,
 			Address: net.Address{Host: "localhost"},
@@ -132,8 +133,8 @@ func retrieveFolder(ctx SpecContext, key *group.Key) (g group.Group) {
 
 func createChannel(ctx SpecContext, ch channel.Channel) channel.Channel {
 	GinkgoHelper()
-	if ch.Name == "" {
-		ch.Name = "c" + uuid.New().String()[:8]
+	if ch.Handle == "" {
+		ch.Handle = "c" + uuid.New().String()[:8]
 	}
 	if ch.DataType == "" {
 		ch.DataType = telem.Float32T
@@ -164,7 +165,7 @@ func inUnit(ch channel.Channel, unit string) channel.Channel {
 func countNamed(ctx SpecContext, names ...string) int {
 	GinkgoHelper()
 	return MustSucceed(channels.NewRetrieve().
-		Where(channel.MatchNames(names...)).
+		Where(channel.MatchHandles(names...)).
 		Count(ctx, db))
 }
 
@@ -361,15 +362,16 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(Succeed())
 			ain := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(ain.Handle).To(Equal(id + "_ain0"))
 			Expect(ain.Name).To(Equal(id + "_AIN0"))
 			Expect(ain.DataType).To(Equal(telem.Float32T))
 			Expect(ain.Virtual).To(BeFalse())
 			Expect(ain.Group).To(BeNil())
 			Expect(ain.Project).To(BeNil())
 			dio := retrieveChannel(ctx, keyAt(t, "b", "channel"))
-			Expect(dio.Name).To(Equal(id + "_DIO4"))
+			Expect(dio.Handle).To(Equal(id + "_dio4"))
 			Expect(dio.DataType).To(Equal(telem.Uint8T))
-			Expect(retrieveChannel(ctx, keyAt(t, "c", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(t, "c", "channel")).Handle).
 				To(Equal(id + "_tank"))
 		})
 
@@ -389,11 +391,11 @@ var _ = Describe("Service", func() {
 			expect := func(entry, field, name string, dt telem.DataType) {
 				GinkgoHelper()
 				ch := retrieveChannel(ctx, keyAt(t, entry, field))
-				Expect(ch.Name).To(Equal(name))
+				Expect(ch.Handle).To(Equal(name))
 				Expect(ch.DataType).To(Equal(dt))
 			}
-			expect("a", "cmd_channel", id+"_DAC0_cmd", telem.Float32T)
-			expect("a", "state_channel", id+"_DAC0_state", telem.Float32T)
+			expect("a", "cmd_channel", id+"_dac0_cmd", telem.Float32T)
+			expect("a", "state_channel", id+"_dac0_state", telem.Float32T)
 			expect("b", "cmd_channel", id+"_vent", telem.Uint8T)
 			expect("b", "state_channel", id+"_open", telem.Uint8T)
 		})
@@ -414,18 +416,46 @@ var _ = Describe("Service", func() {
 			Expect(t.Rack).To(Equal(new(racks.EmbeddedKey)))
 		})
 
-		It("Should make nothing when one name is not valid", func(ctx SpecContext) {
+		It("Should keep typed text that is no handle as the name of the channel", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			t := readTask(
+				createDevice(ctx, id),
+				analog("a", "AIN0", entry{"name": id + " Tank pressure"}),
+				analog("b", "AIN2", entry{"name": id + " Tank pressure"}),
+				analog("c", "AIN4", entry{"name": id + "_vent"}),
+			)
+			Expect(create(ctx, &t)).To(Succeed())
+			var made []channel.Channel
+			Expect(channels.NewRetrieve().Where(channel.MatchHandles(
+				id+"_tank_pressure", id+"_tank_pressure_2", id+"_vent",
+			)).Entries(&made).Exec(ctx, db)).To(Succeed())
+			Expect(made).To(ConsistOf(
+				SatisfyAll(
+					HaveField("Handle", id+"_tank_pressure"),
+					HaveField("Name", id+" Tank pressure"),
+				),
+				SatisfyAll(
+					HaveField("Handle", id+"_tank_pressure_2"),
+					HaveField("Name", id+" Tank pressure"),
+				),
+				SatisfyAll(HaveField("Handle", id+"_vent"), HaveField("Name", "")),
+			))
+		})
+
+		It("Should make nothing when one name gives no handle", func(ctx SpecContext) {
 			id := newIdentifier()
 			t := readTask(
 				createDevice(ctx, id),
 				analog("a", "AIN0"),
-				analog("b", "AIN2", entry{"name": "tank\tlevel"}),
+				analog("b", "AIN2", entry{"name": "!!!"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("config.channels.1.name")),
 			))
-			Expect(countNamed(ctx, id+"_AIN0")).To(BeZero())
+			Expect(countNamed(ctx, id+"_ain0")).To(BeZero())
 			Expect(tasks.NewRetrieve().Where(task.MatchNames(t.Name)).Exists(ctx, db)).
 				To(BeFalse())
 		})
@@ -433,7 +463,7 @@ var _ = Describe("Service", func() {
 		It("Should put a refused output name on its field", func(ctx SpecContext) {
 			t := writeTask(
 				createDevice(ctx, newIdentifier()),
-				digital("a", "DIO4", entry{"state_channel_name": "tank\tlevel"}),
+				digital("a", "DIO4", entry{"state_channel_name": "!!!"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -466,7 +496,7 @@ var _ = Describe("Service", func() {
 			t := readTask(createDevice(ctx, id), analog("a", "AIN0"))
 			t.Config["sample_rate"], t.Config["stream_rate"] = 2, 5
 			Expect(create(ctx, &t)).To(refusedRates)
-			Expect(countNamed(ctx, id+"_AIN0")).To(BeZero())
+			Expect(countNamed(ctx, id+"_ain0")).To(BeZero())
 			Expect(tasks.NewRetrieve().Where(task.MatchNames(t.Name)).Exists(ctx, db)).
 				To(BeFalse())
 		})
@@ -484,7 +514,9 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "channel")).To(Equal(held))
-			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Name).To(Equal(typed))
+			Expect(
+				retrieveChannel(ctx, keyAt(t, "b", "channel")).Handle,
+			).To(Equal(typed))
 			Expect(keyAt(t, "c", "channel")).To(BeZero())
 			Expect(plan(ctx, t)).To(HaveLen(3))
 		})
@@ -539,7 +571,7 @@ var _ = Describe("Service", func() {
 					setAt(2, "sample_rate"),
 					setAt(5, "stream_rate"),
 				)).Error().To(refusedRates)
-				Expect(countNamed(ctx, id+"_AIN2")).To(BeZero())
+				Expect(countNamed(ctx, id+"_ain2")).To(BeZero())
 			},
 		)
 
@@ -568,8 +600,8 @@ var _ = Describe("Service", func() {
 			Expect(apply(ctx, t.Key)).Error().ToNot(HaveOccurred())
 			older(analog("b", "AIN2"))
 			after := MustSucceed(apply(ctx, t.Key))
-			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
-				To(Equal(id + "_AIN2"))
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Handle).
+				To(Equal(id + "_ain2"))
 			Expect(after.Config).To(SatisfyAll(
 				HaveKeyWithValue("sample_rate", BeNumerically("==", 2)),
 				HaveKeyWithValue("stream_rate", BeNumerically("==", 5)),
@@ -580,7 +612,7 @@ var _ = Describe("Service", func() {
 				setAt([]entry{analog("c", "AIN4")}, "channels"),
 				setAt(4, "stream_rate"),
 			)).Error().To(refusedRates)
-			Expect(countNamed(ctx, id+"_AIN4")).To(BeZero())
+			Expect(countNamed(ctx, id+"_ain4")).To(BeZero())
 		})
 
 		It("Should make a new channel for an entry that is added again", func(
@@ -594,7 +626,7 @@ var _ = Describe("Service", func() {
 			))
 			added := retrieveChannel(ctx, keyAt(after, "b", "channel"))
 			Expect(added.Key()).ToNot(Equal(old))
-			Expect(added.Name).To(Equal(id + "_AIN0_2"))
+			Expect(added.Handle).To(Equal(id + "_ain0_2"))
 		})
 
 		It("Should change the data type when a digital input becomes analog", func(
@@ -646,17 +678,17 @@ var _ = Describe("Service", func() {
 		It("Should number a name that another channel has, and leave that one", func(
 			ctx SpecContext,
 		) {
-			taken := createChannel(ctx, channel.Channel{Name: id + "_AIN0"})
+			taken := createChannel(ctx, channel.Channel{Handle: id + "_ain0"})
 			t := readTask(
 				dev,
 				analog("a", "AIN0"),
 				analog("b", "AIN2", entry{"name": id + "_AIN0"}),
 			)
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Name).
-				To(Equal(id + "_AIN0_2"))
-			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Name).
-				To(Equal(id + "_AIN0_3"))
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Handle).
+				To(Equal(id + "_ain0_2"))
+			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Handle).
+				To(Equal(id + "_ain0_3"))
 			Expect(retrieveChannel(ctx, taken.Key())).To(Equal(taken))
 		})
 
@@ -669,8 +701,8 @@ var _ = Describe("Service", func() {
 			after := MustSucceed(
 				apply(ctx, t.Key, setAt(false, "channels", "a", "disabled")),
 			)
-			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Name).
-				To(Equal(id + "_AIN0"))
+			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Handle).
+				To(Equal(id + "_ain0"))
 		})
 
 		It("Should store the edits of a task that needs no channel", func(
@@ -714,7 +746,7 @@ var _ = Describe("Service", func() {
 			Expect(heard[1].DispatchKey).To(BeEmpty())
 			for _, i := range []int{0, count / 2, count - 1} {
 				key := keyAt(after, "k"+strconv.Itoa(i), "channel")
-				Expect(retrieveChannel(ctx, key).Name).
+				Expect(retrieveChannel(ctx, key).Handle).
 					To(Equal(id + "_" + strconv.Itoa(i)))
 			}
 		})
@@ -795,8 +827,14 @@ var _ = Describe("Service", func() {
 				)
 				Expect(create(ctx, &t)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).
-						Rename(ctx, ch.Key(), ch.Name+"_new", false)
+					_, err := channels.NewWriter(tx).Apply(
+						ctx,
+						ch.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path: []string{"name"}, Value: ch.Handle + "_new",
+						}),
+					)
+					return err
 				})).To(Succeed())
 				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
 			})
@@ -829,7 +867,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.0.channel")),
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
-						"AIN0 and AIN2 both use channel "+ch.Name+
+						"AIN0 and AIN2 both use channel "+ch.Handle+
 							". Give each its own channel, or switch one off, then deploy the task.",
 					)),
 				))
@@ -883,7 +921,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.0.cmd_channel")),
 					MatchError(ContainSubstring("config.channels.1.cmd_channel")),
 					MatchError(ContainSubstring(
-						"DIO4 and DIO5 both use channel "+ch.Name,
+						"DIO4 and DIO5 both use channel "+ch.Handle,
 					)),
 				))
 			})
@@ -914,10 +952,10 @@ var _ = Describe("Service", func() {
 				id := newIdentifier()
 				rig := createDevice(ctx, id)
 				t := readTask(rig, analog("a", "AIN0"), analog("a", "AIN2"))
-				text := "AIN0 (" + id + "_AIN0) and AIN2 (" + id + "_AIN2) have the same key"
+				text := "AIN0 (" + id + "_ain0) and AIN2 (" + id + "_ain2) have the same key"
 				Expect(create(ctx, &t)).
 					To(SatisfyAll(sameKey, MatchError(ContainSubstring(text))))
-				Expect(countNamed(ctx, id+"_AIN0", id+"_AIN2")).To(BeZero())
+				Expect(countNamed(ctx, id+"_ain0", id+"_ain2")).To(BeZero())
 			})
 
 			It("Should refuse a stored task, and leave it", func(ctx SpecContext) {
@@ -932,7 +970,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 				Expect(apply(ctx, t.Key)).Error().To(SatisfyAll(
 					sameKey,
-					MatchError(ContainSubstring("AIN0 ("+ch.Name+") and AIN2 (")),
+					MatchError(ContainSubstring("AIN0 ("+ch.Handle+") and AIN2 (")),
 					MatchError(ContainSubstring(
 						"Remove both, add them again with the channels they had, then deploy "+
 							"the task.",
@@ -1224,7 +1262,7 @@ var _ = Describe("Service", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("config.channels.0."+path)),
 					MatchError(ContainSubstring(
-						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
+						"channel "+ch.Handle+" holds "+string(ch.DataType)+", but "+
 							reason+". Pick another channel or Create channel, then "+
 							"deploy the task.",
 					)),
@@ -1468,10 +1506,14 @@ var _ = Describe("Service", func() {
 			Entry("of an input with no unit", func(
 				ctx SpecContext, held channel.Key,
 			) task.Task {
-				return newTask("modbus_read", createServer(ctx), []entry{{
-					"key": "a", "type": "holding_register", "data_type": "float32",
-					"channel": held,
-				}})
+				return newTask(
+					"modbus_read",
+					createServer(ctx, uuid.New().String()),
+					[]entry{{
+						"key": "a", "type": "holding_register", "data_type": "float32",
+						"channel": held,
+					}},
+				)
 			}),
 			Entry("of a scale with no unit", func(
 				ctx SpecContext, held channel.Key,
@@ -1538,7 +1580,7 @@ var _ = Describe("Service", func() {
 			Expect(err).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"channel "+command.Name+" is in psi, but DAC0 takes V",
+					"channel "+command.Handle+" is in psi, but DAC0 takes V",
 				)),
 			))
 			Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
@@ -1973,7 +2015,7 @@ var _ = Describe("Service", func() {
 			t.Project = p
 			Expect(create(ctx, &t)).To(Succeed())
 			raw := retrieveChannel(ctx, keyAt(t, "a", "raw", "channel"))
-			Expect(raw.Name).To(Equal(ch.Name + "_raw"))
+			Expect(raw.Handle).To(Equal(ch.Handle + "_raw"))
 			Expect(raw.DataType).To(Equal(telem.Float32T))
 			Expect(raw.Virtual).To(BeFalse())
 			Expect(raw.Group).To(Equal(ch.Group))
@@ -1987,7 +2029,7 @@ var _ = Describe("Service", func() {
 				dev, analog("a", "AIN0", on, entry{"name": id + "_tank_scaled"}),
 			)
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Handle).
 				To(Equal(id + "_tank_raw"))
 		})
 
@@ -2002,10 +2044,14 @@ var _ = Describe("Service", func() {
 		// register returns a task that reads whole numbers from a register.
 		register := func(ctx SpecContext, input, raw channel.Key) task.Task {
 			GinkgoHelper()
-			return newTask("modbus_read", createServer(ctx), []entry{{
-				"key": "a", "type": "holding_register", "data_type": "int16",
-				"channel": input, "raw": entry{"channel": raw},
-			}})
+			return newTask(
+				"modbus_read",
+				createServer(ctx, uuid.New().String()),
+				[]entry{{
+					"key": "a", "type": "holding_register", "data_type": "int16",
+					"channel": input, "raw": entry{"channel": raw},
+				}},
+			)
 		}
 
 		It("Should save the readings of an integer channel with their fraction", func(
@@ -2051,10 +2097,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
-			createChannel(ctx, channel.Channel{Name: ch.Name + "_raw"})
+			createChannel(ctx, channel.Channel{Handle: ch.Handle + "_raw"})
 			t := deploy(ctx, ch)
-			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Name).
-				To(Equal(ch.Name + "_raw_2"))
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Handle).
+				To(Equal(ch.Handle + "_raw_2"))
 		})
 
 		It("Should make none for an input that does not save its readings", func(
@@ -2062,7 +2108,7 @@ var _ = Describe("Service", func() {
 		) {
 			t := readTask(dev, analog("a", "AIN0"))
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(countNamed(ctx, id+"_AIN0_raw")).To(BeZero())
+			Expect(countNamed(ctx, id+"_ain0_raw")).To(BeZero())
 		})
 	})
 
@@ -2089,7 +2135,7 @@ var _ = Describe("Service", func() {
 
 		It("Should put a new channel in a folder that exists", func(ctx SpecContext) {
 			folder := createFolder(ctx, unit)
-			at := retrieveFolder(ctx, folder).Name
+			at := retrieveFolder(ctx, folder).Handle
 			t := inProject(readTask(
 				dev,
 				analog("a", "AIN0", entry{"name": at + ".level"}),
@@ -2098,7 +2144,9 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
 			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
-			Expect([]string{a.Name, b.Name}).To(Equal([]string{"level", id + "_AIN2"}))
+			Expect(
+				[]string{a.Handle, b.Handle},
+			).To(Equal([]string{"level", id + "_ain2"}))
 			Expect([]*group.Key{a.Group, b.Group}).
 				To(Equal([]*group.Key{folder, folder}))
 			Expect(a.Project).To(Equal(unit))
@@ -2117,7 +2165,7 @@ var _ = Describe("Service", func() {
 			a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
 			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
 			c := retrieveChannel(ctx, keyAt(t, "c", "channel"))
-			Expect([]string{a.Name, b.Name, c.Name}).
+			Expect([]string{a.Handle, b.Handle, c.Handle}).
 				To(Equal([]string{"level", "level_2", "level"}))
 			Expect(a.Group).To(Equal(b.Group))
 			fuel, ox := retrieveFolder(ctx, a.Group), retrieveFolder(ctx, c.Group)
@@ -2131,12 +2179,81 @@ var _ = Describe("Service", func() {
 			Expect(engine.Parent).To(Equal(new(project.ResourceID(*unit))))
 		})
 
+		It(
+			"Should give the last name as handle and name, in a folder by its handle",
+			func(
+				ctx SpecContext,
+			) {
+				folder := createFolder(ctx, unit)
+				at := retrieveFolder(ctx, folder).Handle
+				t := inProject(readTask(
+					dev,
+					analog("a", "AIN0", entry{"name": at + ".Pressure (bar)"}),
+					analog("b", "AIN2", entry{"name": strings.ToUpper(at) + ".level"}),
+				))
+				Expect(create(ctx, &t)).To(Succeed())
+				a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+				Expect(a.Handle).To(Equal("pressure_bar"))
+				Expect(a.Name).To(Equal("Pressure (bar)"))
+				b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
+				Expect([]*group.Key{a.Group, b.Group}).
+					To(Equal([]*group.Key{folder, folder}))
+			},
+		)
+
+		It(
+			"Should make one folder for two texts of one handle, and find it again",
+			func(
+				ctx SpecContext,
+			) {
+				t := inProject(readTask(
+					dev,
+					analog("a", "AIN0", entry{"name": "Fuel tank.level"}),
+					analog("b", "AIN2", entry{"name": "fuel_tank.level"}),
+				))
+				store(ctx, &t)
+				names := lo.Map(
+					MustSucceed(plan(ctx, t)),
+					func(s task.ChannelSlot, _ int) string { return s.Name },
+				)
+				Expect(
+					names,
+				).To(Equal([]string{"fuel_tank.level", "fuel_tank.level_2"}))
+				after := MustSucceed(apply(ctx, t.Key))
+				a := retrieveChannel(ctx, keyAt(after, "a", "channel"))
+				b := retrieveChannel(ctx, keyAt(after, "b", "channel"))
+				Expect(a.Group).To(Equal(b.Group))
+				folder := retrieveFolder(ctx, a.Group)
+				Expect(folder.Handle).To(Equal("fuel_tank"))
+				Expect(folder.Name).To(Equal("Fuel tank"))
+				next := inProject(readTask(
+					dev, analog("c", "AIN4", entry{"name": "Fuel tank.temp"}),
+				))
+				Expect(create(ctx, &next)).To(Succeed())
+				Expect(retrieveChannel(ctx, keyAt(next, "c", "channel")).Group).
+					To(Equal(a.Group))
+			},
+		)
+
+		It("Should not split the default name of an integration", func(
+			ctx SpecContext,
+		) {
+			t := newTask("modbus_read", createServer(ctx, id+".Rig"), []entry{{
+				"key": "a", "type": "holding_register", "data_type": "int16",
+			}})
+			Expect(create(ctx, &t)).To(Succeed())
+			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(made.Handle).To(HavePrefix(id + "_rig_"))
+			Expect(made.Name).To(HavePrefix(id + "_Rig_"))
+			Expect(made.Group).To(BeNil())
+		})
+
 		It("Should make a missing folder in a folder that exists", func(
 			ctx SpecContext,
 		) {
 			folder := createFolder(ctx, unit)
 			t := inProject(readTask(dev, analog("a", "AIN0", entry{
-				"name": retrieveFolder(ctx, folder).Name + ".fuel.level",
+				"name": retrieveFolder(ctx, folder).Handle + ".fuel.level",
 			})))
 			Expect(create(ctx, &t)).To(Succeed())
 			made := retrieveFolder(
@@ -2146,12 +2263,12 @@ var _ = Describe("Service", func() {
 			Expect(made.Parent).To(Equal(new(group.ResourceID(*folder))))
 		})
 
-		It("Should use a Core-wide folder for a task in a project", func(
+		It("Should use a global folder for a task in a project", func(
 			ctx SpecContext,
 		) {
 			folder := createFolder(ctx, nil)
 			t := inProject(readTask(dev, analog("a", "AIN0", entry{
-				"name": retrieveFolder(ctx, folder).Name + ".level",
+				"name": retrieveFolder(ctx, folder).Handle + ".level",
 			})))
 			Expect(create(ctx, &t)).To(Succeed())
 			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
@@ -2182,17 +2299,17 @@ var _ = Describe("Service", func() {
 			}
 			other := createProject(ctx)
 			a, b := made(unit), made(other)
-			Expect([]string{a.Name, b.Name}).To(Equal([]string{"level", "level"}))
+			Expect([]string{a.Handle, b.Handle}).To(Equal([]string{"level", "level"}))
 			Expect([]*project.Key{a.Project, b.Project}).
 				To(Equal([]*project.Key{unit, other}))
 			Expect(a.Group).ToNot(Equal(b.Group))
 		})
 
-		It("Should refuse a Core-wide folder with the name of one in a project", func(
+		It("Should refuse a global folder with the name of one in a project", func(
 			ctx SpecContext,
 		) {
 			t := readTask(dev, analog("a", "AIN0", entry{
-				"name": retrieveFolder(ctx, createFolder(ctx, unit)).Name + ".level",
+				"name": retrieveFolder(ctx, createFolder(ctx, unit)).Handle + ".level",
 			}))
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -2211,8 +2328,8 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
 			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
-			Expect([]string{a.Name, b.Name}).
-				To(Equal([]string{id + "_level", id + "_AIN2"}))
+			Expect([]string{a.Handle, b.Handle}).
+				To(Equal([]string{id + "_level", id + "_ain2"}))
 			Expect([]*group.Key{a.Group, b.Group}).To(Equal([]*group.Key{nil, nil}))
 			Expect([]*project.Key{a.Project, b.Project}).
 				To(Equal([]*project.Key{nil, nil}))
@@ -2229,9 +2346,9 @@ var _ = Describe("Service", func() {
 				Expect(create(ctx, &t)).To(Succeed())
 				return path(ctx, keyAt(t, "a", "channel"))
 			}
-			Expect(nameIn(unit)).To(Equal("engine." + id + "_AIN0"))
-			Expect(nameIn(other)).To(Equal("engine." + id + "_AIN0"))
-			Expect(nameIn(unit)).To(Equal("engine." + id + "_AIN0_2"))
+			Expect(nameIn(unit)).To(Equal("engine." + id + "_ain0"))
+			Expect(nameIn(other)).To(Equal("engine." + id + "_ain0"))
+			Expect(nameIn(unit)).To(Equal("engine." + id + "_ain0_2"))
 		})
 
 		It(
@@ -2241,10 +2358,10 @@ var _ = Describe("Service", func() {
 			) {
 				t := inProject(readTask(dev))
 				folder := createFolder(ctx, unit)
-				at := retrieveFolder(ctx, folder).Name
+				at := retrieveFolder(ctx, folder).Handle
 				held := createChannel(
 					ctx,
-					channel.Channel{Name: "level", Group: folder},
+					channel.Channel{Handle: "level", Group: folder},
 				)
 				t.Config["channels"] = []entry{
 					analog("a", "AIN0", entry{"name": at + ".level_raw"}),
@@ -2269,7 +2386,7 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &read)).To(Succeed())
 			level := retrieveChannel(ctx, keyAt(read, "a", "channel"))
 			raw := retrieveChannel(ctx, keyAt(read, "a", "raw", "channel"))
-			Expect(raw.Name).To(Equal("level_raw"))
+			Expect(raw.Handle).To(Equal("level_raw"))
 			Expect(raw.Group).To(Equal(level.Group))
 			write := inProject(writeTask(dev, digital("a", "DIO4", entry{
 				"cmd_channel_name":   "engine.vent_cmd",
@@ -2321,16 +2438,16 @@ var _ = Describe("Service", func() {
 				"config.channels.1.name", "a folder in 'engine..' has no name"),
 			Entry("no folder before the '.'", ".level",
 				"config.channels.1.name", "a folder in '.' has no name"),
-			Entry("a folder of tabs", "engine.\t.level",
-				"config.channels.1.name", "visible character"),
+			Entry("a folder with no letter or digit", "engine.!!!.level",
+				"config.channels.1.name", "has no letter or digit"),
 			Entry("the path of a new channel", "engine.level.top",
-				"config.channels.0.name", "a group named level already exists"),
+				"config.channels.0.name", "handle level already exists"),
 		)
 
 		It("Should refuse a folder with the path of a channel", func(ctx SpecContext) {
 			taken := createChannel(ctx, channel.Channel{Project: unit})
 			t := inProject(readTask(
-				dev, analog("a", "AIN0", entry{"name": taken.Name + ".level"}),
+				dev, analog("a", "AIN0", entry{"name": taken.Handle + ".level"}),
 			))
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -2355,10 +2472,10 @@ var _ = Describe("Service", func() {
 				func(s task.ChannelSlot, _ int) string { return s.Name },
 			)
 			Expect(names).To(Equal([]string{
-				"engine.fuel." + id + "_AIN0",
-				"engine.fuel." + id + "_AIN0_raw",
-				"engine.fuel." + id + "_AIN0_2",
-				id + "_AIN0",
+				"engine.fuel." + id + "_ain0",
+				"engine.fuel." + id + "_ain0_raw",
+				"engine.fuel." + id + "_ain0_2",
+				id + "_ain0",
 			}))
 			Expect(groups.NewRetrieve().
 				Where(group.MatchParents(project.ResourceID(*unit))).
@@ -2443,7 +2560,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			id := newIdentifier()
-			createChannel(ctx, channel.Channel{Name: id + "_AIN0"})
+			createChannel(ctx, channel.Channel{Handle: id + "_ain0"})
 			t := readTask(
 				createDevice(ctx, id),
 				analog("a", "AIN0", entry{"raw": entry{"channel": 0}}),
@@ -2463,13 +2580,13 @@ var _ = Describe("Service", func() {
 			Expect(slots[2].Accepts).To(ContainElements(telem.Uint8T, telem.Float32T))
 			names := []string{slots[0].Name, slots[1].Name, slots[2].Name}
 			Expect(names).
-				To(Equal([]string{id + "_AIN0_2", id + "_AIN0_2_raw", id + "_DIO4"}))
+				To(Equal([]string{id + "_ain0_2", id + "_ain0_2_raw", id + "_dio4"}))
 			Expect(countNamed(ctx, names...)).To(BeZero())
 
 			after := MustSucceed(apply(ctx, t.Key))
-			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Handle).
 				To(Equal(names[0]))
-			Expect(retrieveChannel(ctx, keyAt(after, "a", "raw", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "a", "raw", "channel")).Handle).
 				To(Equal(names[1]))
 			for _, s := range MustSucceed(plan(ctx, after)) {
 				Expect(s.Name).To(BeEmpty())
@@ -2494,7 +2611,7 @@ var _ = Describe("Service", func() {
 			Expect(slots).To(HaveLen(3))
 			Expect(slots[0].Accepts).To(ContainElement(telem.Float32T))
 			Expect(slots[1].Accepts).To(ContainElement(telem.Float32T))
-			Expect(slots[2].Name).To(Equal(id + "_AIN4"))
+			Expect(slots[2].Name).To(Equal(id + "_ain4"))
 			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
 		})
 
@@ -2535,12 +2652,12 @@ var _ = Describe("Service", func() {
 			)
 			store(ctx, &t)
 			Expect(answers(ctx, t)).To(Equal([]answer{
-				{id + "_AIN0", telem.Float32T},
+				{id + "_ain0", telem.Float32T},
 				{"", telem.Float64T},
 				{"", telem.Float32T},
 				{"", telem.StringT},
 				{"", telem.Int16T},
-				{id + "_AIN5", ""},
+				{id + "_ain5", ""},
 			}))
 		})
 
@@ -2586,15 +2703,15 @@ var _ = Describe("Service", func() {
 			)
 			store(ctx, &t)
 			Expect(answers(ctx, t)).To(Equal([]answer{
-				{name: id + "_AIN0_2"},
-				{name: id + "_AIN0_2_raw"},
-				{id + "_AIN0", telem.Float32T},
-				{name: id + "_AIN0_2"},
-				{name: id + "_AIN0_2_raw"},
+				{name: id + "_ain0_2"},
+				{name: id + "_ain0_2_raw"},
+				{id + "_ain0", telem.Float32T},
+				{name: id + "_ain0_2"},
+				{name: id + "_ain0_2_raw"},
 			}))
 			after := MustSucceed(apply(ctx, t.Key))
-			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
-				To(Equal(id + "_AIN0"))
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Handle).
+				To(Equal(id + "_ain0"))
 		})
 
 		It("Should give each slot of one channel the type that the last one sets", func(
@@ -2643,7 +2760,7 @@ var _ = Describe("Service", func() {
 				Expect(planned[0].Channel).To(HaveValue(Equal(held)))
 				Expect(planned[0].Name).To(BeEmpty())
 				Expect(planned[1].Channel).To(BeNil())
-				Expect(planned[1].Name).To(Equal(id + "_AIN1"))
+				Expect(planned[1].Name).To(Equal(id + "_ain1"))
 				return nil
 			})).To(Succeed())
 		})

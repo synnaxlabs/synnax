@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -49,8 +48,7 @@ func openBench(b *testing.B) (*writer.Service, channel.Keys) {
 	statusSvc, err := status.OpenService(ctx, status.ServiceConfig{DB: node.DB})
 	open(statusSvc, err)
 	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
+		DB: node.DB,
 	})
 	open(groupSvc, err)
 	channelSvc, err := channel.OpenService(ctx, channel.ServiceConfig{
@@ -81,7 +79,7 @@ func createBenchChannels(b *testing.B, db *gorp.DB, svc *channel.Service) channe
 	channels := make([]channel.Channel, 10_000)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:     fmt.Sprintf("open_%d", i),
+			Handle:   fmt.Sprintf("open_%d", i),
 			DataType: telem.Float32T,
 		}
 	}

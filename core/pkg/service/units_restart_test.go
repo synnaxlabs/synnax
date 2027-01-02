@@ -53,7 +53,7 @@ var _ = Describe("Units over a restart", func() {
 			n := testutil.OpenNode(GinkgoT().Context(), onStore)
 			l := MustSucceed(layer.Open(ctx, n))
 			ch := channel.Channel{
-				Name:     "pt_1",
+				Handle:   "pt_1",
 				DataType: telem.Float64T,
 				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
 			}

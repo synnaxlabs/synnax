@@ -390,9 +390,9 @@ const timeOf = (
 ): Series => {
   const time = heldTime(frame, s);
   if (time != null) return time;
-  const name = store.nameOf(ch);
+  const handle = store.handleOf(ch);
   throw new UnexpectedError(
-    `channel ${name == null ? ch : `${name} (${ch})`} has samples on clock ` +
+    `channel ${handle == null ? ch : `${handle} (${ch})`} has samples on clock ` +
       `${s.clock}, but the read brought no time for that clock`,
   );
 };

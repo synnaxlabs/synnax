@@ -41,12 +41,12 @@ server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 my_bool_0 = client.channels.create(
     name="my_bool_0",
     data_type=sy.DataType.UINT8,  # Boolean data is stored as UINT8 (0 or 1)
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 my_bool_1 = client.channels.create(
     name="my_bool_1",
     data_type=sy.DataType.UINT8,  # Boolean data is stored as UINT8 (0 or 1)
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the OPC UA Read Task

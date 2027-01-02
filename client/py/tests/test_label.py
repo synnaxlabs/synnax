@@ -190,12 +190,13 @@ class TestLabelClient:
             untyped(client.labels.retrieve)(nme="a")
 
     def test_rename(self, client: sy.Synnax) -> None:
-        """Should rename a label and keep its color."""
+        """Should rename a label with its handle and keep its color."""
         lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
-        name = str(uuid4())
+        id_ = uuid4().hex
+        name = f"Hot fire {id_}"
         client.labels.rename(lbl.key, name)
         assert client.labels.retrieve(key=lbl.key) == lbl.model_copy(
-            update={"name": name}
+            update={"name": name, "handle": f"hot_fire_{id_}"}
         )
 
     def test_rename_empty(self, client: sy.Synnax) -> None:

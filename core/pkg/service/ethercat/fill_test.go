@@ -64,7 +64,7 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				for i := range keys {
 					ch := channel.Channel{
-						Name:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: dt,
 						Virtual:  true,
 					}

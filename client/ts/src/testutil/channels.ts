@@ -22,7 +22,7 @@ export const newStoredChannel = async (
   client: Synnax,
   dataType: DataType = DataType.FLOAT64,
 ): Promise<channel.Channel> =>
-  await client.channels.create({ name: id.create(), dataType });
+  await client.channels.create({ name: id.create().toLowerCase(), dataType });
 
 /**
  * @returns the output channel of a new calculation that runs expression. The output
@@ -31,7 +31,7 @@ export const newStoredChannel = async (
 export const newCalculatedChannel = async (
   client: Synnax,
   expression: string,
-  name: string = id.create(),
+  name: string = id.create().toLowerCase(),
 ): Promise<channel.Channel> => {
   const { output } = await client.calculations.create({ name, expression });
   return await client.channels.retrieve(output);
@@ -43,7 +43,7 @@ export const newVirtualChannel = async (
   folder?: group.Group,
 ): Promise<channel.Channel> =>
   await client.channels.create({
-    name: id.create(),
+    name: id.create().toLowerCase(),
     dataType: DataType.FLOAT64,
     virtual: true,
     group: folder?.key,
@@ -56,13 +56,13 @@ export const createChannelGroup = async (
 ): Promise<group.Group> =>
   await client.groups.create(
     parent == null
-      ? { name: id.create(), scope: "channel" }
-      : { name: id.create(), parent: group.resourceID(parent.key) },
+      ? { name: id.create().toLowerCase(), scope: "channel" }
+      : { name: id.create().toLowerCase(), parent: group.resourceID(parent.key) },
   );
 
 export const newVirtualBoolChannel = async (client: Synnax): Promise<channel.Channel> =>
   await client.channels.create({
-    name: id.create(),
+    name: id.create().toLowerCase(),
     dataType: DataType.BOOLEAN,
     virtual: true,
   });

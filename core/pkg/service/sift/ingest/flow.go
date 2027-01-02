@@ -65,7 +65,7 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	}
 	for i, ch := range f.channels {
 		cfg.Channels[i] = &ingestionconfigsv2.ChannelConfig{
-			Name:     ch.Name,
+			Name:     ch.Handle,
 			DataType: dataTypes[ch.DataType],
 			Unit:     laterUnit(ch),
 		}
@@ -98,7 +98,7 @@ func buildFlows(channels []channel.Channel, groups []channel.Keys) []flow {
 			f.channels[j] = byKey[key]
 		}
 		sortChannels(f.channels)
-		f.name = f.channels[0].Name
+		f.name = f.channels[0].Handle
 		flows[i] = f
 	}
 	slices.SortFunc(flows, func(a, b flow) int {
@@ -168,7 +168,7 @@ func widen(
 				dropped = append(dropped, validate.Errorf(
 					"channel %s holds samples of the data types %s, which Sift "+
 						"cannot take as one type",
-					ch.Name,
+					ch.Handle,
 					typeList(ch.DataType, stored),
 				))
 				continue
@@ -245,9 +245,9 @@ func validateChannel(ch channel.Channel) error {
 	case !storable:
 		reason = fmt.Sprintf("has data type %s, which Sift cannot store", ch.DataType)
 	default:
-		return validateName(ch.Name)
+		return validateName(ch.Handle)
 	}
-	return validate.Errorf("channel %s %s", ch.Name, reason)
+	return validate.Errorf("channel %s %s", ch.Handle, reason)
 }
 
 func validateName(name string) error {
@@ -271,9 +271,9 @@ func validateNames(
 ) error {
 	byName := make(map[string]channel.Channel, len(channels))
 	for _, ch := range channels {
-		first, taken := byName[ch.Name]
+		first, taken := byName[ch.Handle]
 		if !taken {
-			byName[ch.Name] = ch
+			byName[ch.Handle] = ch
 			continue
 		}
 		var texts []string
@@ -309,7 +309,7 @@ func clientKey(asset string, flows []flow) string {
 	for _, f := range flows {
 		write(f.name)
 		for _, ch := range f.channels {
-			write(ch.Name)
+			write(ch.Handle)
 			schema := string(ch.DataType)
 			if unit := laterUnit(ch); unit != "" {
 				schema += " " + unit

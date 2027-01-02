@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -322,7 +323,7 @@ func storedChannels(
 	}
 	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
 	}
 	return texts, nil
 }
@@ -395,11 +396,11 @@ func storedArcSymbols() []*symbol.Symbol {
 	)
 }
 
-// moduleClashMigration renames each top-level channel folder through which a stored Arc
-// reads a module member: the folder is named like the module and holds a channel named
-// like the member, so the path would also name the member. The folder takes the first
-// free suffix among the top-level channels and folders, and the rename is staged
-// (StageRename). It runs before the Arc text pass.
+// moduleClashMigration changes the handle of each top-level channel folder through
+// which a stored Arc reads a module member: the folder has the handle of the module and
+// holds a channel with the handle of the member, so the path would also name the
+// member. The folder takes the first free suffix among the top-level channels and
+// folders. It runs before the Arc text pass.
 var moduleClashMigration = migrate.New(
 	"v63_module_clashes",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -411,38 +412,32 @@ var moduleClashMigration = migrate.New(
 		if err != nil {
 			return err
 		}
-		var renamed []group.Group
+		var changed []group.Group
 		for _, f := range top.folders {
 			held := top.held[f.Key]
-			if !slices.ContainsFunc(reads[f.Name].Slice(), held.Contains) {
+			if !slices.ContainsFunc(reads[f.Handle].Slice(), held.Contains) {
 				continue
 			}
-			name := channelv1.FreeName(f.Name, top.names.Contains)
-			top.names.Add(name)
-			if err := channelv1.StageRename(
-				ctx,
-				tx,
-				f.ResourceID(),
-				f.Name,
-				channelv1.ReasonModule,
-			); err != nil {
-				return err
+			module := f.Handle
+			for n := 2; top.handles.Contains(handle.Fold(f.Handle)); n++ {
+				f.Handle = handle.Numbered(module, n)
 			}
-			f.Name = name
-			renamed = append(renamed, f)
+			top.handles.Add(handle.Fold(f.Handle))
+			changed = append(changed, f)
 		}
 		return gorp.WrapWriter[group.Key, *group.Group](
 			tx,
-		).Set(ctx, lo.ToSlicePtr(renamed)...)
+		).Set(ctx, lo.ToSlicePtr(changed)...)
 	},
 )
 
-// topLevel holds the top-level channel folders in key order, the names that the
-// top-level channels and folders hold, and the names of the channels in each folder.
+// topLevel holds the top-level channel folders in key order, the handles that the
+// top-level channels and folders hold (handle.Fold), and the handles of the channels in
+// each folder.
 type topLevel struct {
 	folders []group.Group
-	names   set.Set[string]
-	held    map[group.Key]set.Set[string]
+	handles set.Set[handle.Handle]
+	held    map[group.Key]set.Set[handle.Handle]
 }
 
 func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
@@ -463,19 +458,19 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 		top.folders,
 		func(a, b group.Group) int { return a.Key.Compare(b.Key) },
 	)
-	top.names = make(set.Set[string], len(top.folders))
-	top.held = make(map[group.Key]set.Set[string], len(top.folders))
+	top.handles = make(set.Set[handle.Handle], len(top.folders))
+	top.held = make(map[group.Key]set.Set[handle.Handle], len(top.folders))
 	for _, ch := range channels {
 		if ch.Group == nil {
-			top.names.Add(ch.Name)
-		} else if names, ok := top.held[*ch.Group]; ok {
-			names.Add(ch.Name)
+			top.handles.Add(handle.Fold(ch.Handle))
+		} else if handles, ok := top.held[*ch.Group]; ok {
+			handles.Add(ch.Handle)
 		} else {
-			top.held[*ch.Group] = set.New(ch.Name)
+			top.held[*ch.Group] = set.New(ch.Handle)
 		}
 	}
 	for _, f := range top.folders {
-		top.names.Add(f.Name)
+		top.handles.Add(handle.Fold(f.Handle))
 	}
 	return top, nil
 }
@@ -511,9 +506,9 @@ func moduleReads(
 }
 
 // newRenameReport returns a migration that writes a warning status for each rename that
-// the name and clash passes staged and for each channel name that the text passes left
-// as it was, and then deletes the staged renames. newPathMigration reads and deletes
-// the staged text sites.
+// the handle passes staged and for each channel name that the text passes left as it
+// was, and then deletes the staged renames. newPathMigration reads and deletes the
+// staged text sites.
 func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",
@@ -523,7 +518,7 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 				return err
 			}
 			w := statuses.NewWriter(tx)
-			if err := reportRenames(ctx, tx, res, w, renames); err != nil {
+			if err := reportRenames(ctx, tx, w, renames); err != nil {
 				return err
 			}
 			if err := reportTextSites(ctx, tx, res, w); err != nil {
@@ -538,19 +533,18 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 func reportRenames(
 	ctx context.Context,
 	tx gorp.Tx,
-	res *resource.Service,
 	w status.Writer,
 	renames []channelv1.StagedRename,
 ) error {
 	if len(renames) == 0 {
 		return nil
 	}
-	names, err := renamedNames(ctx, tx, res, renames)
+	handles, err := renamedHandles(ctx, tx, renames)
 	if err != nil {
 		return err
 	}
 	for _, r := range renames {
-		s, err := renameStatus(r, names[r.ID])
+		s, err := renameStatus(r, handles[r.ID])
 		if err != nil {
 			return err
 		}
@@ -607,99 +601,81 @@ func reportTextSites(
 	return nil
 }
 
-// renamedNames returns the name that each renamed channel and folder holds now, by
-// resource ID.
-func renamedNames(
+// renamedHandles returns the handle that each renamed channel holds now, by resource
+// ID.
+func renamedHandles(
 	ctx context.Context,
 	tx gorp.Tx,
-	res *resource.Service,
 	renames []channelv1.StagedRename,
-) (map[resource.ID]string, error) {
-	ids := make([]resource.ID, len(renames))
+) (map[resource.ID]channel.Handle, error) {
+	keys := make([]channel.Key, len(renames))
 	for i, r := range renames {
-		if r.ID.Type != resource.TypeChannel && r.ID.Type != resource.TypeGroup {
-			return nil, errors.Newf(
-				"staged rename of %s is not of a channel or a folder",
-				r.ID,
-			)
+		if r.ID.Type != resource.TypeChannel {
+			return nil, errors.Newf("staged rename of %s is not of a channel", r.ID)
 		}
-		ids[i] = r.ID
+		var err error
+		if keys[i], err = channel.ParseKey(r.ID.Key); err != nil {
+			return nil, err
+		}
 	}
-	found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
-	if err != nil {
+	var channels []channel.Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+		Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys...)), &channels).
+		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
-	names := make(map[resource.ID]string, len(found))
-	for _, r := range found {
-		names[r.ID] = r.Name
+	handles := make(map[resource.ID]channel.Handle, len(channels))
+	for _, c := range channels {
+		handles[c.ResourceID()] = c.Handle
 	}
-	for _, id := range ids {
-		if _, ok := names[id]; !ok {
-			return nil, errors.Newf("staged rename of %s names no record", id)
+	for _, r := range renames {
+		if _, ok := handles[r.ID]; !ok {
+			return nil, errors.Newf("staged rename of %s names no record", r.ID)
 		}
 	}
-	return names, nil
+	return handles, nil
 }
 
-// renameStatus returns the warning status that reports the rename r of a resource that
-// now holds name.
-func renameStatus(r channelv1.StagedRename, name string) (status.Status[any], error) {
-	noun := "channel"
-	if r.ID.Type == resource.TypeGroup {
-		noun = "folder"
-	}
-	reason, err := renameReason(r, noun)
+// renameStatus returns the warning status that reports the rename r of a channel whose
+// handle is now h.
+func renameStatus(
+	r channelv1.StagedRename,
+	h channel.Handle,
+) (status.Status[any], error) {
+	reason, err := renameReason(r)
 	if err != nil {
 		return status.Status[any]{}, errors.Wrapf(err, "staged rename of %s", r.ID)
 	}
 	return status.Status[any]{
-		Name:    name,
+		Name:    h,
 		Variant: status.VariantWarning,
-		Message: "Renamed " + noun,
+		Message: "Changed handle of channel",
 		Description: fmt.Sprintf(
-			"The upgrade renamed %s %q to %q, because %s. Update each reference to "+
-				"the old name outside Synnax.",
-			noun,
+			"The upgrade gave channel %q the handle %q, because %s. Use the handle in "+
+				"each reference to the channel outside Synnax.",
 			r.From,
-			name,
+			h,
 			reason,
 		),
 		Time: telem.Now(),
 	}, nil
 }
 
-// renameReason returns why the upgrade made the rename r of a noun.
-func renameReason(r channelv1.StagedRename, noun string) (string, error) {
+// renameReason returns why the upgrade made the rename r.
+func renameReason(r channelv1.StagedRename) (string, error) {
 	switch r.Reason {
-	case channelv1.ReasonInvalidBytes:
-		return "the old name held bytes that are not valid text", nil
-	case channelv1.ReasonSeparator:
-		return "a '.' now separates the folders of a path, so a name cannot hold one", nil
-	case channelv1.ReasonEmpty:
-		return "the old name was empty", nil
+	case channelv1.ReasonFormat:
+		return "a handle holds only letters, digits, and underscores, and does not " +
+			"start with a digit", nil
 	case channelv1.ReasonRepeat:
-		if noun == "folder" {
-			return "another folder beside it held the same name", nil
-		}
-		return "another channel in the same folder held the same name. Of those " +
-			"channels, the one with the highest key kept the name, and text in Synnax " +
-			"reads it. An older Core read any one of them by the name, in no fixed " +
-			"order", nil
-	case channelv1.ReasonClash:
-		if noun == "folder" {
-			return "a channel beside it held the same name", nil
-		}
-		return "a folder beside it held the same name", nil
+		return "another channel in the same folder held the name, in the same case or " +
+			"in another. The channel with the highest key kept its name. Where several " +
+			"held the exact name, text in Synnax reads the one with the highest key, " +
+			"and an older Core read any one of them, in no fixed order", nil
 	case channelv1.ReasonMetricsFolder:
 		return fmt.Sprintf(
-			"the Core keeps the top-level name %q for its metrics folder",
-			channelv1.MetricsFolder,
-		), nil
-	case channelv1.ReasonModule:
-		return fmt.Sprintf(
-			"an Arc reads a member of the module %q, and a path through the folder "+
-				"would now also name it",
-			r.From,
+			"the Core keeps the top-level handle %q for its metrics folder",
+			channelv1.MetricsHandle,
 		), nil
 	default:
 		return "", errors.Newf("unknown reason %d", r.Reason)
@@ -821,7 +797,7 @@ func deleteRetiredChannels(
 ) error {
 	for _, name := range retiredChannelNames {
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
-			return ch.NewWriter(tx).DeleteManyByNames(ctx, []string{name}, true)
+			return ch.NewWriter(tx).DeleteManyByHandles(ctx, []string{name}, true)
 		})
 		if restricted, ok := errors.AsType[gorp.RestrictError](err); ok {
 			ins.L.Warn(

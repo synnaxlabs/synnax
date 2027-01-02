@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,7 +73,11 @@ const createCalculated = async (expression = "return 2"): Promise<channel.Channe
   await newCalculatedChannel(client, expression, uniqueName("calc"));
 
 const createVirtual = async (dataType: DataType): Promise<channel.Channel> =>
-  await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
+  await client.channels.create({
+    name: uniqueName("ch").toLowerCase(),
+    dataType,
+    virtual: true,
+  });
 
 /** Reads the calculation of the channel from the Core, past the cache of the page. */
 const stored = async ({
@@ -365,7 +369,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       const ch = await createCalculated(`return ${input.name} * 2`);
       await renderEdit(ch);
       await append(" + 1");
-      const renamed = uniqueName("renamed");
+      const renamed = uniqueName("renamed").toLowerCase();
       await createTestClient().channels.rename(input.key, renamed);
       const following = { expression: `return ${renamed} * 2` };
       await waitFor(async () => expect(await stored(ch)).toMatchObject(following));
@@ -415,7 +419,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
 
     it("should show that the channel of the line was deleted", async () => {
       const input = await client.channels.create({
-        name: uniqueName("gone"),
+        name: uniqueName("gone").toLowerCase(),
         dataType: DataType.FLOAT32,
         virtual: true,
       });
@@ -461,7 +465,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     it("should show a refusal of the Core under the input", async () => {
       const [untimed] = inputs;
       const timed = await client.channels.create({
-        name: uniqueName("timed"),
+        name: uniqueName("timed").toLowerCase(),
         dataType: DataType.FLOAT32,
       });
       const { output } = await client.calculations.create({
@@ -484,7 +488,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
   describe("an input with a new unit", () => {
     it("should take the numbers to be in the new unit only on Save", async () => {
       const input = await client.channels.create({
-        name: uniqueName("pressure"),
+        name: uniqueName("pressure").toLowerCase(),
         dataType: DataType.FLOAT32,
         virtual: true,
         unit: "psi",

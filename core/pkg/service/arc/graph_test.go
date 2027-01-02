@@ -97,7 +97,9 @@ var _ = Describe("ConvertGraph", func() {
 			},
 		})
 		Expect(convert(ctx, &a)).To(Succeed())
-		Expect(rawOf(a)).To(Equal(folder + "." + src.Name + " -> " + dst.Name + "\n"))
+		Expect(
+			rawOf(a),
+		).To(Equal(folder + "." + src.Handle + " -> " + dst.Handle + "\n"))
 	})
 
 	It("Should write a comparison with a wired constant that sets a status",
@@ -135,7 +137,7 @@ var _ = Describe("ConvertGraph", func() {
 				},
 			})
 			Expect(convert(ctx, &a)).To(Succeed())
-			Expect(rawOf(a)).To(Equal("import ( status )\n\n" + ch.Name +
+			Expect(rawOf(a)).To(Equal("import ( status )\n\n" + ch.Handle +
 				" -> gt(b=500) -> status.set(" +
 				`key_or_name="alarm", message="Pressure high", variant="error")` + "\n"))
 		})
@@ -253,7 +255,7 @@ var _ = Describe("ConvertGraph", func() {
 		ctx SpecContext,
 	) {
 		ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
-		body := "{ return " + ch.Name + " }"
+		body := "{ return " + ch.Handle + " }"
 		a := heldGraph(functionGraph(body, ch))
 		err := convert(ctx, &a)
 		Expect(err).To(MatchError(ContainSubstring("edges feed 2 params of node ge")))
@@ -265,9 +267,9 @@ var _ = Describe("ConvertGraph", func() {
 		ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
 		folder := channeltestutil.UniqueChannelName()
 		other := createIn(ctx, folder, channeltestutil.UniqueChannelName())
-		a := heldGraph(functionGraph("{ return "+other.Name+" }", ch))
+		a := heldGraph(functionGraph("{ return "+other.Handle+" }", ch))
 		Expect(convert(ctx, &a)).To(SatisfyAll(
-			MatchError(arc.ErrGraphCompile), storedHint(other.Name, folder),
+			MatchError(arc.ErrGraphCompile), storedHint(other.Handle, folder),
 		))
 	})
 
@@ -307,7 +309,7 @@ var _ = Describe("ConvertGraph", func() {
 					Outputs: types.Params{
 						{Name: ir.DefaultOutputParam, Type: types.F32()},
 					},
-					Body: ir.Body{Raw: "{ return " + src.Name + " }"},
+					Body: ir.Body{Raw: "{ return " + src.Handle + " }"},
 				}},
 				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
 				Edges: graph.Edges{{

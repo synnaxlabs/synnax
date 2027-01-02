@@ -32,10 +32,10 @@ const SUBJECTS: Record<string, () => Promise<Synnax>> = {
 };
 
 const WHERES: Record<string, (prefix: string) => channel.Where> = {
-  calculated: (prefix) => ({ calculated: true, name: { startsWith: prefix } }),
+  calculated: (prefix) => ({ calculated: true, handle: { startsWith: prefix } }),
   "not virtual or calculated": (prefix) => ({
     or: [{ virtual: false }, { calculated: true }],
-    name: { startsWith: prefix },
+    handle: { startsWith: prefix },
   }),
 };
 
@@ -43,7 +43,7 @@ describe("calculated line", () => {
   Object.entries(SUBJECTS).forEach(([subject, createSubject]) =>
     Object.entries(WHERES).forEach(([line, whereOf]) =>
       it(`should admit and drop an output for ${subject}, ${line}`, async () => {
-        const prefix = `calculated_${id.create()}`;
+        const prefix = `calculated_${id.create().toLowerCase()}`;
         // The plain virtual channel matches neither where.
         const [, output] = await admin.channels.create([
           { name: `${prefix}_plain`, dataType: DataType.FLOAT32, virtual: true },
@@ -78,7 +78,7 @@ describe("calculated line", () => {
   );
 
   it("should keep the outputs of calculations out of a not calculated retrieve", async () => {
-    const prefix = `calculated_${id.create()}`;
+    const prefix = `calculated_${id.create().toLowerCase()}`;
     const plain = await admin.channels.create({
       name: `${prefix}_plain`,
       dataType: DataType.FLOAT32,
@@ -90,7 +90,7 @@ describe("calculated line", () => {
     });
     const name = { startsWith: prefix };
     const keys = async (calculated: boolean) =>
-      (await admin.channels.retrieve({ where: { calculated, name } })).map(
+      (await admin.channels.retrieve({ where: { calculated, handle: name } })).map(
         ({ key }) => key,
       );
     expect(await keys(false)).toEqual([plain.key]);

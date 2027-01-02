@@ -74,13 +74,13 @@ var _ = Describe("Check: the warning of an older Arc file import", Ordered, func
 		))
 		chs := []channel.Channel{
 			{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
 			},
 			{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,

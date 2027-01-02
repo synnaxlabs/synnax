@@ -183,7 +183,7 @@ class Server(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     handle: handle_.Handle = Field(
-        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+        max_length=63, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: resource.Name = Field(min_length=1)

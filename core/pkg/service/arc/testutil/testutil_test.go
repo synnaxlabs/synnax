@@ -44,14 +44,14 @@ var _ = Describe("AwaitLists", Ordered, func() {
 	createReader := func(ctx SpecContext) (channel.Channel, arc.Arc) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
+				Raw: "func a() f32 {\n    return " + ch.Handle + "\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

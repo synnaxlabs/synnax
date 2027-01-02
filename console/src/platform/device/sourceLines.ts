@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, resource, type task } from "@synnaxlabs/client";
+import { channel, resource, type task } from "@synnaxlabs/client";
 import { compare } from "@synnaxlabs/x";
 
 import type { DeviceAddress } from "@/platform/device/sourceConfig";
@@ -15,6 +15,7 @@ import type { DeviceAddress } from "@/platform/device/sourceConfig";
 /** The channels of one task entry at an address, such as a command and its state. */
 export interface SourceLine {
   key: string;
+  /** Each name is the text that people see: the handle of a channel with no name. */
   channels: Pick<channel.Payload, "key" | "name">[];
   task: task.Key;
   device: resource.ID;
@@ -28,11 +29,15 @@ export interface SourceLine {
  * command that a task reads comes before the state that it writes.
  */
 export const sourceLinesOf = (
-  channels: readonly Pick<channel.Channel, "key" | "name" | "uses">[],
+  channels: readonly Pick<channel.Channel, "key" | "name" | "handle" | "uses">[],
 ): SourceLine[] => {
   const lines = new Map<string, SourceLine>();
   const uses = channels
-    .flatMap(({ key, name, uses = [] }) => uses.map((use) => ({ key, name, ...use })))
+    .flatMap((ch) => {
+      const { key, uses = [] } = ch;
+      const name = channel.displayName(ch);
+      return uses.map((use) => ({ key, name, ...use }));
+    })
     .toSorted(
       (a, b) =>
         Number(a.direction === "write") - Number(b.direction === "write") ||

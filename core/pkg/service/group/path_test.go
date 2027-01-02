@@ -34,7 +34,7 @@ var _ = Describe("Paths", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(
-			group.OpenService(ctx, group.ServiceConfig{DB: db, NameRules: nameRules}),
+			group.OpenService(ctx, group.ServiceConfig{DB: db}),
 		)
 	})
 	create := func(ctx SpecContext, g group.Group) group.Group {
@@ -176,7 +176,7 @@ var _ = Describe("Within", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(
-			group.OpenService(ctx, group.ServiceConfig{DB: db, NameRules: nameRules}),
+			group.OpenService(ctx, group.ServiceConfig{DB: db}),
 		)
 		plant = create(ctx, "plant", nil)
 		rig = create(ctx, "rig", &plant)
@@ -253,8 +253,7 @@ var _ = Describe("Within over a stored folder cycle", func() {
 		StartRun(db.Run)
 		// The open runs the migrations, which would place the cycle.
 		Expect(MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: nameRules,
-			DB:        db,
+			DB: db,
 		})).Close()).To(Succeed())
 		first, second, below := uuid.New(), uuid.New(), uuid.New()
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(
@@ -279,7 +278,7 @@ var _ = Describe("Within over a stored folder cycle", func() {
 			},
 		)).To(Succeed())
 		svc := MustOpen(
-			group.OpenService(ctx, group.ServiceConfig{DB: db, NameRules: nameRules}),
+			group.OpenService(ctx, group.ServiceConfig{DB: db}),
 		)
 		done := make(chan []group.Key, 1)
 		go func() {

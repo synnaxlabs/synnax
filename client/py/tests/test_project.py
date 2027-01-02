@@ -170,7 +170,7 @@ class TestProject:
             pickle.loads(pickle.dumps(p)),
             project.Project.model_validate(p.model_dump()),
         ):
-            assert client.channels.retrieve(ch.name, project=same).key == ch.key
+            assert client.channels.retrieve(ch.handle, project=same).key == ch.key
 
     def test_look_up_key_refuses_project_with_no_key(self, client: sy.Synnax) -> None:
         """Should refuse a project with no key."""

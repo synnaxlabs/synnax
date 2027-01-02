@@ -39,9 +39,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *icd.ICD, rename bool) error {
 			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key icd.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key icd.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, icd.NewSetAction(
-				icd.SetPayload{Path: []string{"handle"}, Value: h},
+				icd.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(

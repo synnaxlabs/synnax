@@ -131,6 +131,43 @@ describe("Channel select", () => {
     });
   });
 
+  describe("a channel with no name", () => {
+    const client = createTestClient();
+    const Wrapper = createSynnaxWrapper({ client });
+
+    const create = async (): Promise<channel.Channel> => {
+      const handle = `ch_${id.create()}`;
+      const ch = await client.channels.create({
+        handle,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      expect(ch.name).toBe("");
+      return ch;
+    };
+
+    it("should show the handle in the single select", async () => {
+      const { key, handle } = await create();
+      const c = await render(
+        <Channel.SelectSingle value={key} onChange={vi.fn()} allowNone />,
+        { wrapper: Wrapper },
+      );
+      await expect.poll(() => triggerText(c.container)).toBe(handle);
+      expect(
+        c.container.querySelector(`[aria-label="Clear ${handle}"]`),
+      ).not.toBeNull();
+    });
+
+    it("should show the handle in the multiple select", async () => {
+      const { key, handle } = await create();
+      const c = await render(
+        <Channel.SelectMultiple value={[key]} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect.element(c.getByText(handle, { exact: true })).toBeVisible();
+    });
+  });
+
   describe("menu", () => {
     const client = createTestClient();
     const Wrapper = createSynnaxWrapper({ client });
@@ -259,8 +296,8 @@ describe("Channel select", () => {
       );
       await clickInPage(c.getByRole("button"));
       await expect.element(page.getByText(top.name, { exact: true })).toBeVisible();
-      await expectFolder(`${outer.name}.${inner.name}`);
-      await expectFolder(other.name);
+      await expectFolder(`${outer.handle}.${inner.handle}`);
+      await expectFolder(other.handle);
       expect(document.querySelectorAll(`.${FOLDER_CLASS}`)).toHaveLength(2);
     });
 
@@ -278,12 +315,12 @@ describe("Channel select", () => {
           { wrapper: Wrapper },
         );
         await clickInPage(c.getByRole("button"));
-        const options = page.getByRole("option").filter({ hasText: folder.name });
+        const options = page.getByRole("option").filter({ hasText: folder.handle });
         const first = options.nth(0);
         const second = options.nth(1);
         await expect.element(second).toBeVisible();
         const pathColor = (option: Locator) =>
-          computed(option.getByText(folder.name).element(), "color");
+          computed(option.getByText(folder.handle).element(), "color");
         const expectHighlight = async (active: Locator, idle: Locator) => {
           const background = () => computed(active.element(), "background-color");
           await expect.poll(background).toBe(resolve("var(--pluto-fill-hover)"));
@@ -312,7 +349,7 @@ describe("Channel select", () => {
       await clickInPage(c.getByRole("button"));
       const active = resolve("var(--pluto-gray-l10)");
       const selected = page.getByRole("option", { selected: true });
-      const path = selected.getByText(folder.name);
+      const path = selected.getByText(folder.handle);
       await expect.element(path).toHaveStyle({ color: active });
       await userEvent.hover(selected);
       await expect.element(path).toHaveStyle({ color: active });
@@ -333,7 +370,7 @@ describe("Channel select", () => {
           </Wrapper>,
         );
         const trigger = c.getByRole("button");
-        const path = trigger.getByText(folder.name);
+        const path = trigger.getByText(folder.handle);
         await expect.element(path).toBeVisible();
         const idle = resolve("var(--pluto-gray-l9)");
         expect(computed(path.element(), "color")).toBe(idle);
@@ -353,9 +390,9 @@ describe("Channel select", () => {
         { wrapper: createSynnaxWrapper({ client: local }) },
       );
       await expect.poll(() => triggerText(c.container)).toContain(ch.name);
-      expect(triggerText(c.container)).not.toContain(folder.name);
+      expect(triggerText(c.container)).not.toContain(folder.handle);
       release();
-      await expect.poll(() => triggerText(c.container)).toContain(folder.name);
+      await expect.poll(() => triggerText(c.container)).toContain(folder.handle);
     });
 
     it("should show the folders of a selected channel that the list leaves out", async () => {
@@ -377,7 +414,7 @@ describe("Channel select", () => {
       await clickInPage(trigger);
       await expect.element(page.getByText(other.name, { exact: true })).toBeVisible();
       const row = page.getByRole("option", { name: new RegExp(ch.name) });
-      await expect.element(row.getByText(folder.name, { exact: true })).toBeVisible();
+      await expect.element(row.getByText(folder.handle, { exact: true })).toBeVisible();
     });
 
     it("should fade the folders before the name in a narrow trigger", async () => {
@@ -467,7 +504,7 @@ describe("Channel select", () => {
         { wrapper: Wrapper },
       );
       await clickInPage(c.getByRole("button"));
-      await expectFolder(folder.name);
+      await expectFolder(folder.handle);
     });
   });
 
@@ -686,7 +723,7 @@ describe("Channel select", () => {
       });
       const calculated = await newCalculatedChannel(
         creator,
-        `return ${source.name} * 2`,
+        `return ${source.handle} * 2`,
         `drop_${id.create()}`,
       );
       // A fetch without statuses caches a calculated channel with no status.
@@ -703,7 +740,7 @@ describe("Channel select", () => {
         <Channel.SelectMultiple
           value={[]}
           onChange={onChange}
-          query={{ where: { name: { regex: "^no_channel$" } } }}
+          query={{ where: { handle: { regex: "^no_channel$" } } }}
           triggerProps={{ "aria-label": TARGET }}
         />,
       );

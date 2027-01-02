@@ -127,8 +127,8 @@ type Where struct {
 type Tombstone struct {
 	// Key is the key of the deleted channel.
 	Key Key `json:"key" msgpack:"key"`
-	// Name is the name of the deleted channel.
-	Name Name `json:"name" msgpack:"name"`
+	// Handle is the handle of the deleted channel.
+	Handle string `json:"handle" msgpack:"handle"`
 	// Group is the group of the deleted channel, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project of a channel deleted from the top of the project. Absent
@@ -138,14 +138,6 @@ type Tombstone struct {
 	Unit UnitKey `json:"unit" msgpack:"unit"`
 	// Units is the text of each unit that the deleted channel had, by key.
 	Units map[UnitKey]string `json:"units" msgpack:"units"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (t Tombstone) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("name", t.Name)
-	return v.Error()
 }
 
 // PendingDrop is a channel delete whose storage drop has not finished. The delete saves

@@ -83,7 +83,7 @@ channels_of(const std::vector<Input> &inputs) {
 
 /// @returns the name of ch and its data type, for a message.
 [[nodiscard]] inline std::string typed_name(const synnax::channel::Channel &ch) {
-    return ch.name + " (" + ch.data_type.name() + ")";
+    return synnax::channel::display_name(ch) + " (" + ch.data_type.name() + ")";
 }
 
 /// @returns names after the word "channel" or "channels", for a message.
@@ -107,8 +107,8 @@ bind_curves(const synnax::scale::Client &scales, Inputs &&inputs) {
         if (!in.ch.data_type.is_number())
             return x::errors::Error(
                 errors::CONFIGURATION_ERROR,
-                "Channel " + in.ch.name + " has a scale, but its data type is " +
-                    in.ch.data_type.name() +
+                "Channel " + synnax::channel::display_name(in.ch) +
+                    " has a scale, but its data type is " + in.ch.data_type.name() +
                     ". Pick a channel that holds numbers, or remove the scale."
             );
         keys.push_back(*in.scale);
@@ -122,7 +122,7 @@ bind_curves(const synnax::scale::Client &scales, Inputs &&inputs) {
         if (s == found.end())
             return x::errors::Error(
                 errors::CONFIGURATION_ERROR,
-                "The scale of channel " + in.ch.name +
+                "The scale of channel " + synnax::channel::display_name(in.ch) +
                     " does not exist. Pick another scale for it."
             );
         in.curve = s->curve;
@@ -150,7 +150,7 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
         if (!in.raw.has_value()) continue;
         if (!in.read_type().is_number())
             return refuse(
-                "Channel " + in.ch.name +
+                "Channel " + synnax::channel::display_name(in.ch) +
                 " saves its raw readings, but its data type "
                 "is " +
                 in.ch.data_type.name() +
@@ -158,7 +158,7 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
             );
         if (in.raw->channel == 0)
             return refuse(
-                "Channel " + in.ch.name +
+                "Channel " + synnax::channel::display_name(in.ch) +
                 " saves its raw readings, but has no channel for them. Set one, or "
                 "turn raw readings off."
             );
@@ -171,8 +171,9 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
     for (Input &in: all) {
         if (!in.raw.has_value()) continue;
         auto &raw = *next++;
-        const auto prefix = "Channel " + raw.name +
-                            " cannot take the raw readings of " + in.ch.name + ": ";
+        const auto prefix = "Channel " + synnax::channel::display_name(raw) +
+                            " cannot take the raw readings of " +
+                            synnax::channel::display_name(in.ch) + ": ";
         if (!written.insert(raw.key).second)
             return refuse(
                 prefix + "the task already writes to it. Pick another channel."
@@ -185,7 +186,8 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
             );
         if (in.ch.is_virtual && !raw.is_virtual)
             return refuse(
-                prefix + "it stores its samples, but " + in.ch.name +
+                prefix + "it stores its samples, but " +
+                synnax::channel::display_name(in.ch) +
                 " is virtual, so they have no time. Pick a virtual channel."
             );
         in.raw_ch = std::move(raw);

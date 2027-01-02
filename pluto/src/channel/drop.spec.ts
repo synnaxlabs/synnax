@@ -16,7 +16,7 @@ let next = 1;
 const createChannel = (
   name: string,
   dataType: DataType = DataType.UINT8,
-): Channel.Dropped => ({ key: next++, name, dataType });
+): Channel.Dropped => ({ key: next++, handle: name, name, dataType });
 
 describe("Channel.dropEntriesOf", () => {
   it.each([

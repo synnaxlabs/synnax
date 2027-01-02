@@ -58,7 +58,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if id.Type == resource.TypeChannel {
 				key := MustSucceed(channel.ParseKey(id.Key))
-				return layer.Channel.NewWriter(tx).Rename(ctx, key, name, false)
+				return layer.Channel.NewWriter(tx).ChangeHandle(ctx, key, name, false)
 			}
 			key := MustSucceed(task.KeysFromResourceIDs([]resource.ID{id}))[0]
 			_, err := layer.Task.NewWriter(tx).Apply(

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, table } from "@synnaxlabs/client";
+import { channel, type table } from "@synnaxlabs/client";
 import { direction, unique, type xy } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
@@ -96,7 +96,7 @@ interface Continued
   config: Cell.Config;
 }
 
-// continueChannels gives each slot of a config the one channel whose name fits, and
+// continueChannels gives each slot of a config the one channel whose handle fits, and
 // clears a slot with none or several.
 const continueChannels = (
   config: Cell.Config,
@@ -110,19 +110,19 @@ const continueChannels = (
     if (key === 0) return 0;
     const source = sources.get(key);
     const fits = fitsOf(slot);
-    if (source != null && fits.length === 1 && fits[0] === source.name) {
-      labels.push({ text: source.name });
+    if (source != null && fits.length === 1 && fits[0] === source.handle) {
+      labels.push({ text: channel.displayName(source) });
       return key;
     }
     names.push(...fits);
     if (fits.some((name) => !named.has(name))) return 0;
-    // A deleted channel has no name to continue, so nothing fits.
+    // A deleted channel has no handle to continue, so nothing fits.
     const kind = source == null ? null : Channel.valueKindOf(source);
     const found = fits
       .flatMap((name) => named.get(name) ?? [])
       .filter((ch) => Channel.valueKindOf(ch) === kind);
     if (found.length === 1) {
-      labels.push({ text: found[0].name });
+      labels.push({ text: channel.displayName(found[0]) });
       return found[0].key;
     }
     const text = found.length === 0 ? "No channel" : `${found.length} channels fit`;
@@ -174,7 +174,7 @@ const linesOf = (
  * is no block. It repeats the cells of the block, with their format, and adds the rows
  * or columns it needs at the end. Names and texts continue as {@link namesAfter} and
  * {@link textAfter} do. A cell gets a channel only when exactly one with the same kind
- * of values has a name that fits.
+ * of values has a handle that fits.
  */
 export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const { direction: dir, count, selected, sources } = options;
@@ -213,7 +213,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
     });
     const held = line.map(({ config }) => Cell.channelsOf(config));
     const namesIn = (slot: string): (string | null)[] =>
-      held.map((channels) => sources.get(channels.get(slot) ?? 0)?.name ?? null);
+      held.map((channels) => sources.get(channels.get(slot) ?? 0)?.handle ?? null);
     const texts = line.map(({ config }) => Cell.textOf(config));
     for (const { to, from, cycle } of steps) {
       const { x, y } = at(lane, start[dir] + to);

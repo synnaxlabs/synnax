@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import {
   createDigitalWriteChannel,
   createLabJackDevice,
 } from "@/feature/labjack/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
@@ -430,15 +431,15 @@ describe("Write", () => {
 
     const { identifier } = dev;
     const doCmd = await client.channels.retrieve(doCh.cmdChannel);
-    expect(doCmd.name).toBe(`${identifier}_DIO4_cmd`);
+    expect(doCmd.handle).toBe(handleOf(`${identifier}_DIO4_cmd`));
     expect(doCmd.dataType.toString()).toBe("uint8");
     const doState = await client.channels.retrieve(doCh.stateChannel);
-    expect(doState.name).toBe(`${identifier}_DIO4_state`);
+    expect(doState.handle).toBe(handleOf(`${identifier}_DIO4_state`));
     const aoCmd = await client.channels.retrieve(aoCh.cmdChannel);
     expect(aoCmd.dataType.toString()).toBe("float32");
 
     const aoState = await client.channels.retrieve(aoCh.stateChannel);
-    expect(aoState.name).toBe(`${identifier}_DAC0_state`);
+    expect(aoState.handle).toBe(handleOf(`${identifier}_DAC0_state`));
   });
 
   it("should honor custom command and state channel names", async () => {
@@ -455,9 +456,9 @@ describe("Write", () => {
     );
     const [ch] = created.config.channels;
     const cmd = await client.channels.retrieve(ch.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(ch.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   it("should command and report on the channels that the user picks", async () => {
@@ -472,13 +473,13 @@ describe("Write", () => {
     const { container } = await renderWrite({ client, taskKey: draft.key });
     const pick = async (label: string, name: string): Promise<void> =>
       await pickChannel(await screen.findByRole("button", { name: label }), name);
-    await pick("Command channel", cmd.name);
+    await pick("Command channel", cmd.handle);
     // A pick of one never changes the other.
     await waitFor(async () => {
       const [output] = await savedChannels(draft.key);
       expect(output).toMatchObject({ cmdChannel: cmd.key, stateChannel: 0 });
     });
-    await pick("State channel", state.name);
+    await pick("State channel", state.handle);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -499,8 +500,8 @@ describe("Write", () => {
     );
     await renderWrite({ client, taskKey: draft.key });
     const { identifier } = dev;
-    expect(await screen.findByText(`${identifier}_DIO4_cmd`)).toBeTruthy();
-    expect(screen.getByText(`${identifier}_DIO4_state`)).toBeTruthy();
+    expect(await screen.findByText(handleOf(`${identifier}_DIO4_cmd`))).toBeTruthy();
+    expect(screen.getByText(handleOf(`${identifier}_DIO4_state`))).toBeTruthy();
     expect(screen.queryByText("No channel")).toBeNull();
   });
 

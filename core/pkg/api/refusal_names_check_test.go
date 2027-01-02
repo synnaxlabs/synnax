@@ -55,7 +55,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 	BeforeEach(func(ctx SpecContext) {
 		create := func(ch *channel.Channel) {
 			GinkgoHelper()
-			*ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+			*ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Channel.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
@@ -139,7 +139,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 				MatchError(MatchRegexp(
 					"^channel %q: %s has no control authority - it is currently held "+
 						"by %s",
-					named().Name,
+					named().Handle,
 					printed(refused.Name),
 					printed(holder.Name),
 				)),
@@ -188,7 +188,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			MatchError(control.ErrHeld),
 			MatchError(HavePrefix(fmt.Sprintf(
 				"channel %q: cannot write to time range ",
-				data.Name,
+				data.Handle,
 			))),
 			MatchError(MatchRegexp(
 				"because writer %s holds it",
@@ -212,7 +212,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 				MatchError(control.ErrUnauthorized),
 				MatchError(MatchRegexp(
 					"^channel %q: cannot access time range %s because writer %s holds it",
-					named().Name,
+					named().Handle,
 					// The holder wrote nothing, so it holds only its start.
 					regexp.QuoteMeta(start.Range(start+1).String()),
 					printed(holder.Name),
@@ -260,21 +260,23 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			}, nil)
 		}).Should(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(HavePrefix(fmt.Sprintf("channel %q: ", data.Name))),
+			MatchError(HavePrefix(fmt.Sprintf("channel %q: ", data.Handle))),
 			MatchError(ContainSubstring(fmt.Sprintf(
 				"the channel also holds newer data from %v", 20*telem.SecondTS,
 			))),
 		))
 	})
 
-	It("Should refuse a rename to a name that another channel holds", func() {
+	It("Should refuse a handle that another channel holds", func() {
 		err := post(rootToken, "/api/v1/channel/dispatch", map[string]any{
 			"key": data.Key(),
 			"actions": []map[string]any{
-				{"type": "rename", "rename": map[string]any{"name": other.Name}},
+				{"type": "set", "set": map[string]any{
+					"path": []string{"handle"}, "value": other.Handle,
+				}},
 			},
 		}, nil)
-		AddReportEntry("rename refusal", err.Error())
+		AddReportEntry("handle refusal", err.Error())
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(errors.Is(err, control.ErrUnauthorized)).To(BeFalse())
 	})

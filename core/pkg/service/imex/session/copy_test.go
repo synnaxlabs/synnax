@@ -120,7 +120,7 @@ var _ = Describe("Copier", func() {
 	}
 	createChannel := func(ctx SpecContext, to core, name string) channel.Key {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Uint8T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Uint8T, Virtual: true}
 		to.write(ctx, func(tx gorp.Tx) error {
 			return to.Channel.NewWriter(tx).Create(ctx, &ch)
 		})

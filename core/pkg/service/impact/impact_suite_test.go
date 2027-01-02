@@ -63,7 +63,7 @@ func openLayer(ctx SpecContext) (*service.Layer, *gorp.DB) {
 func createChannel(ctx SpecContext, db *gorp.DB, layer *service.Layer) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
+		Handle:   channeltestutil.UniqueChannelName(),
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}

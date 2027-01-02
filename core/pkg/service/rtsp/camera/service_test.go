@@ -190,13 +190,14 @@ var _ = Describe("Service", func() {
 			Create: func(ctx context.Context, r *camera.Camera, rename bool) error {
 				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
-			SetHandle: func(
+			Set: func(
 				ctx context.Context,
 				key camera.Key,
-				h handle.Handle,
+				field string,
+				value any,
 			) error {
 				return svc.NewWriter(tx).Apply(ctx, key, camera.NewSetAction(
-					camera.SetPayload{Path: []string{"handle"}, Value: h},
+					camera.SetPayload{Path: []string{field}, Value: value},
 				))
 			},
 			Matched: func(

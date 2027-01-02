@@ -122,7 +122,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		createChannel := func() channel.Key {
 			GinkgoHelper()
 			c := channel.Channel{
-				Name:     nextName(),
+				Handle:   nextName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -176,7 +176,11 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, ch.Key())
-		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
+		c := channel.Channel{
+			Handle:   nextName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &c)
 		keys := []string{
 			"12:schematic:7", "", "ключ✓\x00\n", strings.Repeat("9:", 5000), ":",

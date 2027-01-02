@@ -39,12 +39,14 @@ type keepChange struct {
 var (
 	keepRename = keepChange{
 		dispatch: func(_ group.Group, name string) channel.Action {
-			return channel.NewRenameAction(channel.RenamePayload{Name: name})
+			return channel.NewSetAction(
+				channel.SetPayload{Path: []string{"handle"}, Value: name},
+			)
 		},
 		impact: func(ch channel.Channel, _ group.Group, name string) apiimpact.Change {
-			return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+			return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel: ch.Key(),
-				Name:    name,
+				Handle:  &name,
 			}}
 		},
 	}
@@ -80,7 +82,7 @@ var _ = Describe(
 					Scope: resource.TypeChannel,
 				}
 				ch := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -149,7 +151,7 @@ var _ = Describe(
 				if change.moved {
 					Expect(changed.Group).To(Equal(&to.Key))
 				} else {
-					Expect(changed.Name).To(Equal(name))
+					Expect(changed.Handle).To(Equal(name))
 				}
 				var storedPlot lineplot.LinePlot
 				Expect(svc.LinePlot.NewRetrieve().
@@ -178,7 +180,7 @@ var _ = Describe(
 func planToken(res apiimpact.Response) string {
 	GinkgoHelper()
 	switch v := res.Variant.(type) {
-	case apiimpact.RenameChannelResponse:
+	case apiimpact.EditChannelResponse:
 		return v.Plan.Token
 	case apiimpact.MoveChannelsResponse:
 		return v.Plan.Token

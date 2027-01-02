@@ -38,7 +38,7 @@ var _ = Describe("DeployProgram", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	newChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
+		ch := channel.Channel{Handle: name, Virtual: true, DataType: telem.Float64T}
 		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
@@ -131,7 +131,7 @@ var _ = Describe("DeployProgram", Ordered, ContinueOnFailure, func() {
 		// The channel is made again under its path, so a compile binds a new key.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
-				Rename(ctx, first.Key(), "kb3_move_was", false)
+				ChangeHandle(ctx, first.Key(), "kb3_move_was", false)
 		})).To(Succeed())
 		again := newChannel(ctx, "kb3_move_in")
 		MustSucceed(svc.DeployProgram(ctx, key, testRack.Key))
@@ -192,21 +192,21 @@ var _ = Describe("DeployProgram", Ordered, ContinueOnFailure, func() {
 				Expect(db.WithTx(cctx, func(tx gorp.Tx) error {
 					var held []channel.Channel
 					if err := channelSvc.NewRetrieve().
-						Where(channel.MatchNames("kb3_loop_in")).
+						Where(channel.MatchHandles("kb3_loop_in")).
 						Entries(&held).
 						Exec(cctx, tx); err != nil {
 						return err
 					}
 					w := channelSvc.NewWriter(tx)
 					for _, ch := range held {
-						if err := w.Rename(
+						if err := w.ChangeHandle(
 							cctx, ch.Key(), fmt.Sprintf("kb3_loop_was_%d", n), false,
 						); err != nil {
 							return err
 						}
 					}
 					ch := channel.Channel{
-						Name:     "kb3_loop_in",
+						Handle:   "kb3_loop_in",
 						Virtual:  true,
 						DataType: telem.Float64T,
 					}

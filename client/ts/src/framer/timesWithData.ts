@@ -25,7 +25,7 @@ export const timesWithData = async (
   client: UnaryClient,
   retrieveChannels: ChannelRetriever,
   tr: CrudeTimeRange,
-  lookup: channel.Key | channel.Name,
+  lookup: channel.Key | channel.Path,
   project?: project.Lookup,
 ): Promise<TimeRange[]> => {
   checkNoTime([lookup]);

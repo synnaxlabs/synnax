@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,7 +66,8 @@ export const mustAt = <T>(items: ArrayLike<T>, index: number): T => {
 
 /**
  * Generates a unique, Core-safe resource name: letters, digits, and underscores only,
- * prefixed so failures are traceable back to tests.
+ * prefixed so failures are traceable back to tests. When the prefix is a handle
+ * that the Core would make, so is the name.
  */
 export const uniqueName = (prefix: string = "test"): string =>
-  `${prefix}_${id.create()}`;
+  `${prefix}_${id.create().toLowerCase()}`;

@@ -17,6 +17,7 @@ import (
 
 	servicearc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -29,7 +30,7 @@ type Cursor struct {
 	// Name is the name of the arc at the position, when the order sorts by it.
 	Name *resource.Name `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Handle is the handle of the arc at the position, when the order sorts by it.
-	Handle *string `json:"handle,omitzero" msgpack:"handle,omitempty"`
+	Handle *handle.Text `json:"handle,omitzero" msgpack:"handle,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

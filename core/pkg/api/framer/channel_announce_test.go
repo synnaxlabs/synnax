@@ -37,6 +37,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// changesHandle reports whether a changes the handle of its channel.
+func changesHandle(a channel.Action) bool {
+	return a.Set != nil && slices.Equal(a.Set.Path, []string{"handle"})
+}
+
 var _ = Describe("Calculation edits on the channel action stream", func() {
 	type batch = actions.Scoped[channel.Key, channel.Action]
 	var (
@@ -74,7 +79,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			RBAC:        svc.RBAC,
 		}))
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames("sy_channel_action_set")).
+			Where(channel.MatchHandles("sy_channel_action_set")).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -109,7 +114,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				out = append(out, b)
 				seen = seen || b.Key == witness && slices.ContainsFunc(
 					b.Actions,
-					func(a channel.Action) bool { return a.Rename != nil },
+					changesHandle,
 				)
 			}
 		}
@@ -128,7 +133,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		}
 	}
 	double := func(c channel.Channel) string {
-		return fmt.Sprintf("return %s * 2", c.Name)
+		return fmt.Sprintf("return %s * 2", c.Handle)
 	}
 	// createOutput creates c with a new output and returns the output.
 	createOutput := func(ctx SpecContext, c calculation.Calculation) channel.Channel {
@@ -136,7 +141,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		var created []channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			created, err = svc.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+				CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
 			return err
 		})).To(Succeed())
 		return created[0]
@@ -145,7 +150,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).
-				Rename(ctx, witness.Key(), UniqueChannelName(), false)
+				ChangeHandle(ctx, witness.Key(), UniqueChannelName(), false)
 		})).To(Succeed())
 	}
 	// calculationOf returns the key of the calculation that writes output.

@@ -45,31 +45,37 @@ var _ = Describe("Description", func() {
 		return channel.KeysFromChannels(found)
 	}
 
-	It("Should rank a channel named by the word above one that only describes it", func(
-		ctx SpecContext,
-	) {
-		word := uniqueWord()
-		named := described(word, "Pressure at the inlet of the main tank")
-		Expect(x.create(ctx, &named)).To(Succeed())
-		mentions := described(UniqueChannelName(), word)
-		Expect(x.create(ctx, &mentions)).To(Succeed())
-		found := search(ctx, word)
-		Expect(found).To(ContainElements(named.Key(), mentions.Key()))
-		Expect(found[0]).To(Equal(named.Key()))
-	})
+	It(
+		"Should rank a channel with the word as its handle above one that only describes it",
+		func(
+			ctx SpecContext,
+		) {
+			word := uniqueWord()
+			named := described(word, "Pressure at the inlet of the main tank")
+			Expect(x.create(ctx, &named)).To(Succeed())
+			mentions := described(UniqueChannelName(), word)
+			Expect(x.create(ctx, &mentions)).To(Succeed())
+			found := search(ctx, word)
+			Expect(found).To(ContainElements(named.Key(), mentions.Key()))
+			Expect(found[0]).To(Equal(named.Key()))
+		},
+	)
 
-	It("Should rank an exact name above a longer name, whatever its description", func(
-		ctx SpecContext,
-	) {
-		word := uniqueWord()
-		exact := described(word, "Pressure at the inlet of the main tank")
-		Expect(x.create(ctx, &exact)).To(Succeed())
-		longer := described(word+"_2", "")
-		Expect(x.create(ctx, &longer)).To(Succeed())
-		found := search(ctx, word)
-		Expect(found).To(ContainElements(exact.Key(), longer.Key()))
-		Expect(found[0]).To(Equal(exact.Key()))
-	})
+	It(
+		"Should rank an exact handle above a longer handle, whatever its description",
+		func(
+			ctx SpecContext,
+		) {
+			word := uniqueWord()
+			exact := described(word, "Pressure at the inlet of the main tank")
+			Expect(x.create(ctx, &exact)).To(Succeed())
+			longer := described(word+"_2", "")
+			Expect(x.create(ctx, &longer)).To(Succeed())
+			found := search(ctx, word)
+			Expect(found).To(ContainElements(exact.Key(), longer.Key()))
+			Expect(found[0]).To(Equal(exact.Key()))
+		},
+	)
 
 	It("Should drop the old words of a description from search after a set", func(
 		ctx SpecContext,
@@ -157,13 +163,13 @@ var _ = Describe("Description", func() {
 		})),
 	)
 
-	It("Should keep the stored description on a retrieve-if-name-exists create", func(
+	It("Should keep the stored description on a retrieve-if-exists create", func(
 		ctx SpecContext,
 	) {
 		ch := described(UniqueChannelName(), "first")
 		Expect(x.create(ctx, &ch)).To(Succeed())
-		again := described(ch.Name, "second")
-		Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
+		again := described(ch.Handle, "second")
+		Expect(x.create(ctx, &again, channel.RetrieveIfExists())).To(Succeed())
 		Expect(again.Key()).To(Equal(ch.Key()))
 		Expect(again.Description).To(Equal("first"))
 		Expect(x.stored(ctx, ch.Key()).Description).To(Equal("first"))
@@ -181,10 +187,13 @@ var _ = Describe("Description", func() {
 		Expect(x.stored(ctx, good.Key()).Description).To(Equal("kept"))
 	})
 
-	It("Should find a channel with no description by its name", func(ctx SpecContext) {
-		word := uniqueWord()
-		ch := described(word, "")
-		Expect(x.create(ctx, &ch)).To(Succeed())
-		Expect(search(ctx, word)).To(HaveExactElements(ch.Key()))
-	})
+	It(
+		"Should find a channel with no description by its handle",
+		func(ctx SpecContext) {
+			word := uniqueWord()
+			ch := described(word, "")
+			Expect(x.create(ctx, &ch)).To(Succeed())
+			Expect(search(ctx, word)).To(HaveExactElements(ch.Key()))
+		},
+	)
 })

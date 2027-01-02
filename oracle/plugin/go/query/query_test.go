@@ -1812,6 +1812,58 @@ var _ = Describe("Go Query Plugin", func() {
 					)
 			})
 
+			DescribeTable("Should match a handle in any case, whatever its field",
+				func(index string, contains, notContains []string) {
+					loader.Add("schemas/x/handle", `
+						@go output "x/go/handle"
+
+						Text = string
+
+						Handle = Text
+					`)
+					source := `
+						import "schemas/x/handle"
+
+						@go output "core/pkg/service/event"
+
+						Event struct {
+							key    uuid          { @key }
+							label  handle.Handle {
+								@filter
+								` + index + `
+							}
+							handle string        { @filter }
+							@resource type "event"
+							@retrieve
+						}
+					`
+					resp := MustGenerate(source, "event", loader, p)
+					ExpectContent(resp, "retrieve.gen.go").
+						ToBeValidGoSource().
+						ToContain(append(
+							contains,
+							"// provided values, in any case.\nfunc MatchLabels(",
+							"// provided values.\nfunc MatchHandles(",
+							"return want.Contains(e.Handle), nil",
+						)...).
+						ToNotContain(notContains...)
+				},
+				Entry("with an index", "@index sorted",
+					[]string{
+						"keys[i] = compare.TextKey(string(v))",
+						"return r.indexes.label.Filter(keys...)",
+					},
+					[]string{"want.Contains(e.Label)"},
+				),
+				Entry("with no index", "",
+					[]string{
+						"want.Add(compare.TextKey(string(v)))",
+						"return want.Contains(compare.TextKey(string(e.Label))), nil",
+					},
+					[]string{"r.indexes.label"},
+				),
+			)
+
 			It(
 				"Should match a list of strings through their text keys",
 				func() {
@@ -1944,6 +1996,41 @@ var _ = Describe("Go Query Plugin", func() {
 						"levelKey(value, name),",
 					).
 					ToNotContain("r.indexes.level.Filter(")
+			})
+
+			It("Should sort an empty text by the text of its fallback", func() {
+				source := `
+					@go output "core/pkg/service/event"
+
+					Event struct {
+						key    uuid   { @key }
+						handle string {
+							@filter
+							@index sorted
+						}
+						name   string = "" {
+							@filter
+							@index {
+								sorted
+								fallback handle
+							}
+						}
+						@resource type "event"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "event", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"\"cmp\"",
+						"return compare.TextKey(\n\t\t\t\t\t"+
+							"cmp.Or(string(e.Name), string(e.Handle)),",
+						"// OrderByName returns an Order by name in lower case, or by "+
+							"handle where that is",
+						"r.indexes.handle.Filter(",
+					).
+					ToNotContain("r.indexes.name.Filter(")
 			})
 
 			It("Should sort a generic type over any", func() {

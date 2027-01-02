@@ -108,7 +108,7 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 			out := createChannel(ctx)
 			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + x.Name + " + " + y.Name,
+				Expression: "return " + x.Handle + " + " + y.Handle,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -216,7 +216,7 @@ func treePlanOf[RQ freighter.Payload](
 		switch v := res.Variant.(type) {
 		case apiimpact.MoveChannelsResponse:
 			return v.Plan, nil
-		case apiimpact.RenameChannelResponse:
+		case apiimpact.EditChannelResponse:
 			return v.Plan, nil
 		case apiimpact.UngroupGroupsResponse:
 			return v.Plan, nil
@@ -283,7 +283,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 	move := func(ctx SpecContext) (apiimpact.Change, []resource.ID, resource.ID) {
 		g := r.createFolder(ctx, nil)
 		dead, s := deleteCommanded(ctx, g)
-		live := r.createChannel(ctx, dead.Name, nil)
+		live := r.createChannel(ctx, dead.Handle, nil)
 		return moveTo(g, live), []resource.ID{
 			g.ResourceID(),
 			channel.ResourceID(dead.Key()),
@@ -294,9 +294,9 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		g := r.createFolder(ctx, nil)
 		dead, s := deleteCommanded(ctx, g)
 		live := r.createChannel(ctx, UniqueChannelName(), &g.Key)
-		return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+		return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 			Channel: live.Key(),
-			Name:    dead.Name,
+			Handle:  new(dead.Handle),
 		}}, []resource.ID{
 			g.ResourceID(),
 			channel.ResourceID(dead.Key()),
@@ -307,7 +307,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		p := r.createFolder(ctx, nil)
 		f := r.createFolder(ctx, &p)
 		dead, s := deleteCommanded(ctx, p)
-		live := r.createChannel(ctx, dead.Name, &f.Key)
+		live := r.createChannel(ctx, dead.Handle, &f.Key)
 		return apiimpact.Change{Variant: apiimpact.UngroupGroupsChange{
 			Groups: []group.Key{f.Key},
 		}}, []resource.ID{

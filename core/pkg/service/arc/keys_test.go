@@ -88,7 +88,7 @@ var _ = Describe("Compile keys", Ordered, func() {
 		for _, ch := range []*channel.Channel{&in, &out, &other} {
 			ch.Virtual, ch.DataType = true, telem.Float64T
 		}
-		in.Name, out.Name, other.Name = "ck_in", "ck_out", "ck_other"
+		in.Handle, out.Handle, other.Handle = "ck_in", "ck_out", "ck_other"
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			for _, ch := range []*channel.Channel{&in, &out, &other} {
 				if err := channelSvc.NewWriter(tx).Create(ctx, ch); err != nil {
@@ -511,7 +511,11 @@ sequence main() {
 
 	It("Should name an Arc and its task as uses of a channel and keep both after the "+
 		"channel is deleted", func(ctx SpecContext) {
-		ch := channel.Channel{Name: "ck_gone", Virtual: true, DataType: telem.Float64T}
+		ch := channel.Channel{
+			Handle:   "ck_gone",
+			Virtual:  true,
+			DataType: telem.Float64T,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		a := createArc(
 			ctx,
@@ -533,7 +537,7 @@ sequence main() {
 
 	It("Should hold the channel that the Driver's program reads after the channel is "+
 		"made again under its name and the Core restarts", func(ctx SpecContext) {
-		gone := channel.Channel{Name: "ck_again", DataType: telem.Float64T}
+		gone := channel.Channel{Handle: "ck_again", DataType: telem.Float64T}
 		gone.Virtual = true
 		channeltestutil.Create(ctx, db, channelSvc, &gone)
 		a := createArc(
@@ -544,7 +548,7 @@ sequence main() {
 		key := a.Base().Key
 		deploy(ctx, key)
 		Expect(deployed(ctx, key)()).To(Equal([2][]channel.Key{keys(gone), keys(out)}))
-		again := channel.Channel{Name: "ck_again", DataType: telem.Float64T}
+		again := channel.Channel{Handle: "ck_again", DataType: telem.Float64T}
 		again.Virtual = true
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
@@ -592,7 +596,7 @@ sequence main() {
 				groupSvc.CreateOrRetrieve(ctx, p+"_plant", resource.TypeChannel),
 			)
 			held := channel.Channel{
-				Name:     p + "_pt",
+				Handle:   p + "_pt",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
@@ -635,7 +639,7 @@ sequence main() {
 				groupSvc.CreateOrRetrieve(ctx, "cm_plant", resource.TypeChannel),
 			)
 			held := channel.Channel{
-				Name:     "cm_pt",
+				Handle:   "cm_pt",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Group:    &plant.Key,

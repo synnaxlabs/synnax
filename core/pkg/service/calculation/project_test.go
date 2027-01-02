@@ -84,8 +84,8 @@ var _ = Describe("Calculations in projects", func() {
 			return g
 		}
 		folder3, folder4 = createFolder(*stand3), createFolder(*stand4)
-		at3 = create(ctx, channel.Channel{Name: "pt_01", Group: &folder3.Key})
-		at4 = create(ctx, channel.Channel{Name: "pt_01", Group: &folder4.Key})
+		at3 = create(ctx, channel.Channel{Handle: "pt_01", Group: &folder3.Key})
+		at4 = create(ctx, channel.Channel{Handle: "pt_01", Group: &folder4.Key})
 		path = "pressure.pt_01"
 	})
 	// createOutput creates a calculation of expression with the given output.
@@ -131,19 +131,19 @@ var _ = Describe("Calculations in projects", func() {
 		Entry("in a folder of a project", func() (
 			channel.Channel, project.Key, channel.Key,
 		) {
-			return channel.Channel{Name: "doubled", Group: &folder3.Key},
+			return channel.Channel{Handle: "doubled", Group: &folder3.Key},
 				*stand3, at3.Key()
 		}),
 		Entry("in the folder of that name of another project", func() (
 			channel.Channel, project.Key, channel.Key,
 		) {
-			return channel.Channel{Name: "doubled", Group: &folder4.Key},
+			return channel.Channel{Handle: "doubled", Group: &folder4.Key},
 				*stand4, at4.Key()
 		}),
 		Entry("at the top of a project", func() (
 			channel.Channel, project.Key, channel.Key,
 		) {
-			return channel.Channel{Name: "doubled", Project: stand4},
+			return channel.Channel{Handle: "doubled", Project: stand4},
 				*stand4, at4.Key()
 		}),
 	)
@@ -152,16 +152,16 @@ var _ = Describe("Calculations in projects", func() {
 		ctx SpecContext,
 	) {
 		Expect(createOutput(
-			ctx, "return "+path, channel.Channel{Name: "doubled"},
+			ctx, "return "+path, channel.Channel{Handle: "doubled"},
 		)).Error().To(MatchError(ContainSubstring(path)))
 	})
 
 	It("Should read a new expression in the project of the output", func(
 		ctx SpecContext,
 	) {
-		wide := create(ctx, channel.Channel{Name: "ambient"})
+		wide := create(ctx, channel.Channel{Handle: "ambient"})
 		c := MustSucceed(createOutput(
-			ctx, "return ambient", channel.Channel{Name: "doubled", Project: stand4},
+			ctx, "return ambient", channel.Channel{Handle: "doubled", Project: stand4},
 		))
 		Expect(c.Reads).To(ConsistOf(wide.Key()))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

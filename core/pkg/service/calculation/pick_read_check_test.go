@@ -121,11 +121,11 @@ var _ = Describe("Pick read failure checks", func() {
 	stored := func(ctx SpecContext, name string, span telem.TimeSpan) channel.Channel {
 		GinkgoHelper()
 		index := createChannel(ctx, channel.Channel{
-			Name:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.TimestampT,
 		})
 		data := createChannel(ctx, channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 		})
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

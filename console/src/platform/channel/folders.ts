@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { group, project, Synnax as Client } from "@synnaxlabs/client";
+import {
+  channel,
+  type group,
+  type project,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Group, Synnax } from "@synnaxlabs/pluto";
 
 /** Selects the folders of channels. */
@@ -16,7 +21,7 @@ export const FOLDERS = { scope: { eq: "channel" } } as const;
 /** Lists folders by name. */
 export const BY_NAME: group.Order = { field: "name", descending: false };
 
-/** Joins the names on a path. Matches the separator of the Core. */
+/** Joins the handles on a path. Matches the separator of the Core. */
 export const SEPARATOR = ".";
 
 export interface PathParts {
@@ -68,15 +73,31 @@ export const useFolders = (
   return [...paths].sort((a, b) => a.localeCompare(b));
 };
 
-/** @returns the path of the folder of a new channel that does not exist yet, if any. */
+/**
+ * @returns whether each name on a path can be a handle as it stands. The Core makes a
+ * handle of other text, such as fuel_tank of "Fuel tank".
+ */
+export const isHandlePath = (path: string): boolean =>
+  path.split(SEPARATOR).every((name) => channel.handleZ.safeParse(name).success);
+
+/**
+ * @returns the folder of the path of a new channel that does not exist yet, if any.
+ * planned is the path that the Core gives the channel, or "" until it answers for this
+ * path. The Core finds a folder by its handle, in any case. Undefined too while only
+ * the Core can tell and has not answered.
+ */
 export const newFolder = (
   folders: string[] | undefined,
   path: string,
+  planned = "",
 ): string | undefined => {
-  const folder = splitPath(path).folder.slice(0, -1);
-  return folder === "" || folders == null || folders.includes(folder)
-    ? undefined
-    : folder;
+  const { folder } = splitPath(path);
+  if (folder === "" || folders == null) return undefined;
+  const typed = folder.slice(0, -1);
+  if (planned === "" && !isHandlePath(typed)) return undefined;
+  const made = planned === "" ? typed : splitPath(planned).folder.slice(0, -1);
+  const sought = made.toLowerCase();
+  return folders.some((f) => f.toLowerCase() === sought) ? undefined : made;
 };
 
 /** @returns the folder, then each folder above it, nearest first. */

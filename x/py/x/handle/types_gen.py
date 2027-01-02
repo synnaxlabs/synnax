@@ -13,4 +13,6 @@ from __future__ import annotations
 
 from typing import TypeAlias
 
-Handle: TypeAlias = str
+Text: TypeAlias = str
+
+Handle: TypeAlias = Text

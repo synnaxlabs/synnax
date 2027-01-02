@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from synnax import channel as channel_, project as project_, resource, status as status_
 from synnax.arc import graph as graph_, program as program_, text as text_
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 TYPE_AUTOMATION: Literal["automation"] = "automation"
@@ -188,7 +188,7 @@ class Cursor(BaseModel):
 
     key: Key
     name: resource.Name | None = None
-    handle: str | None = None
+    handle: handle_.Text | None = None
 
 
 class Base(BaseModel):
@@ -218,7 +218,7 @@ class Base(BaseModel):
     name: resource.Name = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
     folder: UUID | None = None
-    handle: str = Field(
+    handle: handle_.Text = Field(
         max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(

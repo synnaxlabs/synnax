@@ -44,7 +44,7 @@ var _ = Describe("Metrics of v0.62", func() {
 			cfg.Group.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
 		)
 		idx = channel.Channel{
-			Name:     "sy_node_1_metrics_time",
+			Handle:   "sy_node_1_metrics_time",
 			DataType: telem.TimestampT,
 			Group:    &folder.Key,
 		}
@@ -56,7 +56,7 @@ var _ = Describe("Metrics of v0.62", func() {
 			}
 			for _, name := range []string{names[0], names[1], names[3], names[4]} {
 				stored = append(stored, channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 					Group:    &folder.Key,
 				})
@@ -138,7 +138,7 @@ var _ = Describe("Metrics of v0.62", func() {
 		}))
 		Expect(slices.IsSorted(stamps)).To(BeTrue())
 		Expect(cfg.Channel.NewRetrieve().
-			Where(channel.MatchNames(names...)).
+			Where(channel.MatchHandles(names...)).
 			Count(ctx, cfg.DB)).To(Equal(len(names)))
 	})
 
@@ -150,7 +150,7 @@ var _ = Describe("Metrics of v0.62", func() {
 			collect(ctx, 3)
 			var again channel.Channel
 			Expect(cfg.Channel.NewRetrieve().
-				Where(channel.MatchNames(names[0])).
+				Where(channel.MatchHandles(names[0])).
 				Entry(&again).
 				Exec(ctx, cfg.DB)).To(Succeed())
 			on := clocks(ctx, again.Key())

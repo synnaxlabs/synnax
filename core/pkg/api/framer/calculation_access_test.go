@@ -34,8 +34,8 @@ var _ = Describe("Calculation read access", func() {
 			visible := createVirtual(ctx, telem.Float32T)
 			hidden := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return %s * 2", visible.Name),
+				Handle:     UniqueChannelName(),
+				Expression: fmt.Sprintf("return %s * 2", visible.Handle),
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, output.Key()))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -44,7 +44,7 @@ var _ = Describe("Calculation read access", func() {
 					c.Key,
 					calculation.NewSetExpressionAction(
 						calculation.SetExpressionPayload{
-							Expression: fmt.Sprintf("return %s * 2", hidden.Name),
+							Expression: fmt.Sprintf("return %s * 2", hidden.Handle),
 						},
 					),
 				)
@@ -70,8 +70,8 @@ var _ = Describe("Calculation read access", func() {
 		func(ctx SpecContext) {
 			input := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Handle:     UniqueChannelName(),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, output.Key()))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

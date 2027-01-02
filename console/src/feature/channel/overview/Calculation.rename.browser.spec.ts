@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,7 +65,7 @@ const press = async (name: string): Promise<void> => {
 describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
   it("should keep a rename from its own editor and a later edit on Save", async () => {
     const input = await client.channels.create({
-      name: uniqueName("calc_in"),
+      name: uniqueName("calc_in").toLowerCase(),
       dataType: DataType.FLOAT32,
       virtual: true,
     });
@@ -102,7 +102,7 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(text()).toBe(`return ${renamed} * 2`));
     await waitFor(async () =>
-      expect((await client.channels.retrieve(input.key)).name).toBe(renamed),
+      expect((await client.channels.retrieve(input.key)).handle).toBe(renamed),
     );
     await userEvent.click(editor);
     await userEvent.keyboard("{End} + 1");

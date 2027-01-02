@@ -88,6 +88,65 @@ var _ = Describe("TS Filter Plugin", func() {
 				ToNotContain("compareNumbers", "OrderField", "LIST_FIELDS")
 		})
 
+		It("Should read the fallback of an empty text", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/thing"
+
+				Thing struct {
+					key    uuid   { @key }
+					handle string
+					name   string = "" {
+						@index {
+							sorted
+							fallback handle
+						}
+					}
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"    name: /* @__PURE__ */ filter.orderBy(\n" +
+					"      (record: Thing): Cursor => ({ key: record.key, name: " +
+					"record.name || record.handle }),\n" +
+					"      (cursor: Cursor) => cursor.name,\n" +
+					"      compare.text,\n    ),",
+			)
+		})
+
+		It("Should check a handle in any case, whatever its field", func() {
+			loader.Add("schemas/x/handle", `
+				@ts output "x/ts/src/handle"
+
+				Text = string
+
+				Handle = Text
+			`)
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+				import "schemas/x/handle"
+
+				@ts output "client/ts/src/thing"
+
+				Thing struct {
+					key    uuid          { @key }
+					label  handle.Handle
+					handle string
+				}
+				Where filter Thing {
+					label
+					handle
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"label: filter.matchesHandle,",
+				"handle: filter.matchesString,",
+			)
+		})
+
 		It("Should take no cursor for a target with no key", func() {
 			resp := MustGenerate(`
 				import "schemas/x/filter"

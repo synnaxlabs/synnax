@@ -37,7 +37,7 @@ var _ = Describe("Calculation change stream", func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		return ch
@@ -183,7 +183,7 @@ var _ = Describe("Calculation change stream", func() {
 			received := receiveSamples(client, ch.Key())
 			Expect(received).ToNot(BeEmpty())
 			for _, s := range received {
-				Expect(s).ToNot(ContainSubstring(secret.Name))
+				Expect(s).ToNot(ContainSubstring(secret.Handle))
 			}
 		},
 		SpecTimeout(30*time.Second),

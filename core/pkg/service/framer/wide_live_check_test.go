@@ -57,13 +57,13 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 			)
 			StartRun(svc.Run)
 			chs := []channel.Channel{
-				{Name: "wide_in", DataType: telem.Float32T},
-				{Name: "wide_held", DataType: telem.Float32T},
-				{Name: "wide_live", DataType: telem.Float32T, Virtual: true},
+				{Handle: "wide_in", DataType: telem.Float32T},
+				{Handle: "wide_held", DataType: telem.Float32T},
+				{Handle: "wide_live", DataType: telem.Float32T, Virtual: true},
 			}
 			for i := range wideFillers {
 				chs = append(chs, channel.Channel{
-					Name:     fmt.Sprintf("wide_filler_%d", i),
+					Handle:   fmt.Sprintf("wide_filler_%d", i),
 					DataType: telem.Float32T,
 				})
 			}
@@ -78,7 +78,7 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 			) channel.Key {
 				GinkgoHelper()
 				ch := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       name,
+					Handle:     name,
 					DataType:   telem.Float32T,
 					Expression: "return " + expression,
 					Primary:    primary,

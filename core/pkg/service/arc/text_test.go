@@ -274,7 +274,7 @@ var _ = Describe("Text holder", func() {
 		It("Should bind channels at the root, and record each lookup, for text "+
 			"that does not parse", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -284,12 +284,12 @@ var _ = Describe("Text holder", func() {
 			lookups := &resolver.Lookups{}
 			scopeAt, parsed := MustSucceed2(svc.AnalyzeText(ctx, db, lookups, t, src))
 			Expect(parsed).To(BeFalse())
-			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name))
+			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Handle))
 			Expect(sym.Kind).To(Equal(symbol.KindChannel))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).
-					Rename(ctx, ch.Key(), channeltestutil.UniqueChannelName(), false)
+					ChangeHandle(ctx, ch.Key(), channeltestutil.UniqueChannelName(), false)
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
@@ -301,14 +301,14 @@ var _ = Describe("Text holder", func() {
 				ctx SpecContext,
 			) {
 				ch := channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
 				channeltestutil.Create(ctx, db, channelSvc, &ch)
-				t := createText(ctx, "func f() f32 {\n    return "+ch.Name+"\n}")
+				t := createText(ctx, "func f() f32 {\n    return "+ch.Handle+"\n}")
 				folder := group.Group{
-					Name:  "rig " + channeltestutil.UniqueChannelName(),
+					Name:  channeltestutil.UniqueChannelName(),
 					Scope: resource.TypeChannel,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -321,7 +321,7 @@ var _ = Describe("Text holder", func() {
 					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, t, "func f( {"),
 				)
 				Expect(parsed).To(BeFalse())
-				path := folder.Name + "." + ch.Name
+				path := folder.Name + "." + ch.Handle
 				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, path)).ID).
 					To(Equal(int(ch.Key())))
 			},

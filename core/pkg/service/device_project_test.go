@@ -992,7 +992,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				_, text := file(ctx, id.Type, stand3)
 				var ch channel.Channel
 				Expect(layer.Channel.NewRetrieve().
-					Where(channel.MatchNames("sy_"+string(id.Type)+"_action_set")).
+					Where(channel.MatchHandles("sy_"+string(id.Type)+"_action_set")).
 					Entry(&ch).
 					Exec(ctx, db)).To(Succeed())
 				streamer := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())
@@ -1096,7 +1096,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		DescribeTable("Should refuse a rename and a move onto a taken name",
 			func(ctx SpecContext, d typedDevice) {
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand3}))
+				Expect(d.set(ctx, tx, "handle", "fridge_a")).To(Succeed())
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
+				Expect(d.set(ctx, tx, "handle", "fridge_a")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(taken(name, ""))
 				Expect(d.set(ctx, tx, "name", name+" B")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(SatisfyAll(

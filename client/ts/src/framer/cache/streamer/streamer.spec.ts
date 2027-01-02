@@ -736,7 +736,7 @@ describe("Multiplexed", () => {
         joins.join(key, clocks[key]);
         const dataType = clocks[key] === key ? DataType.TIMESTAMP : DataType.FLOAT32;
         store.setChannel(
-          new channel.Channel({ key, name: `${key}`, dataType }).payload,
+          new channel.Channel({ key, handle: `ch_${key}`, dataType }).payload,
         );
       });
       const frame = new framer.Frame(

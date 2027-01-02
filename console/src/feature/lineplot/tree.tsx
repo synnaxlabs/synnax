@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { LinePlot } from "@synnaxlabs/pluto";
 
@@ -20,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "lineplot",
   typeName: "Line plot",
   icon: <Icon.LinePlot />,
-  resourceID: lineplot.resourceID,
   useUpdate: LinePlot.useRename,
   ContextMenu,
   retriever: (client) => client.linePlots,

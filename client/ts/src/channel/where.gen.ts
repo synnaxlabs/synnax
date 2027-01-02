@@ -47,11 +47,11 @@ export type Lines = filter.Lines<
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Payload,
   Where,
-  "key" | "name" | "dataType",
+  "key" | "handle" | "dataType",
   keyof Lines
 >({
   key: filter.matchesSet,
-  name: filter.matchesString,
+  handle: filter.matchesHandle,
   dataType: filter.matchesSet,
 });
 
@@ -72,8 +72,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
-  /** name selects by name. */
-  name: filter.stringInputZ.exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /**
    * leaseholder matches the channels that any of the given nodes holds the lease of.
    */
@@ -85,8 +85,8 @@ const inputsShape = {
   /** virtual matches virtual channels, or every other channel when false. */
   virtual: z.boolean().exactOptional(),
   /**
-   * path matches the channels at full paths: the names of the folders from the top,
-   * then the channel's name, joined by '.'.
+   * path matches the channels at full paths: the handles of the folders from the top,
+   * then the channel's handle, joined by '.'.
    */
   path: filter.setInputZ(z.string()).exactOptional(),
   /** groups matches the channels in any of the given groups. */
@@ -159,7 +159,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
       "or",
       "not",
       "key",
-      "name",
+      "handle",
       "leaseholder",
       "dataType",
       "builtin",
@@ -179,6 +179,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [
   "key",
+  "handle",
   "name",
   "data_type",
   "description",
@@ -193,8 +194,16 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Payload): Cursor => ({ key: record.key }),
   compareNumbers,
   {
+    handle: /* @__PURE__ */ filter.orderBy(
+      (record: Payload): Cursor => ({ key: record.key, handle: record.handle }),
+      (cursor: Cursor) => cursor.handle,
+      compare.text,
+    ),
     name: /* @__PURE__ */ filter.orderBy(
-      (record: Payload): Cursor => ({ key: record.key, name: record.name }),
+      (record: Payload): Cursor => ({
+        key: record.key,
+        name: record.name || record.handle,
+      }),
       (cursor: Cursor) => cursor.name,
       compare.text,
     ),
@@ -216,9 +225,3 @@ export const cursor: (record: Payload, order?: Order) => Cursor = orderer.cursor
  */
 export const compareCursors: (a: Cursor, b: Cursor, order?: Order) => number =
   orderer.compareCursors;
-
-/**
- * shortcutZ reads a key, a name, or a list of either into a request whose where holds
- * it. A list reads as keys only when every member is a key.
- */
-export const shortcutZ = /* @__PURE__ */ filter.shortcutZ(keyZ);

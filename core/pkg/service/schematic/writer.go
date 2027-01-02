@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -187,13 +188,14 @@ func (w Writer) Delete(
 // and stores nothing, if the actions leave the schematic invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
+	var followed handle.Handle
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Schematic](key)).
 		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(prev, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, prev, &next); err != nil {
 				return nil, err
 			}
 			only, err := rebound(acts)
@@ -230,6 +232,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return added, nil
 }
 

@@ -594,20 +594,20 @@ class TableLifecycle(ConsoleCase):
         table = self.console.pages.create(Table, f"Control Test {self.suffix}")
         self._cleanup_pages.append(table.page_name)
         try:
-            table.set_cell_control("Switch", command=command.name, state=state.name)
+            table.set_cell_control("Switch", command=command.handle, state=state.handle)
             table.toggle_editing()
             switch = table.get_cell_switch()
             icon = table.get_own_control_icon()
             expect(icon).to_have_count(0)
             with (
-                self.client.open_streamer(command.name) as commands,
-                self.client.open_writer(sy.TimeStamp.now(), state.name) as device,
+                self.client.open_streamer(command.handle) as commands,
+                self.client.open_writer(sy.TimeStamp.now(), state.handle) as device,
             ):
 
                 def expect_command(want: int) -> None:
                     frame = commands.read(timeout=5)
                     assert frame is not None, f"Expected command {want}, got none"
-                    sent = frame[command.name].to_numpy().tolist()
+                    sent = frame[command.handle].to_numpy().tolist()
                     assert sent == [want], f"Expected command {want}, got {sent}"
 
                 # No state has come back yet, so the click asks which command to send.
@@ -615,12 +615,12 @@ class TableLifecycle(ConsoleCase):
                 table.choose_command("On")
                 expect_command(1)
                 expect(icon).to_be_visible()
-                device.write(state.name, 1)
+                device.write(state.handle, 1)
                 expect(switch).to_be_checked()
 
                 switch.click()
                 expect_command(0)
-                device.write(state.name, 0)
+                device.write(state.handle, 0)
                 expect(switch).not_to_be_checked()
 
             icon.click()

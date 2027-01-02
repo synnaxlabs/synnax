@@ -56,7 +56,7 @@ var _ = Describe("Applied", func() {
 				direct  = f.createChannel(ctx, &engine, 0)
 				none    = f.createChannel(ctx, nil, 0)
 				virtual = channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.Int64T,
 					Virtual:  true,
 					Project:  direct.Project,

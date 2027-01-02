@@ -395,12 +395,17 @@ describe("rename", () => {
       color: { type: "fixed", value: "#00ff00" },
     });
 
-  it("should rename a label and keep its color", async () => {
-    const renamed = `Anomaly ${id.create()}`;
+  it("should rename a label with its handle and keep its color", async () => {
+    const suffix = id.create();
+    const renamed = `Anomaly ${suffix}`;
     const lbl = await createLabel();
     await client.labels.rename(lbl.key, renamed);
     const stored = await createTestClient().labels.retrieve(lbl.key);
-    expect(stored).toEqual({ ...lbl, name: renamed });
+    expect(stored).toEqual({
+      ...lbl,
+      name: renamed,
+      handle: `anomaly_${suffix.toLowerCase()}`,
+    });
   });
 
   it("should rename a label that is not cached", async () => {

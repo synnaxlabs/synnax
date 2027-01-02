@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
@@ -52,6 +53,7 @@ struct Order;
 struct RetrieveResponse;
 struct RetrieveRequest;
 
+constexpr const char *ORDER_FIELD_HANDLE = "handle";
 constexpr const char *ORDER_FIELD_NAME = "name";
 
 /// @brief Key is a unique identifier for a channel in the Synnax database. Only a free
@@ -61,7 +63,7 @@ using Key = std::uint32_t;
 /// @brief UnitKey is the number of a unit in the units of its channel.
 using UnitKey = std::uint16_t;
 
-using Name = std::string;
+using Handle = ::x::handle::Text;
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -73,8 +75,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
-    /// @brief name selects by name.
-    ::x::filter::Field<::x::filter::String> name;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief leaseholder matches the channels that any of the given nodes holds the
     /// lease of.
     ::x::filter::Field<::x::filter::Set<::synnax::node::Key>> leaseholder;
@@ -84,8 +86,8 @@ struct Where {
     ::x::filter::Field<::x::filter::Bool> builtin;
     /// @brief virtual_ matches virtual channels, or every other channel when false.
     std::optional<bool> virtual_;
-    /// @brief path matches the channels at full paths: the names of the folders from
-    /// the top, then the channel's name, joined by '.'.
+    /// @brief path matches the channels at full paths: the handles of the folders from
+    /// the top, then the channel's handle, joined by '.'.
     ::x::filter::Field<::x::filter::Set<std::string>> path;
 
     /// @brief returns a filter that matches when both a and b match.
@@ -147,8 +149,12 @@ struct Channel {
     /// @brief key is the unique identifier for this channel, automatically assigned by
     /// Synnax.
     Key key = Key(0);
-    /// @brief name is the human-readable channel name.
-    Name name;
+    /// @brief handle names the channel in paths, Arc programs, files, and scripts. In a
+    /// create, an empty handle asks the Core to make one from the name.
+    ::x::handle::Text handle = "";
+    /// @brief name is free text that people read in place of the handle. It can repeat,
+    /// and nothing names the channel by it. Empty shows the handle.
+    std::string name = "";
     /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
     /// internal use.
     ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
@@ -163,9 +169,9 @@ struct Channel {
     /// @brief concurrency sets the policy for concurrent writes to the channel's data.
     /// Only virtual channels can have a policy of shared concurrency.
     ::x::control::Concurrency concurrency = ::x::control::Concurrency::Exclusive;
-    /// @brief path is the names of the channel's folders from the top, then its name,
-    /// joined by '.'. It is filled only when a retrieve request asks for it, and only
-    /// when the caller can retrieve every folder on it.
+    /// @brief path is the handles of the channel's folders from the top, then its
+    /// handle, joined by '.'. It is filled only when a retrieve request asks for it,
+    /// and only when the caller can retrieve every folder on it.
     std::optional<std::string> path;
     /// @brief description is free text that says what the channel holds.
     std::string description = "";
@@ -195,9 +201,12 @@ struct Channel {
 struct Cursor {
     /// @brief key is the key of the channel at the position.
     Key key = 0;
-    /// @brief name is the name of the channel at the position, when the order sorts by
-    /// it.
-    std::optional<Name> name;
+    /// @brief handle is the handle of the channel at the position, when the order sorts
+    /// by it.
+    std::optional<Handle> handle;
+    /// @brief name is the name of the channel at the position, or its handle where that
+    /// is empty, when the order sorts by it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -261,17 +270,17 @@ struct RetrieveOptions {
     /// device and the address where a task uses it there, such as "daq left ain2". It
     /// is for lists that a person reads.
     bool by_point = false;
-    /// @brief project is the project to read each path of the where in, and each name
+    /// @brief project is the project to read each path of the where in, and each handle
     /// of a strict where: from the top of the project and of the Global tier. An absent
     /// project reads them in every project. A project that does not exist fails as not
     /// found.
     std::optional<::synnax::project::Key> project;
-    /// @brief strict looks up each key, name, and path of the where as the Core does: a
-    /// name is the channel of that name at the top level, and a missing one fails as
-    /// not found. A strict where holds only key, name, and path matches, at the top
-    /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit. A name or path at which several projects hold a channel
-    /// fails.
+    /// @brief strict looks up each key, handle, and path of the where as the Core does:
+    /// a handle is the channel of that handle at the top level, and a missing one fails
+    /// as not found. A strict where holds only key, handle, and path matches, at the
+    /// top level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit. A handle or path at which several projects hold a
+    /// channel fails.
     bool strict = false;
 };
 
@@ -294,17 +303,17 @@ struct RetrieveRequest {
     /// device and the address where a task uses it there, such as "daq left ain2". It
     /// is for lists that a person reads.
     bool by_point = false;
-    /// @brief project is the project to read each path of the where in, and each name
+    /// @brief project is the project to read each path of the where in, and each handle
     /// of a strict where: from the top of the project and of the Global tier. An absent
     /// project reads them in every project. A project that does not exist fails as not
     /// found.
     std::optional<::synnax::project::Key> project;
-    /// @brief strict looks up each key, name, and path of the where as the Core does: a
-    /// name is the channel of that name at the top level, and a missing one fails as
-    /// not found. A strict where holds only key, name, and path matches, at the top
-    /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit. A name or path at which several projects hold a channel
-    /// fails.
+    /// @brief strict looks up each key, handle, and path of the where as the Core does:
+    /// a handle is the channel of that handle at the top level, and a missing one fails
+    /// as not found. A strict where holds only key, handle, and path matches, at the
+    /// top level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit. A handle or path at which several projects hold a
+    /// channel fails.
     bool strict = false;
 
     /// @brief returns a request for the records that where selects.

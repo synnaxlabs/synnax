@@ -11,14 +11,15 @@ import { patch, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { keyZ, nameZ, unitKeyZ } from "@/channel/types.gen";
+import { handleZ, keyZ, payloadZ, unitKeyZ } from "@/channel/types.gen";
 import { group } from "@/group";
 import { project } from "@/project";
 
 /** The channel as the Core stores it, which a create action carries. */
 export const storedZ = z.object({
   key: keyZ,
-  name: nameZ,
+  handle: handleZ,
+  name: z.string().default(""),
   dataType: z.string(),
   virtual: z.boolean(),
   description: z.string().default(""),
@@ -38,8 +39,8 @@ export const createPayloadZ = z.object({ channel: storedZ });
 
 export type CreatePayload = z.infer<typeof createPayloadZ>;
 
-/** Rename renames the channel. */
-export const renamePayloadZ = z.object({ name: nameZ });
+/** Rename changes the name of the channel. A handle that the old name gives follows. */
+export const renamePayloadZ = z.object({ name: payloadZ.shape.name });
 
 export type RenamePayload = z.infer<typeof renamePayloadZ>;
 

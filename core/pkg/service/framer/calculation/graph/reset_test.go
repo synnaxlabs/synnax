@@ -55,9 +55,9 @@ var _ = Describe("Operation resets", func() {
 			Expect(save(
 				ctx,
 				[]channel.Channel{
-					{Name: "brk_type_base", DataType: telem.Int64T, Virtual: true},
-					{Name: "brk_type_flag", DataType: telem.Int64T, Virtual: true},
-					{Name: "brk_type_out", DataType: telem.Int64T, Virtual: true},
+					{Handle: "brk_type_base", DataType: telem.Int64T, Virtual: true},
+					{Handle: "brk_type_flag", DataType: telem.Int64T, Virtual: true},
+					{Handle: "brk_type_out", DataType: telem.Int64T, Virtual: true},
 				},
 				func(chs []channel.Channel) calculation.Calculation {
 					return calculation.Calculation{
@@ -77,9 +77,9 @@ var _ = Describe("Operation resets", func() {
 			Expect(save(
 				ctx,
 				[]channel.Channel{
-					{Name: "brk_cyc_base", DataType: telem.Int64T, Virtual: true},
-					{Name: "brk_cyc_first", DataType: telem.Int64T, Virtual: true},
-					{Name: "brk_cyc_second", DataType: telem.Int64T, Virtual: true},
+					{Handle: "brk_cyc_base", DataType: telem.Int64T, Virtual: true},
+					{Handle: "brk_cyc_first", DataType: telem.Int64T, Virtual: true},
+					{Handle: "brk_cyc_second", DataType: telem.Int64T, Virtual: true},
 				},
 				func(chs []channel.Channel) calculation.Calculation {
 					return calculation.Calculation{

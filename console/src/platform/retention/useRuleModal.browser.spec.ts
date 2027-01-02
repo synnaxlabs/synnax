@@ -28,7 +28,7 @@ import {
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -1429,7 +1429,8 @@ describe("useRuleModal", () => {
       it("should save the time that the user chose when old data goes", async () => {
         const folder = await createFolder();
         await createHistory(folder.id.key);
-        const old = await createHistory(folder.id.key, 100);
+        const { id: old } = await createHistory(folder.id.key, 100);
+        assertDefined(old);
         const range = await createOldRange();
         const rule = await createRule(folder, {
           keep: TimeSpan.days(600),
@@ -1439,7 +1440,7 @@ describe("useRuleModal", () => {
         // The dialog lists the range once it reads the old data.
         await screen.findAllByText(range.name);
         await expectHeld(rule, async () => {
-          await client.channels.delete(`${folder.name}.${old.name}`);
+          await client.channels.delete(Number(old.key));
           await waitFor(() =>
             expect(screen.queryAllByText(range.name)).toHaveLength(0),
           );

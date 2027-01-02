@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
@@ -172,7 +173,7 @@ struct Cursor {
     std::optional<::synnax::resource::Name> name;
     /// @brief handle is the handle of the arc at the position, when the order sorts by
     /// it.
-    std::optional<std::string> handle;
+    std::optional<::x::handle::Text> handle;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -275,7 +276,7 @@ struct Base {
     /// @brief handle names the Arc in files, links, and scripts. The handle of a module
     /// is the last segment of its import path. It is unique in its folder. In a create,
     /// an empty handle asks the Core to make one from the name.
-    std::string handle = "";
+    ::x::handle::Text handle = "";
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.

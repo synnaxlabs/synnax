@@ -83,7 +83,7 @@ func openListReceiver(ctx context.Context, clock *timetestutil.Clock) (
 	GinkgoHelper()
 	var sigCh channel.Channel
 	Expect(channelSvc.NewRetrieve().
-		Where(channel.MatchNames("sy_history_change")).
+		Where(channel.MatchHandles("sy_history_change")).
 		Entry(&sigCh).
 		Exec(ctx, db),
 	).To(Succeed())
@@ -162,7 +162,7 @@ func storedCalculation(k calculation.Key) (key, value []byte) {
 func createChannel(ctx context.Context) channel.Key {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     UniqueChannelName(),
+		Handle:   UniqueChannelName(),
 		DataType: telem.Float32T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -179,7 +179,7 @@ func nameOf(ctx context.Context, key channel.Key) string {
 		Entry(&ch).
 		Exec(ctx, db),
 	).To(Succeed())
-	return ch.Name
+	return ch.Handle
 }
 
 func openWriter(
@@ -305,7 +305,7 @@ var _ = Describe("History", func() {
 		calculate := func(ctx SpecContext, expression string) channel.Channel {
 			GinkgoHelper()
 			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return " + expression,
 			}))
 		}
@@ -340,8 +340,8 @@ var _ = Describe("History", func() {
 				ctx SpecContext,
 			) {
 				calc := calculate(ctx, name+" * 2")
-				direct := calculate(ctx, calc.Name+" + 1")
-				indirect := calculate(ctx, direct.Name+" + 1")
+				direct := calculate(ctx, calc.Handle+" + 1")
+				indirect := calculate(ctx, direct.Handle+" + 1")
 				other := calculate(ctx, name+" * 5")
 				next := openListStreamer(ctx, clock)
 				Expect(next()).To(ContainElement(whole(other.Key())))
@@ -363,7 +363,7 @@ var _ = Describe("History", func() {
 			ctx SpecContext,
 		) {
 			calc := calculate(ctx, name+" * 2")
-			reader := calculate(ctx, calc.Name+" + 1")
+			reader := calculate(ctx, calc.Handle+" + 1")
 			next := openListStreamer(ctx, clock)
 			next()
 			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
@@ -392,7 +392,7 @@ var _ = Describe("History", func() {
 			}
 			BeforeEach(func(ctx SpecContext) {
 				direct = calculate(ctx, name+" * 2")
-				indirect = calculate(ctx, direct.Name+" + 1")
+				indirect = calculate(ctx, direct.Handle+" + 1")
 				calculate(ctx, "1")
 				write(ctx, input, 50, 51, 52)
 				next = openListStreamer(ctx, clock)
@@ -583,7 +583,7 @@ var _ = Describe("History", func() {
 						) channel.Channel {
 							GinkgoHelper()
 							c := calctestutil.Calculation{
-								Name:       UniqueChannelName(),
+								Handle:     UniqueChannelName(),
 								Expression: "return " + expression,
 								Primary:    primary,
 							}
@@ -602,13 +602,13 @@ var _ = Describe("History", func() {
 					add(nil, name+" + "+bName+" + "+slowName)
 					add(&slow, name+" + "+slowName)
 					add(&a, name+" + "+slowName)
-					add(nil, sum.Name+" * 2")
-					add(nil, sum.Name+" + "+slowName)
-					add(&slow, sum.Name+" + "+slowName)
-					add(nil, double.Name+" + "+bName)
-					add(&b, double.Name+" + "+bName)
+					add(nil, sum.Handle+" * 2")
+					add(nil, sum.Handle+" + "+slowName)
+					add(&slow, sum.Handle+" + "+slowName)
+					add(nil, double.Handle+" + "+bName)
+					add(&b, double.Handle+" + "+bName)
 					add(nil, name, calculation.DerivativeOperation{})
-					add(nil, double.Name, calculation.DerivativeOperation{})
+					add(nil, double.Handle, calculation.DerivativeOperation{})
 					add(&b, name+" + "+bName, calculation.DerivativeOperation{})
 					add(&b, name+" + "+bName, window)
 					next := openListStreamer(ctx, clock)
@@ -701,7 +701,7 @@ var _ = Describe("History", func() {
 			next()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).
-					Rename(ctx, calc.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, calc.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			Consistently(clock.Pending).Should(BeZero())
 		})
@@ -751,11 +751,11 @@ var _ = Describe("Publisher", func() {
 		calculate := func(expression string) channel.Channel {
 			GinkgoHelper()
 			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: UniqueChannelName(), Expression: "return " + expression,
+				Handle: UniqueChannelName(), Expression: "return " + expression,
 			}))
 		}
 		calc := calculate("1")
-		reader := calculate(calc.Name + " + 1")
+		reader := calculate(calc.Handle + " + 1")
 		sigs, pub, clock := openPublisher(ctx)
 		StartRun(sigs.Run)
 		StartRun(pub.Run)
@@ -786,7 +786,7 @@ var _ = Describe("Publisher", func() {
 		}
 		input := createChannel(ctx)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: "return " + nameOf(ctx, input) + " * 2",
 		}))
 		sigs, pub, clock := openPublisher(ctx)

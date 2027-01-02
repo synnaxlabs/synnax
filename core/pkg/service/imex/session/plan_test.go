@@ -111,9 +111,9 @@ var _ = Describe("Import plans", func() {
 				return err
 			}
 			chs := []channel.Channel{
-				{Name: UniqueChannelName(), Group: &folder.Key},
-				{Name: UniqueChannelName()},
-				{Name: UniqueChannelName()},
+				{Handle: UniqueChannelName(), Group: &folder.Key},
+				{Handle: UniqueChannelName()},
+				{Handle: UniqueChannelName()},
 			}
 			for i := range chs {
 				chs[i].DataType = telem.Float32T
@@ -401,7 +401,7 @@ var _ = Describe("Import plans", func() {
 		})).To(Succeed())
 		exp := session.NewExport(ctx, l.ImEx, l.Channel, db, rawKeys)
 		text := string(MustSucceed(json.Marshal(MustSucceed(exp.Export(id)))))
-		Expect(text).ToNot(ContainSubstring(kept.Name))
+		Expect(text).ToNot(ContainSubstring(kept.Handle))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := k.remove(ctx, tx, id); err != nil {
 				return err
@@ -463,7 +463,7 @@ var _ = Describe("Import plans", func() {
 		return p, err
 	}
 
-	keptPath := func() *string { return new(folder.Name + "." + kept.Name) }
+	keptPath := func() *string { return new(folder.Name + "." + kept.Handle) }
 
 	DescribeTable(
 		"Should keep and drop the channel links of each type of file as its plan says",
@@ -487,7 +487,7 @@ var _ = Describe("Import plans", func() {
 					Effect:  impact.EffectDrop,
 					Choices: []impact.Effect{impact.EffectKeep, impact.EffectDrop},
 					Default: new(impact.EffectKeep),
-					Path:    new(dropped.Name),
+					Path:    new(dropped.Handle),
 				},
 				impact.Entry{Record: lost.ResourceID(), Effect: impact.EffectDrop},
 			))
@@ -536,7 +536,7 @@ var _ = Describe("Import plans", func() {
 					Effect:  impact.EffectKeep,
 					Choices: []impact.Effect{impact.EffectKeep},
 					Default: new(impact.EffectKeep),
-					Path:    new(dropped.Name),
+					Path:    new(dropped.Handle),
 				},
 				impact.Entry{Record: lost.ResourceID(), Effect: impact.EffectDetach},
 			))

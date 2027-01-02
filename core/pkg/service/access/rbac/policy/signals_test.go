@@ -145,9 +145,12 @@ var _ = Describe("Signals", Ordered, func() {
 					Apply(ctx, p.Key, changes...)
 			})
 		}
-		rename := set("name", r.name+" renamed")
-		Expect(dispatch("refused", rename, r.action)).To(r.matcher)
-		Expect(dispatch("allowed", rename)).To(Succeed())
+		// A new name can move the handle too, which publishes a second batch.
+		change := set(
+			"actions", []access.Action{access.ActionRetrieve, access.ActionUpdate},
+		)
+		Expect(dispatch("refused", change, r.action)).To(r.matcher)
+		Expect(dispatch("allowed", change)).To(Succeed())
 		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
 			HaveField("Key", p.Key),
 			HaveField("DispatchKey", "allowed"),

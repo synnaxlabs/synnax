@@ -260,7 +260,7 @@ public:
         const x::telem::Series &series
     ) override {
         std::lock_guard lock(this->mu);
-        this->received.emplace_back(ch.name, series.strings());
+        this->received.emplace_back(ch.handle, series.strings());
     }
 };
 
@@ -712,7 +712,7 @@ struct SignalScan {
         std::vector<std::string> names;
         names.reserve(channels.size());
         for (const auto &ch: channels)
-            names.push_back(ch.name);
+            names.push_back(ch.handle);
         if (!channels.empty()) {
             api->signal_channels = channels;
             api->signals = std::make_shared<SignalQueue>();
@@ -731,7 +731,7 @@ struct SignalScan {
 
 const synnax::channel::Channel THING_SET{
     .key = 100,
-    .name = "sy_thing_set",
+    .handle = "sy_thing_set",
     .data_type = x::telem::STRING_T
 };
 
@@ -777,7 +777,7 @@ TEST(TestScanTask, OpensNoStreamWithoutSignals) {
 TEST(TestScanTask, RoutesEachSignalByChannel) {
     const synnax::channel::Channel thing_delete{
         .key = 101,
-        .name = "sy_thing_delete",
+        .handle = "sy_thing_delete",
         .data_type = x::telem::STRING_T
     };
     SignalScan scan({THING_SET, thing_delete});

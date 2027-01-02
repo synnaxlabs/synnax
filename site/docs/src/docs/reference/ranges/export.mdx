@@ -122,12 +122,15 @@ download.
 
 ## CSV format
 
-- The first line is a header with `time`, then the name of each channel.
+- The first line is a header with `time`, then the
+  [path](/reference/channels#folders-and-paths) of each channel, such as
+  `stand_a.pt_01`. When two channels have the same path, as in two projects, each path
+  has the key of its channel after it.
 - The `time` column holds the timestamps, as integers in nanoseconds since the Unix
   epoch (UTC).
 - Each line holds the samples that share one timestamp. Lines are in time order.
 - A cell is empty when a channel has no sample at the timestamp of that line.
-- A channel name, string, JSON, or bytes value that starts with `=`, `+`, `-`, `@`, a
+- A channel path, string, JSON, or bytes value that starts with `=`, `+`, `-`, `@`, a
   tab, or a carriage return has a `'` in front of it and is in quotes, so a spreadsheet
   does not run it as a formula. A value that starts with `'` gets one more `'` when
   formula text follows its `'` characters. A value that is only a number, such as
@@ -142,7 +145,7 @@ download.
 A TDMS file opens in NI tools such as LabVIEW and DIAdem.
 
 - The `time` group holds a `time` channel with one timestamp per row, then the float
-  channels.
+  channels. Each channel has the same name as in the [CSV header](#csv-format).
 - A float channel holds NaN where it has no sample. NI tools read NaN as no value.
 - Each channel of a different data type gets a group of its own, with a `time` channel
   of the timestamps of its samples, then the samples.

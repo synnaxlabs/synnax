@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -348,7 +348,7 @@ describe("arc", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+          text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
         },
       });
       return [input, reader];
@@ -427,7 +427,10 @@ describe("arc", () => {
         const copier = await client.arcs.create({
           name: `copier-${id.create()}`,
           type: "automation",
-          source: { mode: "text", text: { raw: `${input.name} -> ${output.name}` } },
+          source: {
+            mode: "text",
+            text: { raw: `${input.handle} -> ${output.handle}` },
+          },
         });
         const { key: rack } = await client.racks.create({
           name: `rack-${id.create()}`,
@@ -461,7 +464,7 @@ describe("arc", () => {
             changes: [
               {
                 line: 1,
-                message: expect.stringContaining(`type mismatch: ${input.name}`),
+                message: expect.stringContaining(`type mismatch: ${input.handle}`),
                 refused: true,
                 blocking: false,
               },
@@ -520,7 +523,7 @@ describe("arc", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+          text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
         },
       });
       await client.arcs.updateTask(key, { rack: rack.key });
@@ -782,7 +785,7 @@ describe("arc", () => {
     it("should make the handle of a module from its name", async () => {
       const suffix = id.create();
       const created = await client.arcs.create(newModule(`Pump Start ${suffix}`));
-      expect(created.handle).toEqual(`Pump_Start_${suffix}`);
+      expect(created.handle).toEqual(`pump_start_${suffix.toLowerCase()}`);
       expect(await client.arcs.retrieve({ handle: created.handle })).toEqual([created]);
     });
 

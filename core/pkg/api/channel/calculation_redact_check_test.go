@@ -42,7 +42,7 @@ var _ = Describe("Check: a save by a subject that cannot read the calculation",
 				createChannel(ctx, telem.Float32T)
 			c = calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + in.Name,
+				Expression: "return " + in.Handle,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -98,7 +98,7 @@ var _ = Describe("Check: a save by a subject that cannot read the calculation",
 					},
 				)).Error().To(SatisfyAll(
 					MatchError(access.ErrDenied),
-					Not(MatchError(ContainSubstring(h.Name))),
+					Not(MatchError(ContainSubstring(h.Handle))),
 					Not(MatchError(ContainSubstring(strconv.Itoa(int(h.Key()))))),
 					Not(MatchError(ContainSubstring(c.Expression))),
 				))

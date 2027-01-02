@@ -107,11 +107,11 @@ func (e *benchStreamerEnv) createInput(
 	if input == "stored" {
 		return first
 	}
-	sum := e.createCalculation(b, "sum", "return "+first+" + "+second).Name
+	sum := e.createCalculation(b, "sum", "return "+first+" + "+second).Handle
 	if input == "computed" {
 		return sum
 	}
-	return e.createCalculation(b, "outer", "return "+sum+" - "+second).Name
+	return e.createCalculation(b, "outer", "return "+sum+" - "+second).Handle
 }
 
 // firstOutput opens calculation i of a new live channel and the input name, writes one
@@ -130,9 +130,9 @@ func (e *benchStreamerEnv) firstOutput(
 	out, err := e.creator.Create(
 		b.Context(),
 		calctestutil.Calculation{
-			Name:       prefix + "_out",
+			Handle:     prefix + "_out",
 			DataType:   telem.Float32T,
-			Expression: "return " + live[0].Name + " + " + name,
+			Expression: "return " + live[0].Handle + " + " + name,
 			Primary:    new(live[0].Key()),
 		},
 	)
@@ -177,7 +177,7 @@ func BenchmarkStreamerCalc_FirstOutput(b *testing.B) {
 					defer env.close(b)
 					first := env.store(b, "first", rate.count, rate.step)
 					second := env.store(b, "second", rate.count, rate.step)
-					name := env.createInput(b, input, first.Name, second.Name)
+					name := env.createInput(b, input, first.Handle, second.Handle)
 					// The two stored channels hold equal values at each stamp: the
 					// number of the sample.
 					last := float32(min(rate.count-behind, rate.count-1))

@@ -140,15 +140,18 @@ func (p *Provider) PublishTable[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	f := &tableFeed[K, E]{
-		cfg:          cfg,
-		L:            p.cfg.L,
-		del:          channel.Channel{Name: cfg.DeleteName, DataType: keyDataType[K]()},
+		cfg: cfg,
+		L:   p.cfg.L,
+		del: channel.Channel{
+			Handle:   cfg.DeleteName,
+			DataType: keyDataType[K](),
+		},
 		setChecks:    newCommitChecks(p.checkCommits),
 		deleteChecks: newCommitChecks(p.checkCommits),
 	}
 	channels := []*channel.Channel{&f.del}
 	if !*cfg.SetDisabled {
-		f.set = &channel.Channel{Name: cfg.SetName, DataType: telem.JSONT}
+		f.set = &channel.Channel{Handle: cfg.SetName, DataType: telem.JSONT}
 		channels = append(channels, f.set)
 	}
 	return p.add(ctx, f, channels...)
@@ -226,7 +229,7 @@ func (f *tableFeed[K, E]) marshalSet(e E) ([]byte, bool) {
 	if err != nil {
 		f.L.Error(
 			"failed to marshal a set",
-			zap.String("channel", f.set.Name),
+			zap.String("channel", f.set.Handle),
 			zap.Error(err),
 		)
 		return nil, false
@@ -238,7 +241,7 @@ func (f *tableFeed[K, E]) marshalSet(e E) ([]byte, bool) {
 func (f *tableFeed[K, E]) checkSet(checks map[string]check, e E, sample []byte) {
 	value, n := telem.UnmarshalVariableSample(sample)
 	if n != len(sample) {
-		f.L.DPanic("a set is not one sample", zap.String("channel", f.set.Name))
+		f.L.DPanic("a set is not one sample", zap.String("channel", f.set.Handle))
 		return
 	}
 	checks[string(value)] = f.cfg.SetCheck(e)
@@ -254,13 +257,16 @@ func (f *tableFeed[K, E]) checkDelete(
 ) {
 	c, ok := checkOf(key)
 	if !ok {
-		f.L.DPanic("a delete has no check", zap.String("channel", f.del.Name))
+		f.L.DPanic("a delete has no check", zap.String("channel", f.del.Handle))
 		return
 	}
 	if f.del.DataType.IsVariable() {
 		value, n := telem.UnmarshalVariableSample(sample)
 		if n != len(sample) {
-			f.L.DPanic("a delete is not one sample", zap.String("channel", f.del.Name))
+			f.L.DPanic(
+				"a delete is not one sample",
+				zap.String("channel", f.del.Handle),
+			)
 			return
 		}
 		sample = value

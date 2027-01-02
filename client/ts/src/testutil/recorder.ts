@@ -81,7 +81,7 @@ export const recordStream = async (
     reading = (async () => {
       try {
         for await (const frame of opened)
-          for (const name of frame.uniqueNames)
+          for (const name of frame.uniquePaths)
             log(`frame ${name} ${describeSamples(frame.get(name))}`);
       } catch (exc) {
         log(`side stream failed: ${String(exc)}`);

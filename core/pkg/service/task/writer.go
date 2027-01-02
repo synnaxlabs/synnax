@@ -228,10 +228,11 @@ func renameStatus(
 // transaction of w, so its commit broadcasts them with the dispatch key of w, then a
 // set of the stored config when storing changed it, such as by filling a default, then
 // a set of the new config hash, then a set of the rack when the edited config moves the
-// task to the rack of its devices. Apply returns the actions it added. Apply returns an
-// error wrapping validate.ErrValidation when an action is a create, the result fails to
-// decode or validate, or the devices of the config sit on more than one rack, and an
-// error wrapping query.ErrNotFound when no task has the key.
+// task to the rack of its devices, then a set of the handle when it follows a new name.
+// Apply returns the actions it added. Apply returns an error wrapping
+// validate.ErrValidation when an action is a create, the result fails to decode or
+// validate, or the devices of the config sit on more than one rack, and an error
+// wrapping query.ErrNotFound when no task has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	added, err := w.apply(ctx, key, acts)
 	if err != nil {
@@ -244,7 +245,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // apply applies the actions to the task with the given key and stores the result. It
 // returns the actions that only the Core computes for an edit of the config: a set of
 // the stored config when storing changed it, such as by filling a default, then a set
-// of the new config hash, then a set of the rack when the task moves to another one.
+// of the new config hash, then a set of the rack when the task moves to another one,
+// then a set of the handle when it follows a new name.
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, error) {
 	var prev Task
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -260,7 +262,8 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err != nil {
 		return nil, err
 	}
-	if err := w.handled.CheckChange(&prev, &next); err != nil {
+	followed, err := w.handled.Follow(ctx, w.tx, &prev, &next)
+	if err != nil {
 		return nil, err
 	}
 	if err := check(next); err != nil {
@@ -276,6 +279,11 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
+	}
+	if followed != "" {
+		added = append(added, NewSetAction(
+			SetPayload{Path: []string{"handle"}, Value: followed},
+		))
 	}
 	if next.Name != prev.Name {
 		if err := renameStatus(ctx, w.status, ResourceID(key), next.Name); err != nil {

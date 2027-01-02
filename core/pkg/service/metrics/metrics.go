@@ -32,13 +32,13 @@ const (
 	kvSizeMetricName = "kv_size_gb"
 )
 
-// metricNames matches the name of each channel that the service of any node keeps.
-var metricNames = regexp.MustCompile(`^sy_node_[0-9]+_metrics_`)
+// metricHandles matches the handle of each channel that the service of any node keeps.
+var metricHandles = regexp.MustCompile(`^sy_node_[0-9]+_metrics_`)
 
 // Keeps reports whether the metrics service of a node keeps ch. It creates its channels
-// by name each time it opens.
+// by handle each time it opens.
 func Keeps(ch channel.Channel) bool {
-	return ch.Project == nil && metricNames.MatchString(ch.Name)
+	return ch.Project == nil && metricHandles.MatchString(ch.Handle)
 }
 
 type metric struct {
@@ -48,7 +48,7 @@ type metric struct {
 
 func (s *Service) createMetrics(namePrefix string) []metric {
 	makeChannel := func(name string) channel.Channel {
-		return channel.Channel{Name: namePrefix + name, DataType: telem.Float32T}
+		return channel.Channel{Handle: namePrefix + name, DataType: telem.Float32T}
 	}
 	metrics := []metric{
 		{
@@ -112,7 +112,7 @@ func createCalculatedMetrics(
 	}
 	c := calculation.Calculation{Expression: fmt.Sprintf(
 		"return %[1]s.%[2]s%[3]s + %[1]s.%[2]s%[4]s",
-		folderName,
+		folderHandle,
 		namePrefix,
 		tsSizeMetricName,
 		kvSizeMetricName,
@@ -120,7 +120,7 @@ func createCalculatedMetrics(
 	_, err = cfg.Calculation.NewWriter(tx).CreateOutput(
 		ctx,
 		&c,
-		channel.Channel{Name: name, Group: g},
+		channel.Channel{Handle: name, Group: g},
 	)
 	return err
 }

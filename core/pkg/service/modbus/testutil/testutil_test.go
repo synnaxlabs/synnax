@@ -46,7 +46,7 @@ var _ = Describe("NewReadTask", func() {
 		node := testutil.NewNode(ctx)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		ch := channel.Channel{
-			Name:     "coil",
+			Handle:   "coil",
 			DataType: telem.Uint8T,
 			Virtual:  true,
 		}

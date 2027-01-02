@@ -11,7 +11,6 @@ package tree
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -105,7 +105,7 @@ func (s *Service) ApplyUngroup(
 	if u.plan, err = s.check(ctx, tx, ungroupChange, u.plan, token); err != nil {
 		return impact.Plan{}, err
 	}
-	if err = s.renameAside(ctx, tx, u.folders); err != nil {
+	if err = s.moveAside(ctx, tx, u.folders); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = s.moveMembers(ctx, tx, u); err != nil {
@@ -292,47 +292,46 @@ func outerParent(
 	return f.Parent, nil, nil
 }
 
-// renameAside renames each of folders in tx to a name made from its key that no sibling
-// and no member of any of folders holds, so that a member of the same name can move
-// into a parent before the ungroup deletes the folders. A name from the key passes the
-// folder name rule when the stored name does not. The names never commit, and the
-// delete of the folders drops the batches of the renames.
-func (s *Service) renameAside(
+// moveAside gives each of folders in tx a handle made from its key that no sibling and
+// no member of any of folders holds, so that a member of the same handle can move into
+// a parent before the ungroup deletes the folders. The handles never commit, and the
+// delete of the folders drops the batches of the changes.
+func (s *Service) moveAside(
 	ctx context.Context,
 	tx gorp.Tx,
 	folders []group.Group,
 ) error {
-	taken := make(set.Set[string])
+	taken := make(set.Set[handle.Handle])
 	for _, f := range folders {
-		if err := s.addNamesNear(ctx, tx, f, taken); err != nil {
+		if err := s.addHandlesNear(ctx, tx, f, taken); err != nil {
 			return err
 		}
 	}
 	w := s.cfg.Group.NewWriter(tx)
 	for _, f := range folders {
-		aside := asideName(f.Key.String(), taken)
+		aside := asideHandle(f.Key, taken)
 		taken.Add(aside)
-		if err := w.Rename(ctx, f.Key, aside); err != nil {
+		if err := w.ChangeHandle(ctx, f.Key, aside); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// addNamesNear adds the names of the folders and channels in the parent of f and in f
-// to names.
-func (s *Service) addNamesNear(
+// addHandlesNear adds the handles of the folders and channels in the parent of f and in
+// f to handles, in the form of handle.Fold.
+func (s *Service) addHandlesNear(
 	ctx context.Context,
 	tx gorp.Tx,
 	f group.Group,
-	names set.Set[string],
+	handles set.Set[handle.Handle],
 ) error {
 	siblings := group.MatchHasParent(false)
 	parent := channel.MatchHasGroup(false)
 	if f.Parent != nil {
 		siblings = group.MatchParents(*f.Parent)
 		if f.Parent.Type != resource.TypeGroup {
-			// A name at the top of a project clashes with a global one.
+			// A handle at the top of a project clashes with a global one.
 			siblings = group.Or(siblings, group.MatchHasParent(false))
 		} else {
 			k, err := group.KeyFromResourceID(*f.Parent)
@@ -351,7 +350,7 @@ func (s *Service) addNamesNear(
 			return err
 		}
 		for _, n := range near {
-			names.Add(n.Name)
+			handles.Add(handle.Fold(n.Handle))
 		}
 	}
 	var channels []channel.Channel
@@ -362,17 +361,17 @@ func (s *Service) addNamesNear(
 		return err
 	}
 	for _, c := range channels {
-		names.Add(c.Name)
+		handles.Add(handle.Fold(c.Handle))
 	}
 	return nil
 }
 
-// asideName returns the first of "name (ungrouping)", "name (ungrouping 2)", and so on
-// that taken does not hold.
-func asideName(name string, taken set.Set[string]) string {
-	aside := name + " (ungrouping)"
+// asideHandle returns the first handle for the folder key that taken does not hold.
+func asideHandle(key group.Key, taken set.Set[handle.Handle]) handle.Handle {
+	base := handle.From("ungrouping "+key.String(), "ungrouping")
+	aside := base
 	for n := 2; taken.Contains(aside); n++ {
-		aside = fmt.Sprintf("%s (ungrouping %d)", name, n)
+		aside = handle.Numbered(base, n)
 	}
 	return aside
 }

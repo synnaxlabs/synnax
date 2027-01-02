@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
@@ -71,7 +71,7 @@ interface BoundProps extends StoredProps {
 
 const Bound = ({ channel: key, ...rest }: BoundProps) => {
   const result = Channel.useResultName({ key });
-  const plan = Impact.useDialog();
+  const { update } = Impact.useRenameChannel();
   const canRename = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   const isPreview = useIsPreview();
   if (isMissing(result))
@@ -91,8 +91,7 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
     );
   const name = result.data ?? "";
   const handleChange = (next: string) => {
-    if (next.length > 0 && next !== name)
-      void plan({ change: impact.renameChannel(key, next), names: [name] });
+    if (next.length > 0 && next !== name) update({ key, name: next });
   };
   return (
     <Input.Item label={rest.label} padHelpText={false}>

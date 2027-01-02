@@ -34,15 +34,15 @@ var _ = Describe("Read time", func() {
 		node = testutil.NewNode(ctx)
 		iteratorSvc, channelSvc, _ = openServices(ctx, node)
 		d1 = &channel.Channel{
-			Name:     "breaker_d1",
+			Handle:   "breaker_d1",
 			DataType: telem.Float32T,
 		}
 		d2 = &channel.Channel{
-			Name:     "breaker_d2",
+			Handle:   "breaker_d2",
 			DataType: telem.Float32T,
 		}
 		beside = &channel.Channel{
-			Name:     "breaker_beside",
+			Handle:   "breaker_beside",
 			DataType: telem.Float32T,
 		}
 		for _, ch := range []*channel.Channel{beside, d1, d2} {
@@ -93,7 +93,7 @@ var _ = Describe("Read time", func() {
 	) {
 		const n = 100_001
 		data := &channel.Channel{
-			Name:     "long_data",
+			Handle:   "long_data",
 			DataType: telem.Float32T,
 		}
 		channeltestutil.Create(ctx, node.DB, channelSvc, data)
@@ -251,7 +251,7 @@ var _ = Describe("Read time", func() {
 	It("Should read the time of two clocks whose series share alignment bounds",
 		func(ctx SpecContext) {
 			data := &channel.Channel{
-				Name:     "other_data",
+				Handle:   "other_data",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, data)
@@ -292,7 +292,7 @@ var _ = Describe("Read time", func() {
 	It("Should read the time of each series of a channel beside a long write",
 		func(ctx SpecContext) {
 			d3 := &channel.Channel{
-				Name:     "long_neighbor",
+				Handle:   "long_neighbor",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, d3)

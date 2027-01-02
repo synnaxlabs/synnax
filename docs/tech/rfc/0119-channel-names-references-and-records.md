@@ -74,8 +74,8 @@ Channel v1 shipped in `core/v0.61.0` and is still the version of `core/v0.62.0`.
 mints the next version with the same lines if one does. Phase 17 added a `rewires` list
 to v2 and to the tombstone, and Phase 43 takes it out of both, in place while no stable
 release holds v2 (§6.14). RFC 0120 Phase 50 builds v3, after index channels stop being
-channels. _(Amended by RFC 0135 §4.2: `name` becomes `handle`, and `description` becomes
-`name`. The stored bytes keep their order and types.)_
+channels. _(Amended by RFC 0135 §4.2: `name` becomes `handle`, a new free text `name`
+comes after it, and `description` stays.)_
 
 | Field         | Bytes         | v1  | v2, Phase 1 | v2, Phase 3 | v2, Phase 10 | v3  |
 | ------------- | ------------- | --- | ----------- | ----------- | ------------ | --- |
@@ -565,9 +565,8 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
   variable or a module member. Any other path gets the quoted form, with `\`, `'`, and
-  line breaks escaped. A quoted token stays quoted. A raw format string cannot hold its
-  own quote, so an edit of a path with that quote is not made there, and the plan notes
-  `format_split` on the holder. Two entries of one key merge into one.
+  line breaks escaped. A quoted token stays quoted. Two entries of one key merge into
+  one.
 - **Text that does not parse**: An edit rewrites its lexer tokens, and the plan notes
   it. An LSP rename of a channel goes through the channel dispatch route, which edits
   stored text this way (§4.11).
@@ -789,10 +788,9 @@ the Core had name validation off.
   `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
   resource ID. A tombstone entry uses the dead channel's ID and carries its path. An
   entry's `notes` are a closed list of what the plan saw in a text holder: `unparsed`,
-  `format_split` (an edit that a raw format string cannot hold), and `bare_rebind` (the
-  name of a deleted or renamed channel in a folder, without its folder). A note never
-  sets the effect, a holder with notes and no edit keeps its text with no choice, and
-  the token holds the notes. Clients show each note in words.
+  and `bare_rebind` (the name of a deleted or renamed channel in a folder, without its
+  folder). A note never sets the effect, a holder with notes and no edit keeps its text
+  with no choice, and the token holds the notes. Clients show each note in words.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The

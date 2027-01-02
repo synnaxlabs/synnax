@@ -179,7 +179,7 @@ describe("video", () => {
       await waitForStreamLive(client.connection);
       await client.channels.delete(gone.key);
       expect((await createTestClient().videos.retrieve(key)).channel).toEqual(gone.key);
-      const live = await createChannel(gone.name);
+      const live = await createChannel(gone.handle);
       await expect
         .poll(() => expectLive(client.videos.watch(key).getCached()).channel)
         .toEqual(live.key);

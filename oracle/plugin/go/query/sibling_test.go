@@ -166,6 +166,35 @@ var _ = Describe("@group namespaced", func() {
 `),
 	)
 
+	It("Should place a record with a handle by its handle", func() {
+		resp := MustGenerate(`
+			import "schemas/group"
+
+			@go output "core/pkg/service/channel"
+
+			Handle string
+
+			Channel struct {
+				key    uint32 {
+					@key
+				}
+				handle Handle
+				name   string
+				group  group.Key? {
+					@group scope channel
+					@group namespaced
+				}
+
+				@resource type "channel"
+				@retrieve
+			}
+		`, "channel", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").
+			ToBeValidGoSource().
+			ToContain("s.Name = string(e.Handle)").
+			ToNotContain("s.Name = e.Name")
+	})
+
 	It("Should take the space from the scope, not the resource type", func() {
 		resp := MustGenerate(`
 			import "schemas/group"

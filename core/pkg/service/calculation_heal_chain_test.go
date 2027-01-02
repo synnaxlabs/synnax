@@ -58,7 +58,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 		dt telem.DataType,
 	) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: dt, Virtual: true, Group: &g.Key}
+		ch := channel.Channel{Handle: name, DataType: dt, Virtual: true, Group: &g.Key}
 		Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
@@ -80,7 +80,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			var err error
 			created, err = layer.Calculation.NewWriter(tx).
-				CreateOutput(ctx, c, channel.Channel{Name: name, Group: &g.Key})
+				CreateOutput(ctx, c, channel.Channel{Handle: name, Group: &g.Key})
 			return err
 		})
 		if err != nil {
@@ -90,7 +90,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 	}
 	// path returns the name by which a calculation reads ch in the folder g.
 	path := func(g group.Group, ch channel.Channel) string {
-		return g.Name + "." + ch.Name
+		return g.Name + "." + ch.Handle
 	}
 	stored := func(ctx SpecContext, key calculation.Key) calculation.Calculation {
 		GinkgoHelper()
@@ -148,14 +148,14 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 		}
 		MustSucceed(createOutput(ctx, &c, UniqueChannelName(), g))
 		del(ctx, a.Key())
-		str := createIn(ctx, g, a.Name, telem.StringT)
+		str := createIn(ctx, g, a.Handle, telem.StringT)
 		Expect(stored(ctx, c.Key).Reads).To(Equal([]channel.Key{str.Key()}))
 		Eventually(failure(ctx, c.Key)).
 			WithTimeout(2 * time.Second).
 			Should(ContainSubstring("cannot use str"))
 		del(ctx, str.Key())
 		Expect(tombstoned(ctx, str.Key())).To(BeTrue())
-		live := createIn(ctx, g, a.Name, telem.Float32T)
+		live := createIn(ctx, g, a.Handle, telem.Float32T)
 		Expect(stored(ctx, c.Key).Reads).To(Equal([]channel.Key{live.Key()}))
 		Eventually(failure(ctx, c.Key)).WithTimeout(2 * time.Second).Should(BeEmpty())
 	})
@@ -196,13 +196,13 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 				next := calculation.Calculation{
 					Expression: fmt.Sprintf("return %s * 3", path(g, x)),
 				}
-				nextOut := MustSucceed(createOutput(ctx, &next, out.Name, g))
+				nextOut := MustSucceed(createOutput(ctx, &next, out.Handle, g))
 				Expect(stored(ctx, reader.Key).Reads).
 					To(ConsistOf(nextOut.Key(), y.Key()))
 				Eventually(failure(ctx, reader.Key)).
 					WithTimeout(2 * time.Second).
-					Should(ContainSubstring(y.Name))
-				liveY := createIn(ctx, g, y.Name, telem.Float32T)
+					Should(ContainSubstring(y.Handle))
+				liveY := createIn(ctx, g, y.Handle, telem.Float32T)
 				Expect(stored(ctx, reader.Key).Reads).
 					To(ConsistOf(nextOut.Key(), liveY.Key()))
 				Eventually(failure(ctx, reader.Key)).
@@ -217,7 +217,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 			loop := calculation.Calculation{
 				Expression: fmt.Sprintf("return %s * 3", path(g, readerOut)),
 			}
-			Expect(createOutput(ctx, &loop, out.Name, g)).Error().To(SatisfyAll(
+			Expect(createOutput(ctx, &loop, out.Handle, g)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("read each other")),
 			))
@@ -241,7 +241,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 		loop := calculation.Calculation{
 			Expression: fmt.Sprintf("return %s > 3", path(g, out)),
 		}
-		Expect(createOutput(ctx, &loop, reset.Name, g)).Error().To(SatisfyAll(
+		Expect(createOutput(ctx, &loop, reset.Handle, g)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("read each other")),
 		))
@@ -268,7 +268,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 				MustSucceed(createOutput(ctx, &bad, UniqueChannelName(), g))
 				del(ctx, a.Key())
 				del(ctx, b.Key())
-				live := createIn(ctx, g, a.Name, telem.Float32T)
+				live := createIn(ctx, g, a.Handle, telem.Float32T)
 				healedOk := stored(ctx, ok.Key)
 				Expect(healedOk.Reads).To(Equal([]channel.Key{live.Key()}))
 				Expect(healedOk.Primary).To(HaveValue(Equal(live.Key())))
@@ -281,7 +281,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 					Should(BeEmpty())
 				Eventually(failure(ctx, bad.Key)).
 					WithTimeout(2 * time.Second).
-					Should(ContainSubstring(b.Name))
+					Should(ContainSubstring(b.Handle))
 			},
 		)
 
@@ -307,7 +307,7 @@ var _ = Describe("Calculation heal across calculations", Ordered, func() {
 			loop := calculation.Calculation{
 				Expression: fmt.Sprintf("return %s > 3", path(g, cycOut)),
 			}
-			Expect(createOutput(ctx, &loop, reset.Name, g)).Error().To(SatisfyAll(
+			Expect(createOutput(ctx, &loop, reset.Handle, g)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("read each other")),
 			))

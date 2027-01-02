@@ -38,7 +38,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 	create := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &stand,
@@ -53,7 +53,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 	) (compiler.AnalysisResult, error) {
 		return compiler.NewAnalyzer(symbols, db).AnalyzeExpression(
 			ctx,
-			channel.Channel{Name: UniqueChannelName(), Virtual: true},
+			channel.Channel{Handle: UniqueChannelName(), Virtual: true},
 			expression,
 			false,
 			nil,
@@ -143,8 +143,8 @@ var _ = Describe("Arc paths", Ordered, func() {
 		Eventually(func(g Gomega) {
 			g.Expect(analyzeError(ctx, resolver.New(svc, db, nil), "return flow_02 * 2")).
 				To(MatchError(SatisfyAll(
-					ContainSubstring(`no channel has the name "flow_02". open it in `+
-						`the editor to see similar names`),
+					ContainSubstring(`no channel has the path "flow_02". open it in `+
+						`the editor to see similar paths`),
 					Not(ContainSubstring("flow_01")),
 				)))
 		}).Should(Succeed())
@@ -158,7 +158,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			g.Expect(analyzeError(ctx, resolver.New(svc, db, nil), "return flow_21 * 2")).
 				To(MatchError(SatisfyAll(
 					ContainSubstring("undefined symbol: flow_21"),
-					ContainSubstring(`channels in folders have the name "flow_21". `+
+					ContainSubstring(`channels in folders have the handle "flow_21". `+
 						`read one by its path`),
 					Not(ContainSubstring(standDir)),
 				)))
@@ -185,7 +185,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			GinkgoHelper()
 			analyzer := compiler.NewAnalyzer(resolver.ByReader(svc, db), db)
 			first := channel.Channel{
-				Name:    UniqueChannelName(),
+				Handle:  UniqueChannelName(),
 				Virtual: true,
 				Group:   &stand,
 			}
@@ -201,11 +201,11 @@ var _ = Describe("Arc paths", Ordered, func() {
 			_, err := analyzer.AnalyzeExpression(
 				ctx,
 				channel.Channel{
-					Name:    UniqueChannelName(),
+					Handle:  UniqueChannelName(),
 					Virtual: true,
 					Group:   &stand,
 				},
-				"return "+reads(first.Name)+" * 2",
+				"return "+reads(first.Handle)+" * 2",
 				false,
 				nil,
 			)

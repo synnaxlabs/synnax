@@ -42,7 +42,7 @@ var _ = Describe("Clash checks", func() {
 		)
 	})
 	virtual := func(name string) channel.Channel {
-		return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		return channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 	}
 	createMany := func(ctx SpecContext, chs []channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -62,24 +62,24 @@ var _ = Describe("Clash checks", func() {
 		return p.Path
 	}
 
-	It("Should refuse a stored channel's name with a UniqueError naming it", func(
+	It("Should refuse a stored channel's handle with a UniqueError naming it", func(
 		ctx SpecContext,
 	) {
 		first := virtual(UniqueChannelName())
 		Expect(createMany(ctx, []channel.Channel{first})).To(Succeed())
 		var stored channel.Channel
-		Expect(svc.NewRetrieve().Where(channel.MatchNames(first.Name)).
+		Expect(svc.NewRetrieve().Where(channel.MatchHandles(first.Handle)).
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		err := createMany(ctx, []channel.Channel{
 			virtual(UniqueChannelName()),
-			virtual(first.Name),
+			virtual(first.Handle),
 		})
-		Expect(pathOf(err)).To(Equal([]string{"1", "name"}))
+		Expect(pathOf(err)).To(Equal([]string{"1", "handle"}))
 		Expect(clashOf(err)).To(Equal(gorp.UniqueError{
-			Space:  "namespace.channel",
+			Space:  "handle.group.channel",
 			Holder: gorp.NewTarget("channel", stored.Key()),
-			Value:  group.Sibling{Name: first.Name},
-			Held:   group.Sibling{Name: first.Name},
+			Value:  group.Sibling{Name: first.Handle},
+			Held:   group.Sibling{Name: first.Handle},
 		}))
 	})
 
@@ -93,8 +93,8 @@ var _ = Describe("Clash checks", func() {
 			virtual(name),
 		})
 		// The request's own check refuses it before Allocate.
-		Expect(pathOf(err)).To(Equal([]string{"2", "name"}))
-		Expect(err).To(MatchError(ContainSubstring("duplicate channel name")))
+		Expect(pathOf(err)).To(Equal([]string{"2", "handle"}))
+		Expect(err).To(MatchError(ContainSubstring("duplicate channel handle")))
 	})
 
 	It("Should refuse a channel named as a folder made earlier in the transaction",

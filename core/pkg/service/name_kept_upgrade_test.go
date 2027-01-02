@@ -23,9 +23,6 @@ import (
 )
 
 var _ = Describe("Kept name upgrade", func() {
-	// A v0.62 Core with name validation off stored this name as sent, not in NFC.
-	const decomposed = "café"
-
 	createIfExists := func(
 		ctx SpecContext,
 		n testutil.Node,
@@ -34,44 +31,25 @@ var _ = Describe("Kept name upgrade", func() {
 	) (channel.Channel, error) {
 		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 		err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch, channel.RetrieveIfNameExists())
+			return svc.NewWriter(tx).Create(ctx, &ch, channel.RetrieveIfExists())
 		})
 		return ch, err
 	}
 
-	It("Should delete a kept v0.62 name by the exact name that it holds",
+	It("Should retrieve the channel of a v0.62 name when a create gives that name",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{decomposed},
+				[]string{"Tank (psi)"},
 				func([]channelv1.Channel) {},
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
-			// The upgrade writes the name in NFC.
-			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("caf\u00E9"))
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Channel.NewWriter(tx).
-					DeleteManyByNames(ctx, []string{decomposed}, false)
-			})).To(Succeed())
-			Expect(l.Channel.NewRetrieve().
-				Where(channel.MatchKeys(stored[0].Key())).
-				Exists(ctx, n.DB)).To(BeFalse())
-		})
-
-	It("Should retrieve a kept v0.62 name when a create sends its NFC form",
-		func(ctx SpecContext) {
-			n := testutil.NewNode(ctx)
-			stored := storeV062(
-				ctx,
-				n,
-				[]string{decomposed},
-				func([]channelv1.Channel) {},
-			)
-			l := MustOpenContext(layer.Open(ctx, n))
-			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "café"))
+			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "Tank (psi)"))
 			Expect(ch.Key()).To(Equal(stored[0].Key()))
+			Expect(ch.Handle).To(Equal("tank_psi"))
+			Expect(ch.Name).To(Equal("Tank (psi)"))
 		})
 
 	It(
@@ -94,7 +72,7 @@ var _ = Describe("Kept name upgrade", func() {
 			Expect(bound).To(BeNumerically(">", stored[0].Key()))
 			l := MustOpenContext(layer.Open(ctx, n))
 			// The upgrade renames no name that its channels hold in two folders.
-			names := namesOf(ctx, n, stored)
+			names := handlesOf(ctx, n, stored)
 			Expect(names[stored[0].Key()]).To(Equal("pt"))
 			Expect(names[bound]).To(Equal("pt"))
 			sym := MustSucceed(resolver.New(l.Channel, n.DB, nil).Resolve(ctx, "pt"))

@@ -25,11 +25,8 @@ import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import {
-  findLastButton,
-  findLastEnabledButton,
-  findModalWithText,
-} from "@/platform/modals/testutil";
+import { changeRowHandle } from "@/platform/handle/testutil";
+import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -50,12 +47,12 @@ const other = createTestClient();
 const ChannelFolder = Group.createTreeItems([Channel.GROUP_MEMBER]).group;
 const CHANNEL_ITEMS = { ...Channel.TREE_ITEMS, group: ChannelFolder };
 
-const createFolder = async (parent?: group.Group, name?: string) =>
+const createFolder = async (parent?: group.Group) =>
   await client.groups.create({
     ...(parent == null
       ? { scope: "channel" }
       : { parent: group.resourceID(parent.key) }),
-    name: name ?? uniqueName("folder"),
+    name: uniqueName("folder"),
   });
 
 /** Creates a channel in folder, or at the top when folder is absent. */
@@ -83,13 +80,6 @@ const awaitReads = async (program: arc.Arc, ch: channel.Channel): Promise<void> 
   await waitFor(async () =>
     expect((await client.arcs.retrieve(program.key)).reads).toEqual([ch.key]),
   );
-
-/** Moves ch into folder, through a plan of what the move changes. */
-const moveInto = async (ch: channel.Channel, folder: group.Group): Promise<void> => {
-  const change = impact.moveChannels([ch.key], folder.key);
-  const { token } = await client.impact.plan(change);
-  await client.impact.apply(change, { token });
-};
 
 const textOf = async (program: arc.Arc, from = client): Promise<string> => {
   const { source } = await from.arcs.retrieve(program.key);
@@ -136,8 +126,10 @@ const shownBy = async (holder: table.Table): Promise<channel.Key | undefined> =>
   return config?.variant === "readout" ? config.channel : undefined;
 };
 
-const nameOf = async (g: group.Group, from = client): Promise<string> =>
-  (await from.groups.retrieve({ key: g.key })).name;
+const uniqueHandle = (prefix: string): string => uniqueName(prefix).toLowerCase();
+
+const handleOf = async (g: group.Group, from = client): Promise<string> =>
+  (await from.groups.retrieve({ key: g.key })).handle;
 
 /** Renders the channel tree with top as its one top folder, and opens top. */
 const renderChannelTree = async (top: group.Group): Promise<void> => {
@@ -157,13 +149,6 @@ const renderChannelTree = async (top: group.Group): Promise<void> => {
   expandTreeRow(top.name);
 };
 
-const renameRow = async (from: string, to: string): Promise<void> => {
-  await findTreeRow(from);
-  await openTreeRowContextMenu(from);
-  fireEvent.click(await screen.findByText("Rename"));
-  commitTextEdit(await awaitTextEditingElement(), to);
-};
-
 /**
  * Waits until the dialog titled title shows. A new modal can draw nothing for its first
  * 300 ms, and a role query skips it then, so the next press reaches a dialog that the
@@ -178,9 +163,9 @@ const countRows = (text: string): number =>
   screen.queryAllByText(text).filter((el) => el.closest("[role='dialog']") == null)
     .length;
 
-/** Renames the folder from the other Console, through a plan of what it changes. */
-const renameFromOther = async (folder: group.Group, name: string): Promise<void> => {
-  const change = impact.renameGroup(folder.key, name);
+/** Gives folder a handle from the other Console, through a plan of what it changes. */
+const changeFromOther = async (folder: group.Group, handle: string): Promise<void> => {
+  const change = impact.editGroup(folder.key, { handle });
   const { token } = await other.impact.plan(change);
   await other.impact.apply(change, { token });
 };
@@ -209,71 +194,85 @@ const pressUngroup = async (folder: group.Group, parent: group.Group) => {
 };
 
 describe("channel folder rename and move checks", () => {
-  it("should show the old name after Cancel when the Core refuses a folder rename", async () => {
+  it("should number the handle of a folder that takes the name of one beside it", async () => {
     const top = await createFolder();
     const folder = await createFolder(top);
     const sibling = await createFolder(top);
-    await createChannel(folder);
+    const ch = await createChannel(folder);
+    const path = pathOf(top.handle, folder.handle, ch.handle);
+    const program = await createProgram(path);
     await renderChannelTree(top);
-    await renameRow(folder.name, sibling.name);
-    await findModalWithText("Failed to rename folder");
-    fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
-    );
     await findTreeRow(folder.name);
-    expect(countRows(sibling.name)).toBe(1);
-    expect(await nameOf(folder, createTestClient())).toBe(folder.name);
-  });
-
-  it("should show the other viewer's name after Cancel of a rename it overtook", async () => {
-    const top = await createFolder();
-    const folder = await createFolder(top);
-    const ch = await createChannel(folder);
-    await createProgram(pathOf(top.name, folder.name, ch.name));
-    await renderChannelTree(top);
-    const mine = uniqueName("mine");
-    const theirs = uniqueName("theirs");
-    await renameRow(folder.name, mine);
-    await findDialog(`Rename folder ${folder.name} to ${mine}`);
-    await findLastEnabledButton("Rename");
-    await renameFromOther(folder, theirs);
-    fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await findTreeRow(theirs);
-    expect(countRows(folder.name)).toBe(0);
-    expect(countRows(mine)).toBe(0);
-    expect(await nameOf(folder, createTestClient())).toBe(theirs);
-  });
-
-  it("should apply the rename and edit the text after another viewer renamed the folder", async () => {
-    const top = await createFolder();
-    const folder = await createFolder(top);
-    const ch = await createChannel(folder);
-    const program = await createProgram(pathOf(top.name, folder.name, ch.name));
-    await renderChannelTree(top);
-    const mine = uniqueName("mine");
-    const theirs = uniqueName("theirs");
-    await renameRow(folder.name, mine);
-    await findDialog(`Rename folder ${folder.name} to ${mine}`);
-    await findLastEnabledButton("Rename");
-    await renameFromOther(folder, theirs);
+    await openTreeRowContextMenu(folder.name);
+    fireEvent.click(await screen.findByText("Rename"));
+    commitTextEdit(await awaitTextEditingElement(), sibling.name);
+    await findDialog(`Rename folder ${folder.name} to ${sibling.name}`);
+    const handle = `${sibling.handle}_2`;
+    await screen.findByText(new RegExp(`The handle becomes ${handle}\\.`));
+    fireEvent.click(await findLastEnabledButton("Rename"));
+    await waitFor(async () => {
+      const stored = await createTestClient().groups.retrieve({ key: folder.key });
+      expect(stored).toMatchObject({ name: sibling.name, handle });
+    });
+    await waitFor(() => expect(countRows(sibling.name)).toBe(2));
     await waitFor(async () =>
-      expect(await textOf(program)).toBe(
-        programText(pathOf(top.name, theirs, ch.name)),
+      expect(await textOf(program, createTestClient())).toBe(
+        programText(pathOf(top.handle, handle, ch.handle)),
       ),
     );
-    fireEvent.click(await findLastEnabledButton("Rename"));
-    await screen.findByText(STALE);
-    expect(await nameOf(folder, createTestClient())).toBe(theirs);
-    fireEvent.click(await findLastEnabledButton("Rename"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(async () => expect(await nameOf(folder)).toBe(mine));
-    await waitFor(async () =>
-      expect(await textOf(program)).toBe(programText(pathOf(top.name, mine, ch.name))),
+  });
+
+  it("should keep the other viewer's handle after Cancel of a change it overtook", async () => {
+    const top = await createFolder();
+    const folder = await createFolder(top);
+    const ch = await createChannel(folder);
+    await createProgram(pathOf(top.handle, folder.handle, ch.handle));
+    await renderChannelTree(top);
+    const mine = uniqueHandle("mine");
+    const theirs = uniqueHandle("theirs");
+    await findTreeRow(folder.name);
+    await changeRowHandle(folder.name, mine);
+    const title = `Change handle of folder ${folder.handle} to ${mine}`;
+    await findDialog(title);
+    await findLastEnabledButton("Change");
+    await changeFromOther(folder, theirs);
+    fireEvent.click(findLastButton("Cancel"));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: title })).toBeNull(),
     );
-    await findTreeRow(mine);
-    expect(countRows(theirs)).toBe(0);
+    expect(await handleOf(folder, createTestClient())).toBe(theirs);
+  });
+
+  it("should change the handle and edit the text after another viewer changed it", async () => {
+    const top = await createFolder();
+    const folder = await createFolder(top);
+    const ch = await createChannel(folder);
+    const program = await createProgram(pathOf(top.handle, folder.handle, ch.handle));
+    await renderChannelTree(top);
+    const mine = uniqueHandle("mine");
+    const theirs = uniqueHandle("theirs");
+    await findTreeRow(folder.name);
+    await changeRowHandle(folder.name, mine);
+    await findDialog(`Change handle of folder ${folder.handle} to ${mine}`);
+    await findLastEnabledButton("Change");
+    await changeFromOther(folder, theirs);
+    await waitFor(async () =>
+      expect(await textOf(program)).toBe(
+        programText(pathOf(top.handle, theirs, ch.handle)),
+      ),
+    );
+    fireEvent.click(await findLastEnabledButton("Change"));
+    await screen.findByText(STALE);
+    expect(await handleOf(folder, createTestClient())).toBe(theirs);
+    fireEvent.click(await findLastEnabledButton("Change"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(async () => expect(await handleOf(folder)).toBe(mine));
+    await waitFor(async () =>
+      expect(await textOf(program)).toBe(
+        programText(pathOf(top.handle, mine, ch.handle)),
+      ),
+    );
+    expect(countRows(folder.name)).toBe(1);
   });
 
   it("should move a dragged folder and channel through two dialogs to the same path", async () => {
@@ -283,9 +282,9 @@ describe("channel folder rename and move checks", () => {
     const inner = await createChannel(folder);
     const ch = await createChannel(top);
     const folderProgram = await createProgram(
-      pathOf(top.name, folder.name, inner.name),
+      pathOf(top.handle, folder.handle, inner.handle),
     );
-    const channelProgram = await createProgram(pathOf(top.name, ch.name));
+    const channelProgram = await createProgram(pathOf(top.handle, ch.handle));
     await renderChannelTree(top);
     await findTreeRow(ch.name);
     await findTreeRow(folder.name);
@@ -307,12 +306,12 @@ describe("channel folder rename and move checks", () => {
     );
     await waitFor(async () =>
       expect(await textOf(folderProgram)).toBe(
-        programText(pathOf(top.name, to.name, folder.name, inner.name)),
+        programText(pathOf(top.handle, to.handle, folder.handle, inner.handle)),
       ),
     );
     await waitFor(async () =>
       expect(await textOf(channelProgram)).toBe(
-        programText(pathOf(top.name, to.name, ch.name)),
+        programText(pathOf(top.handle, to.handle, ch.handle)),
       ),
     );
   });
@@ -323,7 +322,7 @@ describe("channel folder rename and move checks", () => {
     const sub = await createFolder(folder);
     const ch = await createChannel(sub);
     const program = await createProgram(
-      pathOf(parent.name, folder.name, sub.name, ch.name),
+      pathOf(parent.handle, folder.handle, sub.handle, ch.handle),
     );
     await pressUngroup(folder, parent);
     await findDialog(`Delete folder ${folder.name}`);
@@ -334,47 +333,46 @@ describe("channel folder rename and move checks", () => {
     fireEvent.click(await findLastEnabledButton("Delete"));
     await waitFor(async () =>
       expect(await textOf(program)).toBe(
-        programText(pathOf(parent.name, sub.name, ch.name)),
+        programText(pathOf(parent.handle, sub.handle, ch.handle)),
       ),
     );
   });
 
-  it("should keep the deleted channel of a channel rename when Reconnect is cleared", async () => {
+  it("should keep the deleted channel of a changed handle when Reconnect is cleared", async () => {
     const top = await createFolder();
     const name = uniqueName("ch");
     const { deleted, holder } = await createDeleted(top, name);
     const ch = await createChannel(top);
     await renderChannelTree(top);
-    await renameRow(ch.name, name);
-    await findDialog(`Rename channel ${ch.name} to ${name}`);
+    await findTreeRow(ch.name);
+    await changeRowHandle(ch.name, name);
+    const title = `Change handle of channel ${ch.handle} to ${name}`;
+    await findDialog(title);
     const reconnect = await screen.findByRole("checkbox", {
       name: `${holder.name} Reconnect`,
     });
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("dialog", { name: title });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(document.activeElement?.matches("input")).toBe(false);
     await userEvent.keyboard(" ");
     expect(reconnect).toHaveProperty("checked", true);
     fireEvent.click(reconnect);
     await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
-    fireEvent.click(await findLastEnabledButton("Rename"));
+    fireEvent.click(await findLastEnabledButton("Change"));
     await waitFor(async () =>
-      expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      expect((await client.channels.retrieve(ch.key)).handle).toBe(name),
     );
     expect(await shownBy(holder)).toBe(deleted.key);
-    await waitFor(() => expect(countRows(ch.name)).toBe(0));
   });
 
   it("should edit a quoted path to the path that the ungroup gives its channel", async () => {
     const parent = await createFolder();
-    const folder = await createFolder(parent, `rig ${uniqueName("folder")}`);
-    const ch = await createChannel();
-    const program = await createProgram(ch.name);
-    await awaitReads(program, ch);
-    await moveInto(ch, folder);
-    expect(await textOf(program, createTestClient())).toBe(
-      programText(`'${pathOf(parent.name, folder.name, ch.name)}'`),
+    const folder = await createFolder(parent);
+    const ch = await createChannel(folder);
+    const program = await createProgram(
+      `'${pathOf(parent.handle, folder.handle, ch.handle)}'`,
     );
+    await awaitReads(program, ch);
     await pressUngroup(folder, parent);
     await findDialog(`Delete folder ${folder.name}`);
     const edited = await screen.findByRole("region", {
@@ -384,7 +382,7 @@ describe("channel folder rename and move checks", () => {
     fireEvent.click(await findLastEnabledButton("Delete"));
     await waitFor(async () =>
       expect(await textOf(program)).toBe(
-        programText(`'${pathOf(parent.name, ch.name)}'`),
+        programText(`'${pathOf(parent.handle, ch.handle)}'`),
       ),
     );
     await waitFor(async () =>

@@ -91,7 +91,7 @@ describe("channel within", () => {
 
     it("should not walk a group that the caller cannot retrieve, as a path does not", async () => {
       const { top, hidden, low, inTop, inLow, restricted } = await createHiddenMiddle();
-      const path = `${top.name}.${hidden.name}.${low.name}.${inLow.name}`;
+      const path = `${top.handle}.${hidden.handle}.${low.handle}.${inLow.handle}`;
       expect(
         await restricted.channels.retrieve({ where: { path: { eq: path } } }),
       ).toEqual([]);

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"golang.org/x/text/unicode/norm"
@@ -76,7 +77,7 @@ func (p *retirePass) programs(
 		named = make(set.Set[channel.Key])
 		names = resolver.New(p.channels, p.tx, nil)
 		inNFC = lo.SliceToMap(indexes, func(c channel.Channel) (channel.Key, string) {
-			return c.Key(), norm.NFC.String(c.Name)
+			return c.Key(), norm.NFC.String(c.Handle)
 		})
 	)
 	for _, prog := range all {
@@ -223,11 +224,11 @@ func (p *retirePass) convert(
 			return nil, nil, err
 		}
 		if ch.Stays = p.stays.Contains(key); !ch.Stays {
-			name, err := p.channels.NewWriter(p.tx).ExtraName(ctx, key)
+			extra, err := p.channels.NewWriter(p.tx).ExtraHandle(ctx, key)
 			if err != nil {
 				return nil, nil, err
 			}
-			ch.Extra = sibling(ch.Path, name)
+			ch.Extra = sibling(ch.Path, extra)
 		}
 		facts.Channels[key] = ch
 	}
@@ -281,16 +282,16 @@ func (p *retirePass) leaveNames(
 		return false, nil
 	}
 	w := p.channels.NewWriter(p.tx)
-	promised := make(set.Set[string], len(retiring))
+	promised := make(set.Set[channel.Handle], len(retiring))
 	for _, key := range retiring {
-		name, err := w.ExtraName(ctx, key)
+		extra, err := w.ExtraHandle(ctx, key)
 		if err != nil {
 			return false, err
 		}
-		promised.Add(name)
+		promised.Add(handle.Fold(extra))
 	}
 	for key := range stopped {
-		if p.gone[key], err = w.FreeName(ctx, key, promised); err != nil {
+		if p.gone[key], err = w.FreeHandle(ctx, key, promised); err != nil {
 			return false, err
 		}
 		if ch := facts.Channels[key]; ch.Stays {
@@ -302,9 +303,9 @@ func (p *retirePass) leaveNames(
 	return moved, nil
 }
 
-// sibling returns the path of name in the folder of the channel at path.
-func sibling(path, name string) string {
-	return path[:strings.LastIndexByte(path, channel.PathSeparator)+1] + name
+// sibling returns the path of handle in the folder of the channel at path.
+func sibling(path string, handle channel.Handle) string {
+	return path[:strings.LastIndexByte(path, channel.PathSeparator)+1] + handle
 }
 
 // convertAll returns what retired.Convert makes of each of programs under facts.

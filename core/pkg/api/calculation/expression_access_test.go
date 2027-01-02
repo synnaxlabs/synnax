@@ -28,7 +28,7 @@ var _ = Describe("Expression access", func() {
 		func(ctx SpecContext) {
 			u := createUser(ctx)
 			hidden := channel.Channel{
-				Name:     "calc_hidden_wide",
+				Handle:   "calc_hidden_wide",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -43,7 +43,7 @@ var _ = Describe("Expression access", func() {
 					{
 						Calculation: calculation.Calculation{
 							Output:     out.Key(),
-							Expression: "return " + hidden.Name,
+							Expression: "return " + hidden.Handle,
 						},
 					},
 				},
@@ -71,7 +71,7 @@ var _ = Describe("Expression access", func() {
 			)
 			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + visible.Name,
+				Expression: "return " + visible.Handle,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -89,7 +89,7 @@ var _ = Describe("Expression access", func() {
 				Actions: []calculation.Action{
 					calculation.NewSetExpressionAction(
 						calculation.SetExpressionPayload{
-							Expression: "return " + hidden.Name,
+							Expression: "return " + hidden.Handle,
 						},
 					),
 				},

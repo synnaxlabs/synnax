@@ -31,8 +31,7 @@ export const unitParamsZ = z.union([
 
 /**
  * One unit for every channel of a call, such as "psi", or a map or a record of channel
- * to unit. A record makes each key a string, so a key that is also the name of another
- * channel of the call needs a map.
+ * to unit.
  */
 export type UnitParams = z.input<typeof unitParamsZ>;
 
@@ -58,7 +57,6 @@ const textOf = (crude: string): string => {
 
 const keyUnits = async (
   params: UnitParams,
-  lookups: channel.Lookup[],
   payloads: channel.Payload[],
   retrieveChannels: ChannelRetriever,
 ): Promise<KeyedUnits> => {
@@ -67,7 +65,7 @@ const keyUnits = async (
     params instanceof Map
       ? [...params]
       : Object.entries(params).map(([property, unit]) => [
-          lookups.includes(property) ? property : channel.recordLookup(property),
+          channel.recordLookup(property),
           unit,
         ]);
   const found = await retrieveChannels(entries.map(([lookup]) => lookup));
@@ -89,22 +87,19 @@ const keyUnits = async (
 };
 
 /**
- * @param lookups - The channels of the write. A property of a record that holds only
- * digits names one of them by its name first, and is a key otherwise.
- * @param payloads - The channel of each lookup.
+ * @param payloads - The channels of the write.
  * @returns the unit of each key that params names. One unit for every channel leaves
  * out the channels that hold no numbers.
  * @throws {NotFoundError} if params names a channel that does not exist.
- * @throws {ValidationError} if params names a channel that is not in lookups, or if a
+ * @throws {ValidationError} if params names a channel that is not in payloads, or if a
  * unit is empty.
  */
 export const unitsOfWrite = async (
   params: UnitParams,
-  lookups: channel.Lookup[],
   payloads: channel.Payload[],
   retrieveChannels: ChannelRetriever,
 ): Promise<Record<channel.Key, string>> => {
-  const units = await keyUnits(params, lookups, payloads, retrieveChannels);
+  const units = await keyUnits(params, payloads, retrieveChannels);
   if (units instanceof Map) return Object.fromEntries(units);
   if (units === STORED)
     throw new ValidationError(`cannot write samples in the unit "${STORED}"`);
@@ -140,24 +135,19 @@ export class ReadUnits {
   }
 
   /**
-   * @param lookups - The channels of the reader. A property of a record that holds only
-   * digits names one of them by its name first, and is a key otherwise.
-   * @param payloads - The channel of each lookup.
+   * @param payloads - The channels of the reader.
    * @throws {NotFoundError} if params names a channel that does not exist.
-   * @throws {ValidationError} if params names a channel that is not in lookups, if it
+   * @throws {ValidationError} if params names a channel that is not in payloads, if it
    * names "stored" for one channel, or if a unit is empty.
    */
   static async open(
     params: UnitParams | undefined,
-    lookups: channel.Lookup[],
     payloads: channel.Payload[],
     retrieveChannels: ChannelRetriever,
   ): Promise<ReadUnits> {
     return new ReadUnits(
       retrieveChannels,
-      params == null
-        ? undefined
-        : await keyUnits(params, lookups, payloads, retrieveChannels),
+      params == null ? undefined : await keyUnits(params, payloads, retrieveChannels),
     );
   }
 

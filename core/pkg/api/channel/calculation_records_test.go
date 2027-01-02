@@ -68,16 +68,21 @@ var _ = Describe("Calculation records", func() {
 			Channel:     channelSvc,
 			Calculation: layer.Calculation,
 		}.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
-			Expression: fmt.Sprintf("return %s * 2", input.Name),
+			Handle:     UniqueChannelName(),
+			Expression: fmt.Sprintf("return %s * 2", input.Handle),
 		}))
 	}
 	rename := func(ctx SpecContext, key channel.Key) error {
 		_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 			Key: key,
-			Actions: []channel.Action{channel.NewRenameAction(
-				channel.RenamePayload{Name: UniqueChannelName()},
-			)},
+			Actions: []channel.Action{
+				channel.NewSetAction(
+					channel.SetPayload{
+						Path:  []string{"handle"},
+						Value: UniqueChannelName(),
+					},
+				),
+			},
 		})
 		return err
 	}
@@ -100,11 +105,11 @@ var _ = Describe("Calculation records", func() {
 			c := createRecord(ctx, out.Key())
 			Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Name:     out.Name,
+					Handle:   out.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},
-				RetrieveIfNameExists: true,
+				RetrieveIfExists: true,
 			})).Error().To(Succeed())
 			Expect(recordsOf(ctx, out.Key())).To(ConsistOf(c))
 		},
@@ -117,7 +122,7 @@ var _ = Describe("Calculation records", func() {
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			ch := createCalculated(ctx, input)
-			edited := fmt.Sprintf("return %s * 5", input.Name)
+			edited := fmt.Sprintf("return %s * 5", input.Handle)
 			rec := recordsOf(ctx, ch.Key())[0]
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Calculation.NewWriter(tx).Apply(
@@ -171,11 +176,11 @@ var _ = Describe("Calculation records", func() {
 				AuthedCtx(ctx, v),
 				apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Name:     first.Name,
+						Handle:   first.Handle,
 						DataType: first.DataType,
 						Virtual:  true,
 					}},
-					RetrieveIfNameExists: true,
+					RetrieveIfExists: true,
 				},
 			)).Channels[0]
 			Expect(found.Key).To(Equal(first.Key()))

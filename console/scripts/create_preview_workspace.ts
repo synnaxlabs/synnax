@@ -86,17 +86,18 @@ interface Channels {
 }
 
 const retrieveChannels = async (client: Synnax): Promise<Channels> => {
-  const names = ["sample_tank_pt", "sample_press_vlv_state", "sample_vent_vlv_state"];
-  const found = await client.channels.retrieve(names);
-  const key = (name: string): channel.Key => {
-    const ch = found.find((c) => c.name === name);
-    if (ch == null) throw new Error(`Channel ${name} not found. Run create_sample.ts.`);
+  const handles = ["sample_tank_pt", "sample_press_vlv_state", "sample_vent_vlv_state"];
+  const found = await client.channels.retrieve(handles);
+  const key = (handle: string): channel.Key => {
+    const ch = found.find((c) => c.handle === handle);
+    if (ch == null)
+      throw new Error(`Channel ${handle} not found. Run create_sample.ts.`);
     return ch.key;
   };
   return {
-    tankPT: key(names[0]),
-    pressVlv: key(names[1]),
-    ventVlv: key(names[2]),
+    tankPT: key(handles[0]),
+    pressVlv: key(handles[1]),
+    ventVlv: key(handles[2]),
   };
 };
 
@@ -436,7 +437,7 @@ const createArcs = async (client: Synnax): Promise<void> => {
       { name: "tank_pt_bar", dataType: DataType.FLOAT64, virtual: true, group: folder },
       { name: "tank_pt_high", dataType: DataType.UINT8, virtual: true, group: folder },
     ],
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
   // Deleting an Arc deletes its task, which stops the old program.
   await client.arcs.delete([k.bar, k.alarm]);

@@ -26,8 +26,8 @@ an [Arc](/reference/control/arc) expression. Use a calculated channel to:
 ## How calculated channels work
 
 A calculation writes one virtual channel, its output. Each channel has at most one
-calculation. The calculation uses the name and folder of its output. It holds the
-expression, the [operations](#operations), and the list of channels the expression
+calculation. The calculation uses the handle, name, and folder of its output. It holds
+the expression, the [operations](#operations), and the list of channels the expression
 reads.
 
 Synnax computes the output when you read or stream the channel. It does not store the
@@ -92,7 +92,8 @@ output values.
 import synnax as sy
 
 pressure_drop = client.calculations.create(
-    name="filter_pressure_drop",
+    handle="filter_pressure_drop",
+    name="Filter pressure drop",
     description="Pressure difference across the filter",
     expression="return inlet_pressure - outlet_pressure",
 )
@@ -104,8 +105,9 @@ avg_pressure = client.calculations.create(
 )
 ```
 
-With `name`, you can pass a folder key as `group`, a project key as `project`, and text
-as `description`. These properties belong to the output channel.
+Pass a `name`, a `handle`, or both. With no `handle`, the Core makes one from the name.
+You can also pass a folder key as `group`, a project key as `project`, and text as
+`description`. These properties belong to the output channel.
 
   </Fragment>
 
@@ -118,7 +120,8 @@ as `description`. These properties belong to the output channel.
 import { TimeSpan } from "@synnaxlabs/client";
 
 const pressureDrop = await client.calculations.create({
-  name: "filter_pressure_drop",
+  handle: "filter_pressure_drop",
+  name: "Filter pressure drop",
   description: "Pressure difference across the filter",
   expression: "return inlet_pressure - outlet_pressure",
 });
@@ -130,8 +133,9 @@ const avgPressure = await client.calculations.create({
 });
 ```
 
-With `name`, you can pass a folder key as `group`, a project key as `project`, and text
-as `description`. These properties belong to the output channel.
+Pass a `name`, a `handle`, or both. With no `handle`, the Core makes one from the name.
+You can also pass a folder key as `group`, a project key as `project`, and text as
+`description`. These properties belong to the output channel.
 
   </Fragment>
 
@@ -141,8 +145,9 @@ as `description`. These properties belong to the output channel.
 
 In Python and TypeScript, a calculation can also write a virtual channel that exists,
 such as one that plots and schematics already show. Pass the key of the channel as
-`output`, in place of `name`. The channel must be virtual, and it cannot have another
-writer. Synnax keeps the channel's folder, project, and description.
+`output`, in place of `name` and `handle`. The channel must be virtual, and it cannot
+have another writer. Synnax keeps the channel's handle, name, description, folder, and
+project.
 
 <Client.Tabs
   unavailable={{
@@ -302,30 +307,32 @@ await client.calculations.delete(pressureDrop.key);
 
 ## Inputs
 
-The channels that an expression names are its inputs.
+The channels that an expression uses are its inputs.
 
-### Names and paths
+### Handles and paths
 
-Refer to an input by its name, such as `tank_pressure`, or by its path, such as
-`stand_a.tank_pressure`. A name with no `.` finds only the channel of that name at the
-top level. For a channel in a folder, use its path. A path starts at a top-level folder
-and finds only the channel at that path.
+Refer to an input by its handle, such as `tank_pressure`, or by its path, such as
+`stand_a.tank_pressure`. A handle alone finds only the channel of that handle at the top
+level. For a channel in a folder, use its path. A path starts at a top-level folder and
+finds only the channel at that path.
 
 When the output is in a [project](/reference/channels#channels-in-a-project), its
 expression finds the channels of that project and the global channels. A global
 calculation cannot use the channels of a project.
 
-### Rename, move, or delete an input
+### Move or delete an input, or change its handle
 
-When you rename or move an input, or a folder in a path that the expression uses, Synnax
-changes the expression to use the new name or path. Text that cannot use the new path
-keeps the old name, and the calculation shows "Failed to compile calculation". See
-[what a rename changes](/reference/channels/rename-and-delete#what-a-rename-changes).
+When you move an input or change its handle, or do so with a folder in a path that the
+expression uses, Synnax changes the expression to use the new path. Text that cannot use
+the new path keeps the old one, and the calculation shows "Failed to compile
+calculation". See
+[what a new handle changes](/reference/channels/rename-and-delete#what-a-new-handle-changes).
+A new name changes nothing in the expression.
 
 A delete does not change the expression. The calculation stays and shows "Failed to
-compile calculation". A new channel with the same name or path takes the place of the
-input. If the calculation would then fail to compile or read itself, Synnax refuses the
-rename, move, or create of that channel. See [troubleshooting](#refused-channel-path).
+compile calculation". A new channel with the same path takes the place of the input. If
+the calculation would then fail to compile or read itself, Synnax refuses the new
+handle, move, or create of that channel. See [troubleshooting](#refused-channel-path).
 
 ### Pair inputs by sample time
 
@@ -366,7 +373,7 @@ arrive, and only in live data.
 
 ## Write an expression
 
-An expression is the body of an Arc function. Refer to the inputs by name or path, and
+An expression is the body of an Arc function. Refer to the inputs by handle or path, and
 return the value of the calculated channel. An expression can have many statements.
 
 ```arc fragment
@@ -681,7 +688,7 @@ const avgWithStatus = await client.calculations.retrieve({
   </Problem.Cause>
   <Problem.Fix>
     Hover over the icon to see the reason, then correct the expression. The error clears
-    when a channel with the missing name or path exists.
+    when a channel with the missing path exists.
   </Problem.Fix>
 </Problem.Item>
 
@@ -756,7 +763,7 @@ const avgWithStatus = await client.calculations.retrieve({
   </Problem.Cause>
   <Problem.Fix>
     Use a virtual channel that nothing else writes, or create the calculation with a
-    `name`.
+    `name` or a `handle`.
   </Problem.Fix>
 </Problem.Item>
 
@@ -775,12 +782,13 @@ const avgWithStatus = await client.calculations.retrieve({
   ]}
 >
   <Problem.Cause>
-    A rename, move, or create gives a channel the name or path of a deleted input.
+    A new handle, a move, or a create gives a channel the path of a deleted input.
     Synnax compiles each calculation that reads that input again, and a compile fails or
     the calculations read each other.
   </Problem.Cause>
   <Problem.Fix>
-    Edit the expressions that read the deleted input, or give the channel another name.
+    Edit the expressions that read the deleted input, or give the channel another
+    handle.
   </Problem.Fix>
 </Problem.Item>
 

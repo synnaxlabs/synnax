@@ -14,7 +14,12 @@ import { channel } from "@/channel";
 import type { connection } from "@/connection";
 import { enumeration } from "@/enumeration";
 import type { query } from "@/query";
-import { createLinkType, type LinkType, type Targets } from "@/reference/link";
+import {
+  createLinkType,
+  displayName,
+  type LinkType,
+  type Targets,
+} from "@/reference/link";
 import { schematic } from "@/schematic";
 
 /** What a copy of the items of a document carries beside them, for a paste. */
@@ -23,7 +28,7 @@ export interface Carried {
   clusterKey: string;
   /** What replaces each named reference in the items, by the key of the record. */
   inlines: query.Inlines;
-  /** The name of each record that the items link to, by its key. */
+  /** The text that shows each record that the items link to, by its key. */
   names: Record<string, string>;
 }
 
@@ -31,7 +36,7 @@ export interface Carried {
 export interface LeftOut {
   /** What a person calls the record, such as "channel". */
   noun: string;
-  /** The name of the record, or undefined when nothing knows it. */
+  /** The text that shows the record, or undefined when nothing knows it. */
   name?: string;
 }
 
@@ -178,7 +183,9 @@ export class Client implements query.References {
           if (missing && (!type.strong || denied.includes(key))) continue;
           if (target != null && (target.project ?? project) === project) continue;
           map.getOrInsert(refused, type, () => new Set()).add(key);
-          if (!missing) out.push({ noun: type.noun, name: target?.name ?? names[key] });
+          if (missing) continue;
+          const name = target == null ? names[key] : displayName(target);
+          out.push({ noun: type.noun, name });
         }
         return out;
       }),

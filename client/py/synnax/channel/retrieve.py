@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from unicodedata import normalize
 
 from alamos import NOOP, Instrumentation, trace
 from freighter import UnaryClient
@@ -122,10 +121,11 @@ class Retriever:
         if req.project is not None:
             return self.filter(req)
         found = self.filter(req.model_copy(update={"include_path": True}))
-        held = Counter(ch.path for ch in found)
+        # A path finds a channel in any case.
+        held = Counter(ch.path.lower() for ch in found if ch.path is not None)
         for ref in lookups(channels):
-            # The Core reads a path in NFC. Two keys can name channels at one path.
-            if isinstance(ref, str) and held[normalize("NFC", ref)] > 1:
+            # Two keys can name channels at one path.
+            if isinstance(ref, str) and held[ref.lower()] > 1:
                 # The Core writes the error, since it names the project of each channel.
                 self.filter(lookup_request(ref, None))
         if req.include_path:
@@ -133,14 +133,16 @@ class Retriever:
         return [ch.model_copy(update={"path": None}) for ch in found]
 
     @trace("debug")
-    def look_up(self, channels: Params) -> list[Payload]:
+    def look_up(self, channels: Params, *, include_path: bool = False) -> list[Payload]:
         """Looks up the channel of each key and path of channels, in order, a repeat
         included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
-        each string as a path: one with no '.' is the channel of that name at the top
-        level, digits included.
+        each string as a path, in any case: one with no '.' is the channel of that
+        handle at the top level.
 
+        :param include_path: Attaches each channel's path. A channel gets None when the
+            caller cannot see one of its folders.
         :raises NotFoundError: If a lookup finds no channel. For a path, the error names
-            the paths of the channels of its name that the caller can see.
+            the paths of the channels of its handle that the caller can see.
         :raises MultipleFoundError: If several projects hold a channel at a path, and
             the retriever has no project.
         :raises AccessDenied: If channels holds a path, and a lookup finds a channel
@@ -149,8 +151,13 @@ class Retriever:
         refs = lookups(channels)
         keys = [r for r in refs if not isinstance(r, str)]
         if len(keys) < len(refs):
-            return self.filter(lookup_request(refs, self.project_key()))
-        by_key = {ch.key: ch for ch in self.retrieve(keys)}
+            req = lookup_request(refs, self.project_key())
+            return self.filter(req.model_copy(update={"include_path": include_path}))
+        where = list_where(keys)
+        if where is None:
+            return []
+        req = RetrieveRequest(where=where, include_path=include_path)
+        by_key = {ch.key: ch for ch in self.filter(req)}
         missing = [k for k in keys if k not in by_key]
         if len(missing) > 0:
             raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
@@ -175,19 +182,6 @@ class Retriever:
         except NotFoundError:
             # A retrieve leaves out a missing channel, and fails for a missing project.
             return {ref: ch for ref in refs for ch in self.retrieve(ref)}
-
-    @trace("debug")
-    def top_level(self, names: list[str]) -> list[Payload]:
-        """Returns the channels of names that are in no group. A name that finds no
-        channel, or one that the caller cannot retrieve, returns no channel.
-        """
-        # A name with no '.' is the path of a channel in no group. The Core fails a
-        # request that names a channel that the caller cannot retrieve, but inside an
-        # and it leaves the channel out.
-        at_top = Where(path=filter.Set[str](in_=names))
-        return self.filter(
-            RetrieveRequest(where=Where(and_=[at_top]), project=self.project_key())
-        )
 
     @trace("debug")
     def filter(self, req: RetrieveRequest) -> list[Payload]:

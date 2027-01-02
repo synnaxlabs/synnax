@@ -349,19 +349,19 @@ export class Writer {
     data: CrudeSamples[],
   ): Promise<void>;
   async write(
-    frame: CrudeFrame | Record<channel.Key | channel.Name, CrudeSamples>,
+    frame: CrudeFrame | Record<channel.Key | channel.Path, CrudeSamples>,
   ): Promise<void>;
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | channel.Path, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void>;
 
   /**
    * Writes data to the channels of the writer.
    *
-   * @param channelsOrData - A channel, its key, or its name, or a list of them, with
-   * their data in `series`. Otherwise, a frame or a record of channel keys or names to
+   * @param channelsOrData - A channel, its key, or its path, or a list of them, with
+   * their data in `series`. Otherwise, a frame or a record of channel keys or paths to
    * series. `time` holds the time of the samples, and is never a channel. The data must
    * follow these rules:
    *
@@ -387,7 +387,7 @@ export class Writer {
    */
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | channel.Path, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
     if (this.endErr != null) throw this.endErr;
@@ -412,7 +412,7 @@ export class Writer {
     });
     const channels =
       parsed.properties != null
-        ? this.adapter.recordLookups(parsed.properties)
+        ? parsed.properties.map(channel.recordLookup)
         : parsed.channels;
     const config = {
       keys: await this.adapter.adaptParams(channels),

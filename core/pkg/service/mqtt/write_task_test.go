@@ -618,7 +618,7 @@ var _ = Describe("Write task", func() {
 					g.Expect(stat.Message).
 						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands$`))
 					g.Expect(stat.Description).To(HavePrefix(
-						"Command for target plant/type: channel " + ch.Name + ": ",
+						"Command for target plant/type: channel " + ch.Handle + ": ",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
@@ -973,7 +973,7 @@ var _ = Describe("Write task", func() {
 			Entry("a channel that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					missing := channel.Channel{
-						Name:     "missing",
+						Handle:   "missing",
 						DataType: telem.Float64T,
 					}
 					return writeConfig(dev, valueTarget(ctx, "plant/x", missing)),

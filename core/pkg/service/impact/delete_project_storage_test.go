@@ -63,12 +63,12 @@ var _ = Describe("Samples of a deleted project", func() {
 				return err
 			}
 			top = channel.Channel{
-				Name:     "pt_01",
+				Handle:   "pt_01",
 				DataType: telem.Float64T,
 				Project:  &stand.Key,
 			}
 			inFolder = channel.Channel{
-				Name:     "pt_02",
+				Handle:   "pt_02",
 				DataType: telem.Float64T,
 				Group:    &folder.Key,
 			}

@@ -440,7 +440,7 @@ var _ = Describe("ImEx", func() {
 			importRetired = func(a arc.Arc) (arc.RetiredIndexes, error) {
 				got = a.Base().Name
 				return arc.RetiredIndexes{
-					Names: []channel.Channel{{Name: "gone_time", RawKey: 1 << 19}},
+					Names: []channel.Channel{{Handle: "gone_time", RawKey: 1 << 19}},
 					Convert: func(_ context.Context, a *arc.Arc) error {
 						b := a.Base()
 						b.Name = "converted"

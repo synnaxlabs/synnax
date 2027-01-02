@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,12 +34,16 @@ export const useMoveToFolder = (): ((
       onMoved?.();
       return;
     }
-    const what = moved.length === 1 ? moved[0].name : `${moved.length} channels`;
+    const what =
+      moved.length === 1 ? channel.displayName(moved[0]) : `${moved.length} channels`;
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const chain = folder == null ? [] : await retrieveChain(client, folder);
       const isMoved = await move({
-        items: moved.map((ch) => ({ id: channel.resourceID(ch.key), name: ch.name })),
+        items: moved.map((ch) => ({
+          id: channel.resourceID(ch.key),
+          name: channel.displayName(ch),
+        })),
         into: chain.map((g) => ({ id: group.resourceID(g.key), name: g.name })),
       });
       if (isMoved) onMoved?.();

@@ -9,7 +9,7 @@
 
 import "@/channel/Select.css";
 
-import type { channel } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -41,7 +41,7 @@ const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | nul
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon />
       <Select.ItemName itemKey={itemKey} className={CSS.BE("channel", "name")}>
-        {item?.name}
+        {item == null ? undefined : channel.displayName(item)}
       </Select.ItemName>
       {item != null && (
         <MatchedPoint channel={item} term={term}>
@@ -70,6 +70,9 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
   return <Resolved />;
 };
 
+const getTriggerName = (entry: unknown): string | undefined =>
+  isChannel(entry) ? channel.displayName(entry) : undefined;
+
 const renderTriggerFolder = (entry: unknown): ReactNode =>
   isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
@@ -97,6 +100,7 @@ const withDefaults = <P extends { className?: string }>(
   props?: P,
 ) => ({
   renderIcon: renderTriggerIcon,
+  getName: getTriggerName,
   renderHaulPreview,
   canDropItem: ({ key }: Haul.Item) => matches(key as channel.Key) !== false,
   ...props,

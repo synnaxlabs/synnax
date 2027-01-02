@@ -54,7 +54,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 			kv:   vfs.NewCrashableMem(),
 			times: []channel.Channel{
 				index,
-				{Name: "marks", DataType: telem.TimestampT},
+				{Handle: "marks", DataType: telem.TimestampT},
 			},
 		}
 		first := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -116,7 +116,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 		)
 	}
 
-	stored := channel.Channel{Name: "lonely_time", DataType: telem.TimestampT}
+	stored := channel.Channel{Handle: "lonely_time", DataType: telem.TimestampT}
 
 	It("Should delete a stored one with its directory", func(ctx SpecContext) {
 		l, n, key := upgrade(ctx, stored, false, nil, nil)
@@ -128,7 +128,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 	})
 	It("Should delete a free virtual one", func(ctx SpecContext) {
 		l, n, key := upgrade(ctx, channel.Channel{
-			Name:     "free_time",
+			Handle:   "free_time",
 			RawKey:   channel.FreeKey,
 			DataType: telem.TimestampT,
 			Virtual:  true,

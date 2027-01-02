@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -69,7 +68,7 @@ func OpenSignals(ctx context.Context) *Signals {
 	node := disttestutil.NewNode(ctx)
 	groups := testutil.MustOpen(group.OpenService(
 		ctx,
-		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		group.ServiceConfig{DB: node.DB},
 	))
 	testutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	stat := testutil.MustOpen(
@@ -163,7 +162,7 @@ func (s *Signals) OpenStreamer(
 	ginkgo.GinkgoHelper()
 	var ch channel.Channel
 	gomega.Expect(s.Channel.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchHandles(name)).
 		Entry(&ch).
 		Exec(ctx, s.Node.DB)).To(gomega.Succeed())
 	return OpenStreamer(ctx, s.Framer, ch.Key())
@@ -256,7 +255,14 @@ func ExpectDispatchedActions(
 	gomega.Consistently(acts.Outlet(), 500*time.Millisecond).
 		ShouldNot(gomega.Receive())
 	gomega.Expect(rename("Renamed")).To(gomega.Succeed())
-	applied := ReceiveJSON[batch](acts)
+	// The batch of a handle that follows the name can come in the same frame.
+	var res framer.StreamerResponse
+	gomega.Eventually(acts.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
+	var applied batch
+	for sample := range telemtestutil.SeriesAt(res.Frame, 0).Samples() {
+		gomega.Expect(json.Unmarshal(sample, &applied)).To(gomega.Succeed())
+		break
+	}
 	gomega.Expect(applied.Key).To(gomega.Equal(key))
 	gomega.Expect(applied.DispatchKey).To(gomega.Equal("dk-1"))
 }

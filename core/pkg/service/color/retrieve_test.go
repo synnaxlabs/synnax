@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -40,7 +39,7 @@ var _ = Describe("Retrieve", func() {
 		groups = MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc = MustOpen(

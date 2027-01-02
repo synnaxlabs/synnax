@@ -169,7 +169,7 @@ func retrieveChannel(ctx context.Context, name string) channel.Channel {
 	GinkgoHelper()
 	var ch channel.Channel
 	Expect(channelSvc.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchHandles(name)).
 		Entry(&ch).
 		Exec(ctx, db),
 	).To(Succeed())

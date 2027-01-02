@@ -113,13 +113,13 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			output, namesake := stored[1].Key(), stored[2].Key()
 			Expect(namesake).To(BeNumerically(">", output))
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
+			Expect(handlesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "plain",
 				output:          "doubled",
 				namesake:        "doubled",
 			}))
 			Expect(l.Channel.NewRetrieve().
-				Where(channel.MatchNames("doubled_time")).
+				Where(channel.MatchHandles("doubled_time")).
 				Count(ctx, n.DB)).To(BeZero())
 		},
 	)

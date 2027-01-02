@@ -54,7 +54,7 @@ func (c Channel) Distribution() channel.Channel {
 	}
 	return channel.Channel{
 		RawKey:   c.RawKey,
-		Name:     c.Name,
+		Name:     c.Handle,
 		DataType: c.DataType,
 		Virtual:  c.Virtual,
 		Unit:     uint16(c.Unit),
@@ -71,7 +71,7 @@ func (c Channel) Equals(other Channel, exclude ...string) bool {
 		equal bool
 	}{
 		{"Key", c.RawKey == other.RawKey},
-		{"Name", c.Name == other.Name},
+		{"Handle", c.Handle == other.Handle},
 		{"DataType", c.DataType == other.DataType},
 		{"Virtual", c.Virtual == other.Virtual},
 	}
@@ -86,8 +86,8 @@ func (c Channel) Equals(other Channel, exclude ...string) bool {
 // String implements stringer, returning a nicely formatted string representation of the
 // Channel.
 func (c Channel) String() string {
-	if c.Name != "" {
-		return fmt.Sprintf("[%s]<%d>", c.Name, c.RawKey)
+	if c.Handle != "" {
+		return fmt.Sprintf("[%s]<%d>", c.Handle, c.RawKey)
 	}
 	return fmt.Sprintf("<%d>", c.RawKey)
 }
@@ -102,6 +102,7 @@ const payloadSize = 11
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey
+	p["handle"] = c.Handle
 	p["name"] = c.Name
 	p["data_type"] = c.DataType
 	p["virtual"] = c.Virtual

@@ -43,7 +43,7 @@ var _ = Describe("Resources", func() {
 	create := func(ctx SpecContext, name string) calculation.Key {
 		GinkgoHelper()
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: "return 1",
 		}))
 		return MustSucceed(creator.CalculationOf(ctx, out.Key())).Key
@@ -61,6 +61,28 @@ var _ = Describe("Resources", func() {
 					ID:   calculation.ResourceID(valve),
 					Name: "valve_rate",
 				},
+			))
+		})
+
+		It("Should show the name of an output that has one", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Handle:     "pump_rate",
+				Expression: "return 1",
+			}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := creator.Channel.NewWriter(tx).Apply(
+					ctx,
+					out.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path: []string{"name"}, Value: "Pump rate (rpm)",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			calc := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+			id := calculation.ResourceID(calc.Key)
+			Expect(provider.Retrieve(ctx, node.DB, []resource.ID{id})).To(Equal(
+				[]resource.Resource{{ID: id, Name: "Pump rate (rpm)"}},
 			))
 		})
 

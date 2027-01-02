@@ -64,7 +64,7 @@ const createDeletedKey = async (folder: group.Group): Promise<channel.Key> => {
 };
 
 const pathOf = (folder: group.Group, ch: channel.Channel): string =>
-  `${folder.name}.${ch.name}`;
+  `${folder.handle}.${ch.handle}`;
 
 /** Returns the text of a log file whose entries link links, raw keys or paths. */
 const logFile = (links: (channel.Key | string)[]): string =>
@@ -265,7 +265,7 @@ describe("import through the change dialog", () => {
     const ch = await createChannel(folder);
     await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([ch.key]) }]);
     await findImportDialog("Keys.json");
-    const rename = impact.renameChannel(ch.key, uniqueName("ch"));
+    const rename = impact.editChannel(ch.key, { handle: uniqueName("ch") });
     const { token } = await client.impact.plan(rename);
     await client.impact.apply(rename, { token });
     fireEvent.click(findLastButton("Import"));
@@ -603,7 +603,7 @@ describe("import through the change dialog, under faults", () => {
 
   it("should keep Remove all after another Console renames a channel", async () => {
     const { proj, a } = await pickAndRemoveAll();
-    const rename = impact.renameChannel(a.key, uniqueName("ch"));
+    const rename = impact.editChannel(a.key, { handle: uniqueName("ch") });
     const { token } = await other.impact.plan(rename);
     await other.impact.apply(rename, { token });
     fireEvent.click(findLastButton("Import"));

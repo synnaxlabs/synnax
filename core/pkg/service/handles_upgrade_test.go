@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -181,7 +181,7 @@ var _ = Describe("Handles of an older release", func() {
 		Expect(handles).To(Equal(map[string]string{
 			"Tank_Lib":      "Tank_Lib",
 			"Tank":          "Tank",
-			"Fill the tank": "Fill_the_tank",
+			"Fill the tank": "fill_the_tank",
 		}))
 	})
 
@@ -224,7 +224,7 @@ var _ = Describe("Handles of an older release", func() {
 					handles[a.Base().Name] = a.Base().Handle
 				}
 				Expect(handles).To(Equal(map[string]string{
-					first: "Pump", second: "Pump_1",
+					first: "pump", second: "pump_1",
 				}))
 			})
 		},

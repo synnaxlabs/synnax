@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -99,18 +100,18 @@ func (b *builtinSet) keys() []Key {
 // work through Writer.Declare.
 func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 
-// Declare finds the channel named ch.Name at the top level or creates ch there, and
-// makes its key a built-in channel when the transaction commits. A channel of that name
-// at the top level, with the data type and virtual flag of ch, becomes the built-in,
-// unless the holder of one of its uses computes it. Otherwise Declare renames that
-// channel with the first free suffix (_2, _3) and writes a warning status for it.
-// Before it creates ch, it takes the name from each other holder, as Vacate does.
+// Declare finds the channel with the handle of ch at the top level or creates ch there,
+// and makes its key a built-in channel when the transaction commits. A channel of that
+// handle at the top level, with the data type and virtual flag of ch, becomes the
+// built-in, unless the holder of one of its uses computes it. Otherwise Declare gives
+// that channel the first free suffix (_2, _3) and writes a warning status for it.
+// Before it creates ch, it takes the handle from each other holder, as Vacate does.
 // Declare fills ch with the stored channel. It returns an error when another built-in
-// holds the name.
+// holds the handle.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
-		Where(MatchSiblings(group.Sibling{Name: ch.Name})).
+		Where(MatchSiblings(group.Sibling{Name: ch.Handle})).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -134,17 +135,17 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if w.svc.IsBuiltin(h.Key()) {
 			return errors.Newf(
 				"built-in channel %q has another data type or virtual flag",
-				h.Name,
+				h.Handle,
 			)
 		}
-		if err := w.renameHolder(ctx, h, builtinNeed); err != nil {
+		if err := w.moveHolder(ctx, h, builtinNeed); err != nil {
 			return err
 		}
 	}
 	if match >= 0 {
 		*ch = holders[match]
 	} else {
-		if err := w.Vacate(ctx, ch.Name, builtinNeed); err != nil {
+		if err := w.Vacate(ctx, ch.Handle, builtinNeed); err != nil {
 			return err
 		}
 		if err := w.Create(ctx, ch, func(o *createOptions) {
@@ -181,11 +182,11 @@ func (w Writer) addBuiltin(key Key) {
 	})
 }
 
-// RenameBuiltin renames the virtual channel named from at the top level to next, so a
-// built-in channel that changes its name keeps its key. Before it renames, it takes
-// next from each other holder, as Vacate does. It does nothing when no virtual channel
-// named from exists at the top level. Call it before Declare declares next.
-func (w Writer) RenameBuiltin(ctx context.Context, from, next string) error {
+// ChangeBuiltinHandle gives the virtual channel with the handle from at the top level
+// the handle next, so a built-in channel that changes its handle keeps its key. First
+// it takes next from each other holder, as Vacate does. It does nothing when no virtual
+// channel at the top level has the handle from. Call it before Declare declares next.
+func (w Writer) ChangeBuiltinHandle(ctx context.Context, from, next Handle) error {
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
 		Where(MatchSiblings(group.Sibling{Name: from})).
@@ -200,7 +201,7 @@ func (w Writer) RenameBuiltin(ctx context.Context, from, next string) error {
 	if err := w.Vacate(ctx, next, builtinNeed); err != nil {
 		return err
 	}
-	return w.Rename(ctx, holders[old].Key(), next, true)
+	return w.ChangeHandle(ctx, holders[old].Key(), next, true)
 }
 
 // computed reports whether the holder of a use of the channel with key computes it.
@@ -215,17 +216,17 @@ func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
 	return slices.ContainsFunc(uses[0], w.svc.cfg.Computes), nil
 }
 
-// builtinNeed says in a warning status that a built-in channel needs a name.
+// builtinNeed says in a warning status that a built-in channel needs a handle.
 const builtinNeed = "a built-in channel"
 
-// Vacate renames each channel and each channel folder that refuses name to a new record
-// of the top of Global: one at that top, or at the top of a project. Each stays in its
-// place and gets the first free suffix (_2, _3). Vacate writes a warning status for
-// each, which says what the Core needs the name for: need, such as "its metrics
-// folder". It returns an error when a built-in channel holds name.
-func (w Writer) Vacate(ctx context.Context, name, need string) error {
+// Vacate gives another handle to each channel and each channel folder that refuses h to
+// a new record of the top of Global: one at that top, or at the top of a project. Each
+// stays in its place and gets the first free suffix (_2, _3). Vacate writes a warning
+// status for each, which says what the Core needs the handle for: need, such as "its
+// metrics folder". It returns an error when a built-in channel holds h.
+func (w Writer) Vacate(ctx context.Context, h Handle, need string) error {
 	clashes, err := w.svc.indexes.sibling.Clashes(
-		ctx, w.tx, group.Sibling{Name: normalizeName(name)},
+		ctx, w.tx, group.Sibling{Name: h},
 	)
 	if err != nil {
 		return err
@@ -237,9 +238,9 @@ func (w Writer) Vacate(ctx context.Context, name, need string) error {
 		}
 		switch clash.Holder.Table {
 		case string(resource.TypeGroup):
-			err = w.renameFolder(ctx, clash.Holder.Key, place, need)
+			err = w.moveFolder(ctx, clash.Holder.Key, place, need)
 		case tableName:
-			err = w.renameHolderAt(ctx, clash.Holder.Key, need)
+			err = w.moveHolderAt(ctx, clash.Holder.Key, need)
 		}
 		if err != nil {
 			return err
@@ -248,9 +249,9 @@ func (w Writer) Vacate(ctx context.Context, name, need string) error {
 	return nil
 }
 
-// renameHolderAt renames the channel with key, in its text form, as renameHolder does,
-// and returns an error for a built-in channel.
-func (w Writer) renameHolderAt(ctx context.Context, key, need string) error {
+// moveHolderAt changes the handle of the channel with key, in its text form, as
+// moveHolder does, and returns an error for a built-in channel.
+func (w Writer) moveHolderAt(ctx context.Context, key, need string) error {
 	k, err := ParseKey(key)
 	if err != nil {
 		return err
@@ -263,30 +264,30 @@ func (w Writer) renameHolderAt(ctx context.Context, key, need string) error {
 		return err
 	}
 	if w.svc.IsBuiltin(k) {
-		return errors.Newf("built-in channel %q holds the name", h.Name)
+		return errors.Newf("built-in channel %q holds the handle", h.Handle)
 	}
-	return w.renameHolder(ctx, h, need)
+	return w.moveHolder(ctx, h, need)
 }
 
-// renameHolder renames h, a channel that holds a name that the Core needs for need,
-// with the first free suffix and writes a warning status that says so.
-func (w Writer) renameHolder(ctx context.Context, h Channel, need string) error {
-	name, err := w.svc.freeName(ctx, w.tx, placeOf(h), nil)
+// moveHolder gives h, a channel that has a handle that the Core needs for need, the
+// first free suffix, and writes a warning status that says so.
+func (w Writer) moveHolder(ctx context.Context, h Channel, need string) error {
+	next, err := w.svc.freeHandle(ctx, w.tx, placeOf(h), nil)
 	if err != nil {
 		return err
 	}
-	if err := w.Rename(ctx, h.Key(), name, false); err != nil {
+	if err := w.ChangeHandle(ctx, h.Key(), next, false); err != nil {
 		return err
 	}
-	return w.warnRenamed(ctx, "channel", h.Name, name, need, fmt.Sprintf(
+	return w.warnMoved(ctx, "channel", h.Handle, next, need, fmt.Sprintf(
 		"Update each calculation, Arc program, and script that names %s.",
-		h.Name,
+		h.Handle,
 	))
 }
 
-// renameFolder renames the channel folder with key, in its text form, which holds
-// place, with the first free suffix and writes a warning status that says so.
-func (w Writer) renameFolder(
+// moveFolder gives the channel folder with key, in its text form, which holds place,
+// the first free suffix, and writes a warning status that says so.
+func (w Writer) moveFolder(
 	ctx context.Context,
 	key string,
 	place group.Sibling,
@@ -296,40 +297,39 @@ func (w Writer) renameFolder(
 	if err != nil {
 		return err
 	}
-	name, err := w.svc.freeName(ctx, w.tx, place, nil)
+	next, err := w.svc.freeHandle(ctx, w.tx, place, nil)
 	if err != nil {
 		return err
 	}
-	if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, k, name); err != nil {
+	if err = w.svc.cfg.Group.NewWriter(w.tx).ChangeHandle(ctx, k, next); err != nil {
 		return err
 	}
-	return w.warnRenamed(
+	return w.warnMoved(
 		ctx,
 		"folder",
 		place.Name,
-		name,
+		next,
 		need,
 		"Update each calculation, Arc program, and script that names a channel in the "+
 			"folder by its path.",
 	)
 }
 
-// warnRenamed writes the warning status that says the Core renamed the channel or
-// folder from to next, because the Core needs the name from for need, and then todo.
-func (w Writer) warnRenamed(
+// warnMoved writes the warning status that says the Core changed the handle of the
+// channel or folder from to next, because the Core needs from for need, and then todo.
+func (w Writer) warnMoved(
 	ctx context.Context,
 	noun, from, next, need, todo string,
 ) error {
 	return w.svc.cfg.Status.NewWriter(w.tx).Set(ctx, &status.Status[any]{
 		Name:    next,
 		Variant: status.VariantWarning,
-		Message: "Renamed " + noun,
+		Message: "Changed handle of " + noun,
 		Description: fmt.Sprintf(
-			"The Core needs the name %s for %s, so the %s %s is now %s. %s",
+			"The Core needs the handle %s for %s, so the handle of the %s is now %s. %s",
 			from,
 			need,
 			noun,
-			from,
 			next,
 			todo,
 		),
@@ -337,18 +337,19 @@ func (w Writer) warnRenamed(
 	})
 }
 
-// freeName returns the name of place with the first suffix (_2, _3) that promised does
-// not hold, and that no channel, folder, or tombstone keeps from place.
-func (s *Service) freeName(
+// freeHandle returns the handle of place with the first number, from 2, that promised
+// does not hold, and that no channel, folder, or tombstone keeps from place. promised
+// holds handles in the form of handle.Fold.
+func (s *Service) freeHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	place group.Sibling,
-	promised set.Set[string],
-) (string, error) {
-	name := place.Name
+	promised set.Set[Handle],
+) (Handle, error) {
+	base := place.Name
 	for i := 2; ; i++ {
-		place.Name = fmt.Sprintf("%s_%d", name, i)
-		if promised.Contains(place.Name) {
+		place.Name = handle.Numbered(base, i)
+		if promised.Contains(handle.Fold(place.Name)) {
 			continue
 		}
 		if held, err := s.placeHeld(ctx, snap, place); err != nil || !held {
@@ -364,7 +365,6 @@ func (s *Service) placeHeld(
 	snap gorp.Snapshot,
 	place group.Sibling,
 ) (bool, error) {
-	place.Name = normalizeName(place.Name)
 	clashes, err := s.indexes.sibling.Clashes(ctx, snap, place)
 	if err != nil || len(clashes) > 0 {
 		return len(clashes) > 0, err

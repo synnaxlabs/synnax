@@ -225,11 +225,7 @@ func findScopeAt(
 	if symbols == nil {
 		return nil
 	}
-	astPos := pos
-	if isBlock && pos.Line == 0 {
-		astPos.Character++
-	}
-	at := fromProtocol(astPos)
+	at := fromProtocol(astPosition(isBlock, pos))
 	return symbol.ScopeAt(symbols, at.Line, at.Col)
 }
 
@@ -349,11 +345,14 @@ func channelReads(
 				continue
 			}
 			start := diagnostics.TokenStart(t)
-			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
-				ctx,
-				parser.Name{Head: name, Callee: text.CalleeAt(tokens, i)},
-				symbol.WithoutUsageTracking,
-			)
+			scope := findScopeAt(analysis.Symbols, block, start)
+			at := parser.Name{Head: name, Callee: text.CalleeAt(tokens, i)}
+			sym, err := scope.ResolveName(ctx, at, symbol.WithoutUsageTracking)
+			// A read above a local of the name reads what the scopes above hold.
+			for err == nil && declaredBelow(sym, block, start) {
+				sym, err = sym.Parent.Parent.
+					ResolveName(ctx, at, symbol.WithoutUsageTracking)
+			}
 			if err == nil && sym.Kind == symbol.KindChannel {
 				ranges = append(
 					ranges,
@@ -363,6 +362,28 @@ func channelReads(
 		}
 	}
 	return ranges
+}
+
+// declaredBelow reports whether sym is a local variable whose declaration comes after
+// pos in the document.
+func declaredBelow(sym *symbol.Symbol, isBlock bool, pos protocol.Position) bool {
+	if !sym.IsValueVariable() || sym.AST == nil || sym.Parent == nil ||
+		sym.Parent.Parent == nil {
+		return false
+	}
+	declared := diagnostics.TokenStart(sym.AST.GetStart())
+	at := astPosition(isBlock, pos)
+	return declared.Line > at.Line ||
+		declared.Line == at.Line && declared.Character > at.Character
+}
+
+// astPosition returns the position in the parsed text of pos in the document. A block
+// parses inside a brace, which moves its first line by one character.
+func astPosition(isBlock bool, pos protocol.Position) protocol.Position {
+	if isBlock && pos.Line == 0 {
+		pos.Character++
+	}
+	return pos
 }
 
 // calleeAt reports whether a call follows the name that holds pos.

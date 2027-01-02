@@ -174,9 +174,7 @@ const listMembers = (client: Synnax, key: group.Key): Tree.Source[] => [
     { parents: [group.resourceID(key)] },
     Tree.toResource("group"),
   ),
-  Tree.createSource(client.channels, { where: { groups: [key] } }, (ch) =>
-    Tree.toResource("channel")(ch.payload),
-  ),
+  Channel.createTreeSource(client, { where: { groups: [key] } }),
 ];
 
 /** The items of a tree and the lister of its root. */

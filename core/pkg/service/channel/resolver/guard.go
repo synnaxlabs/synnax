@@ -121,7 +121,7 @@ func heldChannels(
 	for i, path := range channel.PathTexts(paths) {
 		held[i] = heldChannel{
 			key:  found[i].Key(),
-			name: found[i].Name,
+			name: found[i].Handle,
 			path: path,
 			visible: allowed == nil ||
 				(allowed(found[i].ResourceID()) && paths[i].Visible(allowed)),

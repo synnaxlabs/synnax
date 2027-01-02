@@ -124,7 +124,7 @@ var _ = Describe(
 					},
 				} {
 					cfg := calctestutil.Calculation{
-						Name:       c.name,
+						Handle:     c.name,
 						DataType:   telem.Float32T,
 						Expression: "return " + c.expression,
 						Operations: c.operations,

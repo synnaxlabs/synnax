@@ -84,7 +84,7 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
       const restricted = connect(username, password);
       const request = { where: { key: { in: [ch.key] } }, includePath: true };
       const before = mustAt(await restricted.channels.retrieve(request), 0);
-      expect(before.path).toEqual(`${folder.name}.${ch.name}`);
+      expect(before.path).toEqual(`${folder.handle}.${ch.handle}`);
       const hidden = await createFolder();
       await root.groups.setParent(folder.key, group.resourceID(hidden.key));
       const fresh = createTestClient({ username, password, cache: false });
@@ -123,7 +123,7 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
     await root.groups.setParent(folder.key, group.resourceID(read.key));
     await expect
       .poll(() => latest.find(({ key }) => key === ch.key)?.path)
-      .toEqual(`${read.name}.${folder.name}.${ch.name}`);
+      .toEqual(`${read.handle}.${folder.handle}.${ch.handle}`);
   });
   it("should leave the path absent on a single query once the caller can no longer read a cached folder on it", async () => {
     const { outer, folder, ch, username, password, revoke } = await createRevocable();

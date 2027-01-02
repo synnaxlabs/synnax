@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -134,13 +134,14 @@ var _ = Describe("Writer", func() {
 				return w.WithRenameIfTaken(rename).Create(ctx, e)
 			},
 			CreateLater: w.WithHandlesLater().Create,
-			SetHandle: func(
+			Set: func(
 				ctx context.Context,
 				key slave.Key,
-				h handle.Handle,
+				field string,
+				value any,
 			) error {
 				return w.Apply(ctx, key, slave.NewSetAction(
-					slave.SetPayload{Path: []string{"handle"}, Value: h},
+					slave.SetPayload{Path: []string{field}, Value: value},
 				))
 			},
 			Matched: func(
@@ -158,6 +159,16 @@ var _ = Describe("Writer", func() {
 			FillHandles: svc.FillHandles,
 			Text:        func(name string) string { return m.Handle + " " + name },
 		}
+	})
+
+	It("Should keep a handle whose master took another handle", func(ctx SpecContext) {
+		s := create(ctx)
+		Expect(s.Handle).To(Equal("ethercat_eth0_el3102"))
+		Expect(masters.NewWriter(tx).Apply(ctx, m.Key, master.NewSetAction(
+			master.SetPayload{Path: []string{"name"}, Value: "Stand bus"},
+		))).To(Succeed())
+		Expect(w.Apply(ctx, s.Key, set("name", "Load cells"))).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Handle).To(Equal("ethercat_eth0_el3102"))
 	})
 
 	Describe("Create", func() {

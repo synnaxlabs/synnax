@@ -131,6 +131,14 @@ const LINKS: LinkSpec[] = [
   }),
 ];
 
+const createUnnamed = async (project: project.Key): Promise<channel.Channel> =>
+  await client.channels.create({
+    handle: uniqueName("unnamed"),
+    dataType: DataType.UINT8,
+    virtual: true,
+    project,
+  });
+
 describe("references", () => {
   let project: project.Key;
   let elsewhere: project.Key;
@@ -262,6 +270,12 @@ describe("references", () => {
     beforeAll(async () => {
       link = (await mustAt(LINKS, 0).create(elsewhere)).key as channel.Key;
       symbol = (await mustAt(LINKS, 2).create(elsewhere)).key as string;
+    });
+
+    it("should name a channel with no name by its handle", async () => {
+      const { key, handle } = await createUnnamed(elsewhere);
+      const { leftOut } = await paste([nodeOf({ variant: "readout", channel: key })]);
+      expect(leftOut).toEqual([{ noun: "channel", name: handle }]);
     });
 
     it("should take out only the command that writes to the channel", async () => {
@@ -428,6 +442,12 @@ describe("references", () => {
         inlines: client.references.inlinesIn(nodes),
         names: { [a.key]: a.name, [b.key]: b.name },
       });
+    });
+
+    it("should carry the handle of a channel with no name", async () => {
+      const { key, handle } = await createUnnamed(project);
+      const nodes = [nodeOf({ variant: "readout", channel: key })];
+      expect(client.references.copy(nodesZ, nodes).names).toEqual({ [key]: handle });
     });
 
     it("should leave out the name of a record that the client does not hold", () => {

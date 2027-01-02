@@ -40,7 +40,7 @@ describe("channel paths after the caller loses a folder", () => {
     const restricted = createTestClientAs(username, password);
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
     const before = mustAt(await restricted.channels.retrieve(request), 0);
-    expect(before.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(before.path).toEqual(`${folder.handle}.${ch.handle}`);
     await root.access.policies.delete(folderPolicy.key);
     const fresh = createTestClientAs(username, password);
     const core = mustAt(await fresh.channels.retrieve(request), 0);
@@ -80,7 +80,7 @@ describe("channel paths after the caller loses a folder", () => {
     };
     const one = await watchPath([ch.key]);
     const both = await watchPath([ch.key, top.key]);
-    const path = `${folder.name}.${ch.name}`;
+    const path = `${folder.handle}.${ch.handle}`;
     expect([one(), both()]).toEqual([path, path]);
     await root.access.policies.delete(folderPolicy.key);
     const fetched = mustAt(

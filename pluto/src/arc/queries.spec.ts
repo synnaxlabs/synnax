@@ -442,7 +442,9 @@ describe("Arc queries", () => {
       await waitFor(() => expect(result.current.form.value().key).toBeDefined());
       const { key } = result.current.form.value();
       assert(key != null);
-      expect((await client.arcs.retrieve(key)).handle).toEqual(`Pump_Start_${suffix}`);
+      expect((await client.arcs.retrieve(key)).handle).toEqual(
+        `pump_start_${suffix.toLowerCase()}`,
+      );
     });
   });
 
@@ -703,7 +705,10 @@ describe("Arc queries", () => {
         { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
       ]);
       const created = await createTestArc({
-        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${out.name}` } },
+        source: {
+          mode: "text",
+          text: { raw: `${ch.handle} > 50psi -> ${out.handle}` },
+        },
       });
       await expect
         .poll(async () => (await client.arcs.retrieve(created.key)).reads)

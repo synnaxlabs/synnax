@@ -31,7 +31,7 @@ var _ = Describe("SetReads checks", func() {
 		node, channels, svc := openService(ctx)
 		virtual := func(name string) channel.Channel {
 			GinkgoHelper()
-			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+			ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 			channeltestutil.Create(ctx, node.DB, channels, &ch)
 			return ch
 		}

@@ -159,7 +159,7 @@ func createStored(ctx context.Context, dt telem.DataType) channel.Channel {
 
 func createChannel(ctx context.Context, ch channel.Channel) channel.Channel {
 	GinkgoHelper()
-	ch.Name = UniqueChannelName()
+	ch.Handle = UniqueChannelName()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())

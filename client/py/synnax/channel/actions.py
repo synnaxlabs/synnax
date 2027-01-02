@@ -31,7 +31,7 @@ MovePayload = patch.Move
 
 
 class RenamePayload(BaseModel):
-    """Renames the channel."""
+    """Changes the name of the channel. A handle that the old name gives follows."""
 
     name: str
 

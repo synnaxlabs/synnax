@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -147,13 +148,14 @@ func (w Writer) Delete(
 // returns a validation error, and stores nothing, if the actions leave the panel
 // invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	var followed handle.Handle
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Panel](key)).
 		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(prev, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, prev, &next); err != nil {
 				return nil, err
 			}
 			if err := validateTree(next.Root); err != nil {
@@ -170,6 +172,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

@@ -37,7 +37,7 @@ var validatePattern0 = regexp.MustCompile("^[^\x00]+$")
 
 var validatePattern1 = regexp.MustCompile("^[^/+#\x00]+$")
 
-var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern2 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
@@ -436,7 +436,7 @@ func (b *Broker) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (b Broker) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", b.Handle, 63)
-	v.Ternary("handle", !validatePattern2.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern2.MatchString(string(b.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
 		v.Ternary("name", !validatePattern3.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")

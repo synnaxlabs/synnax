@@ -47,7 +47,7 @@ print(temperature.to_numpy())
 
 # A list of channels gives a Frame.
 frame = client.read(tr, ["temperature", "pressure"])
-# The columns are the channel names, in the order you request them. The index, "time",
+# The columns are the channel paths, in the order you request them. The index, "time",
 # is the UTC timestamps of the samples.
 df = frame.to_df()
 # The timestamps of one channel.
@@ -99,10 +99,10 @@ A list of channels always gives a `Frame`, even a list of one channel. When a ch
 has no data in the time range, one channel gives an empty `MultiSeries`, and a list
 gives an empty series for that channel. In Python, `to_df` indexes the rows by time. For
 a `min_max` read, it numbers them instead. In Python, a frame that you read by key also
-finds a channel by its name. To work with the result, see
+finds a channel by its path. To work with the result, see
 [Series and frames](/reference/client/series-and-frames).
 
-When several projects have a channel with the name that you read, give `project` the key
+When several projects have a channel at the path that you read, give `project` the key
 or the name of the project. See
 [channels in a project](/reference/channels#channels-in-a-project).
 
@@ -354,14 +354,14 @@ in `client.readCSV(tr, channels, { latest: 100 })`. `readTDMS` takes the same op
 
 </Client.Tabs>
 
-The first line holds `time`, then the channel names. Each line holds one timestamp, in
+The first line holds `time`, then the channel paths. Each line holds one timestamp, in
 nanoseconds since the Unix epoch (UTC), then the samples of each channel at that
 timestamp, in time order. A cell is empty where its channel has no sample at that
-timestamp. A channel named `time` takes its key after its name, as in `time (1048577)`.
-Lines end in `\n`.
+timestamp. A channel with the handle `time` takes its key after it, as in
+`time (1048577)`. Lines end in `\n`.
 
-A channel name or a text cell that a spreadsheet would run as a formula has a `'` in
-front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
+A header or a text cell that a spreadsheet would run as a formula has a `'` in front of
+it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
 [Export a range](/reference/ranges/export) for the full rule.
 
 To export fewer samples, give a stride as the `reduction`. An export does not take a
@@ -592,8 +592,8 @@ Another task can close the iterator while a loop reads it. The loop then raises
   type="UUID | str | Project"
   default="None"
 >
-  The project to find each channel name in: its key, its name, or the `Project`. A name
-  starts at the top of the project or of Global. Without it, a name that several
+  The project to find each channel path in: its key, its name, or the `Project`. A path
+  starts at the top of the project or of Global. Without it, a path that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
   [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
@@ -623,8 +623,8 @@ Another task can close the iterator while a loop reads it. The loop then raises
 </Field.Item>
 
 <Field.Item name="project" id="typescript-project" type="string | Project">
-  The project to find each channel name in: its key, its name, or the `Project`. A name
-  starts at the top of the project or of Global. Without it, a name that several
+  The project to find each channel path in: its key, its name, or the `Project`. A path
+  starts at the top of the project or of Global. Without it, a path that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
   [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>

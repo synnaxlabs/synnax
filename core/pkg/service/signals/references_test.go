@@ -163,7 +163,11 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 
 	createChannel := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
-		ch := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{
+			Handle:   nextName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Key()
 	}
@@ -395,7 +399,11 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 		set := retrieveChannel(ctx, setName)
 		ref := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, set.Key(), ref.Key())
-		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
+		c := channel.Channel{
+			Handle:   nextName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &c)
 		h := refHolder{Key: nextName(), Channels: []channel.Key{c.Key()}}
 		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
@@ -470,7 +478,11 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 			To(Succeed())
 		bulk := refHolder{Key: nextName(), Labels: keys}
 		Expect(holders.NewCreate().Entry(&bulk).Exec(ctx, db)).To(Succeed())
-		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
+		c := channel.Channel{
+			Handle:   nextName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &c)
 		sigs := MustSucceed(signals.New(signals.Config{
 			DB:      db,

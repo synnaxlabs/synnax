@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,7 +117,7 @@ var _ = Describe("Task entries that are not ready", Ordered, ContinueOnFailure, 
 			Expect(deploy(ctx, taskType, config())).To(refused)
 			By("Holding a channel that fits")
 			ch := channel.Channel{
-				Name: channeltestutil.UniqueChannelName(), DataType: dataType,
+				Handle: channeltestutil.UniqueChannelName(), DataType: dataType,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)

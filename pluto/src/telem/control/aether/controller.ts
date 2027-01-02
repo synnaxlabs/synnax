@@ -491,7 +491,7 @@ export class Controller
     const written = named === "" ? ch.unit : named;
     if (unit.show(written, units).mismatched)
       throw new ValidationError(
-        `${ch.name} takes ${written}, and ${units} does not convert to it. ` +
+        `"${channel.displayName(ch)}" takes ${written}, and ${units} does not convert to it. ` +
           "Pick another unit for the control.",
       );
     const { conversion } = unit.show(units, written);
@@ -728,7 +728,7 @@ export class Controller
     channelsOrData:
       | channel.Params
       | framer.CrudeFrame
-      | Record<channel.Key | channel.Name, framer.CrudeSamples>,
+      | Record<channel.Key | channel.Path, framer.CrudeSamples>,
     series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
     await this.send(async () => await this.writer?.write(channelsOrData, series));

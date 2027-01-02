@@ -54,17 +54,17 @@ unless it says MUST or MAY. When you break one, write the case in the plan or PR
 underneath**
 
 - Default: the common case takes the fewest words. `client.channels.retrieve("pt_01")`,
-  not `client.channels.retrieve({ where: { name: { eq: "pt_01" } } })`, and a query with
-  several filters still has a clean form. Short forms work at every level:
-  `{ name: "pt_01" }` inside a filter means `{ name: { eq: "pt_01" } }`. The same names
-  and structure work in every language, in that language's idiom. A short form is only
-  input.
+  not `client.channels.retrieve({ where: { handle: { eq: "pt_01" } } })`, and a query
+  with several filters still has a clean form. Short forms work at every level:
+  `{ handle: "pt_01" }` inside a filter means `{ handle: { eq: "pt_01" } }`. The same
+  names and structure work in every language, in that language's idiom. A short form is
+  only input.
   - You MAY grow a call by adding arguments, never by a rewrite. One more option keeps
     the short form: `retrieve("pt_01", { project: "Stand 3" })`. Every resource has the
     same short path.
   - You MAY read a value one way only. When keys are numbers, a number is a key and a
-    string is a name. When keys are strings (range UUIDs), a value in the key's format
-    is a key, and any other string is a name.
+    string is a path of handles. When keys are strings (range UUIDs), a value in the
+    key's format is a key, and any other string is a name.
 - Why: being the best in the world at this is a product differentiator, and we have not
   mastered it yet.
 - Deviate when: you MAY skip a short form that would hide a choice the caller must make,
@@ -74,5 +74,5 @@ underneath**
   configs and Arc. Not to the wire API, a short form that must guess, or a short form in
   control whose defaults could move hardware.
 - Checked by: the plan and PR reviews. You MAY check a ladder of tasks in each language:
-  by name, several names, a regex, data type and virtual, OR across fields, and paging.
-  A big jump in lines or concepts between steps is a cliff.
+  by handle, several handles, a regex, data type and virtual, OR across fields, and
+  paging. A big jump in lines or concepts between steps is a cliff.

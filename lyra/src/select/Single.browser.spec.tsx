@@ -156,6 +156,20 @@ describe("Select.Single", () => {
     );
   });
 
+  it("should name the selected item with getName", () => {
+    const { SelectSingle } = createSelectSingle("1");
+    const c = render(
+      <SelectSingle
+        allowNone
+        triggerProps={{ getName: (e) => `The ${(e as TestEntry).name}` }}
+      />,
+    );
+    expect(c.getByText("The First Item")).toBeTruthy();
+    expect(
+      c.container.querySelector('[aria-label="Clear The First Item"]'),
+    ).toBeTruthy();
+  });
+
   it("should allow the user to change selection", () => {
     const { SelectSingle, onChange } = createSelectSingle();
     const c = render(<SelectSingle />);

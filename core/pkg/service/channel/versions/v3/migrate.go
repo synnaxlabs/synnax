@@ -13,9 +13,11 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/x/set"
 )
@@ -71,9 +73,10 @@ var StageIndexFacts = migrate.New(
 	},
 )
 
-// Migration stores the key of each channel whole, and drops its leaseholder and local
-// key, its concurrency, which follows from Virtual, and its index fields, which
-// StageIndexFacts staged.
+// Migration stores the key of each channel whole, moves its name, which the passes of
+// version 1 made a handle, to its handle, and drops its leaseholder and local key, its
+// concurrency, which follows from Virtual, and its index fields, which StageIndexFacts
+// staged.
 var Migration = migrate.NewEntry(
 	"v63_store_whole_key",
 	func(ctx context.Context, old v2.Channel) (Channel, error) {
@@ -82,6 +85,52 @@ var Migration = migrate.NewEntry(
 			return Channel{}, err
 		}
 		c.RawKey = old.Key()
+		c.Handle, c.Name = old.Name, ""
 		return c, nil
 	},
 )
+
+// maxNameLength is the most characters that the schema accepts in a name.
+const maxNameLength = 1024
+
+// NameMigration gives each channel whose old name was not a handle that name, with each
+// invalid byte as U+FFFD, and cut to the longest name that a channel can hold. It reads
+// the renames that version 1 staged (v1.StagedRenames).
+var NameMigration = migrate.New(
+	"v63_channel_names",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		renames, err := v1.StagedRenames(tx)
+		if err != nil {
+			return err
+		}
+		names := make(map[string]string, len(renames))
+		for _, r := range renames {
+			if r.Reason == v1.ReasonFormat {
+				names[r.ID.Key] = nameFrom(r.From)
+			}
+		}
+		if len(names) == 0 {
+			return nil
+		}
+		var channels []Channel
+		if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+			Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
+				_, ok := names[c.Key().String()]
+				return ok, nil
+			})), &channels).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		for i := range channels {
+			channels[i].Name = names[channels[i].Key().String()]
+		}
+		return gorp.WrapWriter[Key, *Channel](tx).
+			Set(ctx, lo.ToSlicePtr(channels)...)
+	},
+)
+
+// nameFrom returns the name that a channel keeps of old.
+func nameFrom(old string) string {
+	name := []rune(old)
+	return string(name[:min(len(name), maxNameLength)])
+}

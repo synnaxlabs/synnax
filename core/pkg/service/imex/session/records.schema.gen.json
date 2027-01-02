@@ -986,9 +986,10 @@
           "maxLength": 1024
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is free text that people read in place of the handle. It can repeat, and nothing names the channel by it. Empty shows the handle.",
           "type": "string",
-          "minLength": 1
+          "default": "",
+          "maxLength": 1024
         },
         "unit": {
           "description": "unit is the entry of units that new samples are in and that reads return.",
@@ -1010,7 +1011,6 @@
         }
       },
       "required": [
-        "name",
         "data_type"
       ],
       "additionalProperties": false

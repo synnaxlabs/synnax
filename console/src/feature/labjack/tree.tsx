@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, query, task } from "@synnaxlabs/client";
+import { query, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Synnax } from "@synnaxlabs/pluto";
@@ -28,7 +28,6 @@ const useDeleteDevice = PlatformDevice.createUseDelete({
 
 const useRenameDevice = Tree.createUseRename({
   useUpdate: Device.useRename,
-  resourceID: labjack.device.resourceID,
   convertKey: String,
 });
 

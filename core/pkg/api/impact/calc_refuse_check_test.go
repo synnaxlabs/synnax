@@ -50,7 +50,7 @@ var _ = Describe(
 		createChannel := func(ctx SpecContext, dt telem.DataType) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: dt,
 				Virtual:  true,
 			}
@@ -107,7 +107,7 @@ var _ = Describe(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring("a record that it cannot retrieve")),
 				Not(MatchError(ContainSubstring(hidden.Key().String()))),
-				Not(MatchError(ContainSubstring(hidden.Name))),
+				Not(MatchError(ContainSubstring(hidden.Handle))),
 			)
 		}
 		// expectRemain checks whether out and the calculation c both remain.
@@ -150,7 +150,7 @@ var _ = Describe(
 			GinkgoHelper()
 			x := createChannel(ctx, telem.Float32T)
 			y := createChannel(ctx, telem.Float32T)
-			c, out := createCalc(ctx, "return "+x.Name+" + "+y.Name)
+			c, out := createCalc(ctx, "return "+x.Handle+" + "+y.Handle)
 			return fixture{hidden: y, out: out, c: c, u: grant(ctx, x, out, c)}
 		}
 		resetsHidden := func(ctx SpecContext) fixture {
@@ -160,7 +160,7 @@ var _ = Describe(
 			reset := r.Key()
 			c, out := createCalc(
 				ctx,
-				"return "+x.Name+" * 2",
+				"return "+x.Handle+" * 2",
 				calculation.Operation{Variant: calculation.AvgOperation{
 					Window: calculation.Window{
 						Reset:    &reset,

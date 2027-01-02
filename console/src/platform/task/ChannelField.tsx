@@ -15,6 +15,7 @@ import { Channel } from "@synnaxlabs/pluto";
 import { type DataType, type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Channel as PlatformChannel } from "@/platform/channel";
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import { useChannelSlot, useHeldChannels } from "@/platform/task/channelSlots";
 import { NewChannelNameFormField } from "@/platform/task/NewChannelNameField";
@@ -56,7 +57,7 @@ export const NewOrExistingChannelSelect = ({
         : {
             where: { dataType: { in: accepts }, virtual: false, calculated: false },
             includeUses: true,
-            order: { field: "name", descending: false },
+            order: PlatformChannel.BY_NAME,
           }
     }
     footer={

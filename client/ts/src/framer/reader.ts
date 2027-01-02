@@ -94,8 +94,8 @@ export class Reader {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The
    * samples of every range arrive in time order.
-   * @param channels - the channels to read, as channels, keys, or names. A frame read
-   * by name is keyed by name.
+   * @param channels - the channels to read, as channels, keys, or paths. A frame read
+   * by path is keyed by path.
    * @param opts - see {@link ReadOptions}.
    * @param shape - see {@link ReadShape}.
    * @returns the samples as a frame.
@@ -131,14 +131,14 @@ export class Reader {
   /**
    * Reads every sample the given channels hold within tr as CSV text. The header names
    * a `time` column, then each channel. Each row holds one timestamp, and a cell is
-   * empty where its channel has no sample at that timestamp. A channel name or a
+   * empty where its channel has no sample at that timestamp. A channel path or a
    * string, JSON, or bytes cell that a spreadsheet would run as a formula, such as `=x`
    * or `-flow`, has a `'` in front of it that the caller must remove. A cell that
    * starts with `'` gets one more `'` when formula text follows its `'` characters.
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The CSV
    * has one header, then the rows of every range in time order.
-   * @param channels - the channels to read, by key or by name.
+   * @param channels - the channels to read, by key or by path.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
@@ -162,7 +162,7 @@ export class Reader {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The file
    * holds the samples of every range in time order.
-   * @param channels - the channels to read, by key or by name.
+   * @param channels - the channels to read, by key or by path.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.

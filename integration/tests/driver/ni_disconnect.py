@@ -299,7 +299,7 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](
             n = len(ch.read(tr))
             if n > 0:
                 self.fail(
-                    f"Channel '{ch.name}' has {n} samples "
+                    f"Channel '{ch.handle}' has {n} samples "
                     f"after device removal, expected 0"
                 )
 

@@ -179,10 +179,10 @@ TEST_F(ScannerTest, HandlesDeviceSignals) {
     this->scan();
     const auto dev = this->stored(this->serial);
     common::Scanner &base = *this->scanner;
-    synnax::channel::Channel set_ch{.name = lj::SET_CHANNEL};
+    synnax::channel::Channel set_ch{.handle = lj::SET_CHANNEL};
     ASSERT_NO_THROW(base.on_signal(set_ch, x::telem::Series(dev.to_json().dump())));
     ASSERT_NO_THROW(base.on_signal(set_ch, x::telem::Series(std::string("{}"))));
-    synnax::channel::Channel delete_ch{.name = lj::DELETE_CHANNEL};
+    synnax::channel::Channel delete_ch{.handle = lj::DELETE_CHANNEL};
     x::telem::Series keys(x::telem::UUID_T, 1);
     keys.write(dev.key.data(), 1);
     ASSERT_NO_THROW(base.on_signal(delete_ch, keys));
@@ -193,7 +193,7 @@ TEST_F(ScannerTest, HandlesDeviceSignals) {
 /// @brief it should refuse a channel that is not a LabJack signal.
 TEST_F(ScannerTest, RefusesUnknownSignal) {
     common::Scanner &base = *this->scanner;
-    synnax::channel::Channel ch{.name = "sy_ni_device_set"};
+    synnax::channel::Channel ch{.handle = "sy_ni_device_set"};
     ASSERT_THROW(
         base.on_signal(ch, x::telem::Series(std::string("{}"))),
         std::invalid_argument

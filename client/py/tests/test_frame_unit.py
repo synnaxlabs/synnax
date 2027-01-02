@@ -39,7 +39,7 @@ def _channel(
     """Returns the n-th channel, which has units and takes samples in unit_key."""
     return Payload(
         key=_KEYS + n,
-        name=name or f"ch{n}",
+        handle=name or f"ch{n}",
         data_type=data_type,
         units=units,
         unit=(units or {}).get(unit_key, ""),
@@ -128,13 +128,6 @@ class TestReadUnits:
         assert adapter.take_units() == UnitSelection(keys={b.key: 0})
         adapter.update([b.key])
         assert adapter.take_units() is None
-
-    def test_name_before_digits(self) -> None:
-        """Should read a label as the name of a channel of the reader first."""
-        ch = _channel(0, name=str(_KEYS + 5))
-        adapter = ReadFrameAdapter(Retriever(client=ChannelUnaryClient([ch])))
-        adapter.open([ch.name], {ch.name: "psi"})
-        assert adapter.take_units() == UnitSelection(texts={ch.key: "psi"})
 
     @pytest.mark.parametrize(
         ("unit", "error", "match"),
@@ -280,10 +273,12 @@ class TestUnit:
         assert data.unit == "bar"
         assert data.to_numpy() == pytest.approx([0.6894757, 1])
         frame = client.read(
-            sy.TimeRange.MAX, [pressure.name], unit={pressure.name: "KPA"}
+            sy.TimeRange.MAX, [pressure.handle], unit={pressure.handle: "KPA"}
         )
-        assert frame[pressure.name].unit == "kPa"
-        assert frame.to_df()[pressure.name].to_list() == pytest.approx([68.94757, 100])
+        assert frame[pressure.handle].unit == "kPa"
+        assert frame.to_df()[pressure.handle].to_list() == pytest.approx(
+            [68.94757, 100]
+        )
         latest = client.read_latest(pressure.key, unit="bar")
         assert latest.to_numpy() == pytest.approx([1])
 
@@ -385,13 +380,13 @@ class TestUnit:
         other = client.channels.create(
             name=f"other_{random_name()}", data_type="float64", unit="psi"
         )
-        names = [pressure.name, other.name]
+        names = [pressure.handle, other.handle]
         with (
             client.open_streamer(pressure.key, unit="Bar") as named,
             client.open_streamer(pressure.key) as plain,
             client.open_writer(_at(3), names, unit="kPa") as w,
         ):
-            w.write({"time": [_at(3)], pressure.name: [100], other.name: [200]})
+            w.write({"time": [_at(3)], pressure.handle: [100], other.handle: [200]})
             for s, unit, value in ((named, "bar", 1), (plain, "psi", 14.503774)):
                 fr = s.read(timeout=_TIMEOUT)
                 assert fr is not None
@@ -401,7 +396,7 @@ class TestUnit:
             # Frames of before the update hold only the first channel.
             added = sy.MultiSeries([])
             for i in range(4, 200):
-                w.write({"time": [_at(i)], pressure.name: [100], other.name: [200]})
+                w.write({"time": [_at(i)], pressure.handle: [100], other.handle: [200]})
                 fr = named.read(timeout=_TIMEOUT)
                 assert fr is not None
                 if other.key in fr:
@@ -418,7 +413,7 @@ class TestUnit:
         s = await client.open_async_streamer(pressure.key)
         w = await client.open_async_writer(_at(3), pressure.key, unit="V")
         try:
-            await w.write({"time": [_at(3)], pressure.name: [5]})
+            await w.write({"time": [_at(3)], pressure.handle: [5]})
             fr = await s.read(timeout=_TIMEOUT)
         finally:
             await w.close()

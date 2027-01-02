@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
@@ -29,7 +28,6 @@ const useDeleteSlave = Device.createUseDelete({
 
 const useRenameSlave = Tree.createUseRename({
   useUpdate: useRename,
-  resourceID: ethercat.slave.resourceID,
   convertKey: String,
 });
 

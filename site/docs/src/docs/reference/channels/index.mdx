@@ -200,58 +200,66 @@ A read gives the time of each channel with its samples. See
 
 <Divider.Divider x />
 
-## Names
+## Handles and names
 
-A channel name can hold any visible text except a `.`, which separates the folders of a
-path. Each name is unique in its [folder](#folders-and-paths), and names are
-case-sensitive. Arc automations and calculated channels use names to refer to channels.
-In them, a name that is not an Arc
-[identifier](/reference/control/arc/reference/syntax#identifiers), such as one with a
-dash, a space, or a leading digit, or a keyword such as `next`, goes in single quotes:
-`'PT-01'`. See [name rules](/reference/channels/reference#name-rules).
+A channel has a handle and a name:
 
-These rules give names that are easy to find:
+- The **handle** is how you refer to the channel in scripts, Arc automations, and
+  calculated channels, such as `ox_tank_pressure`. It holds letters, digits, and `_`,
+  and does not start with a digit. It is unique in its [folder](#folders-and-paths),
+  whatever its case.
+- The **name** is text for people, such as "Ox tank pressure". It can hold any text, and
+  two channels can have the same name. With no name, the Console shows the handle.
+
+When you create a channel with a name only, the Core makes the handle from the name:
+`Tank Pressure` becomes `tank_pressure`, and `pt_01` stays `pt_01`. The handle then
+follows the name: when you
+[rename the channel](/reference/channels/rename-and-delete#what-a-new-name-changes), the
+Core makes the handle again. Once you set a handle of your own, a new name no longer
+changes it, unless the channel had no name. The handle follows the name again when you
+set it back to the handle that the name gives. See
+[handle rules](/reference/channels/reference#handle-rules).
+
+These rules give handles that are easy to find:
 
 - Use lowercase letters and underscores.
 - Put the system first, then the measurement: `ox_tank_pressure`, not
   `pressure_ox_tank`. Channels of one system then sort together.
 - Put the unit last when the channel has one: `ox_tank_pressure_psi`. Give the channel
   its [unit](/reference/channels/reference) too, so that Synnax can convert it.
-- Keep test and run facts out of names. Put them in [ranges](/reference/ranges) and
+- Keep test and run facts out of handles. Put them in [ranges](/reference/ranges) and
   their metadata.
 
 | Do not use       | Use                    | Why                                                     |
 | ---------------- | ---------------------- | ------------------------------------------------------- |
-| `ai_0`           | `ox_tank_pressure_psi` | The name tells what the channel measures.               |
+| `ai_0`           | `ox_tank_pressure_psi` | The handle tells what the channel measures.             |
 | `pressure`       | `fuel_inlet_pressure`  | A system usually has many pressure sensors.             |
-| `OxTankPressure` | `ox_tank_pressure`     | One style makes names easy to type and match.           |
+| `OxTankPressure` | `ox_tank_pressure`     | One style makes handles easy to type and match.         |
 | `tc_3_hotfire_7` | `tc_3_degc`            | One channel holds data from all runs. Ranges mark runs. |
 
 ### Folders and paths
 
-A folder holds channels and other folders. A name is unique in its folder, and the top
-level counts as one folder. So two channels in different folders can have the same name,
-but a channel and a folder in the same folder cannot. In the client libraries, a folder
-is a `group`.
+A folder holds channels and other folders, and it has a handle and a name too. A handle
+is unique in its folder, and the top level counts as one folder. So two channels in
+different folders can have the same handle, but a channel and a folder in the same
+folder cannot. In the client libraries, a folder is a `group`.
 
-The path of a channel is the names of its folders from the top, then its name, joined by
-`.`. Scripts, Arc automations, and calculated channels use a path to refer to a channel
-in a folder:
+The path of a channel is the handles of its folders from the top, then its handle,
+joined by `.`. Scripts, Arc automations, and calculated channels use a path to refer to
+a channel in a folder:
 
 | Refer to        | Finds                                        |
 | --------------- | -------------------------------------------- |
 | `pt_01`         | The channel `pt_01` at the top level only.   |
 | `stand_a.pt_01` | The channel `pt_01` in the folder `stand_a`. |
 
-When a channel moves into another folder, or a folder in its path gets a new name, the
+When a channel moves into another folder, or a folder in its path gets a new handle, the
 path changes. Synnax changes the calculated channels and the Arc automations that use
 the old path to use the new path. A script that uses the old path no longer finds the
 channel. Update it to the new path.
 
-A folder name can hold spaces, but it needs at least one visible character, and no `.`
-or invisible character, such as a tab or a zero-width space. In Arc, put a path in
-single quotes when a name in it holds a space, a `-`, or another character that an Arc
-identifier cannot hold: `'Stand A.pt_01'`.
+The handle of a folder has the same rules as the handle of a channel, and the Core makes
+it from the name in the same way. So the folder "Stand A" has the handle `stand_a`.
 
 ### Channels in a project
 
@@ -263,7 +271,7 @@ global. A channel that a script creates is global, unless the script
 [names a project](/reference/channels/create#in-a-project). You can
 [move a channel or a folder](#move-channels-to-global-or-to-a-project) between them.
 
-Two projects can each have a channel at the path `pressure.pt_01`. A name at the top
+Two projects can each have a channel at the path `pressure.pt_01`. A handle at the top
 level of Global is taken in every project, so a path never finds both a global channel
 and a channel of the project.
 
@@ -300,8 +308,8 @@ global channels in the **Global** section at the bottom. To open the toolbar, cl
 icon or press **Alt+C** (**Option+C** on macOS).
 
 - Click **Global** to open or close the section. The Console remembers your choice.
-- Click <Icon.Search /> in the toolbar header and type part of a name to find channels
-  of the open project and global channels.
+- Click <Icon.Search /> in the toolbar header and type part of a name or a handle to
+  find channels of the open project and global channels.
 - Double-click a channel to add it to the focused
   [line plot](/reference/visualize/line-plots) or [log](/reference/visualize/logs), if
   you can edit it and it can show the channel. Otherwise, the page of the channel opens.
@@ -309,11 +317,11 @@ icon or press **Alt+C** (**Option+C** on macOS).
   channel, right-click it and select **Plot**, **Log**, or **Video**.
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
-- Right-click a channel to edit, rename, or delete it. To move channels into a folder,
-  drag them onto the folder, or right-click them and select **Move to new folder** to
-  make a folder for them. To move channels to the top level of the project or of Global,
-  drag them onto the empty space below the last row. A move changes the
-  [path](#folders-and-paths) of the channel.
+- Right-click a channel to edit or rename it, change its handle, or delete it. To move
+  channels into a folder, drag them onto the folder, or right-click them and select
+  **Move to new folder** to make a folder for them. To move channels to the top level of
+  the project or of Global, drag them onto the empty space below the last row. A move
+  changes the [path](#folders-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 - The end of each line shows the device of the channel, its port, and its newest value.
@@ -413,10 +421,18 @@ Synnax refuses a new unit that a task would get wrong. See
 
 ### What happens when I rename a channel?
 
+A handle that comes from the name follows the new name. Synnax changes the calculated
+channels and the Arc automations that use it, but files and scripts that use the old
+handle stop working. A handle that you set yourself stays. See
+[what a new name changes](/reference/channels/rename-and-delete#what-a-new-name-changes).
+
+### What happens when I change the handle of a channel?
+
 Plots, schematics, and tasks refer to channels by key, so they continue to work. Synnax
-changes the calculated channels and the Arc automations that use the old name to use the
-new name. A script that uses the old name no longer finds the channel. See
-[rename channels](/reference/channels/rename-and-delete#rename-channels).
+changes the calculated channels and the Arc automations that use the old handle to use
+the new one. Files and scripts that use the old handle stop working, and the handle no
+longer follows the name. We recommend that you rename the channel instead. See
+[change a handle](/reference/channels/rename-and-delete#change-a-handle).
 
 ### Should I use a virtual channel or a calculated channel?
 

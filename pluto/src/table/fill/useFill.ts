@@ -14,7 +14,7 @@ import { strings } from "@synnaxlabs/x";
 import { Synnax } from "@/synnax";
 import { useSingleDispatch } from "@/table/dispatch";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { describeMissing, findByName } from "@/table/names";
+import { describeMissing, findByHandle } from "@/table/names";
 import { useRead } from "@/table/queries";
 
 export interface FillOptions extends Extent {
@@ -47,7 +47,10 @@ export const useFill = (): ((options: FillOptions) => Promise<string[] | null>) 
       const held = await client.channels.retrieve(sourcesOf(current, selected));
       const base = { ...options, sources: new Map(held.map((ch) => [ch.key, ch])) };
       const { names = [] } = planOf(current, { ...base, named: new Map() }) ?? {};
-      const plan = planOf(current, { ...base, named: await findByName(client, names) });
+      const plan = planOf(current, {
+        ...base,
+        named: await findByHandle(client, names),
+      });
       if (plan == null || plan.cells.length === 0 || !isCurrent()) return;
       const { actions, cells, missing } = plan;
       dispatch(actions);

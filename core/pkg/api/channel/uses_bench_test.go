@@ -73,7 +73,7 @@ func BenchmarkRetrieveUses(b *testing.B) {
 		where channel.Where
 	}{
 		{"key", channel.Where{Key: &filter.Set[channel.Key]{Eq: &keys[0]}}},
-		{"name", channel.Where{Name: &filter.String{Eq: new("bench_used_0")}}},
+		{"name", channel.Where{Handle: &filter.String{Eq: new("bench_used_0")}}},
 	} {
 		for _, uses := range []bool{false, true} {
 			name := tc.name
@@ -153,7 +153,7 @@ func createUsedChannels(b *testing.B, db *gorp.DB, layer *service.Layer) channel
 	channels := make([]channel.Channel, 100)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:     fmt.Sprintf("bench_used_%d", i),
+			Handle:   fmt.Sprintf("bench_used_%d", i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

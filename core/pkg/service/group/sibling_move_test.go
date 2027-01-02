@@ -36,8 +36,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: nameRules,
+			DB: db,
 		}))
 	})
 	unique := func() string { return "folder " + uuid.New().String() }
@@ -59,7 +58,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 	}
 	folder := func(ctx SpecContext, name string, parent *group.Key) group.Key {
 		GinkgoHelper()
-		return create(ctx, name, resource.TypeChannel, parent)
+		return create(ctx, name, resource.TypeSchematicSymbol, parent)
 	}
 	move := func(ctx context.Context, parent *group.Key, keys ...group.Key) error {
 		var to *resource.ID
@@ -140,7 +139,9 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 			asked = append(asked, id)
 			return false, nil
 		})).To(Succeed())
-		Expect(asked).To(Equal([]resource.ID{group.ResourceID(holder)}))
+		// The holder has both the name and the handle of the group that moves.
+		id := group.ResourceID(holder)
+		Expect(asked).To(Equal([]resource.ID{id, id}))
 	})
 
 	It("Should return the error of allowed", func(ctx SpecContext) {
@@ -166,7 +167,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 			arrivals := group.ArrivalsOf(group.Group{
 				Key:    g,
 				Name:   name,
-				Scope:  resource.TypeChannel,
+				Scope:  resource.TypeSchematicSymbol,
 				Parent: new(group.ResourceID(parent)),
 			})
 			Expect(arrivals).To(HaveLen(1))
@@ -228,11 +229,11 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 	Describe("ArrivalsOf", func() {
 		It("Should put a group with no parent at the top", func() {
 			g := group.Group{
-				Key: uuid.New(), Name: unique(), Scope: resource.TypeChannel,
+				Key: uuid.New(), Name: unique(), Scope: resource.TypeSchematicSymbol,
 			}
 			Expect(group.ArrivalsOf(g)).To(Equal([]group.Arrival{{
 				Record: gorp.NewTarget("group", g.Key),
-				Scope:  resource.TypeChannel,
+				Scope:  resource.TypeSchematicSymbol,
 				Place:  group.Sibling{Name: g.Name},
 			}}))
 		})
@@ -242,14 +243,14 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 			g := group.Group{
 				Key:   uuid.New(),
 				Name:  unique(),
-				Scope: resource.TypeChannel,
+				Scope: resource.TypeSchematicSymbol,
 				Parent: &resource.ID{
 					Type: resource.TypeProject, Key: project.String(),
 				},
 			}
 			Expect(group.ArrivalsOf(g)).To(Equal([]group.Arrival{{
 				Record: gorp.NewTarget("group", g.Key),
-				Scope:  resource.TypeChannel,
+				Scope:  resource.TypeSchematicSymbol,
 				Place:  group.Sibling{Project: project, Name: g.Name},
 			}}))
 		})
@@ -273,7 +274,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 				Expect(group.ArrivalsOf(group.Group{
 					Key:    uuid.New(),
 					Name:   unique(),
-					Scope:  resource.TypeChannel,
+					Scope:  resource.TypeSchematicSymbol,
 					Parent: &parent,
 				})).To(BeEmpty())
 			},

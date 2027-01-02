@@ -472,7 +472,7 @@ func createChannels(
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: dt,
 		}
 	}
@@ -488,7 +488,7 @@ func createFree(ctx context.Context, dataTypes ...telem.DataType) []channel.Chan
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: dt,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -544,7 +544,7 @@ func openCalculation(
 
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
+	ch := channel.Channel{Handle: UniqueChannelName(), DataType: dt, Virtual: true}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())

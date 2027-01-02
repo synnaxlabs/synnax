@@ -101,7 +101,7 @@ var _ = Describe("Stream task", func() {
 	}
 
 	values := func() []any {
-		points := server.Points("stand", ch.Name)
+		points := server.Points("stand", ch.Handle)
 		vs := make([]any, len(points))
 		for i, p := range points {
 			vs[i] = p.Value
@@ -155,12 +155,12 @@ var _ = Describe("Stream task", func() {
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Left channels out of the Sift stream"),
 			HaveField("Description", "Sift did not get these channels: channel "+
-				mixed.Name+" holds samples of the data types float64, string, "+
+				mixed.Handle+" holds samples of the data types float64, string, "+
 				"which Sift cannot take as one type."),
 		))
 		send(ctx, 3)
 		Eventually(values).Should(HaveExactElements(1.0, 3.0))
-		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+		Expect(server.Points("stand", mixed.Handle)).To(BeEmpty())
 	})
 
 	It("Should send a new channel whose old samples are text, beside a channel that "+
@@ -209,7 +209,7 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		sendTimed(1)
 		Eventually(values).Should(HaveExactElements(1.0))
-		Expect(server.FlowNames("stand")).To(HaveExactElements(ch.Name))
+		Expect(server.FlowNames("stand")).To(HaveExactElements(ch.Handle))
 		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
 			"Details.Positions",
 			HaveExactElements(HaveField("Channel", ch.Key())),
@@ -979,7 +979,7 @@ var _ = Describe("Stream task", func() {
 			StartRun(dt.Run)
 			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 				HaveField("Message", "Left channels out of the Sift stream"),
-				HaveField("Description", ContainSubstring(ch.Name)),
+				HaveField("Description", ContainSubstring(ch.Handle)),
 			))
 		},
 	)
@@ -1054,7 +1054,7 @@ var _ = Describe("Stream task", func() {
 			HaveField("Message", "Failed to start task"),
 			HaveField("Description", msg),
 		))
-		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+		Expect(server.Points("stand", ch.Handle)).To(BeEmpty())
 	})
 
 	It("Should fail to auto-start when the environment is on another rack", func(

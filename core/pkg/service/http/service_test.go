@@ -560,7 +560,7 @@ var _ = Describe("Service", func() {
 					"pointer":   "/value",
 					"json_type": "number",
 					"channel":   cmd.Key(),
-					"name":      cmd.Name,
+					"name":      cmd.Handle,
 					"data_type": "float64",
 				}
 				data := MustSucceed(MustSucceed(svc.Write.Decode(

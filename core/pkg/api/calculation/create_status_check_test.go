@@ -42,7 +42,7 @@ var _ = Describe("Check: a status that a client sends with a create", func() {
 		res := MustSucceed(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
 			Calculations: []apicalculation.Input{{
 				Calculation: calculation.Calculation{
-					Expression: "return " + read.Name,
+					Expression: "return " + read.Handle,
 					Status: &calculation.Status{
 						Variant: status.VariantSuccess,
 						Message: "Written by the client",

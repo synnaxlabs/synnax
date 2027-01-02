@@ -95,9 +95,9 @@ class TestRegistry:
         """Should resolve a channel name and call the handler by name."""
         values: list[SampleValue] = []
 
-        @fresh_client.signals.on(virtual_channel.name, filter_f=lambda _: True)
+        @fresh_client.signals.on(virtual_channel.handle, filter_f=lambda _: True)
         def handler(state: Latest) -> None:
-            values.append(state[virtual_channel.name])
+            values.append(state[virtual_channel.handle])
 
         async with processing(fresh_client):
             await write_until(fresh_client, virtual_channel, 3, lambda: len(values) > 0)
@@ -144,7 +144,7 @@ class TestRegistry:
         handler registered it."""
         refs: dict[str, int | str] = {
             "key": virtual_channel.key,
-            "name": virtual_channel.name,
+            "name": virtual_channel.handle,
         }
         values: list[SampleValue] = []
 
@@ -170,10 +170,12 @@ class TestRegistry:
         look_up = retriever.look_up
         asked: list[sy.channel.Params] = []
 
-        def counted(channels: sy.channel.Params) -> list[sy.channel.Payload]:
+        def counted(
+            channels: sy.channel.Params, *, include_path: bool = False
+        ) -> list[sy.channel.Payload]:
             if channels == missing:
                 asked.append(channels)
-            return look_up(channels)
+            return look_up(channels, include_path=include_path)
 
         monkeypatch.setattr(retriever, "look_up", counted)
         reads = 0
@@ -199,7 +201,7 @@ class TestRegistry:
     async def test_one_path_in_two_projects(self, fresh_client: sy.Synnax) -> None:
         """Should read one path in the project of each handler, in the filter and in
         the function, whether or not the handler registered the path."""
-        folder = random_name()
+        folder = random_name().lower()
         path = f"{folder}.pt_01"
         values: dict[int, list[SampleValue]] = {1: [], 2: []}
 

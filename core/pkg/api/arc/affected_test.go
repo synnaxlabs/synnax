@@ -94,7 +94,7 @@ var _ = Describe("AffectedPrograms", func() {
 	program := func(ctx SpecContext, name string) arc.Arc {
 		GinkgoHelper()
 		return textArc(
-			ctx, name, pressure.Name+" > 50psi -> "+limit.Name, pressure,
+			ctx, name, pressure.Handle+" > 50psi -> "+limit.Handle, pressure,
 		)
 	}
 	unitsOf := func(ctx SpecContext, a arc.Arc) []channel.UnitUse {
@@ -120,8 +120,8 @@ var _ = Describe("AffectedPrograms", func() {
 	) {
 		a := program(ctx, "unit_changes_label")
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       newName(),
-			Expression: "return " + pressure.Name + " + 50psi",
+			Handle:     newName(),
+			Expression: "return " + pressure.Handle + " + 50psi",
 		}))
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
@@ -139,7 +139,7 @@ var _ = Describe("AffectedPrograms", func() {
 					},
 					{
 						Record: out.ResourceID(),
-						Name:   out.Name,
+						Name:   out.Handle,
 						Changes: []channel.ProgramChange{
 							{Message: "the calculation gives other numbers"},
 						},
@@ -153,8 +153,8 @@ var _ = Describe("AffectedPrograms", func() {
 	) {
 		a := program(ctx, "unit_changes_both")
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       newName(),
-			Expression: "return " + pressure.Name + " + 50psi",
+			Handle:     newName(),
+			Expression: "return " + pressure.Handle + " + 50psi",
 		}))
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
@@ -177,8 +177,8 @@ var _ = Describe("AffectedPrograms", func() {
 	) {
 		a := program(ctx, "unit_changes_move")
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       newName(),
-			Expression: "return " + pressure.Name + " + 50psi",
+			Handle:     newName(),
+			Expression: "return " + pressure.Handle + " + 50psi",
 		}))
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
@@ -199,12 +199,12 @@ var _ = Describe("AffectedPrograms", func() {
 		}
 		Expect(to("V")).
 			To(Equal(apiarc.AffectedProgramsResponse{UnitMoves: []apiarc.UnitMove{{
-				Channel: pressure.Key(), Name: pressure.Name, Old: "psi", New: "V",
+				Channel: pressure.Key(), Name: pressure.Handle, Old: "psi", New: "V",
 			}}, Programs: []channel.AffectedProgram{
 				{
 					Record: a.ResourceID(), Name: "unit_changes_move", Changes: skips,
 				},
-				{Record: out.ResourceID(), Name: out.Name, Changes: skips},
+				{Record: out.ResourceID(), Name: out.Handle, Changes: skips},
 			}}))
 		Expect(MustSucceed(to("bar")).Programs).To(BeEmpty())
 		Expect(to("p\nsi")).Error().To(MatchError(validate.ErrValidation))
@@ -252,9 +252,9 @@ var _ = Describe("AffectedPrograms", func() {
 
 		It("Should return an Arc that does not compile with it", func(ctx SpecContext) {
 			copier = deployed(
-				ctx, newName(), whole.Name+" -> "+copied.Name, whole,
+				ctx, newName(), whole.Handle+" -> "+copied.Handle, whole,
 			)
-			deployed(ctx, newName(), whole.Name+" > 5 -> "+limit.Name, whole)
+			deployed(ctx, newName(), whole.Handle+" > 5 -> "+limit.Handle, whole)
 			res := MustSucceed(apiSvc.AffectedPrograms(
 				AuthedCtx(ctx, reader), retype(telem.Float64T),
 			))
@@ -269,9 +269,9 @@ var _ = Describe("AffectedPrograms", func() {
 
 		It("Should return an Arc after a calculation", func(ctx SpecContext) {
 			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: newName(), Expression: "return " + whole.Name + " * 2",
+				Handle: newName(), Expression: "return " + whole.Handle + " * 2",
 			}))
-			copier = deployed(ctx, newName(), out.Name+" -> "+copied.Name, out)
+			copier = deployed(ctx, newName(), out.Handle+" -> "+copied.Handle, out)
 			Expect(MustSucceed(apiSvc.AffectedPrograms(
 				AuthedCtx(ctx, reader), retype(telem.Float64T),
 			)).Programs).To(refuses(copier))
@@ -308,7 +308,7 @@ var _ = Describe("AffectedPrograms", func() {
 					return taskSvc.NewWriter(tx).Create(ctx, &read)
 				})).To(Succeed())
 				copier = deployed(
-					ctx, newName(), whole.Name+" -> "+copied.Name, whole,
+					ctx, newName(), whole.Handle+" -> "+copied.Handle, whole,
 				)
 			})
 			request := func() apiarc.AffectedProgramsRequest {
@@ -350,7 +350,7 @@ var _ = Describe("AffectedPrograms", func() {
 							task.ResourceID(read.Key))
 					}
 					Expect(moves(reader, false)).To(Equal([]apiarc.UnitMove{{
-						Channel: whole.Key(), Name: whole.Name, Old: "psi", New: "V",
+						Channel: whole.Key(), Name: whole.Handle, Old: "psi", New: "V",
 					}}))
 					Expect(moves(reader, true)).To(BeEmpty())
 					Expect(moves(other, false)).To(BeEmpty())
@@ -435,12 +435,12 @@ var _ = Describe("AffectedPrograms", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &other)
 				})).To(Succeed())
-				sum, name := pressure.Name+" + "+other.Name, newName()
+				sum, name := pressure.Handle+" + "+other.Handle, newName()
 				a := textArc(
-					ctx, name, sum+" > 50psi -> "+limit.Name, pressure, other,
+					ctx, name, sum+" > 50psi -> "+limit.Handle, pressure, other,
 				)
 				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name: newName(), Expression: "return " + sum,
+					Handle: newName(), Expression: "return " + sum,
 				}))
 				input := func(key, port string, ch channel.Channel) map[string]any {
 					return map[string]any{
@@ -469,7 +469,11 @@ var _ = Describe("AffectedPrograms", func() {
 					AuthedCtx(ctx, reader), request(),
 				)).Programs).To(Equal([]channel.AffectedProgram{
 					{Record: a.ResourceID(), Name: name, Changes: skips},
-					{Record: out.ResourceID(), Name: out.Name, Changes: skips},
+					{
+						Record:  out.ResourceID(),
+						Name:    channel.DisplayName(out),
+						Changes: skips,
+					},
 				}))
 			})
 
@@ -498,8 +502,8 @@ var _ = Describe("AffectedPrograms", func() {
 	DescribeTable("Should only count a calculation that the subject cannot retrieve",
 		func(ctx SpecContext, granted func(out channel.Channel) resource.ID) {
 			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       newName(),
-				Expression: "return " + pressure.Name + " + 50psi",
+				Handle:     newName(),
+				Expression: "return " + pressure.Handle + " + 50psi",
 			}))
 			grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 				pressure.ResourceID(), granted(out))

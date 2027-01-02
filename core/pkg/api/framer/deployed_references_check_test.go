@@ -47,7 +47,7 @@ var _ = Describe("Deployed program reference changes", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames("sy_reference_change")).
+			Where(channel.MatchHandles("sy_reference_change")).
 			Entry(&references).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -59,8 +59,8 @@ var _ = Describe("Deployed program reference changes", func() {
 		in, out := UniqueChannelName(), UniqueChannelName()
 		d := deployment{
 			chs: []channel.Channel{
-				{Name: in, DataType: telem.Float64T, Virtual: true},
-				{Name: out, DataType: telem.Float64T, Virtual: true},
+				{Handle: in, DataType: telem.Float64T, Virtual: true},
+				{Handle: out, DataType: telem.Float64T, Virtual: true},
 			},
 			arc: arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: UniqueChannelName(),
@@ -206,7 +206,7 @@ var _ = Describe("Deployed program reference changes", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.Channel.NewWriter(tx)
 			renamed := UniqueChannelName()
-			if err := w.Rename(ctx, d.chs[1].Key(), renamed, false); err != nil {
+			if err := w.ChangeHandle(ctx, d.chs[1].Key(), renamed, false); err != nil {
 				return err
 			}
 			return w.Delete(ctx, d.chs[0].Key(), false)

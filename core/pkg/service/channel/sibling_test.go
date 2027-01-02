@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -48,7 +47,9 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		return newFolder(ctx)
 	}
 	renameTo := func(name string) channel.Action {
-		return channel.NewRenameAction(channel.RenamePayload{Name: name})
+		return channel.NewSetAction(
+			channel.SetPayload{Path: []string{"handle"}, Value: name},
+		)
 	}
 	moveTo := func(g *group.Key) channel.Action {
 		return channel.NewSetAction(channel.SetPayload{
@@ -58,7 +59,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 	}
 
 	Describe("Folders", func() {
-		DescribeTable("Should refuse a folder onto the name of a channel", func(
+		DescribeTable("Should refuse a folder onto the handle of a channel", func(
 			ctx SpecContext,
 			inFolder bool,
 		) {
@@ -67,10 +68,10 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			refused := MatchError(HaveSuffix(
 				takenText("channel", name, parent),
 			))
-			Expect(x.tryFolder(ctx, name, parent)).Error().To(refused)
+			Expect(x.tryHandle(ctx, name, parent)).Error().To(refused)
 			renamed := x.folder(ctx, UniqueChannelName(), parent)
 			Expect(x.writeGroups(ctx, func(w group.Writer) error {
-				return w.Rename(ctx, *renamed, name)
+				return w.ChangeHandle(ctx, *renamed, name)
 			})).To(refused)
 			moved := x.folder(ctx, name, x.folder(ctx, UniqueChannelName(), nil))
 			var to *resource.ID
@@ -85,24 +86,34 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			Entry("in a folder", true),
 		)
 
-		It("Should refuse two folders with one name in one parent only", func(
+		It("Should refuse two folders with one handle in one parent only", func(
 			ctx SpecContext,
 		) {
 			name := UniqueChannelName()
 			parent, other := newFolder(ctx), newFolder(ctx)
 			x.folder(ctx, name, parent)
-			Expect(x.tryFolder(ctx, name, parent)).Error().To(MatchError(HaveSuffix(
+			Expect(x.tryHandle(ctx, name, parent)).Error().To(MatchError(HaveSuffix(
 				takenText("group", name, parent),
 			)))
 			x.folder(ctx, name, other)
 		})
 
-		It("Should check a folder name against the name rule", func(ctx SpecContext) {
-			Expect(x.tryFolder(ctx, "stand.a", nil)).Error().
-				To(MatchError(ContainSubstring("no '.' or invisible character")))
-			name := UniqueChannelName()
-			g := MustSucceed(x.tryFolder(ctx, name+"A\u030A", nil))
-			Expect(g.Name).To(Equal(name + "\u00C5"))
+		It("Should accept a folder whose name another folder or a channel has", func(
+			ctx SpecContext,
+		) {
+			parent, name := newFolder(ctx), UniqueChannelName()
+			first := x.folder(ctx, name, parent)
+			second := MustSucceed(x.tryFolder(ctx, UniqueChannelName(), parent))
+			Expect(x.writeGroups(ctx, func(w group.Writer) error {
+				return w.Apply(ctx, second.Key, group.NewSetAction(group.SetPayload{
+					Path: []string{"name"}, Value: name,
+				}))
+			})).To(Succeed())
+			ch := x.createIn(ctx, UniqueChannelName(), parent)
+			Expect(x.apply(ctx, ch.Key(), channel.NewRenameAction(
+				channel.RenamePayload{Name: name},
+			))).To(Succeed())
+			Expect(*first).ToNot(Equal(second.Key))
 		})
 
 		It("Should leave the names of other scopes alone", func(ctx SpecContext) {
@@ -141,18 +152,6 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			Entry("in a folder", true),
 		)
 
-		It("Should compare the name of a folder in NFC", func(ctx SpecContext) {
-			name := UniqueChannelName()
-			x.folder(ctx, name+"\u00C5", nil)
-			taken := MatchError(ContainSubstring(
-				takenText("group", name+"\u00C5", nil),
-			))
-			ch := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(x.rename(ctx, ch.Key(), name+"A\u030A")).To(taken)
-			decomposed := virtualIn(name+"A\u030A", nil)
-			Expect(x.create(ctx, &decomposed)).To(taken)
-		})
-
 		DescribeTable("Should take a name that is free in the new folder", func(
 			ctx SpecContext,
 			actions func(name string, to *group.Key) []channel.Action,
@@ -163,7 +162,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			ch := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.apply(ctx, ch.Key(), actions(name, to)...)).To(Succeed())
 			stored := x.stored(ctx, ch.Key())
-			Expect(stored.Name).To(Equal(name))
+			Expect(stored.Handle).To(Equal(name))
 			Expect(stored.Group).To(Equal(to))
 		},
 			Entry("a move, then a rename", func(
@@ -195,7 +194,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			Expect(x.create(ctx, &ch)).To(Succeed())
 			Expect(x.apply(ctx, ch.Key(), renameTo(taken), moveTo(to))).
 				To(MatchError(ContainSubstring("already exists in the same group")))
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(ch.Name))
+			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 		})
 
 		It("Should free the name in a folder that the channel leaves", func(
@@ -204,14 +203,18 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			parent := newFolder(ctx)
 			ch := x.createIn(ctx, UniqueChannelName(), parent)
 			Expect(x.apply(ctx, ch.Key(), moveTo(nil))).To(Succeed())
-			x.folder(ctx, ch.Name, parent)
+			x.folder(ctx, ch.Handle, parent)
 		})
 	})
 
 	Describe("One transaction", func() {
-		It("Should refuse a channel and a folder of one name", func(ctx SpecContext) {
+		It("Should refuse a channel and a folder of one handle", func(ctx SpecContext) {
 			ch := virtualIn(UniqueChannelName(), nil)
-			g := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+			g := group.Group{
+				Name:   ch.Handle,
+				Handle: ch.Handle,
+				Scope:  resource.TypeChannel,
+			}
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := x.groups.NewWriter(tx).Create(ctx, &g); err != nil {
 					return err
@@ -219,7 +222,11 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 				return x.svc.NewWriter(tx).Create(ctx, &ch)
 			})).To(MatchError(HaveSuffix("already exists")))
 			ch = virtualIn(UniqueChannelName(), nil)
-			g = group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+			g = group.Group{
+				Name:   ch.Handle,
+				Handle: ch.Handle,
+				Scope:  resource.TypeChannel,
+			}
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := x.svc.NewWriter(tx).Create(ctx, &ch); err != nil {
 					return err
@@ -234,19 +241,19 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			f, ch := x.folder(ctx, a, parent), x.createIn(ctx, b, parent)
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				w, gw := x.svc.NewWriter(tx), x.groups.NewWriter(tx)
-				if err := gw.Rename(ctx, *f, UniqueChannelName()); err != nil {
+				if err := gw.ChangeHandle(ctx, *f, UniqueChannelName()); err != nil {
 					return err
 				}
-				if err := w.Rename(ctx, ch.Key(), a, false); err != nil {
+				if err := w.ChangeHandle(ctx, ch.Key(), a, false); err != nil {
 					return err
 				}
-				return gw.Rename(ctx, *f, b)
+				return gw.ChangeHandle(ctx, *f, b)
 			})).To(Succeed())
 		})
 
 		It("Should give a channel the name of a deleted folder", func(ctx SpecContext) {
 			ch := virtualIn(UniqueChannelName(), nil)
-			f := x.folder(ctx, ch.Name, nil)
+			f := x.folder(ctx, ch.Handle, nil)
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := x.groups.NewWriter(tx).Delete(ctx, *f); err != nil {
 					return err
@@ -262,7 +269,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			x.folder(ctx, name, nil)
 			ch := x.createIn(ctx, UniqueChannelName(), newFolder(ctx))
 			Expect(x.write(ctx, func(w channel.Writer) error {
-				if err := w.Rename(ctx, ch.Key(), name, false); err != nil {
+				if err := w.ChangeHandle(ctx, ch.Key(), name, false); err != nil {
 					return err
 				}
 				return w.SetGroup(ctx, nil, ch.Key())
@@ -286,7 +293,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			to, name := place(ctx, inFolder), UniqueChannelName()
 			hold(ctx, name, to)
 			live := x.createIn(ctx, name, newFolder(ctx))
-			refused := MatchError("0.name: " + takenText(holder, name, to))
+			refused := MatchError("0.handle: " + takenText(holder, name, to))
 			Expect(check(ctx, to, live.Key())).To(refused)
 			Expect(x.move(ctx, to, live.Key())).To(refused)
 		},
@@ -310,7 +317,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should refuse two channels of one name", func(ctx SpecContext) {
 			to, name := newFolder(ctx), UniqueChannelName()
 			a, b := x.createIn(ctx, name, nil), x.createIn(ctx, name, newFolder(ctx))
-			refused := MatchError("0.name: " + takenText("channel", name, to))
+			refused := MatchError("0.handle: " + takenText("channel", name, to))
 			Expect(check(ctx, to, a.Key(), b.Key())).To(refused)
 			Expect(x.move(ctx, to, a.Key(), b.Key())).To(refused)
 		})
@@ -366,11 +373,11 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			in := x.createIn(ctx, UniqueChannelName(), nil)
 			out := x.createIn(ctx, UniqueChannelName(), newFolder(ctx))
 			arrival := func(ch channel.Channel, place group.Sibling) group.Arrival {
-				place.Name = ch.Name
+				place.Name = ch.Handle
 				return group.Arrival{
 					Record: gorp.NewTarget("channel", ch.Key()),
 					Scope:  resource.TypeChannel,
-					Place:  place,
+					Place:  place, OfHandle: true,
 				}
 			}
 			next := func(c channel.Channel) channel.Channel {
@@ -400,7 +407,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 })
 
 var _ = Describe("Siblings in a stored DB", func() {
-	It("Should keep a stored channel and folder of one name writable", func(
+	It("Should keep a stored channel and folder of one handle writable", func(
 		ctx SpecContext,
 	) {
 		fresh := testutil.NewNode(ctx)
@@ -410,7 +417,7 @@ var _ = Describe("Siblings in a stored DB", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
 		})).To(Succeed())
 		stored := channel.Channel{
-			Name:     "pt_dup",
+			Handle:   "pt_dup",
 			RawKey:   distchannel.NewKey(node.KeyFree, 7),
 			DataType: telem.Float32T,
 			Virtual:  true,
@@ -419,73 +426,18 @@ var _ = Describe("Siblings in a stored DB", func() {
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		key := stored.Key()
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(ctx, key, "pt_dup", false)
+			return svc.NewWriter(tx).ChangeHandle(ctx, key, "pt_dup", false)
 		})).To(Succeed())
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Rename(ctx, f.Key, "pt_dup")
+			return groupSvc.NewWriter(tx).ChangeHandle(ctx, f.Key, "pt_dup")
 		})).To(Succeed())
-		again := group.Group{Name: "pt_dup", Scope: resource.TypeChannel}
+		again := group.Group{
+			Name:   "pt_dup",
+			Handle: "pt_dup",
+			Scope:  resource.TypeChannel,
+		}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &again)
-		})).To(MatchError(MatchRegexp("a (group|channel) named .* already exists")))
-	})
-
-	It("Should refuse a root folder beside a stored root folder of its name in NFD",
-		func(ctx SpecContext) {
-			fresh := testutil.NewNode(ctx)
-			cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
-			// A v0.62 Core stored a folder name as sent, and the upgrade stores it in
-			// NFC.
-			stored := group.Group{
-				Key:   uuid.New(),
-				Name:  "Stand A\u030A brk3",
-				Scope: resource.TypeChannel,
-			}
-			Expect(
-				gorp.WrapWriter[group.Key, *group.Group](fresh.DB).Set(ctx, &stored),
-			).
-				To(Succeed())
-			createV062(ctx, fresh.DB)
-			MustOpen(channel.OpenService(ctx, cfg))
-			var upgraded group.Group
-			Expect(groupSvc.NewRetrieve().
-				Where(group.MatchKeys(stored.Key)).
-				Entry(&upgraded).
-				Exec(ctx, fresh.DB)).To(Succeed())
-			Expect(upgraded.Name).To(Equal("Stand \u00C5 brk3"))
-			again := group.Group{Name: "Stand \u00C5 brk3", Scope: resource.TypeChannel}
-			Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, &again)
-			})).To(MatchError(HaveSuffix("already exists")))
-		})
-
-	It("Should refuse a folder beside a stored channel of its name in another normal "+
-		"form", func(ctx SpecContext) {
-		fresh := testutil.NewNode(ctx)
-		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
-		// A v0.62 Core stored a name as sent, and the upgrade stores it in NFC.
-		stored := v1.Channel{
-			Name:        "Stand A\u030A brk2",
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-		}
-		createV062(ctx, fresh.DB, stored)
-		svc := MustOpen(channel.OpenService(ctx, cfg))
-		upgraded := retrieveChannel(ctx, svc, fresh.DB, stored.Key())
-		Expect(upgraded.Name).To(Equal("Stand \u00C5 brk2"))
-		ch := channel.Channel{
-			Name:     "Stand \u00C5 brk2",
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(MatchError(ContainSubstring("a channel named")))
-		f := group.Group{Name: "Stand \u00C5 brk2", Scope: resource.TypeChannel}
-		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &f)
-		})).To(MatchError(HaveSuffix("already exists")))
+		})).To(MatchError(MatchRegexp("a (group|channel) with the handle .* already exists")))
 	})
 })

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,7 +104,7 @@ var _ = Describe("LiftInline", func() {
 			Where(channel.MatchKeys(key)).
 			Entry(&ch).
 			Exec(ctx, node.DB)).To(Succeed())
-		return key, ch.Name
+		return key, ch.Handle
 	}
 
 	It("Should point an input at a record named after its channel", func(

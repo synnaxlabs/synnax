@@ -168,7 +168,7 @@ func recordIndex(ctx SpecContext, dir string, key channel.Key) {
 	))
 	Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 		Entry(&channel.Channel{
-			Name:     "index",
+			Handle:   "index",
 			RawKey:   key,
 			DataType: telem.TimestampT,
 		}).

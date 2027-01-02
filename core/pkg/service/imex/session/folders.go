@@ -70,8 +70,12 @@ func (w *unitApply) moveGroup(id resource.ID, m folderMove, name string) error {
 	if err != nil {
 		return err
 	}
+	field := "name"
+	if m.scope == resource.TypeChannel {
+		field = "handle"
+	}
 	acts := []group.Action{group.NewSetAction(group.SetPayload{
-		Path: []string{"name"}, Value: name,
+		Path: []string{field}, Value: name,
 	})}
 	if above := m.to[:len(m.to)-1]; !slices.Equal(m.from[:len(m.from)-1], above) {
 		parent, err := w.group(m.scope, above)

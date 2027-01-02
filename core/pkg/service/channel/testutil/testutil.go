@@ -13,32 +13,26 @@ package testutil
 import (
 	"context"
 	"crypto/rand"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// NameRules returns the name rule of each scope that has one, as the service layer
-// gives them to the group service.
-func NameRules() map[resource.Type]group.NameRule {
-	return map[resource.Type]group.NameRule{
-		resource.TypeChannel: channel.CheckFolderName,
-	}
-}
-
-// UniqueChannelName generates a random channel name that should be unique. Channel name
-// uniqueness itself is enforced by the channel service during creation.
+// UniqueChannelName returns a random handle, which a channel, a folder, or a record can
+// have. A folder with it as its name gets it as its handle too.
 func UniqueChannelName() string {
-	return "test_ch_" + rand.Text()
+	return "test_ch_" + strings.ToLower(rand.Text())
 }
 
-// Names returns the names of channels, in order.
-func Names(channels []channel.Channel) []string {
-	return lo.Map(channels, func(c channel.Channel, _ int) string { return c.Name })
+// Handles returns the handles of channels, in order.
+func Handles(channels []channel.Channel) []channel.Handle {
+	return lo.Map(
+		channels,
+		func(c channel.Channel, _ int) channel.Handle { return c.Handle },
+	)
 }
 
 // CreateVirtual creates count virtual channels with unique names through svc in db and
@@ -52,7 +46,7 @@ func CreateVirtual(
 	channels := make([]channel.Channel, count)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

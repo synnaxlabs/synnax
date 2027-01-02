@@ -648,7 +648,7 @@ var _ = Describe("Service", func() {
 				}
 				if held != "" {
 					c := channel.Channel{
-						Name:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: held,
 						Virtual:  true,
 					}

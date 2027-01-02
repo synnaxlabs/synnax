@@ -133,13 +133,13 @@ func NewDependencies(
 		if named && writes.Contains(ch.Key()) {
 			writeUnits[ch.Key()] = uint16(unit)
 		}
-		names[ch.Key()] = ch.Name
+		names[ch.Key()] = ch.Handle
 		if ch.Virtual {
 			shared.Add(ch.Key())
 		}
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
-			Name:     ch.Name,
+			Name:     ch.Handle,
 			DataType: channel.DataTypeIn(ch, unit),
 			Virtual:  ch.Virtual,
 		})

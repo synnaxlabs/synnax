@@ -221,10 +221,11 @@ class TestOPCReadTask:
         ) as refused:
             client.tasks.configure(task)
         assert refused.value.path == ["config", "channels", "0", "name"]
-        task.config.channels[0].name = random_name()
+        name = random_name()
+        task.config.channels[0].name = name
         client.tasks.configure(task)
         key = task.config.channels[0].channel
-        assert client.channels.retrieve(key).name == task.config.channels[0].name
+        assert client.channels.retrieve(key).handle == name.lower()
 
     @pytest.mark.parametrize(
         "data_type", ["boolean", "uint8", "int16", "string", "timestamp"]

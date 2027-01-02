@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -49,8 +48,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 	labels := lo.Must(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statuses := lo.Must(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := lo.Must(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
+		DB: node.DB,
 	}))
 	channels := lo.Must(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
@@ -102,7 +100,7 @@ func (e benchEnv) createRaw(ctx context.Context, prefix string, n int) {
 	chs := make([]channel.Channel, n)
 	for i := range chs {
 		chs[i] = channel.Channel{
-			Name:     prefix + strconv.Itoa(i),
+			Handle:   prefix + strconv.Itoa(i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -118,7 +116,7 @@ func (e benchEnv) createCalculations(ctx context.Context, prefix string, n int) 
 	calcs := make([]calctestutil.Calculation, n)
 	for i := range calcs {
 		calcs[i] = calctestutil.Calculation{
-			Name:       prefix + "_calc_" + strconv.Itoa(i),
+			Handle:     prefix + "_calc_" + strconv.Itoa(i),
 			DataType:   telem.Float32T,
 			Expression: "return " + prefix + "_base_0 * 2",
 		}
@@ -143,7 +141,7 @@ func BenchmarkGraphChannelChange(b *testing.B) {
 			disconnect := g.Observe().
 				OnChange(func(_ context.Context, r graph.Changes) {
 					for c := range r {
-						if strings.HasPrefix(c.Value.Name, "raw") {
+						if strings.HasPrefix(c.Value.Handle, "raw") {
 							handled.Add(1)
 						}
 					}

@@ -40,9 +40,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *enumeration.Enumeration, rename bool) error {
 			return createOne(ctx, svc.NewWriter(tx).WithRenameIfTaken(rename), e)
 		},
-		SetHandle: func(ctx context.Context, key enumeration.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key enumeration.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, enumeration.NewSetAction(
-				enumeration.SetPayload{Path: []string{"handle"}, Value: h},
+				enumeration.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(

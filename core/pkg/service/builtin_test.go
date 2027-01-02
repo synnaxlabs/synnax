@@ -48,15 +48,15 @@ func expectRehomed(
 		Where(channel.MatchKeys(held)).
 		Entry(&renamed).
 		Exec(ctx, n.DB)).To(Succeed())
-	Expect(renamed.Name).To(Equal(builtin.Name + "_2"))
+	Expect(renamed.Handle).To(Equal(builtin.Handle + "_2"))
 	var warnings []status.Status[any]
 	Expect(l.Status.NewRetrieve[any]().
-		Where(status.MatchNames[any](renamed.Name)).
+		Where(status.MatchNames[any](renamed.Handle)).
 		Entries(&warnings).
 		Exec(ctx, n.DB)).To(Succeed())
 	Expect(warnings).To(HaveLen(1))
 	Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
-	Expect(warnings[0].Message).To(Equal("Renamed channel"))
+	Expect(warnings[0].Message).To(Equal("Changed handle of channel"))
 }
 
 var _ = Describe("Built-in channel named like a calculation's output", func() {
@@ -67,12 +67,12 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		var outputs []channel.Channel
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			outputs, err = l.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: "computed"})
+				CreateOutput(ctx, &c, channel.Channel{Handle: "computed"})
 			return err
 		})).To(Succeed())
 		output := outputs[0]
 		builtin := channel.Channel{
-			Name:     output.Name,
+			Handle:   output.Handle,
 			DataType: output.DataType,
 			Virtual:  true,
 		}
@@ -88,7 +88,11 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
-		held := channel.Channel{Name: "written", DataType: telem.Uint8T, Virtual: true}
+		held := channel.Channel{
+			Handle:   "written",
+			DataType: telem.Uint8T,
+			Virtual:  true,
+		}
 		proj := project.Project{Name: "Writers"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).Create(ctx, &held); err != nil {
@@ -111,7 +115,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 			return l.Schematic.NewWriter(tx).Create(ctx, &sch)
 		})).To(Succeed())
 		builtin := channel.Channel{
-			Name:     held.Name,
+			Handle:   held.Handle,
 			DataType: held.DataType,
 			Virtual:  true,
 		}
@@ -121,7 +125,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		Expect(builtin.Key()).To(Equal(held.Key()))
 		var warnings []status.Status[any]
 		Expect(l.Status.NewRetrieve[any]().
-			Where(status.MatchNames[any](held.Name+"_2")).
+			Where(status.MatchNames[any](held.Handle+"_2")).
 			Entries(&warnings).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(warnings).To(BeEmpty())
@@ -151,7 +155,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		var builtin channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames("sy_task_cmd")).
+			Where(channel.MatchHandles("sy_task_cmd")).
 			Entry(&builtin).
 			Exec(ctx, n.DB)).To(Succeed())
 		expectRehomed(ctx, n, l, held.Key(), builtin)

@@ -66,15 +66,15 @@ func WithoutTombstones(
 	return rest, keys, nil
 }
 
-// tombstonePlace returns the place of the deleted channel of t.
+// tombstonePlace returns the place of the deleted channel of t, as foldedPlace does.
 func tombstonePlace(t Tombstone) group.Sibling {
-	return placeOf(Channel{Name: t.Name, Group: t.Group, Project: t.Project})
+	return foldedPlace(Channel{Handle: t.Handle, Group: t.Group, Project: t.Project})
 }
 
 type tombstones struct {
 	table *gorp.Table[Key, *Tombstone]
-	// places keeps one tombstone at each place. Two tiers can each keep one of a name,
-	// so it is not an owned index.
+	// places keeps one tombstone at each foldedPlace. Two tiers can each keep one of a
+	// name, so it is not an owned index.
 	places *gorp.UniqueIndex[Key, *Tombstone, group.Sibling]
 	groups *gorp.KeyReference[Key, *Tombstone, group.Key]
 	// held is write, bound once so that a delete passes it with no allocation.
@@ -143,7 +143,7 @@ func (s *Service) hasTombstone(
 	place group.Sibling,
 ) (bool, error) {
 	return s.tombstones.table.NewRetrieve().
-		Where(s.tombstones.places.Filter(place)).
+		Where(s.tombstones.places.Filter(place.FoldHandle())).
 		Exists(ctx, snap)
 }
 
@@ -163,16 +163,16 @@ func (t *tombstones) write(
 	_ []gorp.Dependent,
 ) error {
 	if err := t.table.NewDelete().
-		Where(t.places.Filter(placeOf(*c))).
+		Where(t.places.Filter(foldedPlace(*c))).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
 	dead := Tombstone{
-		Key:   c.Key(),
-		Name:  c.Name,
-		Group: c.Group,
-		Unit:  c.Unit,
-		Units: c.Units,
+		Key:    c.Key(),
+		Handle: c.Handle,
+		Group:  c.Group,
+		Unit:   c.Unit,
+		Units:  c.Units,
 	}
 	if c.Group == nil {
 		dead.Project = c.Project
@@ -235,7 +235,7 @@ func (s *Service) Replaced(
 	var places []group.Sibling
 	for _, c := range deleted {
 		if held.Contains(c.Key()) {
-			places = append(places, placeOf(c))
+			places = append(places, foldedPlace(c))
 		}
 	}
 	if len(places) == 0 {
@@ -309,28 +309,28 @@ func (s *Service) tombstoneMoves(
 		if c := bytes.Compare(a.Group[:], b.Group[:]); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.Name, b.Name)
+		return cmp.Compare(a.Handle, b.Handle)
 	})
 	folders, err := movedFolders(ctx, snap, moves)
 	if err != nil {
 		return nil, nil, err
 	}
 	targets := make([]group.Sibling, len(dead))
-	names := make([]Name, len(dead))
+	names := make([]Handle, len(dead))
 	for i, t := range dead {
 		targets[i] = folders.moved(tombstonePlace(t))
-		names[i] = t.Name
+		names[i] = t.Handle
 	}
 	var live []Channel
 	if err = s.NewRetrieve().
-		Where(MatchNames(names...)).
+		Where(MatchHandles(names...)).
 		Entries(&live).
 		Exec(ctx, snap); err != nil {
 		return nil, nil, err
 	}
 	taken := make(set.Set[group.Sibling], len(live)+len(dead))
 	for _, c := range live {
-		taken.Add(folders.moved(placeOf(c)))
+		taken.Add(folders.moved(foldedPlace(c)))
 	}
 	var waiting []Tombstone
 	if err = gorp.BindValues(s.tombstones.table.NewRetrieve().
@@ -478,7 +478,7 @@ func (w Writer) takenTombstones(
 		dead, found, err := w.svc.tombstones.places.Key(
 			ctx,
 			w.tx,
-			placeOf(c),
+			foldedPlace(c),
 		)
 		if err != nil {
 			return nil, err
@@ -592,8 +592,7 @@ func (s *Service) arrivals(
 	arrivals := make(map[group.Sibling]Key, len(changing))
 	for _, c := range changing {
 		moved := next(c)
-		moved.Name = normalizeName(moved.Name)
-		if to := placeOf(moved); to != placeOf(c) {
+		if to := foldedPlace(moved); to != foldedPlace(c) {
 			arrivals[to] = c.Key()
 		}
 	}

@@ -30,20 +30,20 @@ const payloads: channel.Payload[] = keys.map((key) =>
 
 const retrieveChannels: ChannelRetriever = async (lookups) =>
   lookups.map(
-    (l) => payloads.find((p) => l === p.key || l === p.name) as channel.Payload,
+    (l) => payloads.find((p) => l === p.key || l === p.handle) as channel.Payload,
   );
 
 const adapter = await WriteAdapter.open(
   retrieveChannels,
-  payloads.map((p) => p.name),
+  payloads.map((p) => p.handle),
 );
 
 const data = new Float32Array(SAMPLES);
 const record: Record<string, Float32Array> = Object.fromEntries(
-  payloads.map((p) => [p.name, data]),
+  payloads.map((p) => [p.handle, data]),
 );
 const values: Record<string, number> = Object.fromEntries(
-  payloads.map((p, i) => [p.name, i]),
+  payloads.map((p, i) => [p.handle, i]),
 );
 const keyedFrame = new framer.Frame(
   keys,

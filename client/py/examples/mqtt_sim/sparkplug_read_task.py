@@ -36,12 +36,12 @@ broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 temperature = client.channels.create(
     name="sparkplug_temperature",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 speed = client.channels.create(
     name="sparkplug_speed",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 tsk = mqtt.ReadTask(

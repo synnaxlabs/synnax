@@ -218,8 +218,8 @@ class Controller:
     ) -> None:
         """Sets the provided channel(s) to the provided value(s).
 
-        :param channel: A single channel key or name, or a dictionary of channel keys
-        and names to their corresponding values to set.
+        :param channel: A single channel key or path, or a dictionary of channel keys
+        and paths to their corresponding values to set.
         :param value: The value to set the channel to. This parameter should not be
         provided if channel is a dictionary.
 
@@ -290,7 +290,7 @@ class Controller:
         elif authority is not None:
             self._writer.set_authority({self._resolve(value).key: authority})
         elif isinstance(value, str):
-            raise TypeError("authority must be provided when setting by channel name")
+            raise TypeError("authority must be provided when setting by channel path")
         else:
             self._writer.set_authority(value)
 
@@ -395,8 +395,8 @@ class Controller:
         so the method can return at once. This is useful for ensuring that the
         controller has reached a valid state before proceeding.
 
-        :param channels: A single channel key or name, or a list of channel keys or
-        names to wait for.
+        :param channels: A single channel key or path, or a list of channel keys or
+        paths to wait for.
         :param timeout: An optional timeout in seconds. If the timeout is reached before
         the channels are defined, the method will return False.
 
@@ -502,7 +502,7 @@ class Controller:
         """Gets the most recent value for the provided channel, and returns the default
         value if no value has been received yet.
 
-        :param ch: The channel key or name to get the value for.
+        :param ch: The channel key or path to get the value for.
         :param default: The default value to return if no value has been received for
         the channel yet.
 

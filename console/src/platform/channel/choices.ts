@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type group, project, resource } from "@synnaxlabs/client";
+import { channel, type group, project, resource } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { compare, map, search, type Size } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -17,6 +17,8 @@ interface Named {
   name: string;
   /** The names of its folders and its own name, joined by dots. */
   path: string;
+  /** The handles of its folders and its own handle, joined by dots. */
+  handles: string;
   /** The name of its project, when another project has the same name at its top. */
   project?: string;
 }
@@ -75,13 +77,21 @@ export const build = (
     key: ROOT,
     name: "All channels",
     path: "",
+    handles: "",
     branches: [],
     leaves: [],
   };
   const all = new Map<group.Key, Branch>(
-    folders.map(({ key, name }) => [
+    folders.map(({ key, name, handle }) => [
       key,
-      { key: branchKey(key), name, path: name, branches: [], leaves: [] },
+      {
+        key: branchKey(key),
+        name,
+        path: name,
+        handles: handle,
+        branches: [],
+        leaves: [],
+      },
     ]),
   );
   const owners = new Map<string, resource.ID>();
@@ -92,11 +102,13 @@ export const build = (
     if (parent?.type === "project") owners.set(branch.key, parent);
   }
   for (const ch of channels) {
+    const name = channel.displayName(ch);
     const leaf: Leaf = {
       key: leafKey(ch.key),
       channel: ch,
-      name: ch.name,
-      path: ch.name,
+      name,
+      path: name,
+      handles: ch.handle,
     };
     const holder = ch.group == null ? undefined : all.get(ch.group);
     (holder ?? top).leaves.push(leaf);
@@ -112,16 +124,20 @@ export const build = (
     if (id != null && counts.get(item.name)! > 1)
       item.project = projects.get(resource.idToString(id));
   }
-  const finish = (branch: Branch, prefix: string): void => {
+  const finish = (branch: Branch, path: string, handles: string): void => {
+    const place = (item: Named): void => {
+      item.path = `${path}${item.name}`;
+      item.handles = `${handles}${item.handles}`;
+    };
     branch.branches.sort(NAME_ORDER);
     branch.leaves.sort(NAME_ORDER);
     for (const b of branch.branches) {
-      b.path = `${prefix}${b.name}`;
-      finish(b, `${b.path}.`);
+      place(b);
+      finish(b, `${b.path}.`, `${b.handles}.`);
     }
-    for (const l of branch.leaves) l.path = `${prefix}${l.name}`;
+    for (const l of branch.leaves) place(l);
   };
-  finish(root, "");
+  finish(root, "", "");
   return root;
 };
 
@@ -172,16 +188,22 @@ export const compact = (branch: Branch, leaves: boolean): Branch => {
   return next;
 };
 
-/** @returns whether a path holds every word, where "*" stands for any text. */
-const createHolds = (term: string): ((path: string) => boolean) => {
+/**
+ * @returns whether one of the paths of a leaf holds every word, where "*" stands for
+ * any text.
+ */
+const createHolds = (term: string): ((paths: string[]) => boolean) => {
   const tests = term.split(/\s+/).map((word) => {
     if (!word.includes("*")) return (path: string) => path.includes(word);
     const parts = word.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
     const pattern = new RegExp(parts.join(".*"));
     return (path: string) => pattern.test(path);
   });
-  return (path) => tests.every((test) => test(path));
+  return (paths) => paths.some((path) => tests.every((test) => test(path)));
 };
+
+const holdsWhole = (paths: string[], term: string): boolean =>
+  paths.some((path) => path.includes(`.${term}.`));
 
 /** The terms of a search. A comma makes a list of them. */
 const termsOf = (search: string): string[] =>
@@ -201,27 +223,27 @@ export interface Found {
 }
 
 /**
- * Finds the leaves of a search. The words of a term can be in any order. A term of a
- * list first takes the names that it spells whole, and never a name with a typo, so a
- * wrong name in it shows as missing.
+ * Finds the leaves of a search, by their names or by their handles. The words of a term
+ * can be in any order. A term of a list first takes the names that it spells whole, and
+ * never a name with a typo, so a wrong name in it shows as missing.
  */
 export const searchIn = (root: Branch, term: string): Found => {
   const terms = termsOf(term);
   const listed = terms.length > 1;
-  const all = leavesOf(root).map(({ key, path }) => ({
+  const all = leavesOf(root).map(({ key, path, handles }) => ({
     key,
-    path: `.${path.toLowerCase()}.`,
+    paths: [path, handles].map((p) => `.${p.toLowerCase()}.`),
   }));
   const leaves = new Set<string>();
   const missing: string[] = [];
   for (const t of terms) {
-    let hits = listed ? all.filter(({ path }) => path.includes(`.${t}.`)) : [];
+    let hits = listed ? all.filter(({ paths }) => holdsWhole(paths, t)) : [];
     if (hits.length === 0) {
       const holds = createHolds(t);
-      hits = all.filter(({ path }) => holds(path));
+      hits = all.filter(({ paths }) => holds(paths));
     }
     if (hits.length === 0 && !listed)
-      hits = all.filter(({ path }) => search.matches(path, t));
+      hits = all.filter(({ paths }) => paths.some((p) => search.matches(p, t)));
     if (hits.length === 0) missing.push(t);
     for (const { key } of hits) leaves.add(key);
   }

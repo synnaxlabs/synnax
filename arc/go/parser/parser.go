@@ -66,14 +66,11 @@ func ConfigOf(cfgs ...Config) Config {
 	return cfgs[len(cfgs)-1]
 }
 
-// configuredStream carries the configuration of one parse to the lexer predicate and to
-// Name.Before without a package-level global.
+// configuredStream carries the configuration of one parse to the lexer predicate
+// without a package-level global.
 type configuredStream struct {
 	antlr.CharStream
 	allowDashedNames bool
-	// bodyStart is the index where the source of the caller starts, after the wrapper
-	// of WrapBlock.
-	bodyStart int
 }
 
 // dashJoinsIdentifier reports whether the lexer should absorb the '-' it just matched
@@ -88,16 +85,10 @@ func (l *ArcLexer) dashJoinsIdentifier() bool {
 }
 
 // NewLexer constructs an ArcLexer over source configured with cfg.
-func NewLexer(source string, cfg Config) *ArcLexer { return newLexer(source, cfg, 0) }
-
-func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
+func NewLexer(source string, cfg Config) *ArcLexer {
 	var input antlr.CharStream = antlr.NewInputStream(source)
-	if cfg.AllowDashedNames || bodyStart > 0 {
-		input = &configuredStream{
-			CharStream:       input,
-			allowDashedNames: cfg.AllowDashedNames,
-			bodyStart:        bodyStart,
-		}
+	if cfg.AllowDashedNames {
+		input = &configuredStream{CharStream: input, allowDashedNames: true}
 	}
 	return NewArcLexer(input)
 }
@@ -116,7 +107,7 @@ func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 //	    }
 //	`)
 func Parse(source string, cfgs ...Config) (IProgramContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Program)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, false, (*ArcParser).Program)
 }
 
 // ParseExpression parses a single Arc expression.
@@ -132,7 +123,13 @@ func ParseExpression(
 	source string,
 	cfgs ...Config,
 ) (IExpressionContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Expression)
+	return parseWithContext(
+		source,
+		ConfigOf(cfgs...),
+		nil,
+		false,
+		(*ArcParser).Expression,
+	)
 }
 
 // Position maps the index of a rune in a source to its 1-based line and its column in
@@ -150,7 +147,7 @@ func ParseExpressionAt(
 		source,
 		ConfigOf(cfgs...),
 		position,
-		0,
+		false,
 		(*ArcParser).Expression,
 	)
 }
@@ -168,7 +165,13 @@ func ParseStatement(
 	source string,
 	cfgs ...Config,
 ) (IStatementContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Statement)
+	return parseWithContext(
+		source,
+		ConfigOf(cfgs...),
+		nil,
+		false,
+		(*ArcParser).Statement,
+	)
 }
 
 // ParseBlock parses an Arc block (sequence of statements enclosed in braces).
@@ -183,20 +186,19 @@ func ParseBlock(
 	source string,
 	cfgs ...Config,
 ) (IBlockContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Block)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, false, (*ArcParser).Block)
 }
 
 // ParseBody parses body, the statements of a block with no braces, as ParseBlock parses
-// WrapBlock(body). Positions are those in WrapBlock(body). Name.Before of a name in the
-// result reads only body. Each diagnostic speaks of body: an error at the closing brace
-// that WrapBlock adds says that the expression ends, right after the last token of
-// body.
+// WrapBlock(body). Positions are those in WrapBlock(body). Each diagnostic speaks of
+// body: an error at the closing brace that WrapBlock adds says that the expression
+// ends, right after the last token of body.
 func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnostics) {
 	return parseWithContext(
 		WrapBlock(body),
 		ConfigOf(cfgs...),
 		nil,
-		len(blockOpen),
+		true,
 		(*ArcParser).Block,
 	)
 }
@@ -272,10 +274,10 @@ func parseWithContext[T any](
 	source string,
 	cfg Config,
 	position Position,
-	bodyStart int,
+	body bool,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
-	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	result, f, diag := parseSource(source, cfg, position, body, parseFn)
 	if diag == nil || f.token == nil {
 		return result, diag
 	}
@@ -286,7 +288,7 @@ func parseWithContext[T any](
 		at = func(index int) (int, int) { return position(min(index, end)) }
 	}
 	names := reservedNames(source, f, func(source string) (bool, failure) {
-		_, f, diag := parseSource(source, cfg, at, bodyStart, parseFn)
+		_, f, diag := parseSource(source, cfg, at, body, parseFn)
 		return diag == nil, f
 	})
 	if len(names) > 0 {
@@ -303,7 +305,7 @@ func parseSource[T any](
 	source string,
 	cfg Config,
 	position Position,
-	bodyStart int,
+	body bool,
 	parseFn func(*ArcParser) T,
 ) (T, failure, *diagnostics.Diagnostics) {
 	var zeroT T
@@ -313,9 +315,9 @@ func parseSource[T any](
 		return zeroT, failure{}, diag
 	}
 	var (
-		lexer              = newLexer(source, cfg, bodyStart)
+		lexer              = NewLexer(source, cfg)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag, body: bodyStart > 0}
+		errLis             = &errorListener{Diagnostics: diag, body: body}
 		lexLis             = errLis
 	)
 	if position != nil {

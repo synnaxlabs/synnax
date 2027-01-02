@@ -12,13 +12,22 @@ import "schemas/synnax/versions/node/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/filter/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
 
 LocalKey = v0.LocalKey
 
-Name = v0.Name
+Handle = handle.Text {
+    @doc value           """
+        is the text that paths, Arc programs, files, and scripts name a channel by. It
+        holds letters, digits, and '_', and does not start with a digit. A handle is
+        unique in its folder, whatever its case.
+    """
+    @validate max_length 128
+    @validate pattern    "^[A-Za-z_][A-Za-z0-9_]*$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
+}
 
 Tombstone = v2.Tombstone
 
@@ -46,8 +55,15 @@ Channel struct {
         @go name   "RawKey"
         @key
     }
-    name        Name                 {
-        @doc value "is the human-readable channel name."
+    handle      Handle               {
+        @doc value "names the channel in paths, Arc programs, files, and scripts."
+    }
+    name        string = "" {
+        @doc value           """
+            is free text that people read in place of the handle. It can repeat, and
+            nothing names the channel by it. Empty shows the handle.
+        """
+        @validate max_length 1024
     }
     data_type   telem.DataType       {
         @doc value         "is the data type of samples stored in this channel."
@@ -97,7 +113,7 @@ Channel struct {
 
 Where filter Channel {
     key
-    name
+    handle
     leaseholder filter.Set<node.Key> {
         @doc value """
             matches the channels that any of the given nodes holds the lease of.
@@ -112,8 +128,8 @@ Where filter Channel {
     }
     path        filter.Set<string>   {
         @doc value """
-            matches the channels at full paths: the names of the folders from the top,
-            then the channel's name, joined by '.'.
+            matches the channels at full paths: the handles of the folders from the top,
+            then the channel's handle, joined by '.'.
         """
     }
     groups      group.Key[]          {

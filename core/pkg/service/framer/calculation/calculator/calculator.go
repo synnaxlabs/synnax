@@ -662,7 +662,7 @@ func (c *Calculator) Module() compiler.Module { return c.cfg.Module }
 func (c *Calculator) String() string {
 	ch := c.cfg.Module.Channel
 	return fmt.Sprintf("%s (key=%d type=%s deps=%d)",
-		ch.Name,
+		ch.Handle,
 		ch.Key(),
 		ch.DataType,
 		len(c.ReadFrom()),

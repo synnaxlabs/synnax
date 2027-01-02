@@ -156,7 +156,7 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 			createRange(ctx, "outside", 8, 10)
 			createRange(ctx, "empty", 100, 200)
 			req := apiframer.DeleteRequest{
-				Names:  []string{ch.Name},
+				Names:  []string{ch.Handle},
 				Bounds: between(0, 8),
 			}
 			preview := MustSucceed(apiSvc.PreviewDelete(

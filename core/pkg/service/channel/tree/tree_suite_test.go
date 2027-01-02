@@ -78,8 +78,7 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	e := env{db: DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))}
 	StartRun(e.db.Run)
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        e.db,
-		NameRules: NameRules(),
+		DB: e.db,
 		// channels and rules open after groups, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
@@ -154,7 +153,7 @@ func (e env) createChannel(
 	g *group.Group,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 	if g != nil {
 		ch.Group = &g.Key
 	}
@@ -165,14 +164,14 @@ func (e env) createChannel(
 func (e env) renameChannel(ctx context.Context, k channel.Key, name string) {
 	GinkgoHelper()
 	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channels.NewWriter(tx).Rename(ctx, k, name, false)
+		return e.channels.NewWriter(tx).ChangeHandle(ctx, k, name, false)
 	})).To(Succeed())
 }
 
 func (e env) renameFolder(ctx context.Context, k group.Key, name string) {
 	GinkgoHelper()
 	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.groups.NewWriter(tx).Rename(ctx, k, name)
+		return e.groups.NewWriter(tx).ChangeHandle(ctx, k, name)
 	})).To(Succeed())
 }
 

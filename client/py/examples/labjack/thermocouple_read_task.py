@@ -44,13 +44,13 @@ dev = client.labjack.devices.retrieve(name="My LabJack T7")
 tc0 = client.channels.create(
     name="thermocouple_0",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 tc1 = client.channels.create(
     name="thermocouple_1",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the LabJack Read Task with Thermocouples

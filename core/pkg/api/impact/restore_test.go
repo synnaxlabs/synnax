@@ -407,7 +407,7 @@ var _ = Describe("Restore", func() {
 		}, ""))
 		var back channel.Channel
 		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames("feed_pt")).
+			Where(channel.MatchHandles("feed_pt")).
 			Entry(&back).
 			Exec(ctx, db)).To(Succeed())
 		Expect(back.Key()).ToNot(Equal(ch.Key()))

@@ -863,6 +863,12 @@ func cursorFields(
 				strings.ReplaceAll(sort.Then.Name, "_", " "),
 			)
 		}
+		at := fmt.Sprintf("%s of the %s at the position", path, singular)
+		if sort.Fallback != nil {
+			fallback := strings.ReplaceAll(sort.Fallback.Name, "_", " ")
+			by += ", or by " + fallback + " where that is empty"
+			at += ", or its " + fallback + " where that is empty"
+		}
 		values[i] = resolution.EnumValue{
 			Name:  sort.Name,
 			Value: sort.Name,
@@ -874,9 +880,8 @@ func cursorFields(
 			sort.Name,
 			sort.Type,
 			fmt.Sprintf(
-				"is the %s of the %s at the position, when the order sorts by it.",
-				path,
-				singular,
+				"is the %s, when the order sorts by it.",
+				at,
 			),
 		))
 	}

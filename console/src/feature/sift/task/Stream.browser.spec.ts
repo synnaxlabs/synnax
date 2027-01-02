@@ -293,7 +293,7 @@ describe("Sift stream form", () => {
       { renameIfTaken: true },
     );
     const { container } = await renderStream({ taskKey: t.key });
-    await chooseChannel(data.name);
+    await chooseChannel(data.handle);
     const deployed = await deployAndAwaitTask(
       client,
       container,
@@ -322,8 +322,8 @@ describe("Sift stream form", () => {
       taskKey: t.key,
       as: await createTaskReadOnlyClient(client),
     });
-    expect(await screen.findByText(data.name)).toBeTruthy();
-    expect(screen.queryByText(other.name)).toBeNull();
+    expect(await screen.findByText(data.handle)).toBeTruthy();
+    expect(screen.queryByText(other.handle)).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
@@ -336,13 +336,13 @@ describe("Sift stream form", () => {
       },
       { name: `${prefix}_video`, dataType: DataType.VIDEO },
     ]);
-    await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
+    await newCalculatedChannel(client, `return ${data.handle} * 2`, `${prefix}_calc`);
     await renderStream();
     await searchChooser(prefix);
     const check = (name: string) => ({ name: `Select ${name}` });
-    expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+    expect(await screen.findByRole("checkbox", check(data.handle))).toBeTruthy();
     expect(screen.queryByRole("checkbox", check(`${prefix}_calc`))).toBeNull();
-    expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
+    expect(screen.queryByRole("checkbox", check(video.handle))).toBeNull();
   });
 
   it("should show the progress of the stream once the Core writes it", async () => {

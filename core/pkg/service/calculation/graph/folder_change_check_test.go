@@ -52,13 +52,13 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		renameFolder := func(ctx SpecContext, key group.Key, name string) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).Rename(ctx, key, name)
+				return groups.NewWriter(tx).ChangeHandle(ctx, key, name)
 			})).To(Succeed())
 		}
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Int64T,
 				Virtual:  true,
 				Group:    g,
@@ -73,7 +73,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			return MustSucceed(calcs.Create(
 				ctx,
 				calctestutil.Calculation{
-					Name:       name,
+					Handle:     name,
 					DataType:   telem.Int64T,
 					Expression: expression,
 				},
@@ -98,7 +98,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			Consistently(hasStatus(ctx, c.Key()), 200*time.Millisecond).
 				Should(BeFalse())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, read.Key(), "ren_x2", false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, read.Key(), "ren_x2", false)
 			})).To(Succeed())
 			Eventually(hasStatus(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
 				Should(BeTrue(), "no status after the rename of the channel it reads")

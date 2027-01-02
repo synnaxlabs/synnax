@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -34,9 +35,9 @@ type place struct {
 	path    string
 }
 
-// in returns the place of name in the folder at p.
-func (p place) in(name string) place {
-	p.path = join(p.path, name)
+// in returns the place of the handle h in the folder at p.
+func (p place) in(h handle.Handle) place {
+	p.path = join(p.path, h)
 	return p
 }
 
@@ -121,9 +122,9 @@ func (c *changes) of(r readers) change {
 }
 
 // above returns the move of the folder of c that is closest to the end of path, and the
-// place that a channel name in the folder at path takes with it. It returns false when
-// c moves no folder of path.
-func (c *changes) above(path group.Path, name string) (place, bool) {
+// place that the handle h in the folder at path takes with it. It returns false when c
+// moves no folder of path.
+func (c *changes) above(path group.Path, h handle.Handle) (place, bool) {
 	for i, g := range slices.Backward(path) {
 		m, ok := c.folders[g.Key]
 		if !ok {
@@ -131,9 +132,9 @@ func (c *changes) above(path group.Path, name string) (place, bool) {
 		}
 		to := m.to
 		for _, below := range path[i+1:] {
-			to = to.in(below.Name)
+			to = to.in(below.Handle)
 		}
-		return to.in(name), true
+		return to.in(h), true
 	}
 	return place{}, false
 }
@@ -227,7 +228,7 @@ func join(path, name string) string {
 func placeOf(path group.Path) place {
 	p := place{project: path.Project()}
 	for _, g := range path {
-		p = p.in(g.Name)
+		p = p.in(g.Handle)
 	}
 	return p
 }
@@ -294,7 +295,7 @@ func (s *Service) channelPaths(
 			continue
 		}
 		c.channels[e.prev.Key()] = placeMove{from: from, to: to}
-		if e.prev.Group != nil && e.prev.Name != e.next.Name {
+		if e.prev.Group != nil && e.prev.Handle != e.next.Handle {
 			if c.gone == nil {
 				c.gone = make(names)
 			}
@@ -366,8 +367,8 @@ func (s *Service) folderPaths(
 		if dropped.Contains(t.Key) {
 			continue
 		}
-		if next, ok := c.above(held[i].Folders, t.Name); ok {
-			c.tombstones[placeOf(held[i].Folders).in(t.Name)] = next
+		if next, ok := c.above(held[i].Folders, t.Handle); ok {
+			c.tombstones[placeOf(held[i].Folders).in(t.Handle)] = next
 		}
 	}
 	return c, nil
@@ -378,10 +379,10 @@ type names map[string]set.Set[channel.Key]
 
 // add adds ch to n.
 func (n names) add(ch channel.Channel) {
-	if n[ch.Name] == nil {
-		n[ch.Name] = make(set.Set[channel.Key])
+	if n[ch.Handle] == nil {
+		n[ch.Handle] = make(set.Set[channel.Key])
 	}
-	n[ch.Name].Add(ch.Key())
+	n[ch.Handle].Add(ch.Key())
 }
 
 // references returns the references of src that hold a name of n without a folder, bare

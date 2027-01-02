@@ -107,7 +107,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				return err
 			}
 			ch := channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    new(g.Key),

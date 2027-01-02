@@ -40,24 +40,24 @@ dev = client.modbus.servers.retrieve(name="Modbus Server")
 coil_cmd_0 = client.channels.create(
     name="coil_cmd_0",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 coil_cmd_1 = client.channels.create(
     name="coil_cmd_1",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create command channels for holding registers (analog outputs)
 holding_reg_cmd_0 = client.channels.create(
     name="holding_reg_cmd_0",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 holding_reg_cmd_1 = client.channels.create(
     name="holding_reg_cmd_1",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the Modbus Write Task
@@ -109,10 +109,10 @@ with tsk.run():
     with client.open_writer(
         start=sy.Timestamp.now(),
         channels=[
-            coil_cmd_0.name,
-            coil_cmd_1.name,
-            holding_reg_cmd_0.name,
-            holding_reg_cmd_1.name,
+            coil_cmd_0.handle,
+            coil_cmd_1.handle,
+            holding_reg_cmd_0.handle,
+            holding_reg_cmd_1.handle,
         ],
         enable_auto_commit=True,
     ) as writer:
@@ -135,10 +135,10 @@ with tsk.run():
             writer.write(
                 {
                     "time": sy.Timestamp.now(),
-                    coil_cmd_0.name: coil_0_val,
-                    coil_cmd_1.name: coil_1_val,
-                    holding_reg_cmd_0.name: hold_reg_0_val,
-                    holding_reg_cmd_1.name: hold_reg_1_val,
+                    coil_cmd_0.handle: coil_0_val,
+                    coil_cmd_1.handle: coil_1_val,
+                    holding_reg_cmd_0.handle: hold_reg_0_val,
+                    holding_reg_cmd_1.handle: hold_reg_1_val,
                 }
             )
             writer.commit()

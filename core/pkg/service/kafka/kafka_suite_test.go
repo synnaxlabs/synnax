@@ -334,7 +334,7 @@ func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster
 // createChannel creates a stored channel of dt.
 func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: "data_" + uuid.New().String()[:8], DataType: dt}
+	ch := channel.Channel{Handle: "data_" + uuid.New().String()[:8], DataType: dt}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())

@@ -249,7 +249,7 @@ var _ = Describe("Actions", func() {
 				Expect(reports).To(HaveLen(1))
 				Expect(reports[0].Level).To(Equal(zapcore.DPanicLevel))
 				Expect(reports[0].ContextMap()).To(Equal(map[string]any{
-					"channel": ch.Name,
+					"channel": ch.Handle,
 					"table":   uuidTableName,
 					"key":     gorp.FormatKey(e.Key),
 				}))
@@ -354,7 +354,7 @@ var _ = Describe("PublishEntries", func() {
 		)).To(MatchError(ContainSubstring("changes")))
 		var chs []channel.Channel
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entries(&chs).
 			Exec(ctx, db)).To(Succeed())
 		Expect(chs).To(BeEmpty())

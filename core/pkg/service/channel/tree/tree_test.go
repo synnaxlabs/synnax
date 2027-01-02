@@ -155,7 +155,7 @@ var _ = Describe("Service", Ordered, func() {
 		) {
 			ch := e.createChannel(ctx, UniqueChannelName(), nil)
 			scope := symbol.NewRoot(nil, []*symbol.Symbol{{
-				Name: ch.Name,
+				Name: ch.Handle,
 				Kind: symbol.KindChannel,
 				ID:   int(ch.Key()),
 			}})
@@ -175,7 +175,7 @@ var _ = Describe("Service", Ordered, func() {
 					gorp.Snapshot,
 					resource.ID,
 				) (resolver.Text, bool, error) {
-					return resolver.Text{Source: "x := " + ch.Name}, true, nil
+					return resolver.Text{Source: "x := " + ch.Handle}, true, nil
 				},
 				Analyze: func(
 					context.Context,
@@ -198,7 +198,7 @@ var _ = Describe("Service", Ordered, func() {
 			}))
 			fail(&holder)
 			holders[id.Type] = holder
-			Expect(svc.Prepare(ctx, svc.Rename(ch.Key(), UniqueChannelName()))).
+			Expect(svc.Prepare(ctx, svc.ChangeHandle(ch.Key(), UniqueChannelName()))).
 				Error().To(MatchError(errRead))
 		},
 			Entry("its text", func(h *tree.TextHolder) {
@@ -231,7 +231,7 @@ var _ = Describe("Service", Ordered, func() {
 			p := MustSucceed(e.svc.PlanDelete(ctx, e.db, []group.Key{g.Key}))
 			Expect(p.Records).To(Equal([]resource.ID{g.ResourceID()}))
 			Expect(p.Entries).To(Equal([]impact.Entry{
-				entryOf(dead, g.Name+"."+dead.Name),
+				entryOf(dead, g.Name+"."+dead.Handle),
 			}))
 			Expect(p.Token).ToNot(BeEmpty())
 		})
@@ -243,7 +243,7 @@ var _ = Describe("Service", Ordered, func() {
 			createRule(ctx, other)
 			p := MustSucceed(e.svc.PlanDelete(ctx, e.db, []group.Key{g.Key}))
 			Expect(p.Entries).To(Equal([]impact.Entry{
-				entryOf(dead, g.Name+"."+dead.Name),
+				entryOf(dead, g.Name+"."+dead.Handle),
 				rule,
 			}))
 		})
@@ -267,7 +267,7 @@ var _ = Describe("Service", Ordered, func() {
 			var p impact.Plan
 			Eventually(done).WithTimeout(time.Second).Should(Receive(&p))
 			Expect(p.Entries).To(Equal([]impact.Entry{
-				entryOf(dead, below.Name+"."+top.Name+"."+dead.Name),
+				entryOf(dead, below.Name+"."+top.Name+"."+dead.Handle),
 			}))
 		})
 	})
@@ -309,7 +309,7 @@ var _ = Describe("Service", Ordered, func() {
 			})
 			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
-				entryOf(later, g.Name+"."+later.Name),
+				entryOf(later, g.Name+"."+later.Handle),
 			))
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(folderExists(ctx, g)).To(BeTrue())
@@ -378,7 +378,7 @@ var _ = Describe("Service", Ordered, func() {
 		) (dead, live channel.Channel, effects gorp.DeleteEffects) {
 			GinkgoHelper()
 			dead = deleteShown(ctx, g)
-			live = create(ctx, dead.Name, g)
+			live = create(ctx, dead.Handle, g)
 			_, effects = MustSucceed2(
 				e.channels.PlanDelete(ctx, e.db, channel.Keys{live.Key()}),
 			)
@@ -395,7 +395,7 @@ var _ = Describe("Service", Ordered, func() {
 				e.db,
 				[]resource.ID{channel.ResourceID(live.Key())},
 				effects,
-			)).To(Equal([]impact.Entry{entryOf(dead, g.Name+"."+dead.Name)}))
+			)).To(Equal([]impact.Entry{entryOf(dead, g.Name+"."+dead.Handle)}))
 		})
 	})
 
@@ -406,7 +406,7 @@ var _ = Describe("Service", Ordered, func() {
 			dead := deleteShown(ctx, inner)
 			Expect(e.svc.TombstoneEntries(ctx, e.db, dead.Key())).
 				To(Equal([]impact.Entry{
-					entryOf(dead, outer.Name+"."+inner.Name+"."+dead.Name),
+					entryOf(dead, outer.Name+"."+inner.Name+"."+dead.Handle),
 				}))
 		})
 
@@ -511,7 +511,7 @@ var _ = Describe("Service", Ordered, func() {
 				e.createNamedFolder(ctx, name, &f)
 				create(ctx, name, p)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
-					"name: a channel named " + name +
+					"handle: a channel with the handle " + name +
 						" already exists in the same group",
 				))
 			})
@@ -522,9 +522,9 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				f := e.createFolder(ctx, &p)
 				held := create(ctx, UniqueChannelName(), p)
-				create(ctx, held.Name, f)
+				create(ctx, held.Handle, f)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
-					"name: a channel named " + held.Name +
+					"handle: a channel with the handle " + held.Handle +
 						" already exists in the same group",
 				))
 			})
@@ -537,7 +537,7 @@ var _ = Describe("Service", Ordered, func() {
 					create(ctx, name, f)
 					e.createNamedFolder(ctx, name, &g)
 					Expect(planUngroup(ctx, nil, f, g)).Error().To(MatchError(
-						"name: a group named " + name +
+						"handle: a group with the handle " + name +
 							" already exists in the same group",
 					))
 				},
@@ -571,9 +571,9 @@ var _ = Describe("Service", Ordered, func() {
 				held := create(ctx, UniqueChannelName(), p)
 				ch := create(ctx, UniqueChannelName(), f)
 				plan := MustSucceed(planUngroup(ctx, nil, f))
-				e.renameChannel(ctx, held.Key(), ch.Name)
+				e.renameChannel(ctx, held.Key(), ch.Handle)
 				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
-					"0.name: a channel named " + ch.Name +
+					"0.handle: a channel with the handle " + ch.Handle +
 						" already exists in the same group",
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
@@ -585,7 +585,7 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				f := e.createFolder(ctx, &p)
 				held := create(ctx, UniqueChannelName(), p)
-				ch := create(ctx, held.Name, f)
+				ch := create(ctx, held.Handle, f)
 				plan := MustSucceed(planUngroup(ctx, func(
 					id resource.ID,
 				) (bool, error) {
@@ -604,13 +604,13 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &p)
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
-				create(ctx, dead.Name, p)
+				create(ctx, dead.Handle, p)
 				deleteShown(ctx, g)
 				plan := MustSucceed(
 					e.svc.PlanUngroup(ctx, e.db, []group.Key{g.Key}, nil, nil),
 				)
 				Expect(plan.Entries).To(Equal([]impact.Entry{
-					dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
+					dropOf(dead, p.Name+"."+g.Name+"."+dead.Handle),
 				}))
 				Expect(plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
 				Expect(plan.Token).ToNot(BeEmpty())
@@ -637,12 +637,12 @@ var _ = Describe("Service", Ordered, func() {
 					p := e.createFolder(ctx, nil)
 					g := e.createFolder(ctx, &p)
 					dead := deleteNamed(ctx, UniqueChannelName(), g)
-					create(ctx, dead.Name, g)
+					create(ctx, dead.Handle, g)
 					plan := MustSucceed(
 						e.svc.PlanUngroup(ctx, e.db, []group.Key{g.Key}, nil, nil),
 					)
 					Expect(plan.Entries).To(Equal([]impact.Entry{
-						dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
+						dropOf(dead, p.Name+"."+g.Name+"."+dead.Handle),
 					}))
 				},
 			)
@@ -718,7 +718,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(folderExists(ctx, g)).To(BeFalse())
 			})
 
-			It("Should ungroup a folder whose kept name breaks the name rule", func(
+			It("Should ungroup a folder whose name holds a tab", func(
 				ctx SpecContext,
 			) {
 				p := e.createFolder(ctx, nil)
@@ -764,7 +764,7 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &p)
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
-				live := create(ctx, dead.Name, p)
+				live := create(ctx, dead.Handle, p)
 				MustSucceed(ungroup(ctx, "", g.Key))
 				Expect(tombstoneKeys(ctx, p)).ToNot(ContainElement(dead.Key()))
 				Expect(retrieveChannel(ctx, live.Key()).Group).To(Equal(&p.Key))
@@ -846,7 +846,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(ungroup(ctx, "", f.Key)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"named "+name+" already exists in the same group",
+						"with the handle "+name+" already exists in the same group",
 					)),
 				))
 				Expect(retrieveGroup(ctx, f.Key).Name).To(Equal(f.Name))
@@ -863,11 +863,11 @@ var _ = Describe("Service", Ordered, func() {
 					e.svc.PlanUngroup(ctx, e.db, []group.Key{g.Key}, nil, nil),
 				)
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
-				create(ctx, dead.Name, p)
+				create(ctx, dead.Handle, p)
 				_, err := ungroup(ctx, planned.Token, g.Key)
 				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
-					dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
+					dropOf(dead, p.Name+"."+g.Name+"."+dead.Handle),
 				}))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(folderExists(ctx, g)).To(BeTrue())
@@ -879,7 +879,7 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &p)
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
-				create(ctx, dead.Name, p)
+				create(ctx, dead.Handle, p)
 				Expect(ungroup(ctx, "", g.Key)).To(
 					Equal(impact.Plan{Records: []resource.ID{g.ResourceID()}}),
 				)

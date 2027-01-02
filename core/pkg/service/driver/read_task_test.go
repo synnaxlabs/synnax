@@ -121,7 +121,7 @@ var _ = Describe("ReadTask", func() {
 	)
 	create := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
@@ -165,7 +165,7 @@ var _ = Describe("ReadTask", func() {
 	}
 
 	// name formats ch as a task status names it.
-	name := func(ch channel.Channel) string { return fmt.Sprintf("%q", ch.Name) }
+	name := func(ch channel.Channel) string { return fmt.Sprintf("%q", ch.Handle) }
 
 	// written returns every sample committed to ch.
 	written := func(

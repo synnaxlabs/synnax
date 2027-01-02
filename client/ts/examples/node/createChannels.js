@@ -37,7 +37,7 @@ let dataChannels = Array.from({ length: CHANNEL_COUNT }, (_, i) => ({
 // This means that all of the channels will have the correct key given to the channel by
 // the server.
 dataChannels = await client.channels.create(dataChannels, {
-  retrieveIfNameExists: true,
+  retrieveIfExists: true,
 });
 
 client.close();

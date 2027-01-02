@@ -32,7 +32,7 @@ var _ = Describe("Tombstone", func() {
 		parent := newGroup(ctx, resource.TypeChannel, nil)
 		g := newGroup(ctx, resource.TypeChannel, &parent)
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,

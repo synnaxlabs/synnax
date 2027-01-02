@@ -103,10 +103,11 @@ tank_pt -> high() -> tank_high
 
 ## Channels
 
-A channel name in code refers to a Synnax channel. You do not declare channels. The type
-of a channel is `chan T`, where `T` is its data type, such as `chan f64`.
+The handle of a channel in code refers to that Synnax channel. You do not declare
+channels. The type of a channel is `chan T`, where `T` is its data type, such as
+`chan f64`.
 
-| Where                             | What the channel name gives                                 |
+| Where                             | What the channel gives                                      |
 | --------------------------------- | ----------------------------------------------------------- |
 | Start of a flow                   | Each new value. The flow runs when a value arrives.         |
 | End of a flow                     | A write of the value that reaches it.                       |
@@ -116,9 +117,9 @@ of a channel is `chan T`, where `T` is its data type, such as `chan f64`.
 The zero value is `0` for numbers and `false` for `bool`. For when each part runs, see
 the [execution model](/reference/control/arc/execution-model).
 
-To refer to a channel in a folder by its path, join the folder names and the channel
-name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
-place that a channel name works. A path that no channel has fails with `E4011`:
+To refer to a channel in a folder by its path, join the handles of the folders and of
+the channel with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in
+each place that a handle works. A path that no channel has fails with `E4011`:
 `channel stand.pt_02 does not exist`. An automation in a
 [project](/reference/channels#channels-in-a-project) finds the channels of that project
 and the global channels. A global automation finds only global channels.
@@ -128,16 +129,16 @@ dotted name that is both a member of an imported module and the path of a channe
 as `math.inf`, fails with `E4010`. Import the module with `as`, or write the path of the
 channel in quotes.
 
-Put the whole path in single quotes when a part of it is not an
-[identifier](/reference/control/arc/reference/syntax#identifiers), such as a name with a
-space or a `-`, or a name that starts with a digit:
+Put the whole path in single quotes when a part of it is a
+[keyword](/reference/control/arc/reference/syntax#identifiers). A new handle cannot be a
+keyword, but a channel from an older release keeps such a handle:
 
-```arc channels="stand_vlv_cmd" types="Stand A.pt-01 f64, stand_vlv_cmd bool"
-'Stand A.pt-01' > 500.0 -> stand_vlv_cmd
+```arc channels="stand_vlv_cmd" types="stand_a.stage f64, stand_vlv_cmd bool"
+'stand_a.stage' > 500.0 -> stand_vlv_cmd
 ```
 
 A path in quotes always names a channel, never a variable or a module member. It works
-in each place that a channel name works, with these escapes:
+in each place that a handle works, with these escapes:
 
 | Escape | Character       |
 | ------ | --------------- |

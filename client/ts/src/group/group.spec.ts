@@ -292,12 +292,12 @@ describe("Group", () => {
     });
   });
   describe("getCachedPath", () => {
-    it("should return the names of the group and each group above it from the top", async () => {
+    it("should return the handles of the group and each group above it from the top", async () => {
       const [root, mid, leaf] = await createChain();
       expect(client.groups.getCachedPath(leaf.key)).toEqual([
-        root.name,
-        mid.name,
-        leaf.name,
+        root.handle,
+        mid.handle,
+        leaf.handle,
       ]);
     });
     it("should return undefined when a group above is not cached", async () => {

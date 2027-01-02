@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   awaitChannelSlots,
@@ -203,9 +204,9 @@ describe("AnalogWrite", () => {
 
     const identifier = dev.identifier;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
+    expect(cmd.handle).toBe(handleOf(`${identifier}_ao_0_cmd`));
     const state = await client.channels.retrieve(c0.stateChannel);
-    expect(state.name).toBe(`${identifier}_ao_0_state`);
+    expect(state.handle).toBe(handleOf(`${identifier}_ao_0_state`));
   });
 
   it("should create no channels for a task of function generators", async () => {
@@ -265,9 +266,9 @@ describe("AnalogWrite", () => {
     });
     const [c0] = commanded(created.config.channels);
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   it("should command and report on the channels that the user picks", async () => {
@@ -281,8 +282,8 @@ describe("AnalogWrite", () => {
     const { container, draft } = await renderAnalogWrite(
       createConfig([createChannel("ao_voltage", 0)], dev.key),
     );
-    await pickChannel(await findSectionSelect("Command channel"), cmd.name);
-    await pickChannel(await findSectionSelect("State channel"), state.name);
+    await pickChannel(await findSectionSelect("Command channel"), cmd.handle);
+    await pickChannel(await findSectionSelect("State channel"), state.handle);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -327,9 +328,9 @@ describe("AnalogWrite devices", () => {
     );
     const [onA, onB] = commanded(config.channels);
     expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
-    const nameOf = async (key: number) => (await client.channels.retrieve(key)).name;
-    expect(await nameOf(onA.cmdChannel)).toBe(`${a.identifier}_ao_0_cmd`);
-    expect(await nameOf(onB.cmdChannel)).toBe(`${b.identifier}_ao_0_cmd`);
+    const nameOf = async (key: number) => (await client.channels.retrieve(key)).handle;
+    expect(await nameOf(onA.cmdChannel)).toBe(handleOf(`${a.identifier}_ao_0_cmd`));
+    expect(await nameOf(onB.cmdChannel)).toBe(handleOf(`${b.identifier}_ao_0_cmd`));
   });
 
   it("should add a channel on the device whose port map is clicked", async () => {
@@ -366,8 +367,8 @@ describe("AnalogWrite channel names", () => {
     await renderAnalogWrite(
       createConfig([createChannel("ao_voltage", 1, { cmdChannelName: "" })], dev.key),
     );
-    const item = await findChannelListItem(`${identifier}_ao_1_cmd`);
-    expect(within(item).getByText(`${identifier}_ao_1_state`)).toBeTruthy();
+    const item = await findChannelListItem(handleOf(`${identifier}_ao_1_cmd`));
+    expect(within(item).getByText(handleOf(`${identifier}_ao_1_state`))).toBeTruthy();
   });
 
   it("should rename the channels in the list when the device's identifier changes", async () => {
@@ -375,13 +376,13 @@ describe("AnalogWrite channel names", () => {
     await renderAnalogWrite(
       createConfig([createChannel("ao_voltage", 1, { cmdChannelName: "" })], dev.key),
     );
-    await findChannelListItem(`${dev.identifier}_ao_1_cmd`);
+    await findChannelListItem(handleOf(`${dev.identifier}_ao_1_cmd`));
     const identifier = id.create();
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({ path: ["identifier"], value: identifier }),
     );
-    expect(await findChannelListItem(`${identifier}_ao_1_cmd`)).toBeTruthy();
+    expect(await findChannelListItem(handleOf(`${identifier}_ao_1_cmd`))).toBeTruthy();
   });
 });
 
@@ -398,9 +399,9 @@ describe("AnalogWrite function generators", () => {
         dev.key,
       ),
     );
-    await findChannelListItem(`${identifier}_ao_1_cmd`);
-    expect(screen.queryByText(`${identifier}_ao_0_cmd`)).toBeNull();
-    expect(screen.queryByText(`${identifier}_ao_0_state`)).toBeNull();
+    await findChannelListItem(handleOf(`${identifier}_ao_1_cmd`));
+    expect(screen.queryByText(handleOf(`${identifier}_ao_0_cmd`))).toBeNull();
+    expect(screen.queryByText(handleOf(`${identifier}_ao_0_state`))).toBeNull();
   });
 
   it("should offer no channel renames in the context menu", async () => {
@@ -438,7 +439,7 @@ describe("AnalogWrite function generators", () => {
     fireEvent.pointerOver(cell, { pointerType: "mouse" });
     expect(
       await screen.findByText(
-        `ao0 is used by Function generator and ${identifier}_ao_0_cmd`,
+        `ao0 is used by Function generator and ${handleOf(`${identifier}_ao_0_cmd`)}`,
       ),
     ).toBeTruthy();
   });

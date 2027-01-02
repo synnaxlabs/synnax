@@ -15,11 +15,10 @@ import { binary } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { pythonCode, typescriptCode } from "@/feature/channel/code";
+import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
-
-const toResource = Tree.toResource("channel");
 
 export interface CopyProps {
   channels: channel.Channel[];
@@ -41,7 +40,7 @@ export const Copy = ({ channels }: CopyProps): ReactElement => {
     shared && first.project != null ? { key: first.project } : null,
   ).data?.name;
   const single = channels.length === 1 ? first : null;
-  const name = single?.name ?? "";
+  const name = single == null ? "" : channel.displayName(single);
   // A channel has no path when the user cannot retrieve every folder on it.
   const paths = channels.flatMap((ch) => ch.path ?? []);
   const hasPaths = paths.length === channels.length;
@@ -69,7 +68,7 @@ export const Copy = ({ channels }: CopyProps): ReactElement => {
           <Menu.Item
             itemKey="name"
             shortcut={shortcut}
-            onClick={() => copyNames.toClipboard(channels.map(toResource))}
+            onClick={() => copyNames.toClipboard(channels.map(Channel.toTreeResource))}
           >
             <Icon.Rename />
             {single != null ? "Name" : "Names"}

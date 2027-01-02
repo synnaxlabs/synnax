@@ -39,7 +39,7 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 	BeforeEach(func(ctx SpecContext) {
 		e = openEnv(ctx)
 		create := func(tx gorp.Tx, ch channel.Channel) (channel.Key, error) {
-			ch.Name = channeltestutil.UniqueChannelName()
+			ch.Handle = channeltestutil.UniqueChannelName()
 			err := e.channels.NewWriter(tx).Create(ctx, &ch)
 			return ch.Key(), err
 		}

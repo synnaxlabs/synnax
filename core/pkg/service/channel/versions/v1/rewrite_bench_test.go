@@ -96,7 +96,7 @@ func benchRewrite(
 		db,
 		resource.ID{Type: resource.TypeChannel, Key: "1"},
 		"Metrics",
-		v1.ReasonClash,
+		v1.ReasonRepeat,
 	); err != nil {
 		b.Fatal(err)
 	}

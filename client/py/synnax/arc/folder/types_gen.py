@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import project as project_
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -59,7 +59,7 @@ class Folder(BaseModel):
     key: Key
     name: str = Field(min_length=1)
     parent: Key | None = None
-    handle: str = Field(
+    handle: handle_.Text = Field(
         max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     project: project_.Key | None = None
@@ -132,7 +132,7 @@ class Cursor(BaseModel):
 
     key: Key
     name: str | None = None
-    handle: str | None = None
+    handle: handle_.Text | None = None
 
 
 class RetrieveResponse(BaseModel):

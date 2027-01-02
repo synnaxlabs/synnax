@@ -31,7 +31,7 @@ import (
 // same records.
 type record struct {
 	Key         channel.Key    `json:"key"`
-	Name        string         `json:"name"`
+	Handle      string         `json:"handle"`
 	Leaseholder node.Key       `json:"leaseholder"`
 	DataType    telem.DataType `json:"data_type"`
 	Virtual     bool           `json:"virtual"`
@@ -41,10 +41,10 @@ type record struct {
 
 var _ = Describe("Where", Ordered, func() {
 	var (
-		v      vectors.Vectors[record, channel.Where]
-		chSvc  *channel.Service
-		chDB   *gorp.DB
-		byName = make(map[string]string)
+		v        vectors.Vectors[record, channel.Where]
+		chSvc    *channel.Service
+		chDB     *gorp.DB
+		byHandle = make(map[string]string)
 	)
 	v = MustSucceed(vectors.Read[record, channel.Where]("channels"))
 
@@ -62,10 +62,10 @@ var _ = Describe("Where", Ordered, func() {
 			if r.Calculated {
 				outputs = append(outputs, r.Key)
 			}
-			byName[r.Name] = alias
+			byHandle[r.Handle] = alias
 			chs = append(chs, channel.Channel{
 				RawKey:   r.Key,
-				Name:     r.Name,
+				Handle:   r.Handle,
 				DataType: r.DataType,
 				Virtual:  r.Virtual,
 			})
@@ -75,13 +75,13 @@ var _ = Describe("Where", Ordered, func() {
 		createStored(ctx, cfg.DB, chs...)
 		chSvc = MustOpen(channel.OpenService(ctx, cfg))
 		chDB = cfg.DB
-		// The built-in records are the channels that Declare adopts by name.
+		// The built-in records are the channels that Declare adopts by handle.
 		for _, r := range v.Records {
 			if !r.Builtin {
 				continue
 			}
 			ch := channel.Channel{
-				Name:     r.Name,
+				Handle:   r.Handle,
 				DataType: r.DataType,
 				Virtual:  r.Virtual,
 			}
@@ -103,7 +103,7 @@ var _ = Describe("Where", Ordered, func() {
 				Entries(&res).
 				Exec(ctx, chDB)).To(Succeed())
 			Expect(lo.Map(res, func(ch channel.Channel, _ int) string {
-				return byName[ch.Name]
+				return byHandle[ch.Handle]
 			})).To(ConsistOf(c.Expected))
 		},
 		v.Entries(),
@@ -112,13 +112,13 @@ var _ = Describe("Where", Ordered, func() {
 	It("Should return a path error for an invalid regex", func() {
 		var w channel.Where
 		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
+			[]byte(`{"or":[{"key":{"in":[]}},{"handle":{"regex":"(a"}}]}`),
 			&w,
 		)).To(Succeed())
 		Expect(channel.MatchWhere(w)).Error().To(SatisfyAll(
 			BeAssignableToTypeOf(validate.PathError{}),
 			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: validation error",
+				"or.1.handle.regex: error parsing regexp: missing closing ): `(a`: validation error",
 			),
 		))
 	})
@@ -141,8 +141,8 @@ var _ = Describe("Where", Ordered, func() {
 		Entry("an empty key", `{"key":{}}`, "key: no operator set: validation error"),
 		Entry(
 			"case_insensitive alone",
-			`{"or":[{"name":{"case_insensitive":true}}]}`,
-			"or.0.name: no operator set: validation error",
+			`{"or":[{"handle":{"case_insensitive":true}}]}`,
+			"or.0.handle: no operator set: validation error",
 		),
 	)
 })

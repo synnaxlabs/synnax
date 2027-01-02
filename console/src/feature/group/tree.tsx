@@ -25,23 +25,21 @@ import { Tree } from "@/platform/tree";
 
 const useRenameInPlace = Tree.createUseRename({
   useUpdate: Group.useRename,
-  resourceID: group.resourceID,
   convertKey: String,
 });
 
-// A channel group's name is part of each channel path in it, so its rename and its
-// moves plan through the Core first, which edits the text that names those paths.
+const useRenameThroughPlan = Tree.createUseRename({
+  useUpdate: Impact.useRenameGroup,
+  convertKey: String,
+});
+
+// The handle of a channel folder is part of each path below it, and it can follow the
+// name. So a rename plans first, as a move does.
 const useRenameUnder = () => {
   const renameInPlace = useRenameInPlace();
-  const renameThroughPlan = Impact.useRename();
-  return (resource: Tree.Resource, root: resource.ID) => {
-    if (root.type !== "channel") {
-      renameInPlace(resource);
-      return;
-    }
-    const { key } = resource.id;
-    renameThroughPlan({ resource, changeOf: (name) => impact.renameGroup(key, name) });
-  };
+  const renameThroughPlan = useRenameThroughPlan();
+  return (resource: Tree.Resource, root: resource.ID) =>
+    root.type === "channel" ? renameThroughPlan(resource) : renameInPlace(resource);
 };
 
 const useRename = () => {
@@ -188,7 +186,14 @@ export const createTreeItems = (
               onClick={() => rename(first, rootID)}
               shortcut={ContextMenu.RENAME_COMMAND}
             />
-            <Handle.ChangeMenuItem id={firstID} />
+            <Handle.ChangeMenuItem
+              id={firstID}
+              changeOf={
+                rootID.type === "channel"
+                  ? (handle) => impact.editGroup(firstID.key, { handle })
+                  : undefined
+              }
+            />
           </>
         )}
         <Menu.Divider />

@@ -61,7 +61,7 @@ type formula struct {
 
 func (f formula) output() channel.Channel {
 	return channel.Channel{
-		Name:   f.Name,
+		Handle: f.Name,
 		RawKey: f.RawKey,
 	}
 }
@@ -102,7 +102,7 @@ var _ = Describe("Kept channels", func() {
 	// level when place is empty, and returns its key.
 	create := func(ctx context.Context, place, name string) channel.Key {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		if place != "" {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, place, resource.TypeChannel))
 			ch.Group = &g.Key
@@ -151,14 +151,6 @@ var _ = Describe("Kept channels", func() {
 			Expect(res.Deps).To(ConsistOf(top))
 		},
 		Entry(
-			"in a folder with a space, that the name read before it moved",
-			"Stand A",
-			func(name string) string {
-				return `"` + name + `" now reads a channel that is not in a folder, ` +
-					`but it read a channel in a folder before`
-			},
-		),
-		Entry(
 			"that the name read before it moved",
 			"plant",
 			func(name string) string {
@@ -185,10 +177,10 @@ var _ = Describe("Kept channels", func() {
 			Expect(res.Deps).To(HaveLen(1))
 		},
 		Entry(
-			"in a folder with a space, that the name read before it moved",
-			"Stand A",
+			"with the text that reads it",
+			"plant",
 			func(name string) string {
-				return `write 'Stand A.` + name + `' to read that channel`
+				return `write plant.` + name + ` to read that channel`
 			},
 		),
 		Entry(
@@ -205,7 +197,7 @@ var _ = Describe("Kept channels", func() {
 		"see", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
 		top := create(ctx, "", name)
-		kept := create(ctx, "Stand A", name)
+		kept := create(ctx, "stand_a", name)
 		a := newAnalyzer().
 			WithChannels(channelSvc, nil).
 			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
@@ -213,7 +205,7 @@ var _ = Describe("Kept channels", func() {
 		Expect(err).To(MatchError(SatisfyAll(
 			ContainSubstring(`"`+name+`" now reads a channel that is not in a `+
 				`folder, but it read a channel in a folder before`),
-			Not(ContainSubstring("Stand A")),
+			Not(ContainSubstring("stand_a")),
 		)))
 		Expect(res.Deps).To(ConsistOf(top))
 	})
@@ -739,7 +731,7 @@ var _ = Describe("Analyze", func() {
 				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				Expect(a.AnalyzeExpression(
 					ctx,
-					channel.Channel{Name: "calc", Group: new(uuid.New())},
+					channel.Channel{Handle: "calc", Group: new(uuid.New())},
 					"return 1.0",
 					false,
 					nil,
@@ -1105,7 +1097,7 @@ var _ = Describe("Projects", func() {
 			reader *project.Key,
 			key channel.Key,
 		) (compiler.AnalysisResult, error) {
-			output := channel.Channel{Name: "doubled", Project: reader, RawKey: key}
+			output := channel.Channel{Handle: "doubled", Project: reader, RawKey: key}
 			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false, nil)
 		}
 		Expect(MustSucceed(analyzeIn(&stand3, distchannel.NewKey(1, 9))).Deps).
@@ -1125,7 +1117,7 @@ var _ = Describe("Projects", func() {
 			reader *project.Key,
 			name, expression string,
 		) (compiler.AnalysisResult, error) {
-			output := channel.Channel{Name: name, Project: reader}
+			output := channel.Channel{Handle: name, Project: reader}
 			return a.AnalyzeExpression(ctx, output, expression, false, nil)
 		}
 		MustSucceed(analyzeIn(&stand3, "total", "return 1.0"))
@@ -1144,9 +1136,9 @@ var _ = Describe("Projects", func() {
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		MustSucceed(a.AnalyzeExpression(
-			ctx, channel.Channel{Name: "total"}, "return 1", false, nil,
+			ctx, channel.Channel{Handle: "total"}, "return 1", false, nil,
 		))
-		copied := channel.Channel{Name: "copy", Project: &stand3}
+		copied := channel.Channel{Handle: "copy", Project: &stand3}
 		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false, nil))
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})

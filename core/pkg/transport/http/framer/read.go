@@ -296,6 +296,14 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 			"a CSV or TDMS read cannot take a limit reduction: use a stride",
 		)
 	}
+	paths, err := res.Paths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{timeColumn: 1}
+	for _, path := range paths {
+		counts[path]++
+	}
 	columns := make([]column, len(res.Channels))
 	for i, ch := range res.Channels {
 		if slices.Contains(res.UntimedKeys, ch.Key()) {
@@ -303,7 +311,7 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 				validate.ErrValidation,
 				"a CSV or TDMS read needs the time of channel %s: remove it from "+
 					"untimed_keys",
-				ch.Name,
+				paths[ch.Key()],
 			)
 		}
 		stored, err := res.StoredTypes(ctx, ch.Key())
@@ -314,10 +322,14 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"a CSV or TDMS read cannot hold video: remove channel %s",
-				ch.Name,
+				paths[ch.Key()],
 			)
 		}
-		columns[i] = column{key: ch.Key(), name: ch.Name}
+		name := paths[ch.Key()]
+		if counts[name] > 1 {
+			name = keyedName(name, ch.Key())
+		}
+		columns[i] = column{key: ch.Key(), name: name}
 	}
 	return columns, nil
 }
@@ -366,7 +378,7 @@ func checkUnits(
 				validate.ErrValidation,
 				"a CSV or TDMS read cannot hold samples of channel %s in %s and in %s: "+
 					"shorten the time range or remove the channel",
-				ch.Name,
+				ch.Handle,
 				units[0],
 				units[1],
 			)
@@ -567,10 +579,10 @@ func (c *column) skip(k int) {
 	c.position += k
 }
 
-// keyedName returns the name of ch followed by its key, which a CSV or TDMS export
-// gives a channel whose name another column takes.
-func keyedName(ch channel.Channel) string {
-	return fmt.Sprintf("%s (%s)", ch.Name, ch.Key())
+// keyedName returns name followed by key, which a CSV or TDMS export gives a channel
+// whose name another column takes.
+func keyedName(name string, key channel.Key) string {
+	return fmt.Sprintf("%s (%s)", name, key)
 }
 
 func keysAndDataTypes(channels []channel.Channel) (channel.Keys, []telem.DataType) {

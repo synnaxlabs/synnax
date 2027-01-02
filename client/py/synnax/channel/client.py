@@ -60,8 +60,9 @@ class Channel(Payload):
     def __init__(
         self,
         *,
-        name: str,
         data_type: CrudeDataType,
+        name: str = "",
+        handle: str = "",
         leaseholder: node.Key = 0,
         key: Key = 0,
         virtual: bool = False,
@@ -82,9 +83,12 @@ class Channel(Payload):
         that this does not create the Channel in the cluster. To create the channel,
         call client.channels.create(channel).
 
-        :param name: A name for the channel.
         :param data_type: The data type of the samples in the channel. For example,
             `"float32"`.
+        :param name: Free text that people read, at most 1,024 characters. It can
+            repeat. Empty shows the handle.
+        :param handle: What paths, Arc programs, files, and scripts name the channel by.
+            The Core makes one from the name when it is empty.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
@@ -93,8 +97,8 @@ class Channel(Payload):
         :param uses: The records that read or write the channel, set only when a
             retrieve asks for them.
         :param calculated: Whether a calculation writes the channel. The Core sets it.
-        :param path: The names of the channel's folders from the top, then its name,
-            joined by '.', set only when a retrieve asks for it.
+        :param path: The handles of the channel's folders from the top, then its
+            handle, joined by '.', set only when a retrieve asks for it.
         :param description: Free text that says what the channel holds, at most 1,024
             characters.
         :param project: The project that holds the channel, or None when global.
@@ -111,6 +115,7 @@ class Channel(Payload):
         super().__init__(
             data_type=DataType(data_type),
             name=name,
+            handle=handle,
             leaseholder=leaseholder,
             key=key,
             virtual=virtual,
@@ -189,7 +194,8 @@ class Channel(Payload):
         )
 
     def rename(self, name: str) -> None:
-        """Renames the channel.
+        """Renames the channel. Its handle follows the name, as in
+        ``client.channels.rename``. This object keeps its old handle.
 
         :param name: The new name for the channel.
         :returns: None.
@@ -278,23 +284,24 @@ class Client:
         *,
         data_type: CrudeDataType,
         name: str = "",
+        handle: str = "",
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
         project: project_.Key | None = None,
         unit: str = "",
-        retrieve_if_name_exists: bool = False,
+        retrieve_if_exists: bool = False,
     ) -> Channel: ...
 
     @overload
     def create(
-        self, channels: Channel, *, retrieve_if_name_exists: bool = False
+        self, channels: Channel, *, retrieve_if_exists: bool = False
     ) -> Channel: ...
 
     @overload
     def create(
-        self, channels: list[Channel], *, retrieve_if_name_exists: bool = False
+        self, channels: list[Channel], *, retrieve_if_exists: bool = False
     ) -> list[Channel]: ...
 
     def create(
@@ -303,20 +310,24 @@ class Client:
         *,
         data_type: CrudeDataType | None = None,
         name: str = "",
+        handle: str = "",
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
         project: project_.Key | None = None,
         unit: str = "",
-        retrieve_if_name_exists: bool = False,
+        retrieve_if_exists: bool = False,
     ) -> Channel | list[Channel]:
         """Creates new channel(s) in the Synnax cluster.
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
             `"float32"`.
-        :param name: A name for the channel.
+        :param name: Free text that people read. It can repeat.
+        :param handle: What paths, Arc programs, files, and scripts name the channel by.
+            When it is empty, the Core makes one from the name, such as ``pt_01`` for
+            ``"PT 01"``.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
@@ -329,23 +340,24 @@ class Client:
             project of the group.
         :param unit: The unit of the samples, such as `"psi"`. It has no effect while
             the channel holds no numbers.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
-        channel with the same name at the same place, if one exists.
+        :param retrieve_if_exists: Boolean indicating whether to retrieve the
+        channel with the same handle at the same place, if one exists.
         :returns: The created channel.
-        :raises ValidationError: If the channel has no data type.
+        :raises ValidationError: If the channel has no data type, or if its handle is
+            taken or invalid.
 
         Overload 2:
 
         :param channels: A single channel to create.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
-        channel with the same name at the same place, if one exists.
+        :param retrieve_if_exists: Boolean indicating whether to retrieve the
+        channel with the same handle at the same place, if one exists.
         :returns: The created channel.
 
         Overload 3:
 
         :param channels: A list of channels to create.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve each
-        channel with the same name at the same place, if one exists.
+        :param retrieve_if_exists: Boolean indicating whether to retrieve each
+        channel with the same handle at the same place, if one exists.
         :returns: The created channels.
         """
 
@@ -356,6 +368,7 @@ class Client:
             _channels = [
                 New(
                     name=name,
+                    handle=handle,
                     leaseholder=leaseholder,
                     data_type=DataType(data_type),
                     virtual=virtual,
@@ -370,7 +383,7 @@ class Client:
         else:
             _channels = [c._to_new() for c in channels]
 
-        created = self._sugar(self._creator.create(_channels, retrieve_if_name_exists))
+        created = self._sugar(self._creator.create(_channels, retrieve_if_exists))
         return created if isinstance(channels, list) else created[0]
 
     @overload
@@ -409,7 +422,7 @@ class Client:
         self,
         *,
         key: Key,
-        name: filter.StringInput = ...,
+        handle: filter.StringInput = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         builtin: filter.BoolInput = ...,
@@ -438,7 +451,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
-        name: str,
+        handle: str,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         builtin: filter.BoolInput = ...,
@@ -472,7 +485,7 @@ class Client:
         | None = ...,
         *,
         key: filter.SetInput[Key] = ...,
-        name: filter.StringInput = ...,
+        handle: filter.StringInput = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         builtin: filter.BoolInput = ...,
@@ -509,7 +522,7 @@ class Client:
         | None = ...,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
-        name: list[str] | filter.StringDict | filter.String = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         builtin: filter.BoolInput = ...,
@@ -561,17 +574,18 @@ class Client:
         channel.
 
         Each filter field takes a value, a list of values, or an operator, and a
-        channel must match every field. A plain ``key`` or ``name``, or a single key
-        or name as ``channel``, returns one channel.
+        channel must match every field. A plain ``key`` or ``handle``, or a single
+        key or path as ``channel``, returns one channel.
 
         :param channel: The key or path of one channel, or a list of keys and paths.
             The Core reads each string as a path: one with no '.' is the channel of that
-            name at the top level, digits included, so pass a key as an int. A path
-            matches exactly; to match a pattern, use where with a name regex. A list
-            leaves out the keys and paths that no channel holds. An empty list retrieves
-            no channels. To retrieve every channel, leave out channel.
+            handle at the top level, so pass a key as an int. A path matches in
+            any case; to match a pattern, use where with a handle regex. A list leaves
+            out the keys and paths that no channel holds. An empty list retrieves no
+            channels. To retrieve every channel, leave out channel.
         :param key: Keeps channels with this key.
-        :param name: Keeps channels with this name.
+        :param handle: Keeps channels with this handle, in any case. Two folders can
+            hold one handle.
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
         :param builtin: Keeps only built-in or only other channels.
@@ -581,8 +595,8 @@ class Client:
             none when false. Records the caller cannot retrieve count.
         :param calculated: Keeps only the channels that calculations write, or only
             the other channels.
-        :param path: Keeps channels at this full path: the names of the channel's
-            folders from the top, then its name, joined by '.', such as
+        :param path: Keeps channels at this full path: the handles of the channel's
+            folders from the top, then its handle, joined by '.', such as
             ``"stand.pt_01"``. Takes a path, a list of paths, or an operator.
         :param groups: Keeps channels in any of these groups.
         :param within: Keeps channels in any of these groups or in any group under
@@ -599,7 +613,7 @@ class Client:
         :param data_types: Keeps channels with one of these data types.
         :param not_data_types: Drops channels with one of these data types.
         :param node_key: Keeps channels whose leaseholder is this node.
-        :param search_term: Fuzzy matches channel names.
+        :param search_term: Fuzzy matches channel handles and names.
         :param limit: The maximum number of channels to retrieve.
         :param order: The order of the channels. Defaults to no set order.
         :param after: Retrieves the channels past this position in the order: the key of
@@ -617,7 +631,7 @@ class Client:
         :returns: One channel when one is wanted, otherwise a list of channels. The
             list leaves out keys that do not exist.
         :raises NotFoundError: If one channel is wanted and none matches. For one path,
-            the error names the paths of the channels of its name that the caller can
+            the error names the paths of the channels of its handle that the caller can
             see.
         :raises AccessDenied: If channel names, by key or path, a channel that the
             caller cannot retrieve.
@@ -705,7 +719,11 @@ class Client:
     def rename(
         self, keys: list[Key] | tuple[Key, ...], names: list[str] | tuple[str, ...]
     ) -> None:
-        """Renames one or more channels in the cluster.
+        """Renames one or more channels in the cluster. A handle that the old name gives
+        follows the new name, and Arc programs and calculations that name it follow the
+        handle. It stays when a person set it, or when another channel has the new
+        handle. A channel with no name takes the handle of its first name, also when a
+        person set the old one. To change a handle alone, dispatch a set of it.
 
         :param keys: The keys of the channels to rename.
         :param names: The new names for the channels.
@@ -717,7 +735,11 @@ class Client:
         keys: Key | list[Key] | tuple[Key, ...],
         names: str | list[str] | tuple[str, ...],
     ) -> None:
-        """Renames one or more channels in the cluster.
+        """Renames one or more channels in the cluster. A handle that the old name gives
+        follows the new name, and Arc programs and calculations that name it follow the
+        handle. It stays when a person set it, or when another channel has the new
+        handle. A channel with no name takes the handle of its first name, also when a
+        person set the old one. To change a handle alone, dispatch a set of it.
 
         :param keys: The keys of the channels to rename.
         :param names: The new names for the channels.
@@ -736,7 +758,8 @@ class Client:
 
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to a channel, in order, in one transaction. Path actions
-        edit only the channel's group, description, and data type.
+        edit only the channel's handle, name, description, group, project, and data
+        type.
 
         :param key: The key of the channel.
         :param actions: The actions to apply, such as ``channel.rename``.

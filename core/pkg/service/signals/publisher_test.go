@@ -54,23 +54,23 @@ var _ = Describe("Publisher", Serial, func() {
 		obs = observe.New[[]signals.Change]()
 		cfg = signals.ObservablePublisherConfig{
 			SetChannel: channel.Channel{
-				Name:     publisherSetChannelName,
+				Handle:   publisherSetChannelName,
 				DataType: telem.UUIDT,
 			},
 			DeleteChannel: channel.Channel{
-				Name:     publisherDeleteChannelName,
+				Handle:   publisherDeleteChannelName,
 				DataType: telem.UUIDT,
 			},
 			Observable: obs,
 		}
 		MustOpen(sigs.PublishFromObservable(ctx, cfg))
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(publisherSetChannelName)).
+			Where(channel.MatchHandles(publisherSetChannelName)).
 			Entry(&cfg.SetChannel).
 			Exec(ctx, db),
 		).To(Succeed())
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(publisherDeleteChannelName)).
+			Where(channel.MatchHandles(publisherDeleteChannelName)).
 			Entry(&cfg.DeleteChannel).
 			Exec(ctx, db),
 		).To(Succeed())
@@ -162,7 +162,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 			ctx,
 			signals.ObservablePublisherConfig{
 				Observable: obs,
-				SetChannel: channel.Channel{Name: name, DataType: telem.Uint64T},
+				SetChannel: channel.Channel{Handle: name, DataType: telem.Uint64T},
 			},
 		))
 		return obs, retrieveChannel(ctx, name), closer
@@ -263,8 +263,8 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		deleteChannel(ctx, set.Key())
 		Expect(sigs.Run(ctx)).To(SatisfyAll(
 			MatchError(query.ErrNotFound),
-			MatchError(ContainSubstring(set.Name)),
-			Not(MatchError(ContainSubstring(healthySet.Name))),
+			MatchError(ContainSubstring(set.Handle)),
+			Not(MatchError(ContainSubstring(healthySet.Handle))),
 		))
 		notify(ctx, obs, 2)
 		Expect(closer.Close()).To(Succeed())
@@ -288,7 +288,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 						deleteChannel(ctx, retrieveChannel(ctx, name).Key())
 					},
 				},
-				SetChannel: channel.Channel{Name: name, DataType: telem.Uint64T},
+				SetChannel: channel.Channel{Handle: name, DataType: telem.Uint64T},
 			},
 		))
 		Eventually(errs).Should(Receive(SatisfyAll(
@@ -322,7 +322,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		notify(ctx, obs, 2)
 		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
 			Observable: observe.New[[]signals.Change](),
-			SetChannel: channel.Channel{Name: nextName(), DataType: telem.Uint64T},
+			SetChannel: channel.Channel{Handle: nextName(), DataType: telem.Uint64T},
 		})).Error().To(MatchError(ContainSubstring("after Run or Close")))
 		Expect(sigs.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
 		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
@@ -342,7 +342,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
 		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
 			Observable: observe.New[[]signals.Change](),
-			SetChannel: channel.Channel{Name: nextName(), DataType: telem.Uint64T},
+			SetChannel: channel.Channel{Handle: nextName(), DataType: telem.Uint64T},
 		})).Error().To(MatchError(ContainSubstring("after Run or Close")))
 	})
 
@@ -357,7 +357,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		}
 		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
 			Observable: observe.New[[]signals.Change](),
-			SetChannel: channel.Channel{Name: nextName(), DataType: telem.Uint64T},
+			SetChannel: channel.Channel{Handle: nextName(), DataType: telem.Uint64T},
 		})).Error().To(MatchError(ContainSubstring("after Run or Close")))
 		Expect(beforeCloser.Close()).To(Succeed())
 		Expect(duringCloser.Close()).To(Succeed())

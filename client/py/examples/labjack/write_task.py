@@ -41,26 +41,26 @@ dev = client.labjack.devices.retrieve(name="My LabJack T7")
 dac0_cmd = client.channels.create(
     name="dac0_cmd",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 dac0_state = client.channels.create(
     name="dac0_state",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create command and state channels for digital output (FIO4)
 fio4_cmd = client.channels.create(
     name="fio4_cmd",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 fio4_state = client.channels.create(
     name="fio4_state",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the LabJack Write Task
@@ -108,7 +108,7 @@ try:
         # Open a writer to send commands
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[dac0_cmd.name, fio4_cmd.name],
+            channels=[dac0_cmd.handle, fio4_cmd.handle],
             enable_auto_commit=True,
         ) as writer:
             # Write test commands
@@ -129,8 +129,8 @@ try:
                 writer.write(
                     {
                         "time": sy.Timestamp.now(),
-                        dac0_cmd.name: dac0_val,
-                        fio4_cmd.name: fio4_val,
+                        dac0_cmd.handle: dac0_val,
+                        fio4_cmd.handle: fio4_val,
                     }
                 )
                 writer.commit()

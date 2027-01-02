@@ -64,9 +64,9 @@ var _ = Describe("Old API breaker a4", func() {
 	// calculated returns a calculation of input that makes its own output.
 	calculated := func(input channel.Channel) apicalculation.Input {
 		return apicalculation.Input{
-			Name: UniqueChannelName(),
+			Handle: UniqueChannelName(),
 			Calculation: calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			},
 		}
 	}
@@ -82,7 +82,7 @@ var _ = Describe("Old API breaker a4", func() {
 				"calculations": []any{map[string]any{
 					"name": UniqueChannelName(),
 					"calculation": map[string]any{
-						"expression": fmt.Sprintf("return %s * 2", input.Name),
+						"expression": fmt.Sprintf("return %s * 2", input.Handle),
 						"operations": ops,
 					},
 				}},
@@ -178,7 +178,7 @@ var _ = Describe("Old API breaker a4", func() {
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			c := createOne(ctx, input)
-			expression := fmt.Sprintf("return %s * 5", input.Name)
+			expression := fmt.Sprintf("return %s * 5", input.Handle)
 			ops := []calculation.Operation{{Variant: calculation.MinOperation{
 				Window: calculation.Window{Duration: new(telem.Second)},
 			}}}
@@ -223,20 +223,20 @@ var _ = Describe("Old API breaker a4", func() {
 			return out
 		}
 
-		It("Should give a bad name at each position of a batch its position", func(
+		It("Should give a bad handle at each position of a batch its position", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			taken := createChannel(ctx, telem.Float32T)
 			for at := range 4 {
-				for _, name := range []string{"", "bad\x00name", taken.Name} {
+				for _, handle := range []string{"", "bad\x00name", taken.Handle} {
 					inputs := batch(input)
-					inputs[at].Name = name
+					inputs[at].Handle = handle
 					Expect(pathOf(ctx, inputs)).To(
-						Equal([]string{"calculations", strconv.Itoa(at), "name"}),
-						"position %d, name %q",
+						Equal([]string{"calculations", strconv.Itoa(at), "handle"}),
+						"position %d, handle %q",
 						at,
-						name,
+						handle,
 					)
 				}
 			}

@@ -29,6 +29,14 @@ type Arrival struct {
 	OfHandle bool
 }
 
+// compared returns the place of a in the form that the index of its kind compares.
+func (a Arrival) compared() Sibling {
+	if a.OfHandle {
+		return a.Place.FoldHandle()
+	}
+	return a.Place
+}
+
 // ArrivalsOf returns the arrivals of each of groups at its name and at its handle under
 // its parent, which hold their values after the change. It leaves out a group whose
 // parent is no group, project, or rack, as it has no place among siblings.
@@ -82,11 +90,13 @@ func (s *Service) CheckArrivals(
 		if index == nil {
 			continue
 		}
-		unowned, _ := a.Place.Unowned()
+		place := a.compared()
+		unowned, _ := place.Unowned()
 		at := spot{scope: a.Scope, place: unowned, ofHandle: a.OfHandle}
 		var clashes []gorp.UniqueError
 		for _, other := range arrived[at] {
-			if other.Place == a.Place || other.Place == unowned || a.Place == unowned {
+			to := other.compared()
+			if to == place || to == unowned || place == unowned {
 				clashes = append(clashes, gorp.UniqueError{
 					Space:  space,
 					Holder: other.Record,

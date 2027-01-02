@@ -161,13 +161,13 @@ var _ = Describe("Path upgrade", func() {
 			"export func f() f32 { return plant.pt }",
 		),
 		Entry(
-			"a bare name of a channel in a folder with a space, as its path in quotes",
+			"a bare name of a channel in a folder with a space, as its path of handles",
 			"Stand A",
-			"export func f() f32 { return 'Stand A.pt' }",
+			"export func f() f32 { return stand_a.pt }",
 		),
 	)
 
-	It("Should write in quotes the path of a channel in a folder with a space", func(
+	It("Should write the path of handles of a channel in a folder with a space", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -190,9 +190,9 @@ var _ = Describe("Path upgrade", func() {
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
 			"func pass() {v f32} f32 { return v }\n" +
-				"'Stand A.pt' -> pass() -> 'Stand A.out'",
+				"stand_a.pt -> pass() -> stand_a.out",
 		))
-		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'Stand A.pt' }"))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return stand_a.pt }"))
 		Expect(listsOf(ctx, n, arcs[0])).
 			To(Equal([2][]channel.Key{{stored[0].Key()}, {stored[1].Key()}}))
 		Expect(listsOf(ctx, n, arcs[1])).To(Equal([2][]channel.Key{}))
@@ -219,7 +219,7 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(HaveLen(1))
 	})
 
-	It("Should write in quotes the path that a calculation reads, and compile it",
+	It("Should write the path that a calculation reads, and compile it",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stand := folder("Stand A")
@@ -235,7 +235,7 @@ var _ = Describe("Path upgrade", func() {
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
 			c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
-			Expect(c.Expression).To(Equal("return 'Stand A.pt' * 2"))
+			Expect(c.Expression).To(Equal("return stand_a.pt * 2"))
 			Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
 			Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 			Expect(statusDescriptions(ctx, n, failed)).To(BeEmpty())
@@ -374,12 +374,12 @@ var _ = Describe("Path upgrade", func() {
 		),
 	)
 
-	It("Should keep a name in a raw format string that cannot hold its path, and "+
+	It("Should keep a name that a later local takes, and "+
 		"refuse a compile that would read the top-level channel of the name", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		rig := folder(`rig "A"`)
+		rig := folder("rig")
 		stored := storeV062(
 			ctx,
 			n,
@@ -388,7 +388,7 @@ var _ = Describe("Path upgrade", func() {
 			rig,
 		)
 		storeModule(ctx, n, "export func f() f32 { return 1.0 }")
-		text := "import m\nfunc g() str { return rf\"{pt} {m.f()}\" }\n" +
+		text := "import m\nfunc g() f32 {\n\ty := pt\n\tpt := 2.0\n\treturn y + m.f()\n}\n" +
 			"func h() f32 { return pt }"
 		arcs := storeArcs(ctx, n, []string{text}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
@@ -396,25 +396,26 @@ var _ = Describe("Path upgrade", func() {
 		Expect(listsOf(ctx, n, arcs[0])).
 			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
 		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
-			ContainSubstring("the raw format string around the name cannot hold the "+
-				"path"),
+			ContainSubstring("a symbol that the text declares later also holds the "+
+				"name"),
 			ContainSubstring("the upgrade could not write the path at another place "+
 				"that reads the name"),
 		))
 		Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
 			To(MatchError(SatisfyAll(
 				ContainSubstring(storedMovedGuard),
-				Not(ContainSubstring(rig.Name)),
+				Not(ContainSubstring("rig.")),
 			)))
 	})
 
-	DescribeTable(
+	It(
 		"Should keep a name in each function of a graph when one function "+
 			"cannot take its path, and refuse the compile beside a top-level channel of "+
 			"the name",
-		func(ctx SpecContext, place, keeps string) {
+		func(ctx SpecContext) {
+			keeps := "{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"
 			n := testutil.NewNode(ctx)
-			f := folder(place)
+			f := folder("plant")
 			stored := storeV062(
 				ctx,
 				n,
@@ -434,13 +435,6 @@ var _ = Describe("Path upgrade", func() {
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring(storedMovedGuard)))
 		},
-		Entry(
-			"in a raw format string",
-			`rig "A"`,
-			"{\n\tx := rf\"{pt}\"\n\treturn 1.0\n}",
-		),
-		Entry("where a later local takes the name", "plant",
-			"{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"),
 	)
 
 	DescribeTable(
@@ -552,11 +546,15 @@ var _ = Describe("Path upgrade", func() {
 				open(ctx, nil)
 				Expect(sourceOf(ctx, n, key)).To(Equal(reference("pt")))
 				plan := MustSucceed(l.Tree.Plan(
-					ctx, n.DB, l.Tree.Rename(pt, "renamed"), nil, impact.PlanOptions{},
+					ctx,
+					n.DB,
+					l.Tree.ChangeHandle(pt, "renamed"),
+					nil,
+					impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := l.Tree.Apply(
-						ctx, tx, l.Tree.Rename(pt, "renamed"), nil,
+						ctx, tx, l.Tree.ChangeHandle(pt, "renamed"), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err
@@ -571,12 +569,12 @@ var _ = Describe("Path upgrade", func() {
 				plant := folder("plant")
 				open(ctx, &plant)
 				plan := MustSucceed(l.Tree.Plan(
-					ctx, n.DB, l.Tree.RenameGroup(plant.Key, "stand"), nil,
+					ctx, n.DB, l.Tree.ChangeGroupHandle(plant.Key, "stand"), nil,
 					impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := l.Tree.Apply(
-						ctx, tx, l.Tree.RenameGroup(plant.Key, "stand"), nil,
+						ctx, tx, l.Tree.ChangeGroupHandle(plant.Key, "stand"), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err
@@ -802,7 +800,7 @@ var _ = Describe("Path upgrade", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).
 			To(Equal("import math\nfunc f() f32 { return 'math.inf' + plant.pt }"))
-		Expect(folderName(ctx, n, math.Key)).To(Equal("math"))
+		Expect(folderOf(ctx, n, math.Key).Handle).To(Equal("math"))
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 		compiled := MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		Expect(compiled.Program.Functions).To(ContainElement(

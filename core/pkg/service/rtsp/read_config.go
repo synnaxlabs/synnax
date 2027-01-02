@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,12 +110,12 @@ func checkVideo(ch channel.Channel) error {
 	case ch.DataType != telem.VideoT:
 		err = validate.Errorf(
 			"channel %s holds %s, but a camera needs a %s channel",
-			ch.Name, ch.DataType, telem.VideoT,
+			ch.Handle, ch.DataType, telem.VideoT,
 		)
 	case ch.Virtual:
 		err = validate.Errorf(
 			"channel %s is virtual, but a camera needs a channel that stores its samples",
-			ch.Name,
+			ch.Handle,
 		)
 	}
 	return validate.PathedError(err, "channel")

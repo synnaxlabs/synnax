@@ -28,7 +28,10 @@ describe("Arc.TABS restore", () => {
     const a = await client.arcs.create({
       name: uniqueName("restored"),
       type: "automation",
-      source: { mode: "text", text: { raw: `${input.name} * 2.0 -> ${output.name}` } },
+      source: {
+        mode: "text",
+        text: { raw: `${input.handle} * 2.0 -> ${output.handle}` },
+      },
     });
     await expect
       .poll(async () => (await client.arcs.retrieve(a.key)).reads)

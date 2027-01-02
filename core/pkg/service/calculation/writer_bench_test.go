@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/io"
@@ -37,8 +36,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		b.Fatalf("failed to open status service: %v", err)
 	}
 	groups, err := group.OpenService(b.Context(), group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
+		DB: node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -68,7 +66,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		}
 	})
 	input := channel.Channel{
-		Name:     "bench_input",
+		Handle:   "bench_input",
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -96,7 +94,7 @@ func createOutputs(
 			_, err := svc.NewWriter(tx).CreateOutput(
 				b.Context(),
 				&c,
-				channel.Channel{Name: fmt.Sprintf("bench_output_%d", i)},
+				channel.Channel{Handle: fmt.Sprintf("bench_output_%d", i)},
 			)
 			return err
 		}); err != nil {
@@ -122,7 +120,7 @@ func BenchmarkCreateOutput(b *testing.B) {
 		c := calculation.Calculation{Expression: "return bench_input * 2"}
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 			_, err := svc.NewWriter(tx).
-				CreateOutput(b.Context(), &c, channel.Channel{Name: names[i]})
+				CreateOutput(b.Context(), &c, channel.Channel{Handle: names[i]})
 			return err
 		}); err != nil {
 			b.Fatalf("failed to create calculation: %v", err)

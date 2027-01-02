@@ -159,6 +159,30 @@ func InFilterRequest(typ Type, table *Table) bool {
 	})
 }
 
+// handleText is the qualified name of the type under each handle type
+// (schemas/x/handle.oracle).
+const handleText = "handle.Text"
+
+// IsHandle reports whether ref is a handle: handle.Text, or a type over it at any
+// depth. Two handles that differ only in case are one, so generated code compares them
+// without their case.
+func IsHandle(ref TypeRef, table *Table) bool {
+	typ, ok := ref.Resolve(table)
+	if !ok {
+		return false
+	}
+	if typ.QualifiedName == handleText {
+		return true
+	}
+	switch form := typ.Form.(type) {
+	case DistinctForm:
+		return IsHandle(form.Base, table)
+	case AliasForm:
+		return IsHandle(form.Target, table)
+	}
+	return false
+}
+
 // Filter is a filter definition: the lines a filter tree over Target can set.
 type Filter struct {
 	// Target is the struct or union the filter selects.

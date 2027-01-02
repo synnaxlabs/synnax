@@ -205,9 +205,12 @@ var _ = Describe("Records", func() {
 		closer := MustSucceed(sigs.PublishFromObservable(
 			ctx,
 			signals.ObservablePublisherConfig{
-				Observable:    observe.New[[]signals.Change](),
-				SetChannel:    channel.Channel{Name: setName, DataType: telem.JSONT},
-				DeleteChannel: channel.Channel{Name: deleteName, DataType: telem.UUIDT},
+				Observable: observe.New[[]signals.Change](),
+				SetChannel: channel.Channel{Handle: setName, DataType: telem.JSONT},
+				DeleteChannel: channel.Channel{
+					Handle:   deleteName,
+					DataType: telem.UUIDT,
+				},
 			},
 		))
 		Expect(closer.Close()).To(Succeed())
@@ -216,7 +219,7 @@ var _ = Describe("Records", func() {
 	})
 
 	It("Should not publish a channel that it did not create", func(ctx SpecContext) {
-		ch := channel.Channel{Name: nextName(), DataType: telem.JSONT, Virtual: true}
+		ch := channel.Channel{Handle: nextName(), DataType: telem.JSONT, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())

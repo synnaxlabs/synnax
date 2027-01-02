@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { ReactElement, ReactNode } from "react";
 
@@ -27,5 +27,12 @@ export const HaulPreview = ({ channel: ch, count }: HaulPreviewProps): ReactElem
   const kind = resolveKindName(ch);
   const facts: ReactNode[] = [Telem.resolveDataTypeName(ch.dataType)];
   if (kind != null) facts.push(kind);
-  return <Haul.Preview icon={<Icon />} name={ch.name} facts={facts} count={count} />;
+  return (
+    <Haul.Preview
+      icon={<Icon />}
+      name={channel.displayName(ch)}
+      facts={facts}
+      count={count}
+    />
+  );
 };

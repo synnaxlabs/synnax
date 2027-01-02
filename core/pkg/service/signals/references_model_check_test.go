@@ -97,7 +97,7 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 		DeferCleanup(func() { Expect(holders.Close()).To(Succeed()) })
 		for range 5 {
 			ch := channel.Channel{
-				Name:     nextName(),
+				Handle:   nextName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

@@ -32,12 +32,16 @@ class TestChannelDispatch:
             [
                 sy.channel.rename(sy.channel.RenamePayload(name=name)),
                 sy.channel.set(
+                    sy.channel.SetPayload(path=["handle"], value=f"{ch.handle}_2")
+                ),
+                sy.channel.set(
                     sy.channel.SetPayload(path=["description"], value="Inlet")
                 ),
             ],
         )
         got = client.channels.retrieve(ch.key)
         assert got.name == name
+        assert got.handle == f"{ch.handle}_2"
         assert got.description == "Inlet"
 
     def test_dispatch_one_action(self, client: sy.Synnax) -> None:
@@ -58,18 +62,16 @@ class TestChannelDispatch:
         """Should apply no action when the Core refuses one of them."""
         ch = _create(client)
         with pytest.raises(
-            sy.ValidationError, match=r"\[name\]: the path names no editable field"
+            sy.ValidationError, match=r"\[key\]: the path names no editable field"
         ):
             client.channels.dispatch(
                 ch.key,
                 [
-                    sy.channel.set(
-                        sy.channel.SetPayload(path=["description"], value="Inlet")
-                    ),
-                    sy.channel.set(sy.channel.SetPayload(path=["name"], value="b")),
+                    sy.channel.rename(sy.channel.RenamePayload(name="Inlet")),
+                    sy.channel.set(sy.channel.SetPayload(path=["key"], value=1)),
                 ],
             )
-        assert client.channels.retrieve(ch.key).description == ""
+        assert client.channels.retrieve(ch.key).name == ch.name
 
     def test_dispatch_data_type(self, client: sy.Synnax) -> None:
         """Should change the data type of a channel through a set."""

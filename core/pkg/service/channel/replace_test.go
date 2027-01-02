@@ -71,7 +71,7 @@ var _ = Describe("Replace", func() {
 	create := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -244,7 +244,7 @@ var _ = Describe("Replace", func() {
 		ctx SpecContext,
 	) {
 		builtin := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

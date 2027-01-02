@@ -14,13 +14,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"golang.org/x/text/unicode/norm"
 )
 
 // ErrImportFailed is returned for a member of an import that did not resolve. The
@@ -102,8 +100,9 @@ type UndefinedSymbolError struct {
 	// keyword is true for a dotted name with a keyword segment, which is the path of a
 	// channel only in quotes.
 	keyword bool
-	// before returns the source on the line of Name before Name, if it has a source.
-	before func() string
+	// dashed returns Name with the text after it in the source that a channel handle
+	// with a dash would hold, or "" (parser.Name.Dashed). It is nil with no source.
+	dashed func() string
 }
 
 // Error implements the error interface.
@@ -119,16 +118,19 @@ func isUndefined(err error) bool {
 	return undefined || errors.Is(err, query.ErrNotFound)
 }
 
-// GetHint implements the hint interface of diagnostics. For a bare name that channels
-// in folders have, it lists the text that names each. Otherwise it suggests similar
-// names in scope ("did you mean ...?"), or the import that a module name needs. When
-// the root hides channel names, the hint names no channel, path, or folder that the
-// text does not write: it says that channels in folders have a bare name, quotes a path
-// as the text spells it, or says that only channels have similar names, which the
-// editor shows.
+// GetHint implements the hint interface of diagnostics. For the start of a channel path
+// with a dash, it quotes the path. For a bare name that channels in folders have, it
+// lists the text that names each. Otherwise it suggests similar names in scope ("did
+// you mean ...?"), or the import that a module name needs. When the root hides channel
+// names, the hint names no channel, path, or folder that the text does not write: it
+// says that channels in folders have a bare name, or that only channels have similar
+// paths, which the editor shows.
 func (e *UndefinedSymbolError) GetHint() string {
 	if e.keyword {
 		return parser.QuoteHint(e.Name)
+	}
+	if path := e.dashedPath(); path != "" {
+		return parser.QuoteHint(path)
 	}
 	head := e.Name
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
@@ -173,9 +175,9 @@ func (e *UndefinedSymbolError) didYouMean(symbols []*Symbol) string {
 	return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 }
 
-// hiddenHint returns the hint of a root that hides channel names: the similar names
-// that are not channels, the quoted form of a path that the text spells, or else a
-// pointer to the editor when a channel has a similar name.
+// hiddenHint returns the hint of a root that hides channel paths: the similar paths
+// that are not channels, or else a pointer to the editor when a channel has a similar
+// path.
 func (e *UndefinedSymbolError) hiddenHint() string {
 	if !e.channel {
 		similar := e.scope.suggestSimilar(e.ctx, e.Name, 2, isNotChannel)
@@ -187,34 +189,33 @@ func (e *UndefinedSymbolError) hiddenHint() string {
 	if len(similar) == 0 {
 		return ""
 	}
-	if written, ok := e.written(similar[0].Name); ok {
-		return parser.QuoteHint(written)
-	}
 	return fmt.Sprintf(
-		"no channel has the name %q. open it in the editor to see similar names",
+		"no channel has the path %q. open it in the editor to see similar paths",
 		e.Name,
 	)
 }
 
-// written returns path as the source spells it, when the source before Name and Name
-// spell path in any Unicode normal form and path needs quotes.
-func (e *UndefinedSymbolError) written(path string) (string, bool) {
-	if e.before == nil || e.scope.ChannelText(path) == path {
-		return "", false
+// dashedPath returns the longest path of a channel with a dash in its handle that the
+// source spells from the start of Name, or "" when there is none.
+func (e *UndefinedSymbolError) dashedPath() string {
+	if e.dashed == nil {
+		return ""
 	}
-	before, want := e.before(), norm.NFC.String(path)
-	// NFC keeps at least a third of the bytes of a text, so no longer suffix spells
-	// path.
-	stop := max(len(before)-4*len(want), 0)
-	for i := len(before) - 1; i >= stop; i-- {
-		if !utf8.RuneStart(before[i]) {
-			continue
+	for path := e.dashed(); len(path) > len(e.Name); {
+		channel, err := e.scope.findChannel(
+			e.ctx,
+			channelLookup{path: path},
+			resolveOpts{suppressUsage: true},
+		)
+		if err != nil {
+			return ""
 		}
-		if written := before[i:] + e.Name; norm.NFC.String(written) == want {
-			return written, true
+		if channel != nil {
+			return path
 		}
+		path = path[:strings.LastIndexByte(path, '-')]
 	}
-	return "", false
+	return ""
 }
 
 // holderHint returns the hint for the channels in folders whose name is e.Name, sorted
@@ -228,7 +229,7 @@ func (e *UndefinedSymbolError) holderHint(hidden bool) string {
 		}
 		if hidden {
 			return fmt.Sprintf(
-				"channels in folders have the name %q. read one by its path",
+				"channels in folders have the handle %q. read one by its path",
 				e.Name,
 			)
 		}

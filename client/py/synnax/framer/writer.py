@@ -240,7 +240,7 @@ class Writer:
     https://docs.synnaxlabs.com/reference/client/write-data. A rough summary of the
     write process is detailed below:
 
-    1. The writer is opened with a list of channel keys (or names). The data
+    1. The writer is opened with a list of channel keys (or paths). The data
     starts at the first time written, and a write fails if it overlaps existing
     telemetry. If the writer is opened successfully, the caller is then free to write
     frames to the writer.
@@ -348,7 +348,7 @@ class Writer:
         """Writes the given data to the database. The formats are listed below. Before
         we get into them, here are some important terms to know.
 
-            1. Channel ID -> the key or name of the channel(s) you're writing to.
+            1. Channel ID -> the key or path of the channel(s) you're writing to.
             2. Series or CrudeSeries -> the data for that channel, which can be
             represented as a synnax Series type, a numpy array, or a simple Python
             list. You can also provide a single numeric (or, in the case of variable
@@ -412,7 +412,7 @@ class Writer:
     ) -> None:
         """Sets the authority level for a single channel.
 
-        :param value: The key or name of the channel to set authority for.
+        :param value: The key or path of the channel to set authority for.
         :param authority: The authority level to set (0-255).
         """
 
@@ -423,7 +423,7 @@ class Writer:
     ) -> None:
         """Sets the authority level for multiple channels.
 
-        :param value: A dictionary mapping channel keys/names to their authority levels.
+        :param value: A dictionary mapping channel keys/paths to their authority levels.
         """
 
     @deprecate_positional("authority")
@@ -447,7 +447,7 @@ class Writer:
         1. Set authority for all channels:
             writer.set_authority(Authority.ABSOLUTE)
 
-        2. Set authority for a single channel by key or name:
+        2. Set authority for a single channel by key or path:
             writer.set_authority("my_channel", authority=Authority.ABSOLUTE)
             writer.set_authority(channel_key, authority=200)
 
@@ -464,10 +464,10 @@ class Writer:
             - Custom values (0-255): Higher values take precedence over lower ones.
 
         :param value: Either an authority level (int) to apply to all channels, a
-            channel key/name to set authority for a single channel, or a dictionary
+            channel key/path to set authority for a single channel, or a dictionary
             mapping channels to their authority levels.
         :param authority: The authority level when setting for a single channel.
-            Required when value is a channel key or name, ignored otherwise.
+            Required when value is a channel key or path, ignored otherwise.
         :raises ValueError: If a single channel is specified without an authority value.
         :raises: Any accumulated error from previous writer operations.
         """
@@ -694,10 +694,10 @@ class AsyncWriter:
         call signatures of Writer.set_authority.
 
         :param value: Either an authority level (int) to apply to all channels, a
-            channel key/name to set authority for a single channel, or a dictionary
+            channel key/path to set authority for a single channel, or a dictionary
             mapping channels to their authority levels.
         :param authority: The authority level when setting for a single channel.
-            Required when value is a channel key or name, ignored otherwise.
+            Required when value is a channel key or path, ignored otherwise.
         :raises ValueError: If a single channel is specified without an authority value.
         :raises: Any accumulated error from previous writer operations.
         """

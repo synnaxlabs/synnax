@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,6 +60,12 @@ using RetrieveClient = freighter::
 using CreateClient = freighter::
     UnaryClient<grpc::channel::CreateRequest, grpc::channel::CreateResponse>;
 
+/// @returns the text that names the channel to a person: its name, or its handle when
+/// it has no name.
+[[nodiscard]] inline const std::string &display_name(const Channel &channel) {
+    return channel.name.empty() ? channel.handle : channel.name;
+}
+
 /// @brief creates a vector of channel keys from a variadic list of channels.
 template<typename... Channels>
 std::vector<Key> keys_from_channels(const Channels &...channels) {
@@ -117,7 +123,8 @@ public:
     [[nodiscard]] x::errors::Error create(std::vector<Channel> &channels) const;
 
     /// @brief creates a channel.
-    /// @param name a human-readable name for the channel.
+    /// @param name the name of the channel. The Core makes its handle from the name,
+    /// and refuses a handle that another channel beside it has.
     /// @param data_type the data type of the channel.
     /// @param is_virtual whether the Core streams the samples of the channel without
     /// storing them.
@@ -148,16 +155,16 @@ public:
     retrieve(Key key, const RetrieveOptions &options = {}) const;
 
     /// @brief looks up the channel at the given path in the Core. A path with no '.' is
-    /// the channel of that name at the top level, digits included. To look up a key,
-    /// pass a Key. To read the path in one project, set the project of options.
+    /// the channel with that handle at the top level. To look up a key, pass a Key. To
+    /// read the path in one project, set the project of options.
     /// @param path the path of the channel. The path matches exactly.
     /// @param options the options of the retrieve.
     /// @returns the channel, and an error that matches NOT_FOUND when no channel is at
-    /// the path, naming the paths of the channels of its name that the caller can see,
-    /// MULTIPLE_RESULTS when several projects hold a channel at the path and options
-    /// set no project, auth::ERR_ACCESS_DENIED when the caller cannot retrieve the
-    /// channel, or VALIDATION when options set a search term, an order, a cursor, or a
-    /// limit.
+    /// the path, naming the paths of the channels with its handle that the caller can
+    /// see, MULTIPLE_RESULTS when several projects hold a channel at the path and
+    /// options set no project, auth::ERR_ACCESS_DENIED when the caller cannot retrieve
+    /// the channel, or VALIDATION when options set a search term, an order, a cursor,
+    /// or a limit.
     [[nodiscard]] std::pair<Channel, x::errors::Error>
     retrieve(const std::string &path, const RetrieveOptions &options = {}) const;
 

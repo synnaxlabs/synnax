@@ -53,13 +53,23 @@ var _ = Describe("Resources", func() {
 		}, "Engine"),
 		Entry("a channel", func(ctx SpecContext) *resource.ID {
 			ch := channel.Channel{
-				Name:     "fuel_pressure",
+				Handle:   "fuel_pressure",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
 			Expect(channels.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
 			return new(channel.ResourceID(ch.Key()))
 		}, "fuel_pressure"),
+		Entry("a channel with a name", func(ctx SpecContext) *resource.ID {
+			ch := channel.Channel{
+				Handle:   "fuel_pressure",
+				Name:     "Fuel pressure (psi)",
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			Expect(channels.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+			return new(channel.ResourceID(ch.Key()))
+		}, "Fuel pressure (psi)"),
 		Entry(
 			"the whole Core",
 			func(SpecContext) *resource.ID { return nil },

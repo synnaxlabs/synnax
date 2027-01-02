@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("OpenService", func() {
@@ -42,18 +41,19 @@ var _ = Describe("OpenService", func() {
 })
 
 var _ = Describe("OpenGroups", func() {
-	It("Should apply the folder name rules of channels", func(ctx SpecContext) {
+	It("Should give a channel folder a handle from its name", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		svc := OpenGroups(ctx, node.DB)
-		Expect(svc.CreateOrRetrieve(ctx, "Stand.1", resource.TypeChannel)).Error().
-			To(MatchError(validate.ErrValidation))
-		g := MustSucceed(svc.CreateOrRetrieve(ctx, "Stand", resource.TypeChannel))
+		g := MustSucceed(svc.CreateOrRetrieve(ctx, "Stand 1", resource.TypeChannel))
 		var groups []group.Group
 		Expect(svc.NewRetrieve().
 			Where(group.MatchKeys(g.Key)).
 			Entries(&groups).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(groups).To(HaveExactElements(HaveField("Name", "Stand")))
+		Expect(groups).To(HaveExactElements(SatisfyAll(
+			HaveField("Name", "Stand 1"),
+			HaveField("Handle", "stand_1"),
+		)))
 	})
 })
 
@@ -65,7 +65,7 @@ var _ = Describe("Create", func() {
 		}))
 		svc := OpenService(ctx, node, statusSvc, OpenGroups(ctx, node.DB))
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -76,7 +76,7 @@ var _ = Describe("Create", func() {
 			Where(channel.MatchKeys(ch.Key())).
 			Entry(&res).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(res.Name).To(Equal(ch.Name))
+		Expect(res.Handle).To(Equal(ch.Handle))
 	})
 })
 

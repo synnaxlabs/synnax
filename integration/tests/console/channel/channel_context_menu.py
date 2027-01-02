@@ -19,6 +19,7 @@ class ChannelContextMenu(SharedChannelsCase):
     def run(self) -> None:
         """Run all channel context menu tests."""
         self.test_rename_channel()
+        self.test_change_handle()
         self.test_delete_channel()
         self.test_copy_link()
 
@@ -36,10 +37,31 @@ class ChannelContextMenu(SharedChannelsCase):
 
         console.channels.rename(names=data_name, new_names=new_name)
 
-        ch = self.client.channels.retrieve(new_name)
+        ch = self.client.channels.retrieve(data_name)
         assert ch.name == new_name, f"Expected channel name {new_name}, got {ch.name}"
 
         console.channels.delete([new_name])
+
+    def test_change_handle(self) -> None:
+        """Test changing the handle of a channel via context menu."""
+        self.log("Testing change handle")
+
+        channels = self.console.channels
+
+        suffix = random_name()
+        name = f"handle_data_{suffix}"
+        handle = f"changed_data_{suffix}"
+        channels.create(name=name, data_type=sy.DataType.FLOAT32)
+
+        key = channels.start_handle_change(name, handle)
+        channels.confirm_handle_change(key, handle)
+
+        ch = self.client.channels.retrieve(handle)
+        assert (ch.key, ch.name) == (key, name), (
+            f"Expected channel {key} named {name}, got {ch.key} named {ch.name}"
+        )
+
+        channels.delete([name])
 
     def test_delete_channel(self) -> None:
         """Test deleting a channel via context menu."""

@@ -205,7 +205,7 @@ describe("countRequests", () => {
         onRetry: () => {},
       });
       const name = id.create();
-      const list = client.channels.watch({ where: { name: { in: [name] } } });
+      const list = client.channels.watch({ where: { handle: { in: [name] } } });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
       await waitForCacheCurrent(client);

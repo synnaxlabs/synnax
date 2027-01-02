@@ -131,12 +131,12 @@ inline Server Server::parse(x::json::Parser parser) {
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
-    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
         parser.field_err(
             "handle",
-            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
     if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 10000000)
         parser.field_err("timeout", "must be greater than or equal to 10ms");

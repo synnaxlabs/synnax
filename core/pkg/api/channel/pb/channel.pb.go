@@ -39,18 +39,21 @@ type OrderField int32
 
 const (
 	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
-	OrderField_ORDER_FIELD_NAME        OrderField = 1
+	OrderField_ORDER_FIELD_HANDLE      OrderField = 1
+	OrderField_ORDER_FIELD_NAME        OrderField = 2
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
 		0: "ORDER_FIELD_UNSPECIFIED",
-		1: "ORDER_FIELD_NAME",
+		1: "ORDER_FIELD_HANDLE",
+		2: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
 		"ORDER_FIELD_UNSPECIFIED": 0,
-		"ORDER_FIELD_NAME":        1,
+		"ORDER_FIELD_HANDLE":      1,
+		"ORDER_FIELD_NAME":        2,
 	}
 )
 
@@ -88,8 +91,12 @@ type Channel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the unique identifier for this channel, automatically assigned by Synnax.
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
-	// name is the human-readable channel name.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// handle names the channel in paths, Arc programs, files, and scripts. In a create,
+	// an empty handle asks the Core to make one from the name.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
+	// name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `protobuf:"bytes,20,opt,name=name,proto3" json:"name,omitempty"`
 	// leaseholder is the node that holds the lease for this channel. Mostly for internal
 	// use.
 	Leaseholder uint32 `protobuf:"varint,3,opt,name=leaseholder,proto3" json:"leaseholder,omitempty"`
@@ -106,8 +113,8 @@ type Channel struct {
 	Concurrency pb.Concurrency `protobuf:"varint,9,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
 	// group is the group the channel sits in, if any.
 	Group *string `protobuf:"bytes,10,opt,name=group,proto3,oneof" json:"group,omitempty"`
-	// path is the names of the channel's folders from the top, then its name, joined by
-	// '.'. It is filled only when a retrieve request asks for it, and only when the
+	// path is the handles of the channel's folders from the top, then its handle, joined
+	// by '.'. It is filled only when a retrieve request asks for it, and only when the
 	// caller can retrieve every folder on it.
 	Path *string `protobuf:"bytes,12,opt,name=path,proto3,oneof" json:"path,omitempty"`
 	// description is free text that says what the channel holds.
@@ -168,6 +175,13 @@ func (x *Channel) GetKey() uint32 {
 		return x.Key
 	}
 	return 0
+}
+
+func (x *Channel) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
 }
 
 func (x *Channel) GetName() string {
@@ -281,8 +295,11 @@ type Cursor struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the channel at the position.
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
-	// name is the name of the channel at the position, when the order sorts by it.
-	Name          *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// handle is the handle of the channel at the position, when the order sorts by it.
+	Handle *string `protobuf:"bytes,2,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
+	// name is the name of the channel at the position, or its handle where that is empty,
+	// when the order sorts by it.
+	Name          *string `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -322,6 +339,13 @@ func (x *Cursor) GetKey() uint32 {
 		return x.Key
 	}
 	return 0
+}
+
+func (x *Cursor) GetHandle() string {
+	if x != nil && x.Handle != nil {
+		return *x.Handle
+	}
+	return ""
 }
 
 func (x *Cursor) GetName() string {
@@ -405,15 +429,15 @@ type RetrieveRequest struct {
 	// address where a task uses it there, such as "daq left ain2". It is for lists that a
 	// person reads.
 	ByPoint bool `protobuf:"varint,8,opt,name=by_point,json=byPoint,proto3" json:"by_point,omitempty"`
-	// project is the project to read each path of the where in, and each name of a strict
-	// where: from the top of the project and of the Global tier. An absent project reads
-	// them in every project. A project that does not exist fails as not found.
+	// project is the project to read each path of the where in, and each handle of a
+	// strict where: from the top of the project and of the Global tier. An absent project
+	// reads them in every project. A project that does not exist fails as not found.
 	Project *string `protobuf:"bytes,9,opt,name=project,proto3,oneof" json:"project,omitempty"`
-	// strict looks up each key, name, and path of the where as the Core does: a name is
-	// the channel of that name at the top level, and a missing one fails as not found. A
-	// strict where holds only key, name, and path matches, at the top level or as the
-	// branches of one or. A strict retrieve takes no search term, order, cursor, or
-	// limit. A name or path at which several projects hold a channel fails.
+	// strict looks up each key, handle, and path of the where as the Core does: a handle
+	// is the channel of that handle at the top level, and a missing one fails as not
+	// found. A strict where holds only key, handle, and path matches, at the top level or
+	// as the branches of one or. A strict retrieve takes no search term, order, cursor,
+	// or limit. A handle or path at which several projects hold a channel fails.
 	Strict        bool `protobuf:"varint,10,opt,name=strict,proto3" json:"strict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -572,10 +596,11 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xff\x04\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\x97\x05\n" +
 	"\aChannel\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x14 \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x03 \x01(\rR\vleaseholder\x12\x1b\n" +
 	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x18\n" +
 	"\avirtual\x18\a \x01(\bR\avirtual\x12\x18\n" +
@@ -601,10 +626,12 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05_pathB\x0e\n" +
 	"\f_calculationB\n" +
 	"\n" +
-	"\b_projectJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"<\n" +
+	"\b_projectJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"d\n" +
 	"\x06Cursor\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x1b\n" +
+	"\x06handle\x18\x02 \x01(\tH\x00R\x06handle\x88\x01\x01\x12\x17\n" +
+	"\x04name\x18\x03 \x01(\tH\x01R\x04name\x88\x01\x01B\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_name\"Y\n" +
 	"\x05Order\x120\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
@@ -631,11 +658,12 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\b_projectJ\x04\b\x06\x10\a\"Y\n" +
 	"\x10RetrieveResponse\x123\n" +
 	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*W\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
-	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x01B\xad\x01\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12ORDER_FIELD_HANDLE\x10\x01\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x02B\xad\x01\n" +
 	"\x12com.api.channel.pbB\fChannelProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/api/channel/pb\xa2\x02\x03ACP\xaa\x02\x0eApi.Channel.Pb\xca\x02\x0eApi\\Channel\\Pb\xe2\x02\x1aApi\\Channel\\Pb\\GPBMetadata\xea\x02\x10Api::Channel::Pbb\x06proto3"
 
 var (

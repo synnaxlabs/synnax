@@ -37,7 +37,7 @@ var channelCounter atomic.Uint64
 func createChannel(ctx SpecContext) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     fmt.Sprintf("control_%d", channelCounter.Add(1)),
+		Handle:   fmt.Sprintf("control_%d", channelCounter.Add(1)),
 		DataType: telem.Float64T,
 		Virtual:  true,
 	}

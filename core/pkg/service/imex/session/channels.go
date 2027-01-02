@@ -37,7 +37,7 @@ func (w *unitApply) recorded(id resource.ID) (bool, error) {
 	return len(times) > 0, err
 }
 
-// placeChannels gives each stored channel that a line renames the name and the folder
+// placeChannels gives each stored channel that a line renames the handle and the folder
 // of its file. Each text that names one by its old path follows.
 func (w *unitApply) placeChannels() error {
 	var (
@@ -62,7 +62,9 @@ func (w *unitApply) placeChannels() error {
 			wrong = append(wrong, l.target.at(err))
 			continue
 		}
-		places[key] = tree.Placement{Group: opts.Group, Name: l.target.env.Name}
+		places[key] = tree.Placement{
+			Group: opts.Group, Handle: l.target.env.Name,
+		}
 		files[key] = l.target
 	}
 	if len(places) == 0 || len(wrong) > 0 {
@@ -73,7 +75,7 @@ func (w *unitApply) placeChannels() error {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Keys(refused)) {
-		wrong = append(wrong, files[key].at(refused[key]))
+		wrong = append(wrong, files[key].at(channel.InFile(refused[key])))
 	}
 	return errors.Join(wrong...)
 }

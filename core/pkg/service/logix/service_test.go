@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -417,7 +417,7 @@ var _ = Describe("Service", func() {
 				entry := map[string]any{"key": "a", "tag": "Status.0"}
 				if held != "" {
 					ch := svcchannel.Channel{
-						Name:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: held,
 						Virtual:  true,
 					}

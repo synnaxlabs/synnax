@@ -466,7 +466,7 @@ var _ = Describe("The changes of the Core", func() {
 				})
 				allowed := except(hidden(feed, sensors))
 				Expect(inGit(ctx, commit(ctx))).
-					To(HaveKeyWithValue(events, ContainSubstring("Sensors.feed_pt")))
+					To(HaveKeyWithValue(events, ContainSubstring("sensors.feed_pt")))
 				Expect(changes(ctx, allowed)).To(BeEmpty())
 				edit(ctx)
 				Expect(
@@ -766,15 +766,22 @@ var _ = Describe("The changes of the Core", func() {
 			})
 
 			It("Should go with the new name of the folder", func(ctx SpecContext) {
-				commit(ctx)
 				createRule(ctx)
+				commit(ctx)
 				e.write(ctx, func(tx gorp.Tx) error {
-					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "SENSORS")
+					return setName(ctx, e.Group.NewWriter(tx), sensors.Key, "Pressures")
 				})
-				hash := commit(ctx)
-				Expect(inGit(ctx, hash)).To(HaveKeyWithValue(ofFolder, SatisfyAll(
-					ContainSubstring(`"SENSORS"`), ContainSubstring(`"30d"`),
-				)))
+				const moved = folder + "/channels/pressures/"
+				hash := commit(
+					ctx, channels, ofFolder, moved+"channels.json", moved+"folder.json",
+				)
+				Expect(inGit(ctx, hash)).To(SatisfyAll(
+					Not(HaveKey(ofFolder)),
+					HaveKeyWithValue(
+						moved+"folder.json",
+						ContainSubstring(`"30d"`),
+					),
+				))
 				Expect(plan(ctx, hash).Lines).To(BeEmpty())
 			})
 
@@ -811,28 +818,16 @@ var _ = Describe("The changes of the Core", func() {
 					To(SatisfyAll(HaveKey(readme), Not(HaveKey(ofFolder))))
 			})
 
-			It("Should leave the name of the folder", func(ctx SpecContext) {
+			It("Should remove the file of the folder with the rule", func(
+				ctx SpecContext,
+			) {
 				rule := createRule(ctx)
 				commit(ctx)
 				deleteRule(ctx, rule)
 				Expect(changes(ctx, all)).To(HaveExactElements(
-					changeOf(ofFolder, unit.ChangeKindChanged),
+					changeOf(ofFolder, unit.ChangeKindRemoved),
 				))
-				Expect(
-					inGit(ctx, commit(ctx)),
-				).To(HaveKeyWithValue(ofFolder, SatisfyAll(
-					ContainSubstring(`"Sensors"`), Not(ContainSubstring("retention")),
-				)))
-			})
-
-			It("Should go with a name that the directory has", func(ctx SpecContext) {
-				rule := createRule(ctx)
-				commit(ctx)
-				e.write(ctx, func(tx gorp.Tx) error {
-					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "sensors")
-				})
-				deleteRule(ctx, rule)
-				hash := commit(ctx, channels, ofFolder)
+				hash := commit(ctx, ofFolder)
 				Expect(inGit(ctx, hash)).ToNot(HaveKey(ofFolder))
 				Expect(plan(ctx, hash).Lines).To(BeEmpty())
 			})
@@ -1085,7 +1080,12 @@ var _ = Describe("The changes of the Core", func() {
 				createLog(ctx, "Alarms", &feed.Key)
 				return func() {
 					e.write(ctx, func(tx gorp.Tx) error {
-						return e.Group.NewWriter(tx).Rename(ctx, feed.Key, "Purge line")
+						return setName(
+							ctx,
+							e.Group.NewWriter(tx),
+							feed.Key,
+							"Purge line",
+						)
 					})
 				}
 			}),
@@ -1244,7 +1244,7 @@ var _ = Describe("The changes of the Core", func() {
 				e.write(ctx, func(tx gorp.Tx) error {
 					w := e.Channel.NewWriter(tx)
 					return errors.Join(
-						w.Rename(ctx, renamed.Key(), renamed.Name+"_2", false),
+						w.ChangeHandle(ctx, renamed.Key(), renamed.Handle+"_2", false),
 						w.Delete(ctx, gone.Key(), false),
 					)
 				})

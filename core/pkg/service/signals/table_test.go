@@ -691,7 +691,7 @@ var _ = Describe("Table", func() {
 				}),
 			).To(Succeed())
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(setName)).
+				Where(channel.MatchHandles(setName)).
 				Exists(ctx, db)).To(BeFalse())
 		})
 	})

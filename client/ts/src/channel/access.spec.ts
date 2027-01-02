@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -166,7 +166,7 @@ describe("channel", () => {
       const r = await createEmptyRole(client);
       const policies = await client.access.policies.create(
         channels.map((ch): policy.New => ({
-          name: ch.name,
+          name: ch.handle,
           role: r.key,
           objects: [channel.resourceID(ch.key)],
           actions: ["retrieve"],
@@ -219,9 +219,6 @@ describe("channel", () => {
         })
         .toEqual(renamed);
       expect(restricted.channels.store.get(ch.key)?.name).toEqual(renamed);
-      await expect(restricted.channels.retrieve(ch.name)).rejects.toSatisfy(
-        NotFoundError.matches,
-      );
     });
   });
 });

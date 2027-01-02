@@ -29,8 +29,8 @@ import (
 type IndexFact struct {
 	// Key is the key of the channel.
 	Key Key
-	// Name is the name of the channel, or the path of one that has no record.
-	Name string
+	// Handle is the handle of the channel, or the path of one that has no record.
+	Handle string
 	// Index is the key of the index channel that timed the channel: its own key for an
 	// index channel, or 0 for none.
 	Index Key
@@ -87,7 +87,7 @@ func indexFacts(
 		s := staged[c.Key()]
 		facts[c.Key()] = IndexFact{
 			Key:     c.Key(),
-			Name:    c.Name,
+			Handle:  c.Handle,
 			Index:   s.Index,
 			IsIndex: s.IsIndex,
 			Virtual: c.Virtual,

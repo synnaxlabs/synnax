@@ -52,7 +52,7 @@ var _ = Describe("Dashed name upgrade", func() {
 		return keys.Slice()
 	}
 
-	It("Should quote a dashed name that the upgrade does not rename", func(
+	It("Should write the new handle of a dashed name", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -70,16 +70,16 @@ var _ = Describe("Dashed name upgrade", func() {
 			[]string{"{ return pt-01 }"},
 		)
 		l := open(ctx, n)
-		Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("pt-01"))
-		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pt-01' * 2"))
+		Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("pt_01"))
+		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pt_01' * 2"))
 		Expect(sourceOf(ctx, n, module)).
-			To(Equal("export func f() f32 { return 'pt-01' }"))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'pt-01' * 2"))
-		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'pt-01' }"))
+			To(Equal("export func f() f32 { return 'pt_01' }"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'pt_01' * 2"))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'pt_01' }"))
 		Expect(readsOf(ctx, l, arcs[0])).To(ConsistOf(stored[0].Key()))
 	})
 
-	DescribeTable("Should write in quotes the path of a channel in a folder",
+	DescribeTable("Should write the path of handles of a channel in a folder",
 		func(ctx SpecContext, name, place, expected string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
@@ -95,9 +95,9 @@ var _ = Describe("Dashed name upgrade", func() {
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := " + expected + " * 2"))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		},
-		Entry("with a dash in the channel name", "pt-01", "plant", `'plant.pt-01'`),
-		Entry("with a dash in the folder name", "pt", "rig-1", `'rig-1.pt'`),
-		Entry("with a line break in the folder name", "pt", "rig\n1", `'rig\n1.pt'`),
+		Entry("with a dash in the channel name", "pt-01", "plant", "'plant.pt_01'"),
+		Entry("with a dash in the folder name", "pt", "rig-1", "rig_1.pt"),
+		Entry("with a line break in the folder name", "pt", "rig\n1", "rig_1.pt"),
 	)
 
 	It("Should leave a subtraction that no channel name holds", func(ctx SpecContext) {
@@ -115,8 +115,7 @@ var _ = Describe("Dashed name upgrade", func() {
 	})
 
 	DescribeTable(
-		"Should warn once for the missing quotes of a dashed name in text that "+
-			"does not parse, also when the upgrade renames no channel",
+		"Should warn once for a dashed name that stays in text that does not parse",
 		func(ctx SpecContext, folders ...groupv1.Group) {
 			n := testutil.NewNode(ctx)
 			storeV062(ctx, n, []string{"pt-01"}, func(cs []channelv1.Channel) {
@@ -131,15 +130,14 @@ var _ = Describe("Dashed name upgrade", func() {
 				statusDescriptions(
 					ctx,
 					n,
-					"Kept a channel name without quotes in text",
+					"Kept an old channel name in text",
 				),
 			).
 				To(ConsistOf(
-					`The text of Arc "text" uses channel "pt-01" without quotes at ` +
-						`line 1, column 9. The upgrade did not add them, because the ` +
-						`text does not parse, or its names do not bind. To use the ` +
-						`channel, write 'pt-01' there, or its path when the channel is ` +
-						`in a folder.`,
+					`The upgrade gave channel "pt-01" the handle "pt_01", but the text ` +
+						`of Arc "text" still reads the old name at line 1, column 9, ` +
+						`because the text does not parse, or its names do not bind. ` +
+						`Edit the text so that it reads the channel.`,
 				))
 			Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 		},
@@ -147,16 +145,19 @@ var _ = Describe("Dashed name upgrade", func() {
 		Entry("in a folder", folder("plant")),
 	)
 
-	It("Should quote a dashed name in an imported v0.62 Arc file", func(
-		ctx SpecContext,
-	) {
-		n := testutil.NewNode(ctx)
-		stored := storeV062(ctx, n, []string{"pt-01"}, func([]channelv1.Channel) {})
-		l := open(ctx, n)
-		key := importArcText(ctx, n, l, "arc", "dashed", "x := pt-01 * 2")
-		Expect(sourceOf(ctx, n, key)).To(Equal("x := 'pt-01' * 2"))
-		Expect(readsOf(ctx, l, key)).To(ConsistOf(stored[0].Key()))
-	})
+	It(
+		"Should write the new handle of a dashed name in an imported v0.62 Arc file",
+		func(
+			ctx SpecContext,
+		) {
+			n := testutil.NewNode(ctx)
+			stored := storeV062(ctx, n, []string{"pt-01"}, func([]channelv1.Channel) {})
+			l := open(ctx, n)
+			key := importArcText(ctx, n, l, "arc", "dashed", "x := pt-01 * 2")
+			Expect(sourceOf(ctx, n, key)).To(Equal("x := 'pt_01' * 2"))
+			Expect(readsOf(ctx, l, key)).To(ConsistOf(stored[0].Key()))
+		},
+	)
 
 	It("Should compile an imported v0.62 Arc file that uses a dashed export of a "+
 		"module file imported before it", func(ctx SpecContext) {
@@ -189,7 +190,7 @@ var _ = Describe("Dashed name upgrade", func() {
 		)
 		l := open(ctx, n)
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
-			"func my_fn(x f32) f32 {\n    return x\n}\ny := my_fn('tank-pt')",
+			"func my_fn(x f32) f32 {\n    return x\n}\ny := my_fn('tank_pt')",
 		))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})

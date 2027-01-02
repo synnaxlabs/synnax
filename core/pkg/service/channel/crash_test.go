@@ -31,7 +31,6 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -229,9 +228,9 @@ func openEngineHeld(
 	if err := e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
-	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT}
+	e.clock = channel.Channel{Handle: "clock", DataType: telem.TimestampT}
 	err = e.svc.NewRetrieve().
-		Where(channel.MatchNames(e.clock.Name)).
+		Where(channel.MatchHandles(e.clock.Handle)).
 		Entry(&e.clock).
 		Exec(ctx, e.db)
 	if errors.Is(err, query.ErrNotFound) {
@@ -364,8 +363,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		return err
 	}
 	groups, err := group.OpenService(ctx, group.ServiceConfig{
-		DB:        e.db,
-		NameRules: channeltestutil.NameRules(),
+		DB: e.db,
 	})
 	if err != nil {
 		return err
@@ -413,7 +411,7 @@ func (e *crashEngine) create(ctx context.Context, ch *channel.Channel) error {
 
 // samples returns a channel named name for the samples of the clock.
 func (e *crashEngine) samples(name string) channel.Channel {
-	return channel.Channel{Name: name, DataType: telem.Uint8T}
+	return channel.Channel{Handle: name, DataType: telem.Uint8T}
 }
 
 // stamps returns the timestamps of the record id with n payload bytes: one for each
@@ -516,7 +514,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	byName := map[string]channel.Channel{}
 	for _, ch := range channels {
 		stored.Add(cesium.ChannelKey(ch.Key()))
-		byName[ch.Name] = ch
+		byName[ch.Handle] = ch
 	}
 	// Cesium removes the directory of a deleted channel in the background, so a key
 	// whose delete is live holds no data with no record.
@@ -541,7 +539,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	}
 	var records []crash.Record
 	for _, ch := range channels {
-		name, ok := strings.CutPrefix(ch.Name, "d")
+		name, ok := strings.CutPrefix(ch.Handle, "d")
 		if !ok {
 			continue
 		}
@@ -585,7 +583,10 @@ func (e *crashEngine) checkScratch(
 		return err
 	}
 	if !bytes.Equal(kept, data) && e.broken == nil {
-		e.broken = errors.Newf("%s kept its record and lost its samples", scratch.Name)
+		e.broken = errors.Newf(
+			"%s kept its record and lost its samples",
+			scratch.Handle,
+		)
 	}
 	return nil
 }
@@ -601,7 +602,7 @@ func names(fs xfs.FS, dir string) []string {
 }
 
 // written returns the key that marks the samples of ch as durable.
-func written(ch channel.Channel) []byte { return []byte("crash/written/" + ch.Name) }
+func written(ch channel.Channel) []byte { return []byte("crash/written/" + ch.Handle) }
 
 // durable reports if the samples of ch were durable before its delete began.
 func (e *crashEngine) durable(ch channel.Channel) (bool, error) {

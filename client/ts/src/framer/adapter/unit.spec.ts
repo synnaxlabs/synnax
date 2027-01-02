@@ -140,8 +140,10 @@ describe("units", () => {
     it("should find a channel of a record by its name", async () => {
       const ch = await create("bar");
       await write(ch, 1, 1);
-      const frame = await client.read(ALL, [ch.name], { unit: { [ch.name]: "psi" } });
-      expect(about(frame.get(ch.name))).toEqual([[[PSI], "psi"]]);
+      const frame = await client.read(ALL, [ch.handle], {
+        unit: { [ch.handle]: "psi" },
+      });
+      expect(about(frame.get(ch.handle))).toEqual([[[PSI], "psi"]]);
     });
 
     it("should give no unit to samples that are not numbers", async () => {
@@ -165,7 +167,7 @@ describe("units", () => {
       await write(ch, 1, 1);
       const csv = await client.readCSV(ALL, ch.key, { unit: "kPa" });
       expect(await new Response(csv).text()).toBe(
-        `time,${ch.name}\n${at(1).nanoseconds},100\n`,
+        `time,${ch.handle}\n${at(1).nanoseconds},100\n`,
       );
     });
 
@@ -174,7 +176,7 @@ describe("units", () => {
       await write(ch, 1, 5);
       await write(ch, 2, 2.5, "V");
       await expect(client.readCSV(ALL, ch.key)).rejects.toThrow(
-        `cannot hold samples of channel ${ch.name} in psi and in V`,
+        `cannot hold samples of channel ${ch.handle} in psi and in V`,
       );
     });
 
@@ -189,8 +191,8 @@ describe("units", () => {
     it("should refuse a unit for a channel that it does not read", async () => {
       const ch = await create("psi");
       const other = await create("psi");
-      await expect(read(ch, { [other.name]: "bar" })).rejects.toThrow(
-        `cannot use a unit for channel ${other.name}, which is not in the list`,
+      await expect(read(ch, { [other.handle]: "bar" })).rejects.toThrow(
+        `cannot use a unit for channel ${other.handle}, which is not in the list`,
       );
     });
 

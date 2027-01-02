@@ -42,7 +42,7 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 		chs := make([]channel.Channel, 2)
 		for i := range chs {
 			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

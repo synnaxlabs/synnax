@@ -32,7 +32,7 @@ const createPagedChannels = async (): Promise<string> => {
   const prefix = `builtin_page_${id.create()}_`;
   await remote.channels.create(
     Array.from({ length: PAGE_COUNT }, (_, i) => ({
-      name: `${prefix}${i}`,
+      handle: `${prefix}${i}`,
       dataType: "float32",
       virtual: true,
     })),
@@ -44,7 +44,7 @@ const createPagedChannels = async (): Promise<string> => {
 // select does.
 const pageToEnd = async (client: Synnax, prefix: string): Promise<number> => {
   const list = client.channels.watch({
-    where: { builtin: { eq: false }, name: { startsWith: prefix } },
+    where: { builtin: { eq: false }, handle: { startsWith: prefix } },
     limit: 50,
   });
   const off = list.onChange(() => {});
@@ -137,7 +137,7 @@ const reconnectWithList = async (after: AfterReconnect): Promise<void> => {
   const secondName = `builtin_${id.create()}`;
   // The built-in keys are known, so the client matches this query itself.
   const list = local.channels.watch({
-    where: { builtin: { eq: false }, name: { in: [first.name, secondName] } },
+    where: { builtin: { eq: false }, handle: { in: [first.handle, secondName] } },
   });
   const off = list.onChange(() => {});
   try {

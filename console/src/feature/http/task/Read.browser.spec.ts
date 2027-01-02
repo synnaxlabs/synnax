@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
+import { type channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
   createRunningRack,
   createTestClient,
@@ -23,6 +23,7 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   pickMessageFormat,
@@ -958,7 +959,7 @@ describe("Read", () => {
     const [binding] = messages[0].bindings;
     expect(binding.channel).not.toBe(0);
     const ch = await client.channels.retrieve(binding.channel);
-    expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
+    expect(ch.handle).toBe(`${handleOf(httpServer.name)}_data_v`);
   });
 
   it("should save the raw readings of a field beside its values", async () => {
@@ -1032,7 +1033,7 @@ describe("Read", () => {
     const created = await deploy(container, draft.key);
     const [, later] = created.config.endpoints[0].messages;
     const ch = await client.channels.retrieve(later.bindings[0].channel);
-    expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_w`);
+    expect(ch.handle).toBe(`${handleOf(httpServer.name)}_data_w`);
   });
   it("should add the kind of a later message to a channel name that another message takes", async () => {
     const ep = await createEndpoint({
@@ -1051,8 +1052,8 @@ describe("Read", () => {
     const names = await client.channels.retrieve(
       [...first.bindings, ...later.bindings].map(({ channel }) => channel),
     );
-    const prefix = `${channel.escapeInvalidName(httpServer.name)}_data`;
-    expect(names.map(({ name }) => name)).toEqual([
+    const prefix = `${handleOf(httpServer.name)}_data`;
+    expect(names.map(({ handle }) => handle)).toEqual([
       `${prefix}_v`,
       `${prefix}_code`,
       `${prefix}_code_v`,
@@ -1454,9 +1455,7 @@ describe("Read", () => {
     const ch = await client.channels.retrieve(
       created.config.endpoints[0].messages[0].bindings[0].channel,
     );
-    expect(ch.name).toBe(
-      channel.escapeInvalidName(`${httpServer.name}/units/pump%201_v`),
-    );
+    expect(ch.handle).toBe(handleOf(`${httpServer.name}/units/pump%201_v`));
   });
 });
 

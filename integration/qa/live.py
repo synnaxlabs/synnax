@@ -54,7 +54,7 @@ def main(port: int, history: bool) -> None:
         client.channels.create(
             name=name,
             data_type=data.dtype,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
     end = sy.Timestamp.now()
     if history:

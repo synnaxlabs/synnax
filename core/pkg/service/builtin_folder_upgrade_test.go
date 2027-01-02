@@ -35,21 +35,21 @@ var _ = Describe("Folder built-in name upgrade", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(builtin)).
+			Where(channel.MatchHandles(builtin)).
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(l.Channel.IsBuiltin(ch.Key())).To(BeTrue())
-		Expect(folderName(ctx, n, held.Key)).To(Equal(builtin + "_2"))
+		Expect(folderOf(ctx, n, held.Key).Handle).To(Equal(builtin + "_2"))
 		var pressure channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchKeys(stored[0].Key())).
 			Entry(&pressure).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(pressure.Name).To(Equal("pressure"))
+		Expect(pressure.Handle).To(Equal("pressure"))
 		Expect(pressure.Group).To(HaveValue(Equal(held.Key)))
 		Expect(renameStatuses(ctx, n)).To(HaveKeyWithValue(
 			builtin+"_2",
-			HaveField("Message", "Renamed folder"),
+			HaveField("Message", "Changed handle of folder"),
 		))
 	})
 })

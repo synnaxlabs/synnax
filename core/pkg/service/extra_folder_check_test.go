@@ -100,38 +100,38 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 	It("Should not be the one of a time channel in another folder", func(
 		ctx SpecContext,
 	) {
-		Expect(importText(ctx, "a", "stamp_in -> 'Stand A.clock'")).
-			To(Equal("stamp_in -> 'Stand A.clock_extra'"))
-		Expect(importText(ctx, "b", "stamp_in -> 'Stand B.clock'")).
-			To(Equal("stamp_in -> 'Stand B.clock_extra'"))
+		Expect(importText(ctx, "a", "stamp_in -> stand_a.clock")).
+			To(Equal("stamp_in -> stand_a.clock_extra"))
+		Expect(importText(ctx, "b", "stamp_in -> stand_b.clock")).
+			To(Equal("stamp_in -> stand_b.clock_extra"))
 	})
 
 	It("Should not be the one of a time channel beside the data", func(
 		ctx SpecContext,
 	) {
-		Expect(importText(ctx, "b", "stamp_in -> 'Stand B.clock'")).
-			To(Equal("stamp_in -> 'Stand B.clock_extra'"))
+		Expect(importText(ctx, "b", "stamp_in -> stand_b.clock")).
+			To(Equal("stamp_in -> stand_b.clock_extra"))
 		// The data of the time channel of Stand A moves to Stand B.
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
-			if err := w.Rename(ctx, pressures[0], "flow", false); err != nil {
+			if err := w.ChangeHandle(ctx, pressures[0], "flow", false); err != nil {
 				return err
 			}
 			return w.SetGroup(ctx, &stands[1], pressures[0])
 		})).To(Succeed())
-		Expect(importText(ctx, "a", "stamp_in -> 'Stand A.clock'")).To(SatisfyAll(
-			MatchRegexp(`^stamp_in -> 'Stand [AB]\.clock_extra(_\d+)?'$`),
-			Not(Equal("stamp_in -> 'Stand B.clock_extra'")),
+		Expect(importText(ctx, "a", "stamp_in -> stand_a.clock")).To(SatisfyAll(
+			MatchRegexp(`^stamp_in -> stand_[ab]\.clock_extra(_\d+)?$`),
+			Not(Equal("stamp_in -> stand_b.clock_extra")),
 		))
 	})
 
 	It("Should not be a channel that a person made elsewhere", func(ctx SpecContext) {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "clock_extra", DataType: telem.TimestampT, Virtual: true,
+				Handle: "clock_extra", DataType: telem.TimestampT, Virtual: true,
 			})
 		})).To(Succeed())
-		Expect(importText(ctx, "a", "stamp_in -> 'Stand A.clock'")).
-			To(Equal("stamp_in -> 'Stand A.clock_extra'"))
+		Expect(importText(ctx, "a", "stamp_in -> stand_a.clock")).
+			To(Equal("stamp_in -> stand_a.clock_extra"))
 	})
 })

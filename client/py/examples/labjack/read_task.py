@@ -42,13 +42,13 @@ dev = client.labjack.devices.retrieve(name="My LabJack T7")
 ain0 = client.channels.create(
     name="labjack_ain0",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 ain1 = client.channels.create(
     name="labjack_ain1",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the LabJack Read Task

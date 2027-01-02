@@ -99,7 +99,7 @@ func createPathChannels(
 			}
 			for c := range 10 {
 				channels = append(channels, channel.Channel{
-					Name:     fmt.Sprintf("bench_path_%d_%d", f, c),
+					Handle:   fmt.Sprintf("bench_path_%d_%d", f, c),
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    &folder.Key,

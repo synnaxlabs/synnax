@@ -150,7 +150,7 @@ func targetName(
 			return "", err
 		}
 		ch, err := retrieve[channel.Key, channel.Channel](ctx, snap, key)
-		return ch.Name, err
+		return channel.DisplayName(ch), err
 	}
 	key, err := resource.ParseUUIDKey(*target)
 	if err != nil {

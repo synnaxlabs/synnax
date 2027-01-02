@@ -189,7 +189,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 						continue
 					}
 					cfg := calctestutil.Calculation{
-						Name:       c.name,
+						Handle:     c.name,
 						DataType:   telem.Float32T,
 						Expression: "return " + c.expression,
 					}
@@ -550,10 +550,10 @@ func createTurned(
 	old bool,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, DataType: telem.Float32T}
+	ch := channel.Channel{Handle: name, DataType: telem.Float32T}
 	if old {
 		index := channel.Channel{
-			Name: name + "_time", DataType: telem.TimestampT,
+			Handle: name + "_time", DataType: telem.TimestampT,
 		}
 		channeltestutil.Create(ctx, node.DB, svc, &index)
 	}
@@ -574,7 +574,7 @@ func storeOldTurns(
 	var index channel.Channel
 	Expect(gorp.BindValue(gorp.NewRetrieve[channel.Key, *channel.Channel]().
 		Where(gorp.Match(func(_ gorp.Context, c *channel.Channel) (bool, error) {
-			return c.Name == ch.Name+"_time", nil
+			return c.Handle == ch.Handle+"_time", nil
 		})), &index).
 		Exec(ctx, node.DB)).To(Succeed())
 	clock, key := uint32(index.Key()), uint32(ch.Key())
@@ -611,7 +611,7 @@ func storeTurns(
 	writers := make(map[int]*framer.Writer)
 	for _, t := range turns {
 		if writers[t.session] == nil {
-			name := fmt.Sprintf("%s_%d", ch.Name, t.session)
+			name := fmt.Sprintf("%s_%d", ch.Handle, t.session)
 			writers[t.session] = MustSucceed(node.Framer.OpenWriter(
 				ctx,
 				framer.WriterConfig{

@@ -109,6 +109,22 @@ TEST(TestInvertScales, testRefusesACurveThatTurnsInTheRange) {
     );
 }
 
+/// @brief it should name a command channel that has no name by its handle.
+TEST(TestInvertScales, testNamesAChannelWithNoNameByItsHandle) {
+    const auto outside = scale_of(
+        x::curve::TableCurve{.breakpoints = {{6, 0}, {10, 10}}}
+    );
+    auto unnamed = output(1, outside.key);
+    unnamed.command.handle = "pv_1";
+    unnamed.command.name = "";
+    const auto [_, err] = invert_scales(
+        synnax::scale::testutil::client({outside}),
+        {unnamed}
+    );
+    ASSERT_MATCHES(err, errors::CONFIGURATION_ERROR);
+    EXPECT_TRUE(err.data().starts_with("Channel pv_1 cannot use its scale"));
+}
+
 /// @brief it should refuse a table with no point in the range of the output.
 TEST(TestInvertScales, testRefusesATableOutsideTheRange) {
     const auto outside = scale_of(

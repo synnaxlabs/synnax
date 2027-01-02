@@ -278,7 +278,7 @@ func createBenchGroups(ctx context.Context, sc benchScenario) []benchGroup {
 	data := make([]channel.Channel, sc.channels)
 	for i := range data {
 		data[i] = channel.Channel{
-			Name:     fmt.Sprintf("bench_%s_%d", suffix, i),
+			Handle:   fmt.Sprintf("bench_%s_%d", suffix, i),
 			DataType: telem.Float64T,
 		}
 	}

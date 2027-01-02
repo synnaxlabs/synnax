@@ -34,7 +34,7 @@ var _ = Describe("Path checks", func() {
 		func(ctx SpecContext) {
 			g := createChannelGroup(ctx, "hidden-"+uuid.New().String()[:8])
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -55,7 +55,7 @@ var _ = Describe("Path checks", func() {
 				[]access.Action{access.ActionRetrieve},
 				channel.ResourceID(ch.Key()),
 			)
-			path := g.Name + "." + ch.Name
+			path := g.Name + "." + ch.Handle
 			res := MustSucceed(
 				retrieveChannels(AuthedCtx(ctx, u), apichannel.RetrieveRequest{
 					Where: &channel.Where{Path: &filter.Set[string]{Eq: &path}},

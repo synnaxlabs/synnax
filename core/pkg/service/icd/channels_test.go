@@ -45,14 +45,14 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		channelSvc = OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
 		data = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -63,7 +63,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			return nil
 		})).To(Succeed())
 		virtual = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -82,18 +82,18 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			))
 			Expect(found).To(Equal(map[channel.Key]v0.Channel{
 				idx.Key(): {
-					Name:     idx.Name,
+					Name:     idx.Handle,
 					DataType: telem.TimestampT,
 					Index:    true,
 					IndexKey: idx.Key(),
 				},
 				data.Key(): {
-					Name:     data.Name,
+					Name:     data.Handle,
 					DataType: telem.Float32T,
 					IndexKey: idx.Key(),
 				},
 				virtual.Key(): {
-					Name:     virtual.Name,
+					Name:     virtual.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				},
@@ -106,7 +106,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		Expect(channels(ctx, core.DB, []channel.Key{data.Key(), missing})).
 			To(Equal(map[channel.Key]v0.Channel{
 				data.Key(): {
-					Name:     data.Name,
+					Name:     data.Handle,
 					DataType: telem.Float32T,
 					IndexKey: idx.Key(),
 				},
@@ -132,7 +132,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 				Removed:  true,
 			},
 			virtual.Key(): {
-				Name:     virtual.Name,
+				Name:     virtual.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				IndexKey: removed,

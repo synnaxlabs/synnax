@@ -165,7 +165,7 @@ var _ = Describe(
 				GinkgoHelper()
 				g = createFolder(ctx, nil)
 				dead, s = deleteShown(ctx, UniqueChannelName(), g)
-				live = createChannel(ctx, dead.Name, nil)
+				live = createChannel(ctx, dead.Handle, nil)
 				return g, dead, live, s
 			}
 			// seen returns the records of a setUp that the subject can retrieve: all
@@ -277,7 +277,7 @@ var _ = Describe(
 							Record: holder,
 							Effect: impact.EffectRestrict,
 						}}},
-						ch.Name,
+						ch.Handle,
 						holderName,
 					)
 				}

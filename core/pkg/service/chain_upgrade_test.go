@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -84,7 +84,7 @@ var _ = Describe("Upgrade by several passes", func() {
 				"    ratio := 5\n}\ntrig => vent-hold",
 			"func half(d f32) {v f32} f32 {\n    return v / d\n}\n"+
 				"vent_hold := stage {\n    ratio := 5\n"+
-				"    'plant.temp-01' -> half(2) -> 'cmd-out'\n}\ntrig => vent_hold",
+				"    'plant.temp_01' -> half(2) -> 'cmd_out'\n}\ntrig => vent_hold",
 			float32(2.5),
 		),
 		Entry(
@@ -92,7 +92,7 @@ var _ = Describe("Upgrade by several passes", func() {
 			"func low (g f32) {v f32} f32 {\n    my-limit := limit * g\n"+
 				"    return v - my-limit\n}\ntemp-01 -> low(2) -> cmd-out",
 			"func low(g f32) {v f32} f32 {\n    my_limit := plant.limit * g\n"+
-				"    return v - my_limit\n}\n'plant.temp-01' -> low(2) -> 'cmd-out'",
+				"    return v - my_limit\n}\n'plant.temp_01' -> low(2) -> 'cmd_out'",
 			float32(2),
 		),
 		Entry(
@@ -100,7 +100,7 @@ var _ = Describe("Upgrade by several passes", func() {
 			"sequence main {\n    stage first {\n        temp-01 -> cmd-out\n"+
 				"        my-limit := 2\n    }\n}\ntrig => main",
 			"main := sequence {\n    stage first {\n        my_limit := 2\n"+
-				"        'plant.temp-01' -> 'cmd-out'\n    }\n}\ntrig => main",
+				"        'plant.temp_01' -> 'cmd_out'\n    }\n}\ntrig => main",
 			float32(5),
 		),
 	)

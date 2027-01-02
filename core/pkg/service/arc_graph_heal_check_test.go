@@ -40,7 +40,7 @@ var _ = Describe("Graph Arc heals of a written channel", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 	newChannel := func(name string) channel.Channel {
-		return channel.Channel{Name: name, DataType: telem.Float64T, Virtual: true}
+		return channel.Channel{Handle: name, DataType: telem.Float64T, Virtual: true}
 	}
 	createChannels := func(ctx SpecContext, channels []channel.Channel) {
 		GinkgoHelper()
@@ -96,7 +96,7 @@ var _ = Describe("Graph Arc heals of a written channel", Ordered, func() {
 		})).To(Succeed())
 		live := make([]channel.Channel, len(channels))
 		for i, ch := range channels {
-			live[i] = newChannel(ch.Name)
+			live[i] = newChannel(ch.Handle)
 		}
 		var healed arc.Arc
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -132,9 +132,9 @@ var _ = Describe("Graph Arc heals of a written channel", Ordered, func() {
 			return nil
 		})).To(Succeed())
 		live := []channel.Channel{
-			newChannel(x.Name),
-			newChannel(y.Name),
-			newChannel(z.Name),
+			newChannel(x.Handle),
+			newChannel(y.Handle),
+			newChannel(z.Handle),
 		}
 		var bothArc, splitArc arc.Arc
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

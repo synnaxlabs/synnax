@@ -295,7 +295,9 @@ class TestHTTPReadTask:
         client.tasks.configure(task)
         bound, made = task.config.endpoints[0].messages[0].bindings
         assert bound.channel == temp.key
-        assert client.channels.retrieve(made.channel).name.endswith("_tank_1_pressure")
+        assert client.channels.retrieve(made.channel).handle.endswith(
+            "_tank_1_pressure"
+        )
 
 
 @pytest.mark.http

@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -111,9 +112,9 @@ var _ = Describe("Framer", func() {
 	createCalculated := func(ctx SpecContext, input channel.Channel) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
-			Expression: fmt.Sprintf("return %s * 2", input.Name),
+			Expression: fmt.Sprintf("return %s * 2", input.Handle),
 		}))
 	}
 	// readerCtx returns a context whose subject may retrieve only the given channels.
@@ -182,7 +183,7 @@ var _ = Describe("Framer", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					c := calculation.Calculation{
 						Output:     output.Key(),
-						Expression: fmt.Sprintf("return %s * 2", input.Name),
+						Expression: fmt.Sprintf("return %s * 2", input.Handle),
 					}
 					return svc.Calculation.NewWriter(tx).Create(ctx, &c)
 				})).To(Succeed())
@@ -259,7 +260,7 @@ var _ = Describe("Framer", func() {
 				Command: apiframer.IteratorCommandError,
 			})).To(Succeed())
 			Expect(client.Receive()).To(HaveField("Error", MatchError(SatisfyAll(
-				ContainSubstring(fmt.Sprintf("channel %q", data.Name)),
+				ContainSubstring(fmt.Sprintf("channel %q", data.Handle)),
 				ContainSubstring(ErrFault.Error()),
 			))))
 			Expect(client.CloseSend()).To(Succeed())
@@ -276,9 +277,9 @@ var _ = Describe("Framer", func() {
 				telem.NewSeriesV[float32](1, 2, 3, 4),
 			)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType:   telem.Float32T,
-				Expression: fmt.Sprintf("return %s * 2", data.Name),
+				Expression: fmt.Sprintf("return %s * 2", data.Handle),
 			}))
 			client, server := freightertestutil.NewStreams[
 				apiframer.IteratorRequest,
@@ -312,8 +313,8 @@ var _ = Describe("Framer", func() {
 			data := createStored(ctx, telem.Int32T)
 			writeStored(ctx, data, telem.SecondTS, telem.NewSeriesV[int32](1, 0, 2))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				Expression: "return 10 / " + data.Name,
+				Handle:     UniqueChannelName(),
+				Expression: "return 10 / " + data.Handle,
 			}))
 			client, server := freightertestutil.NewStreams[
 				apiframer.IteratorRequest,
@@ -366,6 +367,66 @@ var _ = Describe("Framer", func() {
 			Expect(iter.Close()).To(Succeed())
 			Expect(res.Channels).To(HaveLen(1))
 			Expect(res.Channels[0].Key()).To(Equal(data.Key()))
+		})
+
+		Describe("Paths", func() {
+			var (
+				folder group.Group
+				nested channel.Channel
+			)
+			BeforeEach(func(ctx SpecContext) {
+				folder = group.Group{
+					Name:   UniqueChannelName(),
+					Scope:  resource.TypeChannel,
+					Handle: UniqueChannelName(),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Group.NewWriter(tx).Create(ctx, &folder)
+				})).To(Succeed())
+				nested = channel.Channel{
+					Handle:   data.Handle,
+					Name:     "Fuel pressure",
+					DataType: telem.Float32T,
+					Group:    &folder.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &nested)
+				})).To(Succeed())
+			})
+			read := func(
+				ctx context.Context,
+				chs ...channel.Channel,
+			) apiframer.ReadResponse {
+				GinkgoHelper()
+				return MustSucceed(apiSvc.Read(ctx, apiframer.ReadRequest{
+					Keys:       channel.KeysFromChannels(chs),
+					TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				}))
+			}
+
+			It("Should return the folders and the handle of each channel", func(
+				ctx SpecContext,
+			) {
+				res := read(rootCtx(ctx), data, nested)
+				Expect(res.Paths(ctx)).To(Equal(map[channel.Key]string{
+					data.Key():   data.Handle,
+					nested.Key(): folder.Handle + "." + nested.Handle,
+				}))
+			})
+
+			It("Should return the handle alone below a folder the caller cannot see",
+				func(ctx SpecContext) {
+					u := createUserGranted(
+						ctx,
+						svcframer.ResourceIDs(channel.Keys{nested.Key()})[0],
+						nested.ResourceID(),
+					)
+					res := read(subjectCtx(ctx, u.ResourceID()), nested)
+					Expect(res.Paths(ctx)).To(Equal(map[channel.Key]string{
+						nested.Key(): nested.Handle,
+					}))
+				},
+			)
 		})
 
 		It("Should reject a read with both latest and earliest", func(
@@ -714,7 +775,7 @@ var _ = Describe("Framer", func() {
 		It("Should refuse a writer on a change channel", func(ctx SpecContext) {
 			var ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames("sy_range_set")).
+				Where(channel.MatchHandles("sy_range_set")).
 				Entry(&ch).
 				Exec(ctx, db)).To(Succeed())
 			client, server := newStreams(ctx)
@@ -894,7 +955,7 @@ var _ = Describe("Framer", func() {
 			"Should list only an open writer that saves data",
 			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
 				c := createChannel(ctx, telem.Float32T, virtual)
-				name := c.Name + " writer"
+				name := c.Handle + " writer"
 				entry := HaveField("Variant", And(
 					BeAssignableToTypeOf(installation.WriterActivity{}),
 					HaveField("Name", name),
@@ -1049,7 +1110,7 @@ var _ = Describe("Framer", func() {
 					"rest of the series in the frame have length 3, while the series "+
 					"for the channel has length 2. See "+
 					"https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
-				data.Name,
+				data.Handle,
 			)))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
@@ -1085,7 +1146,7 @@ var _ = Describe("Framer", func() {
 			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				`channel %q: has no time in the write. Add "time", or open the writer `+
 					`with arrival_timed.`,
-				data.Name,
+				data.Handle,
 			)))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).
@@ -1207,7 +1268,7 @@ var _ = Describe("Framer", func() {
 				func(data channel.Channel) types.GomegaMatcher {
 					return SatisfyAll(
 						ContainSubstring("channel <%d>", data.Key()),
-						Not(ContainSubstring(data.Name)),
+						Not(ContainSubstring(data.Handle)),
 					)
 				},
 			),
@@ -1216,7 +1277,7 @@ var _ = Describe("Framer", func() {
 				[]access.Action{access.ActionCreate, access.ActionRetrieve},
 				func(data channel.Channel) types.GomegaMatcher {
 					return SatisfyAll(
-						ContainSubstring("channel %q", data.Name),
+						ContainSubstring("channel %q", data.Handle),
 						Not(ContainSubstring("channel <%d>", data.Key())),
 					)
 				},
@@ -1254,7 +1315,7 @@ var _ = Describe("Framer", func() {
 							Errors: errors.NewCodec(auth.ErrorProvider()),
 						})
 						data = channel.Channel{
-							Name:     UniqueChannelName(),
+							Handle:   UniqueChannelName(),
 							DataType: telem.Int64T,
 						}
 						Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1325,7 +1386,7 @@ var _ = Describe("Framer", func() {
 							"Should hold the clock of the stored channels once",
 							func(ctx SpecContext) {
 								other := channel.Channel{
-									Name:     UniqueChannelName(),
+									Handle:   UniqueChannelName(),
 									DataType: telem.Float64T,
 								}
 								Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1343,7 +1404,7 @@ var _ = Describe("Framer", func() {
 							"Should give a virtual channel no clock",
 							func(ctx SpecContext) {
 								virtual := channel.Channel{
-									Name:     UniqueChannelName(),
+									Handle:   UniqueChannelName(),
 									DataType: telem.Float64T,
 									Virtual:  true,
 								}
@@ -1364,10 +1425,10 @@ var _ = Describe("Framer", func() {
 									Channel:     l.Channel,
 									Calculation: l.Calculation,
 								}.Create(ctx, calctestutil.Calculation{
-									Name: UniqueChannelName(),
+									Handle: UniqueChannelName(),
 									Expression: fmt.Sprintf(
 										"return %s * 2",
-										data.Name,
+										data.Handle,
 									),
 								}))
 								keys = channel.Keys{calc.Key()}
@@ -1509,43 +1570,15 @@ var _ = Describe("Framer", func() {
 			}
 			// Each name is a path, so ".*" names a channel "*" in a folder.
 			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-				Names:  []string{first.Name + ".*", second.Name + ".*"},
+				Names:  []string{first.Handle + ".*", second.Handle + ".*"},
 				Bounds: telem.TimeRangeMax,
 			})).Error().To(MatchError(query.ErrNotFound))
 			Expect(hasData()).To(BeTrue())
 			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-				Names:  []string{first.Name, second.Name},
+				Names:  []string{first.Handle, second.Handle},
 				Bounds: telem.TimeRangeMax,
 			})).Error().ToNot(HaveOccurred())
 			Expect(hasData()).To(BeFalse())
-		})
-	})
-
-	Describe("Delete by a decomposed name", func() {
-		It("Should delete the data of the channel that holds the name in NFC", func(
-			ctx SpecContext,
-		) {
-			ch := createStored(ctx, telem.Float32T)
-			// A Core with name validation off stored a name in NFC outside the rule.
-			stored := ch
-			stored.Name = ch.Name + "_\u00E9"
-			Expect(
-				gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &stored),
-			).
-				To(Succeed())
-			name := ch.Name + "_e\u0301"
-			keys := channel.Keys{ch.Key()}
-			writeStored(ctx, ch, telem.SecondTS, telem.NewSeriesV[float32](1, 2, 3))
-			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-				Names:  []string{name},
-				Bounds: telem.TimeRangeMax,
-			})).Error().ToNot(HaveOccurred())
-			iter := MustSucceed(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
-				Keys:   keys,
-				Bounds: telem.TimeRangeMax,
-			}))
-			Expect(iter.SeekFirst()).To(BeFalse())
-			Expect(iter.Close()).To(Succeed())
 		})
 	})
 
@@ -1936,7 +1969,7 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			pressure := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "MPa"},
 			}
@@ -2129,9 +2162,13 @@ var _ = Describe("Framer", func() {
 				"that may read only it and them", func(ctx SpecContext) {
 				other, _ := writeOther(ctx)
 				sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s + %s", data.Name, other.Name),
+					Handle:   UniqueChannelName(),
+					DataType: telem.Float32T,
+					Expression: fmt.Sprintf(
+						"return %s + %s",
+						data.Handle,
+						other.Handle,
+					),
 				}))
 				fr := read(readerCtx(ctx, data, other, sum), apiframer.ReadRequest{
 					Keys: channel.Keys{sum.Key()},

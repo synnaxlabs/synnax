@@ -181,37 +181,40 @@ class TestImpact:
         plan_and_apply(client, change, [ch.resource_id, sy.group.resource_id(g.key)])
         assert client.channels.retrieve(ch.key).group == g.key
 
-    def test_rename_channel(self, client: sy.Synnax) -> None:
-        """Should rename a channel"""
+    def test_edit_channel(self, client: sy.Synnax) -> None:
+        """Should change the handle of a channel"""
         ch = create_stored(client)
-        name = f"test_{random_name()}"
-        plan_and_apply(client, sy.impact.rename_channel(ch.key, name), [ch.resource_id])
-        assert client.channels.retrieve(ch.key).name == name
+        handle = f"test_{random_name()}"
+        plan_and_apply(client, sy.impact.edit_channel(ch.key, handle), [ch.resource_id])
+        assert client.channels.retrieve(ch.key).handle == handle
 
-    def test_rename_channel_with_edits(self, client: sy.Synnax) -> None:
-        """Should set the description and the data type in the write of a rename"""
+    def test_edit_channel_fields(self, client: sy.Synnax) -> None:
+        """Should set the text and the data type in the write of a handle"""
         ch = client.channels.create(
-            name=f"test_{random_name()}",
+            handle=f"test_{random_name()}",
+            name="Inlet",
+            description="Upstream of the filter",
             data_type=sy.DataType.FLOAT32,
-            description="Inlet",
             virtual=True,
         )
-        name = f"test_{random_name()}"
-        change = sy.impact.rename_channel(ch.key, name, data_type="float64")
+        handle = f"test_{random_name()}"
+        change = sy.impact.edit_channel(ch.key, handle, data_type="float64")
         plan_and_apply(client, change, [ch.resource_id])
         edited = client.channels.retrieve(ch.key)
-        assert (edited.name, edited.description, edited.data_type) == (
-            name,
+        assert (edited.handle, edited.name, edited.data_type) == (
+            handle,
             "Inlet",
             sy.DataType.FLOAT64,
         )
-        change = sy.impact.rename_channel(ch.key, f"{name}_2", description="")
+        assert edited.description == "Upstream of the filter"
+        change = sy.impact.edit_channel(ch.key, f"{handle}_2", name="", description="")
         plan_and_apply(client, change, [ch.resource_id])
         cleared = client.channels.retrieve(ch.key)
-        assert (cleared.description, cleared.data_type) == ("", sy.DataType.FLOAT64)
+        assert (cleared.name, cleared.data_type) == ("", sy.DataType.FLOAT64)
+        assert cleared.description == ""
 
-    def test_rename_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
-        """Should edit the expression of a calculation that names the renamed channel"""
+    def test_edit_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
+        """Should edit the expression of a calculation that reads the channel"""
         source = client.channels.create(
             name=f"test_{random_name()}",
             data_type=sy.DataType.FLOAT32,
@@ -219,10 +222,10 @@ class TestImpact:
         )
         calc = client.calculations.create(
             name=f"test_{random_name()}",
-            expression=f"return {source.name} * 2",
+            expression=f"return {source.handle} * 2",
         )
-        name = f"test_{random_name()}"
-        change = sy.impact.rename_channel(source.key, name)
+        handle = f"test_{random_name()}"
+        change = sy.impact.edit_channel(source.key, handle)
         planned = client.impact.plan(change)
         assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
             (calculation.resource_id(calc.key), "update_text", [], [])
@@ -231,30 +234,63 @@ class TestImpact:
 
         def edited() -> None:
             assert client.calculations.retrieve(key=calc.key).expression == (
-                f"return {name} * 2"
+                f"return {handle} * 2"
             )
 
         assert_eventually(edited)
 
-    def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
-        """Should refuse the token of a channel rename to another name"""
+    def test_edit_channel_name(self, client: sy.Synnax) -> None:
+        """Should tell the handle that a new name gives, and store both"""
+        ch = create_stored(client)
+        suffix = uuid4().hex
+        change = sy.impact.edit_channel(ch.key, name=f"Inlet {suffix}")
+        planned = client.impact.plan(change)
+        assert planned.follow == sy.impact.Follow(handle=f"inlet_{suffix}", stays=False)
+        client.impact.apply(change, token=planned.token)
+        edited = client.channels.retrieve(ch.key)
+        assert (edited.name, edited.handle) == (f"Inlet {suffix}", f"inlet_{suffix}")
+
+    def test_edit_channel_name_taken(self, client: sy.Synnax) -> None:
+        """Should tell the holder of the handle that a new name gives"""
+        ch, holder = create_stored(client), create_stored(client)
+        change = sy.impact.edit_channel(ch.key, name=holder.handle)
+        planned = client.impact.plan(change)
+        assert planned.follow == sy.impact.Follow(
+            handle=holder.handle.lower(), stays=True, holder=holder.resource_id
+        )
+        client.impact.apply(change, token=planned.token)
+        assert client.channels.retrieve(ch.key).handle == ch.handle
+
+    def test_edit_channel_stale_handle(self, client: sy.Synnax) -> None:
+        """Should refuse the token of a change to another handle"""
         ch = create_stored(client)
         planned = client.impact.plan(
-            sy.impact.rename_channel(ch.key, f"test_{random_name()}")
+            sy.impact.edit_channel(ch.key, f"test_{random_name()}")
         )
         with pytest.raises(sy.impact.PlanChangedError):
             client.impact.apply(
-                sy.impact.rename_channel(ch.key, f"test_{random_name()}"),
+                sy.impact.edit_channel(ch.key, f"test_{random_name()}"),
                 token=planned.token,
             )
 
-    def test_rename_group(self, client: sy.Synnax) -> None:
-        """Should rename a channel folder"""
+    def test_edit_group(self, client: sy.Synnax) -> None:
+        """Should change the handle of a channel folder"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        name = str(uuid4())
-        change = sy.impact.rename_group(g.key, name)
+        handle = f"test_{uuid4().hex}"
+        change = sy.impact.edit_group(g.key, handle)
         plan_and_apply(client, change, [sy.group.resource_id(g.key)])
-        assert client.groups.retrieve(g.key).name == name
+        assert client.groups.retrieve(g.key).handle == handle
+
+    def test_edit_group_name(self, client: sy.Synnax) -> None:
+        """Should tell the handle that a new name gives a channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        suffix = uuid4().hex
+        change = sy.impact.edit_group(g.key, name=f"Stand {suffix}")
+        planned = client.impact.plan(change)
+        assert planned.follow == sy.impact.Follow(handle=f"stand_{suffix}", stays=False)
+        client.impact.apply(change, token=planned.token)
+        edited = client.groups.retrieve(g.key)
+        assert (edited.name, edited.handle) == (f"Stand {suffix}", f"stand_{suffix}")
 
     def test_move_groups(self, client: sy.Synnax) -> None:
         """Should move a channel folder into a channel folder"""
@@ -292,7 +328,7 @@ class TestImpact:
             name=f"test_{random_name()}", data_type="float32", virtual=True
         )
         client.calculations.create(
-            name=f"test_{random_name()}", expression=f"return {source.name} * 2"
+            name=f"test_{random_name()}", expression=f"return {source.handle} * 2"
         )
         project = client.projects.create(name=f"stand {uuid4()}")
         change = sy.impact.move_to_tier(channels=[source.key], project=project.key)
@@ -300,13 +336,13 @@ class TestImpact:
             client.impact.apply(change)
         assert client.channels.retrieve(source.key).project is None
 
-    def test_rename_group_stale_name(self, client: sy.Synnax) -> None:
-        """Should refuse the token of a folder rename to another name"""
+    def test_edit_group_stale_handle(self, client: sy.Synnax) -> None:
+        """Should refuse the token of a folder change to another handle"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        planned = client.impact.plan(sy.impact.rename_group(g.key, str(uuid4())))
+        planned = client.impact.plan(sy.impact.edit_group(g.key, f"test_{uuid4().hex}"))
         with pytest.raises(sy.impact.PlanChangedError):
             client.impact.apply(
-                sy.impact.rename_group(g.key, str(uuid4())), token=planned.token
+                sy.impact.edit_group(g.key, f"test_{uuid4().hex}"), token=planned.token
             )
 
     def test_folder_delete_pick(self, client: sy.Synnax) -> None:
@@ -359,7 +395,7 @@ class TestImpact:
                 effect,
                 ["keep", "drop"],
                 "keep",
-                ch.name,
+                ch.handle,
             )
         applied = client.impact.apply(change, token=plan.token, picks=picks)
         assert applied.entries == plan.entries
@@ -507,10 +543,10 @@ class TestEntry:
                 "record": record,
                 "effect": "keep",
                 "choices": [],
-                "notes": ["format_split", "unparsed"],
+                "notes": ["bare_rebind", "unparsed"],
             }
         )
-        assert noted.notes == ["format_split", "unparsed"]
+        assert noted.notes == ["bare_rebind", "unparsed"]
         bare = sy.impact.Entry.model_validate(
             {"record": record, "effect": "keep", "choices": []}
         )

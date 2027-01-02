@@ -114,12 +114,13 @@ describe("queries", () => {
         );
         await waitFor(() => expect(result.current).not.toBeNull());
         expect(result.current).toEqual(labels);
-        const renamed = `updatedLabel ${id.create()}`;
+        const renamed = `updated_${id.create().toLowerCase()}`;
         await client.labels.dispatch(
           labels[0].key,
           label.set({ path: ["name"], value: renamed }),
         );
-        labels[0] = { ...labels[0], name: renamed };
+        // The handle follows the name.
+        labels[0] = { ...labels[0], name: renamed, handle: renamed };
         await waitFor(() => {
           expect(result.current).toEqual(expect.arrayContaining(labels));
         });

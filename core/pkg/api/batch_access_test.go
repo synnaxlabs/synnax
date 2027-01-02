@@ -77,7 +77,7 @@ var _ = Describe("The access check of a dispatch in a batch", func() {
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+			Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -110,7 +110,7 @@ var _ = Describe("The access check of a dispatch in a batch", func() {
 		Entry("a channel, with the name of another one", timeout,
 			func(ctx SpecContext) (string, resource.ID) {
 				key, other := createChannel(ctx).Key(), createChannel(ctx)
-				return renameChannel(key, other.Name), channel.ResourceID(key)
+				return renameChannel(key, other.Handle), channel.ResourceID(key)
 			}),
 		Entry("a group that does not exist", timeout,
 			func(SpecContext) (string, resource.ID) {

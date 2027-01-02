@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@ import { PushStreamer, testCoreAddress } from "@/testutil";
 
 const RENAMED: channel.Payload = {
   key: 1,
+  handle: "pt_01",
   name: "renamed",
   leaseholder: 1,
   dataType: DataType.FLOAT32,
@@ -49,14 +50,20 @@ const RENAMED: channel.Payload = {
   unit: "",
   unitKey: channel.UNLABELED_UNIT,
 };
-const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
-const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };
+const OTHER: channel.Payload = { ...RENAMED, key: 2, handle: "pt_02", name: "other" };
+const SENTINEL: channel.Payload = {
+  ...RENAMED,
+  key: 3,
+  handle: "pt_03",
+  name: "sentinel",
+};
 
 const G1 = "5c2b3a4e-0f7d-4f5e-9a51-1d2a3b4c5d6e";
 const G2 = "7e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
 const CREATED_KEY = channel.keyZ.parse((3 << 20) | 7);
 const CREATED: channel.Stored = {
   key: CREATED_KEY,
+  handle: "pt_04",
   name: "created",
   dataType: "float32",
   virtual: false,
@@ -162,7 +169,6 @@ const createStreamedClient = async ({
     unary,
     file,
     retrieveChannels: async () => [],
-    retrieveTopLevel: async () => [],
     lookUpProject: async () => "",
   });
   const moveNothing = (): batch.Request[] => {
@@ -1318,7 +1324,7 @@ describe("channel.Client", () => {
     const RENAMED_STORED: channel.Stored = {
       ...CREATED,
       key: RENAMED.key,
-      name: RENAMED.name,
+      name: RENAMED.handle,
       virtual: true,
     };
     // pushActions pushes acts as another client's dispatch on key, then a rename of
@@ -1456,6 +1462,7 @@ describe("channel.Client", () => {
       const fetched: channel.Payload = {
         ...RENAMED,
         key: CREATED_KEY,
+        handle: CREATED.handle,
         name: CREATED.name,
         virtual: CREATED.virtual,
       };

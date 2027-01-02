@@ -358,7 +358,7 @@ var _ = Describe("Layer", func() {
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
 				return channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.TimestampT,
 				}
 			})
@@ -388,7 +388,7 @@ var _ = Describe("Layer", func() {
 			unlimited := MustSucceed(svclayer.Open(ctx, node))
 			created = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.TimestampT,
 				}
 			})
@@ -467,7 +467,7 @@ var _ = Describe("Layer", func() {
 				})).To(Succeed())
 				Expect(limitStatus(ctx)).To(BeEmpty())
 				next := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -477,7 +477,7 @@ var _ = Describe("Layer", func() {
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
 			next := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -503,7 +503,7 @@ var _ = Describe("Layer", func() {
 				GinkgoHelper()
 				var ch channel.Channel
 				Expect(layer.Channel.NewRetrieve().
-					Where(channel.MatchNames(name)).
+					Where(channel.MatchHandles(name)).
 					Entry(&ch).
 					Exec(ctx, node.DB)).To(Succeed())
 				Expect(ch.Virtual).To(BeTrue())
@@ -764,7 +764,7 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -807,7 +807,7 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var ch channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Entry(&ch).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{

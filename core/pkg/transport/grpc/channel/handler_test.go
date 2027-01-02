@@ -82,7 +82,7 @@ var _ = Describe("Retrieve", func() {
 			Where: &svcchannel.Where{
 				Or: []svcchannel.Where{
 					{Key: &filter.Set[svcchannel.Key]{In: []svcchannel.Key{1048577}}},
-					{Name: &filter.String{Regex: new("^pressure")}},
+					{Handle: &filter.String{Regex: new("^pressure")}},
 				},
 				Not: &svcchannel.Where{
 					DataType: &filter.Set[telem.DataType]{
@@ -142,7 +142,7 @@ var _ = Describe("Retrieve", func() {
 	) {
 		ch := channel.Channel{
 			Key:         1048577,
-			Name:        "pressure",
+			Handle:      "pressure",
 			DataType:    telem.Float32T,
 			Virtual:     true,
 			Calculated:  true,

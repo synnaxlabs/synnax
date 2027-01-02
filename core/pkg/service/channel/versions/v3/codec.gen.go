@@ -25,6 +25,7 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (c Channel) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(c.RawKey))
+	w.String(c.Handle)
 	w.String(c.Name)
 	w.String(string(c.DataType))
 	w.Bool(c.Virtual)
@@ -62,6 +63,9 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		c.RawKey = Key(rawV)
+	}
+	if c.Handle, err = r.String(); err != nil {
+		return err
 	}
 	if c.Name, err = r.String(); err != nil {
 		return err
@@ -209,9 +213,9 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if wv.Name != nil {
+	if wv.Handle != nil {
 		w.Bool(true)
-		if err := wv.Name.EncodeOrc(w); err != nil {
+		if err := wv.Handle.EncodeOrc(w); err != nil {
 			return err
 		}
 	} else {
@@ -400,7 +404,7 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 			if err = hv.DecodeOrc(r); err != nil {
 				return err
 			}
-			wv.Name = &hv
+			wv.Handle = &hv
 		}
 	}
 	{

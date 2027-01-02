@@ -233,7 +233,7 @@ func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(t.Key))
-	w.String(t.Name)
+	w.String(t.Handle)
 	if t.Group != nil {
 		w.Bool(true)
 		w.Write((*t.Group)[:])
@@ -268,7 +268,7 @@ func (t *Tombstone) DecodeOrc(r *orc.Reader) error {
 		}
 		t.Key = Key(rawV)
 	}
-	if t.Name, err = r.String(); err != nil {
+	if t.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

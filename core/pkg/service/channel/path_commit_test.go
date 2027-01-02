@@ -92,12 +92,12 @@ var _ = Describe("Paths across a commit", func() {
 		var byName, byPath []channel.Key
 		during(ctx, p, func() {
 			read = p.stored(ctx, ch.Key())
-			byName = p.keysAt(ctx, p.db, channel.MatchNames(old))
+			byName = p.keysAt(ctx, p.db, channel.MatchHandles(old))
 			byPath = p.keysAt(ctx, p.db, channel.MatchPaths(old))
 		}, func(tx gorp.Tx) error {
-			return p.svc.NewWriter(tx).Rename(ctx, ch.Key(), next, false)
+			return p.svc.NewWriter(tx).ChangeHandle(ctx, ch.Key(), next, false)
 		})
-		Expect(read.Name).To(Equal(next))
+		Expect(read.Handle).To(Equal(next))
 		Expect(byName).To(BeEmpty())
 		Expect(byPath).To(BeEmpty(), "path %q returned %v", old, byPath)
 	})
@@ -110,13 +110,13 @@ var _ = Describe("Paths across a commit", func() {
 		ch := p.createIn(ctx, name, old)
 		path := dir + "." + name
 		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(ConsistOf(ch.Key()))
-		// The commit gives the name of the folder to a new folder and moves the channel
-		// into it, so the channel sits at path before and after.
+		// The commit gives the handle of the folder to a new folder and moves the
+		// channel into it, so the channel sits at path before and after.
 		var got []channel.Key
 		read := func() { got = p.keysAt(ctx, p.db, channel.MatchPaths(path)) }
 		during(ctx, p, read, func(tx gorp.Tx) error {
 			gw := p.groups.NewWriter(tx)
-			if err := gw.Rename(ctx, *old, dir+"_old"); err != nil {
+			if err := gw.ChangeHandle(ctx, *old, dir+"_old"); err != nil {
 				return err
 			}
 			next := group.Group{Name: dir, Scope: resource.TypeChannel}
@@ -142,7 +142,7 @@ var _ = Describe("Paths across a commit", func() {
 		read := func() { got = p.keysAt(ctx, p.db, channel.MatchPaths(path)) }
 		during(ctx, p, read, func(tx gorp.Tx) error {
 			if err := p.groups.NewWriter(tx).
-				Rename(ctx, *folder, dir+"_b"); err != nil {
+				ChangeHandle(ctx, *folder, dir+"_b"); err != nil {
 				return err
 			}
 			return p.svc.NewWriter(tx).SetGroup(ctx, folder, ch.Key())

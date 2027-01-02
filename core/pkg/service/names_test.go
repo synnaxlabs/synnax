@@ -84,8 +84,8 @@ func hostKeyV062(n testutil.Node, i distchannel.LocalKey) distchannel.Key {
 }
 
 // storeV062 makes n hold a store as a v0.62 Core left it: the chain steps before the
-// name passes applied, a channel v1 record for each name, and the folders. edit changes
-// the records before they are stored. It returns the records.
+// handle passes applied, a channel v1 record for each name, and the folders. edit
+// changes the records before they are stored. It returns the records.
 func storeV062(
 	ctx context.Context,
 	n testutil.Node,
@@ -99,7 +99,7 @@ func storeV062(
 		n.DB,
 		"Channel",
 		channelversions.NewMigrations(1),
-		"v63_channel_name_rule",
+		"v63_channel_handles",
 	)
 	markAppliedBefore(
 		ctx,
@@ -376,18 +376,18 @@ func stampsAt(
 	return stamps
 }
 
-// folderName returns the name of the stored channel folder with key.
-func folderName(ctx context.Context, n testutil.Node, key group.Key) string {
+// folderOf returns the stored channel folder with key.
+func folderOf(ctx context.Context, n testutil.Node, key group.Key) group.Group {
 	GinkgoHelper()
 	var f group.Group
 	Expect(gorp.BindValue(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.MatchKeys[group.Key, *group.Group](key)), &f).
 		Exec(ctx, n.DB)).To(Succeed())
-	return f.Name
+	return f
 }
 
-// namesOf returns the name of each stored channel by key.
-func namesOf(
+// handlesOf returns the handle of each stored channel by key.
+func handlesOf(
 	ctx context.Context,
 	n testutil.Node,
 	stored []channelv1.Channel,
@@ -401,21 +401,22 @@ func namesOf(
 	Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
 		Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys...)), &chs).
 		Exec(ctx, n.DB)).To(Succeed())
-	names := make(map[channel.Key]string, len(chs))
+	handles := make(map[channel.Key]string, len(chs))
 	for _, c := range chs {
-		names[c.Key()] = c.Name
+		handles[c.Key()] = c.Handle
 	}
-	return names
+	return handles
 }
 
-// renameStatuses returns each rename status by the name it reports.
+// renameStatuses returns each warning of a changed handle by the handle it reports.
 func renameStatuses(
 	ctx context.Context,
 	n testutil.Node,
 ) map[string]status.Status[any] {
 	GinkgoHelper()
 	isRename := func(_ gorp.Context, s *status.Status[any]) (bool, error) {
-		return s.Message == "Renamed channel" || s.Message == "Renamed folder" ||
+		return s.Message == "Changed handle of channel" ||
+			s.Message == "Changed handle of folder" ||
 			s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
@@ -431,76 +432,87 @@ func renameStatuses(
 }
 
 var _ = Describe("Name upgrade", func() {
-	It("Should rename and report each name of a v0.62 store that a path cannot hold",
+	It("Should give each channel and folder of a v0.62 store a handle, keep the names "+
+		"that are no handle, and report each changed handle",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			rigs, rigs2, xy := folder("Rigs"), folder("Rigs"), folder("x.y")
+			rigs.Key = uuid.MustParse("00000000-0000-4000-8000-000000000001")
+			rigs2.Key = uuid.MustParse("00000000-0000-4000-8000-000000000002")
+			long := strings.Repeat("é", 1_100)
 			stored := storeV062(ctx, n, []string{
 				"pt-01",
-				"Stand A",
+				"Tank Pressure (psi)",
 				"stand.pt",
 				"pressure",
 				"pressure",
 				"a.b",
 				"pt\xff",
+				long,
 			}, func(cs []channelv1.Channel) {
 				cs[5].Group = &rigs.Key
 			}, rigs, rigs2, xy)
 
 			MustOpenContext(layer.Open(ctx, n))
 
-			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
-				stored[0].Key(): "pt-01",
-				stored[1].Key(): "Stand A",
-				stored[2].Key(): "stand_pt",
-				stored[3].Key(): "pressure_2",
-				stored[4].Key(): "pressure",
-				stored[5].Key(): "a_b",
-				stored[6].Key(): "pt�",
-			}))
-			var folders []group.Group
-			Expect(gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
-				Where(gorp.MatchKeys[group.Key, *group.Group](
-					rigs.Key,
-					rigs2.Key,
-					xy.Key,
-				)), &folders).
+			keys := lo.Map(stored, func(c channelv1.Channel, _ int) channel.Key {
+				return c.Key()
+			})
+			var channels []channel.Channel
+			Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys...)),
+				&channels).
 				Exec(ctx, n.DB)).To(Succeed())
-			Expect(folders).To(ConsistOf(
-				HaveField("Name", "Rigs"),
-				HaveField("Name", "Rigs_2"),
-				HaveField("Name", "x_y"),
+			texts := make(map[channel.Key][2]string, len(channels))
+			for _, c := range channels {
+				texts[c.Key()] = [2]string{c.Handle, c.Name}
+			}
+			cut := strings.Repeat("e", 63)
+			Expect(texts).To(Equal(map[channel.Key][2]string{
+				keys[0]: {"pt_01", "pt-01"},
+				keys[1]: {"tank_pressure_psi", "Tank Pressure (psi)"},
+				keys[2]: {"stand_pt", "stand.pt"},
+				keys[3]: {"pressure_2", ""},
+				keys[4]: {"pressure", ""},
+				keys[5]: {"a_b", "a.b"},
+				keys[6]: {"pt", "pt\uFFFD"},
+				keys[7]: {cut, strings.Repeat("é", 1_024)},
+			}))
+			Expect([]group.Group{
+				folderOf(ctx, n, rigs.Key),
+				folderOf(ctx, n, rigs2.Key),
+				folderOf(ctx, n, xy.Key),
+			}).To(HaveExactElements(
+				SatisfyAll(HaveField("Name", "Rigs"), HaveField("Handle", "rigs")),
+				SatisfyAll(HaveField("Name", "Rigs"), HaveField("Handle", "rigs_2")),
+				SatisfyAll(HaveField("Name", "x.y"), HaveField("Handle", "x_y")),
 			))
 			statuses := renameStatuses(ctx, n)
-			reported := make(map[string]string, len(statuses))
-			for name, s := range statuses {
-				reported[name] = s.Message
-			}
-			Expect(reported).To(Equal(map[string]string{
-				"stand_pt":   "Renamed channel",
-				"pressure_2": "Renamed channel",
-				"a_b":        "Renamed channel",
-				"pt�":        "Renamed channel",
-				"Rigs_2":     "Renamed folder",
-				"x_y":        "Renamed folder",
-			}))
-			Expect(statuses["stand_pt"].Description).To(Equal(
-				`The upgrade renamed channel "stand.pt" to "stand_pt", because a '.' ` +
-					"now separates the folders of a path, so a name cannot hold one. " +
-					"Update each reference to the old name outside Synnax.",
+			Expect(lo.Keys(statuses)).To(ConsistOf(
+				"pt_01",
+				"tank_pressure_psi",
+				"stand_pt",
+				"pressure_2",
+				"a_b",
+				"pt",
+				cut,
+			))
+			Expect(statuses["tank_pressure_psi"].Message).
+				To(Equal("Changed handle of channel"))
+			Expect(statuses["tank_pressure_psi"].Description).To(Equal(
+				`The upgrade gave channel "Tank Pressure (psi)" the handle ` +
+					`"tank_pressure_psi", because a handle holds only letters, digits, ` +
+					"and underscores, and does not start with a digit. Use the handle in " +
+					"each reference to the channel outside Synnax.",
 			))
 			Expect(statuses["pressure_2"].Description).To(Equal(
-				`The upgrade renamed channel "pressure" to "pressure_2", because ` +
-					"another channel in the same folder held the same name. Of those " +
-					"channels, the one with the highest key kept the name, and text in " +
-					"Synnax reads it. An older Core read any one of them by the name, in " +
-					"no fixed order. Update each reference to the old name outside Synnax.",
-			))
-			Expect(statuses["pt�"].Description).To(ContainSubstring(
-				"because the old name held bytes that are not valid text.",
-			))
-			Expect(statuses["Rigs_2"].Description).To(ContainSubstring(
-				"because another folder beside it held the same name.",
+				`The upgrade gave channel "pressure" the handle "pressure_2", because ` +
+					"another channel in the same folder held the name, in the same case " +
+					"or in another. The channel with the highest key kept its name. " +
+					"Where several held the exact name, text in Synnax reads the one " +
+					"with the highest key, and an older Core read any one of them, in no " +
+					"fixed order. Use the handle in each reference to the channel " +
+					"outside Synnax.",
 			))
 			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
@@ -518,7 +530,7 @@ var _ = Describe("Name upgrade", func() {
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
 			l := MustOpenContext(layer.Open(ctx, n))
-			names := namesOf(ctx, n, stored)
+			names := handlesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
 			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()})).
@@ -533,58 +545,59 @@ var _ = Describe("Name upgrade", func() {
 			Expect(deps.Reads.Contains(other)).To(BeFalse())
 		})
 
-	It("Should rename a folder that holds the name of a channel beside it",
+	It("Should give a folder a suffix when a channel beside it holds the handle",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			rigs := folder("Rigs")
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{"Rigs"},
+				[]string{"rigs"},
 				func([]channelv1.Channel) {},
 				rigs,
 			)
 			MustOpenContext(layer.Open(ctx, n))
-			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Rigs"))
-			Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs_2"))
-			Expect(renameStatuses(ctx, n)["Rigs_2"].Description).To(Equal(
-				`The upgrade renamed folder "Rigs" to "Rigs_2", because a channel ` +
-					"beside it held the same name. Update each reference to the old " +
-					"name outside Synnax.",
+			Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("rigs"))
+			Expect(folderOf(ctx, n, rigs.Key)).To(SatisfyAll(
+				HaveField("Name", "Rigs"),
+				HaveField("Handle", "rigs_2"),
 			))
+			Expect(renameStatuses(ctx, n)).To(BeEmpty())
 		})
 
-	It("Should move a top-level channel off the name of the Metrics folder and write "+
-		"its new name into text", func(ctx SpecContext) {
+	It("Should move a top-level channel off the handle of the metrics folder and "+
+		"write its new handle into text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		metrics := folder(channelv1.MetricsFolder)
+		metrics := folder("Metrics")
 		stored := storeV062(
 			ctx,
 			n,
-			[]string{channelv1.MetricsFolder, "doubled"},
-			func(cs []channelv1.Channel) { cs[1].Expression = "return Metrics * 2" },
+			[]string{channelv1.MetricsHandle, "doubled"},
+			func(cs []channelv1.Channel) { cs[1].Expression = "return metrics * 2" },
 			metrics,
 		)
 		arcs := storeArcs(
 			ctx,
 			n,
-			[]string{"x := Metrics * 2"},
-			[]string{"{ x := Metrics }"},
+			[]string{"x := metrics * 2"},
+			[]string{"{ x := metrics }"},
 		)
 		check := func() {
 			GinkgoHelper()
-			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
-			Expect(folderName(ctx, n, metrics.Key)).To(Equal(channelv1.MetricsFolder))
+			Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("metrics_2"))
+			Expect(folderOf(ctx, n, metrics.Key).Handle).
+				To(Equal(channelv1.MetricsHandle))
 			Expect(expressionOf(ctx, n, stored[1].Key())).
-				To(Equal("return Metrics_2 * 2"))
-			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
-			Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ x := Metrics_2 }"))
+				To(Equal("return metrics_2 * 2"))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := metrics_2 * 2"))
+			Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ x := metrics_2 }"))
 			statuses := renameStatuses(ctx, n)
 			Expect(statuses).To(HaveLen(1))
-			Expect(statuses["Metrics_2"].Description).To(Equal(
-				`The upgrade renamed channel "Metrics" to "Metrics_2", because a ` +
-					"folder beside it held the same name. Update each reference to the " +
-					"old name outside Synnax.",
+			Expect(statuses["metrics_2"].Description).To(Equal(
+				`The upgrade gave channel "metrics" the handle "metrics_2", because ` +
+					`the Core keeps the top-level handle "metrics" for its metrics ` +
+					"folder. Use the handle in each reference to the channel outside " +
+					"Synnax.",
 			))
 		}
 		first := MustSucceed(layer.Open(ctx, n))
@@ -607,18 +620,18 @@ var _ = Describe("Name upgrade", func() {
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{channelv1.MetricsFolder},
+				[]string{channelv1.MetricsHandle},
 				func([]channelv1.Channel) {},
-				folder(channelv1.MetricsFolder),
+				folder("Metrics"),
 			)
-			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
+			arcs := storeArcs(ctx, n, []string{"x := metrics * 2"}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := metrics_2 * 2"))
 			key := stored[0].Key()
 			planned := MustSucceed(l.Tree.Plan(
 				ctx,
 				n.DB,
-				l.Tree.Rename(key, "cpu"),
+				l.Tree.ChangeHandle(key, "cpu"),
 				nil,
 				impact.PlanOptions{},
 			))
@@ -628,7 +641,7 @@ var _ = Describe("Name upgrade", func() {
 			}))
 		}, SpecTimeout(time.Minute))
 
-	It("Should fail on a staged rename of a resource that is not a channel or a folder",
+	It("Should fail on a staged rename of a resource that is not a channel",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
@@ -639,7 +652,7 @@ var _ = Describe("Name upgrade", func() {
 					n.DB,
 					id,
 					"t.1",
-					channelv1.ReasonSeparator,
+					channelv1.ReasonFormat,
 				),
 			).
 				To(Succeed())
@@ -647,7 +660,7 @@ var _ = Describe("Name upgrade", func() {
 				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
-					"staged rename of task:1 is not of a channel or a folder",
+					"staged rename of task:1 is not of a channel",
 				)))
 		})
 
@@ -662,7 +675,7 @@ var _ = Describe("Name upgrade", func() {
 					n.DB,
 					id,
 					"pt.1",
-					channelv1.ReasonSeparator,
+					channelv1.ReasonFormat,
 				),
 			).
 				To(Succeed())

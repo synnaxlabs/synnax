@@ -106,7 +106,7 @@ class Units(ArcCase):
                 )
                 for name, unit in units.items()
             ],
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         self.client.channels.create(
             [
@@ -117,13 +117,13 @@ class Units(ArcCase):
                     "units_kept_count_above",
                 )
             ],
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         self.client.channels.create(
             name="units_kept_start",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         self.kept = [
             self.move(name, data_type, old, new)
@@ -137,7 +137,7 @@ class Units(ArcCase):
         """Create a channel whose oldest samples are in old and whose new ones are in
         new, and return its use in old."""
         ch = self.client.channels.create(
-            name=name, data_type=data_type, virtual=True, retrieve_if_name_exists=True
+            name=name, data_type=data_type, virtual=True, retrieve_if_exists=True
         )
         self.client.channels.dispatch(
             ch.key,

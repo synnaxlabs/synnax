@@ -59,10 +59,10 @@ var _ = Describe("Text holders", func() {
 			l = MustOpenContext(layer.Open(ctx, n))
 		})
 
-		It("Should edit the text of an Arc and of a calculation on a rename of the "+
-			"channel that both read", func(ctx SpecContext) {
+		It("Should edit the text of an Arc and of a calculation on a change of the "+
+			"handle of the channel that both read", func(ctx SpecContext) {
 			in := channel.Channel{
-				Name:     "th_in",
+				Handle:   "th_in",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
@@ -83,11 +83,11 @@ var _ = Describe("Text holders", func() {
 				_, err := l.Calculation.NewWriter(tx).CreateOutput(
 					ctx,
 					&calc,
-					channel.Channel{Name: "th_out"},
+					channel.Channel{Handle: "th_out"},
 				)
 				return err
 			})).To(Succeed())
-			rename := l.Tree.Rename(in.Key(), "th_renamed")
+			rename := l.Tree.ChangeHandle(in.Key(), "th_renamed")
 			pass := MustSucceed(l.Tree.Prepare(ctx, rename))
 			plan := MustSucceed(
 				l.Tree.Plan(ctx, n.DB, rename, pass, impact.PlanOptions{}),
@@ -119,7 +119,7 @@ var _ = Describe("Text holders", func() {
 		) {
 			g := group.Group{Name: "th_folder", Scope: resource.TypeChannel}
 			ch := channel.Channel{
-				Name:     "th_in",
+				Handle:   "th_in",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}

@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -66,8 +65,7 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		status.OpenService(ctx, status.ServiceConfig{DB: s.DB}),
 	)
 	s.Group = testutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        s.DB,
-		NameRules: channeltestutil.NameRules(),
+		DB: s.DB,
 	}))
 	s.Channel = testutil.MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,

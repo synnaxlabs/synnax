@@ -29,11 +29,11 @@ var _ = Describe("Calculation record", func() {
 		node := testutil.NewNode(ctx)
 		iteratorSvc, channelSvc, calcSvc := openServices(ctx, node)
 		sensor := channel.Channel{
-			Name:     "brk_sensor",
+			Handle:   "brk_sensor",
 			DataType: telem.Float32T,
 		}
 		output := channel.Channel{
-			Name:     "brk_output",
+			Handle:   "brk_output",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

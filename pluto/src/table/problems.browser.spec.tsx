@@ -293,7 +293,7 @@ describe("problems of a table", () => {
       await createFailedTask(source);
       const calculation = await client.calculations.create({
         name: `calc_${id.create()}`,
-        expression: `return ${source.name} * 2`,
+        expression: `return ${source.handle} * 2`,
       });
       const s = await setup({
         calculated: { variant: "readout", channel: calculation.output },

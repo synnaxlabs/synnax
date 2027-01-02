@@ -215,7 +215,7 @@ var _ = Describe("Retired channels", func() {
 		GinkgoHelper()
 		var chs []channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(names...)).
+			Where(channel.MatchHandles(names...)).
 			Entries(&chs).
 			Exec(ctx, db)).To(Succeed())
 		return chs
@@ -227,7 +227,7 @@ var _ = Describe("Retired channels", func() {
 		chs := make([]channel.Channel, len(names))
 		for i, name := range names {
 			chs[i] = channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.StringT,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
@@ -280,7 +280,7 @@ var _ = Describe("Retired channels", func() {
 			)),
 		}))
 		Expect(retrieve(ctx, n.DB, second)).
-			To(ConsistOf(HaveField("Name", "sy_device_set")))
+			To(ConsistOf(HaveField("Handle", "sy_device_set")))
 		kept := logs.FilterMessage(
 			"kept a retired channel that another record references",
 		).All()
@@ -430,7 +430,7 @@ var _ = Describe("Metrics upgrade", func() {
 		layer := MustOpenContext(svclayer.Open(ctx, n))
 		var chs []channel.Channel
 		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames(lo.Map(
+			Where(channel.MatchHandles(lo.Map(
 				records,
 				func(r channelv0.Channel, _ int) string { return r.Name },
 			)...)).
@@ -443,10 +443,12 @@ var _ = Describe("Metrics upgrade", func() {
 			),
 			calc.Name,
 		)
-		Expect(lo.Map(chs, func(ch channel.Channel, _ int) string { return ch.Name })).
+		Expect(
+			lo.Map(chs, func(ch channel.Channel, _ int) string { return ch.Handle }),
+		).
 			To(ConsistOf(names))
 		for _, ch := range chs {
-			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Name)
+			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Handle)
 		}
 	})
 })
@@ -567,12 +569,12 @@ var _ = Describe("Group drop report", func() {
 			By("Keeping a channel of several groups in the first group by name")
 			var migrated []channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchNames("oil_temp", "water_temp")).
+				Where(channel.MatchHandles("oil_temp", "water_temp")).
 				Entries(&migrated).
 				Exec(ctx, n.DB)).To(Succeed())
 			groupOf := make(map[string]*group.Key, len(migrated))
 			for _, ch := range migrated {
-				groupOf[ch.Name] = ch.Group
+				groupOf[ch.Handle] = ch.Group
 			}
 			Expect(groupOf["oil_temp"]).To(HaveValue(Equal(alpha.Key)))
 			Expect(groupOf["water_temp"]).To(BeNil())

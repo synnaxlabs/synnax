@@ -44,7 +44,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		GinkgoHelper()
 		var chs []channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entries(&chs).
 			Exec(ctx, n.DB)).To(Succeed())
 		top := slices.DeleteFunc(
@@ -71,7 +71,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
 			expectBuiltin(ctx, n, l, lineplotSet)
-			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
+			Expect(handlesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): taskCmd + "_2",
 				stored[1].Key(): lineplotSet + "_2",
 			}))
@@ -90,7 +90,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
-			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
+			Expect(handlesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): taskCmd + "_3",
 				stored[1].Key(): taskCmd + "_2",
 			}))
@@ -102,7 +102,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			stored := storeV062(ctx, n, []string{taskCmd}, edit, folder(taskCmd+"_2"))
 			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
-			Expect(namesOf(ctx, n, stored)).
+			Expect(handlesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(stored[0].Key(), taskCmd+"_3"))
 			Expect(renameStatuses(ctx, n)).To(HaveKey(taskCmd + "_3"))
 		},
@@ -151,7 +151,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l, taskCmd)
-			Expect(namesOf(ctx, n, stored)).
+			Expect(handlesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(stored[0].Key(), at.want))
 			Expect(renameStatuses(ctx, n)).To(HaveKey(at.want))
 		},
@@ -192,7 +192,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		)
 		l := MustOpenContext(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, l, taskCmd)
-		Expect(namesOf(ctx, n, stored)).To(HaveKeyWithValue(stored[0].Key(), taskCmd))
+		Expect(handlesOf(ctx, n, stored)).To(HaveKeyWithValue(stored[0].Key(), taskCmd))
 		Expect(renameStatuses(ctx, n)).To(BeEmpty())
 	})
 
@@ -202,14 +202,14 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{channelv1.MetricsFolder},
+				[]string{channelv1.MetricsHandle},
 				func(cs []channelv1.Channel) { untypedCalc(&cs[0]) },
 			)
 			MustOpenContext(layer.Open(ctx, n))
-			Expect(namesOf(ctx, n, stored)).
+			Expect(handlesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(
 					stored[0].Key(),
-					Not(Equal(channelv1.MetricsFolder)),
+					Not(Equal(channelv1.MetricsHandle)),
 				))
 		})
 
@@ -230,7 +230,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		folderWarnings := func() int {
 			GinkgoHelper()
 			isFolder := func(_ gorp.Context, s *status.Status[any]) (bool, error) {
-				return s.Message == "Renamed folder", nil
+				return s.Message == "Changed handle of folder", nil
 			}
 			var statuses []status.Status[any]
 			Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
@@ -241,8 +241,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		first := MustSucceed(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, first, taskCmd)
 		expectBuiltin(ctx, n, first, lineplotSet)
-		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
-		Expect(folderName(ctx, n, set.Key)).To(Equal(lineplotSet + "_2"))
+		Expect(folderOf(ctx, n, cmd.Key).Handle).To(Equal(taskCmd + "_2"))
+		Expect(folderOf(ctx, n, set.Key).Handle).To(Equal(lineplotSet + "_2"))
 		Expect(renameStatuses(ctx, n)).
 			To(SatisfyAll(HaveKey(taskCmd+"_2"), HaveKey(lineplotSet+"_2")))
 		Expect(folderWarnings()).To(Equal(2))
@@ -250,8 +250,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, l, taskCmd)
 		expectBuiltin(ctx, n, l, lineplotSet)
-		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
-		Expect(folderName(ctx, n, set.Key)).To(Equal(lineplotSet + "_2"))
+		Expect(folderOf(ctx, n, cmd.Key).Handle).To(Equal(taskCmd + "_2"))
+		Expect(folderOf(ctx, n, set.Key).Handle).To(Equal(lineplotSet + "_2"))
 		Expect(folderWarnings()).To(Equal(2))
 	})
 })

@@ -92,7 +92,7 @@ func stageIndex(ctx context.Context, index channel.Channel, timed ...channel.Cha
 func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     UniqueChannelName(),
+		Handle:   UniqueChannelName(),
 		DataType: dt,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

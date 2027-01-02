@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -135,11 +135,11 @@ var _ = Describe("Calculation clock upgrade", func() {
 	storedIn := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
-			Name:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.TimestampT,
 			Group:    g,
 		}
-		data := channel.Channel{Name: name, DataType: telem.Float32T, Group: g}
+		data := channel.Channel{Handle: name, DataType: telem.Float32T, Group: g}
 		write(ctx, func(tx gorp.Tx) error {
 			w := old.layer.Channel.NewWriter(tx)
 			if err := w.Create(ctx, &idx); err != nil {
@@ -169,13 +169,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
-			Name:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.TimestampT,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
 		}
 		ch := channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -205,7 +205,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		GinkgoHelper()
 		var out channel.Channel
 		idx := channel.Channel{
-			Name:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -215,7 +215,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			outs, err := old.layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: name},
+				channel.Channel{Handle: name},
 			)
 			if err != nil {
 				return err
@@ -309,7 +309,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 	) string {
 		GinkgoHelper()
 		ch := retrieveChannel(c, ctx, idx.Key())
-		Expect(ch.Name).To(Equal(idx.Name))
+		Expect(ch.Handle).To(Equal(idx.Handle))
 		Expect(ch.DataType).To(Equal(telem.TimestampT))
 		Expect(ch.Virtual).To(BeTrue())
 		Expect(indexOf(c, ctx, idx.Key())).To(BeZero())
@@ -330,7 +330,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		}))
 		infos := lo.Filter(
 			told(c, ctx, keptMessage),
-			func(s status.Status[any], _ int) bool { return s.Name == idx.Name },
+			func(s status.Status[any], _ int) bool { return s.Name == idx.Handle },
 		)
 		Expect(infos).To(HaveLen(1))
 		description, variant := infos[0].Description, status.VariantInfo
@@ -936,7 +936,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			temperature := stored(ctx, "temperature")
 			primary := temperature.Key()
 			timed, idx := calculated(ctx, "temp_f", "return temperature", &primary)
-			timed.Name = name
+			timed.Handle = name
 			if folder != "" {
 				timed.Group = createFolder(ctx, folder, nil)
 			}
@@ -953,7 +953,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Entry("in a folder", "plant", "temp_f", "return time.of(plant.temp_f)"),
 		Entry("with a keyword", "", "stage", "return time.of('stage')"),
 		Entry("in a folder with a space",
-			"Hot side", "temp_f", "return time.of('Hot side.temp_f')"),
+			"Hot side", "temp_f", "return time.of(hot_side.temp_f)"),
 		Entry("with the name of a module", "", "time", "return time.of('time')"),
 		Entry("in a folder with the name of a module",
 			"math", "temp_f", "return time.of('math.temp_f')"),
@@ -1193,7 +1193,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			&primary,
 		)
 		shared := channel.Channel{
-			Name:     "shared",
+			Handle:   "shared",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -1574,7 +1574,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			outs, err := old.layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: "temp_f"},
+				channel.Channel{Handle: "temp_f"},
 			)
 			if err != nil {
 				return err

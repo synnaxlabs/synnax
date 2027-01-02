@@ -72,7 +72,7 @@ var _ = Describe("References", Ordered, func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -111,7 +111,7 @@ var _ = Describe("References", Ordered, func() {
 			"task config names",
 			func(ctx SpecContext, typ, field string, entry map[string]any) {
 				named := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -273,7 +273,7 @@ var _ = Describe("References", Ordered, func() {
 			It("Should list one use for each direction of a channel that an edge task "+
 				"reads and writes", func(ctx SpecContext) {
 				both := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -301,7 +301,7 @@ var _ = Describe("References", Ordered, func() {
 			ctx SpecContext,
 		) {
 			video := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.VideoT,
 				Virtual:  true,
 			}
@@ -382,7 +382,7 @@ var _ = Describe("References", Ordered, func() {
 				return layer.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -444,7 +444,7 @@ var _ = Describe("References", Ordered, func() {
 		DescribeTable("Should give the command channel of a write task a read use",
 			func(ctx SpecContext, typ, field string, entry map[string]any) {
 				cmd := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -483,7 +483,7 @@ var _ = Describe("References", Ordered, func() {
 				return layer.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())
 			ch = channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

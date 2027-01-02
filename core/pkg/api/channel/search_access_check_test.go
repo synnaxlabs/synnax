@@ -38,7 +38,7 @@ var _ = Describe("Check: a search that a channel the subject cannot read matches
 				first := fmt.Sprintf("kw%016x", rand.Uint64())
 				second := fmt.Sprintf("kw%016x", rand.Uint64())
 				channels := []channel.Channel{
-					{Name: first, DataType: telem.Float32T, Virtual: true},
+					{Handle: first, DataType: telem.Float32T, Virtual: true},
 					hidden(first, second),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -63,14 +63,14 @@ var _ = Describe("Check: a search that a channel the subject cannot read matches
 			},
 			Entry("by its name", func(first, second string) channel.Channel {
 				return channel.Channel{
-					Name:     first + "_" + second,
+					Handle:   first + "_" + second,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
 			}),
 			Entry("by its description", func(first, second string) channel.Channel {
 				return channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
+					Handle:      channeltestutil.UniqueChannelName(),
 					DataType:    telem.Float32T,
 					Virtual:     true,
 					Description: second + " " + first,

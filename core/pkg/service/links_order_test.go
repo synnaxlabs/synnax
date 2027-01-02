@@ -45,12 +45,12 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		const metricName = "sy_node_1_metrics_total_size_gb"
 		var metric channel.Channel
 		Expect(first.Channel.NewRetrieve().
-			Where(channel.MatchNames(metricName)).
+			Where(channel.MatchHandles(metricName)).
 			Entry(&metric).
 			Exec(ctx, n.DB)).To(Succeed())
 		// The newest free key that the 0.62 Core issued.
 		last := channel.Channel{
-			Name:     "last_0_62_channel",
+			Handle:   "last_0_62_channel",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -107,7 +107,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			Where(channel.MatchKeys(never)).
 			Entry(&taker).
 			Exec(ctx, n.DB)).To(Succeed())
-		GinkgoWriter.Printf("key %d now belongs to %q\n", never, taker.Name)
+		GinkgoWriter.Printf("key %d now belongs to %q\n", never, taker.Handle)
 		var stored schematic.Schematic
 		Expect(second.Schematic.NewRetrieve().
 			Where(schematic.MatchKeys(sch.Key)).

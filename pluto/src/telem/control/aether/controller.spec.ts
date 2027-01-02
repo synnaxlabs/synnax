@@ -1292,10 +1292,25 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .toMatchObject({
           message: "Failed to command channel",
           description:
-            `${ch.name} takes psi, and °C does not convert to it. ` +
+            `"${ch.name}" takes psi, and °C does not convert to it. ` +
             "Pick another unit for the control.",
         });
       expect(await stored()).toEqual([]);
+    });
+
+    it("should refuse with the handle of a channel that has no name", async () => {
+      const { ch, command, controller, statuses } = await setupIn("psi", "°C");
+      await client.channels.rename(ch.key, "");
+      await expect
+        .poll(async () => (await controller.client?.channels.retrieve(ch.key))?.name)
+        .toEqual("");
+      command.set(50);
+      await expect
+        .poll(() => statuses().at(-1)?.description)
+        .toEqual(
+          `"${ch.handle}" takes psi, and °C does not convert to it. ` +
+            "Pick another unit for the control.",
+        );
     });
 
     it("should follow a corrected label of the unit that its writer opened in", async () => {
@@ -1356,7 +1371,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       it("should refuse a unit that does not convert, and keep control", async () => {
         const { controller, ch, openWriter } = await setupLate(["psi"]);
         await expect(controller.command(ch.key, [50], "°C")).rejects.toThrow(
-          `${ch.name} takes psi, and °C does not convert to it.`,
+          `"${ch.handle}" takes psi, and °C does not convert to it.`,
         );
         expect(openWriter).toHaveBeenCalledOnce();
       });

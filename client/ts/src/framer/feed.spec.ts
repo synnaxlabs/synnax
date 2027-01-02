@@ -445,7 +445,7 @@ describe("Feed", () => {
 
   it("should give a calculated channel and its primary one block alignment", async () => {
     const data = await newStoredChannel(client);
-    const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+    const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await client.write(start, { time: stamps, [data.key]: [1, 2, 3] });
@@ -469,7 +469,7 @@ describe("Feed", () => {
     // is known to be the faster one yet.
     const { output } = await client.calculations.create({
       name: id.create(),
-      expression: `return ${a.name} + ${b.name}`,
+      expression: `return ${a.handle} + ${b.handle}`,
       primary: a.key,
     });
     const calc = await client.channels.retrieve(output);
@@ -591,7 +591,7 @@ describe("Feed", () => {
     ])("should give an open %s subscription the new values", async (_, limit) => {
       await historyStreamed();
       const data = await newInput();
-      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
       const sub = feed.subscribe({
         keys: [calc.key],
         window,
@@ -601,7 +601,7 @@ describe("Feed", () => {
         // A point of min_max gives its one sample twice.
         const distinct = (): number[] => [...new Set(valuesOf(sub, calc.key))];
         await expect.poll(distinct, POLL).toEqual([2, 4, 6]);
-        await setExpression(calc.key, `return ${data.name} + 1000`);
+        await setExpression(calc.key, `return ${data.handle} + 1000`);
         await expect.poll(distinct, POLL).toEqual([1001, 1002, 1003]);
       } finally {
         sub.close();
@@ -611,15 +611,15 @@ describe("Feed", () => {
     it("should give a calculation that reads the changed one its new values, and keep the others", async () => {
       await historyStreamed();
       const data = await newInput();
-      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
-      const reader = await newCalculatedChannel(client, `return ${calc.name} + 1`);
-      const other = await newCalculatedChannel(client, `return ${data.name} * 5`);
+      const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
+      const reader = await newCalculatedChannel(client, `return ${calc.handle} + 1`);
+      const other = await newCalculatedChannel(client, `return ${data.handle} * 5`);
       const sub = feed.subscribe(raw([reader.key, other.key], window));
       try {
         await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([3, 5, 7]);
         await expect.poll(() => valuesOf(sub, other.key), POLL).toEqual([5, 10, 15]);
         const { series } = sub.value(other.key).series;
-        await setExpression(calc.key, `return ${data.name} * 10`);
+        await setExpression(calc.key, `return ${data.handle} * 10`);
         await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([11, 21, 31]);
         expect(sub.value(other.key).series.series[0]).toBe(series[0]);
       } finally {
@@ -630,7 +630,7 @@ describe("Feed", () => {
     it("should report a failed read once a calculation is deleted", async () => {
       await historyStreamed();
       const data = await newInput();
-      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
       const sub = feed.subscribe(raw([calc.key], window));
       try {
         await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([2, 4, 6]);
@@ -645,8 +645,8 @@ describe("Feed", () => {
     it("should give the readers of a changed input their new values", async () => {
       await historyStreamed();
       const data = await newInput();
-      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
-      const reader = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+      const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
+      const reader = await newCalculatedChannel(client, `return ${calc.handle} + 1`);
       const early = start.sub(TimeSpan.seconds(5));
       const sub = feed.subscribe(
         raw(
@@ -683,7 +683,7 @@ describe("Feed", () => {
       await write(seconds(9), [900]);
       const { output } = await client.calculations.create({
         name: id.create(),
-        expression: `return ${primary.name} + ${slow.name}`,
+        expression: `return ${primary.handle} + ${slow.handle}`,
         primary: primary.key,
       });
       const sub = feed.subscribe({
@@ -714,7 +714,7 @@ describe("Feed", () => {
       await client.write(after, { time: [after], [data.key]: [1] });
       const { output } = await client.calculations.create({
         name: id.create(),
-        expression: `return ${data.name}`,
+        expression: `return ${data.handle}`,
         operations: [{ type: "max", duration: TimeSpan.HOUR }],
       });
       const sub = feed.subscribe(
@@ -740,7 +740,7 @@ describe("Feed", () => {
     it("should stream the new values after the old history", async () => {
       await historyStreamed();
       const data = await newStoredChannel(client, DataType.FLOAT32);
-      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
       const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.minutes(1))));
       const next = createClock();
       const writer = await client.openWriter({
@@ -753,7 +753,7 @@ describe("Feed", () => {
       };
       try {
         await expect.poll(write, POLL).toContain(2);
-        await setExpression(calc.key, `return ${data.name} + 1000`);
+        await setExpression(calc.key, `return ${data.handle} + 1000`);
         await expect
           .poll(async () => {
             const values = await write();

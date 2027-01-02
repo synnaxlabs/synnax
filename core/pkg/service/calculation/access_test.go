@@ -41,17 +41,17 @@ var _ = Describe("Access", func() {
 
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// calculate creates a calculation that doubles input.
 	calculate := func(ctx SpecContext, input channel.Channel) calculation.Calculation {
 		GinkgoHelper()
-		out := virtual(ctx, input.Name+"_doubled")
+		out := virtual(ctx, input.Handle+"_doubled")
 		c := calculation.Calculation{
 			Output:     out.Key(),
-			Expression: fmt.Sprintf("return %s * 2", input.Name),
+			Expression: fmt.Sprintf("return %s * 2", input.Handle),
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &c)
@@ -79,7 +79,7 @@ var _ = Describe("Access", func() {
 		_, err := svc.NewWriter(tx).Apply(
 			ctx,
 			c.Key,
-			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * 3", input.Name)}),
+			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * 3", input.Handle)}),
 		)
 		return err
 	}
@@ -257,7 +257,7 @@ var _ = Describe("Access", func() {
 						),
 						calculation.NewSetExpressionAction(
 							calculation.SetExpressionPayload{
-								Expression: fmt.Sprintf("return %s * 3", input.Name),
+								Expression: fmt.Sprintf("return %s * 3", input.Handle),
 							},
 						),
 					}
@@ -271,7 +271,7 @@ var _ = Describe("Access", func() {
 					return []calculation.Action{
 						calculation.NewSetExpressionAction(
 							calculation.SetExpressionPayload{
-								Expression: fmt.Sprintf("return %s * 4", input.Name),
+								Expression: fmt.Sprintf("return %s * 4", input.Handle),
 							},
 						),
 						calculation.NewSetAction(calculation.SetPayload{
@@ -412,14 +412,14 @@ var _ = Describe("Access", func() {
 			renamed := virtual(ctx, "announce_renamed")
 			c := calculation.Calculation{
 				Output:     output.Key(),
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			}
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Create(ctx, &c); err != nil {
 					return err
 				}
 				return channels.NewWriter(tx).
-					Rename(ctx, renamed.Key(), "announce_renamed_2", false)
+					ChangeHandle(ctx, renamed.Key(), "announce_renamed_2", false)
 			})
 			lookup := svc.ChannelBatchChecks(commit)
 			var announce, rename func(func(resource.ID) bool) bool
@@ -443,7 +443,7 @@ var _ = Describe("Access", func() {
 			ch := virtual(ctx, "announce_none")
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).
-					Rename(ctx, ch.Key(), "announce_none_2", false)
+					ChangeHandle(ctx, ch.Key(), "announce_none_2", false)
 			})
 			batches := channels.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))

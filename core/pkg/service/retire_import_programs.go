@@ -231,7 +231,7 @@ func indexSymbol(name string, key channel.Key) *symbol.Symbol {
 func indexChannel(clock channel.RetiredClock) channel.Channel {
 	return channel.Channel{
 		RawKey:   clock.Key,
-		Name:     clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:],
+		Handle:   clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:],
 		DataType: telem.TimestampT,
 	}
 }
@@ -248,7 +248,7 @@ func (p importPass) bind(
 	canName := prog.namer()
 	for _, key := range slices.Sorted(maps.Keys(p.clocks)) {
 		index := indexChannel(p.clocks[key])
-		if !canName(norm.NFC.String(index.Name)) {
+		if !canName(norm.NFC.String(index.Handle)) {
 			continue
 		}
 		users, _, err := retrieveReadable(
@@ -259,7 +259,7 @@ func (p importPass) bind(
 		}
 		if len(users) > 0 {
 			names = append(names, index)
-			holders[index.Name]++
+			holders[index.Handle]++
 		}
 	}
 	var gone []channel.Channel
@@ -272,12 +272,12 @@ func (p importPass) bind(
 			gone = append(gone, index)
 		}
 		path, name := norm.NFC.String(p.clocks[index.Key()].Path),
-			norm.NFC.String(index.Name)
+			norm.NFC.String(index.Handle)
 		// At the top level the path is the name, which can be shared.
 		if path != name {
 			p.names.gone[path] = index.Key()
 		}
-		if others > 0 || holders[index.Name] > 1 {
+		if others > 0 || holders[index.Handle] > 1 {
 			p.names.shared.Add(name)
 			continue
 		}
@@ -302,7 +302,7 @@ func (p importPass) standing(
 	}
 	var live []channel.Channel
 	if err = p.channels.NewRetrieve().
-		Where(channel.MatchNames(index.Name)).
+		Where(channel.MatchHandles(index.Handle)).
 		Entries(&live).
 		Exec(ctx, p.snap); err != nil {
 		return 0, 0, err
@@ -441,7 +441,7 @@ func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
 	timing := make(map[channel.Key]channel.Keys)
 	indexes := make(map[channel.Key]string, len(p.clocks))
 	for key, clock := range p.clocks {
-		indexes[key] = norm.NFC.String(indexChannel(clock).Name)
+		indexes[key] = norm.NFC.String(indexChannel(clock).Handle)
 		for _, user := range clock.Users {
 			timing[user] = append(timing[user], key)
 		}
@@ -487,7 +487,7 @@ func (p importPass) index(
 		return ch, err
 	}
 	// A status names the channel by this path, and the importer may not see its folder.
-	ch.Path = indexChannel(clock).Name
+	ch.Path = indexChannel(clock).Handle
 	_, paths, err := retrieveReadable(
 		ctx, p.snap, channel.Keys{clock.Key}, p.readable,
 	)
@@ -545,7 +545,7 @@ func (p importPass) extraChannel(
 		ok && p.readable(c.ResourceID()) {
 		return c, err
 	}
-	name := indexChannel(clock).Name
+	name := indexChannel(clock).Handle
 	beside := index.Users[0]
 	users, _, err := retrieveReadable(
 		ctx, p.snap, channel.Keys{beside.Key}, p.readable,
@@ -560,7 +560,7 @@ func (p importPass) extraChannel(
 		return channel.Channel{}, err
 	}
 	return channel.Channel{
-		Name:     place.Name,
+		Handle:   place.Handle,
 		Group:    place.Group,
 		DataType: telem.TimestampT,
 		Virtual:  users[0].Virtual,
@@ -721,7 +721,7 @@ func (p importPass) unknown(
 			continue
 		}
 		held, err := p.channels.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Exists(ctx, p.snap)
 		if err != nil {
 			return nil, err

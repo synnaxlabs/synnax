@@ -6158,15 +6158,12 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
 TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
     using Publish = std::function<
         void(const std::vector<double> &, const std::vector<x::telem::Timestamp> &)>;
-    // A quoted calculation has a space in its name.
+    // A program can read a channel by its handle, or by the same handle in quotes.
     const auto check = [&](const bool quoted,
                            const synnax::channel::Channel &base,
                            const Publish &publish,
                            const std::shared_ptr<CoreFeed> &core = nullptr) {
-        const auto value = this->create_calculated(
-            quoted ? "temp f" : "temp_f",
-            base.name + " * 2"
-        );
+        const auto value = this->create_calculated("temp_f", base.name + " * 2");
         const auto read = quoted ? "'" + value.name + "'" : value.name;
         const auto stamp = this->create_calculated(
             "temp_f_time",

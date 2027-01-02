@@ -222,7 +222,7 @@ func (s *Service) checkBuiltinTypes(
 			Err: errors.Wrapf(
 				validate.ErrValidation,
 				"built-in channel %q holds %s, not %s",
-				ch.Name,
+				ch.Handle,
 				ch.DataType,
 				dt,
 			),

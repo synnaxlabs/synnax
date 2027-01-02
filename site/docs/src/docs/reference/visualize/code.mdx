@@ -90,8 +90,8 @@ plot = client.line_plots.create(
   <Fragment slot="typescript">
 
 ```typescript
-const names = ["tank_pressure", "line_pressure"];
-const pressures = await client.channels.retrieve(names);
+const handles = ["tank_pressure", "line_pressure"];
+const pressures = await client.channels.retrieve(handles);
 const burn = await client.ranges.retrieve("Burn 2");
 
 const plot = await client.linePlots.create({

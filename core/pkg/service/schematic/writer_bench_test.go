@@ -17,7 +17,6 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -63,8 +62,7 @@ func openBench(b *testing.B) (*gorp.DB, *schematic.Service, project.Key) {
 	db := gorp.Wrap(memkv.New())
 	stop := GoRun(ctx, db.Run)
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: channeltestutil.NameRules(),
+		DB: db,
 	}))
 	enums := MustSucceed(enumeration.OpenService(ctx, enumeration.ServiceConfig{
 		DB: db,

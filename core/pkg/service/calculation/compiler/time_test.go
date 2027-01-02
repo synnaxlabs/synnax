@@ -54,7 +54,7 @@ var _ = Describe("time.of", func() {
 	// timed creates a stored channel.
 	timed := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		return create(ctx, channel.Channel{Name: name, DataType: telem.Float32T})
+		return create(ctx, channel.Channel{Handle: name, DataType: telem.Float32T})
 	}
 	// compileCalc creates the calculation name of expression, applies change to it, and
 	// compiles it.
@@ -65,7 +65,7 @@ var _ = Describe("time.of", func() {
 	) (compiler.Module, error) {
 		GinkgoHelper()
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: expression,
 		}))
 		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
@@ -90,7 +90,7 @@ var _ = Describe("time.of", func() {
 		return compileCalc(
 			ctx,
 			name,
-			"return "+read.Name,
+			"return "+read.Handle,
 			func(c *calculation.Calculation) { c.Expression = expression },
 		)
 	}
@@ -141,13 +141,17 @@ var _ = Describe("time.of", func() {
 		on int,
 		lowered string,
 	) {
-		ch := channel.Channel{Name: name, DataType: telem.Float32T}
+		ch := channel.Channel{Handle: "named_later", DataType: telem.Float32T}
 		if folder != "" {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 			ch.Group = &g.Key
 		}
 		ch = create(ctx, ch)
-		mod := MustSucceed(compileCalc(ctx, name+" stamps", expression))
+		// A create refuses a keyword, which a channel of an upgraded store can hold.
+		ch.Handle = name
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
+			To(Succeed())
+		mod := MustSucceed(compileCalc(ctx, name+"_stamps", expression))
 		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
 		Expect(nodesOf(mod, "on")).To(HaveLen(on))
 		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf(lowered, ch.Key())))
@@ -155,18 +159,18 @@ var _ = Describe("time.of", func() {
 	},
 		Entry("when a keyword is the name",
 			"", "stage", "return time.of('stage')", 0, "return time_of_%d"),
-		Entry("when the channel is in a folder with a space",
-			"Hot side", "hot", "return time.of('Hot side.hot')", 0,
+		Entry("when the channel is in a folder",
+			"Hot side", "hot_1", "return time.of('hot_side.hot_1')", 0,
 			"return time_of_%d"),
 		Entry("in a format string",
-			"", "Oil in", `return f"at {time.of('Oil in')}"`, 0, "{time_of_%d}"),
+			"", "oil_in", `return f"at {time.of('oil_in')}"`, 0, "{time_of_%d}"),
 		Entry("in a raw format string",
-			"", "Oil raw", `return rf"at\d {time.of('Oil raw')}"`, 0, "{time_of_%d}"),
+			"", "oil_raw", `return rf"at\d {time.of('oil_raw')}"`, 0, "{time_of_%d}"),
 		Entry("beside a quoted read of the channel",
-			"", "Oil out",
-			"if 'Oil out' > 1.0 {\n\treturn time.of('Oil out')\n}\n"+
-				"return time.of('Oil out')",
-			1, "if 'Oil out' > 1.0 {\n\treturn time_of_%d"),
+			"", "oil_out",
+			"if 'oil_out' > 1.0 {\n\treturn time.of('oil_out')\n}\n"+
+				"return time.of('oil_out')",
+			1, "if 'oil_out' > 1.0 {\n\treturn time_of_%d"),
 	)
 
 	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {
@@ -295,7 +299,7 @@ var _ = Describe("time.of", func() {
 	) {
 		a := timed(ctx, "time_of_named_a")
 		named := create(ctx, channel.Channel{
-			Name:     fmt.Sprintf("time_of_%d", a.Key()),
+			Handle:   fmt.Sprintf("time_of_%d", a.Key()),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -303,7 +307,7 @@ var _ = Describe("time.of", func() {
 			ctx,
 			"time_of_named",
 			a,
-			fmt.Sprintf("x := %s\nreturn time.of(time_of_named_a)", named.Name),
+			fmt.Sprintf("x := %s\nreturn time.of(time_of_named_a)", named.Handle),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("needs that name")),
@@ -320,12 +324,12 @@ var _ = Describe("time.of", func() {
 
 	It("Should read a channel named time", func(ctx SpecContext) {
 		ch := create(ctx, channel.Channel{
-			Name:     "time_stored",
+			Handle:   "time_stored",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
 		// A store of v0.62 can hold the name, and a new channel cannot take it.
-		ch.Name = "time"
+		ch.Handle = "time"
 		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 		mod := MustSucceed(compileCalc(ctx, "time_doubled", "return time * 2"))

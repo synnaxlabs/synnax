@@ -25,6 +25,7 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -79,7 +80,7 @@ type Base struct {
 	// Handle names the Arc in files, links, and scripts. The handle of a module is the
 	// last segment of its import path. It is unique in its folder. In a create, an
 	// empty handle asks the Core to make one from the name.
-	Handle string `json:"handle" msgpack:"handle"`
+	Handle handle.Text `json:"handle" msgpack:"handle"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.

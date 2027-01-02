@@ -11,131 +11,162 @@ package v1
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
-// FolderNameRuleMigration renames each stored channel folder whose name a path cannot
-// hold, or whose name in NFC an earlier folder in the same parent holds, and stages
-// each rename (StageRename). Names in NFC come first, then the rest, each by key, which
-// is a random order for v4 UUIDs. A new name is the old one with each '.' as '_' and
-// each invalid byte as U+FFFD, in NFC, or "folder" when that is empty, with the first
-// suffix (_2, _3) that no other folder in the same parent holds. It writes each name
-// that it keeps in NFC, with no staged rename. It leaves each top-level MetricsFolder
-// to the clash pass, which knows the one that the Core uses, and each folder of another
-// scope as it is. It runs after the step of the group table that sets each parent.
-var FolderNameRuleMigration = migrate.New("v63_folder_name_rule", migrateFolderNameRule)
+// MetricsHandle is the handle of the top-level channel folder in which the Core stores
+// its metrics channels. The metrics service keeps its own copy of the name that gives
+// it.
+const MetricsHandle handle.Handle = "metrics"
 
-// folderSibling is a name in a parent, or at the top when parent is zero.
-type folderSibling struct {
-	parent resource.ID
-	name   string
+// NewFolderHandleMigration returns the migration that gives each stored channel folder
+// the handle that its name gives, with the first suffix (_2, _3) that no channel and no
+// earlier folder beside it holds. Folders choose by key, which is a random order for v4
+// UUIDs. Two exceptions keep MetricsHandle at the top level for the metrics folder: of
+// several folders whose names give it, the one that holds the metrics index channel of
+// host chooses first, and a top-level channel that holds it takes a suffix, which is a
+// staged rename (StageRename). It runs after HandleMigration.
+func NewFolderHandleMigration(host node.Key) gorp.Migration {
+	// The metrics index channel that a v0.62 Core made in its metrics folder.
+	index := fmt.Sprintf("sy_node_%s_metrics_time", host)
+	return migrate.New(
+		"v63_channel_folder_handles",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			return migrateFolderHandles(ctx, tx, index)
+		},
+	)
 }
 
-func migrateFolderNameRule(
-	ctx context.Context,
-	tx gorp.Tx,
-	_ alamos.Instrumentation,
-) error {
-	var groups []groupv2.Group
-	if err := gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group]().
-		Where(gorp.Match(func(_ gorp.Context, g *groupv2.Group) (bool, error) {
-			return g.Scope == resource.TypeChannel, nil
-		})), &groups).
+func migrateFolderHandles(ctx context.Context, tx gorp.Tx, index string) error {
+	var channels []Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	slices.SortFunc(groups, claimFolderOrder)
-	moves, taken := markFolderMoves(groups)
-	var changed []groupv2.Group
-	for i, g := range groups {
-		if !moves[i] {
-			if nfc := normalizeName(g.Name); nfc != g.Name {
-				g.Name = nfc
-				changed = append(changed, g)
-			}
+	// The group table opens first and migrates its folders, so they have a handle
+	// field.
+	var folders []group.Group
+	if err := gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
+		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
+			return g.Scope == resource.TypeChannel, nil
+		})), &folders).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	slices.SortFunc(folders, func(a, b group.Group) int { return a.Key.Compare(b.Key) })
+	taken := make(set.Set[sibling], len(channels)+len(folders))
+	for _, c := range channels {
+		taken.Add(placeOf(c))
+	}
+	if err := vacateMetrics(ctx, tx, channels, taken); err != nil {
+		return err
+	}
+	if i := metricsFolder(folders, channels, index); i >= 0 {
+		folders[i].Handle = MetricsHandle
+		taken.Add(sibling{handle: MetricsHandle})
+	}
+	for i := range folders {
+		f := &folders[i]
+		if f.Handle != "" {
 			continue
 		}
-		parent := folderParent(g)
-		base := sanitizeName(g.Name)
-		if base == "" {
-			base = "folder"
-		}
-		name := FreeName(base, func(name string) bool {
-			return taken.Contains(folderSibling{parent: parent, name: name})
-		})
-		taken.Add(folderSibling{parent: parent, name: name})
-		if err := StageRename(
-			ctx,
-			tx,
-			g.ResourceID(),
-			g.Name,
-			renameReason(g.Name),
-		); err != nil {
+		parent, err := parentKey(*f)
+		if err != nil {
 			return err
 		}
-		g.Name = name
-		changed = append(changed, g)
-	}
-	return gorp.WrapWriter[groupv2.Key, *groupv2.Group](
-		tx,
-	).Set(ctx, lo.ToSlicePtr(changed)...)
-}
-
-// claimFolderOrder puts names in NFC first, then each by key, so each folder claims its
-// name before the folders after it.
-func claimFolderOrder(a, b groupv2.Group) int {
-	// On a tie in NFC, the name that is in NFC keeps it.
-	if aNFC, bNFC := inNFC(a.Name), inNFC(b.Name); aNFC != bNFC {
-		if aNFC {
-			return -1
+		base := folderHandle(*f)
+		f.Handle = base
+		for n := 2; taken.Contains(sibling{group: parent, handle: f.Handle}); n++ {
+			f.Handle = handle.Numbered(base, n)
 		}
-		return 1
+		taken.Add(sibling{group: parent, handle: f.Handle})
 	}
-	return a.Key.Compare(b.Key)
+	return gorp.WrapWriter[group.Key, *group.Group](tx).
+		Set(ctx, lo.ToSlicePtr(folders)...)
 }
 
-// markFolderMoves reports which of groups, in claim order, take a new name, and returns
-// the names that the others keep in each parent.
-func markFolderMoves(groups []groupv2.Group) ([]bool, set.Set[folderSibling]) {
-	var (
-		claimed = make(set.Set[folderSibling], len(groups))
-		moves   = make([]bool, len(groups))
-		taken   = make(set.Set[folderSibling], len(groups))
-		metrics = folderSibling{name: MetricsFolder}
+// vacateMetrics gives the top-level channel that holds MetricsHandle a free handle, and
+// stages the rename. The metrics service makes the folder later when the store holds
+// none. taken holds the place of each channel, and gets the new one.
+func vacateMetrics(
+	ctx context.Context,
+	tx gorp.Tx,
+	channels []Channel,
+	taken set.Set[sibling],
+) error {
+	metrics := sibling{handle: MetricsHandle}
+	at := slices.IndexFunc(
+		channels, func(c Channel) bool { return placeOf(c) == metrics },
 	)
-	for i, g := range groups {
-		if needsRename(g.Name) {
-			moves[i] = true
-			continue
-		}
-		at := folderSibling{
-			parent: folderParent(g),
-			name:   normalizeName(g.Name),
-		}
-		if at == metrics {
-			taken.Add(at)
-			continue
-		}
-		moves[i] = claimed.Contains(at)
-		claimed.Add(at)
-		if !moves[i] {
-			taken.Add(at)
-		}
+	if at < 0 {
+		return nil
 	}
-	return moves, taken
+	c := channels[at]
+	if err := StageRename(
+		ctx, tx, c.ResourceID(), c.Name, ReasonMetricsFolder,
+	); err != nil {
+		return err
+	}
+	handles := make(set.Set[handle.Handle], len(channels))
+	for _, other := range channels {
+		handles.Add(handle.Fold(other.Name))
+	}
+	c.Name = freeHandle(c.Name, handles.Contains)
+	taken.Remove(metrics)
+	taken.Add(placeOf(c))
+	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, &c)
 }
 
-func folderParent(g groupv2.Group) resource.ID {
-	if g.Parent == nil {
-		return resource.ID{}
+// metricsFolder returns the index of the top-level folder that gets MetricsHandle: of
+// those whose name gives it, the one that holds the channel named index, or else the
+// first. It returns -1 when no name gives it.
+func metricsFolder(folders []group.Group, channels []Channel, index string) int {
+	var holder group.Key
+	for _, c := range channels {
+		if c.Name == index && c.Group != nil {
+			holder = *c.Group
+		}
 	}
-	return *g.Parent
+	kept := -1
+	for i, f := range folders {
+		if f.Parent == nil && folderHandle(f) == MetricsHandle &&
+			(kept < 0 || f.Key == holder) {
+			kept = i
+		}
+	}
+	return kept
+}
+
+// folderHandle returns the handle that the name of f gives.
+func folderHandle(f group.Group) handle.Handle {
+	return handle.From(f.Name, handle.Handle(resource.TypeGroup))
+}
+
+// parentKey returns the key of the folder that holds f, or the zero key when f is
+// top-level.
+func parentKey(f group.Group) (group.Key, error) {
+	if f.Parent == nil {
+		return group.Key{}, nil
+	}
+	if f.Parent.Type != resource.TypeGroup {
+		return group.Key{}, errors.Newf(
+			"channel folder %s sits in %s",
+			f.Key,
+			*f.Parent,
+		)
+	}
+	return uuid.Parse(f.Parent.Key)
 }

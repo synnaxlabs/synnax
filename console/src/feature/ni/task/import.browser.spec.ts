@@ -85,7 +85,7 @@ describe("import of an NI task file", () => {
     ]);
     await findImportDialog("Task.json");
     const linked = await screen.findByRole("region", { name: "Channel linked by key" });
-    expect(linked.textContent).toContain(`${folder.name}.${cmd.name}`);
+    expect(linked.textContent).toContain(`${folder.handle}.${cmd.handle}`);
     expect(within(linked).queryByRole("checkbox")).toBeNull();
     within(linked).getByText(
       "The file names the channel by key. On this Core, the key can name a different " +

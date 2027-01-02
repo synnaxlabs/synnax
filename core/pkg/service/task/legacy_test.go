@@ -552,7 +552,7 @@ func createFixtureTargets(
 	for i, key := range fixtureKeys {
 		// A fixed name keeps a golden stable when the import copies the name.
 		created[i] = channel.Channel{
-			Name:     fmt.Sprintf("fixture_%d", int64(key)),
+			Handle:   fmt.Sprintf("fixture_%d", int64(key)),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

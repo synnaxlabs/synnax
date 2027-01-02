@@ -55,7 +55,7 @@ var _ = Describe("Stored samples in several units", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		ch = svcchannel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Units: map[svcchannel.UnitKey]string{
 				svcchannel.UnlabeledUnit: "kPa",
@@ -82,7 +82,7 @@ var _ = Describe("Stored samples in several units", func() {
 			Expect(encoder.EncodeStream(ctx, &buf, read(ctx, retrieve(ctx)))).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"cannot hold samples of channel "+ch.Name+" in kPa and in V: "+
+					"cannot hold samples of channel "+ch.Handle+" in kPa and in V: "+
 						"shorten the time range or remove the channel",
 				)),
 			))

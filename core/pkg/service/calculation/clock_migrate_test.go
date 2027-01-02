@@ -48,7 +48,7 @@ var _ = Describe("ClockMigration", func() {
 		)
 		for _, name := range []string{"a", "b"} {
 			index := channel.Channel{
-				Name:     name + "_time",
+				Handle:   name + "_time",
 				DataType: telem.TimestampT,
 			}
 			var data channel.Channel
@@ -58,7 +58,7 @@ var _ = Describe("ClockMigration", func() {
 					return err
 				}
 				data = channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 				}
 				if err := w.Create(ctx, &data); err != nil {

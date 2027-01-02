@@ -16,8 +16,13 @@ import { query } from "@/query";
 export interface Target {
   key: record.Key;
   name: string;
+  handle?: string;
   project?: string;
 }
+
+/** @returns the text that shows the record: its name, else its handle. */
+export const displayName = ({ name, handle = "" }: Target): string =>
+  name === "" ? handle : name;
 
 /** The read surface of the client that owns the records. */
 export interface Targets<Key extends record.Key> {
@@ -51,7 +56,7 @@ export interface LinkType {
   keyOf: (link: unknown) => record.Key | undefined;
   /** @returns what replaces the link, or undefined to take it out. */
   without: (link: unknown) => unknown;
-  /** @returns the name of the record, or undefined when the client does not hold it. */
+  /** @returns the text that shows the record, or undefined when the client lacks it. */
   nameOf: (key: record.Key) => string | undefined;
   /** @returns the records in the Core, and the keys that the caller cannot read. */
   retrieve: (keys: record.Key[]) => Promise<{ found: Target[]; denied: record.Key[] }>;
@@ -75,7 +80,7 @@ export const createLinkType = <Link, Key extends record.Key>({
   without: (link) => without?.(link as Link),
   nameOf: (key) => {
     const target = targets.watch(key as Key).getCached();
-    return query.isLive(target) ? target.name : undefined;
+    return query.isLive(target) ? displayName(target) : undefined;
   },
   retrieve: async (keys) =>
     await query.fetchSurvivors(

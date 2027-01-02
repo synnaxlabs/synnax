@@ -31,26 +31,29 @@ message UnitUse {
 message Channel {
   // key is the key of the channel.
   uint32 key = 1;
-  // name is the human-readable channel name.
-  string name = 2;
+  // handle names the channel in paths, Arc programs, files, and scripts.
+  string handle = 2;
+  // name is free text that people read in place of the handle. It can repeat, and
+  // nothing names the channel by it. Empty shows the handle.
+  string name = 3;
   // data_type is the data type of samples stored in this channel.
-  string data_type = 3;
+  string data_type = 4;
   // virtual is true if this channel does not persist data and is used only for
   // streaming.
-  bool virtual = 4;
+  bool virtual = 5;
   // description is free text that says what the channel holds.
-  string description = 5;
+  string description = 6;
   // group is the group the channel sits in, if any.
-  optional string group = 6;
+  optional string group = 7;
   // project is the project that holds the channel. Absent when global.
-  optional string project = 7;
+  optional string project = 8;
   // unit is the entry of units that new samples are in and that reads return.
-  uint32 unit = 8;
+  uint32 unit = 9;
   // units is the text of each unit that the channel has had, such as psi. The Core
   // never deletes an entry, because stored samples point at it. Key 0 is for the
   // samples from before the channel had a unit, and has no entry until a person labels
   // them. Samples whose unit a repair lost have key 65535, which never has an entry.
-  map<uint32, string> units = 9;
+  map<uint32, string> units = 10;
 }
 message WhereList {
   repeated Where values = 1;
@@ -123,8 +126,8 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional KeySet key = 4;
-  // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // leaseholder matches the channels that any of the given nodes holds the lease of.
   optional NodeKeySet leaseholder = 6;
   // data_type selects by data_type.
@@ -133,8 +136,8 @@ message Where {
   optional .x.filter.pb.Bool builtin = 8;
   // virtual matches virtual channels, or every other channel when false.
   optional bool virtual = 9;
-  // path matches the channels at full paths: the names of the folders from the top,
-  // then the channel's name, joined by '.'.
+  // path matches the channels at full paths: the handles of the folders from the top,
+  // then the channel's handle, joined by '.'.
   optional StringSet path = 10;
   // groups matches the channels in any of the given groups.
   GroupKeyList groups = 11;

@@ -41,7 +41,7 @@ func StreamDispatchKeys(
 	ginkgo.GinkgoHelper()
 	var ch channel.Channel
 	gomega.Expect(svc.Channel.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchHandles(name)).
 		Entry(&ch).
 		Exec(ctx, tx)).To(gomega.Succeed())
 	streamer := testutil.MustSucceed(svc.Framer.NewStreamer(ctx, framer.StreamerConfig{

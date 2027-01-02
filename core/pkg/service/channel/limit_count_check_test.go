@@ -39,7 +39,7 @@ var _ = Describe("Channel limit count", func() {
 	})
 	newStored := func() channel.Channel {
 		return channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Int64T,
 		}
 	}
@@ -56,7 +56,7 @@ var _ = Describe("Channel limit count", func() {
 			stored := newStored()
 			Expect(create(ctx, &stored)).To(Succeed())
 			virtual := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -112,7 +112,7 @@ var _ = Describe("Channel limit count", func() {
 		rollback := errors.New("rollback")
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			builtin := channel.Channel{
-				Name:     ch.Name,
+				Handle:   ch.Handle,
 				DataType: ch.DataType,
 			}
 			if err := chSvc.NewWriter(tx).Declare(ctx, &builtin); err != nil {

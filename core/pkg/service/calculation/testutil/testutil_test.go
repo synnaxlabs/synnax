@@ -53,7 +53,7 @@ var _ = Describe("Creator", Ordered, func() {
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
-		input, inputKey = ch.Name, ch.Key()
+		input, inputKey = ch.Handle, ch.Key()
 	})
 
 	Describe("Create", func() {
@@ -62,10 +62,10 @@ var _ = Describe("Creator", Ordered, func() {
 			func(ctx SpecContext) {
 				name := channeltestutil.UniqueChannelName()
 				out := MustSucceed(creator.Create(ctx, Calculation{
-					Name:       name,
+					Handle:     name,
 					Expression: "return " + input + " * 2",
 				}))
-				Expect(out.Name).To(Equal(name))
+				Expect(out.Handle).To(Equal(name))
 				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Expression).
 					To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
@@ -80,7 +80,7 @@ var _ = Describe("Creator", Ordered, func() {
 			"Should replace the data type with the type of the expression",
 			func(ctx SpecContext) {
 				out := MustSucceed(creator.Create(ctx, Calculation{
-					Name:       channeltestutil.UniqueChannelName(),
+					Handle:     channeltestutil.UniqueChannelName(),
 					Expression: "return " + input + " * 2",
 					DataType:   telem.Uint8T,
 				}))
@@ -89,7 +89,7 @@ var _ = Describe("Creator", Ordered, func() {
 		)
 		It("Should store the named primary input", func(ctx SpecContext) {
 			out := MustSucceed(creator.Create(ctx, Calculation{
-				Name:       channeltestutil.UniqueChannelName(),
+				Handle:     channeltestutil.UniqueChannelName(),
 				Expression: "return " + input + " * 2",
 				Primary:    new(inputKey),
 			}))
@@ -100,7 +100,7 @@ var _ = Describe("Creator", Ordered, func() {
 			"Should return the error of a calculation that does not compile",
 			func(ctx SpecContext) {
 				Expect(creator.Create(ctx, Calculation{
-					Name:       channeltestutil.UniqueChannelName(),
+					Handle:     channeltestutil.UniqueChannelName(),
 					Expression: "return no_such_channel",
 				})).Error().To(MatchError(ContainSubstring("no_such_channel")))
 			},
@@ -116,10 +116,10 @@ var _ = Describe("Creator", Ordered, func() {
 					channeltestutil.UniqueChannelName(),
 				}
 				outs := MustSucceed(creator.CreateMany(ctx, []Calculation{
-					{Name: names[0], Expression: "return " + input + " + 1"},
-					{Name: names[1], Expression: "return " + input + " + 2"},
+					{Handle: names[0], Expression: "return " + input + " + 1"},
+					{Handle: names[1], Expression: "return " + input + " + 2"},
 				}))
-				Expect(channeltestutil.Names(outs)).To(Equal(names))
+				Expect(channeltestutil.Handles(outs)).To(Equal(names))
 				Expect(outs).To(HaveEach(HaveField("Virtual", BeTrue())))
 			},
 		)

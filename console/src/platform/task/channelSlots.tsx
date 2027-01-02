@@ -230,13 +230,19 @@ export const usePlannedChannelName = (
   return primitive.isNonZero(name) ? name : undefined;
 };
 
-const NUMBER = /^_\d+$/;
-
 /**
- * @returns the help text of a typed name that a deploy numbers, because another channel
- * has it. A planned name for an earlier text says nothing about this one.
+ * @returns the name that a deploy gives the new channel at the path, or undefined while
+ * the last answer of the Core is not about the typed name, which namePath holds.
  */
-export const numberedHelpText = (typed: string, planned = ""): string | undefined =>
-  typed !== "" && planned.startsWith(typed) && NUMBER.test(planned.slice(typed.length))
-    ? `Saves as ${planned}`
-    : undefined;
+export const useSavedChannelName = (
+  path: deep.Target<channel.Key>,
+  namePath: deep.Target<string | undefined>,
+  typed: string,
+): string | undefined => {
+  const planned = usePlannedChannelName(path);
+  const isCurrent = useAnswer(
+    (answer) =>
+      (deep.get({ config: answer?.config }, String(namePath)) ?? "") === typed,
+  );
+  return isCurrent ? planned : undefined;
+};

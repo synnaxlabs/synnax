@@ -163,7 +163,7 @@ var _ = Describe("Fixture", func() {
 			written := make(map[string]fixtureChannel, len(f.channels))
 			for i, c := range f.channels {
 				ch := channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.TimestampT,
 				}
 				if c.index != "" {

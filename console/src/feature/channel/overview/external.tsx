@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact, query } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Channel, Synnax } from "@synnaxlabs/pluto";
+import { Channel } from "@synnaxlabs/pluto";
 
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -32,15 +32,10 @@ const useIsBuiltin = Channel.createSelector(({ builtin }) => builtin);
 const useIsNameFixed = (tab: TabQuery): boolean => useIsBuiltin(queryOf(tab));
 
 const useRename = () => {
-  const plan = Impact.useDialog();
-  const client = Synnax.use();
+  const { updateAsync } = Impact.useRenameChannel();
   return {
-    update: async ({ key, name }: TabQuery & { name: string }): Promise<boolean> => {
-      const ch = client?.channels.watch(Number(key)).getCached();
-      const change = impact.renameChannel(Number(key), name);
-      const names = [query.isLive(ch) ? ch.name : name];
-      return (await plan({ change, names })) != null;
-    },
+    update: async ({ key, name }: TabQuery & { name: string }): Promise<boolean> =>
+      await updateAsync({ key: Number(key), name }),
   };
 };
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import {
   createStructure,
   expectTagError,
 } from "@/feature/logix/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -136,10 +137,10 @@ describe("Logix read task form", () => {
     const created = await Promise.all(
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
-    expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
-      [`Main_${prefix}`, "float32"],
-      [`${prefix}_3_`, "int16"],
-      [`${prefix}_Valve`, "boolean"],
+    expect(created.map((c) => [c.handle, c.dataType.toString()])).toEqual([
+      [handleOf(`Main_${prefix}`), "float32"],
+      [handleOf(`${prefix}_3_`), "int16"],
+      [handleOf(`${prefix}_Valve`), "boolean"],
     ]);
   });
 
@@ -166,7 +167,7 @@ describe("Logix read task form", () => {
     const { container } = await renderRead(draft.key);
     await pickChannel(
       await screen.findByRole("button", { name: "Channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,
@@ -187,10 +188,10 @@ describe("Logix read task form", () => {
     const { config } = await deploy(draft.key);
     const names = await Promise.all(
       config.channels.map(
-        async ({ channel }) => (await client.channels.retrieve(channel)).name,
+        async ({ channel }) => (await client.channels.retrieve(channel)).handle,
       ),
     );
-    expect(names).toEqual([tag, `${tag}_2`]);
+    expect(names).toEqual([handleOf(tag), handleOf(`${tag}_2`)]);
   });
 
   it("should change the data type of the channel for a new data type", async () => {
@@ -295,7 +296,7 @@ describe("Logix read task form", () => {
     await renderRead(draft.key);
     const tag = uniqueName("Rate");
     commitFieldInput(await screen.findByLabelText<HTMLInputElement>("Tag"), ` ${tag} `);
-    expect(await screen.findByText(tag)).toBeTruthy();
+    expect(await screen.findByText(handleOf(tag))).toBeTruthy();
     await waitFor(async () => {
       const { config } = await client.tasks.retrieve({
         key: draft.key,
@@ -311,7 +312,7 @@ describe("Logix read task form", () => {
     const channels = [createChannel(`Program:Main.${tag}`)];
     const draft = await createDraft(client, controller.key, channels);
     await renderRead(draft.key);
-    expect(await screen.findByText(`Main_${tag}`)).toBeTruthy();
+    expect(await screen.findByText(handleOf(`Main_${tag}`))).toBeTruthy();
   });
 
   it("should not start with an enabled channel that has no tag", async () => {

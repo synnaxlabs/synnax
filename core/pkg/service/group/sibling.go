@@ -23,12 +23,14 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Sibling is the place of a record or a group: its name in the group with key Parent,
-// or at the top of a tree when Parent is the zero key. A scope has one global tree and
-// one for each project, and the device scope has one for each rack. A name at the top
-// of the global tree is at the top of no project. A namespaced scope keeps each Sibling
-// unique among its records and its groups. Any other scope keeps it unique among its
-// groups, and NewNameIndex keeps it unique among the records of one space.
+// Sibling is the place of a record or a group: its name or its handle in the group with
+// key Parent, or at the top of a tree when Parent is the zero key. A scope has one
+// global tree and one for each project, and the device scope has one for each rack. A
+// name at the top of the global tree is at the top of no project. A namespaced scope
+// keeps the Sibling of each handle unique among its records and its groups, and its
+// names can repeat. Any other scope keeps the Sibling of each name and of each handle
+// unique among its groups, and NewNameIndex keeps it unique among the records of one
+// space.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
 	// group and at the top of any other tree.
@@ -47,21 +49,28 @@ func (s Sibling) Unowned() (Sibling, bool) {
 	return s, owned
 }
 
-// siblingSpace returns the name of the unique space of the siblings of scope.
+// FoldHandle returns s, whose Name is a handle, with the handle in the form that
+// handle.Fold gives. The indexes of handles compare this form.
+func (s Sibling) FoldHandle() Sibling {
+	s.Name = handle.Fold(s.Name)
+	return s
+}
+
+// siblingSpace returns the name of the space of the names of the groups of scope.
 func siblingSpace(scope resource.Type) string { return "namespace." + string(scope) }
 
-// NewMemberIndex returns the index that keeps the name of each record of the namespaced
-// scope unique among the records and the groups in its group. sibling returns the
-// Sibling of a record. Names compare as stored, so each writer of a record, a migration
-// through gorp.WrapWriter included, must store its name in one normal form.
+// NewMemberIndex returns the index that keeps the handle of each record of the
+// namespaced scope unique among the handles of the records and the groups in its group.
+// sibling returns the place of a record with its handle as the Name.
 func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
 	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewOwnedUniqueIndex(
+	return gorp.NewFoldedUniqueIndex(
 		"sibling",
-		siblingSpace(scope),
+		handleSpacePrefix+handleSpace(scope),
 		func(e E) (Sibling, bool) { return sibling(e), true },
+		Sibling.FoldHandle,
 	)
 }
 
@@ -79,39 +88,49 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	held, _ := clash.Held.(Sibling)
-	var where string
-	switch {
-	case s.Parent != uuid.Nil():
-		where = " in the same group"
-	case s.Rack != "":
-		where = " in the same rack"
-	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
-		where = " in a project"
-	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
-		where = " in Global"
-	}
 	field := "name"
 	if isHandleSpace(clash.Space) {
 		field = "handle"
 	}
-	return validate.PathedError(siblingText(err, clash, s, where), field)
+	return validate.PathedError(
+		siblingText(err, clash, s, clashPlace(clash, s)),
+		field,
+	)
+}
+
+// clashPlace returns the words for where the holder of clash, the clash of s, is.
+func clashPlace(clash gorp.UniqueError, s Sibling) string {
+	held, _ := clash.Held.(Sibling)
+	switch {
+	case s.Parent != uuid.Nil():
+		return " in the same group"
+	case s.Rack != "":
+		return " in the same rack"
+	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
+		return " in a project"
+	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
+		return " in Global"
+	}
+	return ""
 }
 
 // siblingText returns the validation error of cause, the clash of s, whose holder is at
 // where.
 func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) error {
-	format := "%s named %s already exists%s"
+	return validate.WithCause(cause, "%s", clashText(clash, s, where))
+}
+
+// clashText returns the text of clash, the clash of s, whose holder is at where.
+func clashText(clash gorp.UniqueError, s Sibling, where string) string {
+	what := " named "
 	if isHandleSpace(clash.Space) {
-		format = "%s with the handle %s already exists%s"
+		what = " with the handle "
+		// The handle of the holder can have another case.
+		if held, ok := clash.Held.(Sibling); ok {
+			s.Name = held.Name
+		}
 	}
-	return validate.WithCause(
-		cause,
-		format,
-		holderKind(clash),
-		s.Name,
-		where,
-	)
+	return holderKind(clash) + what + s.Name + " already exists" + where
 }
 
 // NameProject returns err with the name of the project in the text of each error of
@@ -175,18 +194,19 @@ func kindOf(t resource.Type) string {
 type siblingIndex = *gorp.UniqueIndex[Key, *Group, Sibling]
 
 // newSiblingIndexes returns the index of the names of the groups of each scope that
-// holds a record type.
+// holds a record type and is not namespaced.
 func newSiblingIndexes() map[resource.Type]siblingIndex {
 	indexes := make(map[resource.Type]siblingIndex)
 	for _, r := range memberRules {
-		if _, ok := indexes[r.scope]; !ok {
+		if _, ok := indexes[r.scope]; !ok && !r.namespaced {
 			indexes[r.scope] = newSiblingIndex(r.scope)
 		}
 	}
 	return indexes
 }
 
-// handleSpace returns the name of the space of the handles of the groups of scope.
+// handleSpace returns the name of the space of the handles of the groups of scope. The
+// records of a namespaced scope share it.
 func handleSpace(scope resource.Type) string { return "group." + string(scope) }
 
 // newHandleIndexes returns the index of the handles of the groups of each scope that
@@ -232,21 +252,13 @@ func (s *Service) handled(scope resource.Type) HandledTable[Key, *Group] {
 		},
 		NameOf:    func(g *Group) string { return g.Name },
 		SetHandle: func(g *Group, h handle.Handle) { g.Handle = h },
-		// The handle of a channel folder keeps the case of its name, so the channel
-		// table gives it.
-		FillLater: scope == resource.TypeChannel,
 	}
 }
 
-// FillHandles gives each stored group with no handle one from its name. It passes over
-// the folders of channels.
+// FillHandles gives each stored group with no handle one from its name.
 func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	for _, scope := range slices.Sorted(maps.Keys(s.handles)) {
-		handled := s.handled(scope)
-		if handled.FillLater {
-			continue
-		}
-		if err := handled.Fill(ctx, tx, func(g *Group) bool {
+		if err := s.handled(scope).Fill(ctx, tx, func(g *Group) bool {
 			return slices.Contains(s.cfg.Builtins, g.Key)
 		}); err != nil {
 			return err
@@ -256,10 +268,9 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 }
 
 // newSiblingIndex returns the index that keeps the names of the groups of scope unique
-// among siblings, compared as stored: the rule of the scope (ServiceConfig.NameRules)
-// puts each name in its stored form. A group sits at the top of the global tree, of a
-// project, or of a rack, or in a group. The index exempts a group with any other
-// parent, as it has no place among siblings.
+// among siblings. A group sits at the top of the global tree, of a project, or of a
+// rack, or in a group. The index exempts a group with any other parent, as it has no
+// place among siblings.
 func newSiblingIndex(scope resource.Type) siblingIndex {
 	return gorp.NewOwnedUniqueIndex(
 		"sibling_"+string(scope),
@@ -320,17 +331,13 @@ func (s *Service) named(scope resource.Type) NamedTable[Key, *Group] {
 
 // NumberDuplicateNames gives a free name to each stored group whose name another group
 // holds at its place, as NamedTable.NumberDuplicates does, and returns the renames. It
-// passes over the groups of a scope with a name rule, whose names have always been
-// unique.
+// passes over the groups of a namespaced scope, whose names can repeat.
 func (s *Service) NumberDuplicateNames(
 	ctx context.Context,
 	tx gorp.Tx,
 ) ([]Rename, error) {
 	var renames []Rename
 	for _, scope := range slices.Sorted(maps.Keys(s.siblings)) {
-		if _, ruled := s.cfg.NameRules[scope]; ruled {
-			continue
-		}
 		renamed, err := s.named(scope).NumberDuplicates(ctx, tx, s.cfg.Builtins...)
 		if err != nil {
 			return nil, err
@@ -340,16 +347,16 @@ func (s *Service) NumberDuplicateNames(
 	return renames, nil
 }
 
-// CheckRename returns the error that Writer.Rename of the group key to name returns for
-// a name that the rule of its scope refuses, or a name that a member or a group beside
-// the group holds, as seen by snap. It returns nil for a name whose holder allowed
+// CheckHandle returns the error that Writer.ChangeHandle of the group key to next
+// returns for a handle that breaks the format, or one that a member or a group beside
+// the group holds, as seen by snap. It returns nil for a handle whose holder allowed
 // refuses, so that its answer names no record that the caller cannot see. A nil allowed
 // accepts each record.
-func (s *Service) CheckRename(
+func (s *Service) CheckHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
-	name string,
+	next handle.Handle,
 	allowed func(resource.ID) (bool, error),
 ) error {
 	var g Group
@@ -359,24 +366,24 @@ func (s *Service) CheckRename(
 		Exec(ctx, snap); err != nil {
 		return err
 	}
-	if name == g.Name {
+	if next == g.Handle {
 		return nil
 	}
-	stored := g.Name
-	g.Name = name
-	if err := checkName(s.cfg.NameRules, &g); err != nil {
+	changed := g
+	changed.Handle = next
+	if err := s.handled(g.Scope).checkChange(&g, &changed); err != nil {
 		return err
 	}
-	if g.Name == stored {
-		return nil
+	if err := changed.Validate(); err != nil {
+		return err
 	}
-	return SiblingError(s.CheckArrivals(ctx, snap, ArrivalsOf(g), nil, allowed))
+	return SiblingError(s.CheckArrivals(ctx, snap, ArrivalsOf(changed), nil, allowed))
 }
 
 // CheckMove returns the error that Writer.SetParent of the groups keys to the group
 // parent, or for nil to the TopParent of each, returns for a name that a member or a
 // group there holds, or that two of the groups share, as seen by snap. It passes over a
-// name whose holder allowed refuses, as CheckRename does. A nil allowed accepts each
+// name whose holder allowed refuses, as CheckHandle does. A nil allowed accepts each
 // record.
 func (s *Service) CheckMove(
 	ctx context.Context,

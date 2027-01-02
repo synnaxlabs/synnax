@@ -26,7 +26,7 @@ var _ = Describe("Check: a build that a module fails to load", func() {
 	It("Should refuse a module that fails at depth 2, with no folder named",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
-			holders := createRepeatHolders(ctx, name, placeUnquoted, placeUnquoted)
+			holders := createRepeatHolders(ctx, name, placeFolder, placeFolder)
 			inner, outer := moduleName(), moduleName()
 			importOlderArc(
 				ctx,
@@ -53,7 +53,7 @@ var _ = Describe("Check: a build that a module fails to load", func() {
 	It("Should keep the importer's own error beside the failure of its module",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
-			holders := createRepeatHolders(ctx, name, placeUnquoted, placeUnquoted)
+			holders := createRepeatHolders(ctx, name, placeFolder, placeFolder)
 			module := moduleName()
 			importOlderArc(
 				ctx,

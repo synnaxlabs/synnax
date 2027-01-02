@@ -437,46 +437,46 @@ describe("Palette", () => {
     await waitFor(() => expect(result.textContent).toContain(`${ch.name}${name} AIN2`));
   });
 
-  describe("description", () => {
+  describe("channel handle and description", () => {
     const createChannels = async (
       client: ReturnType<typeof createTestClient>,
       tok: string,
-      description: string,
+      handle: string,
     ) => {
-      const [byName, byDescription] = await client.channels.create([
+      const [byName, byHandle] = await client.channels.create([
         {
-          name: `${tok}_pt`,
+          name: `Pressure ${tok} at the outlet`,
+          handle: `${tok}_outlet_pt`,
           dataType: DataType.FLOAT32,
-          description: `Pressure at the ${tok} outlet`,
         },
         {
           name: uniqueName("pt"),
+          handle,
           dataType: DataType.FLOAT32,
-          description,
         },
       ]);
-      return { byName, byDescription };
+      return { byName, byHandle };
     };
 
     it("should show the matched part after the name, and keep the facts at the end", async () => {
       const { client } = await renderAppPalette();
       const tok = uniqueToken();
-      const { byName, byDescription } = await createChannels(
+      const { byName, byHandle } = await createChannels(
         client,
         tok,
-        `Pressure at the inlet, upstream of the ${tok} filter`,
+        `inlet_upstream_of_the_${tok}_filter`,
       );
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      const described = await findResult(byDescription.name);
+      const described = await findResult(byHandle.name);
       const named = await findResult(byName.name);
-      const snippet = `\u2026of the ${tok} filter`;
+      const snippet = `\u2026of_the_${tok}_filter`;
       await waitFor(() => expect(described.textContent).toContain(snippet));
       const text = described.textContent ?? "";
-      expect(text.indexOf(byDescription.name)).toBeLessThan(text.indexOf(snippet));
+      expect(text.indexOf(byHandle.name)).toBeLessThan(text.indexOf(snippet));
       expect(text.indexOf(snippet)).toBeLessThan(text.indexOf("float32"));
       const mark = described.querySelector("mark");
       expect(mark?.textContent).toBe(tok);
-      expect(named.textContent).not.toContain("outlet");
+      expect(named.textContent).not.toContain("_outlet_pt");
       const fact = (result: HTMLElement): HTMLElement =>
         within(result).getByText("float32");
       expect(fact(described).getBoundingClientRect().right).toBe(
@@ -497,8 +497,8 @@ describe("Palette", () => {
             "inlet_line_pressure_behind_the_strainer_ahead_of_the_valve",
           ),
           dataType: DataType.FLOAT32,
+          handle: `read_for_${tok}`,
           virtual: true,
-          description: `Read for the ${tok} check`,
         },
       ]);
       fireEvent.change(await openPalette(), { target: { value: tok } });
@@ -532,29 +532,55 @@ describe("Palette", () => {
       });
     });
 
+    it("should show the description only when the search does not match the handle", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const [byDescription, byBoth] = await client.channels.create([
+        {
+          name: uniqueName("pt"),
+          dataType: DataType.FLOAT32,
+          description: `Read for the ${tok} check`,
+        },
+        {
+          name: uniqueName("pt"),
+          handle: `${tok}_outlet`,
+          dataType: DataType.FLOAT32,
+          description: `Read for the ${tok} check`,
+        },
+      ]);
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      const described = await findResult(byDescription.name);
+      const both = await findResult(byBoth.name);
+      await waitFor(() => {
+        expect(described.textContent).toContain(`\u2026for the ${tok} check`);
+        expect(both.textContent).toContain(`${tok}_outlet`);
+      });
+      expect(both.textContent).not.toContain("check");
+    });
+
     it("should count back the words of the match when no space comes before it", async () => {
       const { client } = await renderAppPalette();
       const tok = uniqueToken();
-      const { byDescription } = await createChannels(
+      const { byHandle } = await createChannels(
         client,
         tok,
-        `wiring/harness/J12/pin_4/${tok}`,
+        `wiring_harness_J12_pin_${tok}`,
       );
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      const described = await findResult(byDescription.name);
+      const described = await findResult(byHandle.name);
       await waitFor(() =>
-        expect(described.textContent).toContain(`\u2026pin_4/${tok}`),
+        expect(described.textContent).toContain(`\u2026J12_pin_${tok}`),
       );
       expect(described.textContent).not.toContain("harness");
     });
 
-    it("should show a description that matches at its start whole", async () => {
+    it("should show a handle that matches at its start whole", async () => {
       const { client } = await renderAppPalette();
       const tok = uniqueToken();
-      const { byDescription } = await createChannels(client, tok, `${tok} outlet`);
+      const { byHandle } = await createChannels(client, tok, `${tok}_outlet`);
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      const described = await findResult(byDescription.name);
-      await waitFor(() => expect(described.textContent).toContain(`${tok} outlet`));
+      const described = await findResult(byHandle.name);
+      await waitFor(() => expect(described.textContent).toContain(`${tok}_outlet`));
       expect(described.textContent).not.toContain("\u2026");
     });
   });

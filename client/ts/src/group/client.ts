@@ -302,12 +302,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
-   * Returns the names of the group and of each group above it, from the top, or
+   * Returns the handles of the group and of each group above it, from the top, or
    * undefined when its cached chain is not complete.
    */
   getCachedPath(key: Key): string[] | undefined {
     const { groups, complete } = this.getCachedChain(key);
-    return complete ? groups.map(({ name }) => name).reverse() : undefined;
+    return complete ? groups.map(({ handle }) => handle).reverse() : undefined;
   }
 
   /**

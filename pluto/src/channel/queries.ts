@@ -49,6 +49,16 @@ import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
 /**
+ * The name that a form holds for a channel, without its outer whitespace. The form of a
+ * channel with no name holds its handle.
+ */
+const nameZ = z
+  .string()
+  .trim()
+  .min(1, "Name is required")
+  .pipe(channel.payloadZ.shape.name.unwrap());
+
+/**
  * The description of a channel without its outer whitespace, checked by the rule the
  * Core stores it under.
  */
@@ -68,7 +78,7 @@ export const formSchema = channel.payloadZ
     description: true,
   })
   .extend({
-    name: channel.nameZ,
+    name: nameZ,
     description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
@@ -93,7 +103,7 @@ export const calculatedFormSchema = z.object({
   /** The key of the output channel, zero until the Core creates it. */
   key: channel.keyZ,
   calculation: calculation.keyZ.optional(),
-  name: channel.nameZ,
+  name: nameZ,
   group: group.keyZ.optional(),
   project: project.keyZ.optional(),
   description: descriptionZ,
@@ -120,26 +130,16 @@ export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>
 
 const ZERO_OPERATION: FormOperation = { type: "none", duration: TimeSpan.ZERO };
 
-const channelToFormValues = ({
-  key,
-  name,
-  leaseholder,
-  dataType,
-  virtual,
-  concurrency,
-  group,
-  project,
-  description,
-}: channel.Channel): z.infer<typeof formSchema> => ({
-  key,
-  name,
-  leaseholder,
-  dataType: dataType.toString(),
-  virtual,
-  concurrency,
-  group,
-  project,
-  description,
+const channelToFormValues = (ch: channel.Channel): z.infer<typeof formSchema> => ({
+  key: ch.key,
+  name: channel.displayName(ch),
+  leaseholder: ch.leaseholder,
+  dataType: ch.dataType.toString(),
+  virtual: ch.virtual,
+  concurrency: ch.concurrency,
+  group: ch.group,
+  project: ch.project,
+  description: ch.description,
 });
 
 export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
@@ -163,9 +163,11 @@ export const {
   createResultSelector,
 } = Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
 
-export const useName = createSelector(({ name }) => name);
+/** The text that names the channel to a person: its name, or its handle. */
+export const useName = createSelector(channel.displayName);
 
-export const useResultName = createResultSelector(({ name }) => name);
+/** The text that names the channel to a person: its name, or its handle. */
+export const useResultName = createResultSelector(channel.displayName);
 
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve
@@ -313,6 +315,20 @@ const projectOfNew = ({
 }: Pick<channel.New, "group" | "project">): project.Key | undefined =>
   group == null ? project : undefined;
 
+/**
+ * Creates with fn. The Core makes the handle from the name, so a refusal of the handle
+ * goes on the field of the name.
+ */
+const createNamed = async <T>(fn: () => Promise<T>): Promise<T> => {
+  try {
+    return await fn();
+  } catch (e) {
+    if (PathError.matchExact(e) && e.path.at(-1) === "handle")
+      throw new PathError("name", e.error);
+    throw errors.fromUnknown(e);
+  }
+};
+
 const updateForm = async ({
   client,
   set,
@@ -321,13 +337,13 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
+  values.name = nameZ.parse(values.name);
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const { key: _, ...created } = values;
-    const ch = await client.channels.create({
-      ...created,
-      project: projectOfNew(values),
-    });
+    const ch = await createNamed(() =>
+      client.channels.create({ ...created, project: projectOfNew(values) }),
+    );
     set(formPath.key, ch.key);
     return;
   }
@@ -430,7 +446,7 @@ const toCalculatedFormValues = (
 ): CalculatedFormValues => ({
   key: ch.key,
   calculation: calc.key,
-  name: ch.name,
+  name: channel.displayName(ch),
   group: ch.group,
   description: ch.description,
   units: calc.units,
@@ -490,7 +506,7 @@ const createCalculation = async (
 ): Promise<calculation.Calculation> => {
   try {
     return await client.calculations.create({
-      name: values.name,
+      name: nameZ.parse(values.name),
       group: values.group,
       project: projectOfNew(values),
       description: descriptionZ.parse(values.description),
@@ -546,9 +562,11 @@ const updateCalculatedForm = async ({
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
   if (isNew(values)) {
-    const calc = await saveWithPrimary(
-      values,
-      async (primary) => await createCalculation(client, values, primary),
+    const calc = await createNamed(() =>
+      saveWithPrimary(
+        values,
+        async (primary) => await createCalculation(client, values, primary),
+      ),
     );
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);

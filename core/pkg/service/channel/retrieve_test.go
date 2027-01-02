@@ -10,8 +10,12 @@
 package channel_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,6 +56,48 @@ var _ = Describe("Retrieve", Ordered, func() {
 			Search("catalina").
 			Entries(&found).
 			Exec(ctx, x.db)).To(Succeed())
-		Expect(found).To(HaveExactElements(HaveField("Name", "catalina")))
+		Expect(found).To(HaveExactElements(HaveField("Handle", "catalina")))
+	})
+
+	Describe("OrderByName", func() {
+		var tank, pump, valve channel.Channel
+		listed := func(ctx context.Context, order channel.Order) []channel.Key {
+			GinkgoHelper()
+			var found []channel.Channel
+			Expect(x.svc.NewRetrieve().
+				Where(channel.MatchKeys(tank.Key(), pump.Key(), valve.Key())).
+				OrderBy(order).
+				Entries(&found).
+				Exec(ctx, x.db)).To(Succeed())
+			return lo.Map(found, func(ch channel.Channel, _ int) channel.Key {
+				return ch.Key()
+			})
+		}
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			tank = virtualIn("pt_01", nil)
+			tank.Name = "Tank pressure"
+			valve = virtualIn("ov_01", nil)
+			valve.Name = "Valve state"
+			pump = virtualIn("transfer_pump", nil)
+			for _, ch := range []*channel.Channel{&tank, &valve, &pump} {
+				Expect(x.create(ctx, ch)).To(Succeed())
+			}
+		})
+
+		It("Should order a channel with no name by its handle", func(ctx SpecContext) {
+			Expect(listed(ctx, channel.OrderByName(gorp.DirectionAsc))).
+				To(Equal([]channel.Key{tank.Key(), pump.Key(), valve.Key()}))
+			Expect(listed(ctx, channel.OrderByName(gorp.DirectionDesc))).
+				To(Equal([]channel.Key{valve.Key(), pump.Key(), tank.Key()}))
+		})
+
+		It("Should resume past a channel with no name", func(ctx SpecContext) {
+			Expect(listed(ctx, channel.OrderByNameAfter(
+				gorp.DirectionAsc,
+				"transfer_pump",
+				pump.Key(),
+			))).To(Equal([]channel.Key{valve.Key()}))
+		})
 	})
 })

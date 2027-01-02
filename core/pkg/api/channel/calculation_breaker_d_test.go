@@ -61,7 +61,7 @@ var _ = Describe("Old API breaker d", func() {
 		return apicalculation.Input{
 			Name: UniqueChannelName(),
 			Calculation: calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			},
 		}
 	}
@@ -137,17 +137,17 @@ var _ = Describe("Old API breaker d", func() {
 		createTimed := func(ctx SpecContext) (input, ch apichannel.Channel) {
 			GinkgoHelper()
 			input = create(ctx, apichannel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 			})
-			ch = createOne(ctx, calculated(channel.Channel{Name: input.Name}))
+			ch = createOne(ctx, calculated(channel.Channel{Handle: input.Handle}))
 			return input, ch
 		}
 
 		It("Should make no channel for the time of the output", func(ctx SpecContext) {
 			_, ch := createTimed(ctx)
 			Expect(MustSucceed(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(ch.Name+"_time")).
+				Where(channel.MatchHandles(ch.Handle+"_time")).
 				Exists(ctx, db))).To(BeFalse())
 		})
 
@@ -230,9 +230,17 @@ var _ = Describe("Old API breaker d", func() {
 			other := createChannel(ctx, telem.Float32T)
 			ch := createOne(ctx, calculated(input))
 			c := calculationOf(ctx, ch.Key)
-			apply(ctx, ch.Key, setExpression(fmt.Sprintf("return %s * 3", input.Name)))
+			apply(
+				ctx,
+				ch.Key,
+				setExpression(fmt.Sprintf("return %s * 3", input.Handle)),
+			)
 			Expect(actionsOn(ch.Key, "breaker-d")).To(BeEmpty())
-			apply(ctx, ch.Key, setExpression(fmt.Sprintf("return %s * 3", other.Name)))
+			apply(
+				ctx,
+				ch.Key,
+				setExpression(fmt.Sprintf("return %s * 3", other.Handle)),
+			)
 			Expect(actionsOn(ch.Key, "breaker-d")).
 				To(ConsistOf(set("calculation", new(c.Key))))
 		})
@@ -308,7 +316,7 @@ var _ = Describe("Old API breaker d", func() {
 		It("Should not call a virtual channel that no calculation writes calculated",
 			func(ctx SpecContext) {
 				plain := create(ctx, apichannel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				})
@@ -346,10 +354,12 @@ var _ = Describe("Old API breaker d", func() {
 			Expect(dispatch(AuthedCtx(ctx, r), apichannel.DispatchRequest{
 				Key: ch.Key,
 				Actions: []channel.Action{
-					channel.NewRenameAction(channel.RenamePayload{Name: name}),
+					channel.NewSetAction(
+						channel.SetPayload{Path: []string{"handle"}, Value: name},
+					),
 				},
 			})).Error().To(Succeed())
-			Expect(retrieveChannel(ctx, ch.Key).Name).To(Equal(name))
+			Expect(retrieveChannel(ctx, ch.Key).Handle).To(Equal(name))
 		})
 	})
 
@@ -369,7 +379,7 @@ var _ = Describe("Old API breaker d", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return statusSvc.NewWriter(tx).Set(
 						ctx,
-						calculation.StatusFromError(c.Key, ch.Name, errors.New("broken")),
+						calculation.StatusFromError(c.Key, ch.Handle, errors.New("broken")),
 					)
 				})).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -396,7 +406,7 @@ var _ = Describe("Old API breaker d", func() {
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			ch := createOne(ctx, calculated(input))
-			expression := fmt.Sprintf("return %s * 5", input.Name)
+			expression := fmt.Sprintf("return %s * 5", input.Handle)
 			apply(ctx, ch.Key, setExpression(expression))
 			res := MustSucceed(retrieveCalculations(
 				AuthedCtx(ctx, u),
@@ -419,7 +429,7 @@ var _ = Describe("Old API breaker d", func() {
 					req.Name = fmt.Sprintf("%s_%d", prefix, i)
 					req.Calculation.Expression = fmt.Sprintf(
 						"return %s * %d",
-						input.Name,
+						input.Handle,
 						i+1,
 					)
 					ch := createOne(ctx, req)
@@ -432,9 +442,11 @@ var _ = Describe("Old API breaker d", func() {
 						AuthedCtx(ctx, u),
 						apichannel.RetrieveRequest{
 							Where: &channel.Where{
-								Name: &filter.String{StartsWith: &prefix},
+								Handle: &filter.String{StartsWith: &prefix},
 							},
-							Order: &apichannel.Order{Field: apichannel.OrderFieldName},
+							Order: &apichannel.Order{
+								Field: apichannel.OrderFieldHandle,
+							},
 							After: after,
 							Limit: new(uint32(2)),
 						},
@@ -446,7 +458,7 @@ var _ = Describe("Old API breaker d", func() {
 						got[ch.Key] = ch.Calculation
 					}
 					last := res.Channels[len(res.Channels)-1]
-					after = &apichannel.Cursor{Key: last.Key, Name: &last.Name}
+					after = &apichannel.Cursor{Key: last.Key, Handle: &last.Handle}
 				}
 				Expect(got).To(Equal(want))
 			},
@@ -470,7 +482,7 @@ var _ = Describe("Old API breaker d", func() {
 				Calculations: []apicalculation.Input{good, bad},
 			})).Error().To(MatchError(ContainSubstring("reset")))
 			Expect(MustSucceed(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(
+				Where(channel.MatchHandles(
 					good.Name,
 					good.Name+"_time",
 					bad.Name,
@@ -491,7 +503,7 @@ var _ = Describe("Old API breaker d", func() {
 				Calculations: []apicalculation.Input{{
 					Calculation: calculation.Calculation{
 						Output:     ch.Key,
-						Expression: fmt.Sprintf("return %s * 4", input.Name),
+						Expression: fmt.Sprintf("return %s * 4", input.Handle),
 					},
 				}},
 			})).Error().To(MatchError(validate.ErrValidation))
@@ -535,7 +547,7 @@ var _ = Describe("Old API breaker d", func() {
 				"calculations": []any{map[string]any{
 					"name": name,
 					"calculation": map[string]any{
-						"expression": fmt.Sprintf("return %s * 2", input.Name),
+						"expression": fmt.Sprintf("return %s * 2", input.Handle),
 						"operations": []any{map[string]any{
 							"type":     "sum",
 							"duration": int64(telem.Second),
@@ -555,7 +567,7 @@ var _ = Describe("Old API breaker d", func() {
 			}).ToNot(Panic())
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(MustSucceed(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Exists(ctx, db))).To(BeFalse())
 		})
 	})

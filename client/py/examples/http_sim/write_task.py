@@ -38,7 +38,7 @@ srv = client.http.servers.retrieve(name="HTTP Server")
 setpoint_cmd = client.channels.create(
     name="http_setpoint_cmd",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create an ICD whose message is the request: a PUT to /api/v1/setpoint whose body
@@ -87,7 +87,7 @@ with (
     tsk.run(),
     client.open_writer(
         start=sy.Timestamp.now(),
-        channels=[setpoint_cmd.name],
+        channels=[setpoint_cmd.handle],
         enable_auto_commit=True,
     ) as writer,
 ):
@@ -97,7 +97,7 @@ with (
         writer.write(
             {
                 "time": sy.Timestamp.now(),
-                setpoint_cmd.name: setpoint_val,
+                setpoint_cmd.handle: setpoint_val,
             }
         )
         writer.commit()

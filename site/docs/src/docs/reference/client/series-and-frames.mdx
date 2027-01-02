@@ -12,7 +12,7 @@ import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A series holds the samples of one [channel](/reference/channels) as a typed array. A
-frame holds the series of one or more channels, keyed by channel name or key. Reads and
+frame holds the series of one or more channels, keyed by channel path or key. Reads and
 streamers return series and frames, and writers accept them.
 
 <Divider.Divider x />
@@ -220,7 +220,7 @@ These calls return a frame:
 import pandas as pd
 import synnax as sy
 
-# Key the series by channel name, or by channel key.
+# Key the series by channel path, or by channel key.
 frame = sy.Frame({
     "tank_pressure": sy.Series([20.0, 20.5, 21.0]),
     "tank_temperature": sy.Series([290.0, 290.2, 290.4]),
@@ -246,7 +246,7 @@ frame = sy.Frame(pd.DataFrame({"tank_pressure": [20.0, 20.5, 21.0]}))
 ```typescript
 import { Frame, Series } from "@synnaxlabs/client";
 
-// Key the series by channel name, or by channel key.
+// Key the series by channel path, or by channel key.
 const frame = new Frame({
   tank_pressure: new Series([20.0, 20.5, 21.0]),
   tank_temperature: new Series([290.0, 290.2, 290.4]),
@@ -296,15 +296,16 @@ df = frame.to_df()
 `NotFoundError` when the frame holds no time for the channel, such as a frame that you
 create or the samples of a virtual channel.
 
-`to_df` gives one column for each channel. When the frame holds the time of each
-channel, as a frame that you read from a list of channels does, the index of the
-`DataFrame` has the name `time` and holds the UTC timestamps of the samples. Channels
-with different times are joined on time, and a cell is empty when a channel has no
-sample at that time. Integer columns with empty cells use pandas nullable types, such as
-`Int64`, to keep large values exact. A `min_max` read is not indexed by time, because
-its samples do not keep their times. In other frames, the index is the sample number.
-`frame[mask]` selects the rows of `to_df` where a boolean mask is true. The mask has one
-value for each row.
+`to_df` gives one column for each channel, with the path that you read it by. A channel
+that you read by key gets its full path, such as `stand_a.tank_pressure`. When the frame
+holds the time of each channel, as a frame that you read from a list of channels does,
+the index of the `DataFrame` has the name `time` and holds the UTC timestamps of the
+samples. Channels with different times are joined on time, and a cell is empty when a
+channel has no sample at that time. Integer columns with empty cells use pandas nullable
+types, such as `Int64`, to keep large values exact. A `min_max` read is not indexed by
+time, because its samples do not keep their times. In other frames, the index is the
+sample number. `frame[mask]` selects the rows of `to_df` where a boolean mask is true.
+The mask has one value for each row.
 
 When the frame has no series for the channel, `frame["name"]` returns an empty
 `MultiSeries`, and `frame.get("name")` returns `None` or the default that you give. A

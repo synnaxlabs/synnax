@@ -431,6 +431,25 @@ var _ = Describe("Applier", func() {
 			Expect(res.Lines[0].Record).To(HaveValue(Equal(red.ResourceID())))
 		})
 
+		It("Should tell apart entries whose names differ after a #", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			first := c.createColor(ctx, "Alarm #1", nil, &p.Key)
+			c.createColor(ctx, "Alarm #3", nil, &p.Key)
+			unit := applied(ctx, p)
+			edit(
+				unit.Files, standFolder+"/colors/colors.json",
+				`"Alarm #1"`, `"Alarm #2"`,
+			)
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{"colors/colors.json#Alarm #2"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
+			Expect(res.Lines[0].From).
+				To(HaveValue(Equal("colors/colors.json#Alarm #1")))
+			Expect(res.Lines[0].Record).To(HaveValue(Equal(first.ResourceID())))
+		})
+
 		It("Should plan the new name of a folder as one line", func(ctx SpecContext) {
 			p := c.createProject(ctx, "Stand 3")
 			views := c.createGroup(ctx, group.Group{
@@ -1545,7 +1564,7 @@ var _ = Describe("Applier", func() {
 			var all []channel.Channel
 			Expect(c.Channel.NewRetrieve().Entries(&all).Exec(ctx, c.db)).To(Succeed())
 			return lo.Filter(all, func(ch channel.Channel, _ int) bool {
-				return ch.Name == name
+				return ch.Handle == name
 			})
 		}
 		// remove takes the entry with name out of the file of channels at.
@@ -1790,21 +1809,6 @@ var _ = Describe("Applier", func() {
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 
-		It("Should tell apart entries whose names differ after a #", func(
-			ctx SpecContext,
-		) {
-			first := c.createChannel(ctx, "Pump #1", telem.Float32T, feed, &p.Key, nil)
-			c.createChannel(ctx, "Pump #3", telem.Float32T, feed, &p.Key, nil)
-			unit := applied(ctx, p)
-			edit(unit.Files, file, `"Pump #1"`, `"Pump #2"`)
-			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
-			Expect(linePaths(res)).To(Equal([]string{entry + "Pump #2"}))
-			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
-			Expect(res.Lines[0].From).To(HaveValue(Equal(entry + "Pump #1")))
-			Expect(res.Lines[0].Record).To(HaveValue(Equal(first.ResourceID())))
-			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
-		})
-
 		It("Should name each channel that cannot take its new name", func(
 			ctx SpecContext,
 		) {
@@ -1888,9 +1892,9 @@ var _ = Describe("Applier", func() {
 				))
 			},
 			Entry("before and after",
-				"tank 1", "'feed.tank 1'", "tank 01", "'feed.tank 01'"),
-			Entry("only after", "tank_1", "feed.tank_1", "tank 1", "'feed.tank 1'"),
-			Entry("only before", "tank 1", "'feed.tank 1'", "tank_1", "feed.tank_1"),
+				"tank_1", "'feed.tank_1'", "tank_01", "'feed.tank_01'"),
+			Entry("only after", "tank_1", "feed.tank_1", "tank_01", "'feed.tank_01'"),
+			Entry("only before", "tank_1", "'feed.tank_1'", "tank_01", "feed.tank_01"),
 		)
 
 		It("Should rename a calculation that reads a renamed folder", func(

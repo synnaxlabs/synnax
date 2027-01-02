@@ -12,6 +12,7 @@
 package channel
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/synnaxlabs/gorp"
@@ -32,6 +33,7 @@ const tableName = "channel"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
+	handle  *gorp.SortedIndex[Key, *Channel, string]
 	name    *gorp.SortedIndex[Key, *Channel, string]
 	group   *gorp.KeyReference[Key, *Channel, group.Key]
 	project *gorp.KeyReference[Key, *Channel, project.Key]
@@ -44,9 +46,17 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
+		handle: gorp.NewSortedIndex[Key, *Channel, string](
+			"handle",
+			func(e *Channel) string { return compare.TextKey(string(e.Handle)) },
+		),
 		name: gorp.NewSortedIndex[Key, *Channel, string](
 			"name",
-			func(e *Channel) string { return compare.TextKey(string(e.Name)) },
+			func(e *Channel) string {
+				return compare.TextKey(
+					cmp.Or(string(e.Name), string(e.Handle)),
+				)
+			},
 		),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, group.Key]{
 			Name:     "group",
@@ -103,13 +113,13 @@ func newIndexes() indexes {
 		search: gorp.NewWeightedSearchIndex[Key, *Channel](
 			"search",
 			func(e *Channel) []string {
-				return []string{string(e.Name)}
+				return []string{string(e.Handle)}
 			},
 			func(e *Channel) []string {
-				if e.Description == "" {
+				if e.Name == "" && e.Description == "" {
 					return nil
 				}
-				return []string{e.Description}
+				return []string{e.Name, e.Description}
 			},
 		),
 		sibling: group.NewMemberIndex[Key, *Channel](
@@ -122,7 +132,7 @@ func newIndexes() indexes {
 				if e.Group == nil && e.Project != nil {
 					s.Project = *e.Project
 				}
-				s.Name = e.Name
+				s.Name = e.Handle
 				return s
 			},
 		),
@@ -133,6 +143,7 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Channel] {
 	return []gorp.Index[Key, *Channel]{
+		i.handle,
 		i.name,
 		i.search,
 		i.sibling,
@@ -165,7 +176,30 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then in storage order.
+// OrderByHandle returns an Order by handle in lower case, then in storage order.
+func OrderByHandle(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
+		return r.indexes.handle.Ordered(dir)
+	}
+}
+
+// OrderByHandleAfter returns an Order like OrderByHandle that starts strictly past the
+// position of value and key.
+func OrderByHandleAfter(
+	dir gorp.Direction,
+	value Handle,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
+		return r.indexes.handle.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
+	}
+}
+
+// OrderByName returns an Order by name in lower case, or by handle where that is empty,
+// then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
 		return r.indexes.name.Ordered(dir)
@@ -176,7 +210,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value Name,
+	value string,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
@@ -239,22 +273,16 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
-// MatchNames returns a filter for
-// channels whose Name matches any of the
-// provided values.
-func MatchNames(vals ...Name) Filter {
+// MatchHandles returns a filter for
+// channels whose Handle matches any of the
+// provided values, in any case.
+func MatchHandles(vals ...Handle) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
-		want := set.New(vals...)
-		return gorp.And(
-			r.indexes.name.Filter(keys...),
-			gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-				return want.Contains(e.Name), nil
-			}),
-		)
+		return r.indexes.handle.Filter(keys...)
 	}
 }
 

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { video } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Video } from "@synnaxlabs/pluto";
 
@@ -20,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "video",
   typeName: "Video",
   icon: <Icon.Video />,
-  resourceID: video.resourceID,
   useUpdate: Video.useRename,
   ContextMenu,
   retriever: (client) => client.videos,

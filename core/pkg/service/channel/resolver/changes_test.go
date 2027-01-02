@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,8 @@ var _ = Describe("WithChanges", func() {
 	var pressure, other channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
-			{Name: UniqueChannelName(), Units: map[channel.UnitKey]string{0: "psi"}},
-			{Name: UniqueChannelName(), Units: map[channel.UnitKey]string{0: "psi"}},
+			{Handle: UniqueChannelName(), Units: map[channel.UnitKey]string{0: "psi"}},
+			{Handle: UniqueChannelName(), Units: map[channel.UnitKey]string{0: "psi"}},
 		}
 		for i := range chs {
 			chs[i].Virtual, chs[i].DataType = true, telem.Float64T
@@ -62,7 +62,7 @@ var _ = Describe("WithChanges", func() {
 		ctx SpecContext,
 	) {
 		r := relabeled()
-		Expect(unitOf(MustSucceed(r.Resolve(ctx, pressure.Name)))).To(Equal("bar"))
+		Expect(unitOf(MustSucceed(r.Resolve(ctx, pressure.Handle)))).To(Equal("bar"))
 		Expect(unitOf(MustSucceed(r.ResolveKey(ctx, uint32(pressure.Key()))))).
 			To(Equal("bar"))
 	})
@@ -80,8 +80,8 @@ var _ = Describe("WithChanges", func() {
 				{Prev: other, Next: retyped},
 			},
 		)
-		Expect(unitOf(MustSucceed(r.Resolve(ctx, pressure.Name)))).To(Equal("bar"))
-		Expect(MustSucceed(r.Resolve(ctx, other.Name)).Type.Unwrap().Kind).
+		Expect(unitOf(MustSucceed(r.Resolve(ctx, pressure.Handle)))).To(Equal("bar"))
+		Expect(MustSucceed(r.Resolve(ctx, other.Handle)).Type.Unwrap().Kind).
 			To(Equal(types.KindI16))
 	})
 
@@ -91,14 +91,14 @@ var _ = Describe("WithChanges", func() {
 	})
 
 	It("Should leave the unit of another channel", func(ctx SpecContext) {
-		Expect(unitOf(MustSucceed(relabeled().Resolve(ctx, other.Name)))).
+		Expect(unitOf(MustSucceed(relabeled().Resolve(ctx, other.Handle)))).
 			To(Equal("psi"))
 	})
 
 	It("Should leave a channel whose unit the program ignores", func(ctx SpecContext) {
 		sym := MustSucceed(relabeled(channel.UnitUse{
 			Channel: pressure.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
-		}).Resolve(ctx, pressure.Name))
+		}).Resolve(ctx, pressure.Handle))
 		Expect(sym.Type.Unwrap().Unit).To(BeNil())
 	})
 

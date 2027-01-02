@@ -243,6 +243,9 @@ type filterInfo struct {
 	// IndexTextual is true when that index holds compare.TextKey of the value, so the
 	// filter narrows by the index and then keeps only exact matches.
 	IndexTextual bool
+	// IgnoresCase is true for a handle. Two handles that differ only in case are one,
+	// so the filter compares compare.TextKey of each.
+	IgnoresCase bool
 	// Ref is the reference the field holds, if it carries @ref. The generated filter
 	// then routes through the reference's index.
 	Ref *refInfo
@@ -280,6 +283,11 @@ type indexInfo struct {
 	Rank []string
 	// Then is the text field that orders entries with the same member, set with Rank.
 	Then *indexInfo
+	// Fallback is the selector of the text field whose value stands in for an empty
+	// value of a sorted index. It is empty when none does.
+	Fallback string
+	// FallbackName is the name of the Fallback field.
+	FallbackName string
 	// Space is the space of a unique index, in which no two entries hold one value.
 	Space string
 	// Optional is true when a unique index holds an optional field, whose entries
@@ -296,7 +304,11 @@ func (i indexInfo) Order() string {
 	if i.Then != nil {
 		return i.FieldName + ", then by " + i.Then.Order()
 	}
-	return i.FieldName + lo.Ternary(i.Textual, " in lower case", "")
+	order := i.FieldName + lo.Ternary(i.Textual, " in lower case", "")
+	if i.Fallback != "" {
+		order += ", or by " + i.FallbackName + " where that is empty"
+	}
+	return order
 }
 
 // IsUnique reports whether the index refuses a value that another entry holds.
@@ -494,8 +506,19 @@ func (r retrieveInfo) needsFmt() bool {
 // needsSet reports whether the generated code calls the set package.
 func (r retrieveInfo) needsSet() bool {
 	return lo.SomeBy(r.Filters, func(f filterInfo) bool {
-		return f.Ref == nil && !f.IsScalar && (f.IndexFieldName == "" || f.IndexTextual)
+		if f.Ref != nil || f.IsScalar {
+			return false
+		}
+		if f.IgnoresCase {
+			return !f.IndexTextual
+		}
+		return f.IndexFieldName == "" || f.IndexTextual
 	})
+}
+
+// filtersByTextKey reports whether a generated filter calls compare.TextKey.
+func (r retrieveInfo) filtersByTextKey() bool {
+	return lo.SomeBy(r.Filters, func(f filterInfo) bool { return f.IgnoresCase })
 }
 
 // HasSortedIndex reports whether the retrieve declared any @index sorted fields. Used
@@ -671,9 +694,18 @@ func addImports(
 	)
 
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
-		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
+		return i.filtersByTextKey() ||
+			lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
 		addX("compare")
+	}
+	if lo.SomeBy(infos, func(i retrieveInfo) bool {
+		return lo.SomeBy(
+			i.Indexes,
+			func(idx indexInfo) bool { return idx.Fallback != "" },
+		)
+	}) {
+		imps.AddExternal("cmp")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
@@ -745,9 +777,17 @@ func newSiblingInfo(
 	qualify := qualifier(outputPath, repoRoot, imps, aliasOverrides)
 	enumPath := enum.FindOutputPath(groups.Enum, table, "go")
 	fields := resolution.UnifiedFields(typ, table)
-	name := fields[slices.IndexFunc(fields, func(f resolution.Field) bool {
-		return f.Name == "name"
-	})]
+	named := func(name string) int {
+		return slices.IndexFunc(fields, func(f resolution.Field) bool {
+			return f.Name == name
+		})
+	}
+	// The name of a record with a handle is free text that can repeat.
+	at := named(handleField)
+	if at < 0 {
+		at = named("name")
+	}
+	name := fields[at]
 	info := &siblingInfo{
 		Group: qualify(output.GetPath(groups.Record, "go")),
 		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +
@@ -1123,11 +1163,13 @@ func (c *fieldCollector) addFilterOrIndex(
 			IsSlice:        filter.Kind == matcher.Element,
 			IndexFieldName: indexField,
 			IndexTextual:   indexTextual,
-			Value:          filter.Value(),
-			Elems:          elems,
-			IsArrayValue:   isArrayValue,
-			Guard:          filter.Guard(),
-			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
+			IgnoresCase: filter.Kind == matcher.Variadic &&
+				resolution.IsHandle(field.Type, c.table),
+			Value:        filter.Value(),
+			Elems:        elems,
+			IsArrayValue: isArrayValue,
+			Guard:        filter.Guard(),
+			HasFunc:      lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
 	}
 	return nil
@@ -1284,8 +1326,9 @@ func (c *fieldCollector) addIndexes(
 	for _, idx := range fieldIndexes {
 		// Unexported, because the indexes struct itself is unexported.
 		idx.StructField = naming.LowerFirst(idx.GoName)
-		// A ranked index holds text after the member, so it cannot match on the field.
-		if idx.Access == access && idx.Then == nil {
+		// A ranked index holds text after the member, and a fallback holds the text of
+		// another field, so neither can match on the field.
+		if idx.Access == access && idx.Then == nil && idx.Fallback == "" {
 			indexField, textual = idx.StructField, idx.Textual
 		}
 		c.indexes = append(c.indexes, idx)
@@ -1352,6 +1395,11 @@ func (c *fieldCollector) sortedIndexes(
 		idx.GoType = idx.ValueGoType
 		if idx.Textual {
 			idx.GoType = "string"
+		}
+		if sort.Fallback != nil {
+			// The index of the field itself reports a field that a variant drops.
+			idx.Fallback, _ = matcher.Access(c.typ, *sort.Fallback, c.table)
+			idx.FallbackName = sort.Fallback.Name
 		}
 		if sort.Then != nil {
 			idx.GoType = "string"
@@ -1588,6 +1636,12 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- else if $idx.Then}}
 			func({{$ret.Param}}) string {
 				return {{$idx.StructField}}Key(e.{{$idx.Access}}, e.{{$idx.Then.Access}})
+			},
+{{- else if $idx.Fallback}}
+			func({{$ret.Param}}) string {
+				return compare.TextKey(
+					cmp.Or(string(e.{{$idx.Access}}), string(e.{{$idx.Fallback}})),
+				)
 			},
 {{- else if $idx.Textual}}
 			func({{$ret.Param}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
@@ -2070,7 +2124,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 {{else}}
 // {{.Func}} returns a filter for
 // {{$ret.Noun | pluralize}} whose {{.GoName}} matches any of the
-// provided values.
+// provided values{{if .IgnoresCase}}, in any case{{end}}.
 func {{.Func}}(vals ...{{.GoType}}) Filter {
 	return func({{if .IndexFieldName}}r {{end}}Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 {{- if .IndexTextual}}
@@ -2078,6 +2132,9 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
+{{- if .IgnoresCase}}
+		return r.indexes.{{.IndexFieldName}}.Filter(keys...)
+{{- else}}
 		want := set.New(vals...)
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
@@ -2085,6 +2142,15 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
+{{- end}}
+{{- else if .IgnoresCase}}
+		want := make(set.Set[string], len(vals))
+		for _, v := range vals {
+			want.Add(compare.TextKey(string(v)))
+		}
+		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
+			return {{.Guard}}want.Contains(compare.TextKey(string({{.Value}}))), nil
+		})
 {{- else if .IndexFieldName}}
 		return r.indexes.{{.IndexFieldName}}.Filter(vals...)
 {{- else}}

@@ -50,7 +50,7 @@ var _ = Describe(
 		create := func(ctx SpecContext, dt telem.DataType) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: dt,
 			}
 			channeltestutil.Create(ctx, node.DB, channels, &ch)

@@ -15,7 +15,7 @@ import { Synnax } from "@/synnax";
 import type { ChooseList, ConfirmLosses } from "@/table/change";
 import { useSingleDispatch } from "@/table/dispatch";
 import { Drop } from "@/table/drop";
-import { describeMissing, findByName } from "@/table/names";
+import { describeMissing, findByHandle } from "@/table/names";
 import {
   entryOf,
   type ListPlanOptions,
@@ -86,7 +86,7 @@ export const useText = ({
     }
     const { names, hasText } = planOf(before, block, { selected, named: new Map() });
     const list = chooseList != null && hasText ? namesInList(block) : [];
-    const named = await findByName(client, unique.unique([...names, ...list]));
+    const named = await findByHandle(client, unique.unique([...names, ...list]));
     // The table can change during the lookup or a question, so each step reads it.
     const planWith = (plan: Planner) => (): Plan | null => {
       const current = getCurrent();

@@ -77,7 +77,7 @@ class TCPWriteTask(TCPCase):
         assert isinstance(binding, sy.icd.ChannelWriteBinding), (
             f"The setpoint should take a command channel, got {binding}"
         )
-        name = self.client.channels.retrieve(binding.channel).name
+        name = self.client.channels.retrieve(binding.channel).handle
         assert name == COMMAND_CHANNEL, (
             f"The command channel should be {COMMAND_CHANNEL}, got {name}"
         )

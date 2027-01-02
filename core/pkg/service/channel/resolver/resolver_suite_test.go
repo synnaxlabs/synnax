@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -39,9 +38,6 @@ func openService(ctx context.Context, node testutil.Node) (
 	GinkgoHelper()
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB: node.DB,
-		NameRules: map[resource.Type]group.NameRule{
-			resource.TypeChannel: channel.CheckFolderName,
-		},
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))

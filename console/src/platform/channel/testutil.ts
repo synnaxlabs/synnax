@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,6 +39,16 @@ export const createTestCalculatedChannel = async (
   return await client.channels.retrieve(output);
 };
 
+/**
+ * Returns the handle that the Core makes of the name of a new channel: lowercase, with
+ * one underscore for each stretch of other characters. Takes no reserved word.
+ */
+export const handleOf = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+
 /** Searches the open chooser for the text. */
 export const searchChooser = async (term: string): Promise<void> => {
   const input = await screen.findByPlaceholderText("Search channels...");
@@ -57,7 +67,8 @@ export const createInputs = async (
 ): Promise<[channel.Channel, channel.Channel]> => {
   const create = async (name: string): Promise<channel.Channel> =>
     await client.channels.create({
-      name: uniqueName(name),
+      // The name is the handle too, so a spec can type it in an expression.
+      name: uniqueName(name).toLowerCase(),
       dataType: DataType.FLOAT32,
       virtual: true,
     });

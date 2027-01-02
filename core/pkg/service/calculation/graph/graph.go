@@ -484,7 +484,7 @@ func (g *Graph) fetchChannel(
 	return ch, err == nil, err
 }
 
-// renameStatus gives the status of c the new name of its output.
+// renameStatus gives the status of c the new display name of its output.
 func (g *Graph) renameStatus(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -515,8 +515,8 @@ func (g *Graph) Close() error {
 // keepDeletedName keeps the name of a deleted channel when a change of its calculation
 // follows the delete, so the Graph can still re-inspect the channels that name it.
 func keepDeletedName(waiting, added channelChange) channelChange {
-	if added.Value.Name == "" {
-		added.Value.Name = waiting.Value.Name
+	if added.Value.Handle == "" {
+		added.Value.Handle = waiting.Value.Handle
 	}
 	return added
 }
@@ -754,7 +754,7 @@ func (p *pass) apply(
 			p.batch = append(p.batch, chg)
 		}
 		if !found || ch.Group == nil {
-			texts = append(texts, ch.Name)
+			texts = append(texts, ch.Handle)
 		}
 		if c, calculated := calcs[key]; found && calculated {
 			p.inspect(ctx, ch, c)
@@ -847,8 +847,9 @@ func (p *pass) inspect(
 	if !tracked {
 		prev.Channel = ch
 	}
-	if prev.Name != ch.Name {
-		p.renameStatus(ctx, p.tx, c, ch.Name)
+	name := channel.DisplayName(ch)
+	if channel.DisplayName(prev.Channel) != name {
+		p.renameStatus(ctx, p.tx, c, name)
 	}
 	result, err := p.analyzer.AnalyzeExpression(
 		ctx,
@@ -875,15 +876,15 @@ func (p *pass) inspect(
 	if err != nil {
 		p.cfg.L.Info("calculated channel has invalid expression",
 			zap.Stringer("channel", key),
-			zap.String("name", ch.Name),
+			zap.String("name", ch.Handle),
 			zap.Error(err),
 		)
-		p.setNodeStatus(ctx, p.tx, calculation.StatusFromError(c.Key, ch.Name, err))
+		p.setNodeStatus(ctx, p.tx, calculation.StatusFromError(c.Key, name, err))
 		return false
 	}
 	p.cfg.L.Debug("calculated channel inspected",
 		zap.Stringer("channel", key),
-		zap.String("name", ch.Name),
+		zap.String("name", ch.Handle),
 		zap.Stringers("deps", nd.deps),
 		zap.String("data_type", string(nd.DataType)),
 	)

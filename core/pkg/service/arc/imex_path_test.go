@@ -69,12 +69,10 @@ var _ = Describe("ImEx paths", func() {
 			"read a channel in a folder before\n  note: open it in the editor to see " +
 			"the channel and how to fix it"
 	}
-	// rawPlace returns a folder name with a double quote, whose path a raw format
-	// string cannot hold, so an import keeps a bare name there.
-	rawPlace := func() string { return `rig "` + rand.Text() + `"` }
-	// rawRead returns text that reads name in a raw format string.
-	rawRead := func(name string) string {
-		return `func f() str { return rf"{` + name + `}" }`
+	// keptRead returns text that reads name above a local of the name, so an import
+	// keeps the bare name.
+	keptRead := func(name string) string {
+		return "func f() f32 { y := " + name + "\n    " + name + " := 1.0\n    return y\n}"
 	}
 	// warnings returns the description of each warning status named name.
 	warnings := func(ctx context.Context, name string) []string {
@@ -94,7 +92,7 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should write the path of a channel in a folder that an older file reads by a "+
 		"bare name", func(ctx SpecContext) {
-		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		folder, name := uniqueFolder(), channeltestutil.UniqueChannelName()
 		createIn(ctx, folder, name)
 		expected := "func f() f32 { return " + folder + "." + name + " }"
 		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
@@ -103,7 +101,7 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should read a bare name past a channel of a project, since an import is "+
 		"global", func(ctx SpecContext) {
-		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		folder, name := uniqueFolder(), channeltestutil.UniqueChannelName()
 		createIn(ctx, folder, name)
 		stand := project.Project{Name: "stand_" + rand.Text()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -111,7 +109,7 @@ var _ = Describe("ImEx paths", func() {
 				return err
 			}
 			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Project:  &stand.Key,
@@ -123,26 +121,17 @@ var _ = Describe("ImEx paths", func() {
 		Expect(warnings(ctx, b.Name)).To(BeEmpty())
 	})
 
-	It("Should write in quotes the path of a channel in a folder with a space", func(
-		ctx SpecContext,
-	) {
-		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
-		createIn(ctx, place, name)
-		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
-		Expect(rawOf(b)).
-			To(Equal("func f() f32 { return '" + place + "." + name + "' }"))
-		MustSucceed(svc.CompileProgram(ctx, b.Key))
-	})
-
-	It("Should keep a name in a raw format string that cannot hold its path, and list "+
-		"its channel", func(ctx SpecContext) {
-		name := channeltestutil.UniqueChannelName()
-		ch := createIn(ctx, rawPlace(), name)
-		b := importText(ctx, 4, "arc", "paths", rawRead(name))
-		Expect(rawOf(b)).To(Equal(rawRead(name)))
-		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
-		Expect(b.Writes).To(BeEmpty())
-	})
+	It(
+		"Should keep a name that a later local takes, and list its channel",
+		func(ctx SpecContext) {
+			name := channeltestutil.UniqueChannelName()
+			ch := createIn(ctx, uniqueFolder(), name)
+			b := importText(ctx, 4, "arc", "paths", keptRead(name))
+			Expect(rawOf(b)).To(Equal(keptRead(name)))
+			Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+			Expect(b.Writes).To(BeEmpty())
+		},
+	)
 
 	It("Should give the caches the lists of an Arc that an older file reads by a bare "+
 		"name", func(ctx SpecContext) {
@@ -158,8 +147,8 @@ var _ = Describe("ImEx paths", func() {
 			},
 		))
 		name := channeltestutil.UniqueChannelName()
-		ch := createIn(ctx, rawPlace(), name)
-		b := importText(ctx, 4, "arc", "paths", rawRead(name))
+		ch := createIn(ctx, uniqueFolder(), name)
+		b := importText(ctx, 4, "arc", "paths", keptRead(name))
 		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
 		mu.Lock()
 		defer mu.Unlock()
@@ -184,7 +173,7 @@ var _ = Describe("ImEx paths", func() {
 	It("Should list the channel in a folder that an older file that does not parse "+
 		"reads by a bare name", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		ch := createIn(ctx, "plant_"+rand.Text(), name)
+		ch := createIn(ctx, uniqueFolder(), name)
 		text := "func f() f32 { return " + name
 		b := importText(ctx, 4, "arc", "paths", text)
 		Expect(rawOf(b)).To(Equal(text))
@@ -194,9 +183,9 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should refuse to compile a kept name that a top-level channel takes after the "+
 		"import", func(ctx SpecContext) {
-		name, place := channeltestutil.UniqueChannelName(), rawPlace()
+		name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 		createIn(ctx, place, name)
-		b := importText(ctx, 4, "arc", "paths", rawRead(name))
+		b := importText(ctx, 4, "arc", "paths", keptRead(name))
 		createIn(ctx, "", name)
 		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(SatisfyAll(
 			ContainSubstring(storedGuard(name)),
@@ -204,11 +193,10 @@ var _ = Describe("ImEx paths", func() {
 		)))
 	})
 
-	DescribeTable(
-		"Should read the top-level channel of a name that a newer channel in a folder "+
-			"also holds",
-		func(ctx SpecContext, place string) {
-			name := channeltestutil.UniqueChannelName()
+	It("Should read the top-level channel of a name that a newer channel in a folder "+
+		"also holds",
+		func(ctx SpecContext) {
+			name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 			top := createIn(ctx, "", name)
 			other := createIn(ctx, place, name)
 			Expect(other.Key()).To(BeNumerically(">", top.Key()))
@@ -224,14 +212,12 @@ var _ = Describe("ImEx paths", func() {
 				ContainSubstring("It reads the top-level channel"),
 			)))
 		},
-		Entry("whose path needs no quotes", "plant_"+rand.Text()),
-		Entry("whose path needs quotes", "Stand "+rand.Text()),
 	)
 
 	It("Should keep a name that only channels in several folders hold, warn, and "+
 		"refuse its compile", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		first, second := "plant_"+rand.Text(), "plant_"+rand.Text()
+		first, second := uniqueFolder(), uniqueFolder()
 		createIn(ctx, first, name)
 		createIn(ctx, second, name)
 		text := "func f() f32 { return " + name + " }"
@@ -240,8 +226,10 @@ var _ = Describe("ImEx paths", func() {
 		Expect(b.Reads).To(BeEmpty())
 		Expect(b.Writes).To(BeEmpty())
 		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(SatisfyAll(
-			ContainSubstring(`channels in folders have the name "`+name+`". read one `+
-				`by its path`),
+			ContainSubstring(
+				`channels in folders have the handle "`+name+`". read one `+
+					`by its path`,
+			),
 			Not(ContainSubstring(first)),
 			Not(ContainSubstring(second)),
 		)))
@@ -258,7 +246,7 @@ var _ = Describe("ImEx paths", func() {
 	) {
 		name := channeltestutil.UniqueChannelName()
 		src := channeltestutil.UniqueChannelName()
-		place := "plant_" + rand.Text()
+		place := uniqueFolder()
 		createIn(ctx, "", name)
 		createIn(ctx, place, name)
 		createIn(ctx, "", src)
@@ -275,9 +263,9 @@ var _ = Describe("ImEx paths", func() {
 		"several channels hold", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
 		other := channeltestutil.UniqueChannelName()
-		folder := "plant_" + rand.Text()
-		createIn(ctx, "plant_"+rand.Text(), name)
-		createIn(ctx, "plant_"+rand.Text(), name)
+		folder := uniqueFolder()
+		createIn(ctx, uniqueFolder(), name)
+		createIn(ctx, uniqueFolder(), name)
 		createIn(ctx, folder, other)
 		b := importText(
 			ctx,
@@ -293,7 +281,7 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should not warn about a name that one channel holds", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		createIn(ctx, "plant_"+rand.Text(), name)
+		createIn(ctx, uniqueFolder(), name)
 		b := importText(
 			ctx,
 			4,
@@ -306,12 +294,12 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should list a kept channel of an imported Arc that imports a module, and "+
 		"refuse its compile", func(ctx SpecContext) {
-		name, place := channeltestutil.UniqueChannelName(), rawPlace()
+		name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 		kept := createIn(ctx, place, name)
 		module := "m_" + strings.ToLower(rand.Text())
 		importText(ctx, 4, "arc-module", module, "export func f() f32 { return 1.0 }")
-		text := "import " + module + "\nfunc g() str { return rf\"{" + name + "} {" +
-			module + ".f()}\" }"
+		text := "import " + module + "\nfunc g() f32 {\n    y := " + name + "\n    " +
+			name + " := 1.0\n    return y + " + module + ".f()\n}"
 		b := importText(ctx, 4, "arc", "paths", text)
 		createIn(ctx, "", name)
 		Expect(rawOf(b)).To(Equal(text))
@@ -326,7 +314,7 @@ var _ = Describe("ImEx paths", func() {
 	It("Should warn about a name that several channels hold in an imported Arc that "+
 		"imports a module", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		folder := "plant_" + rand.Text()
+		folder := uniqueFolder()
 		createIn(ctx, "", name)
 		createIn(ctx, folder, name)
 		module := "m_" + strings.ToLower(rand.Text())
@@ -345,16 +333,16 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should refuse to build an automation that imports a module whose kept name a "+
 		"top-level channel takes", func(ctx SpecContext) {
-		name, place := channeltestutil.UniqueChannelName(), rawPlace()
+		name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 		kept := createIn(ctx, place, name)
 		module := "m_" + strings.ToLower(rand.Text())
-		m := importText(ctx, 4, "arc-module", module, "export "+rawRead(name))
+		m := importText(ctx, 4, "arc-module", module, "export "+keptRead(name))
 		Expect(m.Reads).To(Equal([]channel.Key{kept.Key()}))
 		createIn(ctx, "", name)
 		a := newAutomation(arc.Base{
 			Name: "uses_" + module,
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "import " + module + "\n\nfunc g() str { return " + module +
+				Raw: "import " + module + "\n\nfunc g() f32 { return " + module +
 					".f() }",
 			}}},
 		})
@@ -429,9 +417,10 @@ var _ = Describe("ImEx paths", func() {
 		DescribeTable(
 			"Should place the guard error of a stored Arc at each read of its bare name",
 			func(ctx SpecContext, shown bool) {
-				name, place := channeltestutil.UniqueChannelName(), rawPlace()
+				name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 				createIn(ctx, place, name)
-				text := `func f() str { return rf"{` + name + `} {` + name + `}" }`
+				text := "func f() f32 { y := " + name + " + " + name + "\n    " + name +
+					" := 1.0\n    return y\n}"
 				b := importText(ctx, 4, "arc", "paths", text)
 				createIn(ctx, "", name)
 				allowed := refuseFolders
@@ -448,8 +437,8 @@ var _ = Describe("ImEx paths", func() {
 				diags := client.Diagnostics()
 				n := len(name)
 				Expect(diags).To(HaveLen(2))
-				Expect(diags[0].Range).To(Equal(at(26, 26+n)))
-				Expect(diags[1].Range).To(Equal(at(29+n, 29+2*n)))
+				Expect(diags[0].Range).To(Equal(at(20, 20+n)))
+				Expect(diags[1].Range).To(Equal(at(23+n, 23+2*n)))
 				_, err := svc.CompileProgram(ctx, b.Key)
 				stored := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 				Expect(*stored).To(HaveLen(1))
@@ -464,7 +453,7 @@ var _ = Describe("ImEx paths", func() {
 							path,
 						)))
 						Expect(note(d)).To(HavePrefix(
-							"write '" + path + "' to read that channel",
+							"write " + path + " to read that channel",
 						))
 						continue
 					}
@@ -480,9 +469,9 @@ var _ = Describe("ImEx paths", func() {
 
 		It("Should name no path of a kept channel that the viewer may not retrieve",
 			func(ctx SpecContext) {
-				name, place := channeltestutil.UniqueChannelName(), rawPlace()
+				name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 				kept := createIn(ctx, place, name)
-				text := rawRead(name)
+				text := keptRead(name)
 				b := importText(ctx, 4, "arc", "paths", text)
 				_, client := edit(
 					ctx,
@@ -503,10 +492,10 @@ var _ = Describe("ImEx paths", func() {
 			"Should read a bare name as the top-level channel, and leave a path through "+
 				"a folder unknown, to a viewer who may not see the folder of a kept channel",
 			func(ctx SpecContext) {
-				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
+				name, folder := channeltestutil.UniqueChannelName(), uniqueFolder()
 				kept := createIn(ctx, folder, name)
 				top := channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Float64T,
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
@@ -552,8 +541,8 @@ var _ = Describe("ImEx paths", func() {
 			refused func(arc.Key) func(resource.ID) bool,
 		) {
 			name := channeltestutil.UniqueChannelName()
-			kept := createIn(ctx, rawPlace(), name)
-			text := rawRead(name)
+			kept := createIn(ctx, uniqueFolder(), name)
+			text := keptRead(name)
 			b := importText(ctx, 4, "arc", "paths", text)
 			Expect(b.Reads).To(Equal([]channel.Key{kept.Key()}))
 			createIn(ctx, "", name)
@@ -606,7 +595,7 @@ var _ = Describe("ImEx paths", func() {
 
 		It("Should rename the channel of a quoted path in stored text, and leave the "+
 			"edit of the text to the Core", func(ctx SpecContext) {
-			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+			name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 			ch := createIn(ctx, place, name)
 			text := "func f() f32 { return '" + place + "." + name + "' }"
 			b := importText(ctx, versions.PathVersion, "arc", "paths", text)
@@ -634,13 +623,13 @@ var _ = Describe("ImEx paths", func() {
 			"an automation, and place it in the editor of the module", func(
 			ctx SpecContext,
 		) {
-			name, place := channeltestutil.UniqueChannelName(), rawPlace()
+			name, place := channeltestutil.UniqueChannelName(), uniqueFolder()
 			createIn(ctx, place, name)
 			module := "m_" + strings.ToLower(rand.Text())
-			moduleText := "export " + rawRead(name)
+			moduleText := "export " + keptRead(name)
 			m := importText(ctx, 4, "arc-module", module, moduleText)
 			createIn(ctx, "", name)
-			raw := "import " + module + "\n\nfunc g() str { return " + module + ".f() }"
+			raw := "import " + module + "\n\nfunc g() f32 { return " + module + ".f() }"
 			a := newAutomation(arc.Base{
 				Name:   "uses_" + module,
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
@@ -663,14 +652,14 @@ var _ = Describe("ImEx paths", func() {
 			)
 			Expect(editor.Diagnostics()).To(ConsistOf(SatisfyAll(
 				guardText,
-				HaveField("Range", at(33, 33+len(name))),
+				HaveField("Range", at(27, 27+len(name))),
 			)))
 		})
 
 		Context("Calculation", func() {
 			// keep creates a calculation that reads the top-level channel of a name and
-			// keeps a channel of the name in a folder with a space. It returns
-			// the calculation, its expression, and the kept channel.
+			// keeps a channel of the name in a folder. It returns the
+			// calculation, its expression, and the kept channel.
 			keep := func(
 				ctx SpecContext,
 			) (calculation.Calculation, string, channel.Channel) {
@@ -684,10 +673,10 @@ var _ = Describe("ImEx paths", func() {
 				createIn(ctx, "", name)
 				expression := "return " + name + " * 2"
 				output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
-					Name:       channeltestutil.UniqueChannelName(),
+					Handle:     channeltestutil.UniqueChannelName(),
 					Expression: expression,
 				}))
-				kept := createIn(ctx, "Stand "+rand.Text(), name)
+				kept := createIn(ctx, uniqueFolder(), name)
 				calc := MustSucceed(calculations.CalculationOf(ctx, output.Key()))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return calculationSvc.NewWriter(tx).
@@ -713,10 +702,10 @@ var _ = Describe("ImEx paths", func() {
 					)
 					Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
 						WithTransform(DiagnosticMessage, HavePrefix(
-							`"`+kept.Name+`" now reads a channel that is not in a folder, `+
-								`but it read channel "Stand `,
+							`"`+kept.Handle+`" now reads a channel that is not in a folder, `+
+								`but it read channel "plant_`,
 						)),
-						HaveField("Range", at(7, 7+len(kept.Name))),
+						HaveField("Range", at(7, 7+len(kept.Handle))),
 					)))
 				})
 
@@ -739,7 +728,7 @@ var _ = Describe("ImEx paths", func() {
 
 	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		createIn(ctx, "plant_"+rand.Text(), name)
+		createIn(ctx, uniqueFolder(), name)
 		text := "func f() f32 { return " + name + " }"
 		Expect(
 			rawOf(importText(ctx, versions.PathVersion, "arc", "paths", text)),

@@ -38,6 +38,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// changesHandle reports whether a changes the handle of its channel.
+func changesHandle(a channel.Action) bool {
+	return a.Set != nil && slices.Equal(a.Set.Path, []string{"handle"})
+}
+
 var _ = Describe("Calculation announcements", func() {
 	type batch = actions.Scoped[channel.Key, channel.Action]
 	var (
@@ -88,7 +93,7 @@ var _ = Describe("Calculation announcements", func() {
 			})),
 		}))
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames("sy_channel_action_set")).
+			Where(channel.MatchHandles("sy_channel_action_set")).
 			Entry(&actionCh).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -116,7 +121,7 @@ var _ = Describe("Calculation announcements", func() {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
-				Rename(ctx, witness.Key(), UniqueChannelName(), false)
+				ChangeHandle(ctx, witness.Key(), UniqueChannelName(), false)
 		})).To(Succeed())
 	}
 	// until returns the batches that the stream receives before the rename of witness.
@@ -133,7 +138,7 @@ var _ = Describe("Calculation announcements", func() {
 					Expect(json.Unmarshal(sample, &b)).To(Succeed())
 					if b.Key == witness.Key() && slices.ContainsFunc(
 						b.Actions,
-						func(a channel.Action) bool { return a.Rename != nil },
+						changesHandle,
 					) {
 						return out
 					}
@@ -195,7 +200,7 @@ var _ = Describe("Calculation announcements", func() {
 			Calculation: layer.Calculation,
 		}
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: expression,
 		}))
 	}
@@ -205,7 +210,7 @@ var _ = Describe("Calculation announcements", func() {
 			Value: value,
 		})
 	}
-	double := func(ch channel.Channel) string { return "return " + ch.Name + " * 2" }
+	double := func(ch channel.Channel) string { return "return " + ch.Handle + " * 2" }
 	calcOf := func(ctx SpecContext, output channel.Key) calculation.Calculation {
 		GinkgoHelper()
 		var c calculation.Calculation
@@ -237,7 +242,7 @@ var _ = Describe("Calculation announcements", func() {
 				w := layer.Calculation.NewWriter(tx)
 				hiddenCalc := calculation.Calculation{
 					Output:     open2.Key(),
-					Expression: "return " + secret.Name + " * 3",
+					Expression: "return " + secret.Handle + " * 3",
 				}
 				shownCalc := calculation.Calculation{
 					Output:     open1.Key(),
@@ -250,7 +255,7 @@ var _ = Describe("Calculation announcements", func() {
 					return err
 				}
 				return channelSvc.NewWriter(tx).
-					Rename(ctx, open2.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, open2.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
@@ -259,7 +264,7 @@ var _ = Describe("Calculation announcements", func() {
 			}))
 			Expect(received).To(ContainElement(SatisfyAll(
 				HaveField("Key", open2.Key()),
-				HaveField("Actions", ContainElement(HaveField("Rename", Not(BeNil())))),
+				HaveField("Actions", ContainElement(Satisfy(changesHandle))),
 			)))
 		},
 		SpecTimeout(60*time.Second),
@@ -358,7 +363,7 @@ var _ = Describe("Calculation announcements", func() {
 					ctx,
 					calcOf(ctx, out.Key()).Key,
 					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-						Expression: "return " + secret.Name + " * 4",
+						Expression: "return " + secret.Handle + " * 4",
 					}),
 				); err != nil {
 					return err

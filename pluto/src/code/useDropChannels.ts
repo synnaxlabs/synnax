@@ -41,9 +41,9 @@ const collapsedRange = ({ lineNumber, column }: Monaco.IPosition): Monaco.IRange
   endColumn: column,
 });
 
-// Inserts the names of the channels at the point, which moves with the edits that land
-// while the names load.
-const insertNames = async (
+// Inserts the handles of the channels at the point, which moves with the edits that
+// land while the handles load.
+const insertHandles = async (
   client: Client | null,
   keys: channel.Key[],
   editor: Monaco.editor.ICodeEditor,
@@ -56,7 +56,7 @@ const insertNames = async (
     const channels = await client.channels.lookUp(keys);
     const range = model.isDisposed() ? null : point.getRange(0);
     if (range == null) return;
-    const text = channels.map((ch) => ch.name).join(CHANNEL_SEPARATOR);
+    const text = channels.map((ch) => ch.handle).join(CHANNEL_SEPARATOR);
     const start = range.getStartPosition();
     editor.pushUndoStop();
     editor.executeEdits(HAUL_TYPE, [
@@ -72,8 +72,8 @@ const insertNames = async (
 
 /**
  * @returns props that make an element a drop target for channels. A drop inserts the
- * names of the channels at the editor position under the pointer, as one undo step. It
- * copies the channels, so the drag source keeps them.
+ * handles of the channels at the editor position under the pointer, as one undo step.
+ * It copies the channels, so the drag source keeps them.
  */
 export const useDropChannels = (
   editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>,
@@ -99,7 +99,7 @@ export const useDropChannels = (
         },
       ]);
       handleError(
-        async () => await insertNames(client, keys, editor, model, point),
+        async () => await insertHandles(client, keys, editor, model, point),
         "Failed to insert channels",
       );
       return [];

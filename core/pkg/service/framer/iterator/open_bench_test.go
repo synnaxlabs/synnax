@@ -29,7 +29,7 @@ func BenchmarkOpen(b *testing.B) {
 	channels := make([]channel.Channel, 10_000)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:     fmt.Sprintf("open_%d", i),
+			Handle:   fmt.Sprintf("open_%d", i),
 			DataType: telem.Float32T,
 		}
 	}
@@ -70,7 +70,7 @@ func BenchmarkOpenCalculation(b *testing.B) {
 		env.writeData(b, data, 1)
 		terms := make([]string, 0, n)
 		for _, ch := range data {
-			terms = append(terms, ch.Name)
+			terms = append(terms, ch.Handle)
 		}
 		calc := env.createCalculation(
 			b,

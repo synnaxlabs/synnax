@@ -124,6 +124,8 @@ var hoverDocs = map[string]string{
 		"sub-fields to sort by. On an enum, list the members in order.",
 	"then": "**then** *field*\n\nThe text field that orders records with the same " +
 		"enum member in a sorted index.",
+	"fallback": "**fallback** *field*\n\nThe text field whose value a sorted index " +
+		"holds for a record whose own value is empty.",
 	"output": "**output** *\"path\"*\n\nOutput path for generated code.",
 	"request_output": "**request_output** *\"path\"*\n\nOutput path for a " +
 		"filter's retrieve request and response.",

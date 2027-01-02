@@ -1188,8 +1188,8 @@ var _ = Describe("Output", func() {
 				HaveField("Message", "Input has no value"),
 				HaveField("Description", fmt.Sprintf(
 					"%s has no value yet, so %s has no output.",
-					offset.Name,
-					output.Name,
+					offset.Handle,
+					output.Handle,
 				)),
 			))
 			storeAt(ctx, offset, 5, 0.5)

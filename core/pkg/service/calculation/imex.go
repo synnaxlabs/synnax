@@ -97,7 +97,7 @@ func (s *Service) Export(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return s.envelopeOf(output.Name, file{
+	return s.envelopeOf(output.Handle, file{
 		DataType: output.DataType, Calculation: c, Units: units,
 	})
 }

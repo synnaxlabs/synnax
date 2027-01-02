@@ -436,7 +436,7 @@ describe("range", () => {
         timeRange: start.spanRange(TimeSpan.seconds(10)),
       });
       await r.write(
-        ["time", data.name],
+        ["time", data.handle],
         [[start, start.add(TimeSpan.seconds(1))], new Float32Array([3, 4])],
       );
       const series = await r.read(data.key);

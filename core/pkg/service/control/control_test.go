@@ -31,7 +31,7 @@ import (
 // createChannel creates a virtual channel with the given name.
 func createChannel(ctx SpecContext, name string) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, DataType: telem.Float64T, Virtual: true}
+	ch := channel.Channel{Handle: name, DataType: telem.Float64T, Virtual: true}
 	Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -59,7 +59,7 @@ func openControlStreamer(ctx SpecContext) confluence.Outlet[framer.StreamerRespo
 	GinkgoHelper()
 	var ch channel.Channel
 	Expect(channelSvc.NewRetrieve().
-		Where(channel.MatchNames("sy_control")).
+		Where(channel.MatchHandles("sy_control")).
 		Entry(&ch).
 		Exec(ctx, dist.DB),
 	).To(Succeed())
@@ -115,7 +115,7 @@ var _ = Describe("Control", func() {
 		) {
 			var ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames("sy_control")).
+				Where(channel.MatchHandles("sy_control")).
 				Entry(&ch).
 				Exec(ctx, dist.DB),
 			).To(Succeed())

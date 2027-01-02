@@ -114,7 +114,7 @@ class MySimDAQ(SimDAQ):
             name="my_channel",
             data_type=sy.DataType.FLOAT32,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
     def _run_loop(self) -> None:

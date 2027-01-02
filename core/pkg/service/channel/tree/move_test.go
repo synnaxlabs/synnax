@@ -228,7 +228,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			planned := plan(
 				ctx,
 				[]channel.Key{live.Key()},
@@ -250,7 +250,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			planned := plan(
 				ctx,
 				[]channel.Key{live.Key()},
@@ -263,7 +263,7 @@ var _ = Describe("Move", func() {
 		It("Should fail with the error of Allowed", func(ctx SpecContext) {
 			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			failed := errors.New("cannot check")
 			Expect(
 				e.plan(
@@ -282,10 +282,10 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			planned := plan(ctx, []channel.Key{live.Key()}, &g, impact.PlanOptions{})
 			Expect(planned.Entries).To(Equal([]impact.Entry{
-				deleteOf(dead, g.Name+"."+dead.Name),
+				deleteOf(dead, g.Name+"."+dead.Handle),
 				retargetOf(p, impact.EffectRetarget),
 			}))
 			Expect(planned.Kept).To(BeEquivalentTo(1))
@@ -305,8 +305,8 @@ var _ = Describe("Move", func() {
 			p := show(ctx, a.Key(), b.Key())
 			del(ctx, a.Key())
 			del(ctx, b.Key())
-			liveA := e.createChannel(ctx, a.Name, nil)
-			liveB := e.createChannel(ctx, b.Name, nil)
+			liveA := e.createChannel(ctx, a.Handle, nil)
+			liveB := e.createChannel(ctx, b.Handle, nil)
 			planned := plan(
 				ctx,
 				[]channel.Key{liveA.Key(), liveB.Key()},
@@ -314,8 +314,8 @@ var _ = Describe("Move", func() {
 				impact.PlanOptions{},
 			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
-				deleteOf(a, g.Name+"."+a.Name),
-				deleteOf(b, g.Name+"."+b.Name),
+				deleteOf(a, g.Name+"."+a.Handle),
+				deleteOf(b, g.Name+"."+b.Handle),
 				retargetOf(p, impact.EffectRetarget),
 			}))
 			Expect(planned.Kept).To(BeZero())
@@ -326,7 +326,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			keys := []channel.Key{live.Key()}
 			byDefault := plan(ctx, keys, &g, impact.PlanOptions{})
 			kept := plan(ctx, keys, &g, impact.PlanOptions{
@@ -341,7 +341,7 @@ var _ = Describe("Move", func() {
 			func(ctx SpecContext, pick impact.Effect, message string) {
 				g := e.createFolder(ctx, nil)
 				dead, p, _ := deletedAt(ctx, &g)
-				live := e.createChannel(ctx, dead.Name, nil)
+				live := e.createChannel(ctx, dead.Handle, nil)
 				Expect(
 					e.plan(
 						ctx,
@@ -373,7 +373,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			tombstone := channel.ResourceID(dead.Key())
 			Expect(
 				e.plan(
@@ -406,10 +406,10 @@ var _ = Describe("Move", func() {
 
 		It("Should list the heal of a move out of any folder", func(ctx SpecContext) {
 			dead, p, _ := deletedAt(ctx, nil)
-			live := e.createChannel(ctx, dead.Name, new(e.createFolder(ctx, nil)))
+			live := e.createChannel(ctx, dead.Handle, new(e.createFolder(ctx, nil)))
 			planned := plan(ctx, []channel.Key{live.Key()}, nil, impact.PlanOptions{})
 			Expect(planned.Entries).To(Equal([]impact.Entry{
-				deleteOf(dead, dead.Name),
+				deleteOf(dead, dead.Handle),
 				retargetOf(p, impact.EffectRetarget),
 			}))
 			Expect(planned.Records).To(Equal([]resource.ID{
@@ -424,7 +424,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, p, b := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			keys := []channel.Key{live.Key()}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			applied := MustSucceed(move(ctx, keys, &g, impact.ApplyOptions{
@@ -449,8 +449,8 @@ var _ = Describe("Move", func() {
 			other := e.createChannel(ctx, UniqueChannelName(), &g)
 			q := show(ctx, other.Key())
 			del(ctx, other.Key())
-			live := e.createChannel(ctx, dead.Name, nil)
-			liveOther := e.createChannel(ctx, other.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
+			liveOther := e.createChannel(ctx, other.Handle, nil)
 			keys := []channel.Key{live.Key(), liveOther.Key()}
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{Picks: picks})
@@ -469,7 +469,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			keys := []channel.Key{live.Key()}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			later := show(ctx, dead.Key())
@@ -501,7 +501,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			applied := MustSucceed(move(
 				ctx,
 				[]channel.Key{live.Key()},
@@ -520,7 +520,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			keys := []channel.Key{live.Key()}
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{Picks: picks})
@@ -559,14 +559,14 @@ var _ = Describe("Move", func() {
 			planned := MustSucceed(
 				e.plan(
 					ctx,
-					e.svc.Rename(live.Key(), dead.Name),
+					e.svc.ChangeHandle(live.Key(), dead.Handle),
 					impact.PlanOptions{Allowed: panelsOnly},
 				),
 			)
 			Expect(planned.Kept).To(BeZero())
 			applied := MustSucceed(e.apply(
 				ctx,
-				e.svc.Rename(live.Key(), dead.Name),
+				e.svc.ChangeHandle(live.Key(), dead.Handle),
 				impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
 			))
 			Expect(applied.Kept).To(BeZero())
@@ -579,10 +579,14 @@ var _ = Describe("Move", func() {
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			planned := MustSucceed(
-				e.plan(ctx, e.svc.Rename(live.Key(), dead.Name), impact.PlanOptions{}),
+				e.plan(
+					ctx,
+					e.svc.ChangeHandle(live.Key(), dead.Handle),
+					impact.PlanOptions{},
+				),
 			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
-				deleteOf(dead, g.Name+"."+dead.Name),
+				deleteOf(dead, g.Name+"."+dead.Handle),
 				retargetOf(p, impact.EffectRetarget),
 			}))
 			Expect(planned.Kept).To(BeEquivalentTo(1))
@@ -599,7 +603,7 @@ var _ = Describe("Move", func() {
 			planned := MustSucceed(
 				e.plan(
 					ctx,
-					e.svc.Rename(live.Key(), UniqueChannelName()),
+					e.svc.ChangeHandle(live.Key(), UniqueChannelName()),
 					impact.PlanOptions{},
 				),
 			)
@@ -612,7 +616,11 @@ var _ = Describe("Move", func() {
 			tokenOf := func(name string) string {
 				GinkgoHelper()
 				return MustSucceed(
-					e.plan(ctx, e.svc.Rename(live.Key(), name), impact.PlanOptions{}),
+					e.plan(
+						ctx,
+						e.svc.ChangeHandle(live.Key(), name),
+						impact.PlanOptions{},
+					),
 				).Token
 			}
 			first, second := UniqueChannelName(), UniqueChannelName()
@@ -624,11 +632,15 @@ var _ = Describe("Move", func() {
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			Expect(
-				e.plan(ctx, e.svc.Rename(live.Key(), dead.Name), impact.PlanOptions{
-					Picks: map[resource.ID]impact.Effect{
-						panelID(p): impact.EffectDelete,
+				e.plan(
+					ctx,
+					e.svc.ChangeHandle(live.Key(), dead.Handle),
+					impact.PlanOptions{
+						Picks: map[resource.ID]impact.Effect{
+							panelID(p): impact.EffectDelete,
+						},
 					},
-				}),
+				),
 			).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -644,7 +656,7 @@ var _ = Describe("Move", func() {
 			name string,
 			opts impact.ApplyOptions,
 		) (impact.Plan, error) {
-			return e.apply(ctx, e.svc.Rename(k, name), opts)
+			return e.apply(ctx, e.svc.ChangeHandle(k, name), opts)
 		}
 		nameOf := func(ctx SpecContext, k channel.Key) string {
 			GinkgoHelper()
@@ -653,7 +665,7 @@ var _ = Describe("Move", func() {
 				Where(channel.MatchKeys(k)).
 				Entry(&ch).
 				Exec(ctx, e.db)).To(Succeed())
-			return ch.Name
+			return ch.Handle
 		}
 
 		It("Should rename the channel and heal as the plan lists", func(
@@ -663,15 +675,19 @@ var _ = Describe("Move", func() {
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			planned := MustSucceed(
-				e.plan(ctx, e.svc.Rename(live.Key(), dead.Name), impact.PlanOptions{}),
+				e.plan(
+					ctx,
+					e.svc.ChangeHandle(live.Key(), dead.Handle),
+					impact.PlanOptions{},
+				),
 			)
 			applied := MustSucceed(
-				rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{
+				rename(ctx, live.Key(), dead.Handle, impact.ApplyOptions{
 					Token: planned.Token,
 				}),
 			)
 			Expect(applied).To(Equal(planned))
-			Expect(nameOf(ctx, live.Key())).To(Equal(dead.Name))
+			Expect(nameOf(ctx, live.Key())).To(Equal(dead.Handle))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
 		})
@@ -686,11 +702,11 @@ var _ = Describe("Move", func() {
 			planned := MustSucceed(
 				e.plan(
 					ctx,
-					e.svc.Rename(live.Key(), dead.Name),
+					e.svc.ChangeHandle(live.Key(), dead.Handle),
 					impact.PlanOptions{Picks: picks},
 				),
 			)
-			MustSucceed(rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{
+			MustSucceed(rename(ctx, live.Key(), dead.Handle, impact.ApplyOptions{
 				Token: planned.Token,
 				Picks: picks,
 			}))
@@ -705,7 +721,7 @@ var _ = Describe("Move", func() {
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			applied := MustSucceed(
-				rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{}),
+				rename(ctx, live.Key(), dead.Handle, impact.ApplyOptions{}),
 			)
 			Expect(applied).To(Equal(impact.Plan{Records: []resource.ID{
 				channel.ResourceID(live.Key()),
@@ -723,7 +739,7 @@ var _ = Describe("Move", func() {
 			planned := MustSucceed(
 				e.plan(
 					ctx,
-					e.svc.Rename(live.Key(), dead.Name),
+					e.svc.ChangeHandle(live.Key(), dead.Handle),
 					impact.PlanOptions{Picks: picks},
 				),
 			)
@@ -731,7 +747,7 @@ var _ = Describe("Move", func() {
 			applied := MustSucceed(rename(
 				ctx,
 				live.Key(),
-				dead.Name,
+				dead.Handle,
 				impact.ApplyOptions{Picks: picks},
 			))
 			Expect(applied).To(Equal(planned))
@@ -746,7 +762,7 @@ var _ = Describe("Move", func() {
 			)
 			edits := []channel.Action{
 				channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"description"},
+					Path:  []string{"name"},
 					Value: "Inlet pressure",
 				}),
 				channel.NewSetAction(channel.SetPayload{
@@ -760,7 +776,9 @@ var _ = Describe("Move", func() {
 				acts ...channel.Action,
 			) error {
 				_, err := e.apply(
-					ctx, e.svc.Rename(live.Key(), name, acts...), impact.ApplyOptions{},
+					ctx,
+					e.svc.ChangeHandle(live.Key(), name, acts...),
+					impact.ApplyOptions{},
 				)
 				return err
 			}
@@ -784,8 +802,8 @@ var _ = Describe("Move", func() {
 				name := UniqueChannelName()
 				Expect(renameAndEdit(ctx, name, edits...)).To(Succeed())
 				want := live
-				want.Name = name
-				want.Description = "Inlet pressure"
+				want.Handle = name
+				want.Name = "Inlet pressure"
 				want.DataType = telem.Float64T
 				Expect(read(ctx)).To(Equal(want))
 			})
@@ -809,15 +827,15 @@ var _ = Describe("Move", func() {
 				ctx SpecContext,
 			) {
 				taken := e.createChannel(ctx, UniqueChannelName(), &folder)
-				Expect(renameAndEdit(ctx, taken.Name, edits...)).
+				Expect(renameAndEdit(ctx, taken.Handle, edits...)).
 					To(MatchError(validate.ErrValidation))
 				Expect(read(ctx)).To(Equal(live))
 			})
 		})
 
-		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
+		It("Should refuse a new handle for a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -831,9 +849,11 @@ var _ = Describe("Move", func() {
 				impact.ApplyOptions{},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("can't rename built-in channel")),
+				MatchError(
+					ContainSubstring("cannot change the handle of built-in channel"),
+				),
 			))
-			Expect(nameOf(ctx, builtin.Key())).To(Equal(builtin.Name))
+			Expect(nameOf(ctx, builtin.Key())).To(Equal(builtin.Handle))
 		})
 
 		It("Should refuse a name that another channel holds", func(ctx SpecContext) {
@@ -842,10 +862,10 @@ var _ = Describe("Move", func() {
 			Expect(rename(
 				ctx,
 				live.Key(),
-				other.Name,
+				other.Handle,
 				impact.ApplyOptions{},
 			)).Error().To(MatchError(validate.ErrValidation))
-			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+			Expect(nameOf(ctx, live.Key())).To(Equal(live.Handle))
 		})
 
 		Describe("The plan of a refused name", func() {
@@ -854,7 +874,7 @@ var _ = Describe("Move", func() {
 				key channel.Key,
 				name string,
 			) (impact.Plan, error) {
-				return e.plan(ctx, e.svc.Rename(key, name), impact.PlanOptions{})
+				return e.plan(ctx, e.svc.ChangeHandle(key, name), impact.PlanOptions{})
 			}
 
 			It("Should refuse a name that another channel holds", func(
@@ -862,9 +882,9 @@ var _ = Describe("Move", func() {
 			) {
 				other := e.createChannel(ctx, UniqueChannelName(), nil)
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				Expect(planRename(ctx, live.Key(), other.Name)).Error().To(
+				Expect(planRename(ctx, live.Key(), other.Handle)).Error().To(
 					MatchError(
-						"0.name: a channel named " + other.Name + " already exists",
+						"0.handle: a channel with the handle " + other.Handle + " already exists",
 					),
 				)
 			})
@@ -877,7 +897,7 @@ var _ = Describe("Move", func() {
 				live := e.createChannel(ctx, UniqueChannelName(), &parent)
 				Expect(planRename(ctx, live.Key(), holder.Name)).Error().To(
 					MatchError(
-						"0.name: a group named " + holder.Name +
+						"0.handle: a group with the handle " + holder.Name +
 							" already exists in the same group",
 					),
 				)
@@ -891,7 +911,7 @@ var _ = Describe("Move", func() {
 
 			It("Should plan the name that the channel holds", func(ctx SpecContext) {
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				MustSucceed(planRename(ctx, live.Key(), live.Name))
+				MustSucceed(planRename(ctx, live.Key(), live.Handle))
 			})
 
 			It("Should plan a name that a channel in another folder holds", func(
@@ -900,7 +920,7 @@ var _ = Describe("Move", func() {
 				g := e.createFolder(ctx, nil)
 				other := e.createChannel(ctx, UniqueChannelName(), &g)
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				MustSucceed(planRename(ctx, live.Key(), other.Name))
+				MustSucceed(planRename(ctx, live.Key(), other.Handle))
 			})
 		})
 	})
@@ -925,7 +945,7 @@ var _ = Describe("Move", func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := e.createChannel(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Handle, nil)
 			dispatch(ctx, live.Key(), setGroup(g))
 			Expect(groupOf(ctx, live.Key())).To(Equal(&g.Key))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
@@ -938,9 +958,13 @@ var _ = Describe("Move", func() {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
-			dispatch(ctx, live.Key(), channel.NewRenameAction(
-				channel.RenamePayload{Name: dead.Name},
-			))
+			dispatch(
+				ctx,
+				live.Key(),
+				channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: dead.Handle},
+				),
+			)
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
 		})
@@ -951,7 +975,7 @@ var _ = Describe("Move", func() {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
-			e.renameChannel(ctx, live.Key(), dead.Name)
+			e.renameChannel(ctx, live.Key(), dead.Handle)
 			dispatch(ctx, live.Key(), setGroup(g))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())
@@ -972,29 +996,29 @@ var _ = Describe("Move", func() {
 			}
 			return refused
 		}
-		nameOf := func(ctx SpecContext, k channel.Key) string {
+		handleOf := func(ctx SpecContext, k channel.Key) string {
 			GinkgoHelper()
 			var ch channel.Channel
 			Expect(e.channels.NewRetrieve().
 				Where(channel.MatchKeys(k)).
 				Entry(&ch).
 				Exec(ctx, e.db)).To(Succeed())
-			return ch.Name
+			return ch.Handle
 		}
 
-		It("Should give each channel its folder and its name", func(ctx SpecContext) {
+		It("Should give each channel its folder and its handle", func(ctx SpecContext) {
 			from, to := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
 			moved := e.createChannel(ctx, UniqueChannelName(), &from)
 			top := e.createChannel(ctx, UniqueChannelName(), &from)
-			names := []string{UniqueChannelName(), UniqueChannelName()}
+			handles := []string{UniqueChannelName(), UniqueChannelName()}
 			Expect(place(ctx, map[channel.Key]tree.Placement{
-				moved.Key(): {Group: &to.Key, Name: names[0]},
-				top.Key():   {Name: names[1]},
+				moved.Key(): {Group: &to.Key, Handle: handles[0]},
+				top.Key():   {Handle: handles[1]},
 			})).To(BeEmpty())
 			Expect(groupOf(ctx, moved.Key())).To(Equal(&to.Key))
-			Expect(nameOf(ctx, moved.Key())).To(Equal(names[0]))
+			Expect(handleOf(ctx, moved.Key())).To(Equal(handles[0]))
 			Expect(groupOf(ctx, top.Key())).To(BeNil())
-			Expect(nameOf(ctx, top.Key())).To(Equal(names[1]))
+			Expect(handleOf(ctx, top.Key())).To(Equal(handles[1]))
 		})
 
 		It("Should heal the tombstone at a new place", func(ctx SpecContext) {
@@ -1002,7 +1026,7 @@ var _ = Describe("Move", func() {
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), nil)
 			Expect(place(ctx, map[channel.Key]tree.Placement{
-				live.Key(): {Group: &g.Key, Name: dead.Name},
+				live.Key(): {Group: &g.Key, Handle: dead.Handle},
 			})).To(BeEmpty())
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
@@ -1021,22 +1045,22 @@ var _ = Describe("Move", func() {
 				return e.groups.NewWriter(tx).Delete(ctx, gone.Key)
 			})).To(Succeed())
 			Expect(place(ctx, map[channel.Key]tree.Placement{
-				free.Key():  {Group: &g.Key, Name: UniqueChannelName()},
-				taken.Key(): {Group: &g.Key, Name: holder.Name},
-				lost.Key():  {Group: &gone.Key, Name: lost.Name},
+				free.Key():  {Group: &g.Key, Handle: UniqueChannelName()},
+				taken.Key(): {Group: &g.Key, Handle: holder.Handle},
+				lost.Key():  {Group: &gone.Key, Handle: lost.Handle},
 			})).To(SatisfyAll(
 				HaveLen(2),
 				HaveKeyWithValue(taken.Key(), MatchError(validate.ErrValidation)),
 				HaveKeyWithValue(lost.Key(), MatchError(validate.ErrValidation)),
 			))
-			Expect(nameOf(ctx, free.Key())).To(Equal(free.Name))
+			Expect(handleOf(ctx, free.Key())).To(Equal(free.Handle))
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
 			tx := e.db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 			Expect(e.svc.Place(ctx, tx, map[channel.Key]tree.Placement{
-				distchannel.NewKey(1, 9999): {Name: "gone"},
+				distchannel.NewKey(1, 9999): {Handle: "gone"},
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -1048,7 +1072,7 @@ var _ = Describe("Move", func() {
 			parent := e.createFolder(ctx, nil)
 			f := e.createFolder(ctx, &parent)
 			dead, _, _ := deletedAt(ctx, &parent)
-			e.createChannel(ctx, dead.Name, &f)
+			e.createChannel(ctx, dead.Handle, &f)
 			keys := []group.Key{f.Key}
 			planned := MustSucceed(e.svc.PlanUngroup(ctx, e.db, keys, nil, panelsOnly))
 			Expect(planned.Kept).To(BeZero())
@@ -1073,12 +1097,12 @@ var _ = Describe("Move", func() {
 			parent := e.createFolder(ctx, nil)
 			f := e.createFolder(ctx, &parent)
 			dead, p, _ := deletedAt(ctx, &parent)
-			live := e.createChannel(ctx, dead.Name, &f)
+			live := e.createChannel(ctx, dead.Handle, &f)
 			planned := MustSucceed(
 				e.svc.PlanUngroup(ctx, e.db, []group.Key{f.Key}, nil, nil),
 			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
-				deleteOf(dead, parent.Name+"."+dead.Name),
+				deleteOf(dead, parent.Name+"."+dead.Handle),
 				{Record: panelID(p), Effect: impact.EffectRetarget},
 			}))
 			Expect(planned.Kept).To(BeEquivalentTo(1))

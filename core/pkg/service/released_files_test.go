@@ -80,14 +80,14 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			for key := first; key <= last; key++ {
 				ch := channel.Channel{
 					RawKey:   key,
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
 				if err := w.Set(ctx, &ch); err != nil {
 					return err
 				}
-				names[key] = ch.Name
+				names[key] = ch.Handle
 			}
 			return nil
 		})).To(Succeed())

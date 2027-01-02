@@ -56,7 +56,7 @@ var _ = Describe("DiskUsage", func() {
 		empty := createStored(ctx, telem.Int64T)
 		usage := MustSucceed(apiSvc.DiskUsage(rootCtx(ctx), apiframer.DiskUsageRequest{
 			Keys:  channel.Keys{empty.Key(), byName.Key(), byKey.Key()},
-			Names: []string{byName.Name},
+			Names: []string{byName.Handle},
 		}))
 		Expect(keysOf(usage)).To(Equal(
 			channel.Keys{byKey.Key(), byName.Key(), empty.Key()},
@@ -164,7 +164,7 @@ var _ = Describe("DiskUsage", func() {
 		Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
 			To(Succeed())
 		missing := uuid.New()
-		req := apiframer.DiskUsageRequest{Names: []string{ch.Name}, Project: &missing}
+		req := apiframer.DiskUsageRequest{Names: []string{ch.Handle}, Project: &missing}
 		Expect(apiSvc.DiskUsage(rootCtx(ctx), req)).Error().To(And(
 			MatchError(query.ErrNotFound),
 			MatchError("project "+missing.String()+" not found"),

@@ -41,9 +41,9 @@ describe("Reader", () => {
     it("should read channels by name in the order given, each with its own times", async () => {
       const a = await createSamples(0, 1, 3, 4);
       const b = await createSamples(2, 4);
-      const csv = await client.readCSV(timeRange(0, 10), [b.name, a.name]);
+      const csv = await client.readCSV(timeRange(0, 10), [b.handle, a.handle]);
       expect(await new Response(csv).text()).toBe(
-        `time,${b.name},${a.name}\n` +
+        `time,${b.handle},${a.handle}\n` +
           "0,,0\n" +
           "1000000001,,1\n" +
           "2000000002,2,\n" +
@@ -67,10 +67,10 @@ describe("Reader", () => {
       ],
       ["only the header when there are no samples", timeRange(20, 30), {}, []],
     ])("should read %s", async (_, tr, opts, expected) => {
-      const { key, name } = await createSamples(1, 2, 3, 4, 5, 6, 7, 8);
+      const { key, handle } = await createSamples(1, 2, 3, 4, 5, 6, 7, 8);
       const csv = await client.readCSV(tr, [key], opts);
       expect(await new Response(csv).text()).toBe(
-        [`time,${name}`, ...expected.map((s) => `${stamp(s)},${s}`), ""].join("\n"),
+        [`time,${handle}`, ...expected.map((s) => `${stamp(s)},${s}`), ""].join("\n"),
       );
     });
 
@@ -87,9 +87,11 @@ describe("Reader", () => {
         [stamp(i), ...channels.map((_, j) => (i === j ? i : ""))].join(","),
       );
       expect(await new Response(csv).text()).toBe(
-        [["time", ...channels.map(({ name }) => name)].join(","), ...lines, ""].join(
-          "\n",
-        ),
+        [
+          ["time", ...channels.map(({ handle }) => handle)].join(","),
+          ...lines,
+          "",
+        ].join("\n"),
       );
     });
 
@@ -108,7 +110,7 @@ describe("Reader", () => {
       ]);
       const lines = (await new Response(csv).text()).split("\n");
       const expected = [
-        `time,${dense.name},${sparse.name}`,
+        `time,${dense.handle},${sparse.handle}`,
         ...Array.from({ length: COUNT }, (_, i) => {
           const s = i + 1;
           return `${stamp(s)},${s},${s % STEP === 0 ? s : ""}`;
@@ -124,11 +126,11 @@ describe("Reader", () => {
 
   describe("TDMS", () => {
     it("should read the channels in the time group of a TDMS file", async () => {
-      const { key, name } = await createSamples(1, 2);
+      const { key, handle } = await createSamples(1, 2);
       const tdms = await client.readTDMS(timeRange(0, 10), [key]);
       const file = await new Response(tdms).text();
       expect(file.startsWith("TDSm")).toBe(true);
-      expect(file).toContain(`/'time'/'${name}'`);
+      expect(file).toContain(`/'time'/'${handle}'`);
     });
   });
 

@@ -22,12 +22,12 @@ it("should run an Arc program on the Core", async () => {
   ]);
   const arc = await runArc({
     name: id.create(),
-    text: `${input.name} -> ${output.name}`,
+    text: `${input.handle} -> ${output.handle}`,
     ...testCoreAddress(),
   });
   const streamer = await client.openStreamer([output.key]);
   try {
-    await send(client, { [input.name]: 12 });
+    await send(client, { [input.handle]: 12 });
     expect((await streamer.read()).get(output.key).at(-1)).toEqual(12);
   } finally {
     streamer.close();

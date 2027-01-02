@@ -78,13 +78,13 @@ var _ = Describe(
 				return groups.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
 			base = channel.Channel{
-				Name:     "path_base",
+				Handle:   "path_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 				Group:    &g.Key,
 			}
 			top = channel.Channel{
-				Name:     "path_top",
+				Handle:   "path_top",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -103,7 +103,7 @@ var _ = Describe(
 				out := MustSucceed(creator.Create(
 					ctx,
 					calctestutil.Calculation{
-						Name:       name,
+						Handle:     name,
 						DataType:   telem.Int64T,
 						Expression: "return " + ref + " * 2",
 					},
@@ -133,7 +133,7 @@ var _ = Describe(
 					return groups.NewWriter(tx).Create(ctx, &g)
 				})).To(Succeed())
 				inf := channel.Channel{
-					Name:     "inf",
+					Handle:   "inf",
 					DataType: telem.Float64T,
 					Virtual:  true,
 					Group:    &g.Key,
@@ -144,7 +144,7 @@ var _ = Describe(
 				out := MustSucceed(creator.Create(
 					ctx,
 					calctestutil.Calculation{
-						Name:       "by_math_path",
+						Handle:     "by_math_path",
 						DataType:   telem.Float64T,
 						Expression: "return math.inf * 2.0",
 					},

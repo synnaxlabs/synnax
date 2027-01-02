@@ -35,9 +35,9 @@ var _ = Describe("A channel whose calculation keeps the time of another one", fu
 		timestamps = func(expression string) string {
 			GinkgoHelper()
 			return MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
-				Name:       channeltestutil.UniqueChannelName(),
+				Handle:     channeltestutil.UniqueChannelName(),
 				Expression: expression,
-			})).Name
+			})).Handle
 		}
 		kept = timestamps("return time.of(" + data + ")")
 		stamp = timestamps("return " + kept)

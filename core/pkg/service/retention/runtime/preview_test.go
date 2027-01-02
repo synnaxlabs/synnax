@@ -189,7 +189,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true,
+				Handle: UniqueChannelName(), DataType: telem.Int64T, Virtual: true,
 			}
 			f.write(ctx, func(tx gorp.Tx) error {
 				return f.services.Channel.NewWriter(tx).Create(ctx, &ch)

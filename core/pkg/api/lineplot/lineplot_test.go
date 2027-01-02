@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,7 +40,7 @@ import (
 func plotChannel(ctx SpecContext) (channel.Channel, apilineplot.CreateRequest) {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     "plotted_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+		Handle:   "plotted_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
 		DataType: telem.Float64T,
 		Virtual:  true,
 	}
@@ -298,6 +298,12 @@ var _ = Describe("Dispatch", func() {
 			HaveField("Key", lp.Key),
 			HaveField("DispatchKey", "dk-dispatch"),
 			HaveField("Actions", []lineplot.Action{rename()}),
+		), SatisfyAll(
+			HaveField("Key", lp.Key),
+			HaveField("DispatchKey", ""),
+			HaveField("Actions", ConsistOf(
+				HaveField("Set.Path", []string{"handle"}),
+			)),
 		)))
 	})
 })

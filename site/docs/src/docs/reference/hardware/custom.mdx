@@ -118,7 +118,7 @@ client = sy.Synnax()
 client.channels.create(
     name="arduino_value",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 device = serial.Serial(PORT, 9600)
@@ -147,7 +147,7 @@ const client = new Synnax();
 
 await client.channels.create(
   { name: "arduino_value", dataType: DataType.FLOAT32 },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 const device = new SerialPort({ path: PORT, baudRate: 9600 });
@@ -169,8 +169,8 @@ try {
 </Client.Tabs>
 
 The script skips a line that is not a number. The first line after the port opens can be
-incomplete. With `retrieve_if_name_exists` (`retrieveIfNameExists` in TypeScript), the
-script uses the existing channels when you run it again. For more about writers, see
+incomplete. With `retrieve_if_exists` (`retrieveIfExists` in TypeScript), the script
+uses the existing channels when you run it again. For more about writers, see
 [Write data](/reference/client/write-data).
 
 ### <Step step={3} level="h3">Plot the values</Step>
@@ -236,7 +236,7 @@ client.channels.create(
     name="arduino_command",
     data_type=sy.DataType.UINT8,
     virtual=True,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 device = serial.Serial(PORT, 9600)
@@ -260,7 +260,7 @@ const client = new Synnax();
 
 await client.channels.create(
   { name: "arduino_command", dataType: DataType.UINT8, virtual: true },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 const device = new SerialPort({ path: PORT, baudRate: 9600 });
@@ -359,17 +359,17 @@ client.channels.create(
     name="arduino_command",
     data_type=sy.DataType.UINT8,
     virtual=True,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 client.channels.create(
     name="arduino_state",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 client.channels.create(
     name="arduino_value",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 device = serial.Serial(PORT, 9600)
@@ -408,14 +408,14 @@ const client = new Synnax();
 
 await client.channels.create(
   { name: "arduino_command", dataType: DataType.UINT8, virtual: true },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 await client.channels.create(
   [
     { name: "arduino_state", dataType: DataType.UINT8 },
     { name: "arduino_value", dataType: DataType.FLOAT32 },
   ],
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 const device = new SerialPort({ path: PORT, baudRate: 9600 });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -324,9 +324,9 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       ).toBeTruthy();
       expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
       expect(screen.queryByText("Failed to create calculated channel")).toBeNull();
-      expect(await client.channels.retrieve({ where: { name: { eq: name } } })).toEqual(
-        [],
-      );
+      expect(
+        await client.channels.retrieve({ where: { handle: { eq: name } } }),
+      ).toEqual([]);
     });
   });
 
@@ -401,7 +401,9 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       await typeExpression("return 1");
       await pressCreate();
       return await waitFor(async () => {
-        const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+        const [ch] = await client.channels.retrieve({
+          where: { handle: { eq: name } },
+        });
         if (ch == null) throw new Error("the channel does not exist yet");
         return ch;
       });
@@ -443,7 +445,7 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
 
     /** @returns the folder of the channel of the name, wherever the channel is. */
     const folderOf = async (name: string): Promise<group.Key | undefined> => {
-      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      const [ch] = await client.channels.retrieve({ where: { handle: { eq: name } } });
       return ch.group;
     };
 
@@ -458,7 +460,9 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       });
       await pressCreate();
       await waitFor(async () => {
-        const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+        const [ch] = await client.channels.retrieve({
+          where: { handle: { eq: name } },
+        });
         expect(ch.group).toEqual(folder.key);
         expect(ch.description).toBe("Twice the source");
       });

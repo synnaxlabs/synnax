@@ -423,15 +423,15 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				}
 			}
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(stampsAt(ctx, n, l, "Stand A.clock_extra")).
+			Expect(stampsAt(ctx, n, l, "stand_a.clock_extra")).
 				To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
-			Expect(stampsAt(ctx, n, l, "Stand B.clock_extra")).
+			Expect(stampsAt(ctx, n, l, "stand_b.clock_extra")).
 				To(Equal([]telem.TimeStamp{2 * telem.SecondTS}))
 			retired := MustSucceed(channel.RetiredClocks(ctx, n.DB))
-			for i, stand := range stands {
+			for i, folder := range []string{"stand_a", "stand_b"} {
 				var extra channel.Channel
 				Expect(l.Channel.NewRetrieve().
-					Where(channel.MatchPaths(stand.Name+".clock_extra")).
+					Where(channel.MatchPaths(folder+".clock_extra")).
 					Entry(&extra).
 					Exec(ctx, n.DB)).To(Succeed())
 				Expect(retired[clocks[i]].Extra).To(HaveValue(Equal(extra.Key())))
@@ -1009,7 +1009,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			)))
 			channels := channelsOf(ctx, first)
 			Expect(channels).To(ContainElement(SatisfyAll(
-				HaveField("Name", "daq_time_2"),
+				HaveField("Handle", "daq_time_2"),
 				HaveField("RawKey", daqTime.Key()),
 			)))
 			Expect(first.Close(ctx)).To(Succeed())
@@ -1062,7 +1062,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			reader := storeArcV062(ctx, n, "daq_time_extra -> stamp_in")
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(channelsOf(ctx, l)).To(ContainElement(SatisfyAll(
-				HaveField("Name", "daq_time_extra_3"),
+				HaveField("Handle", "daq_time_extra_3"),
 				HaveField("RawKey", daqTime.Key()),
 			)))
 			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_extra_3 -> stamp_in"))

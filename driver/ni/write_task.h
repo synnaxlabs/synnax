@@ -141,7 +141,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             }
             const auto it = this->channels.find(c.key);
             if (it == this->channels.end()) continue;
-            it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_name = synnax::channel::display_name(c);
             it->second->cmd_ch_unit = common::unit_of(c);
             if (const auto &scale = it->second->scale; scale.has_value())
                 scaled.push_back({c, *scale, it->second->range()});

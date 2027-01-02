@@ -74,7 +74,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		dt telem.DataType,
 	) *channel.Channel {
 		GinkgoHelper()
-		return create(ctx, channel.Channel{Name: name, Virtual: true, DataType: dt})
+		return create(ctx, channel.Channel{Handle: name, Virtual: true, DataType: dt})
 	}
 
 	Describe("RetrieveDataTypes", func() {
@@ -83,10 +83,10 @@ var _ = Describe("Dependencies", Ordered, func() {
 			written := createVirtual(ctx, "typed_write", telem.Int64T)
 			prog := program("node", "on", types.Channels{
 				Read: map[uint32]string{
-					uint32(read.Key()): read.Name,
+					uint32(read.Key()): read.Handle,
 					999999:             "nonexistent",
 				},
-				Write: map[uint32]string{uint32(written.Key()): written.Name},
+				Write: map[uint32]string{uint32(written.Key()): written.Handle},
 			})
 			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).
 				To(Equal(map[channel.Key]telem.DataType{
@@ -99,14 +99,14 @@ var _ = Describe("Dependencies", Ordered, func() {
 			ctx SpecContext,
 		) {
 			read := create(ctx, channel.Channel{
-				Name:     "typed_moved",
+				Handle:   "typed_moved",
 				Virtual:  true,
 				DataType: telem.Int16T,
 				Unit:     1,
 				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
 			})
 			prog := program("node", "on", types.Channels{
-				Read: map[uint32]string{uint32(read.Key()): read.Name},
+				Read: map[uint32]string{uint32(read.Key()): read.Handle},
 			})
 			kept := channel.UnitUse{Channel: read.Key(), Unit: 0}
 			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).
@@ -145,7 +145,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			moved := func(name string) *channel.Channel {
 				GinkgoHelper()
 				return create(ctx, channel.Channel{
-					Name:     name,
+					Handle:   name,
 					Virtual:  true,
 					DataType: telem.Int16T,
 					Unit:     40_000,
@@ -156,13 +156,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 			ignores := moved("deps_ignores")
 			none := createVirtual(ctx, "deps_none", telem.Float64T)
 			prog := program("node", "on", types.Channels{Read: map[uint32]string{
-				uint32(kept.Key()):    kept.Name,
-				uint32(follows.Key()): follows.Name,
-				uint32(none.Key()):    none.Name,
+				uint32(kept.Key()):    kept.Handle,
+				uint32(follows.Key()): follows.Handle,
+				uint32(none.Key()):    none.Handle,
 			}, Write: map[uint32]string{
-				uint32(kept.Key()):    kept.Name,
-				uint32(ignores.Key()): ignores.Name,
-				uint32(none.Key()):    none.Name,
+				uint32(kept.Key()):    kept.Handle,
+				uint32(ignores.Key()): ignores.Handle,
+				uint32(none.Key()):    none.Handle,
 			}})
 			deps := MustSucceed(runtime.NewDependencies(
 				ctx, db, channelSvc, prog,
@@ -197,7 +197,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			erased := func(name string, units map[channel.UnitKey]string) channel.Key {
 				GinkgoHelper()
 				return create(ctx, channel.Channel{
-					Name:     name,
+					Handle:   name,
 					Virtual:  true,
 					DataType: telem.Float64T,
 					Units:    units,
@@ -250,11 +250,11 @@ var _ = Describe("Dependencies", Ordered, func() {
 				"as shared",
 			func(ctx SpecContext) {
 				cmdCh := &channel.Channel{
-					Name:     "names_cmd",
+					Handle:   "names_cmd",
 					DataType: telem.Float32T,
 				}
 				inputCh := &channel.Channel{
-					Name:     "names_input",
+					Handle:   "names_input",
 					Virtual:  true,
 					DataType: telem.Int32T,
 				}
@@ -284,7 +284,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 		It("Should hold only the channel that a program reads", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
-				Name:     "data_with_index",
+				Handle:   "data_with_index",
 				Virtual:  false,
 				DataType: telem.Float32T,
 			})
@@ -302,7 +302,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 		It("Should hold only the channel that a program writes", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
-				Name:     "write_data_with_index",
+				Handle:   "write_data_with_index",
 				Virtual:  false,
 				DataType: telem.Float32T,
 			})
@@ -427,7 +427,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 						%s = counter
 					}
 					interval(period=500ms) -> cat()
-				`, virtCh.Name),
+				`, virtCh.Handle),
 				}
 
 				symbols := resolver.New(channelSvc, db, nil)
@@ -462,7 +462,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 						}
 					}
 					%s => seq()
-				`, valveCh.Name, triggerCh.Name),
+				`, valveCh.Handle, triggerCh.Handle),
 				}
 
 				symbols := resolver.New(channelSvc, db, nil)
@@ -503,7 +503,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			"Should build complete dependencies with complex module",
 			func(ctx SpecContext) {
 				readCh1 := create(ctx, channel.Channel{
-					Name:     "complex_read_1",
+					Handle:   "complex_read_1",
 					Virtual:  false,
 					DataType: telem.Float32T,
 				})
@@ -511,7 +511,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				readCh2 := createVirtual(ctx, "complex_read_2", telem.Float64T)
 
 				writeCh := create(ctx, channel.Channel{
-					Name:     "complex_write",
+					Handle:   "complex_write",
 					Virtual:  false,
 					DataType: telem.Int32T,
 				})
@@ -561,7 +561,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		newData := func(ctx SpecContext) *channel.Channel {
 			GinkgoHelper()
 			ch := &channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			create(ctx, ch)
@@ -570,7 +570,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		writes := func(chs ...*channel.Channel) arc.Program {
 			w := make(map[uint32]string, len(chs))
 			for _, ch := range chs {
-				w[uint32(ch.Key())] = ch.Name
+				w[uint32(ch.Key())] = ch.Handle
 			}
 			return arc.Program{Nodes: []ir.Node{{
 				Key:      "write_node",
@@ -606,7 +606,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			"Should put a virtual output in no group",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -617,7 +617,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				Expect(deps.Groups).To(BeEmpty())
 				Expect(deps.ChannelDigests).To(ConsistOf(stlchannels.Digest{
 					Key:      uint32(ch.Key()),
-					Name:     ch.Name,
+					Name:     ch.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}))
@@ -629,7 +629,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			BeforeEach(func(ctx SpecContext) {
 				ch = *newData(ctx)
 				ch.RawKey += 10000
-				ch.Name = channeltestutil.UniqueChannelName()
+				ch.Handle = channeltestutil.UniqueChannelName()
 				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&ch).
 					Exec(ctx, db)).To(Succeed())
@@ -650,7 +650,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 					Key:  "read_node",
 					Type: "on",
 					Channels: types.Channels{
-						Read: map[uint32]string{uint32(ch.Key()): ch.Name},
+						Read: map[uint32]string{uint32(ch.Key()): ch.Handle},
 					},
 				}}}
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))

@@ -48,7 +48,8 @@ type Provider interface {
 	Placed(ctx context.Context, snap gorp.Snapshot) ([]Placed, error)
 }
 
-// Placed is a record with its places.
+// Placed is a record with its places. Its Name is the one that files and text find it
+// by, which is the handle for a channel.
 type Placed struct {
 	Resource
 	// Places are the records that say where the record sits, such as its group and its
@@ -71,6 +72,8 @@ type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	Key func(ID) (K, error)
 	// Name returns the name of a record.
 	Name func(E) string
+	// PlacedName returns the Placed.Name of a record. Nil means Name.
+	PlacedName func(E) string
 	// Hidden returns whether Search and List leave a record out. Search checks only the
 	// records of the keys it returns, so Hidden holds only for an index with no
 	// secondary text. Nil hides nothing.
@@ -207,6 +210,10 @@ func (p *TableProvider[K, E]) Placed(
 	if err := p.cfg.Table.NewRetrieve().Entries(&entries).Exec(ctx, snap); err != nil {
 		return nil, err
 	}
+	name := p.cfg.PlacedName
+	if name == nil {
+		name = p.cfg.Name
+	}
 	placed := make([]Placed, 0, len(entries))
 	for _, e := range entries {
 		if p.hidden(e) {
@@ -214,7 +221,7 @@ func (p *TableProvider[K, E]) Placed(
 		}
 		r := Placed{
 			ID:       p.cfg.ID(e.GorpKey()),
-			Name:     p.cfg.Name(e),
+			Name:     name(e),
 			Internal: p.cfg.Internal != nil && p.cfg.Internal(e),
 		}
 		for _, l := range p.cfg.Table.LinksIn(e) {

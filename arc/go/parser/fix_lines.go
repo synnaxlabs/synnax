@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,14 +23,14 @@ import (
 // and false when source has a syntax error or it finds no form with the same items and
 // comments.
 func FixLines(source string, cfgs ...Config) (string, bool) {
-	return fixLines(source, ConfigOf(cfgs...), 0, (*ArcParser).Program)
+	return fixLines(source, ConfigOf(cfgs...), false, (*ArcParser).Program)
 }
 
 // FixBodyLines does what FixLines does for body, the statements of a block with no
 // braces.
 func FixBodyLines(body string, cfgs ...Config) (string, bool) {
 	fixed, ok := fixLines(
-		WrapBlock(body), ConfigOf(cfgs...), len(blockOpen), (*ArcParser).Block,
+		WrapBlock(body), ConfigOf(cfgs...), true, (*ArcParser).Block,
 	)
 	if !ok {
 		return body, false
@@ -40,16 +40,16 @@ func FixBodyLines(body string, cfgs ...Config) (string, bool) {
 
 // FixBlockLines does what FixLines does for block, the statements of a block in braces.
 func FixBlockLines(block string, cfgs ...Config) (string, bool) {
-	return fixLines(block, ConfigOf(cfgs...), 0, (*ArcParser).Block)
+	return fixLines(block, ConfigOf(cfgs...), false, (*ArcParser).Block)
 }
 
 func fixLines[T antlr.Tree](
 	source string,
 	cfg Config,
-	bodyStart int,
+	wrapped bool,
 	parseFn func(*ArcParser) T,
 ) (string, bool) {
-	tree, parsed, diag := parseSource(source, cfg, nil, bodyStart, parseFn)
+	tree, parsed, diag := parseSource(source, cfg, nil, wrapped, parseFn)
 	if diag != nil {
 		return source, false
 	}
@@ -57,7 +57,7 @@ func fixLines[T antlr.Tree](
 	runes := []rune(source)
 	var edits []edit
 	for _, v := range checkLayout(
-		tree, runes, parsed.tokens, false, bodyStart > 0,
+		tree, runes, parsed.tokens, false, wrapped,
 	) {
 		edits = append(edits, v.edits...)
 	}
@@ -66,13 +66,13 @@ func fixLines[T antlr.Tree](
 	}
 	fixed := applyEdits(runes, edits)
 	cfg.FreeLines = false
-	fixedTree, parsed, diag := parseSource(fixed, cfg, nil, bodyStart, parseFn)
+	fixedTree, parsed, diag := parseSource(fixed, cfg, nil, wrapped, parseFn)
 	if diag != nil || shape(fixedTree) != shape(tree) ||
 		!slices.Equal(comments(parsed.tokens), kept) {
 		return source, false
 	}
 	left := checkLayout(
-		fixedTree, []rune(fixed), parsed.tokens, false, bodyStart > 0,
+		fixedTree, []rune(fixed), parsed.tokens, false, wrapped,
 	)
 	if slices.ContainsFunc(
 		left,

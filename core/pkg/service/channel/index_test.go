@@ -26,42 +26,42 @@ var _ = Describe("Index facts", func() {
 		db    *gorp.DB
 		index = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 1),
-			Name:     "daq_time",
+			Handle:   "daq_time",
 			DataType: telem.TimestampT,
 		}
 		data = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 2),
-			Name:     "ai_0",
+			Handle:   "ai_0",
 			DataType: telem.Float64T,
 		}
 		virtual = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 3),
-			Name:     "calc_time",
+			Handle:   "calc_time",
 			DataType: telem.TimestampT,
 			Virtual:  true,
 		}
 		plain = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 4),
-			Name:     "ai_1",
+			Handle:   "ai_1",
 			DataType: telem.Float64T,
 		}
 	)
 	facts := map[channel.Key]channel.IndexFact{
 		index.Key(): {
 			Key:     index.Key(),
-			Name:    index.Name,
+			Handle:  index.Handle,
 			Index:   index.Key(),
 			IsIndex: true,
 		},
-		data.Key(): {Key: data.Key(), Name: data.Name, Index: index.Key()},
+		data.Key(): {Key: data.Key(), Handle: data.Handle, Index: index.Key()},
 		virtual.Key(): {
 			Key:     virtual.Key(),
-			Name:    virtual.Name,
+			Handle:  virtual.Handle,
 			Index:   virtual.Key(),
 			IsIndex: true,
 			Virtual: true,
 		},
-		plain.Key(): {Key: plain.Key(), Name: plain.Name},
+		plain.Key(): {Key: plain.Key(), Handle: plain.Handle},
 	}
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -111,10 +111,14 @@ var _ = Describe("Index facts", func() {
 			Expect(
 				channel.IndexFacts(ctx, db),
 			).To(Equal(map[channel.Key]channel.IndexFact{
-				index.Key():   facts[index.Key()],
-				data.Key():    {Key: data.Key(), Name: data.Name},
-				virtual.Key(): {Key: virtual.Key(), Name: virtual.Name, Virtual: true},
-				plain.Key():   facts[plain.Key()],
+				index.Key(): facts[index.Key()],
+				data.Key():  {Key: data.Key(), Handle: data.Handle},
+				virtual.Key(): {
+					Key:     virtual.Key(),
+					Handle:  virtual.Handle,
+					Virtual: true,
+				},
+				plain.Key(): facts[plain.Key()],
 			}))
 		})
 		It("Should change nothing for no keys", func(ctx SpecContext) {

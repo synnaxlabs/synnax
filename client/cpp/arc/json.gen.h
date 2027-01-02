@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <string>
 #include <vector>
 // GCC 13 reports a false maybe-uninitialized warning in <regex>.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -23,6 +22,7 @@
 #pragma GCC diagnostic pop
 #endif
 #include <cstdint>
+#include <string>
 #include <variant>
 
 #include "client/cpp/arc/types.gen.h"
@@ -30,6 +30,7 @@
 #include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -46,7 +47,7 @@ inline Base Base::parse(x::json::Parser parser) {
         .source = parser.has("source") ? parse_source(parser.child("source"))
                                        : Source{std::in_place_type<TextSource>},
         .folder = parser.field<std::optional<x::uuid::UUID>>("folder"),
-        .handle = parser.field<std::string>("handle", ""),
+        .handle = parser.field<::x::handle::Text>("handle", ""),
         .reads = parser.field<std::vector<::synnax::channel::Key>>(
             "reads",
             std::vector<::synnax::channel::Key>{}
@@ -159,7 +160,7 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
-        .handle = parser.field<std::optional<std::string>>("handle"),
+        .handle = parser.field<std::optional<::x::handle::Text>>("handle"),
     };
 }
 

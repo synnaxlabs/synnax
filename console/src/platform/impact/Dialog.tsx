@@ -137,11 +137,11 @@ const pickFor = (e: impact.Entry, effect: impact.Effect): impact.Effect =>
   effect === e.default ? "cancel" : effect;
 
 const NO_RECONNECT =
-  "A new channel with one of their names will not reconnect the records that show " +
+  "A new channel with one of their handles will not reconnect the records that show " +
   "them.";
 
 const NO_RECONNECT_ONE =
-  "A new channel with its name will not reconnect the records that show it.";
+  "A new channel with its handle will not reconnect the records that show it.";
 
 /** The text and rules of the dialog that depend on the type of the change. */
 interface ChangeSpec {
@@ -154,19 +154,21 @@ interface ChangeSpec {
   /** destructive is true when the apply button warns. */
   destructive: boolean;
   /**
-   * message is the title. to is the new name of a rename, or the group, the project, or
-   * Global of a move.
+   * message is the title. to is the new handle or name of an edit, or the group, the
+   * project, or Global of a move.
    */
   message: (names: string[], to?: string) => string;
   /**
-   * description says what the change does. empty is true for a plan with no entry, and
-   * changes is true when the plan changes a record that it lists.
+   * description says what the change does. empty is true for a plan with no entry,
+   * changes is true when the plan changes a record that it lists, and follow is what a
+   * new name does to the handle.
    */
   description: (
     names: string[],
     empty: boolean,
     changes: boolean,
     change: Change,
+    follow?: impact.Follow,
   ) => string;
   failure: (names: string[]) => string;
   denied: (names: string[]) => string;
@@ -208,7 +210,7 @@ const nameOrCount = (names: string[], one: string, verb: string, plural: string)
 
 const GROUP_ICON = <Icon.Group />;
 
-/** CHANGES_BELOW follows the description of a rename or move that touches records. */
+/** CHANGES_BELOW follows the description of an edit or move that touches records. */
 const CHANGES_BELOW = "The records below change to match.";
 
 const destinationOf = (to: string | undefined, plural: boolean): string => {
@@ -243,7 +245,7 @@ const textGroups = (edited: string): GroupSpec[] => [
   { effect: "update_text", title: `Text edited to ${edited}` },
 ];
 
-/** Returns the groups of a rename or move whose moved channel is subject. */
+/** Returns the groups of an edit or move whose moved channel is subject. */
 const pathGroups = (
   subject: PathSubject,
   edited: string,
@@ -276,10 +278,10 @@ const pathGroups = (
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
 
-const renameDescription = (change: Change): string =>
-  change.type === "rename_channel" && change.dataType != null
-    ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
-    : "Renames the channel.";
+const editDescription = (change: Change): string =>
+  change.type === "edit_channel" && change.dataType != null
+    ? `Changes the handle of the channel, and its data type to ${change.dataType.toString()}.`
+    : "Changes the handle of the channel.";
 
 const tierDescription = (change: Change): string =>
   change.type === "move_to_tier" && change.project != null
@@ -397,8 +399,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
             ? "Older deleted channel that cannot move"
             : "Older deleted channels that cannot move",
           note: oneDrop
-            ? `The parent already holds its name, so the move deletes it. ${NO_RECONNECT_ONE}`
-            : `The parent already holds each name, so the move deletes them. ${NO_RECONNECT}`,
+            ? `The parent already holds its handle, so the move deletes it. ${NO_RECONNECT_ONE}`
+            : `The parent already holds each handle, so the move deletes them. ${NO_RECONNECT}`,
         },
         {
           effect: "retarget",
@@ -422,25 +424,25 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
   },
-  rename_channel: {
+  edit_channel: {
     icon: <Icon.Channel />,
-    breadcrumb: "Channel.Rename",
-    noun: "rename",
-    verb: "Rename",
+    breadcrumb: "Channel.Change handle",
+    noun: "change",
+    verb: "Change",
     destructive: false,
-    message: (names, to) => `Rename channel ${names[0]} to ${to}`,
+    message: (names, to) => `Change handle of channel ${names[0]} to ${to}`,
     description: (_, __, changes, change) =>
-      pathDescription(renameDescription(change), changes),
-    failure: () => "Failed to rename channel",
-    denied: (names) => `Cannot rename channel ${names[0]}`,
+      pathDescription(editDescription(change), changes),
+    failure: () => "Failed to change handle of channel",
+    denied: (names) => `Cannot change handle of channel ${names[0]}`,
     groups: (_, countOf) =>
       pathGroups(
         {
-          one: "the renamed channel",
-          many: "the renamed channel",
+          one: "the changed channel",
+          many: "the changed channel",
           path: "the new path",
         },
-        "the new name",
+        "the new handle",
         countOf,
       ),
     kept: keptOf,
@@ -474,20 +476,20 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     applyEmpty: true,
     toggle: RECONNECT,
   },
-  rename_group: {
+  edit_group: {
     icon: GROUP_ICON,
-    breadcrumb: "Folder.Rename",
-    noun: "rename",
-    verb: "Rename",
+    breadcrumb: "Folder.Change handle",
+    noun: "change",
+    verb: "Change",
     destructive: false,
-    message: (names, to) => `Rename folder ${names[0]} to ${to}`,
+    message: (names, to) => `Change handle of folder ${names[0]} to ${to}`,
     description: (_, __, changes) =>
       pathDescription(
-        "Renames the folder, which changes the path of each channel in it.",
+        "Changes the handle of the folder, and so the path of each channel in it.",
         changes,
       ),
-    failure: () => "Failed to rename folder",
-    denied: (names) => `Cannot rename folder ${names[0]}`,
+    failure: () => "Failed to change handle of folder",
+    denied: (names) => `Cannot change handle of folder ${names[0]}`,
     groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
@@ -608,12 +610,64 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
 };
 
+/** Says that the handle of the renamed record follows its name. */
+const followText = (follow?: impact.Follow): string =>
+  follow == null || follow.stays ? "" : ` The handle becomes ${follow.handle}.`;
+
+/** The specs of an edit that sets a name and no handle. */
+const RENAME_SPECS = {
+  edit_channel: {
+    ...CHANGE_SPECS.edit_channel,
+    breadcrumb: "Channel.Rename",
+    noun: "rename",
+    verb: "Rename",
+    message: (names, to) => `Rename channel ${names[0]} to ${to}`,
+    description: (_, __, changes, ___, follow) =>
+      pathDescription(`Renames the channel.${followText(follow)}`, changes),
+    failure: () => "Failed to rename channel",
+    denied: (names) => `Cannot rename channel ${names[0]}`,
+    groups: (_, countOf) =>
+      pathGroups(
+        {
+          one: "the renamed channel",
+          many: "the renamed channel",
+          path: "the new path",
+        },
+        "the new handle",
+        countOf,
+      ),
+  },
+  edit_group: {
+    ...CHANGE_SPECS.edit_group,
+    breadcrumb: "Folder.Rename",
+    noun: "rename",
+    verb: "Rename",
+    message: (names, to) => `Rename folder ${names[0]} to ${to}`,
+    description: (_, __, changes, ___, follow) =>
+      pathDescription(`Renames the folder.${followText(follow)}`, changes),
+    failure: () => "Failed to rename folder",
+    denied: (names) => `Cannot rename folder ${names[0]}`,
+  },
+} satisfies Partial<Record<Change["type"], ChangeSpec>>;
+
+/** Returns whether change sets the handle of a record. */
+const setsHandle = (change: Change): boolean =>
+  "handle" in change && change.handle != null;
+
+const specOf = (change: Change): ChangeSpec =>
+  (change.type === "edit_channel" || change.type === "edit_group") &&
+  !setsHandle(change)
+    ? RENAME_SPECS[change.type]
+    : CHANGE_SPECS[change.type];
+
 /**
- * Returns the new name of a rename, or the path of the group that a move goes to, which
- * the caller gives.
+ * Returns the new handle or name of an edit, or the path of the group that a move goes
+ * to, which the caller gives.
  */
 const toOf = (change: Change, to: string | undefined): string | undefined =>
-  "name" in change ? change.name : to;
+  change.type === "edit_channel" || change.type === "edit_group"
+    ? (change.handle ?? change.name)
+    : to;
 
 /** The names that the title gives the records of a change and where a move goes. */
 interface Heading {
@@ -622,7 +676,7 @@ interface Heading {
 }
 
 /**
- * Returns the records that change deletes, moves, or renames, in key order. An import
+ * Returns the records that change deletes, moves, or edits, in key order. An import
  * returns none, since it creates its records.
  */
 const subjectsOf = (change: Change): resource.ID[] => {
@@ -642,9 +696,9 @@ const subjectsOf = (change: Change): resource.ID[] => {
         ...change.groups.map((key) => group.resourceID(key)),
         ...change.channels.map((key) => channel.resourceID(key)),
       ];
-    case "rename_channel":
+    case "edit_channel":
       return [channel.resourceID(change.channel)];
-    case "rename_group":
+    case "edit_group":
       return [group.resourceID(change.group)];
   }
 };
@@ -652,10 +706,14 @@ const subjectsOf = (change: Change): resource.ID[] => {
 // The reads below skip the client cache for channels and groups, since the change
 // stream can deliver another viewer's change after the Core refused the apply for it.
 
-/** Returns the name of each record of ids that the Core finds, by the ID's string. */
+/**
+ * Returns the text that names each record of ids that the Core finds, by the ID's
+ * string: its handle when the change edits handles, else its name.
+ */
 const retrieveNames = async (
   client: Client,
   ids: resource.ID[],
+  byHandle = false,
 ): Promise<Map<string, string>> => {
   const keysOf = (type: resource.Type): string[] =>
     ids.filter((id) => id.type === type).map(({ key }) => key);
@@ -670,13 +728,13 @@ const retrieveNames = async (
     others.length === 0 ? [] : client.resources.retrieve(others),
   ]);
   return new Map<string, string>([
-    ...foundChannels.map(({ key, name }): [string, string] => [
-      resource.idToString(channel.resourceID(key)),
-      name,
+    ...foundChannels.map((ch): [string, string] => [
+      resource.idToString(channel.resourceID(ch.key)),
+      byHandle ? ch.handle : channel.displayName(ch),
     ]),
-    ...foundGroups.map(({ key, name }): [string, string] => [
+    ...foundGroups.map(({ key, name, handle }): [string, string] => [
       resource.idToString(group.resourceID(key)),
-      name,
+      byHandle ? handle : name,
     ]),
     ...foundOthers.map(({ id, name }): [string, string] => [
       resource.idToString(id),
@@ -701,7 +759,13 @@ const retrievePath = async (
     const last = groups.at(-1);
     if (!complete) keys.push(last?.parent?.key ?? key);
     const unread = keys.filter((k) => !read.has(k));
-    if (unread.length === 0) return client.groups.getCachedPath(key)?.join(".");
+    if (unread.length === 0) {
+      if (!complete) return undefined;
+      return groups
+        .map(({ name }) => name)
+        .reverse()
+        .join(".");
+    }
     await client.groups.store.retrieve(unread, { refresh: true });
     for (const k of unread) read.add(k);
   }
@@ -739,7 +803,7 @@ const retrieveHeading = async (
   const ids = subjectsOf(change);
   if (ids.length === 0) return shown;
   const [names, to] = await Promise.all([
-    retrieveNames(client, ids),
+    retrieveNames(client, ids, setsHandle(change)),
     retrieveInto(client, change),
   ]);
   return {
@@ -874,12 +938,14 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     );
   if (err instanceof HTTPStatusError) return statusReasonOf(err);
   if (PathError.matchExact(err)) {
-    // The path of a rename or a move is the position of a record, its name, or both.
-    // The text of any other path keeps it, since it can point into an imported file.
+    // The path of an edit or a move is the position of a record, the field it sets, or
+    // both. The text of any other path keeps it, since it can point into an imported
+    // file.
     const path = err.path.join(".");
     const { message } = err.error;
     if (/^\d+$/.test(path)) return strings.startSentence(message);
-    if (/^(\d+\.)?name$/.test(path)) return Flux.refusalText("name", message);
+    const field = /^(?:\d+\.)?(handle|name)$/.exec(path)?.[1];
+    if (field != null) return Flux.refusalText(field, message);
   }
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
@@ -1043,24 +1109,18 @@ const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
 /** The short label of each note, which its record shows. */
 const NOTE_LABELS: Record<impact.Note, string> = {
   bare_rebind: "Bare name",
-  format_split: "In a raw format string",
   unparsed: "Text has errors",
 };
 
-const NOTE_ORDER: impact.Note[] = ["format_split", "bare_rebind", "unparsed"];
+const NOTE_ORDER: impact.Note[] = ["bare_rebind", "unparsed"];
 
 /** Returns what note means for its record, under a change named by noun. */
 const noteTextOf = (note: impact.Note, noun: string): string => {
   switch (note) {
-    case "format_split":
-      return (
-        "A raw format string cannot hold the new name, so the text keeps the old name " +
-        "there and fails at its next compile."
-      );
     case "bare_rebind":
       return (
         "The text names a channel without its folder, so its next compile can bind " +
-        "another channel with that name."
+        "another channel with that handle."
       );
     case "unparsed":
       return `The text does not parse, so the ${noun} edits it word by word. Check it after the ${noun}.`;
@@ -1680,7 +1740,8 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   }
 };
 
-const touchesNothing = (plan: impact.Plan): boolean =>
+/** Returns whether the plan changes no record but the one that it edits. */
+export const touchesNothing = (plan: impact.Plan): boolean =>
   plan.entries.length === 0 && plan.kept === 0;
 
 const Dialog = ({
@@ -1692,7 +1753,7 @@ const Dialog = ({
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const spec = CHANGE_SPECS[change.type];
+  const spec = specOf(change);
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
@@ -1934,7 +1995,7 @@ const Dialog = ({
           {spec.message(named, toOf(change, destination))}
         </Text.Text>
         <Text.Text weight={450}>
-          {spec.description(named, empty, changes, change)}
+          {spec.description(named, empty, changes, change, plan?.follow)}
         </Text.Text>
         {listing && (
           <Status.Summary

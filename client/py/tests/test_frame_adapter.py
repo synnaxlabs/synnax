@@ -24,12 +24,9 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
-    check_labels_of_write,
 )
-from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload
 from synnax.framer.unit import UnitParams
-from synnax.framer.writer import _authority_request
 from tests.framer import ChannelUnaryClient, framer_client
 from x.strings import random_name
 
@@ -37,7 +34,7 @@ pytestmark = pytest.mark.framer
 
 
 def _stored(key: int, name: str = "") -> Payload:
-    return Payload(key=key, name=name or f"d{key}", data_type=sy.DataType.FLOAT64)
+    return Payload(key=key, handle=name or f"d{key}", data_type=sy.DataType.FLOAT64)
 
 
 def _virtual(
@@ -47,7 +44,7 @@ def _virtual(
     unit: str = "",
 ) -> Payload:
     return Payload(
-        key=key, name=name or f"v{key}", data_type=data_type, virtual=True, unit=unit
+        key=key, handle=name or f"v{key}", data_type=data_type, virtual=True, unit=unit
     )
 
 
@@ -95,7 +92,7 @@ def _reader(
 
 # A sy.Channel, which a client returns, and not only its payload.
 _FLOAT64 = sy.Channel(
-    key=10, name="float64", data_type=sy.DataType.FLOAT64, virtual=True
+    key=10, handle="float64", data_type=sy.DataType.FLOAT64, virtual=True
 )
 _FLOAT32 = _virtual(11, "float32", sy.DataType.FLOAT32)
 _INT64 = _virtual(12, "int64", sy.DataType.INT64)
@@ -109,7 +106,7 @@ _TYPED = [_FLOAT64, _FLOAT32, _INT64, _TIMESTAMP, _STRING, _JSON, _UUID, _UINT64
 
 def _typed_writer(*, strict: bool = False) -> WriteFrameAdapter:
     """Returns the adapter of a writer on one channel of each type of _TYPED."""
-    return _writer([ch.name for ch in _TYPED], _TYPED, strict=strict)
+    return _writer([ch.handle for ch in _TYPED], _TYPED, strict=strict)
 
 
 class TestWriteFrameAdapter:
@@ -117,28 +114,28 @@ class TestWriteFrameAdapter:
         ("ch", "data", "series", "want"),
         [
             (_FLOAT64, _frame({_FLOAT64.key: [1, 2, 3]}), None, [1, 2, 3]),
-            (_FLOAT64, _frame({_FLOAT64.name: [1, 2, 3]}), None, [1, 2, 3]),
+            (_FLOAT64, _frame({_FLOAT64.handle: [1, 2, 3]}), None, [1, 2, 3]),
             (
                 _FLOAT64,
                 FramePayload([_FLOAT64.key], [sy.Series([1, 2])]),
                 None,
                 [1, 2],
             ),
-            (_FLOAT64, _FLOAT64.name, sy.Series([1, 2, 3]), [1, 2, 3]),
-            (_FLOAT64, _FLOAT64.name, 1.5, [1.5]),
-            (_FLOAT64, _FLOAT64.name, 1, [1]),
+            (_FLOAT64, _FLOAT64.handle, sy.Series([1, 2, 3]), [1, 2, 3]),
+            (_FLOAT64, _FLOAT64.handle, 1.5, [1.5]),
+            (_FLOAT64, _FLOAT64.handle, 1, [1]),
             (_FLOAT64, _FLOAT64, sy.Timestamp(5), [5]),
             (_FLOAT64, _FLOAT64, [1.5, 2.5, 3.5], [1.5, 2.5, 3.5]),
-            (_FLOAT64, [_FLOAT64.name], [sy.Series([1, 2, 3])], [1, 2, 3]),
+            (_FLOAT64, [_FLOAT64.handle], [sy.Series([1, 2, 3])], [1, 2, 3]),
             (_FLOAT64, [_FLOAT64], [1.5], [1.5]),
-            (_FLOAT64, {_FLOAT64.name: sy.Series([1, 2, 3])}, None, [1, 2, 3]),
-            (_FLOAT64, MappingProxyType({_FLOAT64.name: [1.5]}), None, [1.5]),
-            (_FLOAT64, {_FLOAT64.name: 1.5}, None, [1.5]),
+            (_FLOAT64, {_FLOAT64.handle: sy.Series([1, 2, 3])}, None, [1, 2, 3]),
+            (_FLOAT64, MappingProxyType({_FLOAT64.handle: [1.5]}), None, [1.5]),
+            (_FLOAT64, {_FLOAT64.handle: 1.5}, None, [1.5]),
             (_FLOAT64, {_FLOAT64: 1.5}, None, [1.5]),
-            (_TIMESTAMP, {_TIMESTAMP.name: sy.Timestamp(5)}, None, [5]),
-            (_STRING, {_STRING.name: "hello"}, None, ["hello"]),
-            (_STRING, _STRING.name, "hello", ["hello"]),
-            (_STRING, _STRING.name, ["hello", "world"], ["hello", "world"]),
+            (_TIMESTAMP, {_TIMESTAMP.handle: sy.Timestamp(5)}, None, [5]),
+            (_STRING, {_STRING.handle: "hello"}, None, ["hello"]),
+            (_STRING, _STRING.handle, "hello", ["hello"]),
+            (_STRING, _STRING.handle, ["hello", "world"], ["hello", "world"]),
         ],
     )
     def test_each_form(self, ch: Payload, data: Any, series: Any, want: Any) -> None:
@@ -171,8 +168,8 @@ class TestWriteFrameAdapter:
         adapter = _typed_writer(strict=True)
         column = pd.Series(values, dtype=dtype)
         forms: list[tuple[Any, Any]] = [
-            (pd.DataFrame({ch.name: column}), None),
-            (sy.Frame(pd.DataFrame({ch.name: column})), None),
+            (pd.DataFrame({ch.handle: column}), None),
+            (sy.Frame(pd.DataFrame({ch.handle: column})), None),
             ({ch.key: column}, None),
             ({ch.key: values}, None),
             (sy.Frame({ch.key: column.to_numpy()}), None),
@@ -211,7 +208,7 @@ class TestWriteFrameAdapter:
             ({_UINT64.key: samples}, None),
         ]
         if not isinstance(samples, (int, np.uint64)):
-            forms.append((pd.DataFrame({_UINT64.name: samples}), None))
+            forms.append((pd.DataFrame({_UINT64.handle: samples}), None))
         for data, series in forms:
             frame = adapter.adapt(data, series)
             assert frame.channels == [_UINT64.key]
@@ -287,8 +284,8 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should refuse a column of a DataFrame with a blank and name it. None is a
         JSON null, so a JSON column has a blank only where it holds NaN."""
-        data = pd.DataFrame({ch.name: pd.Series(values, dtype=dtype)})
-        with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
+        data = pd.DataFrame({ch.handle: pd.Series(values, dtype=dtype)})
+        with pytest.raises(ValueError, match=f"'{ch.handle}' has missing values"):
             _typed_writer().adapt(data)
 
     @pytest.mark.parametrize(
@@ -356,61 +353,31 @@ class TestWriteFrameAdapter:
         )
         adapter = WriteFrameAdapter(retriever=client.channels._retriever)
         adapter.update(ch.key)
-        path = f"{group.name}.{ch.name}"
+        path = f"{group.handle}.{ch.handle}"
         assert adapter.adapt(_frame({path: [1.0]})).channels == [ch.key]
-        for column in (ch.name, f"test_{random_name()}"):
+        for column in (ch.handle, f"test_{random_name()}"):
             with pytest.raises(sy.ValidationError, match="was not provided"):
                 adapter.adapt(_frame({column: [1.0]}))
 
     def test_refuses_channel_with_no_key(self) -> None:
         """Should refuse samples for a channel that was not created."""
-        ch = Payload(name="new", data_type=sy.DataType.FLOAT64)
+        ch = Payload(handle="new", data_type=sy.DataType.FLOAT64)
         with pytest.raises(sy.ValidationError, match="channel 'new' has no key"):
             _writer([1], [_stored(1)]).adapt(ch, [1.5])
 
 
-# Digits that are the name of one channel, and also read as a key.
-_NAMED = _virtual(65538, "65539")
-_KEYED = _virtual(65539, "other")
-
-
 class TestDigits:
-    """Labels of digits, which can be the name of a channel or a key."""
+    """Labels of digits, which are keys: no handle starts with a digit."""
 
-    @pytest.mark.parametrize("ch", [_NAMED, _KEYED])
     @pytest.mark.parametrize("form", [dict, pd.DataFrame])
-    def test_record_label(self, ch: Payload, form: Callable[[Any], Any]) -> None:
-        """Should read a record label of digits as the name of a channel of the writer
-        first, and as a key when no channel of the writer has the name."""
+    def test_record_label(self, form: Callable[[Any], Any]) -> None:
+        """Should read a record label of digits as a key."""
+        ch = _virtual(65539, "other")
         adapter = _writer([ch.key], [ch])
         record = form({"65539": [1.0]})
         assert adapter.is_cached(record, is_write=True)
         assert adapter.adapt(record).channels == [ch.key]
         assert adapter.adapt_dict_keys({"65539": 3}) == {ch.key: 3}
-
-    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
-    def test_label_of_two_channels(self, form: Callable[[Any], Any]) -> None:
-        """Should refuse a label that is the name of one channel of the writer and the
-        key of another, and accept the key as a number and the name on its own."""
-        adapter = _writer([_NAMED.key, _KEYED.key], [_NAMED, _KEYED])
-        with pytest.raises(
-            sy.ValidationError,
-            match="65539 is the name of channel 65538 and the key of channel other",
-        ):
-            adapter.adapt(form({"65539": [1.0]}))
-        assert adapter.adapt(form({65539: [1.0]})).channels == [65539]
-        assert adapter.adapt("65539", sy.Series([1.0])).channels == [65538]
-        alone = _writer([_NAMED.key], [_NAMED])
-        assert alone.adapt(form({"65539": [1.0]})).channels == [65538]
-
-    def test_authority(self) -> None:
-        """Should read a single string of digits as a name, with no lookup, also when it
-        is the key of another channel of the writer."""
-        adapter = _writer([_NAMED.key, _KEYED.key], [_NAMED, _KEYED])
-        assert adapter.is_cached("65539")
-        request = _authority_request(adapter, "65539", 200)
-        assert request.config is not None
-        assert request.config.keys == [65538]
 
     def test_extra_table_column(self) -> None:
         """Should leave out a table column of digits that names no channel of the
@@ -422,67 +389,25 @@ class TestDigits:
         adapter = _writer([ch.key], [ch], err_on_extra_chans=False)
         assert adapter.adapt(table).channels == [65538]
 
-    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
-    def test_check_labels_of_write(self, form: Callable[[Any], Any]) -> None:
-        """Should refuse a label of digits that is the name of a channel with another
-        key, and accept the key as a number or the name in a list."""
-        core = ChannelUnaryClient(
-            [_virtual(65538, "1048580"), _virtual(1048590, "1048590")]
-        )
-        retriever = Retriever(client=core)
-        with pytest.raises(
-            sy.ValidationError,
-            match="1048580 is the name of channel 65538, and also reads as the key",
-        ):
-            check_labels_of_write(retriever, form({"1048580": [1.0], "2024": [1.0]}))
-        check_labels_of_write(retriever, form({"1048590": [1.0]}))
-        check_labels_of_write(retriever, form({"1048600": [1.0]}))
-        asked: list[list[int | str]] = [["1048580"], ["1048590"], ["1048600"]]
-        assert core.requests == asked
-        check_labels_of_write(retriever, form({1048580: [1.0], "2024": [1.0]}))
-        check_labels_of_write(retriever, ["1048580"])
-        check_labels_of_write(retriever, "1048580")
-        assert core.requests == asked
-
-    @staticmethod
-    def client(*channels: Payload) -> tuple[Client, Any]:
-        """Returns a client over channels, and the mock transport of its writers."""
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame])
+    def test_one_shot_write(self, form: Callable[[Any], Any]) -> None:
+        """Should write to the channel with the key, and refuse a key that no channel
+        has."""
         stream = Mock()
         client = framer_client(
             stream_client=stream,
             async_client=Mock(),
-            unary=ChannelUnaryClient(list(channels)),
+            unary=ChannelUnaryClient([_virtual(65538)]),
         )
-        return client, stream
-
-    @pytest.mark.parametrize("form", [dict, pd.DataFrame])
-    def test_one_shot_write_of_a_name(self, form: Callable[[Any], Any]) -> None:
-        """Should write to the channel that a label below every key names, except 0,
-        which is the key of a channel that was never created."""
-        client, stream = self.client(_virtual(65538, "2024"), _virtual(65540, "0"))
-        with pytest.raises(sy.NotFoundError, match="0"):
-            client.write(0, form({"0": [1.0]}))
+        with pytest.raises(sy.NotFoundError, match="2024"):
+            client.write(0, form({"2024": [1.0]}))
         assert stream.mock_calls == []
         send = stream.with_codec.return_value.stream.return_value.send
         send.side_effect = ConnectionError("sent")
         with pytest.raises(ConnectionError, match="sent"):
-            client.write(0, form({"2024": [1.0]}))
+            client.write(0, form({"65538": [1.0]}))
         (request,) = send.call_args.args
         assert request.config.keys == [65538]
-
-    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
-    @pytest.mark.parametrize("others", [[], [_virtual(1048580, "other")]])
-    def test_one_shot_write_of_the_name_of_another_channel(
-        self, form: Callable[[Any], Any], others: list[Payload]
-    ) -> None:
-        """Should fail and open no stream when a label of digits is the name of a
-        channel with another key, also when no channel has the key."""
-        client, stream = self.client(_virtual(65538, "1048580"), *others)
-        with pytest.raises(
-            sy.ValidationError, match="1048580 is the name of channel 65538"
-        ):
-            client.write(0, form({"1048580": [1.0]}))
-        assert stream.mock_calls == []
 
 
 def _columns(frame: sy.Frame) -> dict[int | str, list[Any]]:
@@ -560,7 +485,7 @@ class TestWriteTime:
 
     def test_text_with_gaps(self) -> None:
         """Should join samples of variable length."""
-        text = Payload(key=3, name="d3", data_type=sy.DataType.STRING)
+        text = Payload(key=3, handle="d3", data_type=sy.DataType.STRING)
         samples = sy.MultiSeries([sy.Series(["a", "bcd"]), sy.Series(["ef"])])
         data: Any = {"time": [5, 6, 7], 3: samples}
         frame = _writer([3], [text], clocks=[1]).adapt(data)
@@ -689,7 +614,7 @@ class TestWriteTime:
             sy.ValidationError,
             match=r'^"time" is not a channel\. Writes take time under "time", and '
             r"frame\.time\(channel\) gives a channel's time\. To write to a channel "
-            r'named "time", use its key\.$',
+            r'with the handle "time", use its key\.$',
         ):
             WriteFrameAdapter(retriever=Retriever(client=core)).update(
                 channels, time_groups=groups
@@ -781,7 +706,6 @@ class TestChannelsOfWrite:
             ([], []),
             ({"1048576": [1]}, [1048576]),
             (pd.DataFrame({"1048576": [1]}), [1048576]),
-            ({"1048575": [1], "2024": [1]}, ["1048575", "2024"]),
             ({"0": [1]}, [0]),
             ({"4294967296": [1]}, ["4294967296"]),
             (["65539"], ["65539"]),
@@ -831,7 +755,7 @@ class TestReadFrameAdapter:
         the last lookup that names its channel."""
         channels: dict[int | str, Payload] = {}
         for ch in (_A, _B, _C):
-            channels[ch.key] = channels[ch.name] = ch
+            channels[ch.key] = channels[ch.handle] = ch
         frame = sy.Frame(
             columns,
             [
@@ -849,7 +773,7 @@ class TestReadFrameAdapter:
             id(s) for k in dict.fromkeys(taken) for key, s in held if key == k
         ]
         assert list(adapted.to_df().columns) == [
-            channels[c].name for c in dict.fromkeys(want)
+            channels[c].handle for c in dict.fromkeys(want)
         ]
 
     def test_no_update(self) -> None:

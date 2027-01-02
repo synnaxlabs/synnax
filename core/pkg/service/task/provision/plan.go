@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
@@ -43,7 +44,7 @@ const (
 type step struct {
 	slot config.Slot
 	// channel is the channel that the slot holds. When it holds none, it is the channel
-	// that a deploy makes, with no name while none is known.
+	// that a deploy makes, with no handle while none is known.
 	channel channel.Channel
 	// prev is the channel that the slot holds, as it is stored before the deploy.
 	prev   channel.Channel
@@ -61,14 +62,17 @@ type folder struct {
 	// prefix is the path of the folder and a '.', as the name of the slot gives it. It
 	// is empty when the name gives no folder.
 	prefix string
+	// path is prefix as a deploy leaves it: the handle of each folder and a '.'.
+	path string
 	// group is the deepest folder that exists, or nil for the top level.
 	group *group.Key
-	// project is the project of the new channels, or nil for the Core-wide part.
+	// project is the project of the new channels, or nil for Global.
 	project *project.Key
-	// missing holds the names of the folders below group that the deploy creates.
-	missing []string
-	// taken holds the names that earlier slots take there.
-	taken set.Set[string]
+	// missing holds the folders below group that the deploy creates.
+	missing []group.Group
+	// taken holds the handles that earlier slots take there, in the form of
+	// handle.Fold.
+	taken set.Set[channel.Handle]
 }
 
 // Slots returns the slots of the stored config of t as the next Apply leaves them. A
@@ -103,8 +107,8 @@ func (s *Service) Slots(
 			}
 			return out
 		}
-		if out.Name = st.channel.Name; out.Name != "" {
-			out.Name = st.folder.prefix + out.Name
+		if out.Name = st.channel.Handle; out.Name != "" {
+			out.Name = st.folder.path + out.Name
 		}
 		if st.change == changeCreate && st.err == nil {
 			out.DataType = new(st.channel.DataType)
@@ -190,7 +194,7 @@ func (s *Service) plan(
 		task:         t,
 		stored:       stored,
 		folders:      make(map[string]folder),
-		taken:        make(map[place]set.Set[string]),
+		taken:        make(map[place]set.Set[channel.Handle]),
 		correctUnits: correctUnits,
 	}
 	steps := make([]step, 0, len(slots))
@@ -309,7 +313,7 @@ func checkKeys(steps []step) error {
 
 // entryName returns what an error calls the entry of st: its port and its channel.
 func entryName(st step) string {
-	name := st.channel.Name
+	name := st.channel.Handle
 	if name == "" {
 		name = cmp.Or(st.slot.Name, st.slot.Default)
 	}
@@ -343,7 +347,7 @@ func checkShared(steps []step) error {
 				"off, then deploy the task.",
 			other.Entry,
 			s.Entry,
-			st.channel.Name,
+			st.channel.Handle,
 		)
 		return errors.Join(slotError(err, other), slotError(err, s))
 	}
@@ -373,7 +377,7 @@ func checkTypes(steps []step) error {
 		errs = append(errs, slotError(validate.Errorf(
 			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
 				"then deploy the task.",
-			st.channel.Name,
+			st.channel.Handle,
 			st.channel.DataType,
 			st.slot.Entry,
 			st.slot.DataType,
@@ -390,8 +394,9 @@ type planner struct {
 	stored map[channel.Key]channel.Channel
 	// folders holds the folders that earlier slots name, by prefix.
 	folders map[string]folder
-	// taken holds the names that earlier slots take in each place.
-	taken map[place]set.Set[string]
+	// taken holds the handles that earlier slots take in each place, in the form of
+	// handle.Fold.
+	taken map[place]set.Set[channel.Handle]
 	// correctUnits is as in Writer.CorrectUnits.
 	correctUnits bool
 }
@@ -399,7 +404,7 @@ type planner struct {
 // place tells the folder of new channels apart from others. Two prefixes can name one.
 type place struct {
 	group group.Key
-	// missing holds the names of the folders below group that do not exist, joined by
+	// missing holds the handles of the folders below group that do not exist, joined by
 	// '.'.
 	missing string
 }
@@ -456,9 +461,11 @@ func (p planner) keep(st *step, ch channel.Channel) {
 	}
 }
 
-// create gives st a new channel with a free name, beside the channel of input or, for a
-// nil input, in the folder that the name of the slot gives. The channel has no name
-// when its slot has none, or when it cannot go into the folder.
+// create gives st a new channel with a free handle, beside the channel of input or, for
+// a nil input, in the folder that the name of the slot gives. The name gives the
+// handle, and stays as the name of the channel when the two differ. The channel has no
+// handle when its slot has no name, when the name gives none, or when it cannot go into
+// the folder.
 func (p planner) create(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -488,17 +495,28 @@ func (p planner) create(
 		return err
 	}
 	st.folder, st.channel.Group, st.channel.Project = f, f.group, f.project
-	st.channel.Name, err = p.svc.cfg.Channel.FreeName(
+	h := handle.From(name, "")
+	if h != name {
+		st.channel.Name = name
+	}
+	if h == "" {
+		return nil
+	}
+	free, err := p.svc.cfg.Channel.FreeHandle(
 		ctx,
 		snap,
 		f.project,
-		channel.Place{Group: f.group, Missing: f.missing, Name: name},
+		channel.Place{Group: f.group, Missing: f.missing, Handle: h},
 		f.taken,
 	)
-	if err == nil && !st.slot.Disabled {
-		f.taken.Add(st.channel.Name)
+	if err != nil {
+		return err
 	}
-	return err
+	st.channel.Handle = free
+	if !st.slot.Disabled {
+		f.taken.Add(handle.Fold(free))
+	}
+	return nil
 }
 
 // folderFor returns the folder of a new channel: the one that holds the channel of
@@ -531,25 +549,11 @@ func (p planner) folderAt(
 	if f, ok := p.folders[prefix]; ok {
 		return f, nil
 	}
-	f := folder{prefix: prefix}
+	f := folder{}
 	if prefix != "" {
-		at, err := p.svc.cfg.Channel.PlaceAt(
-			ctx, snap, lo.FromPtr(p.task.Project), prefix,
-		)
-		if err != nil {
+		var err error
+		if f, err = p.namedFolder(ctx, snap, prefix); err != nil {
 			return folder{}, err
-		}
-		f.group, f.missing, f.project = at.Group, at.Missing, p.task.Project
-		if f.group != nil {
-			f.project, err = project.GroupProject(
-				ctx,
-				snap,
-				f.group,
-				resource.TypeChannel,
-			)
-			if err != nil {
-				return folder{}, err
-			}
 		}
 	}
 	f = p.sharing(f)
@@ -557,14 +561,62 @@ func (p planner) folderAt(
 	return f, nil
 }
 
-// sharing returns f with the names that earlier slots take in its place.
+// namedFolder returns the folder that prefix, which is not empty, names.
+func (p planner) namedFolder(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	prefix string,
+) (folder, error) {
+	at, err := p.svc.cfg.Channel.PlaceAt(
+		ctx, snap, lo.FromPtr(p.task.Project), prefix,
+	)
+	if err != nil {
+		return folder{}, err
+	}
+	f := folder{
+		prefix:  prefix,
+		group:   at.Group,
+		missing: at.Missing,
+		project: p.task.Project,
+	}
+	if f.group != nil {
+		f.project, err = project.GroupProject(
+			ctx, snap, f.group, resource.TypeChannel,
+		)
+		if err != nil {
+			return folder{}, err
+		}
+	}
+	if f.path, err = pathOf(ctx, snap, f); err != nil {
+		return folder{}, err
+	}
+	return f, nil
+}
+
+// pathOf returns the path of f: the handle of each folder and a '.'.
+func pathOf(ctx context.Context, snap gorp.Snapshot, f folder) (string, error) {
+	var above group.Path
+	if f.group != nil {
+		paths, err := group.Paths(ctx, snap, *f.group)
+		if err != nil {
+			return "", err
+		}
+		above = paths[*f.group]
+	}
+	// A path with no handle ends in the '.' that the handle of a channel goes after.
+	return channel.PathTexts([]channel.Path{
+		{Folders: slices.Concat(above, f.missing)},
+	})[0], nil
+}
+
+// sharing returns f with the handles that earlier slots take in its place.
 func (p planner) sharing(f folder) folder {
 	at := place{
 		group:   lo.FromPtr(f.group),
-		missing: strings.Join(f.missing, string(channel.PathSeparator)),
+		missing: channel.PathTexts([]channel.Path{{Folders: f.missing}})[0],
 	}
 	if _, ok := p.taken[at]; !ok {
-		p.taken[at] = make(set.Set[string])
+		p.taken[at] = make(set.Set[channel.Handle])
 	}
 	f.taken = p.taken[at]
 	return f
@@ -573,8 +625,8 @@ func (p planner) sharing(f folder) folder {
 // followInput fills raw, the slot of the raw readings of input, from input. It gives
 // raw no name while input has none.
 func followInput(raw *config.Slot, input channel.Channel) {
-	if input.Name != "" {
-		raw.Default = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
+	if input.Handle != "" {
+		raw.Default = strings.TrimSuffix(input.Handle, "_scaled") + "_raw"
 	}
 	raw.Virtual = input.Virtual
 	raw.Accepts = config.FloatTypes()

@@ -46,7 +46,6 @@ describe("Client", () => {
         retrieveChannels: async () => {
           throw new Unreachable({ message: "core down" });
         },
-        retrieveTopLevel: async () => [],
         lookUpProject: async () => "",
         onRetry: (error) => retries.push(error),
       });
@@ -88,7 +87,7 @@ describe("Client", () => {
         dataType: "float32",
         group: folder.key,
       });
-      return { top, data, path: `${folder.name}.${data.name}` };
+      return { top, data, path: `${folder.handle}.${data.handle}` };
     };
 
     it("should key each column of a read by key when the first lookup is a key", async () => {
@@ -97,7 +96,7 @@ describe("Client", () => {
       await client.write(start, { time: [start], [data.key]: [1], [top.key]: [2] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
         data.key,
-        top.name,
+        top.handle,
       ]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
       expect(Array.from(frame.get(top.key))).toEqual([2]);
@@ -108,11 +107,11 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await client.write(start, { time: [start], [data.key]: [1], [top.key]: [2] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
-        top.name,
+        top.handle,
         data.key,
       ]);
       expect(Array.from(frame.get(path))).toEqual([1]);
-      expect(Array.from(frame.get(top.name))).toEqual([2]);
+      expect(Array.from(frame.get(top.handle))).toEqual([2]);
     });
 
     it("should write a record that names one channel by key and one by path", async () => {
@@ -186,22 +185,22 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await client.write(
         start,
-        ["time", a, b.name, c.key],
+        ["time", a, b.handle, c.key],
         [secondsAfter(start, 2), [1, 2], [3, 4], [5, 6]],
       );
-      const byKey = await client.read(TimeRange.MAX, [a, b.name, c.key]);
+      const byKey = await client.read(TimeRange.MAX, [a, b.handle, c.key]);
       expect(Array.from(byKey.get(a.key))).toEqual([1, 2]);
       expect(Array.from(byKey.get(b.key))).toEqual([3, 4]);
       expect(Array.from(byKey.get(c.key))).toEqual([5, 6]);
-      const byName = await client.read(TimeRange.MAX, [b.name, c]);
-      expect(Array.from(byName.get(b.name))).toEqual([3, 4]);
-      expect(Array.from(byName.get(c.name))).toEqual([5, 6]);
+      const byName = await client.read(TimeRange.MAX, [b.handle, c]);
+      expect(Array.from(byName.get(b.handle))).toEqual([3, 4]);
+      expect(Array.from(byName.get(c.handle))).toEqual([5, 6]);
     });
     it("should release control of the channels when a write fails", async () => {
       const data = await newStoredChannel(client);
       const start = TimeStamp.now();
       await expect(
-        client.write(start, ["time", data.name], [[start]]),
+        client.write(start, ["time", data.handle], [[start]]),
       ).rejects.toSatisfy(ValidationError.matches);
       await client.write(start, { time: [start], [data.key]: [1] });
     });
@@ -211,11 +210,11 @@ describe("Client", () => {
         dataType: "float64",
         virtual: true,
       });
-      const calc = await newCalculatedChannel(client, `return ${source.name} * 2`);
+      const calc = await newCalculatedChannel(client, `return ${source.handle} * 2`);
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
       await expect(read).rejects.toThrow(
-        `channel "${source.name}": cannot open iterator on virtual channel`,
+        `channel "${source.handle}": cannot open iterator on virtual channel`,
       );
     });
   });

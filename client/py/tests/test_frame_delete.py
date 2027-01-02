@@ -47,7 +47,7 @@ class TestDeleter:
             w.commit()
 
         client.delete(
-            [ch.key if by == "key" else ch.name],
+            [ch.key if by == "key" else ch.handle],
             sy.TimeRange(0, sy.Timestamp(25 * sy.TimeSpan.SECOND)),
         )
 
@@ -144,7 +144,7 @@ class TestDeleter:
         assert loss.name == rng.name
         assert 0 < loss.size <= preview.in_ranges <= preview.size
         assert preview.hidden_ranges == 0
-        kept = client.preview_delete([ch.name], tr, keep_ranges=True)
+        kept = client.preview_delete([ch.handle], tr, keep_ranges=True)
         assert kept.ranges == []
         assert kept.in_ranges == 0
         assert kept.size < preview.size
@@ -199,7 +199,7 @@ class TestDiskUsage:
         written, empty = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         written.write(0, np.arange(10.0), time=seconds_linspace(1, count=10))
         usage = client.disk_usage(
-            [empty.key, written.name],
+            [empty.key, written.handle],
             [sy.TimeRange(0, 100 * SECOND), (200 * SECOND, 300 * SECOND)],
         )
         assert [ch.key for ch in usage.channels] == [written.key, empty.key]

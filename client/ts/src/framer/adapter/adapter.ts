@@ -100,7 +100,7 @@ export class ReadAdapter {
     const fetched = await retrieveChannels(lookups);
     const adapter = new ReadAdapter(
       retrieveChannels,
-      await ReadUnits.open(unit, lookups, fetched, retrieveChannels),
+      await ReadUnits.open(unit, fetched, retrieveChannels),
     );
     adapter.set(lookups, fetched);
     adapter.advance();
@@ -213,16 +213,7 @@ type Column = channel.Key | typeof TIME;
 
 const noClockError = (): ValidationError =>
   new ValidationError(
-    `"${TIME}" sets the time of no channel in this write. To write to a channel named "${TIME}", use its key.`,
-  );
-
-const twoChannelsError = (
-  label: string | channel.Key,
-  named: channel.Payload,
-  keyed: channel.Payload,
-): ValidationError =>
-  new ValidationError(
-    `${label} is the name of channel ${named.key} and the key of channel ${keyed.name}, and the writer holds both. Write a map or a list with the key as a number.`,
+    `"${TIME}" sets the time of no channel in this write. To write to a channel with the handle "${TIME}", use its key.`,
   );
 
 const notInWriterError = (col: channel.Lookup): ValidationError =>
@@ -283,7 +274,7 @@ const isBareObject = (data: unknown): boolean =>
 // bytes, video, or json channel means one sample.
 const seriesOf = (
   data: CrudeSamples | null,
-  { name, dataType }: Pick<channel.Payload, "name" | "dataType">,
+  { handle, dataType }: Pick<channel.Payload, "handle" | "dataType">,
 ): Series => {
   // Most data is numbers and arrays, so the shape is checked before the data type.
   let single = false;
@@ -296,7 +287,7 @@ const seriesOf = (
     single = dataType.equals(DataType.JSON) && !isFrame && !ArrayBuffer.isView(data);
     if (!single)
       throw new ValidationError(
-        `cannot write ${isFrame ? "a Frame" : "an object"} as the samples of the ${dataType.toString()} channel ${name}`,
+        `cannot write ${isFrame ? "a Frame" : "an object"} as the samples of the ${dataType.toString()} channel ${handle}`,
       );
   }
   const unit =
@@ -308,9 +299,6 @@ const seriesOf = (
 export class WriteAdapter {
   private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
-  // The top-level channel whose name is the digits of the key of another channel of the
-  // writer, by that key.
-  private namedAsKey: Map<channel.Key, channel.Payload>;
   // The clock of each stored channel: the key that its time is under.
   private clocks: Map<channel.Key, channel.Key>;
   // The unit of each channel that the writer names one for.
@@ -323,7 +311,6 @@ export class WriteAdapter {
     this.retrieveChannels = retrieveChannels;
     this.byLookup = new Map();
     this.byKey = new Map();
-    this.namedAsKey = new Map();
     this.clocks = new Map();
     this.keys = [];
     this.codec = new Codec();
@@ -356,7 +343,6 @@ export class WriteAdapter {
   async adaptUnits(params: UnitParams): Promise<Record<channel.Key, string>> {
     this.units = await unitsOfWrite(
       params,
-      [...this.byLookup.keys()],
       [...this.byKey.values()],
       this.retrieveChannels,
     );
@@ -371,15 +357,6 @@ export class WriteAdapter {
     const newKeys = results.map((c) => c.key);
     const newKeySet = new Set(newKeys);
     this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
-    this.namedAsKey = new Map();
-    // So a property of a record that names a top-level channel of the writer by digits
-    // finds it, and not the channel with that key.
-    results.forEach((c) => {
-      const key = channel.recordLookup(c.name);
-      if (c.group != null || typeof key !== "number") return;
-      this.byLookup.set(c.name, c);
-      if (key !== c.key && newKeySet.has(key)) this.namedAsKey.set(key, c);
-    });
     const previousKeySet = new Set(this.keys);
     if (newKeySet.size === previousKeySet.size && newKeySet.isSubsetOf(previousKeySet))
       return false;
@@ -408,37 +385,6 @@ export class WriteAdapter {
     );
   }
 
-  /**
-   * @returns the lookup of each property of a record. One that holds only digits names
-   * a channel of the writer by its name first, and is a key otherwise.
-   * @throws {ValidationError} if a property is the name of one channel of the writer
-   * and the key of another.
-   */
-  recordLookups(properties: string[]): channel.Lookup[] {
-    return properties.map((p) => {
-      const lookup = channel.recordLookup(p);
-      if (typeof lookup === "string") return lookup;
-      const named = this.byLookup.get(p);
-      if (named == null) return lookup;
-      const keyed = this.byKey.get(lookup);
-      if (keyed != null && keyed.key !== named.key)
-        throw twoChannelsError(p, named, keyed);
-      return p;
-    });
-  }
-
-  // A Frame does not keep whether its keys came from a record, whose digits can be a
-  // name.
-  private checkFrameKeys(frame: Frame): void {
-    if (this.namedAsKey.size === 0) return;
-    frame.columns.forEach((col) => {
-      if (typeof col !== "number") return;
-      const named = this.namedAsKey.get(col);
-      const keyed = this.byKey.get(col);
-      if (named != null && keyed != null) throw twoChannelsError(col, named, keyed);
-    });
-  }
-
   // The Core takes a series under the key of a clock as the time of the write, so only
   // expandTime may add one.
   private checkColumns(cols: Column[], series: Series[]): void {
@@ -452,11 +398,11 @@ export class WriteAdapter {
     });
     units.forEach((unit, ch) => {
       if (ch.key in this.units || ch.unit === "" || ch.unit === unit) return;
-      // The name of a channel in a folder does not find it.
+      // The handle of a channel in a folder does not find it.
       const [label] = [...this.byLookup].find(([, c]) => c.key === ch.key) ?? [ch.key];
       const fix = JSON.stringify(this.keys.length === 1 ? unit : { [label]: unit });
       throw new ValidationError(
-        `the samples are in ${unit} and channel ${ch.name} is in ${ch.unit}: pass unit: ${fix}`,
+        `the samples are in ${unit} and channel ${ch.handle} is in ${ch.unit}: pass unit: ${fix}`,
       );
     });
   }
@@ -502,13 +448,13 @@ export class WriteAdapter {
     data: CrudeSamples | null,
   ): Promise<[Column, Series]> {
     if (col === TIME)
-      return [TIME, seriesOf(data, { name: TIME, dataType: DataType.TIMESTAMP })];
+      return [TIME, seriesOf(data, { handle: TIME, dataType: DataType.TIMESTAMP })];
     const pld = await this.fetchChannel(col);
     return [pld.key, seriesOf(data, pld)];
   }
 
   private async fetchChannel(
-    ch: channel.Key | channel.Name | channel.Payload,
+    ch: channel.Key | channel.Path | channel.Payload,
   ): Promise<channel.Payload> {
     // The channel set is fixed between updates, so cached payloads cannot go stale.
     const lookup = typeof ch === "object" ? util.keyOf("channel", ch) : ch;
@@ -524,7 +470,7 @@ export class WriteAdapter {
    * @returns the key of the channel of the writer that lookup names, or null when it
    * names no channel of the writer.
    */
-  private async writerKey(lookup: channel.Name): Promise<channel.Key | null> {
+  private async writerKey(lookup: channel.Path): Promise<channel.Key | null> {
     try {
       const { key } = await this.fetchChannel(lookup);
       return this.byKey.has(key) ? key : null;
@@ -534,7 +480,7 @@ export class WriteAdapter {
     }
   }
 
-  private async adaptToKey(k: channel.Key | channel.Name): Promise<channel.Key> {
+  private async adaptToKey(k: channel.Key | channel.Path): Promise<channel.Key> {
     if (typeof k === "number") return k;
     const res = await this.fetchChannel(k);
     return res.key;
@@ -546,7 +492,7 @@ export class WriteAdapter {
 
   async adapt(
     columnsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | channel.Path, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<Frame> {
     // Only a channel comes with series, as a record or a frame holds its own data.
@@ -556,7 +502,7 @@ export class WriteAdapter {
     if (single) {
       if (series == null)
         throw new ValidationError(`
-        Received a single channel name or key but no series.
+        Received a single channel path or key but no series.
         `);
       const ch = columnsOrData as channel.Lookup | channel.Payload;
       const col = ch === TIME ? ch : await this.fetchChannel(ch);
@@ -565,7 +511,7 @@ export class WriteAdapter {
       if (Array.isArray(series))
         if (series.some((s) => s instanceof Series || (!json && Array.isArray(s))))
           throw new ValidationError(`
-          Received a single channel name or key but multiple series.
+          Received a single channel path or key but multiple series.
           `);
 
       const [key, s] = await this.adaptColumn(col, series);
@@ -575,11 +521,11 @@ export class WriteAdapter {
     if (Array.isArray(columnsOrData)) {
       if (series == null)
         throw new ValidationError(`
-          Received an array of channel names or keys but no series.
+          Received an array of channel paths or keys but no series.
           `);
       if (!Array.isArray(series))
         throw new ValidationError(`
-        Received an array of channel names or keys but no array of series.
+        Received an array of channel paths or keys but no array of series.
         `);
       if (series.length !== columnsOrData.length)
         throw new ValidationError(
@@ -600,7 +546,6 @@ export class WriteAdapter {
 
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
-      if (columnsOrData instanceof Frame) this.checkFrameKeys(fr);
       if (fr.columns.every((col) => typeof col === "number")) {
         this.checkColumns(fr.columns, fr.series);
         return fr;
@@ -618,7 +563,7 @@ export class WriteAdapter {
 
     const cols: Column[] = [];
     const data: Series[] = [];
-    const lookups = this.recordLookups(Object.keys(columnsOrData));
+    const lookups = Object.keys(columnsOrData).map(channel.recordLookup);
     for (const [i, v] of Object.values(columnsOrData).entries()) {
       const [col, s] = await this.adaptColumn(lookups[i], v);
       cols.push(col);

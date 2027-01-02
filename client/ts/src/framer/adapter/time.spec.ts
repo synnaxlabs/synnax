@@ -33,17 +33,17 @@ import vectors from "../../../../../core/testdata/frametimes/vectors.json";
 
 const CLOCK = new channel.Channel({
   key: 1,
-  name: "a_time",
+  handle: "a_time",
   dataType: DataType.TIMESTAMP,
 }).payload;
 const DATA = new channel.Channel({
   key: 3,
-  name: "d",
+  handle: "d",
   dataType: DataType.FLOAT64,
 }).payload;
 const CALC = new channel.Channel({
   key: 4,
-  name: "calc",
+  handle: "calc",
   dataType: DataType.FLOAT64,
   virtual: true,
   calculated: true,
@@ -51,10 +51,10 @@ const CALC = new channel.Channel({
 
 const retrieveChannels: ChannelRetriever = async (params) => {
   const wanted = (Array.isArray(params) ? params : [params]) as Array<
-    channel.Key | channel.Name
+    channel.Key | channel.Path
   >;
   return [CLOCK, DATA, CALC].filter(
-    (ch) => wanted.includes(ch.key) || wanted.includes(ch.name),
+    (ch) => wanted.includes(ch.key) || wanted.includes(ch.handle),
   );
 };
 
@@ -70,7 +70,7 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
   new Series({ data: new Float64Array(data), alignment, clock });
 
 // read adapts frame as a read of keys.
-const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
+const read = async (keys: channel.Key[] | channel.Path[], frame: Frame) =>
   await (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
 it("should throw NotFoundError for a time that the read did not bring", async () => {
@@ -498,7 +498,7 @@ describe("Frame.time", () => {
     );
   });
 
-  it.each<[channel.Name[]]>([[["time"]], [["d", "time"]]])(
+  it.each<[channel.Path[]]>([[["time"]], [["d", "time"]]])(
     "should refuse a read of %s",
     async (names) => {
       await expect(read(names, new Frame())).rejects.toThrow(
@@ -514,7 +514,7 @@ describe("Frame.time", () => {
 });
 
 const payload = (key: channel.Key, name: string = `d${key}`): channel.Payload =>
-  new channel.Channel({ key, name, dataType: DataType.FLOAT64 }).payload;
+  new channel.Channel({ key, handle: name, dataType: DataType.FLOAT64 }).payload;
 
 // openWrite returns the adapter of a writer open on channels. Any later lookup fails.
 const openWrite = async (

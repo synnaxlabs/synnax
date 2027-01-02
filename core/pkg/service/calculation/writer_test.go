@@ -91,7 +91,7 @@ var _ = Describe("Writer", func() {
 	createVirtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		return createChannel(ctx, channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -179,7 +179,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should fail on an output that stores its samples", func(ctx SpecContext) {
 			stored := createChannel(ctx, channel.Channel{
-				Name:     "pressure",
+				Handle:   "pressure",
 				DataType: telem.Float32T,
 			})
 			c := calculation.Calculation{Output: stored.Key(), Expression: "return 2"}
@@ -268,7 +268,7 @@ var _ = Describe("Writer", func() {
 				groups.CreateOrRetrieve(ctx, "plant", resource.TypeChannel),
 			)
 			createChannel(ctx, channel.Channel{
-				Name:     "pt",
+				Handle:   "pt",
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &plant.Key,
@@ -493,7 +493,7 @@ var _ = Describe("Writer", func() {
 			createVirtual(ctx, "wide")
 			createVirtual(ctx, "narrow")
 			reset := createChannel(ctx, channel.Channel{
-				Name:     "reset",
+				Handle:   "reset",
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			})
@@ -575,7 +575,7 @@ var _ = Describe("Writer", func() {
 		createOutput := func(ctx SpecContext, c *calculation.Calculation, name string) error {
 			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).
-					CreateOutput(ctx, c, channel.Channel{Name: name})
+					CreateOutput(ctx, c, channel.Channel{Handle: name})
 				return err
 			})
 		}
@@ -586,7 +586,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				createChannel(ctx, channel.Channel{
-					Name:     "wide",
+					Handle:   "wide",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				})
@@ -598,11 +598,11 @@ var _ = Describe("Writer", func() {
 					Where(channel.MatchKeys(c.Output)).
 					Entry(&output).
 					Exec(ctx, node.DB)).To(Succeed())
-				Expect(output.Name).To(Equal("doubled"))
+				Expect(output.Handle).To(Equal("doubled"))
 				Expect(output.Virtual).To(BeTrue())
 				Expect(output.DataType).To(Equal(telem.Int64T))
 				Expect(channels.NewRetrieve().
-					Where(channel.MatchNames("doubled_time")).
+					Where(channel.MatchHandles("doubled_time")).
 					Exists(ctx, node.DB)).To(BeFalse())
 			},
 		)
@@ -614,7 +614,8 @@ var _ = Describe("Writer", func() {
 			c := calculation.Calculation{Expression: "return wide * 2"}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).CreateOutput(ctx, &c, channel.Channel{
-					Name:        "doubled",
+					Handle:      "doubled",
+					Name:        "Doubled",
 					Description: "twice the width",
 					DataType:    telem.StringT,
 				})
@@ -625,7 +626,8 @@ var _ = Describe("Writer", func() {
 				Where(channel.MatchKeys(c.Output)).
 				Entry(&output).
 				Exec(ctx, node.DB)).To(Succeed())
-			Expect(output.Name).To(Equal("doubled"))
+			Expect(output.Handle).To(Equal("doubled"))
+			Expect(output.Name).To(Equal("Doubled"))
 			Expect(output.Description).To(Equal("twice the width"))
 			Expect(output.DataType).To(Equal(telem.Float32T))
 			Expect(output.Virtual).To(BeTrue())
@@ -668,7 +670,7 @@ var _ = Describe("Writer", func() {
 				createOutput(ctx, &c, "doubled"),
 			).To(MatchError(validate.ErrValidation))
 			Expect(channels.NewRetrieve().
-				Where(channel.MatchNames("doubled")).
+				Where(channel.MatchHandles("doubled")).
 				Exists(ctx, node.DB)).To(BeFalse())
 		})
 
@@ -691,7 +693,7 @@ var _ = Describe("Writer", func() {
 			Expect(svc.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: "tripled"},
+				channel.Channel{Handle: "tripled"},
 			)).Error().To(MatchError(ContainSubstring("already exists")))
 		})
 
@@ -710,7 +712,7 @@ var _ = Describe("Writer", func() {
 				createOutput(ctx, &c, "doubled"),
 			).To(MatchError(ContainSubstring("missing")))
 			Expect(channels.NewRetrieve().
-				Where(channel.MatchNames("doubled")).
+				Where(channel.MatchHandles("doubled")).
 				Exists(ctx, node.DB)).To(BeFalse())
 		})
 	})
@@ -719,7 +721,7 @@ var _ = Describe("Writer", func() {
 		const ignored = channel.UnitKey(telem.UnknownUnit)
 		var in channel.Channel
 		BeforeEach(func(ctx SpecContext) {
-			in = createVirtual(ctx, "in")
+			in = createVirtual(ctx, "inlet")
 			createVirtual(ctx, "other")
 		})
 		// label gives ch the unit text, and tells svc as the Core does.
@@ -748,7 +750,7 @@ var _ = Describe("Writer", func() {
 			c.Expression = expression
 			err = node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).
-					CreateOutput(ctx, &c, channel.Channel{Name: name})
+					CreateOutput(ctx, &c, channel.Channel{Handle: name})
 				return err
 			})
 			if err != nil {
@@ -794,7 +796,7 @@ var _ = Describe("Writer", func() {
 			outputInPSI := func(ctx SpecContext, name string) calculation.Calculation {
 				GinkgoHelper()
 				label(ctx, in, "", "psi", nil)
-				c := MustSucceed(output(ctx, name, "return in"))
+				c := MustSucceed(output(ctx, name, "return inlet"))
 				Expect(move(ctx, c.Output, "", "psi")).To(Succeed())
 				return stored(ctx, c.Key)
 			}
@@ -803,13 +805,13 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				c := MustSucceed(output(ctx, "kept", "return in + 50psi"))
+				c := MustSucceed(output(ctx, "kept", "return inlet + 50psi"))
 				Expect(move(ctx, in.Key(), "psi", "V")).To(Succeed())
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
 					channel.UnitUse{Channel: in.Key(), Unit: 0},
 				))
 				By("Editing another number of the expression")
-				Expect(edit(ctx, c.Key, "return in + 60psi")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return inlet + 60psi")).To(Succeed())
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
 					channel.UnitUse{Channel: in.Key(), Unit: 0},
 				))
@@ -819,9 +821,9 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				c := MustSucceed(output(ctx, "follows", "return in + 50bar"))
+				c := MustSucceed(output(ctx, "follows", "return inlet + 50bar"))
 				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
-				Expect(edit(ctx, c.Key, "return in + 50V")).
+				Expect(edit(ctx, c.Key, "return inlet + 50V")).
 					To(MatchError(ContainSubstring("incompatible dimensions")))
 				follow := calculation.NewFollowUnitAction(
 					calculation.FollowUnitPayload{Channel: in.Key()},
@@ -838,7 +840,7 @@ var _ = Describe("Writer", func() {
 
 			It("Should leave a calculation that keep accepts", func(ctx SpecContext) {
 				label(ctx, in, "", "psi", nil)
-				c := MustSucceed(output(ctx, "left", "return in"))
+				c := MustSucceed(output(ctx, "left", "return inlet"))
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
 						Old: "psi", New: "bar",
@@ -971,8 +973,8 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				c := MustSucceed(output(ctx, "converts", "return in + 50psi"))
-				MustSucceed(output(ctx, "plain", "return in * 2.0"))
+				c := MustSucceed(output(ctx, "converts", "return inlet + 50psi"))
+				MustSucceed(output(ctx, "plain", "return inlet * 2.0"))
 				effects := changes(ctx, in.Key(), "bar")
 				Expect(effects).To(effect("converts", otherNumbers))
 				Expect(effects[0].Record).To(Equal(channel.ResourceID(c.Output)))
@@ -982,7 +984,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				MustSucceed(output(ctx, "kept", "return in + 50"))
+				MustSucceed(output(ctx, "kept", "return inlet + 50"))
 				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
 				Expect(changes(ctx, in.Key(), "kPa")).To(effect("kept", Equal(
 					channel.ProgramChange{
@@ -995,7 +997,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				MustSucceed(output(ctx, "plain", "return in + 50"))
+				MustSucceed(output(ctx, "plain", "return inlet + 50"))
 				unknown := in
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(in.Key())).
@@ -1015,7 +1017,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				MustSucceed(output(ctx, "refused", "return in + 50psi"))
+				MustSucceed(output(ctx, "refused", "return inlet + 50psi"))
 				Expect(changes(ctx, in.Key(), "K")).To(effect("refused", SatisfyAll(
 					HaveField("Refused", BeTrue()),
 					HaveField("Message", ContainSubstring("incompatible dimensions")),
@@ -1026,7 +1028,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				label(ctx, in, "", "psi", nil)
-				c := MustSucceed(output(ctx, "written", "return in"))
+				c := MustSucceed(output(ctx, "written", "return inlet"))
 				var out channel.Channel
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(c.Output)).
@@ -1044,7 +1046,7 @@ var _ = Describe("Writer", func() {
 			It("Should leave out a calculation that ignores the unit", func(
 				ctx SpecContext,
 			) {
-				MustSucceed(output(ctx, "ignores", "return in + 50psi"))
+				MustSucceed(output(ctx, "ignores", "return inlet + 50psi"))
 				By("Giving the channel its first unit")
 				Expect(changes(ctx, in.Key(), "bar")).To(BeEmpty())
 				label(ctx, in, "", "bar", nil)
@@ -1256,14 +1258,14 @@ var _ = Describe("Writer", func() {
 
 		It("Should read a channel in its unit", func(ctx SpecContext) {
 			label(ctx, in, "", "K", nil)
-			MustSucceed(output(ctx, "fits", "return in + 5K"))
-			Expect(output(ctx, "refused", "return in + 50psi")).Error().
+			MustSucceed(output(ctx, "fits", "return inlet + 5K"))
+			Expect(output(ctx, "refused", "return inlet + 50psi")).Error().
 				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
 		It("Should read an output in the unit of its channel", func(ctx SpecContext) {
 			label(ctx, in, "", "K", nil)
-			c := MustSucceed(output(ctx, "out", "return in * 2.0"))
+			c := MustSucceed(output(ctx, "out", "return inlet * 2.0"))
 			MustSucceed(output(ctx, "before", "return out + 50psi"))
 			var out channel.Channel
 			Expect(channels.NewRetrieve().
@@ -1284,7 +1286,7 @@ var _ = Describe("Writer", func() {
 				out := createVirtual(ctx, "out")
 				label(ctx, out, "", "bar", nil)
 				err := create(ctx, &calculation.Calculation{
-					Output: out.Key(), Expression: "return in * 2.0",
+					Output: out.Key(), Expression: "return inlet * 2.0",
 				})
 				Expect(err).To(MatchError(ContainSubstring("cannot write K to")))
 				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
@@ -1295,7 +1297,7 @@ var _ = Describe("Writer", func() {
 		It("Should ignore the first unit of a channel that it read before", func(
 			ctx SpecContext,
 		) {
-			c := MustSucceed(output(ctx, "calc", "return in + other + 50psi"))
+			c := MustSucceed(output(ctx, "calc", "return inlet + other + 50psi"))
 			rec := &acttestutil.Recorder[calculation.Key, calculation.Action]{}
 			DeferCleanup(svc.Actions().OnChange(rec.Record))
 			label(ctx, in, "", "K", nil)
@@ -1308,12 +1310,12 @@ var _ = Describe("Writer", func() {
 				})))),
 			)))
 			By("Compiling the expression again")
-			Expect(edit(ctx, c.Key, "return in + other + 60psi")).To(Succeed())
+			Expect(edit(ctx, c.Key, "return inlet + other + 60psi")).To(Succeed())
 			Expect(stored(ctx, c.Key).Units).To(HaveLen(1))
 			By("Dropping the channel from the expression, then reading it again")
 			Expect(edit(ctx, c.Key, "return other + 60psi")).To(Succeed())
 			Expect(stored(ctx, c.Key).Units).To(BeEmpty())
-			Expect(edit(ctx, c.Key, "return in + 60psi")).
+			Expect(edit(ctx, c.Key, "return inlet + 60psi")).
 				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
@@ -1323,13 +1325,13 @@ var _ = Describe("Writer", func() {
 				c := MustSucceed(output(ctx, "calc", expression))
 				label(ctx, in, "", "bar", nil)
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
-				Expect(output(ctx, "refused", "return in + 5K")).Error().
+				Expect(output(ctx, "refused", "return inlet + 5K")).Error().
 					To(MatchError(ContainSubstring("incompatible dimensions")))
 			},
-			Entry("in a number with no unit", "return in * 2.0"),
+			Entry("in a number with no unit", "return inlet * 2.0"),
 			Entry("in a comparison with a number with no unit",
-				"if in > 50 { return 1.0 } return 0.0"),
-			Entry("in a sum with a channel with no unit", "return in + other"),
+				"if inlet > 50 { return 1.0 } return 0.0"),
+			Entry("in a sum with a channel with no unit", "return inlet + other"),
 		)
 
 		DescribeTable("Should ignore the first unit of a channel that changes a number",
@@ -1340,18 +1342,18 @@ var _ = Describe("Writer", func() {
 				Expect(stored(ctx, c.Key).Units).
 					To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
 				By("Taking the number that the unit changes out of the expression")
-				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return inlet * 3.0")).To(Succeed())
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			},
-			Entry("in a comparison", "if in > 50psi { return 1.0 } return 0.0"),
-			Entry("in a sum with a number", "return in + 50psi"),
-			Entry("in a sum with a channel", "return in + tank"),
+			Entry("in a comparison", "if inlet > 50psi { return 1.0 } return 0.0"),
+			Entry("in a sum with a number", "return inlet + 50psi"),
+			Entry("in a sum with a channel", "return inlet + tank"),
 		)
 
 		It("Should ignore a first unit that converts into the unit of the output", func(
 			ctx SpecContext,
 		) {
-			c := MustSucceed(output(ctx, "out", "return in * 2.0"))
+			c := MustSucceed(output(ctx, "out", "return inlet * 2.0"))
 			var out channel.Channel
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(c.Output)).
@@ -1367,7 +1369,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			other := createVirtual(ctx, "second")
-			c := MustSucceed(output(ctx, "calc", "return in + 50psi + second * 2.0"))
+			c := MustSucceed(output(ctx, "calc", "return inlet + 50psi + second * 2.0"))
 			label(ctx, in, "", "bar", nil)
 			label(ctx, other, "", "psi", nil)
 			Expect(stored(ctx, c.Key).Units).To(ConsistOf(
@@ -1381,7 +1383,7 @@ var _ = Describe("Writer", func() {
 		) {
 			second := createVirtual(ctx, "second")
 			c := MustSucceed(output(
-				ctx, "calc", "return in * 2.0 + second * 3.0 + 50psi",
+				ctx, "calc", "return inlet * 2.0 + second * 3.0 + 50psi",
 			))
 			label(ctx, in, "", "bar", nil)
 			Expect(move(ctx, in.Key(), "bar", "psi")).To(Succeed())
@@ -1395,10 +1397,10 @@ var _ = Describe("Writer", func() {
 		It("Should keep a channel in its first unit when another number changes", func(
 			ctx SpecContext,
 		) {
-			c := MustSucceed(output(ctx, "calc", "return in + 50psi"))
+			c := MustSucceed(output(ctx, "calc", "return inlet + 50psi"))
 			label(ctx, in, "", "bar", nil)
 			Expect(move(ctx, in.Key(), "bar", "psi")).To(Succeed())
-			Expect(edit(ctx, c.Key, "return in + 60")).To(Succeed())
+			Expect(edit(ctx, c.Key, "return inlet + 60")).To(Succeed())
 			Expect(stored(ctx, c.Key).Units).
 				To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
 		})
@@ -1406,7 +1408,7 @@ var _ = Describe("Writer", func() {
 		It("Should keep the results of a calculation whose output gets its first unit",
 			func(ctx SpecContext) {
 				label(ctx, in, "", "K", nil)
-				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				c := MustSucceed(output(ctx, "calc", "return inlet * 2.0"))
 				var out channel.Channel
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(c.Output)).
@@ -1416,14 +1418,14 @@ var _ = Describe("Writer", func() {
 				label(ctx, out, "", "bar", nil)
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
 				By("Compiling the expression again")
-				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return inlet * 3.0")).To(Succeed())
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
 			})
 
 		It("Should convert to the unit of an output whose first label was corrected",
 			func(ctx SpecContext) {
 				label(ctx, in, "", "K", nil)
-				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				c := MustSucceed(output(ctx, "calc", "return inlet * 2.0"))
 				var out channel.Channel
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(c.Output)).
@@ -1441,7 +1443,7 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable("Should change no calculation",
 			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {
-				c := MustSucceed(output(ctx, "calc", "return in + 50psi"))
+				c := MustSucceed(output(ctx, "calc", "return inlet + 50psi"))
 				label(ctx, in, old, text, keep)
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			},
@@ -1459,7 +1461,7 @@ var _ = Describe("Writer", func() {
 			kept := channel.UnitUse{Channel: in.Key(), Unit: ignored}
 			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return in + 50psi",
+				Expression: "return inlet + 50psi",
 				Units: []channel.UnitUse{
 					kept,
 					{Channel: other.Key(), Unit: ignored},
@@ -1480,7 +1482,7 @@ var _ = Describe("Writer", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			data := createChannel(ctx, channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 			})
 			for _, stamps := range stretches {
@@ -1538,7 +1540,7 @@ var _ = Describe("Writer", func() {
 				created, err = svc.NewWriter(tx).CreateOutput(
 					ctx,
 					&calculation.Calculation{Expression: expression},
-					channel.Channel{Name: name},
+					channel.Channel{Handle: name},
 				)
 				return err
 			})).To(Succeed())
@@ -1591,7 +1593,7 @@ var _ = Describe("Writer", func() {
 				createVirtual(ctx, "b")
 				stored(ctx, "empty")
 				level := createChannel(ctx, channel.Channel{
-					Name:     "level",
+					Handle:   "level",
 					DataType: telem.BooleanT,
 				})
 				var reset []channel.Channel
@@ -1606,7 +1608,7 @@ var _ = Describe("Writer", func() {
 								},
 							}},
 						},
-						channel.Channel{Name: "sum_reset"},
+						channel.Channel{Handle: "sum_reset"},
 					)
 					return err
 				})).To(Succeed())
@@ -1661,7 +1663,7 @@ var _ = Describe("Writer", func() {
 					chs := chains(ctx)
 					var empty channel.Channel
 					Expect(channels.NewRetrieve().
-						Where(channel.MatchNames("empty")).
+						Where(channel.MatchHandles("empty")).
 						Entry(&empty).
 						Exec(ctx, node.DB)).To(Succeed())
 					keys := channel.Keys{
@@ -1709,7 +1711,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					for _, name := range []string{"left", "right"} {
 						createChannel(ctx, channel.Channel{
-							Name:     name,
+							Handle:   name,
 							DataType: telem.Float32T,
 						})
 					}
@@ -1824,7 +1826,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				stored(ctx, "indexed")
 				bare := createChannel(ctx, channel.Channel{
-					Name:     "bare",
+					Handle:   "bare",
 					DataType: telem.Float32T,
 				})
 				out := createVirtual(ctx, "out")
@@ -1840,7 +1842,10 @@ var _ = Describe("Writer", func() {
 		It("Should keep a named primary that a stored channel with no index times "+
 			"beside an input with an index", func(ctx SpecContext) {
 			stored(ctx, "indexed")
-			createChannel(ctx, channel.Channel{Name: "bare", DataType: telem.Float32T})
+			createChannel(
+				ctx,
+				channel.Channel{Handle: "bare", DataType: telem.Float32T},
+			)
 			scaled := calculated(ctx, "scaled", "return bare * 2")
 			out := createVirtual(ctx, "out")
 			c := calculation.Calculation{
@@ -2007,7 +2012,7 @@ var _ = Describe("Writer", func() {
 			read, out := createVirtual(ctx, "read"), createVirtual(ctx, "doubled")
 			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + read.Name + " * 2",
+				Expression: "return " + read.Handle + " * 2",
 			}
 			Expect(create(ctx, &c)).To(Succeed())
 			expectDiagnostics(setExpression(ctx, c.Key, "return missing * 2"))
@@ -2071,7 +2076,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			createChannel(ctx, channel.Channel{
-				Name:     "wide",
+				Handle:   "wide",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			})
@@ -2101,7 +2106,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			untyped := channel.Channel{
-				Name:    "untyped",
+				Handle:  "untyped",
 				RawKey:  channel.FreeKey + 9001,
 				Virtual: true,
 			}

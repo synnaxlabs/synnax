@@ -286,6 +286,9 @@ type ReadResponse struct {
 		bounds telem.TimeRange,
 		contiguous bool,
 	) (*framer.Iterator, error)
+	// Paths returns the path of each of Channels. A channel in a folder that the caller
+	// cannot retrieve has its handle alone.
+	Paths func(ctx context.Context) (map[channel.Key]string, error)
 	// StoredTypes returns the data types of the stored samples of a channel in
 	// TimeRanges, maybe with repeats. They can differ from the type of its record.
 	StoredTypes func(ctx context.Context, key channel.Key) ([]telem.DataType, error)
@@ -348,6 +351,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Units:       units,
 			})
 		},
+		Paths: func(ctx context.Context) (map[channel.Key]string, error) {
+			return s.paths(ctx, subject, channels)
+		},
 		StoredTypes: func(
 			ctx context.Context,
 			key channel.Key,
@@ -399,6 +405,40 @@ func untimedIn(keys, untimed channel.Keys) channel.Keys {
 		}
 	}
 	return in.Unique()
+}
+
+// paths returns the path of each of channels, or its handle alone when subject cannot
+// retrieve a folder on its path.
+func (s *Service) paths(
+	ctx context.Context,
+	subject resource.ID,
+	channels []channel.Channel,
+) (map[channel.Key]string, error) {
+	texts := make(map[channel.Key]string, len(channels))
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		allowed, err := s.cfg.RBAC.NewEnforcer(snap).Allowed(
+			ctx,
+			subject,
+			access.ActionRetrieve,
+		)
+		if err != nil {
+			return err
+		}
+		paths, err := channel.Paths(ctx, snap, channels)
+		if err != nil {
+			return err
+		}
+		for i, text := range channel.PathTexts(paths) {
+			if !paths[i].Visible(allowed) {
+				text = paths[i].Handle
+			}
+			texts[channels[i].Key()] = text
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return texts, nil
 }
 
 // storedTypes returns the data types of the stored samples of the channel with key in

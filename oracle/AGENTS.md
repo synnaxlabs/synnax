@@ -556,6 +556,10 @@ declaration order of an enum is not a sort order. `@index then name` is then req
 it names the `@index sorted` text field that orders records with the same member. A
 status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
 
+`@index fallback handle` beside `@index sorted` on a text field orders a record whose
+own text is empty by the text of the named field, which people see in its place. A
+channel with no name sorts by its handle. The cursor holds the text that sorted.
+
 `@index sibling` on a record's `name`, a `string` or an alias of it, makes the name
 unique at the record's place. The values name the fields that hold the place:
 `@index sibling group project` is the group, or the project with no group,

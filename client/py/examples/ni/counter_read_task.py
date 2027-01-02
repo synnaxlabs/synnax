@@ -33,13 +33,13 @@ dev = client.ni.devices.retrieve(model="NI 9326", one=True)
 ci_0_freq = client.channels.create(
     name="ci_0_freq",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 ci_1_count = client.channels.create(
     name="ci_1_count",
     data_type=sy.DataType.UINT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Instantiate the task. A task is a background process that can be used to acquire data

@@ -67,13 +67,13 @@ class TestWriteTime:
             case "mapping":
                 client.write(
                     start,
-                    MappingProxyType({"time": stamps, ch.name: np.array(samples)}),
+                    MappingProxyType({"time": stamps, ch.handle: np.array(samples)}),
                 )
             case "tuple":
                 columns: list[CrudeSeries] = [stamps, samples]
                 client.write(start, ("time", ch.key), columns)
             case "data_frame":
-                client.write(start, pd.DataFrame({"time": stamps, ch.name: samples}))
+                client.write(start, pd.DataFrame({"time": stamps, ch.handle: samples}))
         frame = client.read(sy.TimeRange.MAX, [ch.key])
         assert list(frame.time(ch.key)) == stamps
         assert list(frame[ch.key]) == samples
@@ -97,8 +97,8 @@ class TestTimeGroups:
         groups in turn."""
         a = create_stored(client, sy.DataType.FLOAT64)
         b = create_stored(client, sy.DataType.FLOAT64)
-        ref_a: int | str = a.name if named_by != "key" else a.key
-        ref_b: int | str = b.name if named_by == "name" else b.key
+        ref_a: int | str = a.handle if named_by != "key" else a.key
+        ref_b: int | str = b.handle if named_by == "name" else b.key
         start = 1 * sy.TimeSpan.SECOND
         with client.open_writer(
             start, [a.key, b.key], time_groups=[[ref_a], [ref_b]]
@@ -139,7 +139,7 @@ class TestTimeGroups:
         assert len(time.series) == 2
         derived = create_stored(client, sy.DataType.FLOAT64)
         start = sy.TimeSpan.SECOND
-        with client.open_writer(start, derived.key, time_of=source.name) as w:
+        with client.open_writer(start, derived.key, time_of=source.handle) as w:
             if is_df:
                 w.write(pd.DataFrame({derived.key: doubled}, index=read.to_df().index))
             else:
@@ -242,9 +242,9 @@ class TestTimeGroups:
         data = stored_channel
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
-        df = client.read(sy.TimeRange.MAX, [data.name]).to_df()
+        df = client.read(sy.TimeRange.MAX, [data.handle]).to_df()
         copy = create_stored(client, sy.DataType.FLOAT64)
-        client.write(stamps[0], df.rename(columns={data.name: copy.name}))
+        client.write(stamps[0], df.rename(columns={data.handle: copy.handle}))
         assert _times(client, copy) == [int(t) for t in stamps]
         assert list(copy.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
 
@@ -302,11 +302,13 @@ class TestWriter:
         data = client.channels.create(
             name=f"test_{v}_data", data_type=sy.DataType.FLOAT64
         )
-        with client.open_writer(start=1 * sy.TimeSpan.SECOND, channels=data.name) as w:
+        with client.open_writer(
+            start=1 * sy.TimeSpan.SECOND, channels=data.handle
+        ) as w:
             counter.count = 0
             for i in range(1, 101):
-                w.write({"time": i * sy.TimeSpan.SECOND, data.name: float(i)})
-                w.set_authority({data.name: 200})
+                w.write({"time": i * sy.TimeSpan.SECOND, data.handle: float(i)})
+                w.set_authority({data.handle: 200})
             assert counter.count == 0
 
     @pytest.mark.parametrize("column", ["missing", 123])
@@ -374,7 +376,7 @@ class TestWriter:
         commit"""
         ch = stored_channel
         with client.open_writer(1 * sy.TimeSpan.SECOND, ch) as w:
-            for first, ref in ((1, ch.key), (4, ch.name)):
+            for first, ref in ((1, ch.key), (4, ch.handle)):
                 samples = [float(first + i) for i in range(3)]
                 times = seconds_linspace(first, count=3)
                 w.write(pd.DataFrame({"time": times, ref: samples}))
@@ -588,9 +590,9 @@ class TestWriter:
                 case "key":
                     w.set_authority({ch.key: 255})
                 case "name":
-                    w.set_authority({ch.name: 255})
+                    w.set_authority({ch.handle: 255})
                 case "one_name":
-                    w.set_authority(ch.name, authority=255)
+                    w.set_authority(ch.handle, authority=255)
                 case "all":
                     w.set_authority(255)
             write(w)
@@ -669,9 +671,9 @@ class TestWriter:
         df = pd.DataFrame(
             {
                 "time": seconds_linspace(1, count=2),
-                text.name: pd.Series(["hello", "world"], dtype="string"),
-                ints.name: pd.Series([1, 2], dtype="Int64"),
-                bools.name: [True, False],
+                text.handle: pd.Series(["hello", "world"], dtype="string"),
+                ints.handle: pd.Series([1, 2], dtype="Int64"),
+                bools.handle: [True, False],
             }
         )
         client.write(1 * sy.TimeSpan.SECOND, df)
@@ -695,9 +697,9 @@ class TestWriter:
             df = pd.DataFrame(
                 {
                     "time": seconds_linspace(start, count=2),
-                    text.name: pd.Series(["hello", "world"], dtype=dtype),
-                    ints.name: pd.Series([1, 2], dtype="Int64"),
-                    js.name: pd.Series(["a", "b"], dtype=dtype),
+                    text.handle: pd.Series(["hello", "world"], dtype=dtype),
+                    ints.handle: pd.Series([1, 2], dtype="Int64"),
+                    js.handle: pd.Series(["a", "b"], dtype=dtype),
                 }
             )
             return sy.Frame(df)
@@ -740,14 +742,14 @@ class TestWriter:
         data.update({ch.key: s for ch, s in zip(src, samples, strict=True)})
         client.write(1 * sy.TimeSpan.SECOND, data)
         read = client.read(sy.TimeRange.MAX, [c.key for c in src])
-        names = {a.name: b.name for a, b in zip(src, dst, strict=True)}
+        names = {a.handle: b.handle for a, b in zip(src, dst, strict=True)}
         df = read.to_df().reset_index().rename(columns=names)
         written: pd.DataFrame | sy.Frame = df
         if how == "frame_of_df":
             written = sy.Frame(df)
         elif how == "frame_of_dict":
             cols: dict[str, pd.Series | np.ndarray] = {"time": df["time"]}
-            cols.update({ch.name: df[ch.name].to_numpy() for ch in dst})
+            cols.update({ch.handle: df[ch.handle].to_numpy() for ch in dst})
             written = sy.Frame(cols)
         client.write(1 * sy.TimeSpan.SECOND, written)
         f = client.read(sy.TimeRange.MAX, [c.key for c in dst])
@@ -808,12 +810,12 @@ class TestAsyncWriter:
         async with await client.open_async_writer(
             stamps[0], data.key, enable_auto_commit=False
         ) as w:
-            await w.write({"time": stamps[0], data.name: 1.0})
+            await w.write({"time": stamps[0], data.handle: 1.0})
             await w.write(["time", data.key], [stamps[1], 2.0])
             await w.write(pd.DataFrame({"time": [stamps[2]], data.key: [3.0]}))
             await w.write(
                 sy.Frame(
-                    ["time", data.name],
+                    ["time", data.handle],
                     [sy.Series(seconds_linspace(4, count=1)), sy.Series([4.0])],
                 )
             )
@@ -843,8 +845,8 @@ class TestAsyncWriter:
             await w.set_authority(255)
             await _write_one(w, data)
             assert (await w.commit_result()).authorized
-            await w.set_authority(data.name, authority=100)
-            await w.set_authority({data.name: 100})
+            await w.set_authority(data.handle, authority=100)
+            await w.set_authority({data.handle: 100})
 
     async def test_rejected_write(
         self, stored_channel: sy.Channel, client: sy.Synnax

@@ -524,9 +524,15 @@ var _ = Describe("Writer", func() {
 					}),
 				).To(Succeed())
 				seen := rec.Snapshot()
-				Expect(seen).To(HaveLen(1))
+				Expect(seen).To(HaveLen(2))
 				Expect(seen[0].Key).To(Equal(key))
 				Expect(seen[0].DispatchKey).To(Equal("client-xyz"))
+				Expect(seen[1].DispatchKey).To(BeEmpty())
+				Expect(seen[1].Actions).To(Equal([]panel.Action{
+					panel.NewSetAction(
+						panel.SetPayload{Path: []string{"handle"}, Value: "broadcast"},
+					),
+				}))
 				Expect(seen[0].Actions).To(HaveLen(1))
 				Expect(seen[0].Actions[0].Type).To(Equal(panel.ActionTypeSet))
 			},
@@ -546,9 +552,11 @@ var _ = Describe("Writer", func() {
 					})).To(Succeed())
 				}
 				seen := rec.Snapshot()
-				Expect(seen).To(HaveLen(3))
-				Expect(seen[1].Seq).To(BeNumerically(">", seen[0].Seq))
-				Expect(seen[2].Seq).To(BeNumerically(">", seen[1].Seq))
+				// Each new name also moves the handle, in a batch of the same commit.
+				Expect(seen).To(HaveLen(6))
+				for i := 2; i < len(seen); i++ {
+					Expect(seen[i].Seq).To(BeNumerically(">", seen[i-2].Seq))
+				}
 			},
 		)
 

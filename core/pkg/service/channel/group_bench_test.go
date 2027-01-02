@@ -37,7 +37,7 @@ func benchChannelsIn(g *group.Group, count int) []channel.Channel {
 	channels := make([]channel.Channel, count)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:     fmt.Sprintf("pt_%d", i),
+			Handle:   fmt.Sprintf("pt_%d", i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,

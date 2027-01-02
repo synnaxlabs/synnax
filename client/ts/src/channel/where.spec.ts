@@ -25,17 +25,17 @@ import {
 import { vectors } from "@/testutil/vectors";
 
 describe("Where", () => {
-  // The Core assigns channel keys and requires unique names, so the store creates the
-  // channels under temporary names before the lists open and gives each its vector name
-  // with a suffix after. A client cannot create a built-in channel, and the Core leases
-  // a calculated channel to no node, so those vector channels have no part.
+  // The Core assigns channel keys and requires unique handles, so the store creates the
+  // channels under temporary handles before the lists open and gives each its vector
+  // handle with a suffix after. A client cannot create a built-in channel, and the Core
+  // leases a calculated channel to no node, so those vector channels have no part.
   vectors.itFiltersLive(
     vectors.read("channels", channel.payloadZ, channel.whereZ),
     () => {
       const client = createTestClient();
       const run = id.create();
       const keys = new Map<number, number>();
-      const nameOf = (name: string): string => `${name}_${run}`;
+      const handleOf = (handle: string): string => `${handle}_${run}`;
       const creatable = (ch: channel.Payload): boolean =>
         ch.leaseholder === 1 && !ch.builtin && !ch.calculated;
       return {
@@ -45,7 +45,7 @@ describe("Where", () => {
           const kept = records.filter(([, ch]) => creatable(ch));
           const created = await client.channels.create(
             kept.map(([, ch]) => ({
-              name: `where_${id.create()}`,
+              handle: `where_${id.create()}`,
               dataType: ch.dataType,
               virtual: ch.virtual,
             })),
@@ -60,15 +60,22 @@ describe("Where", () => {
             ),
             values: new Map<unknown, unknown>([
               ...keys,
-              ...records.map(([, ch]): [string, string] => [ch.name, nameOf(ch.name)]),
+              ...records.map(([, ch]): [string, string] => [
+                ch.handle,
+                handleOf(ch.handle),
+              ]),
             ]),
           };
         },
         write: async (records) => {
           const kept = records.filter(([, ch]) => keys.has(ch.key));
-          await client.channels.rename(
-            kept.map(([, ch]) => keys.get(ch.key) ?? 0),
-            kept.map(([, ch]) => nameOf(ch.name)),
+          await Promise.all(
+            kept.map(([, ch]) =>
+              client.channels.dispatch(
+                keys.get(ch.key) ?? 0,
+                channel.set({ path: ["handle"], value: handleOf(ch.handle) }),
+              ),
+            ),
           );
         },
         watch: (where) => client.channels.watch({ where }),
@@ -86,14 +93,14 @@ describe("Where", () => {
       virtual: true,
     });
     const name = { startsWith: `where_virtual_${source.key}` };
-    const all = client.channels.watch({ where: { name } });
-    const virtual = client.channels.watch({ where: { virtual: true, name } });
+    const all = client.channels.watch({ where: { handle: name } });
+    const virtual = client.channels.watch({ where: { virtual: true, handle: name } });
     const closers = [all.onChange(() => {}), virtual.onChange(() => {})];
     try {
       await Promise.all([all.retrieve(), virtual.retrieve()]);
       const calculated = await newCalculatedChannel(
         client,
-        `return ${source.name} * 2`,
+        `return ${source.handle} * 2`,
         `${name.startsWith}_calculated`,
       );
       const plain = await client.channels.create({
@@ -114,6 +121,40 @@ describe("Where", () => {
         .toEqual(expect.arrayContaining([plain.key, calculated.key]));
     } finally {
       for (const close of closers) close();
+    }
+  });
+
+  it("should order a live list by name, or by handle for a channel with no name", async () => {
+    const client = createTestClient();
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const prefix = `where_order_${id.create().toLowerCase()}`;
+    const create = async (handle: string, name: string) =>
+      await client.channels.create({
+        handle: `${prefix}_${handle}`,
+        name: name.length === 0 ? "" : `${prefix}_${name}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+    const c = await create("a", "c");
+    const b = await create("b", "");
+    const a = await create("z", "a");
+    const params = {
+      where: { handle: { startsWith: prefix } },
+      order: { field: "name", descending: false },
+    } as const;
+    const list = client.channels.watch(params);
+    const close = list.onChange(() => {});
+    try {
+      await list.retrieve();
+      const keys = () => list.getCached()?.records.map(({ key }) => key);
+      expect(keys()).toEqual([a.key, b.key, c.key]);
+      await client.channels.dispatch(b.key, channel.rename({ name: `${prefix}_d` }));
+      await expect.poll(keys).toEqual([a.key, c.key, b.key]);
+      const fromCore = await createTestClient().channels.retrieve(params);
+      expect(fromCore.map(({ key }) => key)).toEqual([a.key, c.key, b.key]);
+    } finally {
+      close();
     }
   });
 
@@ -177,7 +218,7 @@ describe("Where with a Core", () => {
     await waitForStreamLive(reader.connection);
     const where = channel.whereZ.parse({
       virtual: true,
-      name: { startsWith: `where_hidden_${input.key}` },
+      handle: { startsWith: `where_hidden_${input.key}` },
     });
     const list = reader.channels.watch({ where });
     const close = list.onChange(() => {});
@@ -187,7 +228,7 @@ describe("Where with a Core", () => {
       // The output comes first, so the plain channel reaches the list after it.
       const output = await newCalculatedChannel(
         admin,
-        `return ${input.name} * 2`,
+        `return ${input.handle} * 2`,
         `where_hidden_${input.key}_output`,
       );
       const plain = await admin.channels.create({

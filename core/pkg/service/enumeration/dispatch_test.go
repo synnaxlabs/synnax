@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -40,7 +39,7 @@ var _ = Describe("Broadcasts", func() {
 		groups := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		colors = MustOpen(
@@ -112,12 +111,21 @@ var _ = Describe("Broadcasts", func() {
 			acts := []enumeration.Action{rename("Vent")}
 			Expect(apply(ctx, acts...)).To(Succeed())
 			frames := rec.Snapshot()
-			Expect(frames).To(ConsistOf(frame{
+			Expect(frames).To(HaveExactElements(frame{
 				Key:         e.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
 				ID:          frames[0].ID,
 				Actions:     acts,
+			}, frame{
+				Key: e.Key,
+				Seq: frames[1].Seq,
+				ID:  frames[1].ID,
+				Actions: []enumeration.Action{
+					enumeration.NewSetAction(
+						enumeration.SetPayload{Path: []string{"handle"}, Value: "vent"},
+					),
+				},
 			}))
 		})
 

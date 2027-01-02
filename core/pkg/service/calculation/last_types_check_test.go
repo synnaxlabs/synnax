@@ -42,7 +42,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 
 	create := func(ctx SpecContext, ch *channel.Channel) {
 		GinkgoHelper()
-		ch.Name = channeltestutil.UniqueChannelName()
+		ch.Handle = channeltestutil.UniqueChannelName()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channels.NewWriter(tx).Create(ctx, ch)
 		})).To(Succeed())

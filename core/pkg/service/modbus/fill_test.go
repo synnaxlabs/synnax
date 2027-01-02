@@ -67,7 +67,7 @@ var _ = Describe(
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				create := func(dt telem.DataType) (svcchannel.Key, error) {
 					ch := svcchannel.Channel{
-						Name:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: dt,
 						Virtual:  true,
 					}

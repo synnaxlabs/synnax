@@ -42,7 +42,7 @@ var _ = Describe("Folder after a user change", func() {
 		GinkgoHelper()
 		var members []channel.Channel
 		Expect(channels.NewRetrieve().
-			Where(channel.MatchNames("sy_node_1_metrics_cpu_percentage")).
+			Where(channel.MatchHandles("sy_node_1_metrics_cpu_percentage")).
 			Entries(&members).
 			Exec(ctx, db)).To(Succeed())
 		Expect(members).To(HaveLen(1))
@@ -55,11 +55,12 @@ var _ = Describe("Folder after a user change", func() {
 		return g
 	}
 	rootChannel := func(ctx context.Context, tx gorp.Tx, name string) error {
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		return channels.NewWriter(tx).Create(ctx, &ch)
 	}
 
-	It("Should open after a user deletes the folder and names a root channel Metrics",
+	It(
+		"Should open after a user deletes the folder and gives a root channel the handle metrics",
 		func(ctx SpecContext) {
 			f := folder(ctx)
 			var members []channel.Channel
@@ -76,21 +77,21 @@ var _ = Describe("Folder after a user change", func() {
 				if err := groups.NewWriter(tx).Delete(ctx, f.Key); err != nil {
 					return err
 				}
-				return rootChannel(ctx, tx, "Metrics")
+				return rootChannel(ctx, tx, "metrics")
 			})).To(Succeed())
 			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
 		},
 	)
 
-	It("Should open a v0.62 store whose Metrics folder was renamed and a root "+
-		"channel holds the name Metrics", func(ctx SpecContext) {
+	It("Should open a v0.62 store whose Metrics folder has another handle and a root "+
+		"channel holds the handle metrics", func(ctx SpecContext) {
 		f := folder(ctx)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			gw := groups.NewWriter(tx)
-			if err := gw.Rename(ctx, f.Key, "Host metrics"); err != nil {
+			if err := gw.ChangeHandle(ctx, f.Key, "host_metrics"); err != nil {
 				return err
 			}
-			return rootChannel(ctx, tx, "Metrics")
+			return rootChannel(ctx, tx, "metrics")
 		})).To(Succeed())
 		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
 	})
@@ -99,7 +100,7 @@ var _ = Describe("Folder after a user change", func() {
 		GinkgoHelper()
 		var roots []group.Group
 		Expect(groups.NewRetrieve().
-			Where(group.MatchNames("Metrics")).
+			Where(group.MatchHandles("metrics")).
 			Where(group.MatchHasParent(false)).
 			Entries(&roots).
 			Exec(ctx, db)).To(Succeed())
@@ -122,7 +123,7 @@ var _ = Describe("Folder after a user change", func() {
 		Expect(roots[0].Key).ToNot(Equal(f.Key))
 		var cpus []channel.Channel
 		Expect(channels.NewRetrieve().
-			Where(channel.MatchNames("sy_node_1_metrics_cpu_percentage")).
+			Where(channel.MatchHandles("sy_node_1_metrics_cpu_percentage")).
 			Entries(&cpus).
 			Exec(ctx, db)).To(Succeed())
 		Expect(cpus).To(ConsistOf(
@@ -131,20 +132,24 @@ var _ = Describe("Folder after a user change", func() {
 		))
 	})
 
-	It("Should make a folder named Metrics after a user renames the folder", func(
-		ctx SpecContext,
-	) {
-		f := folder(ctx)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Rename(ctx, f.Key, "Host metrics")
-		})).To(Succeed())
-		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
-		roots := topLevel(ctx)
-		Expect(roots).To(HaveLen(1))
-		Expect(roots[0].Key).ToNot(Equal(f.Key))
-	})
+	It(
+		"Should make a folder named Metrics after a user changes the handle of the folder",
+		func(
+			ctx SpecContext,
+		) {
+			f := folder(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).ChangeHandle(ctx, f.Key, "host_metrics")
+			})).To(Succeed())
+			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+			roots := topLevel(ctx)
+			Expect(roots).To(HaveLen(1))
+			Expect(roots[0].Key).ToNot(Equal(f.Key))
+		},
+	)
 
-	It("Should rename a top-level channel named Metrics and warn at the next start",
+	It(
+		"Should change the handle of a top-level channel metrics and warn at the next start",
 		func(ctx SpecContext) {
 			f := folder(ctx)
 			var members []channel.Channel
@@ -161,7 +166,7 @@ var _ = Describe("Folder after a user change", func() {
 				if err := groups.NewWriter(tx).Delete(ctx, f.Key); err != nil {
 					return err
 				}
-				return rootChannel(ctx, tx, "Metrics")
+				return rootChannel(ctx, tx, "metrics")
 			})).To(Succeed())
 			named := func(name string) []channel.Channel {
 				GinkgoHelper()
@@ -175,32 +180,32 @@ var _ = Describe("Folder after a user change", func() {
 			for range 2 {
 				Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).
 					To(Succeed())
-				Expect(named("Metrics")).To(BeEmpty())
-				Expect(named("Metrics_2")).To(HaveLen(1))
-				Expect(named("Metrics_3")).To(BeEmpty())
+				Expect(named("metrics")).To(BeEmpty())
+				Expect(named("metrics_2")).To(HaveLen(1))
+				Expect(named("metrics_3")).To(BeEmpty())
 				Expect(topLevel(ctx)).To(HaveLen(1))
 			}
 			var warnings []status.Status[any]
 			Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
 				Where(gorp.Match(func(_ gorp.Context, s *status.Status[any]) (bool, error) {
-					return s.Name == "Metrics_2", nil
+					return s.Name == "metrics_2", nil
 				})),
 				&warnings).
 				Exec(ctx, db)).To(Succeed())
 			Expect(warnings).To(ConsistOf(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
-				HaveField("Message", "Renamed channel"),
+				HaveField("Message", "Changed handle of channel"),
 				HaveField(
 					"Description",
-					ContainSubstring("The Core needs the name Metrics for its metrics "+
-						"folder, so the channel Metrics is now Metrics_2."),
+					ContainSubstring("The Core needs the handle metrics for its "+
+						"metrics folder, so the handle of the channel is now metrics_2."),
 				),
 			)))
 		},
 	)
 
-	It("Should open when projects made after a rename of the folder hold the name "+
-		"Metrics", func(ctx SpecContext) {
+	It("Should open when projects made after a change of the folder hold the handle "+
+		"metrics", func(ctx SpecContext) {
 		f := folder(ctx)
 		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		stand3 := project.Project{Key: uuid.New(), Name: "Stand 3"}
@@ -211,7 +216,7 @@ var _ = Describe("Folder after a user change", func() {
 			Parent: new(stand3.ResourceID()),
 		}
 		ch := channel.Channel{
-			Name:     "Metrics",
+			Handle:   "metrics",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Project:  &stand4.Key,
@@ -222,7 +227,7 @@ var _ = Describe("Folder after a user change", func() {
 				return err
 			}
 			gw := groups.NewWriter(tx)
-			if err := gw.Rename(ctx, f.Key, "Host metrics"); err != nil {
+			if err := gw.ChangeHandle(ctx, f.Key, "host_metrics"); err != nil {
 				return err
 			}
 			if err := gw.Create(ctx, &held); err != nil {
@@ -237,13 +242,13 @@ var _ = Describe("Folder after a user change", func() {
 			Where(group.MatchKeys(held.Key)).
 			Entry(&g).
 			Exec(ctx, db)).To(Succeed())
-		Expect(g.Name).To(Equal("Metrics_2"))
+		Expect(g.Handle).To(Equal("metrics_2"))
 		Expect(g.Parent).To(HaveValue(Equal(stand3.ResourceID())))
 		Expect(channels.NewRetrieve().
 			Where(channel.MatchKeys(ch.Key())).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
-		Expect(ch.Name).To(Equal("Metrics_2"))
+		Expect(ch.Handle).To(Equal("metrics_2"))
 		Expect(ch.Project).To(HaveValue(Equal(stand4.Key)))
 	})
 

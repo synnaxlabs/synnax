@@ -34,28 +34,28 @@ var _ = Describe("Folder text upgrade", func() {
 			stand := folder(name)
 			// The text passes read "pt" as the user's channel, the higher key, which
 			// the built-in of the name in its folder takes from it. The top-level
-			// folder takes "Metrics" from the channel.
+			// folder takes "metrics" from the channel.
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{"pt", "pt", channelv1.MetricsFolder, "doubled"},
+				[]string{"pt", "pt", channelv1.MetricsHandle, "doubled"},
 				func(cs []channelv1.Channel) {
 					cs[0].Internal, cs[0].Group = true, &stand.Key
 					cs[1].Group = &stand.Key
-					cs[3].Expression = "y := Metrics * 1.0\nMetrics := 2.0\n" +
-						"return y + Metrics + pt"
+					cs[3].Expression = "y := metrics * 1.0\nmetrics := 2.0\n" +
+						"return y + metrics + pt"
 				},
 				stand,
-				folder(channelv1.MetricsFolder),
+				folder("Metrics"),
 			)
-			program := "x := Metrics * 1.0\nMetrics := 2.0\ny := pt * 1.0"
-			body := "{\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n" +
-				"\treturn y + Metrics + pt\n}"
+			program := "x := metrics * 1.0\nmetrics := 2.0\ny := pt * 1.0"
+			body := "{\n\ty := metrics * 1.0\n\tmetrics := 2.0\n" +
+				"\treturn y + metrics + pt\n}"
 			arcs := storeArcs(ctx, n, []string{program}, []string{body})
 			MustOpenContext(layer.Open(ctx, n))
-			names := namesOf(ctx, n, stored)
+			names := handlesOf(ctx, n, stored)
 			Expect(names[stored[1].Key()]).To(Equal("pt_2"))
-			Expect(names[stored[2].Key()]).To(Equal("Metrics_2"))
+			Expect(names[stored[2].Key()]).To(Equal("metrics_2"))
 			Expect(expressionOf(ctx, n, stored[3].Key())).
 				To(Equal(stored[3].Expression))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(program))
@@ -66,7 +66,7 @@ var _ = Describe("Folder text upgrade", func() {
 				descriptions = append(descriptions, s.Description)
 			}
 			Expect(descriptions).To(ContainElement(
-				`The upgrade renamed channel "pt" to "pt_2", but the text of ` +
+				`The upgrade gave channel "pt" the handle "pt_2", but the text of ` +
 					`calculated channel "doubled" still reads the old name at line ` +
 					`3, column 22, because the upgrade keeps a whole text when a ` +
 					`symbol that it declares holds the name of one of its reads. ` +
@@ -79,12 +79,12 @@ var _ = Describe("Folder text upgrade", func() {
 				Where(gorp.Match(again)).
 				Count(ctx, n.DB)).To(BeZero())
 		},
-		Entry("a folder that a path names bare", "stand"),
-		Entry("a folder that a path names in quotes", "Stand A"),
+		Entry("a folder whose name is a handle", "stand"),
+		Entry("a folder whose name is no handle", "Stand A"),
 	)
 
-	It("Should write in quotes the path of a renamed channel under a folder with a "+
-		"space", func(ctx SpecContext) {
+	It("Should write the path of handles of a renamed channel under a folder with "+
+		"a space in its name", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand, plant := folder("Stand A"), folder("plant")
 		plant.Parent = &resource.ID{Type: resource.TypeGroup, Key: stand.Key.String()}
@@ -102,12 +102,12 @@ var _ = Describe("Folder text upgrade", func() {
 		)
 		arcs := storeArcs(ctx, n, []string{"x := pt"}, []string{"{ return pt }"})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
+		Expect(handlesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(
 			expressionOf(ctx, n, stored[2].Key()),
-		).To(Equal("return 'Stand A.plant.pt_2' * 2"))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'Stand A.plant.pt_2'"))
-		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'Stand A.plant.pt_2' }"))
+		).To(Equal("return stand_a.plant.pt_2 * 2"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := stand_a.plant.pt_2"))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return stand_a.plant.pt_2 }"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
@@ -132,9 +132,9 @@ var _ = Describe("Folder text upgrade", func() {
 			fmt.Sprintf(program, "4000000"),
 		}, nil)
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
+		Expect(handlesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(sourceOf(ctx, n, arcs[0])).
-			To(Equal(fmt.Sprintf(program, "'Stand A.pt_2'")))
+			To(Equal(fmt.Sprintf(program, "stand_a.pt_2")))
 		Expect(sourceOf(ctx, n, arcs[1])).To(Equal(fmt.Sprintf(program, "4000000")))
 	})
 

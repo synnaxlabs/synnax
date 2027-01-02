@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, resource, Synnax, task } from "@synnaxlabs/client";
+import { channel, type resource, type Synnax, type task } from "@synnaxlabs/client";
 import { strings } from "@synnaxlabs/x";
 
 import type { ReplaceParams } from "@/platform/device/adapter";
@@ -72,7 +72,7 @@ export const retrieveFit = async (
       .filter((line) => !plan.unfit.some((u) => isAt(line, u)))
       .map((line) => places.find((p) => p.address === line.address)?.terminal),
   );
-  const names = new Map(channels.map(({ key, name }) => [key, name]));
+  const names = new Map(channels.map((ch) => [ch.key, channel.displayName(ch)]));
   const lines = plan.unfit.map((u): UnfitLine => {
     const line = used.find((l) => isAt(l, u));
     const taskType = tasks.find(({ key }) => key === u.task)?.type ?? "";

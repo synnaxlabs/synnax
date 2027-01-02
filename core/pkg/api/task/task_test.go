@@ -223,7 +223,7 @@ var _ = Describe("Tare", func() {
 	BeforeEach(func(ctx SpecContext) {
 		u, t = createUser(ctx), createTask(ctx)
 		ch = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -306,7 +306,7 @@ var _ = Describe("Provision", func() {
 	named := func(ctx SpecContext, name string) int {
 		GinkgoHelper()
 		return MustSucceed(svc.Channel.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Count(ctx, node.DB))
 	}
 	allow := func(ctx SpecContext, types ...resource.Type) {
@@ -457,7 +457,7 @@ var _ = Describe("Provision", func() {
 			return res.Tasks[0].ChannelSlots
 		}
 		Expect(slotsOf(ready.Name, true)).To(HaveExactElements(
-			HaveField("Name", dev.Identifier+"_AIN0"),
+			HaveField("Name", strings.ToLower(dev.Identifier)+"_ain0"),
 		))
 		Expect(slotsOf(ready.Name, false)).To(BeEmpty())
 		Expect(slotsOf(draft.Name, true)).To(BeEmpty())
@@ -833,7 +833,7 @@ var _ = Describe("Create", func() {
 		"retrieve the channel", func(ctx SpecContext) {
 		u := createUser(ctx)
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -1247,7 +1247,7 @@ var _ = Describe("Delete", func() {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)...)
 		ch := channel.Channel{
-			Name:     "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+			Handle:   "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
 			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

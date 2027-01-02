@@ -58,20 +58,20 @@ type Channels = Record<
 >;
 
 const createChannels = async (client: Synnax): Promise<Channels> => {
-  const opts = { retrieveIfNameExists: true };
+  const opts = { retrieveIfExists: true };
   const created = await client.channels.create(
     [
-      { name: TANK_PT, dataType: DataType.FLOAT64 },
-      { name: PRESS_VLV_STATE, dataType: DataType.UINT8 },
-      { name: VENT_VLV_STATE, dataType: DataType.UINT8 },
-      { name: PRESS_VLV_CMD, dataType: DataType.UINT8, virtual: true },
-      { name: VENT_VLV_CMD, dataType: DataType.UINT8, virtual: true },
-      { name: START_CMD, dataType: DataType.UINT8, virtual: true },
-      { name: ABORT_CMD, dataType: DataType.UINT8, virtual: true },
+      { handle: TANK_PT, dataType: DataType.FLOAT64 },
+      { handle: PRESS_VLV_STATE, dataType: DataType.UINT8 },
+      { handle: VENT_VLV_STATE, dataType: DataType.UINT8 },
+      { handle: PRESS_VLV_CMD, dataType: DataType.UINT8, virtual: true },
+      { handle: VENT_VLV_CMD, dataType: DataType.UINT8, virtual: true },
+      { handle: START_CMD, dataType: DataType.UINT8, virtual: true },
+      { handle: ABORT_CMD, dataType: DataType.UINT8, virtual: true },
     ],
     opts,
   );
-  return Object.fromEntries(created.map((ch) => [ch.name, ch.key])) as Channels;
+  return Object.fromEntries(created.map((ch) => [ch.handle, ch.key])) as Channels;
 };
 
 // Handle offsets below the tops of the valve and vent symbols, measured in the Console.

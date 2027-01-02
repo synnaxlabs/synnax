@@ -47,9 +47,14 @@ var _ = svctestutil.DescribeHandles(func(
 			*e = styles[0]
 			return err
 		},
-		SetHandle: func(ctx context.Context, key text.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key text.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, text.NewSetAction(
-				text.SetPayload{Path: []string{"handle"}, Value: h},
+				text.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(

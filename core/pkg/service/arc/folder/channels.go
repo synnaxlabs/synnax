@@ -40,7 +40,7 @@ func ChannelMigration(channels *channel.Service) gorp.Migration {
 				"sy_arc_directory_delete":     DeleteChannelName,
 				"sy_arc_directory_action_set": ActionChannelName,
 			} {
-				if err := w.RenameBuiltin(ctx, from, next); err != nil {
+				if err := w.ChangeBuiltinHandle(ctx, from, next); err != nil {
 					return err
 				}
 			}

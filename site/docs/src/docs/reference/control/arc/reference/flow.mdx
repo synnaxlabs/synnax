@@ -145,7 +145,8 @@ Values by position fill the parameters in order, and skip the trigger that the f
 feeds.
 
 An input value is a literal, a variable, or an expression. A variable or an expression
-is read each time the function fires. A `chan T` parameter takes a channel name.
+is read each time the function fires. A `chan T` parameter takes the handle of a
+channel.
 
 ```arc channels="tank_pt, tank_pt_kpa, tick" bodies="scale" types="tick u8"
 import time

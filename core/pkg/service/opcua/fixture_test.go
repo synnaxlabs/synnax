@@ -42,14 +42,14 @@ var _ = Describe("Fixture", func() {
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := e.channels.NewWriter(tx)
 			index = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			if err := w.Create(ctx, &index); err != nil {
 				return err
 			}
 			data := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 			}
 			if err := w.Create(ctx, &data); err != nil {

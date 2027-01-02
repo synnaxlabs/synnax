@@ -209,7 +209,7 @@ var _ = Describe("Read task ICD messages", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", Equal(message)),
 					HaveField("Description", ContainSubstring(
-						"channel %s (int8)", data[1].Name,
+						"channel %s (int8)", data[1].Handle,
 					)),
 				))
 			}
@@ -741,7 +741,7 @@ var _ = Describe("Read task ICD messages", func() {
 				"entries.1.messages.0.bindings.0.channel: field temp of message "+
 					"Status (topic \"plant/a\") and field temp of message Status "+
 					"(topic \"plant/b\") both use channel %s. Give each its own channel.",
-				f.data[0].Name,
+				f.data[0].Handle,
 			))))
 		})
 
@@ -775,7 +775,7 @@ var _ = Describe("Read task ICD messages", func() {
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"field state of kind string cannot read into channel %s of "+
 							"data type float64",
-						data[0].Name,
+						data[0].Handle,
 					))),
 				))
 			},

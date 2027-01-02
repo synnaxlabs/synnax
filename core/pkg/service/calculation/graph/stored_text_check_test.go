@@ -44,7 +44,7 @@ func noFolder(folders []string, texts ...OmegaMatcher) OmegaMatcher {
 // folders hold.
 func hintText(name string) OmegaMatcher {
 	return ContainSubstring(fmt.Sprintf(
-		"channels in folders have the name %q. read one by its path",
+		"channels in folders have the handle %q. read one by its path",
 		name,
 	))
 }
@@ -66,7 +66,6 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 			s.openGraph(ctx)
 		})
 		readable := func() string { return "east_" + strings.ToLower(rand.Text()) }
-		spaced := func() string { return "Stand " + rand.Text() }
 		// holders creates a channel with name in a new folder of each of folders, and a
 		// top-level channel with name when top. It returns the top-level channel, or a
 		// zero channel when not top.
@@ -86,7 +85,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 						return err
 					}
 					ch := channel.Channel{
-						Name:     name,
+						Handle:   name,
 						DataType: telem.Int64T,
 						Virtual:  true,
 						Group:    &g.Key,
@@ -99,7 +98,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 					return nil
 				}
 				topLevel = channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -109,7 +108,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		}
 		calc := func(name, expression string) calctestutil.Calculation {
 			return calctestutil.Calculation{
-				Name:       name,
+				Handle:     name,
 				DataType:   telem.Int64T,
 				Expression: expression,
 			}
@@ -129,32 +128,22 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 			}
 		}
 
-		DescribeTable(
+		It(
 			"Should refuse to create a calculation of a bare name that only channels "+
 				"in folders hold, with no folder named",
-			func(ctx SpecContext, place ...func() string) {
+			func(ctx SpecContext) {
 				name := "st_" + strings.ToLower(rand.Text())
-				folders := make([]string, len(place))
-				for i, p := range place {
-					folders[i] = p()
-				}
+				folders := []string{readable(), readable()}
 				holders(ctx, name, false, folders...)
 				Expect(calcs.Create(ctx, calc(name+"_calc", "return "+name+" + 1"))).
 					Error().To(MatchError(noFolder(folders, hintText(name))))
 			},
-			Entry("two folders whose paths need no quotes", readable, readable),
-			Entry("two folders whose paths need quotes", spaced, spaced),
-			Entry(
-				"a folder whose path needs quotes and one whose path needs none",
-				spaced,
-				readable,
-			),
 		)
 
 		It("Should give a calculation whose top-level channel is renamed a status "+
 			"with the hint and no folder named", func(ctx SpecContext) {
 			name := "st_" + strings.ToLower(rand.Text())
-			folders := []string{readable(), spaced()}
+			folders := []string{readable(), readable()}
 			top := holders(ctx, name, true, folders...)
 			c := MustSucceed(calcs.Create(
 				ctx,
@@ -162,7 +151,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 			))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Rename(ctx, top.Key(), "gone_"+strings.ToLower(rand.Text()), false)
+					ChangeHandle(ctx, top.Key(), "gone_"+strings.ToLower(rand.Text()), false)
 			})).To(Succeed())
 			Eventually(statusText(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
 				Should(noFolder(folders, hintText(name)))
@@ -171,13 +160,13 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		It("Should give a calculation whose top-level channel is renamed to a near "+
 			"name a status with the hint and no near name", func(ctx SpecContext) {
 			name := "st_" + strings.ToLower(rand.Text())
-			folders := []string{readable(), spaced()}
+			folders := []string{readable(), readable()}
 			top := holders(ctx, name, true, folders...)
 			c := MustSucceed(
 				calcs.Create(ctx, calc(name+"_calc", "return "+name+" + 1")),
 			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, top.Key(), name+"_2", false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, top.Key(), name+"_2", false)
 			})).To(Succeed())
 			Eventually(statusText(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
 				Should(noFolder(
@@ -189,7 +178,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		})
 
 		It("Should refuse to create a calculation of a bare name that no channel "+
-			"holds, with the similar names hint and no similar name", func(
+			"holds, with the similar paths hint and no similar path", func(
 			ctx SpecContext,
 		) {
 			name := "st_" + strings.ToLower(rand.Text())
@@ -198,8 +187,8 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 			Expect(calcs.Create(ctx, calc(output, "return "+name+" + 1"))).Error().
 				To(MatchError(SatisfyAll(
 					ContainSubstring(fmt.Sprintf(
-						"no channel has the name %q. open it in the editor to see "+
-							"similar names",
+						"no channel has the path %q. open it in the editor to see "+
+							"similar paths",
 						name,
 					)),
 					Not(ContainSubstring(name+"_2")),
@@ -215,7 +204,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 					ContainSubstring(name),
 					Not(ContainSubstring("did you mean")),
 					Not(ContainSubstring("channels in folders")),
-					Not(ContainSubstring("no channel has the name")),
+					Not(ContainSubstring("no channel has the path")),
 					Not(ContainSubstring("open it in the editor")),
 				)))
 		})

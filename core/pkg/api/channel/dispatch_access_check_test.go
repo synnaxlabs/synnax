@@ -204,14 +204,14 @@ var _ = Describe("Dispatch access check", func() {
 			Calculation: layer.Calculation,
 		}
 		stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
-			Expression: fmt.Sprintf("return %s * 2", secret.Name),
+			Expression: fmt.Sprintf("return %s * 2", secret.Handle),
 		}))
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
-			Expression: fmt.Sprintf("return %s * 2", public.Name),
+			Expression: fmt.Sprintf("return %s * 2", public.Handle),
 		}))
 		record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
 		grantOn(
@@ -251,9 +251,9 @@ var _ = Describe("Dispatch access check", func() {
 			)
 			return err
 		}
-		Expect(edit(public.Name)).To(Succeed())
-		Expect(edit(stored.Name)).To(MatchError(access.ErrDenied))
+		Expect(edit(public.Handle)).To(Succeed())
+		Expect(edit(stored.Handle)).To(MatchError(access.ErrDenied))
 		Expect(calculationOf(ctx, calc.Key()).Expression).
-			To(Equal(fmt.Sprintf("return %s * 3", public.Name)))
+			To(Equal(fmt.Sprintf("return %s * 3", public.Handle)))
 	})
 })

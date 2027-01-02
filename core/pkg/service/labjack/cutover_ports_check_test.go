@@ -44,7 +44,7 @@ var _ = DescribeTable(
 		chs := make([]channel.Channel, 2)
 		for i := range chs {
 			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

@@ -35,9 +35,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *project.Project, rename bool) error {
 			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key project.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key project.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, project.NewSetAction(
-				project.SetPayload{Path: []string{"handle"}, Value: h},
+				project.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(

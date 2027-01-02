@@ -17,10 +17,10 @@ import { ValidationError } from "@/errors";
  */
 export const keyOf = <K>(
   kind: string,
-  { key, name }: { key?: K; name: string },
+  { key, name, handle = "" }: { key?: K; name: string; handle?: string },
 ): NonNullable<K> => {
   if (key != null && key !== 0) return key;
   throw new ValidationError(
-    `${kind} "${name}" has no key, so it names no ${kind} in the Core. Use the one that create or retrieve returns.`,
+    `${kind} "${name === "" ? handle : name}" has no key, so it names no ${kind} in the Core. Use the one that create or retrieve returns.`,
   );
 };

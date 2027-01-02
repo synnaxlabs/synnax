@@ -64,7 +64,8 @@ in the [write](/reference/client/write-data).
    [channels toolbar](/reference/get-started/ui-overview#channels), or run the "Create
    channel" command in the
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
-2. Enter a name. To say what the channel holds, add a description below the name.
+2. Enter a name. The Core makes the [handle](/reference/channels#handles-and-names) from
+   it. To say what the channel holds, add a description below the name.
 3. To put the channel in a folder, select the folder under **Folder**, or create one.
    With no folder, the channel goes at the top level of the open project.
 4. Keep **Data** selected, then select the data type.
@@ -91,17 +92,22 @@ tank_pressure, tank_temperature = client.channels.create(
         sy.Channel(name="tank_pressure", data_type=sy.DataType.FLOAT32, unit="psi"),
         sy.Channel(name="tank_temperature", data_type=sy.DataType.FLOAT32, unit="°C"),
     ],
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 ```
 
 `create` takes one channel or a list of channels. One call with a list is faster than
 many calls with one channel each.
 
-With `retrieve_if_name_exists=True`, `create` returns the existing channel when a
-channel with the same name exists in the same folder. A channel in no folder matches a
-channel at the top level of the same project, or of Global. It does not compare the data
-type. Use this option to run the same script many times.
+The Core makes the [handle](/reference/channels#handles-and-names) of each channel from
+its name. To choose it, pass `handle`:
+`sy.Channel(handle="pt_01", name="Tank pressure", ...)`. `create` fails when another
+channel or folder in the same folder has the handle.
+
+With `retrieve_if_exists=True`, `create` returns the existing channel when a channel
+with the same handle exists in the same folder. A channel in no folder matches a channel
+at the top level of the same project, or of Global. It does not compare the data type.
+Use this option to run the same script many times.
 
   </Fragment>
 
@@ -115,17 +121,22 @@ const [tankPressure, tankTemperature] = await client.channels.create(
     { name: "tank_pressure", dataType: DataType.FLOAT32, unit: "psi" },
     { name: "tank_temperature", dataType: DataType.FLOAT32, unit: "°C" },
   ],
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 ```
 
 `create` takes one channel or an array of channels. One call with an array is faster
 than many calls with one channel each.
 
-With `retrieveIfNameExists: true`, `create` returns the existing channel when a channel
-with the same name exists in the same folder. A channel in no folder matches a channel
-at the top level of the same project, or of Global. It does not compare the data type.
-Use this option to run the same script many times.
+The Core makes the [handle](/reference/channels#handles-and-names) of each channel from
+its name. To choose it, pass `handle`:
+`{ handle: "pt_01", name: "Tank pressure", ... }`. `create` fails when another channel
+or folder in the same folder has the handle.
+
+With `retrieveIfExists: true`, `create` returns the existing channel when a channel with
+the same handle exists in the same folder. A channel in no folder matches a channel at
+the top level of the same project, or of Global. It does not compare the data type. Use
+this option to run the same script many times.
 
   </Fragment>
 
@@ -141,8 +152,8 @@ A channel that a task creates goes in the folder that its name gives, such as
 `engine.fuel.level`. When you deploy the task, Synnax makes each folder that does not
 exist, in the project of the task. A channel with no folder in its name is global.
 
-Two projects can hold channels with the same name, but a project cannot use a name that
-is at the top level of Global. See
+Two projects can hold channels with the same handle, but a project cannot use a handle
+that is at the top level of Global. See
 [channels in a project](/reference/channels#channels-in-a-project).
 
 <Client.Tabs>

@@ -49,11 +49,11 @@ var _ = Describe("Delete checks", func() {
 			db := node.DB
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			oldTime := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			input := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -68,8 +68,8 @@ var _ = Describe("Delete checks", func() {
 				Channel:     layer.Channel,
 				Calculation: layer.Calculation,
 			}.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				Expression: "return " + input.Name + " * 2",
+				Handle:     UniqueChannelName(),
+				Expression: "return " + input.Handle + " * 2",
 			}))
 			tared := createTaredTask(ctx, layer, db, oldTime.Key())
 			held := taredChannelsOf(ctx, layer, db, tared.Key)

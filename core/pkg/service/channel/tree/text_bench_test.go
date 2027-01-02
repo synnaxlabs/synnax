@@ -78,7 +78,7 @@ func openTextBench(b *testing.B, arcs, holders int) *textBench {
 			Scope: resource.TypeChannel,
 		},
 	}
-	ch := channel.Channel{Name: t.name, DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: t.name, DataType: telem.Float32T, Virtual: true}
 	all := make([]arc.Arc, arcs)
 	for i := range all {
 		target := fmt.Sprintf("other_%d", i)
@@ -138,7 +138,7 @@ func (t *textBench) addMembers(b *testing.B, n int) {
 		w := t.layer.Channel.NewWriter(tx)
 		for range n {
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &t.folder.Key,
@@ -165,7 +165,7 @@ func (t *textBench) renameFolder(b *testing.B, name string) {
 			"",
 			t.folder.Key,
 			nil,
-			group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name}),
+			group.NewSetAction(group.SetPayload{Path: []string{"handle"}, Value: name}),
 		)
 	}); err != nil {
 		b.Fatalf("failed to rename the folder: %v", err)
@@ -182,7 +182,7 @@ func (t *textBench) rename(b *testing.B, name string, pass *tree.TextPass) {
 		_, err := t.layer.Tree.Apply(
 			ctx,
 			tx,
-			t.layer.Tree.Rename(t.ch, name),
+			t.layer.Tree.ChangeHandle(t.ch, name),
 			pass,
 			impact.ApplyOptions{},
 		)
@@ -207,7 +207,7 @@ func BenchmarkTextPass(b *testing.B) {
 				for b.Loop() {
 					if _, err := t.layer.Tree.Prepare(
 						b.Context(),
-						t.layer.Tree.Rename(t.ch, name),
+						t.layer.Tree.ChangeHandle(t.ch, name),
 					); err != nil {
 						b.Fatalf("failed to prepare: %v", err)
 					}
@@ -219,7 +219,7 @@ func BenchmarkTextPass(b *testing.B) {
 					b.StopTimer()
 					name := channeltestutil.UniqueChannelName()
 					pass, err := t.layer.Tree.Prepare(
-						b.Context(), t.layer.Tree.Rename(t.ch, name),
+						b.Context(), t.layer.Tree.ChangeHandle(t.ch, name),
 					)
 					if err != nil {
 						b.Fatalf("failed to prepare: %v", err)

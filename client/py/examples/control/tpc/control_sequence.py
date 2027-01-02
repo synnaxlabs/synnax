@@ -72,7 +72,7 @@ START_SIM_CMD = "start_sim_cmd"
 sim_cmd = client.channels.create(
     name=START_SIM_CMD,
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 AUTO_LOGS = "auto_logs"
@@ -81,7 +81,7 @@ auto_logs = client.channels.create(
     name=AUTO_LOGS,
     data_type=sy.DataType.STRING,
     virtual=True,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 

@@ -26,10 +26,10 @@ var _ = Describe("ImportFactsOf", func() {
 		removed = distchannel.NewKey(1, 1)
 		deleted = distchannel.NewKey(1, 4)
 		data    = channel.Channel{
-			Name: "ai_0", RawKey: distchannel.NewKey(1, 2), DataType: telem.Float32T,
+			Handle: "ai_0", RawKey: distchannel.NewKey(1, 2), DataType: telem.Float32T,
 		}
 		plain = channel.Channel{
-			Name: "note", RawKey: distchannel.NewKey(1, 3), DataType: telem.Float32T,
+			Handle: "note", RawKey: distchannel.NewKey(1, 3), DataType: telem.Float32T,
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -51,17 +51,17 @@ var _ = Describe("ImportFactsOf", func() {
 			removed, data.Key(), plain.Key(),
 		})).To(Equal(map[channel.Key]channel.IndexFact{
 			removed: {
-				Key: removed, Name: "daq.daq_time", Index: removed, IsIndex: true,
+				Key: removed, Handle: "daq.daq_time", Index: removed, IsIndex: true,
 			},
-			data.Key():  {Key: data.Key(), Name: "ai_0", Index: removed},
-			plain.Key(): {Key: plain.Key(), Name: "note"},
+			data.Key():  {Key: data.Key(), Handle: "ai_0", Index: removed},
+			plain.Key(): {Key: plain.Key(), Handle: "note"},
 		}))
 	})
 	It("Should return the index fact of a channel that stays and times none now", func(
 		ctx SpecContext,
 	) {
 		stays := channel.Channel{
-			Name:     "lab_time_2",
+			Handle:   "lab_time_2",
 			RawKey:   distchannel.NewKey(1, 5),
 			DataType: telem.TimestampT,
 			Virtual:  true,
@@ -79,12 +79,12 @@ var _ = Describe("ImportFactsOf", func() {
 		})).To(Equal(map[channel.Key]channel.IndexFact{
 			stays.Key(): {
 				Key:     stays.Key(),
-				Name:    "lab_time_2",
+				Handle:  "lab_time_2",
 				Index:   stays.Key(),
 				IsIndex: true,
 				Virtual: true,
 			},
-			plain.Key(): {Key: plain.Key(), Name: "note", Index: stays.Key()},
+			plain.Key(): {Key: plain.Key(), Handle: "note", Index: stays.Key()},
 		}))
 	})
 	It("Should leave out a deleted channel and an unknown one", func(ctx SpecContext) {

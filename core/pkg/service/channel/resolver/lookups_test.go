@@ -29,7 +29,7 @@ import (
 var _ = Describe("CompileConsistent", func() {
 	createChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float32T}
+		ch := channel.Channel{Handle: name, Virtual: true, DataType: telem.Float32T}
 		Create(ctx, db, svc, &ch)
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -63,7 +63,7 @@ var _ = Describe("CompileConsistent", func() {
 				Where(channel.MatchKeys(k)).
 				Entry(&ch).
 				Exec(ctx, snap)
-			return ch.Name, err
+			return ch.Handle, err
 		}
 		same := func(a, b string) bool { return a == b }
 
@@ -81,7 +81,7 @@ var _ = Describe("CompileConsistent", func() {
 				if compiles == 1 {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
-							Rename(ctx, ch.Key(), "checked_read_after", false)
+							ChangeHandle(ctx, ch.Key(), "checked_read_after", false)
 					})).To(Succeed())
 				}
 				return n, err
@@ -183,7 +183,7 @@ var _ = Describe("CompileConsistent", func() {
 		rename := func(ctx context.Context, k channel.Key, name string) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, k, name, false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, k, name, false)
 			})).To(Succeed())
 		}
 
@@ -192,7 +192,7 @@ var _ = Describe("CompileConsistent", func() {
 		) {
 			ch := createChannel(ctx, UniqueChannelName())
 			Expect(recompiled(ctx, func(r arc.SymbolResolver) (*symbol.Symbol, error) {
-				return r.Resolve(ctx, ch.Name)
+				return r.Resolve(ctx, ch.Handle)
 			}, func() { rename(ctx, ch.Key(), UniqueChannelName()) })).
 				Error().To(MatchError(query.ErrNotFound))
 		})

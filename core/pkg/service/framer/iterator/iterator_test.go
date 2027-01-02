@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -220,11 +220,11 @@ func createIndexedPair(
 ) (index, data channel.Channel) {
 	GinkgoHelper()
 	index = channel.Channel{
-		Name: name + "_time", DataType: telem.TimestampT,
+		Handle: name + "_time", DataType: telem.TimestampT,
 	}
 	channeltestutil.Create(ctx, node.DB, svc, &index)
 	data = channel.Channel{
-		Name: name, DataType: telem.Float32T,
+		Handle: name, DataType: telem.Float32T,
 	}
 	channeltestutil.Create(ctx, node.DB, svc, &data)
 	return index, data
@@ -253,7 +253,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			ctx SpecContext,
 		) {
 			data := &channel.Channel{
-				Name:     "clock_data",
+				Handle:   "clock_data",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, data)
@@ -286,7 +286,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
 				data = &channel.Channel{
-					Name:     "time_data",
+					Handle:   "time_data",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, data)
@@ -375,7 +375,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		})
 
 		It("Should read written frames correctly", func(ctx SpecContext) {
-			ch := &channel.Channel{Name: "Matt", DataType: telem.Float32T}
+			ch := &channel.Channel{Handle: "Matt", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
 			samples := telem.NewSeriesV[float32](1, 2, 3)
@@ -405,7 +405,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		It(
 			"Should stop the iterator when the open context ends",
 			func(ctx SpecContext) {
-				ch := &channel.Channel{Name: "canceled", DataType: telem.Float32T}
+				ch := &channel.Channel{Handle: "canceled", DataType: telem.Float32T}
 				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 				openCtx, cancel := context.WithCancel(ctx)
 				iter := MustSucceed(iteratorSvc.Open(openCtx, iterator.Config{
@@ -433,7 +433,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			)
 			createSensor := func(ctx SpecContext, name string) channel.Keys {
 				GinkgoHelper()
-				data := &channel.Channel{Name: name, DataType: telem.Float32T}
+				data := &channel.Channel{Handle: name, DataType: telem.Float32T}
 				channeltestutil.Create(ctx, node.DB, channelSvc, data)
 				return channel.Keys{data.Key()}
 			}
@@ -471,12 +471,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
 				dataCh1 = &channel.Channel{
-					Name:     "sensor_1",
+					Handle:   "sensor_1",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh1)
 				dataCh2 = &channel.Channel{
-					Name:     "sensor_2",
+					Handle:   "sensor_2",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh2)
@@ -523,7 +523,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeriesV[float32](6, 7, 8, 9, 10),
 				)
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "output",
+					Handle:     "output",
 					DataType:   telem.Float32T,
 					Expression: "return continued_sensor",
 				}))
@@ -573,7 +573,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					)
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
-							Name:       "gap_output",
+							Handle:     "gap_output",
 							DataType:   telem.Float32T,
 							Expression: "return gap_sensor",
 						}),
@@ -602,9 +602,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					for i := range keys {
 						keys[i] = MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name: fmt.Sprintf(
+								Handle: fmt.Sprintf(
 									"unsought_output_%d_%d",
-									span,
+									max(span, 0),
 									i,
 								),
 								DataType:   telem.Float32T,
@@ -636,8 +636,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				func(ctx SpecContext, back, forward telem.TimeSpan) {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
-							Name: fmt.Sprintf(
-								"rewound_output_%d_%d", back, forward,
+							Handle: fmt.Sprintf(
+								"rewound_output_%d_%d", max(back, 0), max(forward, 0),
 							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
@@ -672,9 +672,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				) {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
-							Name: fmt.Sprintf(
+							Handle: fmt.Sprintf(
 								"reread_output_%d_%d_%d_%d",
-								start, forward, back, again,
+								start, max(forward, 0), max(back, 0), max(again, 0),
 							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
@@ -734,7 +734,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				) {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
-							Name:       name,
+							Handle:     name,
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
 						}),
@@ -767,7 +767,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				reset := &channel.Channel{
-					Name:     "constant_reset",
+					Handle:   "constant_reset",
 					DataType: telem.BooleanT,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, reset)
@@ -780,14 +780,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				)
 				window := calculation.Window{Reset: new(reset.Key())}
 				constant := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant",
+					Handle:     "constant",
 					Expression: "return 5.0",
 					Operations: []calculation.Operation{
 						{Variant: calculation.MaxOperation{Window: window}},
 					},
 				}))
 				doubled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant_doubled",
+					Handle:     "constant_doubled",
 					Expression: "return constant * 2",
 				}))
 				expectRead := func(key channel.Key, value float64) {
@@ -808,11 +808,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.Close()).To(Succeed())
 				}
 				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant_plain",
+					Handle:     "constant_plain",
 					Expression: "return 5.0",
 				}))
 				tripled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant_plain_tripled",
+					Handle:     "constant_plain_tripled",
 					Expression: "return constant_plain * 3",
 					Operations: []calculation.Operation{
 						{Variant: calculation.MaxOperation{Window: window}},
@@ -823,7 +823,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				expectRead(tripled.Key(), 15)
 
 				sensor := &channel.Channel{
-					Name:     "constant_neighbor_sensor",
+					Handle:   "constant_neighbor_sensor",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -835,7 +835,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeriesV[float32](1, 2, 3, 4, 5),
 				)
 				neighbor := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant_neighbor",
+					Handle:     "constant_neighbor",
 					DataType:   telem.Float32T,
 					Expression: "return constant_neighbor_sensor * 2",
 				}))
@@ -861,7 +861,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				total := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "running_total",
+					Handle:     "running_total",
 					DataType:   telem.Float32T,
 					Expression: "total f32 $= 0\ntotal = total + sensor_1\nreturn total",
 				}))
@@ -887,7 +887,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Create B: calculated channel that depends on concrete channel
 						// A (sensor_1)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_b",
+							Handle:     "calc_b",
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1 * 2",
 						}))
@@ -896,7 +896,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// channel B
 						calcC := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "calc_c",
+								Handle:     "calc_c",
 								DataType:   telem.Float32T,
 								Expression: "return calc_b + 10",
 							}),
@@ -957,14 +957,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					func(ctx SpecContext) {
 						// Create B: depends on sensor_1 (concrete)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_b_3level",
+							Handle:     "calc_b_3level",
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1 * 2",
 						}))
 
 						// Create C: depends on B (calculated)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_c_3level",
+							Handle:     "calc_c_3level",
 							DataType:   telem.Float32T,
 							Expression: "return calc_b_3level + 5",
 						}))
@@ -972,7 +972,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Create D: depends on C (calculated)
 						calcD := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "calc_d_3level",
+								Handle:     "calc_d_3level",
 								DataType:   telem.Float32T,
 								Expression: "return calc_c_3level * 3",
 							}),
@@ -1039,7 +1039,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Create C: depends on sensor_1 (concrete)
 						calcC := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "calc_c_diamond",
+								Handle:     "calc_c_diamond",
 								DataType:   telem.Float32T,
 								Expression: "return sensor_1 + 10",
 							}),
@@ -1047,7 +1047,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 						// Create D: also depends on sensor_1 (concrete)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_d_diamond",
+							Handle:     "calc_d_diamond",
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1 * 5",
 						}))
@@ -1055,7 +1055,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Create E: depends on both C and D (calculated)
 						calcE := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "calc_e_diamond",
+								Handle:     "calc_e_diamond",
 								DataType:   telem.Float32T,
 								Expression: "return calc_c_diamond + calc_d_diamond",
 								Primary:    new(calcC.Key()),
@@ -1116,24 +1116,24 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					// Create a simple 2-node cycle: A -> B -> A. A save refuses a
 					// cycle, so renames close it.
 					base := channel.Channel{
-						Name:     "calc_circ_base",
+						Handle:   "calc_circ_base",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, &base)
 					calcA := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "calc_circ_a",
+						Handle:     "calc_circ_a",
 						DataType:   telem.Float32T,
 						Expression: "return calc_circ_base + 1",
 					}))
 					calcB := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "calc_circ_b",
+						Handle:     "calc_circ_b",
 						DataType:   telem.Float32T,
 						Expression: "return calc_circ_a + 1",
 					}))
 					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						w := channelSvc.NewWriter(tx)
-						if err := w.Rename(
+						if err := w.ChangeHandle(
 							ctx,
 							base.Key(),
 							"calc_circ_old",
@@ -1141,7 +1141,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						); err != nil {
 							return err
 						}
-						return w.Rename(ctx, calcB.Key(), "calc_circ_base", false)
+						return w.ChangeHandle(ctx, calcB.Key(), "calc_circ_base", false)
 					})).To(Succeed())
 
 					// Opening an iterator over the now-cyclic channel should fail.
@@ -1159,7 +1159,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 						// Create a nested calculated channel
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_mixed",
+							Handle:     "calc_mixed",
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1 + sensor_2",
 						}))
@@ -1167,7 +1167,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Create another calculated that depends on the first
 						calcMixedNested := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "calc_mixed_nested",
+								Handle:     "calc_mixed_nested",
 								DataType:   telem.Float32T,
 								Expression: "return calc_mixed * 2",
 							}),
@@ -1240,7 +1240,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
 					threeDomainDataCh = &channel.Channel{
-						Name:     "three_domain_sensor",
+						Handle:   "three_domain_sensor",
 						DataType: telem.Float32T,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, threeDomainDataCh)
@@ -1290,7 +1290,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					func(ctx SpecContext) {
 						calc := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "three_domain_calc",
+								Handle:     "three_domain_calc",
 								DataType:   telem.Float32T,
 								Expression: "return three_domain_sensor * 2",
 							}),
@@ -1349,7 +1349,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					func(ctx SpecContext) {
 						// B depends on three_domain_sensor (concrete)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "three_domain_calc_b",
+							Handle:     "three_domain_calc_b",
 							DataType:   telem.Float32T,
 							Expression: "return three_domain_sensor * 2",
 						}))
@@ -1357,7 +1357,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// C depends on B (calculated)
 						calcC := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "three_domain_calc_c",
+								Handle:     "three_domain_calc_c",
 								DataType:   telem.Float32T,
 								Expression: "return three_domain_calc_b + 10",
 							}),
@@ -1417,7 +1417,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// C depends on three_domain_sensor
 						calcC := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "three_domain_diamond_c",
+								Handle:     "three_domain_diamond_c",
 								DataType:   telem.Float32T,
 								Expression: "return three_domain_sensor + 10",
 							}),
@@ -1425,7 +1425,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 						// D also depends on three_domain_sensor
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "three_domain_diamond_d",
+							Handle:     "three_domain_diamond_d",
 							DataType:   telem.Float32T,
 							Expression: "return three_domain_sensor * 5",
 						}))
@@ -1433,7 +1433,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// E depends on both C and D
 						calcE := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:     "three_domain_diamond_e",
+								Handle:   "three_domain_diamond_e",
 								DataType: telem.Float32T,
 								Expression: "return three_domain_diamond_c + " +
 									"three_domain_diamond_d",
@@ -1479,7 +1479,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					func(ctx SpecContext) {
 						calcMixed := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "three_domain_mixed_calc",
+								Handle:     "three_domain_mixed_calc",
 								DataType:   telem.Float32T,
 								Expression: "return three_domain_sensor * 3",
 							}),
@@ -1553,7 +1553,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Create channels specifically for this test with large time
 						// gap
 						gapDataCh := &channel.Channel{
-							Name:     "gap_domain_sensor",
+							Handle:   "gap_domain_sensor",
 							DataType: telem.Float32T,
 						}
 						channeltestutil.Create(ctx, node.DB, channelSvc, gapDataCh)
@@ -1580,7 +1580,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 						calc := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "gap_domain_calc",
+								Handle:     "gap_domain_calc",
 								DataType:   telem.Float32T,
 								Expression: "return gap_domain_sensor + 100",
 							}),
@@ -1623,7 +1623,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					func(ctx SpecContext) {
 						calcDouble := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "three_domain_double",
+								Handle:     "three_domain_double",
 								DataType:   telem.Float32T,
 								Expression: "return three_domain_sensor * 2",
 							}),
@@ -1631,7 +1631,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 						calcSquare := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:     "three_domain_square",
+								Handle:   "three_domain_square",
 								DataType: telem.Float32T,
 								Expression: "return three_domain_sensor * " +
 									"three_domain_sensor",
@@ -1640,7 +1640,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 						calcPlusTen := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
-								Name:       "three_domain_plus_ten",
+								Handle:     "three_domain_plus_ten",
 								DataType:   telem.Float32T,
 								Expression: "return three_domain_sensor + 10",
 							}),
@@ -1738,12 +1738,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					// calculation transform merges them before passing to the
 					// calculator.
 					dataA := &channel.Channel{
-						Name:     "interleaved_sensor_a",
+						Handle:   "interleaved_sensor_a",
 						DataType: telem.Float32T,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, dataA)
 					dataB := &channel.Channel{
-						Name:     "interleaved_sensor_b",
+						Handle:   "interleaved_sensor_b",
 						DataType: telem.Float32T,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, dataB)
@@ -1770,7 +1770,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(clockB).ToNot(Equal(clockA))
 
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "interleaved_calc",
+						Handle:     "interleaved_calc",
 						DataType:   telem.Float32T,
 						Expression: "return interleaved_sensor_a + interleaved_sensor_b",
 					}))
@@ -1800,19 +1800,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				newChain := func(ctx SpecContext, suffix string) chain {
 					GinkgoHelper()
 					a := &channel.Channel{
-						Name:     "uneven_a_" + suffix,
+						Handle:   "uneven_a_" + suffix,
 						DataType: telem.Float32T,
 					}
 					b := &channel.Channel{
-						Name:     "uneven_b_" + suffix,
+						Handle:   "uneven_b_" + suffix,
 						DataType: telem.Float32T,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, a)
 					channeltestutil.Create(ctx, node.DB, channelSvc, b)
 					sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "uneven_sum_" + suffix,
+						Handle:     "uneven_sum_" + suffix,
 						DataType:   telem.Float32T,
-						Expression: "return " + a.Name + " + " + b.Name,
+						Expression: "return " + a.Handle + " + " + b.Handle,
 					}))
 					return chain{a: a, b: b, sum: &sum}
 				}
@@ -2056,9 +2056,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				) {
 					c := newChain(ctx, "nested_last")
 					nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "uneven_nested_last",
+						Handle:     "uneven_nested_last",
 						DataType:   telem.Float32T,
-						Expression: "return " + c.sum.Name + " + " + c.a.Name,
+						Expression: "return " + c.sum.Handle + " + " + c.a.Handle,
 					}))
 					writeLastAlone(ctx, c)
 					out := read(ctx, iterator.AutoSpan, nested.Key())
@@ -2075,9 +2075,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				) {
 					c := newChain(ctx, "nested")
 					nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "uneven_nested",
+						Handle:     "uneven_nested",
 						DataType:   telem.Float32T,
-						Expression: "return " + c.sum.Name + " + " + c.a.Name,
+						Expression: "return " + c.sum.Handle + " + " + c.a.Handle,
 					}))
 					writeFirstAlone(ctx, c)
 					out := read(ctx, iterator.AutoSpan, nested.Key())
@@ -2156,7 +2156,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				It("Should return each sample of a calculation once, timed by the "+
 					"clock of its primary", func(ctx SpecContext) {
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "clock_once",
+						Handle:     "clock_once",
 						Expression: "return sensor_1 * 2",
 					}))
 					fr := read(ctx, iterator.Config{
@@ -2207,7 +2207,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						)
 					}
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "clock_requested",
+						Handle:     "clock_requested",
 						Expression: "return clock_requested_old + 1",
 					}))
 					fr := read(ctx, iterator.Config{
@@ -2249,12 +2249,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						telem.NewSeriesV[float32](80, 90, 100, 110, 120),
 					)
 					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       name + "_scaled",
+						Handle:     name + "_scaled",
 						Expression: "return " + name + "_slow * 2",
 					}))
 					primary := dataCh1.Key()
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       name,
+						Handle:     name,
 						Expression: "return sensor_1 + " + name + "_scaled",
 						Primary:    &primary,
 					}))
@@ -2298,7 +2298,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					ctx SpecContext,
 				) {
 					orphan := &channel.Channel{
-						Name:     "orphan_output",
+						Handle:   "orphan_output",
 						DataType: telem.Float32T,
 						Virtual:  true,
 						RawKey:   channel.FreeKey,
@@ -2329,7 +2329,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 				It("Should reject a read of a virtual channel", func(ctx SpecContext) {
 					virtual := &channel.Channel{
-						Name:     "virt_read",
+						Handle:   "virt_read",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -2350,12 +2350,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					ctx SpecContext,
 				) {
 					create(ctx, &channel.Channel{
-						Name:     "virt_only",
+						Handle:   "virt_only",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					})
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "virt_only_calc",
+						Handle:     "virt_only_calc",
 						DataType:   telem.Float32T,
 						Expression: "return virt_only * 2",
 					}))
@@ -2369,12 +2369,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					ctx SpecContext,
 				) {
 					create(ctx, &channel.Channel{
-						Name:     "virt_mixed",
+						Handle:   "virt_mixed",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					})
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "virt_mixed_calc",
+						Handle:     "virt_mixed_calc",
 						DataType:   telem.Float32T,
 						Expression: "return sensor_1 + virt_mixed",
 					}))
@@ -2388,17 +2388,17 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					ctx SpecContext,
 				) {
 					create(ctx, &channel.Channel{
-						Name:     "virt_nested_leaf",
+						Handle:   "virt_nested_leaf",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					})
 					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "virt_nested_1",
+						Handle:     "virt_nested_1",
 						DataType:   telem.Float32T,
 						Expression: "return virt_nested_leaf * 2",
 					}))
 					outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "virt_nested_2",
+						Handle:     "virt_nested_2",
 						DataType:   telem.Float32T,
 						Expression: "return virt_nested_1 + sensor_1",
 					}))
@@ -2414,7 +2414,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 	Describe("Downsampling", func() {
 		It("Should correctly downsample with a factor of 2", func(ctx SpecContext) {
 			dataCh := &channel.Channel{
-				Name:     "downsample_sensor_2",
+				Handle:   "downsample_sensor_2",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
@@ -2456,7 +2456,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 		DescribeTable("Should fail at stored video",
 			func(ctx SpecContext, name string, declared telem.DataType) {
-				ch := &channel.Channel{Name: name, DataType: declared}
+				ch := &channel.Channel{Handle: name, DataType: declared}
 				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 				keys := []channel.Key{ch.Key()}
 				video := telem.Series{
@@ -2496,7 +2496,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 		It("Should downsample a calculation after it runs", func(ctx SpecContext) {
 			dataCh := &channel.Channel{
-				Name:     "downsample_stateful_sensor",
+				Handle:   "downsample_stateful_sensor",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
@@ -2510,7 +2510,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			)
 
 			total := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:     "downsample_stateful_total",
+				Handle:   "downsample_stateful_total",
 				DataType: telem.Float32T,
 				Expression: "total f32 $= 0\n" +
 					"total = total + downsample_stateful_sensor\n" +
@@ -2536,7 +2536,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 		It("Should correctly downsample with a factor of 3", func(ctx SpecContext) {
 			dataCh := &channel.Channel{
-				Name:     "downsample_sensor_3",
+				Handle:   "downsample_sensor_3",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
@@ -2577,12 +2577,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			"Should keep the samples of a late channel that the channel on its clock keeps",
 			func(ctx SpecContext, suffix string, calculated bool) {
 				dataCh := &channel.Channel{
-					Name:     "late_downsample_sensor_" + suffix,
+					Handle:   "late_downsample_sensor_" + suffix,
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
 				full := &channel.Channel{
-					Name:     "full_downsample_sensor_" + suffix,
+					Handle:   "full_downsample_sensor_" + suffix,
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, full)
@@ -2606,9 +2606,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				var calc channel.Channel
 				if calculated {
 					calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "late_downsample_calc_" + suffix,
+						Handle:     "late_downsample_calc_" + suffix,
 						DataType:   telem.Float32T,
-						Expression: "return " + dataCh.Name + " * 2",
+						Expression: "return " + dataCh.Handle + " * 2",
 					}))
 					keys = append(keys, calc.Key())
 				}
@@ -2646,7 +2646,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			func(ctx SpecContext, factor uint32) {
 				suffix := strconv.FormatUint(uint64(factor), 10)
 				dataCh := &channel.Channel{
-					Name:     "downsample_sensor" + suffix,
+					Handle:   "downsample_sensor" + suffix,
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
@@ -2682,12 +2682,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				"order, when the read also runs a calculation",
 			func(ctx SpecContext, name string, after, want telem.Series) {
 				retyped := &channel.Channel{
-					Name:     name + "_retyped",
+					Handle:   name + "_retyped",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, retyped)
 				other := &channel.Channel{
-					Name:     name + "_other",
+					Handle:   name + "_other",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, other)
@@ -2712,7 +2712,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeriesV[float32](7, 8),
 				)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       name + "_output",
+					Handle:     name + "_output",
 					DataType:   telem.Float32T,
 					Expression: "return " + name + "_other",
 				}))
@@ -2757,11 +2757,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				"also runs a calculation",
 			func(ctx SpecContext) {
 				relabeled := &channel.Channel{
-					Name:     "unit_change",
+					Handle:   "unit_change",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, relabeled)
-				other := &channel.Channel{Name: "unit_other", DataType: telem.Float32T}
+				other := &channel.Channel{
+					Handle:   "unit_other",
+					DataType: telem.Float32T,
+				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, other)
 				keys := []cesium.ChannelKey{
 					uint32(relabeled.Key()), uint32(other.Key()),
@@ -2797,7 +2800,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeriesV[float32](10, 20),
 				)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "unit_output",
+					Handle:     "unit_output",
 					DataType:   telem.Float32T,
 					Expression: "return unit_other",
 				}))
@@ -2837,18 +2840,18 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			"Should correctly combine downsampling with calculations",
 			func(ctx SpecContext) {
 				dataCh1 := &channel.Channel{
-					Name:     "downsample_calc_sensor1",
+					Handle:   "downsample_calc_sensor1",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh1)
 				dataCh2 := &channel.Channel{
-					Name:     "downsample_calc_sensor2",
+					Handle:   "downsample_calc_sensor2",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh2)
 
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "downsample_calc_output",
+					Handle:     "downsample_calc_output",
 					DataType:   telem.Float32T,
 					Expression: "return downsample_calc_sensor1 + downsample_calc_sensor2",
 				}))
@@ -2890,7 +2893,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			"Should correctly downsample across multiple domains",
 			func(ctx SpecContext) {
 				dataCh := &channel.Channel{
-					Name:     "downsample_multi_sensor",
+					Handle:   "downsample_multi_sensor",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, dataCh)
@@ -2953,7 +2956,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		) (sensor *channel.Channel, clock channel.Key) {
 			GinkgoHelper()
 			sensor = &channel.Channel{
-				Name:     "aggregate_sensor",
+				Handle:   "aggregate_sensor",
 				DataType: telem.Float32T,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -3103,7 +3106,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			ctx SpecContext,
 		) {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "aggregate_doubled",
+				Handle:     "aggregate_doubled",
 				DataType:   telem.Float32T,
 				Expression: "return aggregate_sensor * 2",
 			}))
@@ -3138,7 +3141,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 		It("Should reduce the time of a calculation read alone", func(ctx SpecContext) {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "aggregate_timed",
+				Handle:     "aggregate_timed",
 				Expression: "return aggregate_sensor * 4",
 			}))
 			fr := read(ctx, iteratorSvc, aggregated(calc.Key()))
@@ -3157,7 +3160,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_negated",
+					Handle:     "aggregate_negated",
 					DataType:   telem.Float32T,
 					Expression: "return -aggregate_sensor",
 				}))
@@ -3184,7 +3187,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			ctx SpecContext,
 		) {
 			cut := &channel.Channel{
-				Name:     "aggregate_cut",
+				Handle:   "aggregate_cut",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, cut)
@@ -3192,7 +3195,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			for i := range stamps {
 				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 			}
-			full := &channel.Channel{Name: "aggregate_full", DataType: telem.Float32T}
+			full := &channel.Channel{Handle: "aggregate_full", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, full)
 			write := func(start int, s telem.Series) {
 				GinkgoHelper()
@@ -3218,7 +3221,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			write(0, telem.NewSeries(v[:50]))
 			write(50, telem.NewSeries(v[50:]))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "aggregate_cut_doubled",
+				Handle:     "aggregate_cut_doubled",
 				DataType:   telem.Float32T,
 				Expression: "return aggregate_cut * 2",
 			}))
@@ -3238,7 +3241,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			ctx SpecContext,
 		) {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:     "aggregate_total",
+				Handle:   "aggregate_total",
 				DataType: telem.Float32T,
 				Expression: "total f32 $= 0\n" +
 					"total = total + aggregate_sensor\n" +
@@ -3261,7 +3264,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				slow := &channel.Channel{
-					Name:     "aggregate_slow",
+					Handle:   "aggregate_slow",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, slow)
@@ -3278,7 +3281,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeries(make([]float32, 20)),
 				)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_fast_plus_slow",
+					Handle:     "aggregate_fast_plus_slow",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor + aggregate_slow",
 				}))
@@ -3333,7 +3336,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Reset: new(createReset("aggregate_reset_quiet", 20)),
 				}
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_constant",
+					Handle:     "aggregate_constant",
 					Expression: "return 5.0",
 					Operations: []calculation.Operation{
 						{Variant: calculation.MaxOperation{Window: busy}},
@@ -3401,7 +3404,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_tripled",
+					Handle:     "aggregate_tripled",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 3",
 				}))
@@ -3427,7 +3430,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_quadrupled",
+					Handle:     "aggregate_quadrupled",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 4",
 				}))
@@ -3446,7 +3449,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_septupled",
+					Handle:     "aggregate_septupled",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 7",
 				}))
@@ -3496,12 +3499,12 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
 					text := &channel.Channel{
-						Name:     "chunk_text",
+						Handle:   "chunk_text",
 						DataType: telem.StringT,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, text)
 					number := &channel.Channel{
-						Name:     "chunk_number",
+						Handle:   "chunk_number",
 						DataType: telem.Float32T,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, number)
@@ -3527,7 +3530,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						telem.NewSeries(numbers),
 					)
 					calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       "chunk_text_length",
+						Handle:     "chunk_text_length",
 						DataType:   telem.Float32T,
 						Expression: "return f32(len(chunk_text)) + chunk_number",
 					}))
@@ -3573,7 +3576,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_octupled",
+					Handle:     "aggregate_octupled",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 8",
 				}))
@@ -3590,7 +3593,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				sensor := &channel.Channel{
-					Name:     "aggregate_split",
+					Handle:   "aggregate_split",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -3615,7 +3618,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					)
 				}
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_split_doubled",
+					Handle:     "aggregate_split_doubled",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_split * 2",
 				}))
@@ -3631,7 +3634,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ctx SpecContext,
 			) {
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "aggregate_quintupled",
+					Handle:     "aggregate_quintupled",
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 5",
 				}))
@@ -3652,7 +3655,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 		It("Should resize groups when the bounds change", func(ctx SpecContext) {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "aggregate_halved",
+				Handle:     "aggregate_halved",
 				DataType:   telem.Float32T,
 				Expression: "return aggregate_sensor / 2",
 			}))
@@ -3674,7 +3677,7 @@ var _ = Describe("Close", func() {
 	It("Should reject every call after Close", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		iteratorSvc, channelSvc, _ := openServices(ctx, node)
-		ch := &channel.Channel{Name: "Scott", DataType: telem.Float32T}
+		ch := &channel.Channel{Handle: "Scott", DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 			Keys:   []channel.Key{ch.Key()},
@@ -3755,7 +3758,7 @@ var _ = Describe("Read failure", func() {
 	})
 
 	It("Should return the read error from Close", func(ctx SpecContext) {
-		ch := &channel.Channel{Name: "Shackleton", DataType: telem.Float32T}
+		ch := &channel.Channel{Handle: "Shackleton", DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 		writeSamples(
 			ctx,
@@ -3779,7 +3782,7 @@ var _ = Describe("Read failure", func() {
 	It("Should turn a panic of the stored half into its error", func(
 		ctx SpecContext,
 	) {
-		sensor := &channel.Channel{Name: "nansen_sensor", DataType: telem.Float32T}
+		sensor := &channel.Channel{Handle: "nansen_sensor", DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
 		writeSamples(
 			ctx,
@@ -3789,7 +3792,7 @@ var _ = Describe("Read failure", func() {
 			telem.NewSeriesV[float32](1, 2, 3),
 		)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "nansen_doubled",
+			Handle:     "nansen_doubled",
 			DataType:   telem.Float32T,
 			Expression: "return nansen_sensor * 2",
 		}))
@@ -3814,7 +3817,7 @@ var _ = Describe("Read failure", func() {
 
 	It("Should clear the read error of a calculation on a seek", func(ctx SpecContext) {
 		sensor := &channel.Channel{
-			Name:     "scott_sensor",
+			Handle:   "scott_sensor",
 			DataType: telem.Float32T,
 		}
 		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -3827,7 +3830,7 @@ var _ = Describe("Read failure", func() {
 			telem.NewSeriesV[float32](1, 2, 3),
 		)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "scott_doubled",
+			Handle:     "scott_doubled",
 			DataType:   telem.Float32T,
 			Expression: "return scott_sensor * 2",
 		}))
@@ -3857,7 +3860,7 @@ var _ = Describe("Read failure", func() {
 		ctx SpecContext,
 	) {
 		sensor := &channel.Channel{
-			Name:     "amundsen_sensor",
+			Handle:   "amundsen_sensor",
 			DataType: telem.Float32T,
 		}
 		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -3870,7 +3873,7 @@ var _ = Describe("Read failure", func() {
 			telem.NewSeriesV[float32](1, 2, 3),
 		)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "amundsen_doubled",
+			Handle:     "amundsen_doubled",
 			DataType:   telem.Float32T,
 			Expression: "return amundsen_sensor * 2",
 		}))
@@ -3895,10 +3898,10 @@ var _ = Describe("Read failure", func() {
 
 	It("Should fail the open of a calculation at each read that the key-value store "+
 		"fails", func(ctx SpecContext) {
-		ch := &channel.Channel{Name: "wilkins_sensor", DataType: telem.Float32T}
+		ch := &channel.Channel{Handle: "wilkins_sensor", DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "wilkins_doubled",
+			Handle:     "wilkins_doubled",
 			DataType:   telem.Float32T,
 			Expression: "return wilkins_sensor * 2",
 		}))
@@ -3924,7 +3927,7 @@ var _ = Describe("Read failure", func() {
 	It("Should fail the open or the first read of a calculation at each read that "+
 		"storage fails", func(ctx SpecContext) {
 		for i, name := range []string{"storm_fast", "storm_slow"} {
-			ch := &channel.Channel{Name: name, DataType: telem.Float32T}
+			ch := &channel.Channel{Handle: name, DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			writeSamples(
 				ctx,
@@ -3937,12 +3940,12 @@ var _ = Describe("Read failure", func() {
 			)
 		}
 		MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "storm_doubled",
+			Handle:     "storm_doubled",
 			DataType:   telem.Float32T,
 			Expression: "return storm_slow * 2",
 		}))
 		sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "storm_sum",
+			Handle:     "storm_sum",
 			DataType:   telem.Float32T,
 			Expression: "return storm_fast + storm_doubled",
 		}))
@@ -3990,7 +3993,7 @@ var _ = Describe("Read failure", func() {
 		create := func(ctx SpecContext, name string, last int) {
 			GinkgoHelper()
 			data := channel.Channel{
-				Name: name, DataType: telem.Float32T,
+				Handle: name, DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &data)
 			stamps, values := make([]telem.TimeStamp, last), make([]float32, last)
@@ -4015,7 +4018,7 @@ var _ = Describe("Read failure", func() {
 		) channel.Key {
 			GinkgoHelper()
 			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       name,
+				Handle:     name,
 				Expression: "return " + expression,
 				Operations: operations,
 			})).Key()
@@ -4183,7 +4186,7 @@ var _ = Describe("Read failure", func() {
 		ctx SpecContext,
 	) {
 		sensor := &channel.Channel{
-			Name:     "amundsen_sensor",
+			Handle:   "amundsen_sensor",
 			DataType: telem.Float32T,
 		}
 		channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -4196,7 +4199,7 @@ var _ = Describe("Read failure", func() {
 			telem.NewSeriesV[float32](1, 2, 3),
 		)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "amundsen_doubled",
+			Handle:     "amundsen_doubled",
 			DataType:   telem.Float32T,
 			Expression: "return amundsen_sensor * 2",
 		}))

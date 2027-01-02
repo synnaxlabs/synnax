@@ -39,7 +39,7 @@ import (
 func createChannel(ctx SpecContext) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     "logged_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+		Handle:   "logged_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
 		DataType: telem.Float64T,
 		Virtual:  true,
 	}

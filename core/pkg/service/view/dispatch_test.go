@@ -216,7 +216,7 @@ var _ = Describe("Dispatch", func() {
 		})
 
 		It("Should store the edited where, sort, and grouping", func(ctx SpecContext) {
-			where := channel.Where{Name: &filter.String{StartsWith: new("ox_")}}
+			where := channel.Where{Handle: &filter.String{StartsWith: new("ox_")}}
 			Expect(apply(
 				ctx,
 				set("where", where),

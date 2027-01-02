@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 )
 
 // Writer wraps a transaction to create, update, and delete labels.
@@ -98,16 +99,22 @@ func (w Writer) write(
 // result fails to decode or validate, and an error wrapping query.ErrNotFound when no
 // label has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.apply(ctx, key, acts); err != nil {
+	followed, err := w.apply(ctx, key, acts)
+	if err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 
 // apply applies the actions to the label with the given key and stores the result.
-func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
-	return group.SiblingError(w.table.
+func (w Writer) apply(
+	ctx context.Context,
+	key Key,
+	acts []Action,
+) (followed handle.Handle, err error) {
+	err = group.SiblingError(w.table.
 		NewUpdate().
 		Where(gorp.MatchKeys[Key, *Label](key)).
 		ChangeErr(func(_ gorp.Context, l *Label) (*Label, error) {
@@ -115,7 +122,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(l, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, l, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {
@@ -124,6 +131,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			return &next, nil
 		}).
 		Exec(ctx, w.tx))
+	return followed, err
 }
 
 // CreateMany creates multiple labels in a single transaction. It returns an error

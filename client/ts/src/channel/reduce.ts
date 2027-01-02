@@ -18,7 +18,7 @@ import {
   setUnit,
   type Stored,
 } from "@/channel/actions";
-import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
+import { handleZ, type Key, type Payload, payloadZ } from "@/channel/types.gen";
 import { group } from "@/group";
 import type { node } from "@/node";
 import { project } from "@/project";
@@ -70,6 +70,8 @@ const documentZ = z.object({
   calculation: zod.nullToUndefined(z.uuid()),
   project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
+  handle: handleZ,
+  name: z.string(),
   description: z.string(),
   units: payloadZ.shape.units,
   unitKey: payloadZ.shape.unitKey,
@@ -77,7 +79,8 @@ const documentZ = z.object({
 
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
- * type, calculated flag, calculation, project, group, description, units, and unit key.
+ * type, calculated flag, calculation, project, group, handle, name, description, units,
+ * and unit key.
  * @throws {Error} if the channel cannot hold an action, such as a set of its key.
  */
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {

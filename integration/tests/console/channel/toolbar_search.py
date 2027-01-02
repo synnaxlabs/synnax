@@ -18,7 +18,7 @@ class ToolbarSearch(ConsoleCase):
 
     token: str
     group_name: str
-    group_key: sy.group.Key
+    group: sy.group.Group
     names: list[str]
     other: str
 
@@ -28,12 +28,11 @@ class ToolbarSearch(ConsoleCase):
         self.group_name = f"Search group {random_name()}"
         self.names = [f"{self.token}_flow_{i}" for i in range(3)]
         self.other = f"plain_{random_name().lower()}"
-        grp = self.client.groups.create(self.group_name, scope="channel")
-        self.group_key = grp.key
+        self.group = self.client.groups.create(self.group_name, scope="channel")
         create_channels(
             self.client,
             [(name, sy.DataType.FLOAT32) for name in [*self.names, self.other]],
-            group=grp.key,
+            group=self.group.key,
         )
 
     def run(self) -> None:
@@ -85,10 +84,10 @@ class ToolbarSearch(ConsoleCase):
         item = channels.tree.wait_for_name("channel:", old)
         key = int(channels.tree.key_of(item))
         channels.tree.rename(item, new)
-        channels.confirm_rename(key, new)
+        channels.wait_for_name(key, new)
         channels.tree.wait_for_name("channel:", new)
-        self.names[1] = new
-        assert self.client.channels.retrieve(f"{self.group_name}.{new}").name == new
+        channels.tree.rename(channels.tree.wait_for_name("channel:", new), old)
+        channels.wait_for_name(key, old)
 
     def test_close_restores_tree(self) -> None:
         """Escape closes the search and brings the tree back."""
@@ -102,7 +101,7 @@ class ToolbarSearch(ConsoleCase):
         )
 
     def teardown(self) -> None:
-        in_group = [f"{self.group_name}.{n}" for n in [*self.names, self.other]]
+        in_group = [f"{self.group.handle}.{n}" for n in [*self.names, self.other]]
         self.client.channels.delete(in_group)
-        self.client.groups.delete([self.group_key])
+        self.client.groups.delete([self.group.key])
         super().teardown()

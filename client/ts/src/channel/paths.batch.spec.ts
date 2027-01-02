@@ -49,18 +49,26 @@ describe("channel paths after one batch makes a folder and moves a channel into 
       await live.retrieve();
       const count = await countRequests(client);
       const key = crypto.randomUUID();
-      const name = id.create();
+      const handle = id.create().toLowerCase();
       await remote.batch.send([
         nested
           ? remote.groups.createRequest({
               key,
-              name,
+              handle,
+              name: handle,
               parent: group.resourceID(outer.key),
             })
-          : remote.groups.createRequest({ key, name, scope: "channel" }),
+          : remote.groups.createRequest({
+              key,
+              handle,
+              name: handle,
+              scope: "channel",
+            }),
         ...remote.channels.setGroupRequest(ch.key, key),
       ]);
-      const path = nested ? `${outer.name}.${name}.${ch.name}` : `${name}.${ch.name}`;
+      const path = nested
+        ? `${outer.handle}.${handle}.${ch.handle}`
+        : `${handle}.${ch.handle}`;
       await expect.poll(() => latest[0]?.path).toEqual(path);
       await sleep.sleep(SETTLE);
       // The change stream carries the new folder and the move, so the client builds the

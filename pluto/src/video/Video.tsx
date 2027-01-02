@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, query, type ranger, video } from "@synnaxlabs/client";
+import {
+  channel as clientChannel,
+  DataType,
+  query,
+  type ranger,
+  video,
+} from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -102,7 +108,7 @@ export const Video = ({
     result.data != null &&
     !result.data.dataType.equals(DataType.VIDEO)
   )
-    message = `${result.data.name} holds no video`;
+    message = `${clientChannel.displayName(result.data)} holds no video`;
   else if (missingRange != null) message = missingRange;
   // The Core refuses a read of a channel that stores nothing.
   else if (range != null && result.data?.virtual === true) message = "Not recorded";

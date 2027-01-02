@@ -9,7 +9,7 @@
 
 import "@/feature/channel/search.css";
 
-import { type channel, impact, type resource } from "@synnaxlabs/client";
+import type { channel, resource } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -57,12 +57,12 @@ const useTarget = (item: resource.Resource): Open.View | undefined => {
 const useActions = (item: resource.Resource, target?: Open.View): Palette.Action[] => {
   const ch = useChannel(item);
   const open = Open.use();
-  const plan = Impact.useDialog();
-  const planRename: Search.Rename<channel.Key> = {
-    update: ({ key, name }) =>
-      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
-  };
-  const rename = Search.useRenameAction(item, planRename, "Channel", Number);
+  const rename = Search.useRenameAction(
+    item,
+    Impact.useRenameChannel(),
+    "Channel",
+    Number,
+  );
   const canUpdate = Access.useUpdateGranted(item.id);
   const view = viewOf(ch);
   const enter: Palette.Action = {
@@ -89,6 +89,8 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
     <Search.Row
       {...rest}
       name={item.name}
+      handle={ch?.handle}
+      description={ch?.description}
       icon={ICON}
       folder={
         ch != null && (
@@ -97,7 +99,6 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
           </Channel.MatchedPoint>
         )
       }
-      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>

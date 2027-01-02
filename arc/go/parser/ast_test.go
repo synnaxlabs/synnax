@@ -10,6 +10,7 @@
 package parser_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -569,7 +570,11 @@ var _ = Describe("AST Utilities", func() {
 		}
 
 		It("Should return the bare name with an empty tail", func() {
-			Expect(parser.PrimaryName(primaryOf("x"))).To(Equal(parser.Name{Head: "x"}))
+			Expect(parser.PrimaryName(primaryOf("x"))).To(And(
+				HaveField("Head", "x"),
+				HaveField("Tail", ""),
+				HaveField("Callee", false),
+			))
 		})
 
 		It("Should split a qualified identifier", func() {
@@ -591,60 +596,35 @@ var _ = Describe("AST Utilities", func() {
 		})
 
 		DescribeTable(
-			"Should return the source on the line before a qualified name",
-			func(code, before string) {
-				primaries := parser.CollectNamedPrimaries(parseExpr(code), nil)
-				last := primaries[len(primaries)-1]
-				Expect(parser.PrimaryName(last).Before()).To(Equal(before))
+			"Should join a name with the text after it that a dashed handle holds",
+			func(code, dashed string) {
+				first := parser.CollectNamedPrimaries(parseExpr(code), nil)[0]
+				Expect(parser.PrimaryName(first).Dashed()).To(Equal(dashed))
 			},
-			Entry("first in the source", "stand.pt_01", ""),
-			Entry("after an operator", "x + stand.pt_01", "x + "),
-			Entry("on a later line", "(x +\n  stand.pt_01)", "  "),
+			Entry("a bare name", "pt-01", "pt-01"),
+			Entry("a path", "stand.pt-01", "stand.pt-01"),
+			Entry("a path with spaces", "stand . pt-01", "stand.pt-01"),
+			Entry("several dashes", "pt-01-raw_A * 2", "pt-01-raw_A"),
+			Entry("nothing after it", "x + pt", ""),
+			Entry("a dash after a space", "pt -01", ""),
+			Entry("a dash before a space", "pt- 01", ""),
+			Entry("another operator", "pt*2", ""),
 			Entry(
-				"after a carriage return and a line feed",
-				"(x +\r\n  stand.pt_01)",
-				"  ",
+				"more text than a handle can hold",
+				"p-"+strings.Repeat("a", 200),
+				"p-"+strings.Repeat("a", 127),
 			),
-			Entry("after a carriage return alone", "(x +\r  stand.pt_01)", "  "),
-			Entry("after a rune of more than one byte", `"é" + stand.pt_01`, `"é" + `),
-			Entry("with spaces in it", "x * stand . pt_01", "x * "),
 		)
 
-		DescribeTable(
-			"Should return the source of the body before a qualified name in a body",
-			func(body, before string) {
-				statements := MustSucceed(parser.ParseBody(body, freeLines)).
-					AllStatement()
-				expr := statements[len(statements)-1].Expression()
-				primaries := parser.CollectNamedPrimaries(expr, nil)
-				last := primaries[len(primaries)-1]
-				Expect(parser.PrimaryName(last).Before()).To(Equal(before))
-			},
-			Entry("first in the body", "stand.pt_01 * 2", ""),
-			Entry("after an operator", "x + stand.pt_01", "x + "),
-			Entry("on a later line", "x := 1\n  stand.pt_01", "  "),
-		)
+		It("Should join nothing to a name with no source", func() {
+			Expect(parser.Name{Head: "stand", Tail: "pt"}.Dashed()).To(BeEmpty())
+		})
 
-		DescribeTable(
-			"Should return the source of ParseExpressionAt before a qualified name",
-			func(code, before string) {
-				at := func(i int) (int, int) { return 3, 7 + i }
-				expr := MustSucceed(parser.ParseExpressionAt(code, at))
-				primaries := parser.CollectNamedPrimaries(expr, nil)
-				last := primaries[len(primaries)-1]
-				Expect(parser.PrimaryName(last).Before()).To(Equal(before))
-			},
-			Entry("first in the expression", "stand.pt_01", ""),
-			Entry("after an operator", "x + stand.pt_01", "x + "),
-		)
-
-		It(
-			"Should return no source before a bare name or a name with no source",
-			func() {
-				Expect(parser.PrimaryName(primaryOf("x")).Before()).To(BeEmpty())
-				Expect(parser.Name{Head: "stand", Tail: "pt_01"}.Before()).To(BeEmpty())
-			},
-		)
+		It("Should collect a path that an expression reads twice once", func() {
+			Expect(parser.CollectNamedPrimaries(
+				parseExpr("stand.pt + x + stand.pt + x"), nil,
+			)).To(HaveLen(2))
+		})
 
 		DescribeTable("Should allocate at most the text of a qualified name",
 			func(code string, allocs float64) {

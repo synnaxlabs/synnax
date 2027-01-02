@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
@@ -34,8 +33,7 @@ var _ = Describe("Channel limit", func() {
 		"metrics channels, and delete the status once they fit", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: channeltestutil.NameRules(),
-			DB:        n.DB,
+			DB: n.DB,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: n.DB}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))

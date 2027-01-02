@@ -66,7 +66,7 @@ const resZ = z.object({
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
 const intermediateStreamerConfigZ = channel.projectOptionsZ.extend({
-  /** The channels to stream data from. Can be channel keys, names, or payloads. */
+  /** The channels to stream data from. Can be channel keys, paths, or payloads. */
   channels: channel.paramsZ,
   /** Optional factor to downsample the data by. Defaults to 1 (no downsampling). */
   downsampleFactor: z.uint32().default(1),

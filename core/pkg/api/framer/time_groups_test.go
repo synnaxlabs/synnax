@@ -72,7 +72,7 @@ var _ = Describe("Writer time groups", func() {
 		})
 		create := func() channel.Channel {
 			GinkgoHelper()
-			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
+			ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Int64T}
 			Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
@@ -253,7 +253,7 @@ var _ = Describe("Writer time groups", func() {
 		Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
 			"channel %q: is in the write: channel %q: is not in the write. A "+
 				"write holds all or none of the channels of a time group.",
-			a.Name, b.Name,
+			a.Handle, b.Handle,
 		))
 		Expect(client.CloseSend()).To(Succeed())
 		Eventually(done).WithTimeout(5 * time.Second).
@@ -281,7 +281,7 @@ var _ = Describe("Writer time groups", func() {
 		}, func() string {
 			return fmt.Sprintf(
 				"time_groups.0: channel %q: is twice in time group 0",
-				a.Name,
+				a.Handle,
 			)
 		}),
 		Entry("a stored channel in no group", func() apiframer.WriterConfig {
@@ -293,7 +293,7 @@ var _ = Describe("Writer time groups", func() {
 			return fmt.Sprintf(
 				"time_groups: channel %q: is in no time group. Each stored channel "+
 					"of the writer is in exactly one time group.",
-				b.Name,
+				b.Handle,
 			)
 		}),
 	)
@@ -384,7 +384,7 @@ var _ = Describe("Writer time groups", func() {
 				"channel %q: commit from 1970-01-01T00:00:09Z to 1970-01-01T00:00:11Z "+
 					"overlaps its stored data from 1970-01-01T00:00:10Z to "+
 					"1970-01-01T00:00:12Z: write conflict",
-				c.Name,
+				c.Handle,
 			))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).
@@ -406,7 +406,7 @@ var _ = Describe("Writer time groups", func() {
 				MatchError(HavePrefix(
 					"channel %q: writer starts at 1970-01-01T00:00:11Z, inside its "+
 						"stored data from 1970-01-01T00:00:10Z to 1970-01-01T00:00:12Z",
-					c.Name,
+					c.Handle,
 				)),
 			))
 		})
@@ -429,7 +429,7 @@ var _ = Describe("Writer time groups", func() {
 			)
 			Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
 				`channel %q: takes its time on arrival, so a write cannot hold "time"`,
-				a.Name,
+				a.Handle,
 			))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).
@@ -455,7 +455,7 @@ var _ = Describe("Writer time groups", func() {
 				MatchError(ContainSubstring(
 					"time_of: channel %q: has no stored sample at the start. A writer "+
 						"with time_of starts at a stored sample of that channel.",
-					c.Name,
+					c.Handle,
 				)),
 			)))
 		})
@@ -485,7 +485,7 @@ var _ = Describe("Writer time groups", func() {
 				})).To(Succeed())
 				Expect(MustSucceed(client.Receive()).Err).To(And(
 					HaveField("Type", "sy.validation"),
-					HaveField("Data", ContainSubstring(message, b.Name, c.Name)),
+					HaveField("Data", ContainSubstring(message, b.Handle, c.Handle)),
 				))
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -46,8 +45,7 @@ func newBenchEnv(b *testing.B) *benchEnv {
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        node.DB,
+		DB: node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -207,9 +205,9 @@ func BenchmarkCalculator_SingleInput(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 
-	base := []channel.Channel{{Name: "input", DataType: telem.Int64T, Virtual: true}}
+	base := []channel.Channel{{Handle: "input", DataType: telem.Int64T, Virtual: true}}
 	calc := calctestutil.Calculation{
-		Name:       "output",
+		Handle:     "output",
 		DataType:   telem.Int64T,
 		Expression: "return input",
 	}
@@ -227,9 +225,11 @@ func BenchmarkCalculator_TypeChange(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 
-	base := []channel.Channel{{Name: "input", DataType: telem.Float64T, Virtual: true}}
+	base := []channel.Channel{
+		{Handle: "input", DataType: telem.Float64T, Virtual: true},
+	}
 	calc := calctestutil.Calculation{
-		Name:       "output",
+		Handle:     "output",
 		DataType:   telem.Float64T,
 		Expression: "return input",
 	}
@@ -246,11 +246,11 @@ func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
 	defer env.close(b)
 
 	bases := []channel.Channel{
-		{Name: "a", DataType: telem.Float32T, Virtual: true},
-		{Name: "b", DataType: telem.Float32T, Virtual: true},
+		{Handle: "a", DataType: telem.Float32T, Virtual: true},
+		{Handle: "b", DataType: telem.Float32T, Virtual: true},
 	}
 	calc := calctestutil.Calculation{
-		Name:       "sum",
+		Handle:     "sum",
 		DataType:   telem.Float32T,
 		Expression: "return a + b",
 	}
@@ -273,13 +273,13 @@ func BenchmarkCalculator_MultipleInputs(b *testing.B) {
 	defer env.close(b)
 
 	bases := []channel.Channel{
-		{Name: "w", DataType: telem.Float64T, Virtual: true},
-		{Name: "x", DataType: telem.Float64T, Virtual: true},
-		{Name: "y", DataType: telem.Float64T, Virtual: true},
-		{Name: "z", DataType: telem.Float64T, Virtual: true},
+		{Handle: "w", DataType: telem.Float64T, Virtual: true},
+		{Handle: "x", DataType: telem.Float64T, Virtual: true},
+		{Handle: "y", DataType: telem.Float64T, Virtual: true},
+		{Handle: "z", DataType: telem.Float64T, Virtual: true},
 	}
 	calc := calctestutil.Calculation{
-		Name:       "result",
+		Handle:     "result",
 		DataType:   telem.Float64T,
 		Expression: "return w + x + y + z",
 	}
@@ -303,16 +303,16 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 
-	base := []channel.Channel{{Name: "base", DataType: telem.Int64T, Virtual: true}}
+	base := []channel.Channel{{Handle: "base", DataType: telem.Int64T, Virtual: true}}
 	calc1 := calctestutil.Calculation{
-		Name:       "calc1",
+		Handle:     "calc1",
 		DataType:   telem.Int64T,
 		Expression: "return base + 1",
 	}
 	c1 := env.openCalculator(b, base, calc1)
 
 	calc2 := calctestutil.Calculation{
-		Name:       "calc2",
+		Handle:     "calc2",
 		DataType:   telem.Int64T,
 		Expression: "return calc1 * 2",
 	}
@@ -333,11 +333,11 @@ func BenchmarkCalculator_SampleCount(b *testing.B) {
 			defer env.close(b)
 
 			bases := []channel.Channel{
-				{Name: "a", DataType: telem.Float64T, Virtual: true},
-				{Name: "b", DataType: telem.Float64T, Virtual: true},
+				{Handle: "a", DataType: telem.Float64T, Virtual: true},
+				{Handle: "b", DataType: telem.Float64T, Virtual: true},
 			}
 			calc := calctestutil.Calculation{
-				Name:       "result",
+				Handle:     "result",
 				DataType:   telem.Float64T,
 				Expression: "return a * b",
 			}
@@ -366,11 +366,11 @@ func BenchmarkCalculator_ComplexExpression(b *testing.B) {
 	defer env.close(b)
 
 	bases := []channel.Channel{
-		{Name: "a", DataType: telem.Float64T, Virtual: true},
-		{Name: "b", DataType: telem.Float64T, Virtual: true},
+		{Handle: "a", DataType: telem.Float64T, Virtual: true},
+		{Handle: "b", DataType: telem.Float64T, Virtual: true},
 	}
 	calc := calctestutil.Calculation{
-		Name:       "result",
+		Handle:     "result",
 		DataType:   telem.Float64T,
 		Expression: "if a > b { return a * 2 } else { return b * 3 }",
 	}
@@ -395,14 +395,14 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 			defer env.close(b)
 
 			base := []channel.Channel{
-				{Name: "base", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base", DataType: telem.Int64T, Virtual: true},
 			}
 
 			group := make(calculator.Group, 0, size)
 			prevName := "base"
 			for i := range size {
 				calcCh := calctestutil.Calculation{
-					Name:       fmt.Sprintf("calc_%d", i),
+					Handle:     fmt.Sprintf("calc_%d", i),
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s + 1", prevName),
 				}
@@ -412,7 +412,7 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 				}
 				c := env.openCalculator(b, bases, calcCh)
 				group = append(group, &calculator.Member{Calculator: c})
-				prevName = calcCh.Name
+				prevName = calcCh.Handle
 			}
 			defer closeBench(b, group)
 
@@ -436,7 +436,7 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 				env := newBenchEnv(b)
 				defer env.close(b)
 				base := []channel.Channel{
-					{Name: "chain_base", DataType: telem.Int64T, Virtual: true},
+					{Handle: "chain_base", DataType: telem.Int64T, Virtual: true},
 				}
 				group := make(calculator.Group, depth)
 				prev := "chain_base"
@@ -447,7 +447,7 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 					}
 					name := fmt.Sprintf("chain_%d", i)
 					c := env.openCalculator(b, bases, calctestutil.Calculation{
-						Name:       name,
+						Handle:     name,
 						DataType:   telem.Int64T,
 						Expression: "return " + prev + " + 1",
 					})
@@ -494,13 +494,13 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 	bases := []channel.Channel{
-		{Name: "fast", DataType: telem.Float32T},
-		{Name: "slow", DataType: telem.Float32T},
+		{Handle: "fast", DataType: telem.Float32T},
+		{Handle: "slow", DataType: telem.Float32T},
 	}
 	// Each frame arrives at the end of its 100 ms, as it would live.
 	var now telem.TimeStamp
 	c := env.openCalculator(b, bases, calctestutil.Calculation{
-		Name:       "sum",
+		Handle:     "sum",
 		DataType:   telem.Float32T,
 		Expression: "return fast + slow",
 	}, calculator.Config{

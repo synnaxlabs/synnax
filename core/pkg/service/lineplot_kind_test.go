@@ -36,7 +36,7 @@ var _ = Describe("Line plot x1 kind at start", func() {
 		db := node.DB
 		first := MustSucceed(svclayer.Open(ctx, node))
 		base := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -50,12 +50,12 @@ var _ = Describe("Line plot x1 kind at start", func() {
 				return err
 			}
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", base.Name),
+				Expression: fmt.Sprintf("return %s * 2", base.Handle),
 			}
 			outputs, err := first.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: UniqueChannelName(), Virtual: true},
+				channel.Channel{Handle: UniqueChannelName(), Virtual: true},
 			)
 			if err != nil {
 				return err

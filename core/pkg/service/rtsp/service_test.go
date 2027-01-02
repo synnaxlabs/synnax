@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,7 +101,7 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"Channel %s holds bytes, but a camera needs a video channel", ch.Name,
+				"Channel %s holds bytes, but a camera needs a video channel", ch.Handle,
 			))
 			setType(ctx, ch, telem.VideoT)
 			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
@@ -117,7 +117,7 @@ var _ = Describe("Service", func() {
 			Expect(st.Description).To(ContainSubstring(
 				"Channel %s is virtual, but a camera needs a channel that stores its "+
 					"samples",
-				ch.Name,
+				ch.Handle,
 			))
 		})
 

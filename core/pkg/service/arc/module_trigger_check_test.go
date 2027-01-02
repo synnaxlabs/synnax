@@ -63,7 +63,7 @@ var _ = Describe("Module trigger", func() {
 				groupSvc.CreateOrRetrieve(ctx, name("plant"), resource.TypeChannel),
 			)
 			held := channel.Channel{
-				Name:     name("pt"),
+				Handle:   name("pt"),
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Group:    &plant.Key,

@@ -186,7 +186,7 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should delete video", func(ctx SpecContext) {
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.VideoT}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.VideoT}
 		f.write(ctx, func(tx gorp.Tx) error {
 			return f.services.Channel.NewWriter(tx).Create(ctx, &ch)
 		})
@@ -954,7 +954,7 @@ var _ = Describe("Run", func() {
 		Expect(statusOf(ctx, key)).To(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Failed to delete the old data of 1 channel"),
-			HaveField("Description", ContainSubstring(held.Name)),
+			HaveField("Description", ContainSubstring(held.Handle)),
 			HaveField("Description", ContainSubstring("Recorder")),
 		))
 		Expect(w.Close()).To(Succeed())
@@ -1027,7 +1027,7 @@ var _ = Describe("Run", func() {
 		Expect(statusOf(ctx, key)).To(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Failed to delete the old data of 1 channel"),
-			HaveField("Description", ContainSubstring(held.Name)),
+			HaveField("Description", ContainSubstring(held.Handle)),
 		))
 		Expect(w.Close()).To(Succeed())
 		Expect(stored(ctx, held)).To(Equal(append([]int{40}, from(38, 1)...)))

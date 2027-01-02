@@ -39,7 +39,7 @@ var _ = Describe("Calculation batch", func() {
 	virtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -55,12 +55,12 @@ var _ = Describe("Calculation batch", func() {
 		func(ctx SpecContext) {
 			visible, secret := virtual(ctx), virtual(ctx)
 			c := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", visible.Name),
+				Expression: fmt.Sprintf("return %s * 2", visible.Handle),
 			}
 			var output channel.Channel
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				created, err := svc.Calculation.NewWriter(tx).
-					CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+					CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
 				if err == nil {
 					output = created[0]
 				}
@@ -68,7 +68,7 @@ var _ = Describe("Calculation batch", func() {
 			})).To(Succeed())
 			var actions channel.Channel
 			Expect(svc.Channel.NewRetrieve().
-				Where(channel.MatchNames("sy_calculation_action_set")).
+				Where(channel.MatchHandles("sy_calculation_action_set")).
 				Entry(&actions).
 				Exec(ctx, db)).To(Succeed())
 			viewer := MustSucceed(rbactestutil.CreateUser(
@@ -126,12 +126,12 @@ var _ = Describe("Calculation batch", func() {
 				)).To(Succeed())
 			}
 			dispatch(
-				setExpression("return %s * 2", secret.Name),
-				setExpression("return %s * 3", visible.Name),
+				setExpression("return %s * 2", secret.Handle),
+				setExpression("return %s * 3", visible.Handle),
 			)
 			// The viewer reads the next edit, so it marks the end of what to check.
-			marker := fmt.Sprintf("return %s * 4", visible.Name)
-			dispatch(setExpression("return %s * 4", visible.Name))
+			marker := fmt.Sprintf("return %s * 4", visible.Handle)
+			dispatch(setExpression("return %s * 4", visible.Handle))
 			var received []string
 			for !slices.ContainsFunc(received, func(s string) bool {
 				return strings.Contains(s, marker)
@@ -144,7 +144,7 @@ var _ = Describe("Calculation batch", func() {
 				}
 			}
 			for _, s := range received {
-				Expect(s).ToNot(ContainSubstring(secret.Name))
+				Expect(s).ToNot(ContainSubstring(secret.Handle))
 			}
 		},
 		SpecTimeout(30*time.Second),

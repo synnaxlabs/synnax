@@ -196,6 +196,18 @@ describe("useCreateModal", () => {
       expect(input.scrollWidth).toBe(input.clientWidth);
     });
 
+    it("should make the handle from a name with a space", async () => {
+      await openModal();
+      const handle = uniqueName("Tank_pressure");
+      const name = handle.replace("_", " ");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(handle)).name).toBe(name),
+      );
+    });
+
     it("should report the channel it created", async () => {
       const analytics = createTestSink();
       await openModal({ analytics });
@@ -254,7 +266,7 @@ describe("useCreateModal", () => {
       await client.projects.create({ name: uniqueName("open") });
 
     const retrieve = async (name: string) =>
-      await client.channels.retrieve({ where: { name: { eq: name } } });
+      await client.channels.retrieve({ where: { handle: { eq: name } } });
 
     it("should create each channel at the top of the open project when create more is enabled", async () => {
       const open = await createOpen();
@@ -325,7 +337,7 @@ describe("useCreateModal", () => {
 
     /** @returns the folder of the channel of the name, wherever the channel is. */
     const folderOf = async (name: string): Promise<group.Key | undefined> => {
-      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      const [ch] = await client.channels.retrieve({ where: { handle: { eq: name } } });
       return ch.group;
     };
 
@@ -383,16 +395,20 @@ describe("useCreateModal", () => {
       {
         holder: "group",
         hold: async (name: string, folder: group.Group) =>
-          await client.groups.create({ name, parent: group.resourceID(folder.key) }),
+          await client.groups.create({
+            name: "Valves",
+            handle: name,
+            parent: group.resourceID(folder.key),
+          }),
       },
     ])(
-      "should refuse a name that a $holder in the folder holds and create nothing",
+      "should refuse a name whose handle a $holder in the folder holds and create nothing",
       async ({ holder, hold }) => {
         const folder = await createFolder();
-        const name = uniqueName("taken");
+        const name = uniqueName("taken").toLowerCase();
         await hold(name, folder);
         const named = async () =>
-          await client.channels.retrieve({ where: { name: { eq: name } } });
+          await client.channels.retrieve({ where: { handle: { eq: name } } });
         const before = (await named()).map(({ key }) => key);
         let statuses: Status.NotificationSpec[] = [];
         await openModal({
@@ -402,7 +418,7 @@ describe("useCreateModal", () => {
         createVirtual(name);
         await clickCreate();
         await screen.findByText(
-          `A ${holder} named ${name} already exists in the same group`,
+          `A ${holder} with the handle ${name} already exists in the same group`,
         );
         expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
         expect(document.activeElement).toBe(
@@ -621,6 +637,18 @@ describe("useCreateModal", () => {
         (e: unknown) => e,
       );
       expect(NotFoundError.matches(err)).toBe(true);
+    });
+
+    it("should show at the name that its handle is taken and create nothing", async () => {
+      const name = uniqueName("taken");
+      await client.channels.create({ name, dataType: DataType.FLOAT32, virtual: true });
+      await openModal();
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await screen.findByText(new RegExp(`the handle ${name} already exists`));
+      expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+      expect(await client.channels.retrieve({ handle: [name] })).toHaveLength(1);
     });
   });
 });

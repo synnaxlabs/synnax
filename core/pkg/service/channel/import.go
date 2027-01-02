@@ -39,7 +39,7 @@ func ImportFactsOf(
 		if clock, ok := clocks[key]; ok {
 			fact, stays := facts[key]
 			if !stays {
-				fact = IndexFact{Key: key, Name: clock.Path}
+				fact = IndexFact{Key: key, Handle: clock.Path}
 			}
 			fact.Index, fact.IsIndex = key, true
 			facts[key] = fact

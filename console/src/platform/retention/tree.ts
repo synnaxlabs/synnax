@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  group,
-  project,
-  resource,
-  type retention,
-} from "@synnaxlabs/client";
+import { channel, group, project, resource, type retention } from "@synnaxlabs/client";
 import { Channel, Group, Project, Retention } from "@synnaxlabs/pluto";
 
 /** What a rule is for. A null ID is every channel in the Core. */
@@ -84,11 +78,12 @@ const createTree = (
   for (const { key, name, parent } of folders) add(group.resourceID(key), name, parent);
   cutCircles(nodes);
   for (const { key, name } of projects) add(project.resourceID(key), name);
-  for (const { key, name, group: folder, project: owner } of channels) {
+  for (const ch of channels) {
+    const { key, group: folder, project: owner } = ch;
     let parent: resource.ID | undefined;
     if (folder != null) parent = group.resourceID(folder);
     else if (owner != null) parent = project.resourceID(owner);
-    add({ type: "channel", key: key.toString() }, name, parent);
+    add({ type: "channel", key: key.toString() }, channel.displayName(ch), parent);
   }
   return {
     channels,

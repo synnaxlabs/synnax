@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,8 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -93,10 +95,17 @@ var _ = Describe("Paths", Ordered, func() {
 			name := UniqueChannelName()
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, stand+"."+name))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Group: standKey, Name: name}))
+			Expect(at).To(Equal(channel.Place{Group: standKey, Handle: name}))
 			at, ok = MustSucceed2(x.svc.VacantPlace(ctx, x.db, name))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Name: name}))
+			Expect(at).To(Equal(channel.Place{Handle: name}))
+		})
+
+		It("Should keep the case of the handle", func(ctx SpecContext) {
+			name := strings.ToUpper(UniqueChannelName())
+			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, stand+"."+name))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Group: standKey, Handle: name}))
 		})
 
 		It("Should number a name that a channel or a folder holds", func(
@@ -107,13 +116,13 @@ var _ = Describe("Paths", Ordered, func() {
 			create(ctx, tx, held, standKey)
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, tx, stand+"."+held))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Group: standKey, Name: held + "_2"}))
+			Expect(at).To(Equal(channel.Place{Group: standKey, Handle: held + "_2"}))
 			at, ok = MustSucceed2(x.svc.VacantPlace(ctx, tx, stand))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Name: stand + "_2"}))
+			Expect(at).To(Equal(channel.Place{Handle: stand + "_2"}))
 		})
 
-		It("Should number a Core-wide name past each project that holds it", func(
+		It("Should number a Global name past each project that holds it", func(
 			ctx SpecContext,
 		) {
 			tx := DeferClose(x.db.OpenTx())
@@ -124,9 +133,10 @@ var _ = Describe("Paths", Ordered, func() {
 				Expect(gorp.WrapWriter[group.Key, *group.Group](tx).Set(
 					ctx,
 					&group.Group{
-						Key:   uuid.New(),
-						Name:  name,
-						Scope: resource.TypeChannel,
+						Key:    uuid.New(),
+						Name:   name,
+						Handle: name,
+						Scope:  resource.TypeChannel,
 						Parent: &resource.ID{
 							Type: resource.TypeProject, Key: uuid.New().String(),
 						},
@@ -135,7 +145,7 @@ var _ = Describe("Paths", Ordered, func() {
 			}
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, tx, held))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Name: held + "_3"}))
+			Expect(at).To(Equal(channel.Place{Handle: held + "_3"}))
 		})
 
 		DescribeTable("Should return false when a folder on the path does not exist",
@@ -151,23 +161,81 @@ var _ = Describe("Paths", Ordered, func() {
 	})
 
 	Describe("PlaceAt", func() {
-		It("Should return the deepest folder and the names that are missing", func(
+		missing := func(h handle.Handle, name string) group.Group {
+			return group.Group{Handle: h, Name: name, Scope: resource.TypeChannel}
+		}
+		at := func(ctx SpecContext, path string) channel.Place {
+			GinkgoHelper()
+			return MustSucceed(x.svc.PlaceAt(ctx, x.db, uuid.Nil(), path))
+		}
+
+		It("Should return the deepest folder and the folders that are missing", func(
 			ctx SpecContext,
 		) {
-			at := func(path string) channel.Place {
-				GinkgoHelper()
-				return MustSucceed(x.svc.PlaceAt(ctx, x.db, uuid.Nil(), path))
-			}
-			Expect(at("pt_1")).To(Equal(channel.Place{Name: "pt_1"}))
-			Expect(at(stand + ".pt_1")).
-				To(Equal(channel.Place{Group: standKey, Name: "pt_1"}))
-			Expect(at(stand + ".fuel.tank.pt_1")).To(Equal(channel.Place{
-				Group: standKey, Missing: []string{"fuel", "tank"}, Name: "pt_1",
+			Expect(at(ctx, "pt_1")).To(Equal(channel.Place{Handle: "pt_1"}))
+			Expect(at(ctx, stand+".pt_1")).
+				To(Equal(channel.Place{Group: standKey, Handle: "pt_1"}))
+			Expect(at(ctx, stand+".fuel.tank.pt_1")).To(Equal(channel.Place{
+				Group: standKey,
+				Missing: []group.Group{
+					missing("fuel", "fuel"), missing("tank", "tank"),
+				},
+				Handle: "pt_1",
 			}))
-			Expect(at("no_folder.pt_1")).To(Equal(channel.Place{
-				Missing: []string{"no_folder"}, Name: "pt_1",
+			Expect(at(ctx, "no_folder.pt_1")).To(Equal(channel.Place{
+				Missing: []group.Group{missing("no_folder", "no_folder")},
+				Handle:  "pt_1",
 			}))
-			Expect(at(stand + ".")).To(Equal(channel.Place{Group: standKey}))
+			Expect(at(ctx, stand+".")).To(Equal(channel.Place{Group: standKey}))
+		})
+
+		It("Should make the handle of the channel from the last name", func(
+			ctx SpecContext,
+		) {
+			Expect(at(ctx, stand+".Pressure (bar)")).
+				To(Equal(channel.Place{Group: standKey, Handle: "pressure_bar"}))
+		})
+
+		It("Should find a folder by its handle in another case", func(ctx SpecContext) {
+			Expect(at(ctx, strings.ToUpper(stand)+".pt_1")).
+				To(Equal(channel.Place{Group: standKey, Handle: "pt_1"}))
+		})
+
+		It("Should find a folder by the handle that its text gives", func(
+			ctx SpecContext,
+		) {
+			Expect(at(ctx, strings.ReplaceAll(stand, "_", " ")+".pt_1")).
+				To(Equal(channel.Place{Group: standKey, Handle: "pt_1"}))
+		})
+
+		It("Should prefer the folder that has the text itself as its handle", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			made := MustSucceed(x.tryHandle(ctx, name, nil))
+			Expect(at(ctx, "_"+name+".pt_1")).
+				To(Equal(channel.Place{Group: &made.Key, Handle: "pt_1"}))
+			own := MustSucceed(x.tryHandle(ctx, "_"+name, nil))
+			Expect(at(ctx, strings.ToUpper("_"+name)+".pt_1")).
+				To(Equal(channel.Place{Group: &own.Key, Handle: "pt_1"}))
+		})
+
+		It("Should find a folder whose handle has no letter or digit", func(
+			ctx SpecContext,
+		) {
+			g := MustSucceed(x.tryHandle(ctx, "__", standKey))
+			Expect(at(ctx, stand+".__.pt_1")).
+				To(Equal(channel.Place{Group: &g.Key, Handle: "pt_1"}))
+		})
+
+		It("Should give a missing folder a handle and keep its name", func(
+			ctx SpecContext,
+		) {
+			Expect(at(ctx, stand+".Fuel tank.pt_1")).To(Equal(channel.Place{
+				Group:   standKey,
+				Missing: []group.Group{missing("fuel_tank", "Fuel tank")},
+				Handle:  "pt_1",
+			}))
 		})
 
 		DescribeTable("Should refuse a folder that no channel can go in",
@@ -182,12 +250,12 @@ var _ = Describe("Paths", Ordered, func() {
 			},
 			Entry("no name", "a..pt_1", "a folder in 'a..pt_1' has no name"),
 			Entry("no name at the top", ".pt_1", "a folder in '.pt_1' has no name"),
-			Entry("tabs alone", "a.\t.pt_1", "must hold a visible character"),
+			Entry("no letter or digit", "a.!!!.pt_1", "has no letter or digit"),
 		)
 
-		It("Should find a Core-wide folder for a project", func(ctx SpecContext) {
+		It("Should find a global folder for a project", func(ctx SpecContext) {
 			Expect(x.svc.PlaceAt(ctx, x.db, uuid.New(), stand+".pt_1")).
-				To(Equal(channel.Place{Group: standKey, Name: "pt_1"}))
+				To(Equal(channel.Place{Group: standKey, Handle: "pt_1"}))
 		})
 	})
 
@@ -206,10 +274,22 @@ var _ = Describe("Paths", Ordered, func() {
 			path := stand + "." + UniqueChannelName() + ".tank.pt_1"
 			made := MustSucceed(x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), path))
 			Expect(x.svc.PlaceAt(ctx, tx, uuid.Nil(), path)).
-				To(Equal(channel.Place{Group: made, Name: "pt_1"}))
+				To(Equal(channel.Place{Group: made, Handle: "pt_1"}))
 			Expect(
 				x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), path),
 			).To(Equal(made))
+		})
+
+		It("Should find the folder that it made by the same name again", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(x.db.OpenTx())
+			w := x.svc.NewWriter(tx)
+			name := "Tank " + UniqueChannelName()
+			made := MustSucceed(w.MakeFolders(ctx, uuid.Nil(), name+".pt_1"))
+			Expect(w.MakeFolders(ctx, uuid.Nil(), name+".pt_2")).To(Equal(made))
+			Expect(w.MakeFolders(ctx, uuid.Nil(), strings.ToUpper(name)+".pt_2")).
+				To(Equal(made))
 		})
 
 		It("Should make the first folder at the top of the unit", func(
@@ -248,7 +328,7 @@ var _ = Describe("Paths", Ordered, func() {
 				))
 			},
 			Entry("with the name of a channel",
-				func() string { return top.Name }, "already exists in the same group"),
+				func() string { return top.Handle }, "already exists"),
 			Entry("with no name", func() string { return "" }, "has no name"),
 		)
 	})
@@ -257,8 +337,8 @@ var _ = Describe("Paths", Ordered, func() {
 		It("Should return a name that nothing holds", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			for _, g := range []*group.Key{nil, standKey} {
-				Expect(x.svc.FreeName(
-					ctx, x.db, nil, channel.Place{Group: g, Name: name}, nil,
+				Expect(x.svc.FreeHandle(
+					ctx, x.db, nil, channel.Place{Group: g, Handle: name}, nil,
 				)).To(Equal(name))
 			}
 		})
@@ -266,55 +346,44 @@ var _ = Describe("Paths", Ordered, func() {
 		It("Should number a name that a channel or a folder holds", func(
 			ctx SpecContext,
 		) {
-			Expect(x.svc.FreeName(
-				ctx, x.db, nil, channel.Place{Group: standKey, Name: top.Name}, nil,
-			)).To(Equal(top.Name + "_2"))
-			Expect(x.svc.FreeName(
-				ctx, x.db, nil, channel.Place{Name: stand}, nil,
+			Expect(x.svc.FreeHandle(
+				ctx, x.db, nil, channel.Place{Group: standKey, Handle: top.Handle}, nil,
+			)).To(Equal(top.Handle + "_2"))
+			Expect(x.svc.FreeHandle(
+				ctx, x.db, nil, channel.Place{Handle: stand}, nil,
 			)).To(Equal(stand + "_2"))
 		})
 
-		It("Should return the form in which the Core stores the name", func(
-			ctx SpecContext,
-		) {
-			composed, decomposed := "caf\u00e9", "cafe\u0301"
-			Expect(x.svc.FreeName(
-				ctx,
-				x.db,
-				nil,
-				channel.Place{Name: decomposed},
-				set.New(composed),
-			)).To(Equal(composed + "_2"))
-		})
-
-		It("Should step over only the promised names in a folder that is missing",
+		It("Should step over only the promised handles in a folder that is missing",
 			func(ctx SpecContext) {
-				at := channel.Place{Missing: []string{"fuel"}, Name: top.Name}
-				Expect(x.svc.FreeName(ctx, x.db, nil, at, nil)).To(Equal(top.Name))
-				Expect(x.svc.FreeName(
-					ctx, x.db, nil, at, set.New(top.Name, top.Name+"_2"),
-				)).To(Equal(top.Name + "_3"))
+				at := channel.Place{
+					Missing: []group.Group{{Handle: "fuel"}}, Handle: top.Handle,
+				}
+				Expect(x.svc.FreeHandle(ctx, x.db, nil, at, nil)).To(Equal(top.Handle))
+				Expect(x.svc.FreeHandle(
+					ctx, x.db, nil, at, set.New(top.Handle, top.Handle+"_2"),
+				)).To(Equal(top.Handle + "_3"))
 			},
 		)
 
 		It("Should step over the promised names", func(ctx SpecContext) {
 			name := UniqueChannelName()
-			promised := set.New(name, name+"_2", top.Name+"_2")
-			Expect(x.svc.FreeName(
-				ctx, x.db, nil, channel.Place{Name: name}, promised,
+			promised := set.New(name, name+"_2", top.Handle+"_2")
+			Expect(x.svc.FreeHandle(
+				ctx, x.db, nil, channel.Place{Handle: name}, promised,
 			)).To(Equal(name + "_3"))
-			Expect(x.svc.FreeName(
+			Expect(x.svc.FreeHandle(
 				ctx,
 				x.db,
 				nil,
-				channel.Place{Group: standKey, Name: top.Name},
+				channel.Place{Group: standKey, Handle: top.Handle},
 				promised,
-			)).To(Equal(top.Name + "_3"))
+			)).To(Equal(top.Handle + "_3"))
 		})
 	})
 
 	It("Should find a channel at the top by its name alone", func(ctx SpecContext) {
-		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(root.Name))).
+		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(root.Handle))).
 			To(ConsistOf(root.Key()))
 	})
 
@@ -322,28 +391,28 @@ var _ = Describe("Paths", Ordered, func() {
 		"Should find a channel in nested folders by its full path",
 		func(ctx SpecContext) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchPaths(
-				stand+"."+top.Name,
-				stand+"."+sensors+"."+nested.Name,
+				stand+"."+top.Handle,
+				stand+"."+sensors+"."+nested.Handle,
 			))).To(ConsistOf(top.Key(), nested.Key()))
 		},
 	)
 
-	It("Should read a path that holds only digits as a name, and not as a key", func(
+	It("Should read a path that holds only digits as a handle, and not as a key", func(
 		ctx SpecContext,
 	) {
 		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(
 			root.Key().String(),
 			nested.Key().String(),
-			stand+"."+top.Name,
+			stand+"."+top.Handle,
 		))).To(ConsistOf(top.Key()))
 	})
 
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
-		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(top.Name))).To(BeEmpty())
+		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(top.Handle))).To(BeEmpty())
 	})
 
 	It("Should match no channel by a path that skips a folder", func(ctx SpecContext) {
-		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(sensors+"."+nested.Name))).
+		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(sensors+"."+nested.Handle))).
 			To(BeEmpty())
 	})
 
@@ -353,7 +422,7 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(
 			stand,
 			stand+"."+sensors,
-			root.Name+".x",
+			root.Handle+".x",
 			stand+".missing",
 			"",
 		))).To(BeEmpty())
@@ -362,7 +431,7 @@ var _ = Describe("Paths", Ordered, func() {
 	Describe("MatchSiblings", func() {
 		It("Should match a channel at the top by its name", func(ctx SpecContext) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchSiblings(
-				group.Sibling{Name: root.Name},
+				group.Sibling{Name: root.Handle},
 			))).To(ConsistOf(root.Key()))
 		})
 
@@ -370,7 +439,7 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchSiblings(
-				group.Sibling{Parent: *standKey, Name: top.Name},
+				group.Sibling{Parent: *standKey, Name: top.Handle},
 			))).To(ConsistOf(top.Key()))
 		})
 
@@ -378,8 +447,8 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchSiblings(
-				group.Sibling{Parent: *standKey, Name: root.Name},
-				group.Sibling{Name: top.Name},
+				group.Sibling{Parent: *standKey, Name: root.Handle},
+				group.Sibling{Name: top.Handle},
 			))).To(BeEmpty())
 		})
 	})
@@ -396,7 +465,7 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(x.keysAt(ctx, x.db, places)).
 				To(ConsistOf(atTop.Key(), inStand.Key()))
 			Expect(x.write(ctx, func(w channel.Writer) error {
-				return w.DeleteManyByNames(ctx, []string{name}, false)
+				return w.DeleteManyByHandles(ctx, []string{name}, false)
 			})).To(Succeed())
 			Expect(x.keysAt(ctx, x.db, places)).To(ConsistOf(inStand.Key()))
 		},
@@ -413,13 +482,13 @@ var _ = Describe("Paths", Ordered, func() {
 	})
 
 	It("Should match the eq and in of the path line of a Where", func(ctx SpecContext) {
-		topPath := stand + "." + top.Name
+		topPath := stand + "." + top.Handle
 		eq := MustSucceed(channel.MatchWhere(channel.Where{
 			Path: &filter.Set[string]{Eq: &topPath},
 		}))
 		Expect(x.keysAt(ctx, x.db, eq)).To(ConsistOf(top.Key()))
 		in := MustSucceed(channel.MatchWhere(channel.Where{
-			Path: &filter.Set[string]{In: []string{topPath, root.Name}},
+			Path: &filter.Set[string]{In: []string{topPath, root.Handle}},
 		}))
 		Expect(x.keysAt(ctx, x.db, in)).To(ConsistOf(top.Key(), root.Key()))
 		Expect(channel.MatchWhere(channel.Where{Path: &filter.Set[string]{}})).
@@ -441,10 +510,10 @@ var _ = Describe("Paths", Ordered, func() {
 			}
 			hidden := func(id resource.ID) bool { return id != group.ResourceID(*standKey) }
 			all := func(resource.ID) bool { return true }
-			topPath := stand + "." + top.Name
+			topPath := stand + "." + top.Handle
 			Expect(keysAt(hidden, topPath)).To(BeEmpty())
-			Expect(keysAt(hidden, stand+"."+sensors+"."+nested.Name)).To(BeEmpty())
-			Expect(keysAt(hidden, root.Name)).To(ConsistOf(root.Key()))
+			Expect(keysAt(hidden, stand+"."+sensors+"."+nested.Handle)).To(BeEmpty())
+			Expect(keysAt(hidden, root.Handle)).To(ConsistOf(root.Key()))
 			Expect(keysAt(all, topPath)).To(ConsistOf(top.Key()))
 		},
 		Entry("before Where", func(
@@ -465,32 +534,21 @@ var _ = Describe("Paths", Ordered, func() {
 		chs := []channel.Channel{nested, root, top}
 		Expect(channel.PathTexts(MustSucceed(channel.Paths(ctx, x.db, chs)))).
 			To(Equal([]string{
-				stand + "." + sensors + "." + nested.Name,
-				root.Name,
-				stand + "." + top.Name,
+				stand + "." + sensors + "." + nested.Handle,
+				root.Handle,
+				stand + "." + top.Handle,
 			}))
 		Expect(channel.Paths(ctx, x.db, nil)).To(BeEmpty())
 	})
 
 	It("Should join the names of the folders and the channel of each path", func() {
-		folders := group.Path{{Name: "stand"}, {Name: "sensors"}}
+		folders := group.Path{{Handle: "stand"}, {Handle: "sensors"}}
 		Expect(channel.PathTexts([]channel.Path{
-			{Folders: folders, Name: "pt_01"},
-			{Name: "at_top"},
-			{Folders: folders[:1], Name: "pt_02"},
+			{Folders: folders, Handle: "pt_01"},
+			{Handle: "at_top"},
+			{Folders: folders[:1], Handle: "pt_02"},
 		})).To(Equal([]string{"stand.sensors.pt_01", "at_top", "stand.pt_02"}))
 		Expect(channel.PathTexts(nil)).To(BeEmpty())
-	})
-
-	It("Should find a path sent in another normal form", func(ctx SpecContext) {
-		// The folder's name is stored with one letter, and sent as a letter and a mark.
-		dir := x.folder(ctx, "\u00C5_"+stand, nil)
-		ch := x.createIn(ctx, UniqueChannelName(), dir)
-		w := channel.NormalizeWhere(channel.Where{Path: &filter.Set[string]{
-			In: []string{"A\u030A_" + stand + "." + ch.Name},
-		}})
-		Expect(x.keysAt(ctx, x.db, MustSucceed(channel.MatchWhere(w)))).
-			To(ConsistOf(ch.Key()))
 	})
 
 	var vectors pathVectors
@@ -546,12 +604,6 @@ var _ = Describe("Paths", Ordered, func() {
 				})).To(Equal(channel.Keys{atTop.Key(), inStand.Key()}))
 			})
 
-		It("Should compare each name in NFC", func(ctx SpecContext) {
-			cafe := x.createIn(ctx, "café_"+name, nil)
-			Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, []string{"café_" + name})).
-				To(Equal(channel.Keys{cafe.Key()}))
-		})
-
 		It("Should name the paths of the name that the subject can see when a path is "+
 			"missing", func(ctx SpecContext) {
 			missing := []string{"rig." + name}
@@ -587,7 +639,7 @@ var _ = Describe("Paths", Ordered, func() {
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).Error().
 					To(MatchError("channel " + digits + " does not exist"))
 				named := x.createIn(ctx, UniqueChannelName(), nil)
-				storeName(ctx, x.db, x.svc, named.Key(), digits)
+				storeHandle(ctx, x.db, x.svc, named.Key(), digits)
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).
 					To(Equal(channel.Keys{named.Key()}))
 			},
@@ -604,7 +656,7 @@ var _ = Describe("Path reads", func() {
 			none := MustSucceed(channel.MatchWhere(w))
 			Expect(x.keysAt(ctx, x.db, none)).To(BeEmpty())
 		},
-		Entry("of names", channel.Where{Name: &filter.String{In: []string{}}}),
+		Entry("of names", channel.Where{Handle: &filter.String{In: []string{}}}),
 		Entry("of keys", channel.Where{
 			Key: &filter.Set[channel.Key]{In: []channel.Key{}},
 		}),
@@ -693,7 +745,7 @@ var _ = Describe("Stored namesakes", func() {
 				retrieveOrCreate := func(ch channel.Channel) channel.Key {
 					GinkgoHelper()
 					Expect(
-						x.create(ctx, &ch, channel.RetrieveIfNameExists()),
+						x.create(ctx, &ch, channel.RetrieveIfExists()),
 					).To(Succeed())
 					return ch.Key()
 				}
@@ -715,7 +767,7 @@ var _ = Describe("Stored namesakes", func() {
 			byName.RawKey = channel.FreeKey
 			chs := []channel.Channel{byKey, byName}
 			Expect(x.write(ctx, func(w channel.Writer) error {
-				return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+				return w.CreateMany(ctx, &chs, channel.RetrieveIfExists())
 			})).To(Succeed())
 			Expect(channel.KeysFromChannels(chs)).
 				To(Equal(channel.Keys{x.inFolder.Key(), x.atTop.Key()}))
@@ -730,9 +782,9 @@ var _ = Describe("Stored namesakes", func() {
 				byKey.Group = nil
 				chs := []channel.Channel{byKey, byKey}
 				Expect(x.write(ctx, func(w channel.Writer) error {
-					return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+					return w.CreateMany(ctx, &chs, channel.RetrieveIfExists())
 				})).To(MatchError(ContainSubstring(
-					"duplicate channel name 'pt_01' in request",
+					"duplicate channel handle pt_01 in request",
 				)))
 			},
 		)
@@ -741,14 +793,29 @@ var _ = Describe("Stored namesakes", func() {
 			ctx SpecContext,
 		) {
 			renamed := x.atTop
-			renamed.Name = "pt_03"
+			renamed.Handle = "pt_03"
 			Expect(
-				x.create(ctx, &renamed, channel.RetrieveIfNameExists()),
+				x.create(ctx, &renamed, channel.RetrieveIfExists()),
 			).To(Succeed())
 			Expect(renamed.Key()).ToNot(Equal(x.atTop.Key()))
-			Expect(renamed.Name).To(Equal("pt_03"))
+			Expect(renamed.Handle).To(Equal("pt_03"))
 		})
 	})
+})
+
+var _ = Describe("ImportText", func() {
+	DescribeTable("Should return the names by which an old file reads a channel",
+		func(name, oldName string) {
+			c := channel.Channel{Handle: "pt_01", Name: name, DataType: telem.Float32T}
+			Expect(channel.ImportText(c)).To(Equal(channelv1.TextChannel{
+				Name: "pt_01", OldName: oldName, DataType: telem.Float32T,
+			}))
+		},
+		Entry("with no name", "", ""),
+		Entry("with the old name that the upgrade kept", "pt-01", "pt-01"),
+		Entry("with a name that an old file reads by no text", "PT 01 - outlet", ""),
+		Entry("with a name that is a handle", "tank_pt", ""),
+	)
 })
 
 var _ = Describe("ImportRename", func() {
@@ -782,6 +849,17 @@ var _ = Describe("ImportRename", func() {
 			[]channel.Channel{inFolder},
 		))
 		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
+	})
+
+	It("Should write the path of a channel for its old name and for its handle", func(
+		ctx SpecContext,
+	) {
+		ch := namesake(7, stand)
+		ch.Name = "pt-01"
+		createStored(ctx, x.db, ch)
+		renames := MustSucceed(channel.ImportRename(ctx, x.db, []channel.Channel{ch}))
+		Expect(MustBeOK(renames.Bound("pt-01"))).To(Equal(ch.Key()))
 		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
 	})
 
@@ -827,14 +905,14 @@ var _ = Describe("Path", func() {
 		},
 		Entry(
 			"through folders that the subject can see",
-			channel.Path{Folders: group.Path{stand}, Name: "pt"},
+			channel.Path{Folders: group.Path{stand}, Handle: "pt"},
 			true,
 		),
 		Entry(
 			"through a folder that the subject cannot see",
-			channel.Path{Folders: group.Path{stand, sensors}, Name: "pt"},
+			channel.Path{Folders: group.Path{stand, sensors}, Handle: "pt"},
 			false,
 		),
-		Entry("at the top level", channel.Path{Name: "pt"}, true),
+		Entry("at the top level", channel.Path{Handle: "pt"}, true),
 	)
 })

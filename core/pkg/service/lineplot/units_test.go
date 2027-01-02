@@ -35,7 +35,7 @@ var _ = Describe("Units", func() {
 	createIn := func(ctx context.Context, unit string, dt telem.DataType) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: dt,
 			Virtual:  true,
 		}

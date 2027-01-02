@@ -326,7 +326,11 @@ func (s *Service) registerImEx() error {
 
 // createCommandChannel declares the built-in task command channel and returns its key.
 func (s *Service) createCommandChannel(ctx context.Context) (channel.Key, error) {
-	cmdCh := channel.Channel{Name: "sy_task_cmd", DataType: telem.JSONT, Virtual: true}
+	cmdCh := channel.Channel{
+		Handle:   "sy_task_cmd",
+		DataType: telem.JSONT,
+		Virtual:  true,
+	}
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.cfg.Channel.NewWriter(tx).Declare(ctx, &cmdCh)
 	}); err != nil {

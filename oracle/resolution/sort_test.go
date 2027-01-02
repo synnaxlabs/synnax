@@ -51,6 +51,22 @@ func ranked(
 	return f
 }
 
+// fallback returns f with an `@index fallback` mark that names the given fields.
+func fallback(f resolution.Field, names ...string) resolution.Field {
+	expr := resolution.Expression{Name: "fallback"}
+	for _, name := range names {
+		expr.Values = append(expr.Values, resolution.ExpressionValue{
+			Kind:       resolution.ValueKindIdent,
+			IdentValue: name,
+		})
+	}
+	dom := f.Domains["index"]
+	dom.Name = "index"
+	dom.Expressions = append(dom.Expressions, expr)
+	f.Domains = map[string]resolution.Domain{"index": dom}
+	return f
+}
+
 var _ = Describe("Sorts", func() {
 	var table *resolution.Table
 	BeforeEach(func() {
@@ -188,6 +204,54 @@ var _ = Describe("Sorts", func() {
 				sorted("code", resolution.TypeRef{Name: "test.Code"}),
 				name,
 				"code: only a string or a number can be sorted",
+			),
+		)
+	})
+
+	Describe("Fallbacks", func() {
+		var (
+			text   = resolution.TypeRef{Name: "string"}
+			name   = sorted("name", text)
+			handle = resolution.Field{Name: "handle", Type: text}
+		)
+
+		It("Should hold the text field that the mark names", func() {
+			sorts := MustSucceed(resolution.Sorts(
+				[]resolution.Field{handle, fallback(name, "handle")}, table,
+			))
+			Expect(sorts).To(HaveLen(1))
+			Expect(sorts[0].Name).To(Equal("name"))
+			Expect(sorts[0].Fallback).To(HaveValue(Equal(handle)))
+		})
+
+		DescribeTable("Should reject a mark",
+			func(field, other resolution.Field) {
+				Expect(resolution.Sorts([]resolution.Field{field, other}, table)).
+					Error().To(MatchError(
+					field.Name + ": @index fallback needs @index sorted on a text " +
+						"field and the name of another required text field",
+				))
+			},
+			Entry("on a field that is not sorted",
+				fallback(resolution.Field{Name: "name", Type: text}, "handle"), handle,
+			),
+			Entry("on a number",
+				fallback(sorted("count", resolution.TypeRef{Name: "int32"}), "handle"),
+				handle,
+			),
+			Entry("that names no field", fallback(name), handle),
+			Entry("that names two fields", fallback(name, "handle", "name"), handle),
+			Entry("that names itself", fallback(name, "name"), handle),
+			Entry("that names an unknown field", fallback(name, "title"), handle),
+			Entry("that names an optional field",
+				fallback(name, "handle"),
+				resolution.Field{Name: "handle", Type: text, Optional: true},
+			),
+			Entry("that names a number",
+				fallback(name, "handle"),
+				resolution.Field{
+					Name: "handle", Type: resolution.TypeRef{Name: "int32"},
+				},
 			),
 		)
 	})

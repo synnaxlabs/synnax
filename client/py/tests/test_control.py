@@ -45,12 +45,12 @@ def create_valve_set(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
     press_en_cmd = client.channels.create(
         name="press_en_cmd",
         data_type=sy.DataType.UINT8,
-        retrieve_if_name_exists=True,
+        retrieve_if_exists=True,
     )
     press_en = client.channels.create(
         name="press_en",
         data_type=sy.DataType.UINT8,
-        retrieve_if_name_exists=True,
+        retrieve_if_exists=True,
     )
     return press_en_cmd, press_en
 
@@ -387,7 +387,7 @@ class TestController:
             name="control_state_is_a_copy",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.control.acquire(
             name="State Is A Copy", read=[ch.key], write=[ch.key]
@@ -407,7 +407,7 @@ class TestController:
             name="control_set_by_attribute",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.control.acquire(
             name="Set By Attribute", read=[ch.key], write=[ch.key]
@@ -455,7 +455,7 @@ class TestController:
             name="control_receiver_stops",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.control.acquire(
             name="Receiver Stops", read=[ch.key], write=[ch.key]
@@ -798,14 +798,14 @@ class TestControllerChannelResolution:
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
         with client.control.acquire(
-            name="resolution", read=[read.name], write=[cmd.name]
+            name="resolution", read=[read.handle], write=[cmd.handle]
         ) as ctrl:
             counter.count = 0
             for i in range(100):
-                ctrl.get(read.name)
-                ctrl.set(cmd.name, i)
-                ctrl.set({cmd.name: i})
-                ctrl.set_authority(cmd.name, authority=200)
+                ctrl.get(read.handle)
+                ctrl.set(cmd.handle, i)
+                ctrl.set({cmd.handle: i})
+                ctrl.set_authority(cmd.handle, authority=200)
             assert counter.count == 0
 
     def test_access_by_digits(self, client: sy.Synnax) -> None:
@@ -834,9 +834,9 @@ class TestControllerChannelResolution:
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
         with client.control.acquire(
-            name="resolution", read=[read.name], write=None
+            name="resolution", read=[read.handle], write=None
         ) as ctrl:
-            assert ctrl.get(other.name, 42) == 42
+            assert ctrl.get(other.handle, 42) == 42
             with pytest.raises(sy.NotFoundError):
                 ctrl.get(f"test_{random_name()}")
 
@@ -849,7 +849,7 @@ class TestControllerChannelResolution:
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
         with client.control.acquire(
-            name="resolution", read=[read.name], write=None
+            name="resolution", read=[read.handle], write=None
         ) as ctrl:
             counter.count = 0
             assert not hasattr(ctrl, "__array__")
@@ -886,7 +886,7 @@ class TestControllerWrite:
         with client.control.acquire(
             name="authorities",
             read=None,
-            write=[a.key, virtual.name, b.key],
+            write=[a.key, virtual.handle, b.key],
             write_authorities=[10, 20, 30],
         ):
             held = {
@@ -930,9 +930,9 @@ class TestControllerWrite:
         """Should take a channel once when the list names it by name and by key."""
         data = create_stored(client, sy.DataType.FLOAT64)
         with client.control.acquire(
-            name="repeat", read=[data.key], write=[data.name, data.key]
+            name="repeat", read=[data.key], write=[data.handle, data.key]
         ) as ctrl:
-            ctrl.set(data.name, 5)
+            ctrl.set(data.handle, 5)
             assert_echoed(ctrl, data.key, 5)
 
     def test_stamps(self, client: sy.Synnax) -> None:
@@ -978,7 +978,7 @@ class TestControllerAcquireFailure:
         _, user_client = create_user_client(client, role.key)
         with pytest.raises(sy.AccessDenied):
             user_client.control.acquire(
-                name="failed_acquire", read=[hidden.name], write=[cmd.key]
+                name="failed_acquire", read=[hidden.handle], write=[cmd.key]
             )
         assert client.control.retrieve(key=cmd.key) is None
 
@@ -1078,7 +1078,7 @@ class TestRetrieve:
             name="control_retrieve_held",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
@@ -1096,7 +1096,7 @@ class TestRetrieve:
             name="control_retrieve_async",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         async with await client.open_async_writer(sy.Timestamp.now(), ch.key) as writer:
             state = client.control.retrieve(key=ch.key)
@@ -1109,7 +1109,7 @@ class TestRetrieve:
             name="control_retrieve_default_name",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.open_writer(start=sy.Timestamp.now(), channels=[ch.key]):
             state = client.control.retrieve(key=ch.key)
@@ -1127,7 +1127,7 @@ class TestRetrieve:
             name="control_retrieve_unheld",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         assert client.control.retrieve(key=ch.key) is None
 
@@ -1137,12 +1137,12 @@ class TestRetrieve:
             name="control_retrieve_by_name",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[ch.key], name="denver"
         ):
-            state = client.control.retrieve(name=ch.name)
+            state = client.control.retrieve(name=ch.handle)
             assert state is not None
             assert state.subject.name == "denver"
 
@@ -1152,7 +1152,7 @@ class TestRetrieve:
             name="control_retrieve_all",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[ch.key], name="austin"
@@ -1166,20 +1166,20 @@ class TestRetrieve:
             name="control_retrieve_several_held",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         free = client.channels.create(
             name="control_retrieve_several_free",
             data_type=sy.DataType.FLOAT64,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[held.key], name="boulder"
         ):
             states = client.control.retrieve(keys=[held.key, free.key])
             assert [s.resource for s in states] == [held.key]
-            states = client.control.retrieve(names=[held.name, free.name])
+            states = client.control.retrieve(names=[held.handle, free.handle])
             assert [s.resource for s in states] == [held.key]
 
     @pytest.mark.parametrize("params", [{"keys": []}, {"names": []}])

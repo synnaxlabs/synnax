@@ -14,20 +14,20 @@ import { Aside } from "@/channel/Aside";
 import { useResult } from "@/channel/queries";
 
 /**
- * @returns the names of the folders on the channel's path, joined as the path joins
+ * @returns the handles of the folders on the channel's path, joined as the path joins
  * them, or undefined for a channel at the top or with no path.
  */
-const folderOf = ({ name, path }: channel.Channel): string | undefined =>
-  path == null || path === name
+const folderOf = ({ handle, path }: channel.Channel): string | undefined =>
+  path == null || path === handle
     ? undefined
-    : path.slice(0, path.length - name.length - 1);
+    : path.slice(0, path.length - handle.length - 1);
 
 // A channel at the top has no path to read.
 const hasPath = ({ group, path }: channel.Channel): boolean =>
   group == null || path !== undefined;
 
 /**
- * @returns the names of the folders on the path of the channel, joined as the path
+ * @returns the handles of the folders on the path of the channel, joined as the path
  * joins them. Undefined for a channel at the top, and until a path that the channel
  * came without is read.
  */

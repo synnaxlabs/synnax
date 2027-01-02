@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1186,7 +1186,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "doc", ch),
 						),
-						"entries.0.channel: channel " + ch.Name +
+						"entries.0.channel: channel " + ch.Handle +
 							" of data type json cannot take the values of a tag"
 				},
 			),

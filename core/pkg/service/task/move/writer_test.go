@@ -46,7 +46,7 @@ func createChannels(ctx SpecContext, n int) channel.Keys {
 	created := make([]channel.Channel, n)
 	for i := range created {
 		created[i] = channel.Channel{
-			Name: unique("c"), DataType: telem.Float32T, Virtual: true,
+			Handle: unique("c"), DataType: telem.Float32T, Virtual: true,
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

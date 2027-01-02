@@ -38,6 +38,7 @@ export * from "@/platform/channel/OperationFields";
 export { PathInput } from "@/platform/channel/PathInput";
 export { Readout, Readouts } from "@/platform/channel/Readouts";
 export { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";
+export { BY_NAME, createTreeSource, toTreeResource } from "@/platform/channel/tree";
 export * from "@/platform/channel/unitChoice";
 export { UnitUses } from "@/platform/channel/UnitUses";
 export * from "@/platform/channel/useCreateModal";

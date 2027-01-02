@@ -139,16 +139,16 @@ class TestStreamer:
     ) -> None:
         """Should stream the samples of a stored channel with their time"""
         data = stored_channel
-        with client.open_streamer(channels=[data.name]) as s:
+        with client.open_streamer(channels=[data.handle]) as s:
             with client.open_writer(sy.Timestamp.now(), channels=data) as w:
                 for i in range(10):
                     ts = sy.Timestamp.now()
                     value = np.random.rand(1)
-                    w.write(pd.DataFrame({"time": ts, data.name: value}))
+                    w.write(pd.DataFrame({"time": ts, data.handle: value}))
                     frame = s.read(timeout=READ_TIMEOUT)
                     assert frame is not None, f"read {i} timed out"
-                    assert frame.time(data.name)[0] == ts
-                    assert frame[data.name][0] == value
+                    assert frame.time(data.handle)[0] == ts
+                    assert frame[data.handle][0] == value
 
     def test_basic_stream_multiple_writers(
         self,
@@ -159,7 +159,7 @@ class TestStreamer:
         data = stored_channel
         start = sy.Timestamp.now()
         with (
-            client.open_streamer(channels=[data.name, virtual_channel.name]) as s,
+            client.open_streamer(channels=[data.handle, virtual_channel.handle]) as s,
             client.open_writer(start, channels=data) as data_writer,
         ):
             with client.open_writer(
@@ -170,16 +170,18 @@ class TestStreamer:
                     ts = sy.Timestamp.now()
                     value = np.random.rand(1)
                     v_value = np.random.rand(1)
-                    data_writer.write(pd.DataFrame({"time": ts, data.name: value}))
-                    virtual_writer.write(pd.DataFrame({virtual_channel.name: v_value}))
+                    data_writer.write(pd.DataFrame({"time": ts, data.handle: value}))
+                    virtual_writer.write(
+                        pd.DataFrame({virtual_channel.handle: v_value})
+                    )
                     for _ in range(2):
                         frame = s.read(timeout=READ_TIMEOUT)
                         assert frame is not None, f"read {i} timed out"
-                        if frame.channels == [virtual_channel.name]:
-                            assert frame[virtual_channel.name] == v_value
+                        if frame.channels == [virtual_channel.handle]:
+                            assert frame[virtual_channel.handle] == v_value
                         else:
-                            assert frame.time(data.name)[0] == ts
-                            assert frame[data.name][0] == value
+                            assert frame.time(data.handle)[0] == ts
+                            assert frame[data.handle][0] == value
 
     @pytest.mark.parametrize(
         ("excluded", "group", "delivered"),
@@ -250,7 +252,7 @@ class TestStreamer:
     ) -> None:
         other_ch = create_stored(client, sy.DataType.FLOAT64)
         start = sy.Timestamp.now()
-        channel_names = [stored_channel.name, other_ch.name, virtual_channel.name]
+        channel_names = [stored_channel.handle, other_ch.handle, virtual_channel.handle]
         curr_channels = [*channel_names]
         with client.open_streamer(channels=channel_names) as s:
             with client.open_writer(start, channels=channel_names) as writer:
@@ -260,9 +262,9 @@ class TestStreamer:
                     writer.write(
                         {
                             "time": ts,
-                            stored_channel.name: value,
-                            other_ch.name: value,
-                            virtual_channel.name: value,
+                            stored_channel.handle: value,
+                            other_ch.handle: value,
+                            virtual_channel.handle: value,
                         }
                     )
                     if i % 50 == 0:

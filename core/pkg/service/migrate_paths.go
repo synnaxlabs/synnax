@@ -90,7 +90,7 @@ func newPathPass(
 	}
 	folded := false
 	for _, c := range p.channels {
-		p.holders[c.Name] = append(p.holders[c.Name], c.Key())
+		p.holders[c.Handle] = append(p.holders[c.Handle], c.Key())
 		folded = folded || c.Group != nil
 	}
 	if !folded {
@@ -201,7 +201,7 @@ func (p *pathPass) calculations(
 	}
 	names := make(map[channel.Key]string, len(p.channels))
 	for _, c := range p.channels {
-		names[c.Key()] = c.Name
+		names[c.Key()] = c.Handle
 	}
 	var changed []calculation.Calculation
 	for _, c := range calcs {
@@ -284,14 +284,10 @@ func (p *pathPass) reportKept(
 func keptStatus(text, noun, holder string, r channelv1.Reference) status.Status[any] {
 	why := "the text does not parse, or its names do not bind"
 	fix := "Fix the text, then write the path in it."
-	switch {
-	case r.Beside:
+	if r.Beside {
 		why = "the upgrade could not write the path at another place that reads " +
 			"the name"
 		fix = "Fix the other place, then write the path at both."
-	case r.Bound:
-		why = "the raw format string around the name cannot hold the path"
-		fix = "Remove the r before the string, then write the path in it."
 	}
 	return status.Status[any]{
 		Name:    holder,

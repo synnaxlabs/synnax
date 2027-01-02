@@ -95,26 +95,29 @@ type Channel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the channel.
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
-	// name is the human-readable channel name.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// handle names the channel in paths, Arc programs, files, and scripts.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
+	// name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// data_type is the data type of samples stored in this channel.
-	DataType string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
+	DataType string `protobuf:"bytes,4,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
 	// virtual is true if this channel does not persist data and is used only for
 	// streaming.
-	Virtual bool `protobuf:"varint,4,opt,name=virtual,proto3" json:"virtual,omitempty"`
+	Virtual bool `protobuf:"varint,5,opt,name=virtual,proto3" json:"virtual,omitempty"`
 	// description is free text that says what the channel holds.
-	Description string `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	// group is the group the channel sits in, if any.
-	Group *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group *string `protobuf:"bytes,7,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// project is the project that holds the channel. Absent when global.
-	Project *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	Project *string `protobuf:"bytes,8,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	// unit is the entry of units that new samples are in and that reads return.
-	Unit uint32 `protobuf:"varint,8,opt,name=unit,proto3" json:"unit,omitempty"`
+	Unit uint32 `protobuf:"varint,9,opt,name=unit,proto3" json:"unit,omitempty"`
 	// units is the text of each unit that the channel has had, such as psi. The Core
 	// never deletes an entry, because stored samples point at it. Key 0 is for the
 	// samples from before the channel had a unit, and has no entry until a person labels
 	// them. Samples whose unit a repair lost have key 65535, which never has an entry.
-	Units         map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Units         map[uint32]string `protobuf:"bytes,10,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -154,6 +157,13 @@ func (x *Channel) GetKey() uint32 {
 		return x.Key
 	}
 	return 0
+}
+
+func (x *Channel) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
 }
 
 func (x *Channel) GetName() string {
@@ -799,8 +809,8 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *KeySet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
-	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// leaseholder matches the channels that any of the given nodes holds the lease of.
 	Leaseholder *NodeKeySet `protobuf:"bytes,6,opt,name=leaseholder,proto3,oneof" json:"leaseholder,omitempty"`
 	// data_type selects by data_type.
@@ -809,8 +819,8 @@ type Where struct {
 	Builtin *pb1.Bool `protobuf:"bytes,8,opt,name=builtin,proto3,oneof" json:"builtin,omitempty"`
 	// virtual matches virtual channels, or every other channel when false.
 	Virtual *bool `protobuf:"varint,9,opt,name=virtual,proto3,oneof" json:"virtual,omitempty"`
-	// path matches the channels at full paths: the names of the folders from the top,
-	// then the channel's name, joined by '.'.
+	// path matches the channels at full paths: the handles of the folders from the top,
+	// then the channel's handle, joined by '.'.
 	Path *StringSet `protobuf:"bytes,10,opt,name=path,proto3,oneof" json:"path,omitempty"`
 	// groups matches the channels in any of the given groups.
 	Groups *GroupKeyList `protobuf:"bytes,11,opt,name=groups,proto3" json:"groups,omitempty"`
@@ -894,9 +904,9 @@ func (x *Where) GetKey() *KeySet {
 	return nil
 }
 
-func (x *Where) GetName() *pb1.String {
+func (x *Where) GetHandle() *pb1.String {
 	if x != nil {
-		return x.Name
+		return x.Handle
 	}
 	return nil
 }
@@ -999,17 +1009,19 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"7\n" +
 	"\aUnitUse\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x12\n" +
-	"\x04unit\x18\x02 \x01(\rR\x04unit\"\xe4\x02\n" +
+	"\x04unit\x18\x02 \x01(\rR\x04unit\"\xfc\x02\n" +
 	"\aChannel\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
-	"\tdata_type\x18\x03 \x01(\tR\bdataType\x12\x18\n" +
-	"\avirtual\x18\x04 \x01(\bR\avirtual\x12 \n" +
-	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x19\n" +
-	"\x05group\x18\x06 \x01(\tH\x00R\x05group\x88\x01\x01\x12\x1d\n" +
-	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01\x12\x12\n" +
-	"\x04unit\x18\b \x01(\rR\x04unit\x12<\n" +
-	"\x05units\x18\t \x03(\v2&.service.channel.pb.Channel.UnitsEntryR\x05units\x1a8\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1b\n" +
+	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x18\n" +
+	"\avirtual\x18\x05 \x01(\bR\avirtual\x12 \n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x19\n" +
+	"\x05group\x18\a \x01(\tH\x00R\x05group\x88\x01\x01\x12\x1d\n" +
+	"\aproject\x18\b \x01(\tH\x01R\aproject\x88\x01\x01\x12\x12\n" +
+	"\x04unit\x18\t \x01(\rR\x04unit\x12<\n" +
+	"\x05units\x18\n" +
+	" \x03(\v2&.service.channel.pb.Channel.UnitsEntryR\x05units\x1a8\n" +
 	"\n" +
 	"UnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
@@ -1050,13 +1062,13 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x0eProjectKeyList\x12\x16\n" +
 	"\x06values\x18\x01 \x03(\tR\x06values\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\x98\b\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\x9e\b\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
 	"\x03not\x18\x03 \x01(\v2\x19.service.channel.pb.WhereH\x00R\x03not\x88\x01\x01\x121\n" +
-	"\x03key\x18\x04 \x01(\v2\x1a.service.channel.pb.KeySetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12E\n" +
+	"\x03key\x18\x04 \x01(\v2\x1a.service.channel.pb.KeySetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12E\n" +
 	"\vleaseholder\x18\x06 \x01(\v2\x1e.service.channel.pb.NodeKeySetH\x03R\vleaseholder\x88\x01\x01\x12F\n" +
 	"\tdata_type\x18\a \x01(\v2$.service.channel.pb.TelemDataTypeSetH\x04R\bdataType\x88\x01\x01\x120\n" +
 	"\abuiltin\x18\b \x01(\v2\x11.x.filter.pb.BoolH\x05R\abuiltin\x88\x01\x01\x12\x1d\n" +
@@ -1075,8 +1087,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\adevices\x18\x11 \x01(\v2\".service.channel.pb.ResourceIdListR\adevices\x12\x1b\n" +
 	"\x06global\x18\x12 \x01(\bH\vR\x06global\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
-	"\x05_nameB\x0e\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\x0e\n" +
 	"\f_leaseholderB\f\n" +
 	"\n" +
 	"_data_typeB\n" +
@@ -1138,7 +1150,7 @@ var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
 	2,  // 8: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
 	14, // 9: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
 	4,  // 10: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
-	17, // 11: service.channel.pb.Where.name:type_name -> x.filter.pb.String
+	17, // 11: service.channel.pb.Where.handle:type_name -> x.filter.pb.String
 	6,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
 	8,  // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
 	18, // 14: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool

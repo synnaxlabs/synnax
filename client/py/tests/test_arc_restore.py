@@ -29,7 +29,7 @@ class TestArcRestore:
         created = client.arcs.create(
             name=f"pb2-{suffix}",
             mode="text",
-            text=sy.Text(raw=f"{src.name} * 2.0 -> {dst.name}"),
+            text=sy.Text(raw=f"{src.handle} * 2.0 -> {dst.handle}"),
         )
 
         def compiled() -> sy.arc.Arc:

@@ -143,7 +143,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
     /// @returns the name of node i in warnings.
     [[nodiscard]] const std::string &node_name(const std::size_t i) const {
-        if (i < this->channels.size()) return this->inputs[i].ch.name;
+        if (i < this->channels.size())
+            return synnax::channel::display_name(this->inputs[i].ch);
         return this->time_name;
     }
 

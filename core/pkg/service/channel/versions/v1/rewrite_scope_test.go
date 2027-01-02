@@ -88,7 +88,7 @@ var _ = Describe("Rewriter", func() {
 				db,
 				resource.ID{Type: resource.TypeChannel, Key: key.String()},
 				name,
-				v1.ReasonClash,
+				v1.ReasonRepeat,
 			)).To(Succeed())
 		}
 		w = v1.Rewriter{

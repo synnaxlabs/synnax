@@ -102,6 +102,34 @@ describe("filter", () => {
     });
   });
 
+  describe("matchesHandle", () => {
+    it("should ignore case in eq and in", () => {
+      expect(filter.matchesHandle({ eq: "OX_PT" }, "ox_pt")).toBe(true);
+      expect(filter.matchesHandle({ in: ["fuel_pt", "Ox_PT"] }, "ox_pt")).toBe(true);
+      expect(filter.matchesHandle({ eq: "ox_pt" }, "ox_pt_2")).toBe(false);
+    });
+
+    it("should compare case in contains and startsWith by default", () => {
+      expect(filter.matchesHandle({ contains: "PT" }, "ox_pt")).toBe(false);
+      expect(filter.matchesHandle({ startsWith: "ox" }, "ox_pt")).toBe(true);
+      expect(
+        filter.matchesHandle({ contains: "PT", caseInsensitive: true }, "ox_pt"),
+      ).toBe(true);
+    });
+
+    it("should match each member that is set", () => {
+      expect(filter.matchesHandle({ eq: "OX_PT", contains: "tc" }, "ox_pt")).toBe(
+        false,
+      );
+    });
+
+    it("should throw on a regex", () => {
+      expect(() => filter.matchesHandle({ regex: "a" }, "a")).toThrow(
+        "cannot match a regex locally",
+      );
+    });
+  });
+
   describe("matchesOrdered", () => {
     it("should match each bound", () => {
       expect(filter.matchesOrdered({ gt: 1 }, 2)).toBe(true);

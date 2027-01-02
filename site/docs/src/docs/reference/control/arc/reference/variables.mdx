@@ -29,12 +29,12 @@ variable holds depends on its value:
 | Value                             | Example                     | The variable                                                                                            |
 | --------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------- |
 | A literal or an expression        | `start := time.now()`       | Holds the value when run.                                                                               |
-| A channel name                    | `vlv := press_vlv_cmd`      | Is a second name for the channel. It reads and writes the channel.                                      |
+| The handle of a channel           | `vlv := press_vlv_cmd`      | Is a second name for the channel. It reads and writes the channel.                                      |
 | An expression that reads channels | `kpa := tank_pt * 6.895`    | Is read-only. It gets a new value each time one of the channels does.                                   |
 | A stage or sequence               | `tank_a := pressurize(...)` | Names one instance of it. See [named instances](/reference/control/arc/reference/flow#named-instances). |
 
 A literal written to a channel alias, such as `1 -> vlv`, takes the type of the channel,
-as a write to the channel name, such as `1 -> press_vlv_cmd`, does. It needs no cast.
+as a write to the channel, such as `1 -> press_vlv_cmd`, does. It needs no cast.
 
 ### Where you can declare
 
@@ -118,8 +118,8 @@ can use the name of a standard library function, such as `min`.
 - In a stage or sequence, a flow can also write a variable: `tank_pt -> peak`. Compound
   and indexed assignment work only in a function.
 - When two flows write a variable at the same time, it keeps only the last value.
-- `=` on a channel name variable points it at a different channel of the same type. `=`
-  on a read-only variable gives it a new expression.
+- `=` on a channel variable points it at a different channel of the same type. `=` on a
+  read-only variable gives it a new expression.
 
 <Divider.Divider x />
 
@@ -128,9 +128,9 @@ can use the name of a standard library function, such as `min`.
 In a stage, a sequence, or at the top level, read and write channels with flows. See
 [flow](/reference/control/arc/reference/flow).
 
-In a function body, a channel name gives the latest value of the channel, or `0` before
-the first value. Write to a channel with `=`. A `->` in a function body is a syntax
-error.
+In a function body, the handle of a channel gives the latest value of the channel, or
+`0` before the first value. Write to a channel with `=`. A `->` in a function body is a
+syntax error.
 
 ```arc channels="tank_pt, setpoint, press_vlv_cmd" bodies="regulate"
 func regulate() {p f64} {

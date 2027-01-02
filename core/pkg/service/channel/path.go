@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,8 @@
 package channel
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"uuid"
@@ -22,18 +22,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// MatchPaths returns a filter for the channels at paths. A path is the names of the
-// folders from the top of a unit that Retrieve.InUnit gives, then the name of the
-// channel, joined by '.', in any normal form. A path that no channel is at, or that
-// passes a folder that Retrieve.Allow refuses, matches nothing. Each folder and
-// channel of a path matches as storage holds it, also while a commit is in flight: each
-// segment reads the folder that holds its name, and the filter checks the folder and
-// the name of each channel that it decodes.
+// MatchPaths returns a filter for the channels at paths. A path is the handles of the
+// folders from the top of a unit that Retrieve.InUnit gives, then the handle of the
+// channel, joined by '.', in any case. A path that no channel is at, or that passes a
+// folder that Retrieve.Allow refuses, matches nothing. Each folder and channel of a
+// path matches as storage holds it, also while a commit is in flight: each segment
+// reads the folder that holds its handle, and the filter checks the folder and the
+// handle of each channel that it decodes.
 func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 
 // matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
@@ -49,7 +50,7 @@ func matchPaths(known map[string][]group.Key, paths ...string) Filter {
 		) {
 			places := make([]group.Sibling, 0, len(paths))
 			for _, p := range paths {
-				at, err := r.placesAt(ctx, ctx.Snapshot, normalizeName(p), known)
+				at, err := r.placesAt(ctx, ctx.Snapshot, p, known)
 				if err != nil {
 					return nil, err
 				}
@@ -60,16 +61,11 @@ func matchPaths(known map[string][]group.Key, paths ...string) Filter {
 	}
 }
 
-// MatchSiblings returns a filter for the channels at places, each a folder and a name
-// in any normal form.
+// MatchSiblings returns a filter for the channels at places, each a folder and a
+// handle.
 func MatchSiblings(places ...group.Sibling) Filter {
-	normal := make([]group.Sibling, len(places))
-	for i, p := range places {
-		p.Name = normalizeName(p.Name)
-		normal[i] = p
-	}
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
-		return r.indexes.sibling.Filter(normal...)
+		return r.indexes.sibling.Filter(places...)
 	}
 }
 
@@ -222,8 +218,8 @@ type top struct {
 	place  group.Sibling
 }
 
-// topsAt returns the entry that holds name at the top of each unit that r reads, as
-// snap sees it.
+// topsAt returns the entry that holds the handle name at the top of each unit that r
+// reads, as snap sees it.
 func (r Retrieve) topsAt(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -240,8 +236,8 @@ func (r Retrieve) topsAt(
 		}
 		at.Project = *unit
 	}
-	// The entries that refuse a name at the top of a unit are the ones that a record of
-	// the unit can read there.
+	// The entries that refuse a handle at the top of a unit are the ones that a record
+	// of the unit can read there.
 	clashes, err := r.indexes.sibling.Clashes(ctx, snap, at)
 	if err != nil {
 		return nil, err
@@ -272,7 +268,7 @@ func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
 		return key, r.access.allowed == nil || r.access.allowed(id), nil
 	default:
 		return group.Key{}, false, errors.Newf(
-			"%s %s holds a name among channels",
+			"%s %s holds a handle among channels",
 			holder.Table,
 			holder.Key,
 		)
@@ -289,17 +285,18 @@ func splitPath(path string) (parent, name string, nested bool) {
 	return parent, name, true
 }
 
-// Place is a place among channels: a folder, nil for the top level, and a name in it.
+// Place is a place among channels: a folder, nil for the top level, and a handle in it.
 type Place struct {
 	Group *group.Key
-	// Missing holds the names of the folders between Group and Name that do not exist.
-	Missing []string
-	Name    string
+	// Missing holds the folders between Group and Handle that do not exist, from the
+	// top down, each with the name and the handle that a create gives it.
+	Missing []group.Group
+	Handle  Handle
 }
 
-// VacantPlace returns the place of a new channel at path in the Core-wide part, with
-// _2, _3, and so on after the name when a channel, folder, or tombstone holds it. It
-// returns false when a folder on path does not exist.
+// VacantPlace returns the place of a new channel at path in Global, with _2, _3, and so
+// on after the handle when a channel, folder, or tombstone holds it. It returns false
+// when a folder on path does not exist.
 func (s *Service) VacantPlace(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -313,81 +310,127 @@ func (s *Service) VacantPlace(
 	if err != nil || len(p.Missing) > 0 {
 		return Place{}, false, err
 	}
-	if p.Name, err = s.FreeName(ctx, snap, nil, p, nil); err != nil {
+	// A record had the handle on path, so it keeps its case.
+	_, p.Handle, _ = splitPath(path)
+	if p.Handle, err = s.FreeHandle(ctx, snap, nil, p, nil); err != nil {
 		return Place{}, false, err
 	}
 	return p, true, nil
 }
 
-// FreeName returns the name that a new channel can take in place p of project, or of
-// the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
-// so on when a channel, folder, or tombstone holds it. It steps over the names of
-// promised, which are in the form that FreeName returns.
-func (s *Service) FreeName(
+// FreeHandle returns the handle that a new channel can take in place p of project, or
+// of Global when project is nil: the handle of p, or that handle with _2, _3, and so on
+// when a channel, folder, or tombstone holds it. It steps over the handles of promised,
+// which holds them in the form of handle.Fold.
+func (s *Service) FreeHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	project *uuid.UUID,
 	p Place,
-	promised set.Set[string],
-) (string, error) {
-	p.Name = normalizeName(p.Name)
+	promised set.Set[Handle],
+) (Handle, error) {
 	if len(p.Missing) > 0 {
-		// Only promised can hold a name in a folder that does not exist.
-		name := p.Name
-		for i := 2; promised.Contains(name); i++ {
-			name = fmt.Sprintf("%s_%d", p.Name, i)
+		// Only promised can hold a handle in a folder that does not exist.
+		free := p.Handle
+		for i := 2; promised.Contains(handle.Fold(free)); i++ {
+			free = handle.Numbered(p.Handle, i)
 		}
-		return name, nil
+		return free, nil
 	}
-	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
-	if !promised.Contains(p.Name) {
+	at := placeOf(Channel{Handle: p.Handle, Group: p.Group, Project: project})
+	if !promised.Contains(handle.Fold(p.Handle)) {
 		held, err := s.placeHeld(ctx, snap, at)
 		if err != nil || !held {
-			return p.Name, err
+			return p.Handle, err
 		}
 	}
-	return s.freeName(ctx, snap, at, promised)
+	return s.freeHandle(ctx, snap, at, promised)
 }
 
 // PlaceAt returns the place of a new channel at path for a record of unit, a project or
-// zero for the Core-wide part. The folders of path that do not exist are in Missing. A
-// path that ends in a '.' gives a place with no name. PlaceAt returns a validation
-// error when a folder that does not exist has a name that no folder can have.
+// zero for Global. A person types path: folders, then the name of the channel, joined
+// by '.'. Each folder is the one that holds its text as a handle, in any case, or else
+// the handle that handle.From gives the text. The folders that do not exist are in
+// Missing. The name gives the handle of the place, which is empty when path ends in a
+// '.'. PlaceAt returns a validation error when a folder that does not exist has no name
+// or has a name that gives no handle.
 func (s *Service) PlaceAt(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	unit uuid.UUID,
 	path string,
 ) (Place, error) {
-	folder, name, nested := splitPath(normalizeName(path))
-	p := Place{Name: name}
-	r := s.NewRetrieve().InUnit(unit)
-	for nested {
-		folders, err := r.foldersAt(ctx, snap, folder, nil)
-		if err != nil {
-			return Place{}, err
+	parents, name, nested := splitPath(path)
+	p := Place{Handle: handle.From(name, "")}
+	if !nested {
+		return p, nil
+	}
+	var (
+		r     = s.NewRetrieve().InUnit(unit)
+		known = make(map[string][]group.Key)
+		at    string
+	)
+	for folder := range strings.SplitSeq(parents, string(PathSeparator)) {
+		made := handle.From(folder, "")
+		if len(p.Missing) == 0 {
+			key, to, err := r.folderNamed(ctx, snap, at, folder, made, known)
+			if err != nil {
+				return Place{}, err
+			}
+			if key != nil {
+				p.Group, at = key, to
+				continue
+			}
 		}
-		if len(folders) > 0 {
-			p.Group = &folders[0]
-			break
-		}
-		folder, name, nested = splitPath(folder)
-		if name == "" {
+		if folder == "" {
 			return Place{}, validate.Errorf("a folder in '%s' has no name", path)
 		}
-		if err := checkSegment(name); err != nil {
-			return Place{}, err
+		if made == "" {
+			return Place{}, validate.Errorf(
+				"the folder name %q has no letter or digit that a handle can hold",
+				folder,
+			)
 		}
-		p.Missing = append(p.Missing, name)
+		p.Missing = append(p.Missing, group.Group{
+			Handle: made, Name: folder, Scope: resource.TypeChannel,
+		})
 	}
-	slices.Reverse(p.Missing)
 	return p, nil
 }
 
+// folderNamed returns the key and the path of the folder in the folder at parent, or at
+// the top for an empty parent, that has the handle text or else the handle made. The
+// key is nil when neither names a folder.
+func (r Retrieve) folderNamed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	parent, text string,
+	made Handle,
+	known map[string][]group.Key,
+) (*group.Key, string, error) {
+	if parent != "" {
+		parent += string(PathSeparator)
+	}
+	for _, h := range []Handle{text, made} {
+		if !handle.Fits(h) {
+			continue
+		}
+		folders, err := r.foldersAt(ctx, snap, parent+h, known)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(folders) > 0 {
+			return &folders[0], parent + h, nil
+		}
+	}
+	return nil, "", nil
+}
+
 // MakeFolders returns the folder of a new channel at path for a record of unit, a
-// project or zero for the Core-wide part. It creates the folders of path that do not
-// exist: each one below the folder before it, and the first at the top of unit when no
-// folder is above it.
+// project or zero for Global. It creates the folders of path that PlaceAt finds
+// missing: each one below the folder before it, and the first at the top of unit when
+// no folder is above it. It returns an error wrapping validate.ErrValidation when a
+// channel holds the handle of such a folder.
 func (w Writer) MakeFolders(
 	ctx context.Context,
 	unit uuid.UUID,
@@ -398,8 +441,7 @@ func (w Writer) MakeFolders(
 		return nil, err
 	}
 	folders := w.svc.cfg.Group.NewWriter(w.tx)
-	for _, name := range at.Missing {
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
+	for _, g := range at.Missing {
 		switch {
 		case at.Group != nil:
 			g.Parent = new(group.ResourceID(*at.Group))
@@ -415,22 +457,22 @@ func (w Writer) MakeFolders(
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its
-// name.
+// handle.
 type Path struct {
-	// Project is the project that holds the channel, or zero for the Core-wide part.
+	// Project is the project that holds the channel, or zero for Global.
 	Project uuid.UUID
 	Folders group.Path
-	Name    string
+	Handle  Handle
 }
 
-// PathTexts returns the text of each of paths: the names of its folders and of its
+// PathTexts returns the text of each of paths: the handles of its folders and of its
 // channel, joined by '.'. The texts share one allocation.
 func PathTexts(paths []Path) []string {
 	n := 0
 	for _, p := range paths {
-		n += len(p.Name) + len(p.Folders)
+		n += len(p.Handle) + len(p.Folders)
 		for _, g := range p.Folders {
-			n += len(g.Name)
+			n += len(g.Handle)
 		}
 	}
 	var b strings.Builder
@@ -438,10 +480,10 @@ func PathTexts(paths []Path) []string {
 	ends := make([]int, len(paths))
 	for i, p := range paths {
 		for _, g := range p.Folders {
-			b.WriteString(g.Name)
+			b.WriteString(g.Handle)
 			b.WriteByte(PathSeparator)
 		}
-		b.WriteString(p.Name)
+		b.WriteString(p.Handle)
 		ends[i] = b.Len()
 	}
 	all, start := b.String(), 0
@@ -471,7 +513,7 @@ func Paths(
 	}
 	paths := make([]Path, len(channels))
 	for i, ch := range channels {
-		paths[i].Name = ch.Name
+		paths[i].Handle = ch.Handle
 		switch {
 		case ch.Group != nil:
 			paths[i].Folders = folders[*ch.Group]
@@ -494,12 +536,25 @@ func PathRename(
 	texts := make(map[Key]channelv1.TextChannel, len(channels))
 	var folded []Channel
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
 		if c.Group != nil {
 			folded = append(folded, c)
 		}
 	}
 	return pathRename(ctx, snap, texts, folded)
+}
+
+// ImportText returns c as the text of a v0.62 file reads it. The upgrade gave a channel
+// such as pt-01 the handle pt_01 and kept the old name as its name, but such a file
+// still holds pt-01. So a name that is a handle but for its dashes is the old name of
+// c.
+func ImportText(c Channel) channelv1.TextChannel {
+	text := channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
+	joined := strings.ReplaceAll(c.Name, "-", "_")
+	if joined != c.Name && handle.Fits(joined) {
+		text.OldName = c.Name
+	}
+	return text
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
@@ -508,7 +563,8 @@ func PathRename(
 // they cannot pick between channels of one name. A name that one channel holds reads
 // it, and a rewrite writes its path as PathRename does. A name that several channels
 // hold keeps its text: it binds the top-level channel of the name, or else one of its
-// channels in folders only so that the text analyzes, and gets no path.
+// channels in folders only so that the text analyzes, and gets no path. A channel with
+// an old name (ImportText) holds that name, and its handle when no other channel does.
 func ImportRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -516,7 +572,9 @@ func ImportRename(
 ) (*channelv1.Renames, error) {
 	holders := make(map[string][]Channel)
 	for _, c := range channels {
-		holders[c.Name] = append(holders[c.Name], c)
+		text := ImportText(c)
+		name := cmp.Or(text.OldName, text.Name)
+		holders[name] = append(holders[name], c)
 	}
 	texts := make(map[Key]channelv1.TextChannel, len(holders))
 	var folded []Channel
@@ -525,7 +583,7 @@ func ImportRename(
 		if !ok {
 			c = hs[len(hs)-1]
 		}
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = ImportText(c)
 		if len(hs) == 1 && c.Group != nil {
 			folded = append(folded, c)
 		}
@@ -561,14 +619,14 @@ func (p Path) Visible(allowed func(resource.ID) bool) bool {
 
 // KeysByPaths returns the key of the channel at each of paths, as a subject that
 // allowed accepts sees snap, or as anyone sees it when allowed is nil. A path is the
-// names of the folders from the top level down and the name of the channel, joined by
-// '.', so a path with no '.' is a channel at the top level. The top level is the one of
-// the Core-wide part and of project, or of every project when project is nil. Names
-// compare in NFC. A channel that allowed refuses is missing, and so is a path through a
-// folder that it refuses. The first missing path returns a query.ErrNotFound error that
-// names the paths of the channels of its last name that the subject can see. A path at
-// which the subject can see channels in several projects returns a
-// query.ErrMultipleFound error that names those projects.
+// handles of the folders from the top level down and the handle of the channel, joined
+// by '.', so a path with no '.' is a channel at the top level. The top level is the one
+// of Global and of project, or of every project when project is nil. A channel that
+// allowed refuses is missing, and so is a path through a folder that it refuses. The
+// first missing path returns a query.ErrNotFound error that names the paths of the
+// channels of its last handle that the subject can see. A path at which the subject can
+// see channels in several projects returns a query.ErrMultipleFound error that names
+// those projects.
 func (s *Service) KeysByPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -604,7 +662,8 @@ func (s *Service) KeysByPaths(
 }
 
 // notFound returns the query.ErrNotFound error of path, which names the path and the
-// project of each channel of its last name that a subject that allowed accepts can see.
+// project of each channel of its last handle that a subject that allowed accepts can
+// see.
 func (s *Service) notFound(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -614,7 +673,7 @@ func (s *Service) notFound(
 	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.NewRetrieve().
-		Where(MatchNames(normalizeName(name))).
+		Where(MatchHandles(name)).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err

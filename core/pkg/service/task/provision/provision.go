@@ -217,7 +217,7 @@ func (s *Service) retrieve(
 
 // makeChannels creates and changes the channels that steps, the plan of a task, name.
 // It returns the actions that put the key of each new channel in its slot. The folders
-// that a new channel needs go in the project unit, or in the Core-wide part for nil.
+// that a new channel needs go in the project unit, or in Global for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
 	unit *project.Key,
@@ -285,7 +285,8 @@ func (w Writer) makeChannels(
 }
 
 // createError puts the path of a slot on err, the error of a create of one channel for
-// each of slots. An error about a name gets the path of the field that stores it.
+// each of slots. An error about a name or a handle gets the path of the field that
+// gives the channel both.
 func createError(err error, slots []config.Slot) error {
 	pathed, ok := errors.AsType[validate.PathError](err)
 	if !ok || len(pathed.Path) == 0 {
@@ -296,7 +297,9 @@ func createError(err error, slots []config.Slot) error {
 		return err
 	}
 	s := slots[i]
-	if slices.Equal(pathed.Path[1:], []string{"name"}) {
+	field := pathed.Path[1:]
+	if slices.Equal(field, []string{"handle"}) ||
+		slices.Equal(field, []string{"name"}) {
 		return nameError(pathed.Err, s)
 	}
 	return slotError(pathed.Err, s)

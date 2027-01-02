@@ -67,7 +67,7 @@ func (c *collector) collect() framer.Frame {
 			c.ins.L.Warn(
 				"failed to collect metric from host",
 				zap.Error(err),
-				zap.String("name", metric.ch.Name),
+				zap.String("name", metric.ch.Handle),
 			)
 			// A channel that frames often skip moves to another clock.
 			value = float32(math.NaN())

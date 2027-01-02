@@ -50,7 +50,7 @@ for i in range(NUM_VALVES):
                 data_type=sy.DataType.UINT8,
             ),
         ],
-        retrieve_if_name_exists=True,
+        retrieve_if_exists=True,
     )
     valve_commands.append(cmd)
     valve_responses.append(res)
@@ -66,7 +66,7 @@ sensors = [
 ]
 
 # Actually creating the sensor channels on the Synnax cluster.
-sensors = client.channels.create(sensors, retrieve_if_name_exists=True)
+sensors = client.channels.create(sensors, retrieve_if_exists=True)
 
 # Define the list of channels we'll write to (the sensor channels and the valve
 # responses)
@@ -101,11 +101,11 @@ with client.open_streamer(read_from) as streamer:
                     if len(data) == 0:
                         continue
                     # 1 is open, 0 is closed
-                    sensor_states[command_to_response[cmd.key].name] = np.uint8(
+                    sensor_states[command_to_response[cmd.key].handle] = np.uint8(
                         data.to_numpy()[-1] > 0.9
                     )
             for j, channel in enumerate(sensors):
-                sensor_states[channel.name] = np.float32(np.sin(i / 1000) + j / 100)
+                sensor_states[channel.handle] = np.float32(np.sin(i / 1000) + j / 100)
             # The sensors and the valve responses share one time.
             sensor_states["time"] = sy.Timestamp.now()
             writer.write(sensor_states)

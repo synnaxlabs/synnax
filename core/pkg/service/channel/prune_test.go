@@ -36,7 +36,7 @@ var _ = Describe("Untyped channel deletion", func() {
 			StartRun(db.Run)
 			free := func(name string, local channel.LocalKey) channel.Channel {
 				return channel.Channel{
-					Name:    name,
+					Handle:  name,
 					RawKey:  distchannel.NewKey(node.KeyFree, local),
 					Virtual: true,
 				}

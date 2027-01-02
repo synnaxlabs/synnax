@@ -48,7 +48,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		GinkgoHelper()
 		data := createChannel(
 			ctx,
-			channel.Channel{Name: name, DataType: telem.Float32T},
+			channel.Channel{Handle: name, DataType: telem.Float32T},
 		)
 		stamps := make([]telem.TimeStamp, 17)
 		for i := range stamps {
@@ -75,7 +75,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		return createChannel(ctx, channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -93,7 +93,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		err := node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			var err error
 			created, err = svc.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: name})
+				CreateOutput(ctx, &c, channel.Channel{Handle: name})
 			return err
 		})
 		if err != nil {
@@ -112,7 +112,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	unclocked := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		v := virtual(ctx, unique())
-		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
+		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Handle+" * 2", nil))
 		Expect(clockOf(ctx, out)).To(BeZero())
 		return out
 	}
@@ -124,12 +124,12 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		Expect(calculate(
 			ctx,
 			unique(),
-			"return "+s.Name+" + "+out.Name,
+			"return "+s.Handle+" + "+out.Handle,
 			new(out.Key()),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"channel "+out.Name+" has no stored timestamps",
+				"channel "+out.Handle+" has no stored timestamps",
 			)),
 		))
 	})
@@ -142,7 +142,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		c, next := MustSucceed2(calculate(
 			ctx,
 			unique(),
-			"return "+v.Name+" + "+out.Name,
+			"return "+v.Handle+" + "+out.Handle,
 			nil,
 		))
 		Expect(c.Primary).To(BeNil())
@@ -152,13 +152,13 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	It("Should time a calculation on the clock of the stored input at the end of "+
 		"its chain of primaries", func(ctx SpecContext) {
 		s := stored(ctx, unique())
-		_, out := MustSucceed2(calculate(ctx, unique(), "return "+s.Name+" * 2", nil))
+		_, out := MustSucceed2(calculate(ctx, unique(), "return "+s.Handle+" * 2", nil))
 		Expect(clockOf(ctx, out)).To(Equal(compiler.PickedClock))
 		s2 := stored(ctx, unique())
 		c, next := MustSucceed2(calculate(
 			ctx,
 			unique(),
-			"return "+s2.Name+" + "+out.Name,
+			"return "+s2.Handle+" + "+out.Handle,
 			new(out.Key()),
 		))
 		Expect(c.Primary).To(HaveValue(Equal(out.Key())))

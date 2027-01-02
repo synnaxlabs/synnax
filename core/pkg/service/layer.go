@@ -711,9 +711,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			}
 			return nil
 		},
-		NameRules: map[resource.Type]group.NameRule{
-			resource.TypeChannel: channel.CheckFolderName,
-		},
 		// The channel and retention services open after the group service, so the hook
 		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{

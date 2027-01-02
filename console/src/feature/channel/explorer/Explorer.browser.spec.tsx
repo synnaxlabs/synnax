@@ -44,6 +44,7 @@ import {
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
 import { findDownloadDialog } from "@/platform/framer/testutil";
+import { findHandleField } from "@/platform/handle/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton, findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
@@ -281,7 +282,7 @@ describe("channel explorer", () => {
       const { outer, inner, zulu, alpha } = await createGrouped();
       const loose = await createVirtualChannel(client);
       await renderExplorer(await createViewOf("folder", [zulu, alpha, loose]));
-      const folder = await findHeading(`${outer.name}.${inner.name}`, 2);
+      const folder = await findHeading(`${outer.handle}.${inner.handle}`, 2);
       const rest = await findHeading("No folder", 1);
       expect(listed()).toEqual([alpha.name, zulu.name, loose.name]);
       const order = [
@@ -297,7 +298,7 @@ describe("channel explorer", () => {
     it("should line up a heading with the lines below it", async () => {
       const { outer, inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createViewOf("folder", [zulu, alpha]));
-      const name = `${outer.name}.${inner.name}`;
+      const name = `${outer.handle}.${inner.handle}`;
       const heading = await findHeading(name, 2);
       const line = await findLine(alpha);
       expectNear(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
@@ -332,7 +333,7 @@ describe("channel explorer", () => {
     it("should close a group, and show its channels again for a search", async () => {
       const { outer, inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("folder", { within: [inner.key] }));
-      const name = `${outer.name}.${inner.name}`;
+      const name = `${outer.handle}.${inner.handle}`;
       fireEvent.click(await findHeading(name, 2));
       await waitFor(() => expect(listed()).toEqual([]));
       search(zulu.name);
@@ -346,7 +347,7 @@ describe("channel explorer", () => {
     it("should keep a group closed for a search with no words", async () => {
       const { outer, inner } = await createGrouped();
       await renderExplorer(await createView("folder", { within: [inner.key] }));
-      const name = `${outer.name}.${inner.name}`;
+      const name = `${outer.handle}.${inner.handle}`;
       fireEvent.click(await findHeading(name, 2));
       await waitFor(() => expect(listed()).toEqual([]));
       search(" . ");
@@ -381,15 +382,15 @@ describe("channel explorer", () => {
       await renderExplorer(
         await createView("folder", { within: [above.key, below.key] }),
       );
-      await findHeading(above.name, 60);
+      await findHeading(above.handle, 60);
       const list = screen.getByRole("list", { name: "Channels" });
       // Only the lines near the screen are drawn.
       expect(listed().length).toBeLessThan(60);
       const { top } = list.getBoundingClientRect();
       // The heading leaves the list and is drawn again as it sticks, so each try reads
       // the one on screen.
-      const topOf = ({ name }: group.Group): number => {
-        const heading = queryHeading(name, 60);
+      const topOf = ({ handle }: group.Group): number => {
+        const heading = queryHeading(handle, 60);
         assertDefined(heading);
         return heading.getBoundingClientRect().top - top;
       };
@@ -423,9 +424,9 @@ describe("channel explorer", () => {
       const b = await create(await createFolder(right.key));
       const { outer, inner, alpha } = await createGrouped();
       await renderExplorer(await createViewOf("folder", [a, b, alpha]));
-      await findHeading(`${name}${left.name}`, 1);
-      await findHeading(`${name}${right.name}`, 1);
-      await findHeading(`${outer.name}.${inner.name}`, 1);
+      await findHeading(`${name.toLowerCase()}${left.name}`, 1);
+      await findHeading(`${name.toLowerCase()}${right.name}`, 1);
+      await findHeading(`${outer.handle}.${inner.handle}`, 1);
     });
 
     it("should keep the channels of two projects that have no folder apart", async () => {
@@ -450,7 +451,7 @@ describe("channel explorer", () => {
       const { inner, outer, zulu, alpha } = await createGrouped();
       const other = await createVirtualChannel(client);
       await renderExplorer(await createViewOf("folder", [zulu, alpha, other]));
-      const name = `${outer.name}.${inner.name}`;
+      const name = `${outer.handle}.${inner.handle}`;
       fireEvent.contextMenu(await findHeading(name, 2));
       fireEvent.click(await screen.findByText("Select 2 channels"));
       await screen.findByText("2 selected");
@@ -465,7 +466,7 @@ describe("channel explorer", () => {
       const { inner, outer, zulu, alpha } = await createGrouped();
       const other = await createVirtualChannel(client);
       await renderExplorer(await createViewOf("folder", [zulu, alpha, other]));
-      const name = `${outer.name}.${inner.name}`;
+      const name = `${outer.handle}.${inner.handle}`;
       fireEvent.contextMenu(await findHeading(name, 2));
       fireEvent.click(await screen.findByText("Collapse all"));
       await waitFor(() => expect(listed()).toEqual([]));
@@ -533,7 +534,7 @@ describe("channel explorer", () => {
       it("should download the channels of a folder", async () => {
         const { a, b, live, apart, folder } = await createStored();
         await renderExplorer(await createViewOf("folder", [a, b, live, apart]));
-        await expectDownload(await findHeading(folder.name, 3), folder.name, 2);
+        await expectDownload(await findHeading(folder.handle, 3), folder.handle, 2);
       });
 
       it("should download the channels of a device", async () => {
@@ -567,23 +568,23 @@ describe("channel explorer", () => {
       it("should download only the channels that a search leaves in the group", async () => {
         const { a, b, folder } = await createStored();
         await renderExplorer(await createViewOf("folder", [a, b]));
-        await findHeading(folder.name, 2);
+        await findHeading(folder.handle, 2);
         search(a.name);
-        await expectDownload(await findHeading(folder.name, 1), folder.name, 1);
+        await expectDownload(await findHeading(folder.handle, 1), folder.handle, 1);
       });
 
       it("should download the channels of a closed group", async () => {
         const { a, b, folder } = await createStored();
         await renderExplorer(await createViewOf("folder", [a, b]));
-        fireEvent.click(await findHeading(folder.name, 2));
+        fireEvent.click(await findHeading(folder.handle, 2));
         await waitFor(() => expect(listed()).toEqual([]));
-        await expectDownload(await findHeading(folder.name, 2), folder.name, 2);
+        await expectDownload(await findHeading(folder.handle, 2), folder.handle, 2);
       });
 
       it("should leave the item out when a file can hold none of the channels", async () => {
         const { live, folder } = await createStored();
         await renderExplorer(await createViewOf("folder", [live]));
-        fireEvent.contextMenu(await findHeading(folder.name, 1));
+        fireEvent.contextMenu(await findHeading(folder.handle, 1));
         await screen.findByText("Select 1 channel");
         expect(screen.queryByText("Download data")).toBeNull();
       });
@@ -720,7 +721,7 @@ describe("channel explorer", () => {
       const source = await createVirtualChannel(client);
       const { output } = await client.calculations.create({
         name: uniqueName("calc"),
-        expression: `return ${source.name} * 2`,
+        expression: `return ${source.handle} * 2`,
       });
       const calculated = await client.channels.retrieve(output);
       await renderExplorer(await createViewOf("task", [source, calculated]));
@@ -736,7 +737,7 @@ describe("channel explorer", () => {
       await renderExplorer(await createView("none", { within: [inner.key] }));
       const first = await findLine(alpha);
       expect(listed()).toEqual([alpha.name, zulu.name]);
-      expect(within(first).getByText(`${outer.name}.${inner.name}`)).toBeVisible();
+      expect(within(first).getByText(`${outer.handle}.${inner.handle}`)).toBeVisible();
     });
 
     it("should list a channel once, and count the tasks and devices that use it", async () => {
@@ -1125,7 +1126,7 @@ describe("channel explorer", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${ch.name} * 2.0 -> ${output.name}` },
+          text: { raw: `${ch.handle} * 2.0 -> ${output.handle}` },
         },
       });
       await renderExplorer(await createViewOf("none", [ch]));
@@ -1324,11 +1325,51 @@ describe("channel explorer", () => {
       await createProgram(client, ch.name);
       await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
       const name = await renameLine(ch);
-      await screen.findByRole("region", { name: "Text edited to the new name" });
+      await screen.findByRole("region", { name: "Text edited to the new handle" });
       fireEvent.click(findLastButton("Cancel"));
       const line = await screen.findByRole("listitem", { name: ch.name });
       await waitFor(() => expect(within(line).queryByText(name)).toBeNull());
       expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    });
+
+    it("should rename at once and keep a handle that a person set", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        handle: uniqueName("set"),
+        dataType: "float64",
+        virtual: true,
+      });
+      const program = await createProgram(client, ch.handle);
+      await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
+      const name = await renameLine(ch);
+      await waitFor(async () =>
+        expect(await client.channels.retrieve(ch.key)).toMatchObject({
+          name,
+          handle: ch.handle,
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await readProgram(client, program)).toBe(programText(ch.handle));
+    });
+
+    it("should ask before a new handle edits a program that names the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(client, ch.handle);
+      await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
+      fireEvent.contextMenu(await findLine(ch));
+      fireEvent.click(await screen.findByText("Change handle"));
+      const handle = uniqueName("changed");
+      fireEvent.change(await findHandleField(), { target: { value: handle } });
+      fireEvent.click(findLastButton("Save"));
+      await screen.findByText(`Change handle of channel ${ch.handle} to ${handle}`);
+      await waitFor(() =>
+        expect(findLastButton("Change").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Change"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).handle).toBe(handle);
+        expect(await readProgram(client, program)).toBe(programText(handle));
+      });
     });
   });
 

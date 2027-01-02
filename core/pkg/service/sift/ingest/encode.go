@@ -209,7 +209,7 @@ func (f flow) byClock(fr keyed) (map[uint32][][]telem.Series, error) {
 	for i, ch := range f.channels {
 		for _, s := range fr[ch.Key()] {
 			if s.Clock == 0 {
-				return nil, errors.Wrapf(errNoClock, "channel %s", ch.Name)
+				return nil, errors.Wrapf(errNoClock, "channel %s", ch.Handle)
 			}
 			if out[s.Clock] == nil {
 				out[s.Clock] = make([][]telem.Series, len(f.channels))
@@ -324,7 +324,7 @@ func (c *column) seek(a telem.Alignment) (bool, error) {
 	s, err := telem.ConvertExact(c.series[c.cur], c.channel.DataType)
 	if err != nil {
 		return false, errors.Mark(
-			errors.Wrapf(err, "channel %s", c.channel.Name),
+			errors.Wrapf(err, "channel %s", c.channel.Handle),
 			errConversion,
 		)
 	}

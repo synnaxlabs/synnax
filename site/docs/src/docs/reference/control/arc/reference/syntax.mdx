@@ -36,16 +36,13 @@ An identifier names a variable, function, sequence, stage, or channel.
 - It is case-sensitive: `tank_pt` and `Tank_PT` are different names.
 - It cannot be a keyword.
 
-A channel name can hold more than an identifier can. Write such a name in single quotes,
-such as `'ox pt 1'`. See [channels](/reference/control/arc/reference/types#channels).
-
 A `-` is not part of an identifier, so `ox-pt-1` reads as `ox - pt - 1`.
 
 ### Keywords
 
 These words are reserved. You cannot use them as identifiers: `struct := 5` fails with
-`'struct' is a reserved word and cannot be a name`. To name a channel that has such a
-name, write it in single quotes, such as `'struct'`.
+`'struct' is a reserved word and cannot be a name`. To use a channel that has such a
+handle, write it in single quotes, such as `'struct'`.
 
 | Group       | Keywords                                                               |
 | ----------- | ---------------------------------------------------------------------- |

@@ -70,8 +70,7 @@ var _ = Describe("Service", func() {
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
+			DB: db,
 		}))
 		channels = OpenService(ctx, node, statuses, groups)
 		enumerations = MustOpen(enumeration.OpenService(
@@ -469,7 +468,7 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1105,7 +1104,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					before := hash(ctx)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channels.NewWriter(tx).Rename(
+						return channels.NewWriter(tx).ChangeHandle(
 							ctx,
 							f.value.Key(),
 							UniqueChannelName(),
@@ -1155,7 +1154,7 @@ var _ = Describe("Service", func() {
 		createCommand := func(ctx context.Context, dt telem.DataType) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: dt,
 				Virtual:  true,
 			}
@@ -1879,7 +1878,7 @@ var _ = Describe("Service", func() {
 			broker = createBroker(ctx, uuid.New())
 			chs = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}

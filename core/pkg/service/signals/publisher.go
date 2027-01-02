@@ -82,10 +82,10 @@ func (c ObservablePublisherConfig) Validate() error {
 	v := validate.New()
 	v.Ternary(
 		"channels",
-		c.SetChannel.Name == "" && c.DeleteChannel.Name == "",
+		c.SetChannel.Handle == "" && c.DeleteChannel.Handle == "",
 		"at least one of set_channel or delete_channel must be provided",
 	)
-	if c.SetChannel.Name != "" {
+	if c.SetChannel.Handle != "" {
 		v.Ternaryf(
 			"set_channel.key",
 			!c.SetChannel.Free(),
@@ -93,10 +93,13 @@ func (c ObservablePublisherConfig) Validate() error {
 			c.SetChannel.Key(),
 		)
 		v.Ternaryf(
-			"set_channel.virtual", !c.SetChannel.Virtual, nonVirtual, c.SetChannel.Name,
+			"set_channel.virtual",
+			!c.SetChannel.Virtual,
+			nonVirtual,
+			c.SetChannel.Handle,
 		)
 	}
-	if c.DeleteChannel.Name != "" {
+	if c.DeleteChannel.Handle != "" {
 		v.Ternaryf(
 			"delete_channel.key",
 			!c.DeleteChannel.Free(),
@@ -107,7 +110,7 @@ func (c ObservablePublisherConfig) Validate() error {
 			"delete_channel.virtual",
 			!c.DeleteChannel.Virtual,
 			nonVirtual,
-			c.DeleteChannel.Name,
+			c.DeleteChannel.Handle,
 		)
 	}
 	v.NotNil("observable", c.Observable)
@@ -119,16 +122,20 @@ func (c ObservablePublisherConfig) Override(
 	other ObservablePublisherConfig,
 ) ObservablePublisherConfig {
 	c.Name = override.If(c.Name, other.Name, c.Name == "")
-	c.SetChannel = override.If(c.SetChannel, other.SetChannel, c.SetChannel.Name == "")
+	c.SetChannel = override.If(
+		c.SetChannel,
+		other.SetChannel,
+		c.SetChannel.Handle == "",
+	)
 	c.DeleteChannel = override.If(
-		c.DeleteChannel, other.DeleteChannel, c.DeleteChannel.Name == "",
+		c.DeleteChannel, other.DeleteChannel, c.DeleteChannel.Handle == "",
 	)
 	c.Observable = override.Nil(c.Observable, other.Observable)
-	if c.SetChannel.Name != "" {
+	if c.SetChannel.Handle != "" {
 		c.SetChannel.Virtual = true
 		c.SetChannel.RawKey = channel.FreeKey
 	}
-	if c.DeleteChannel.Name != "" {
+	if c.DeleteChannel.Handle != "" {
 		c.DeleteChannel.Virtual = true
 		c.DeleteChannel.RawKey = channel.FreeKey
 	}
@@ -143,7 +150,7 @@ func (p *Provider) declareObserved(
 ) (channel.Keys, error) {
 	var channels []*channel.Channel
 	for _, ch := range []*channel.Channel{&cfg.SetChannel, &cfg.DeleteChannel} {
-		if ch.Name != "" {
+		if ch.Handle != "" {
 			channels = append(channels, ch)
 		}
 	}
@@ -182,10 +189,10 @@ func (p *Provider) PublishFromObservable(
 	}
 	name := cfg.Name
 	if name == "" {
-		if cfg.SetChannel.Name != "" {
-			name = cfg.SetChannel.Name
+		if cfg.SetChannel.Handle != "" {
+			name = cfg.SetChannel.Handle
 		} else {
-			name = cfg.DeleteChannel.Name
+			name = cfg.DeleteChannel.Handle
 		}
 	}
 	keys, err := p.declareObserved(ctx, &cfg)
@@ -449,8 +456,8 @@ func (o *observed) Close() error {
 func encodeChanges(
 	set, del channel.Channel,
 ) func([]Change) (framer.WriterRequest, bool) {
-	setEnabled := set.Name != ""
-	deleteEnabled := del.Name != ""
+	setEnabled := set.Handle != ""
+	deleteEnabled := del.Handle != ""
 	return func(changes []Change) (framer.WriterRequest, bool) {
 		if len(changes) == 0 {
 			return framer.WriterRequest{}, false

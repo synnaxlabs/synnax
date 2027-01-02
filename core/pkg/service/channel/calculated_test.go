@@ -39,8 +39,8 @@ var _ = Describe("MatchCalculated", func() {
 		GinkgoHelper()
 		svc := openService(ctx, node, cfgs...)
 		chs := []channel.Channel{
-			{Name: "a", DataType: telem.Float32T, Virtual: true},
-			{Name: "b", DataType: telem.Float32T, Virtual: true},
+			{Handle: "a", DataType: telem.Float32T, Virtual: true},
+			{Handle: "b", DataType: telem.Float32T, Virtual: true},
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).CreateMany(ctx, &chs)
@@ -69,7 +69,7 @@ var _ = Describe("MatchCalculated", func() {
 			Exec(ctx, snap)).To(Succeed())
 		names := make([]string, len(res))
 		for i, ch := range res {
-			names[i] = ch.Name
+			names[i] = ch.Handle
 		}
 		return names
 	}
@@ -112,8 +112,8 @@ var _ = Describe("MatchCalculated", func() {
 			Entries(&res).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(res).To(ConsistOf(
-			SatisfyAll(HaveField("Name", "a"), HaveField("DataType", telem.Float32T)),
-			SatisfyAll(HaveField("Name", "b"), HaveField("DataType", telem.Float64T)),
+			SatisfyAll(HaveField("Handle", "a"), HaveField("DataType", telem.Float32T)),
+			SatisfyAll(HaveField("Handle", "b"), HaveField("DataType", telem.Float64T)),
 		))
 	})
 

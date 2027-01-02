@@ -974,7 +974,7 @@ const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
   // its inputs give.
   const stored = ch.calculated || !ch.virtual;
   return {
-    name: ch.name,
+    name: channel.displayName(ch),
     stored,
     appended: 0,
     counted: 0,

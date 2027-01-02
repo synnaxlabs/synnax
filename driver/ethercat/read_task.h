@@ -171,7 +171,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             if (dt == x::telem::FLOAT32_T || dt == x::telem::FLOAT64_T) continue;
             cfg.field_err(
                 "channels",
-                "channel " + input.ch.name + " is " + dt.name() +
+                "channel " + synnax::channel::display_name(input.ch) + " is " +
+                    dt.name() +
                     ", but a calibrated channel must be float32 or float64. Pick a "
                     "float channel."
             );
@@ -246,7 +247,8 @@ class ReadTaskSource final : public common::Source {
                         err,
                         errors::sentence(
                             "Failed to read the calibration of channel " +
-                            this->cfg.inputs[pos].ch.name + ": " + err.data()
+                            synnax::channel::display_name(this->cfg.inputs[pos].ch) +
+                            ": " + err.data()
                         ),
                     };
                 values[i] = std::bit_cast<float>(bits);

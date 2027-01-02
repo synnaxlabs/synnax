@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -154,10 +154,11 @@ describe("Table channel drop", () => {
 
 describe("Table paste of a list of channel names", () => {
   // Pastes the names of two channels on the first cell, as a spreadsheet writes them.
+  // The capitals find the channels too, since a lookup by handle ignores case.
   const pasteOnFirstCell = async () => {
     const channels = await client.channels.create(
       ["a", "b"].map((name) => ({
-        name: `paste_${name}_${id.create()}`,
+        name: `Paste_${name}_${id.create()}`,
         dataType: DataType.FLOAT64,
         virtual: true,
       })),

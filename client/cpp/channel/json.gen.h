@@ -11,15 +11,25 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
 #include <unordered_map>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cstdint>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/node/types.gen.h"
 #include "client/cpp/project/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 
@@ -42,7 +52,8 @@ inline x::json::json UnitUse::to_json() const {
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),
-        .name = parser.required_field<Name>("name"),
+        .handle = parser.field<::x::handle::Text>("handle", ""),
+        .name = parser.field<std::string>("name", ""),
         .leaseholder = parser.field<::synnax::node::Key>(
             "leaseholder",
             ::synnax::node::Key(0)
@@ -62,6 +73,17 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .unit_key = parser.field<UnitKey>("unit_key", UnitKey(0)),
     };
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
+        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 128)
+        parser.field_err("handle", "must be at most 128 characters long");
+    if (!parser.field_has_err("name") && x::json::code_points(result.name) > 1024)
+        parser.field_err("name", "must be at most 1024 characters long");
     if (!parser.field_has_err("description") &&
         x::json::code_points(result.description) > 1024)
         parser.field_err("description", "must be at most 1024 characters long");
@@ -71,6 +93,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
 inline x::json::json Channel::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
+    j["handle"] = this->handle;
     j["name"] = this->name;
     j["leaseholder"] = this->leaseholder;
     j["data_type"] = this->data_type;
@@ -96,7 +119,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
-        .name = parser.field<std::optional<::x::filter::String>>("name"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .leaseholder = parser
                            .field<std::optional<::x::filter::Set<::synnax::node::Key>>>(
                                "leaseholder"
@@ -117,7 +140,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
-    if (this->name.has_value()) j["name"] = this->name->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->leaseholder.has_value()) j["leaseholder"] = this->leaseholder->to_json();
     if (this->data_type.has_value()) j["data_type"] = this->data_type->to_json();
     if (this->builtin.has_value()) j["builtin"] = this->builtin->to_json();
@@ -127,15 +150,28 @@ inline x::json::json Where::to_json() const {
 }
 
 inline Cursor Cursor::parse(x::json::Parser parser) {
-    return Cursor{
+    Cursor result{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<Name>>("name"),
+        .handle = parser.field<std::optional<Handle>>("handle"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
+    static const std::regex handle_pattern(R"re(^[A-Za-z_][A-Za-z0-9_]*$)re");
+    if (result.handle.has_value() && !parser.field_has_err("handle") &&
+        !std::regex_search(*result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
+        );
+    if (result.handle.has_value() && !parser.field_has_err("handle") &&
+        x::json::code_points(*result.handle) > 128)
+        parser.field_err("handle", "must be at most 128 characters long");
+    return result;
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
+    if (this->handle.has_value()) j["handle"] = *this->handle;
     if (this->name.has_value()) j["name"] = *this->name;
     return j;
 }

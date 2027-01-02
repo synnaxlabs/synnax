@@ -189,7 +189,7 @@ func createChannel(
 	virtual bool,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: virtual}
+	ch := channel.Channel{Handle: UniqueChannelName(), DataType: dt, Virtual: virtual}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -212,7 +212,7 @@ func createVirtual(ctx SpecContext, dt telem.DataType) channel.Channel {
 func calculate(ctx SpecContext, expression string) calculation.Calculation {
 	GinkgoHelper()
 	output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-		Name:       UniqueChannelName(),
+		Handle:     UniqueChannelName(),
 		Expression: expression,
 	}))
 	return MustSucceed(creator.CalculationOf(ctx, output.Key()))
@@ -237,7 +237,7 @@ func edit(ctx SpecContext, c calculation.Calculation, expression string) {
 
 // times returns an expression that multiplies ch by n.
 func times(ch channel.Channel, n int) string {
-	return fmt.Sprintf("return %s * %d", ch.Name, n)
+	return fmt.Sprintf("return %s * %d", ch.Handle, n)
 }
 
 // createUserWith creates a user that may do actions on the objects.

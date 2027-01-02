@@ -181,14 +181,16 @@ func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 	}); err != nil {
 		return ""
 	}
-	return ch.Name
+	return ch.Handle
 }
 
 // CreateRequest is a request to create a Channel in the cluster.
 type CreateRequest struct {
 	// Channels is a template for the Channels to create.
-	Channels             []Channel `json:"channels"`
-	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
+	Channels []Channel `json:"channels"`
+	// RetrieveIfExists returns the channel at the path of a template in place of the
+	// error that its handle is taken.
+	RetrieveIfExists bool `json:"retrieve_if_exists"`
 	// refused is the validation error for the first channel whose body was an index or
 	// named one. A decode sets it, and Create returns it.
 	refused error
@@ -253,8 +255,8 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	var opts []channel.CreateOption
-	if req.RetrieveIfNameExists {
-		opts = append(opts, channel.RetrieveIfNameExists())
+	if req.RetrieveIfExists {
+		opts = append(opts, channel.RetrieveIfExists())
 	}
 	if err = s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
 		return CreateResponse{}, err
@@ -469,10 +471,6 @@ func (s *Service) retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) ([]channel.Channel, error) {
-	if req.Where != nil {
-		where := channel.NormalizeWhere(*req.Where)
-		req.Where = &where
-	}
 	if req.Strict {
 		if err := checkStrict(req); err != nil {
 			return nil, err
@@ -763,7 +761,7 @@ func strictLookups(where channel.Where) ([]lookup, error) {
 				lookups = append(lookups, lookup{key: key})
 			}
 		}
-		if n := l.Name; n != nil {
+		if n := l.Handle; n != nil {
 			for _, name := range valuesOf(n.Eq, n.In) {
 				lookups = append(lookups, lookup{path: name, byPath: true})
 			}
@@ -802,7 +800,7 @@ func lookupsOf(w channel.Where) (lines []channel.Where, only bool) {
 		}
 		lines = append(lines, branch...)
 	}
-	return lines, w.Key == nil && w.Name == nil && w.Path == nil && !matchesOther(w)
+	return lines, w.Key == nil && w.Handle == nil && w.Path == nil && !matchesOther(w)
 }
 
 // linesOf returns a where for each of the key, name, and path lines of w that holds a
@@ -812,13 +810,13 @@ func linesOf(w channel.Where) (lines []channel.Where, only bool) {
 	if k := w.Key; k != nil && (k.Eq != nil || len(k.In) > 0) {
 		lines = append(lines, channel.Where{Key: k})
 	}
-	if n := w.Name; n != nil && (n.Eq != nil || len(n.In) > 0) {
-		lines = append(lines, channel.Where{Name: n})
+	if n := w.Handle; n != nil && (n.Eq != nil || len(n.In) > 0) {
+		lines = append(lines, channel.Where{Handle: n})
 	}
 	if p := w.Path; p != nil && (p.Eq != nil || len(p.In) > 0) {
 		lines = append(lines, channel.Where{Path: p})
 	}
-	if n := w.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
+	if n := w.Handle; n != nil && (n.Contains != nil || n.StartsWith != nil ||
 		n.Regex != nil || n.CaseInsensitive) {
 		return lines, false
 	}
@@ -895,13 +893,14 @@ func translateChannelsForward(
 	for i, ch := range channels {
 		translated[i] = Channel{
 			Key:         ch.Key(),
-			Name:        ch.Name,
+			Handle:      ch.Handle,
 			Leaseholder: svc.Leaseholder(ch.Key()),
 			DataType:    ch.DataType,
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency(),
 			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
+			Name:        ch.Name,
 			Description: ch.Description,
 			Project:     ch.Project,
 			Unit:        ch.UnitText(),
@@ -927,10 +926,11 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		}
 		translated[i], err = channel.LabelUnit(channel.Channel{
 			RawKey:      key,
-			Name:        ch.Name,
+			Handle:      ch.Handle,
 			DataType:    ch.DataType,
 			Virtual:     ch.Virtual,
 			Group:       ch.Group,
+			Name:        ch.Name,
 			Description: ch.Description,
 			Project:     ch.Project,
 		}, channel.UnlabeledUnit, ch.Unit)

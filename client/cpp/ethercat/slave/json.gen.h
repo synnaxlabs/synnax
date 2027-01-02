@@ -478,12 +478,12 @@ inline Slave Slave::parse(x::json::Parser parser) {
             }(),
         .status = parser.field<std::optional<Status>>("status"),
     };
-    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
         parser.field_err(
             "handle",
-            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
     if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
         parser.field_err("serial", "must be less than or equal to 9007199254740991");

@@ -61,7 +61,7 @@ var _ = Describe("Calculated channel diagnostics check", func() {
 		pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"calculations", "0", "expression"}))
 		Expect(MustSucceed(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name, name+"_time")).
+			Where(channel.MatchHandles(name, name+"_time")).
 			Exists(ctx, db))).To(BeFalse())
 	})
 })

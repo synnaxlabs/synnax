@@ -64,7 +64,6 @@ const ITEMS: Tree.Items = {
   ni_device: Device.createStatusTreeItem({
     typeName: "Spec device",
     icon: <Icon.Device />,
-    resourceID: ni.device.resourceID,
     useRetrieve: useTestDeviceResult,
     useDelete,
     useRename,

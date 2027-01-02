@@ -189,7 +189,7 @@ describe("impact too large", () => {
     },
   );
 
-  const large = impact.renameChannel(1048577, "a".repeat(REQUEST_SIZE_LIMIT));
+  const large = impact.editChannel(1048577, { handle: "a".repeat(REQUEST_SIZE_LIMIT) });
   it.each([
     { name: "a plan", send: (c: impact.Client) => c.plan(large) },
     { name: "an apply", send: (c: impact.Client) => c.apply(large) },

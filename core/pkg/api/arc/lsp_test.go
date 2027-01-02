@@ -116,7 +116,7 @@ var _ = Describe("LSP", func() {
 	var ch channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
-			Name:     "api_lsp_ch",
+			Handle:   "api_lsp_ch",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -180,7 +180,7 @@ var _ = Describe("LSP", func() {
 				Where(channel.MatchKeys(ch.Key())).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			return stored.Name
+			return stored.Handle
 		}
 
 		It("Should not rename a channel that the subject cannot update", func(

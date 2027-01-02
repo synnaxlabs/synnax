@@ -144,9 +144,9 @@ var _ = Describe("Units on screens", func() {
 		node = testutil.NewNode(ctx)
 		l = MustSucceed(layer.Open(ctx, node))
 		DeferCleanup(func(ctx SpecContext) { Expect(l.Close(ctx)).To(Succeed()) })
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 		Create(ctx, node.DB, l.Channel, &ch)
-		key, command, name = ch.Key(), ch.Key(), ch.Name
+		key, command, name = ch.Key(), ch.Key(), ch.Handle
 		proj := project.Project{Name: "Stand"}
 		sch = schematic.Schematic{Name: "stand", Nodes: nodes("bar")}
 		tbl = defaults.Fill(table.Table{
@@ -362,7 +362,7 @@ var _ = Describe("Units on screens", func() {
 		calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
 		inTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
+				Handle: "over_out", DataType: telem.BooleanT, Virtual: true,
 			}); err != nil {
 				return err
 			}
@@ -370,7 +370,7 @@ var _ = Describe("Units on screens", func() {
 				return err
 			}
 			_, err := l.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &calc, channel.Channel{Name: "over_calculated"})
+				CreateOutput(ctx, &calc, channel.Channel{Handle: "over_calculated"})
 			return err
 		})
 		automation := func() arc.Base {
@@ -505,7 +505,7 @@ var _ = Describe("Units on screens", func() {
 			})).To(Succeed())
 			Expect(l.Channel.TombstonesOf(ctx, node.DB, key)).To(HaveLen(1))
 			ch := channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float64T,
 				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
 			}

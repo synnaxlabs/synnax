@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import {
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -4824,7 +4825,7 @@ describe("Kafka read form", () => {
           ),
       });
       await selectField("count");
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
       expect(await retrieveBindings(draft.key)).toEqual([
         { field: count.key, channel: ch.key, name: "" },
       ]);
@@ -4868,13 +4869,13 @@ describe("Kafka read form", () => {
         await clickFailedDeploy(container);
         await screen.findAllByText(
           new RegExp(
-            `^channel ${ch.name} holds int64, but field count of message .+ needs ` +
+            `^channel ${ch.handle} holds int64, but field count of message .+ needs ` +
               "string. Pick another channel or Create channel, then deploy the task",
             "i",
           ),
         );
         expect((await retrieveBindings(draft.key))[0].channel).toBe(ch.key);
-        await selectFromDropdown(ch.name, "Create channel");
+        await selectFromDropdown(ch.handle, "Create channel");
         await deploy(container, draft.key);
         const [{ channel: made }] = await retrieveBindings(draft.key);
         expect(made).not.toBe(ch.key);
@@ -4968,7 +4969,7 @@ describe("Kafka read form", () => {
       });
       const { draft } = await renderRead({ records: [{ ...rec, disabled }] });
       fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
-      await screen.findByDisplayValue(stamp.name);
+      await screen.findByDisplayValue(stamp.handle);
       fireEvent.click(await findDialogTriggerByText("time"));
       const dialogs = await screen.findAllByRole("dialog");
       fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("sent"));
@@ -5300,8 +5301,10 @@ describe("Kafka read form", () => {
       fireEvent.click((await screen.findAllByText("New channel"))[0]);
       const search = await screen.findByPlaceholderText("Search channels...");
       fireEvent.change(search, { target: { value: name } });
-      await screen.findByRole("option", { name: new RegExp(free.name) });
-      expect(screen.queryByRole("option", { name: new RegExp(held.name) })).toBeNull();
+      await screen.findByRole("option", { name: new RegExp(free.handle) });
+      expect(
+        screen.queryByRole("option", { name: new RegExp(held.handle) }),
+      ).toBeNull();
     });
 
     it("should preview a name for each record that reads one message", async () => {
@@ -5400,7 +5403,7 @@ describe("Kafka read form", () => {
       expect(created.rack).toBe(dev.rack);
       const [binding] = created.config.topics[0].records[0].messages[0].bindings;
       const dataCh = await client.channels.retrieve(binding.channel);
-      expect(dataCh.name).toBe(`${dev.name}_oven_temperature`);
+      expect(dataCh.handle).toBe(handleOf(`${dev.name}_oven_temperature`));
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
     });
 
@@ -5426,8 +5429,8 @@ describe("Kafka read form", () => {
           ch: await client.channels.retrieve(rec.messages[0].bindings[0].channel),
         })),
       );
-      expect(oven.ch.name).toBe(`${dev.name}_oven_temperature`);
-      expect(plant.ch.name).toBe(`${dev.name}_plant_temperature`);
+      expect(oven.ch.handle).toBe(handleOf(`${dev.name}_oven_temperature`));
+      expect(plant.ch.handle).toBe(handleOf(`${dev.name}_plant_temperature`));
     });
 
     it("should create a data channel and no channel for the time field", async () => {
@@ -5444,7 +5447,7 @@ describe("Kafka read form", () => {
       expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
       expect(read.bindings[0].channel).not.toBe(0);
       const name = [`${dev.name}_oven_pump_time`];
-      expect(await client.channels.retrieve({ name })).toEqual([]);
+      expect(await client.channels.retrieve({ handle: name })).toEqual([]);
       expect(read.time).toBe(time.key);
     });
 
@@ -5483,7 +5486,7 @@ describe("Kafka read form", () => {
       const created = await deploy(container, draft.key);
       const [first, second] = created.config.topics[0].records[0].messages;
       const b = await client.channels.retrieve(second.bindings[0].channel);
-      expect(b.name).toBe(`${dev.name}_oven_rate`);
+      expect(b.handle).toBe(handleOf(`${dev.name}_oven_rate`));
       expect([0, b.key]).not.toContain(first.bindings[0].channel);
     });
 

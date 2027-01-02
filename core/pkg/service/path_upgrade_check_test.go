@@ -68,7 +68,7 @@ func expectKept(ctx SpecContext, n testutil.Node, count int, absent string) {
 
 var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 	DescribeTable(
-		"Should write in quotes the path of a channel that a bare name reads beside a "+
+		"Should write the path of a channel that a bare name reads beside a "+
 			"top-level channel of the name, and read that channel",
 		func(ctx SpecContext, place, name, text, want string) {
 			n := testutil.NewNode(ctx)
@@ -99,7 +99,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			"Stand A",
 			"pt",
 			"func f() f32 { return pt }",
-			"func f() f32 { return 'Stand A.pt' }",
+			"func f() f32 { return stand_a.pt }",
 		),
 		Entry(
 			"a path that an imported module names as a member",
@@ -111,12 +111,12 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 	)
 
 	It(
-		"Should refuse to build an Arc whose raw format string keeps the bare name of a "+
+		"Should refuse to build an Arc that keeps the bare name of a "+
 			"channel in a folder beside a top-level channel, with no path named in its "+
 			"error or its statuses",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			f := folder(`rig "A"`)
+			f := folder("plant")
 			stored := storeV062(
 				ctx,
 				n,
@@ -124,7 +124,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 				func(cs []channelv1.Channel) { cs[1].Group = &f.Key },
 				f,
 			)
-			text := `func f() str { return rf"{pt}" }`
+			text := "func f() f32 {\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"
 			arcs := storeArcs(ctx, n, []string{text}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
@@ -138,7 +138,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 	)
 
 	DescribeTable(
-		"Should write in quotes the path that the bare name of an upgraded calculation "+
+		"Should write the path that the bare name of an upgraded calculation "+
 			"reads, and report no kept name",
 		func(ctx SpecContext, top bool) {
 			n := testutil.NewNode(ctx)
@@ -162,7 +162,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
 			c := calculationOf(ctx, n, l.Calculation, stored[len(stored)-1].Key())
-			Expect(c.Expression).To(Equal("return 'Stand A.pt'"))
+			Expect(c.Expression).To(Equal("return stand_a.pt"))
 			Expect(c.Reads).To(Equal([]channel.Key{stored[len(stored)-2].Key()}))
 			expectKept(ctx, n, 0, "Stand A")
 		},
@@ -170,19 +170,20 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 		Entry("no top-level channel with the name", false),
 	)
 
-	It("Should give an upgraded calculation whose raw format string keeps the bare "+
+	It("Should give an upgraded calculation that keeps the bare "+
 		"name of a channel in a folder beside a top-level channel a status, with no "+
 		"folder named", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		f := folder(`rig "A"`)
+		const kept = "y := pt\npt := 2.0\nreturn y"
+		f := folder("plant")
 		stored := storeV062(
 			ctx,
 			n,
 			[]string{"pt", "pt", "pt_calc"},
 			func(cs []channelv1.Channel) {
 				cs[1].Group = &f.Key
-				cs[2].Expression = `return rf"{pt}"`
-				cs[2].DataType = telem.StringT
+				cs[2].Expression = kept
+				cs[2].DataType = telem.Float32T
 				cs[2].Virtual = true
 			},
 			f,
@@ -190,7 +191,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		StartRun(l.Run)
 		c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
-		Expect(c.Expression).To(Equal(`return rf"{pt}"`))
+		Expect(c.Expression).To(Equal(kept))
 		owner := calculation.ResourceID(c.Key)
 		Eventually(func(g Gomega) {
 			var statuses []status.Status[any]

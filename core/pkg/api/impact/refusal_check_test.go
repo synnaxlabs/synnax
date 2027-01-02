@@ -55,7 +55,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 	createShown := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    g,
@@ -142,7 +142,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			Expect(deleted.Plan.Entries).To(ConsistOf(SatisfyAll(
 				HaveField("Record", channel.ResourceID(dead.Key())),
 				HaveField("Effect", impact.EffectDelete),
-				HaveField("Path", HaveValue(Equal(h.Name+"."+live.Name))),
+				HaveField("Path", HaveValue(Equal(h.Name+"."+live.Handle))),
 			)))
 		})
 
@@ -263,7 +263,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 				HaveField("Effect", effect),
 				HaveField(
 					"Path",
-					HaveValue(Equal(top.Name+"."+g.Name+"."+dead.Name)),
+					HaveValue(Equal(top.Name+"."+g.Name+"."+dead.Handle)),
 				),
 			)))
 		},

@@ -20,20 +20,23 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Folder rule upgrade", func() {
-	DescribeTable("Should move a channel folder whose name the upgrade wrote",
-		func(ctx SpecContext, stored, upgraded string) {
+var _ = Describe("Folder upgrade", func() {
+	DescribeTable("Should move a channel folder whose handle the upgrade made",
+		func(ctx SpecContext, name, handle string) {
 			n := testutil.NewNode(ctx)
-			f, rigs := folder(stored), folder("Rigs")
+			f, rigs := folder(name), folder("Rigs")
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, f, rigs)
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(folderName(ctx, n, f.Key)).To(Equal(upgraded))
+			Expect(folderOf(ctx, n, f.Key)).To(SatisfyAll(
+				HaveField("Name", name),
+				HaveField("Handle", handle),
+			))
 			parent := group.ResourceID(rigs.Key)
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, &parent, f.Key)
 			})).To(Succeed())
 		},
-		Entry("a kept name", "Stand\u200BA", "Stand\u200BA"),
-		Entry("a renamed name", "Stand.\u200BA", "Stand_\u200BA"),
+		Entry("from a name with a zero-width space", "Stand\u200BA", "stand_a"),
+		Entry("from a name with a dot", "Stand.A", "stand_a"),
 	)
 })

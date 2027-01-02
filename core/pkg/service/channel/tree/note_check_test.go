@@ -43,10 +43,10 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		ctx SpecContext,
 	) {
 		f := group.Group{
-			Name:  `rig "` + UniqueChannelName() + `"`,
+			Name:  UniqueChannelName(),
 			Scope: resource.TypeChannel,
 		}
-		x := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		x := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		calc := calculation.Calculation{}
 		var created []channel.Channel
 		// x starts at the top, so the bare name of the calculation reads it.
@@ -58,26 +58,19 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			if err = w.Create(ctx, &x); err != nil {
 				return err
 			}
-			calc.Expression = "if rf\"{" + x.Name + "}\" == \"0\" {\n" +
+			calc.Expression = "if rf\"{" + x.Handle + "}\" == \"0\" {\n" +
 				"    return 1.0\n}\nreturn 2.0"
 			created, err = layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName()},
+				channel.Channel{Handle: UniqueChannelName()},
 			)
 			return err
 		})).To(Succeed())
-		// A raw format string cannot hold the path of f, so the move keeps the bare
-		// name, which reads x through the reads of the calculation.
+		// A write of the channel alone edits no text, so the calculation keeps the bare
+		// name, which reads x through its stored reads.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.Apply(
-				ctx,
-				tx,
-				layer.Tree.Move([]channel.Key{x.Key()}, &f.Key),
-				nil,
-				impact.ApplyOptions{},
-			)
-			return err
+			return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, x.Key())
 		})).To(Succeed())
 		Expect(created).To(HaveLen(1))
 		// The delete of x notes the bare name of the calculation.

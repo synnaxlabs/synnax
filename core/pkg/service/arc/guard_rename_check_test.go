@@ -10,8 +10,6 @@
 package arc_test
 
 import (
-	"crypto/rand"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -23,41 +21,44 @@ import (
 )
 
 var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
-	It("Should keep refusing a bare name in a raw format string that cannot hold its "+
-		"path, after its folder is renamed and a top-level channel takes the name",
+	It(
+		"Should keep refusing a bare name that a later local takes, after the handle of "+
+			"its folder changes and a top-level channel takes the name",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
 			stand := MustSucceed(groupSvc.CreateOrRetrieve(
 				ctx,
-				`rig "`+rand.Text()+`"`,
+				uniqueFolder(),
 				resource.TypeChannel,
 			))
 			createChannels(ctx, []channel.Channel{{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
 				Group:    &stand.Key,
 			}})
-			raw := `func f() str { return rf"{` + name + `}" }`
+			raw := "func f() f32 {\n    y := " + name + "\n    " + name +
+				" := 1.0\n    return y\n}"
 			key := importOlderArc(ctx, "arc", "paths", raw)
 			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name))
-			renamed := "stand_" + rand.Text()
+			renamed := uniqueFolder()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Rename(ctx, stand.Key, renamed)
+				return groupSvc.NewWriter(tx).ChangeHandle(ctx, stand.Key, renamed)
 			})).To(Succeed())
 			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name, renamed))
 			createChannels(ctx, []channel.Channel{{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
 			}})
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedMoved(name, stand.Name, renamed))
-		})
+		},
+	)
 })

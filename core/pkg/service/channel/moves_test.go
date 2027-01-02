@@ -86,7 +86,7 @@ var _ = Describe("Moves", func() {
 			NewWriter: func(tx gorp.Tx) moveWriter { return moveWriter{svc.NewWriter(tx)} },
 			New: func(name string, p project.Key) *channel.Channel {
 				return &channel.Channel{
-					Name: name, DataType: telem.Float32T, Virtual: true, Project: &p,
+					Handle: name, DataType: telem.Float32T, Virtual: true, Project: &p,
 				}
 			},
 			// A channel that names a project beside its group fails when the group is
@@ -97,7 +97,7 @@ var _ = Describe("Moves", func() {
 				_ *project.Key,
 			) *channel.Channel {
 				return &channel.Channel{
-					Name: name, DataType: telem.Float32T, Virtual: true, Group: &g,
+					Handle: name, DataType: telem.Float32T, Virtual: true, Group: &g,
 				}
 			},
 			Retrieve: func(
@@ -120,7 +120,9 @@ var _ = Describe("Moves", func() {
 			SetGroup:   func(g group.Key) channel.Action { return set("group", g) },
 			SetProject: func(p project.Key) channel.Action { return set("project", p) },
 			SetName: func(name string) channel.Action {
-				return channel.NewRenameAction(channel.RenamePayload{Name: name})
+				return channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: name},
+				)
 			},
 			Resource: resource.TypeChannel,
 			HasGroup: func(
@@ -161,7 +163,7 @@ var _ = Describe("Moves", func() {
 		})
 		at := func(g *group.Key, p *project.Key) channel.Channel {
 			return channel.Channel{
-				Name: "pt_01", DataType: telem.Float32T, Virtual: true,
+				Handle: "pt_01", DataType: telem.Float32T, Virtual: true,
 				RawKey: channel.FreeKey, Group: g, Project: p,
 			}
 		}
@@ -202,7 +204,7 @@ var _ = Describe("Moves", func() {
 	It("Should refuse to move a built-in channel into a project", func(
 		ctx SpecContext,
 	) {
-		ch := channel.Channel{Name: "control", DataType: telem.JSONT, Virtual: true}
+		ch := channel.Channel{Handle: "control", DataType: telem.JSONT, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Declare(ctx, &ch)
 		})).To(Succeed())

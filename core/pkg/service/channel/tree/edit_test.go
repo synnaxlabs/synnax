@@ -81,13 +81,13 @@ var _ = Describe("Every edit", Ordered, func() {
 		}
 	}
 	rename := editOf(func(s site) tree.Edit {
-		return e.svc.Rename(s.ch.Key(), s.name)
+		return e.svc.ChangeHandle(s.ch.Key(), s.name)
 	})
 	move := editOf(func(s site) tree.Edit {
 		return e.svc.Move([]channel.Key{s.ch.Key()}, &s.to.Key)
 	})
 	renameGroup := editOf(func(s site) tree.Edit {
-		return e.svc.RenameGroup(s.g.Key, s.name)
+		return e.svc.ChangeGroupHandle(s.g.Key, s.name)
 	})
 	moveGroup := editOf(func(s site) tree.Edit {
 		return e.svc.MoveGroups([]group.Key{s.g.Key}, &s.to.Key)
@@ -327,37 +327,37 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a channel rename", rename,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createChannel(ctx, s.name, &s.from)
-				return holder.ResourceID(), "0.name: a channel named " + s.name +
+				return holder.ResourceID(), "0.handle: a channel with the handle " + s.name +
 					" already exists in the same group"
 			}),
 		Entry("a channel move", move,
 			func(ctx SpecContext, s site) (resource.ID, string) {
-				holder := e.createChannel(ctx, s.ch.Name, &s.to)
-				return holder.ResourceID(), "0.name: a channel named " + s.ch.Name +
+				holder := e.createChannel(ctx, s.ch.Handle, &s.to)
+				return holder.ResourceID(), "0.handle: a channel with the handle " + s.ch.Handle +
 					" already exists in the same group"
 			}),
 		Entry("a folder rename", renameGroup,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.name, &s.from)
-				return holder.ResourceID(), "name: a group named " + s.name +
+				return holder.ResourceID(), "handle: a group with the handle " + s.name +
 					" already exists in the same group"
 			}),
 		Entry("a folder move", moveGroup,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.g.Name, &s.to)
-				return holder.ResourceID(), "name: a group named " + s.g.Name +
+				return holder.ResourceID(), "handle: a group with the handle " + s.g.Name +
 					" already exists in the same group"
 			}),
 		Entry("a move of a channel to a tier", channelToTop,
 			func(ctx SpecContext, s site) (resource.ID, string) {
-				holder := e.createChannel(ctx, s.ch.Name, nil)
-				return holder.ResourceID(), "0.name: a channel named " + s.ch.Name +
+				holder := e.createChannel(ctx, s.ch.Handle, nil)
+				return holder.ResourceID(), "0.handle: a channel with the handle " + s.ch.Handle +
 					" already exists"
 			}),
 		Entry("a move of a folder to a tier", folderToTop,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.g.Name, nil)
-				return holder.ResourceID(), "name: a group named " + s.g.Name +
+				return holder.ResourceID(), "handle: a group with the handle " + s.g.Name +
 					" already exists"
 			}),
 	)

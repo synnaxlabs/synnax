@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -83,8 +82,7 @@ func openBenchChannels(
 ) (*channel.Service, io.MultiCloser) {
 	b.Helper()
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        node.DB,
+		DB: node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -136,7 +134,7 @@ func (e *benchIterEnv) createChannels(
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			Handle:   fmt.Sprintf("%s_sensor_%d", prefix, i),
 			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -208,7 +206,7 @@ func (e *benchIterEnv) createCalculation(
 	b.Helper()
 	ctx := b.Context()
 	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
-		Name:       name,
+		Handle:     name,
 		DataType:   telem.Float32T,
 		Expression: expression,
 	})

@@ -923,8 +923,8 @@ class ParameterizedBodies(ArcCase):
         self.arc_name = self.load_arc(
             AUTOMATION_SOURCE.substitute(
                 library=library,
-                seq_folder=self.folders["seq"].name,
-                stage_folder=self.folders["stage"].name,
+                seq_folder=self.folders["seq"].handle,
+                stage_folder=self.folders["stage"].handle,
             ),
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
@@ -1129,7 +1129,9 @@ class ParameterizedBodies(ArcCase):
     def _verify_authority(self) -> None:
         self.log("Holding the authority channels above the automation")
         # A retrieve by name does not keep the order of the names.
-        by_name = {ch.name: ch.key for ch in self.client.channels.retrieve(list(HELD))}
+        by_name = {
+            ch.handle: ch.key for ch in self.client.channels.retrieve(list(HELD))
+        }
         keys = [by_name[name] for name in HELD]
         with self.client.open_writer(
             sy.TimeStamp.now(), keys, authorities=list(HELD.values())

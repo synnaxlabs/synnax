@@ -81,9 +81,9 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		chs := []*channel.Channel{
-			{Name: "kc5_in", Virtual: true, DataType: telem.Float64T},
-			{Name: "kc5_ctl", Virtual: true, DataType: telem.Float64T},
-			{Name: "kc5_out", Virtual: true, DataType: telem.Float64T},
+			{Handle: "kc5_in", Virtual: true, DataType: telem.Float64T},
+			{Handle: "kc5_ctl", Virtual: true, DataType: telem.Float64T},
+			{Handle: "kc5_out", Virtual: true, DataType: telem.Float64T},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
@@ -149,7 +149,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 	It("Should keep the key on the read node and the write node of a channel that a "+
 		"graph reads and writes when the channel is deleted", func(ctx SpecContext) {
 		gone := channel.Channel{
-			Name:     "kc5_gone",
+			Handle:   "kc5_gone",
 			Virtual:  true,
 			DataType: telem.Float64T,
 		}
@@ -178,7 +178,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 	It("Should keep a deleted channel in the writes list of a text Arc", func(
 		ctx SpecContext,
 	) {
-		w := channel.Channel{Name: "kc5_w", Virtual: true, DataType: telem.Float64T}
+		w := channel.Channel{Handle: "kc5_w", Virtual: true, DataType: telem.Float64T}
 		channeltestutil.Create(ctx, db, channelSvc, &w)
 		key := createText(
 			ctx,

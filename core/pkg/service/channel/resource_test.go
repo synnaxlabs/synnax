@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore quokkx wombax
+
 package channel_test
 
 import (
@@ -23,6 +25,19 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = DescribeTable(
+	"DisplayName",
+	func(ch channel.Channel, shown string) {
+		Expect(channel.DisplayName(ch)).To(Equal(shown))
+	},
+	Entry(
+		"the name",
+		channel.Channel{Handle: "pt_01", Name: "Tank (psi)"},
+		"Tank (psi)",
+	),
+	Entry("the handle with no name", channel.Channel{Handle: "pt_01"}, "pt_01"),
 )
 
 var _ = Describe("Resources", func() {
@@ -48,7 +63,7 @@ var _ = Describe("Resources", func() {
 	}
 	create := func(ctx SpecContext, name string, builtin bool) channel.Channel {
 		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{Name: name}, builtin)
+		return createChannel(ctx, channel.Channel{Handle: name}, builtin)
 	}
 
 	It("Should leave built-in channels out of a search", func(ctx SpecContext) {
@@ -61,11 +76,11 @@ var _ = Describe("Resources", func() {
 		)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
 	})
 
-	It("Should leave out a built-in channel whose description matches every word, "+
+	It("Should leave out a built-in channel whose name matches every word, "+
 		"beside a full match of another type", func(ctx SpecContext) {
 		createChannel(
 			ctx,
-			channel.Channel{Name: "numbat_rig", Description: "quokka wombat"},
+			channel.Channel{Handle: "numbat_rig", Name: "quokka wombat"},
 			true,
 		)
 		quokka := create(ctx, "quokka", false)
@@ -81,23 +96,26 @@ var _ = Describe("Resources", func() {
 		).To(Equal([]resource.ID{named}))
 	})
 
-	It("Should not let a built-in channel whose name matches every word leave out the "+
-		"channels that match only some words", func(ctx SpecContext) {
-		// The name of the built-in matches both words within one edit, so it ranks
-		// below the channel whose description matches both words exactly.
-		create(ctx, "quokkx_wombax", true)
-		createChannel(
-			ctx,
-			channel.Channel{Name: "koala_marker", Description: "quokka wombat"},
-			false,
-		)
-		quokka := create(ctx, "quokka", false)
-		Expect(MustSucceed(svc.Resources().Search(
-			ctx,
-			db,
-			search.Query[resource.ID]{Term: "quokka wombat", Limit: 1},
-		)).Keys).To(Equal([]resource.ID{quokka.ResourceID()}))
-	})
+	It(
+		"Should not let a built-in channel whose handle matches every word leave out the "+
+			"channels that match only some words",
+		func(ctx SpecContext) {
+			// The handle of the built-in matches both words within one edit, so it
+			// ranks below the channel whose name matches both words exactly.
+			create(ctx, "quokkx_wombax", true)
+			createChannel(
+				ctx,
+				channel.Channel{Handle: "koala_marker", Name: "quokka wombat"},
+				false,
+			)
+			quokka := create(ctx, "quokka", false)
+			Expect(MustSucceed(svc.Resources().Search(
+				ctx,
+				db,
+				search.Query[resource.ID]{Term: "quokka wombat", Limit: 1},
+			)).Keys).To(Equal([]resource.ID{quokka.ResourceID()}))
+		},
+	)
 
 	It(
 		"Should list each channel by its name, but no built-in one",
@@ -106,22 +124,48 @@ var _ = Describe("Resources", func() {
 			tank := create(ctx, "hydrazine_tank", false)
 			listed := MustSucceed(svc.Resources().List(ctx, db, 10000, nil))
 			Expect(listed).To(ContainElement(
-				resource.Resource{ID: tank.ResourceID(), Name: tank.Name},
+				resource.Resource{ID: tank.ResourceID(), Name: tank.Handle},
 			))
 			Expect(listed).ToNot(ContainElement(HaveField("ID", hidden.ResourceID())))
 		},
 	)
+
+	It("Should list a channel by its name when it has one", func(ctx SpecContext) {
+		tank := createChannel(
+			ctx,
+			channel.Channel{Handle: "hydrazine_tank", Name: "Hydrazine tank (psi)"},
+			false,
+		)
+		Expect(svc.Resources().List(ctx, db, 10000, nil)).To(ContainElement(
+			resource.Resource{ID: tank.ResourceID(), Name: "Hydrazine tank (psi)"},
+		))
+	})
+
+	It("Should find a channel by its name and by its handle", func(ctx SpecContext) {
+		tank := createChannel(
+			ctx,
+			channel.Channel{Handle: "numbat_pt", Name: "Wallaby tank"},
+			false,
+		)
+		for _, term := range []string{"numbat_pt", "wallaby"} {
+			Expect(MustSucceed(svc.Resources().Search(
+				ctx,
+				db,
+				search.Query[resource.ID]{Term: term, Limit: 1},
+			)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
+		}
+	})
 
 	It("Should mark a channel that the Core keeps, and list it", func(
 		ctx SpecContext,
 	) {
 		node := testutil.NewNode(ctx)
 		cfg, _ := serviceConfig(ctx, node, node.DB)
-		cfg.Internal = func(ch channel.Channel) bool { return ch.Name == "cpu" }
+		cfg.Internal = func(ch channel.Channel) bool { return ch.Handle == "cpu" }
 		kept := MustOpen(channel.OpenService(ctx, cfg))
 		channels := []channel.Channel{
-			{Name: "cpu", DataType: telem.Float32T, Virtual: true},
-			{Name: "pt_01", DataType: telem.Float32T, Virtual: true},
+			{Handle: "cpu", DataType: telem.Float32T, Virtual: true},
+			{Handle: "pt_01", DataType: telem.Float32T, Virtual: true},
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return kept.NewWriter(tx).CreateMany(ctx, &channels)
@@ -170,7 +214,7 @@ var _ = Describe("Resources", func() {
 			ctx,
 			db,
 			[]resource.ID{missing, ch.ResourceID()},
-		)).To(Equal([]resource.Resource{{ID: ch.ResourceID(), Name: ch.Name}}))
+		)).To(Equal([]resource.Resource{{ID: ch.ResourceID(), Name: ch.Handle}}))
 	})
 })
 
@@ -219,7 +263,7 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should correctly return the resource.ID for the specified channel",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -235,7 +279,7 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should include the policy for concurrent writes",
 			func(virtual bool, want control.Concurrency) {
 				ch := channel.Channel{
-					Name:     "payload",
+					Handle:   "payload",
 					DataType: telem.Float64T,
 					Virtual:  virtual,
 				}
@@ -249,7 +293,7 @@ var _ = Describe("Resource", Ordered, func() {
 			),
 		)
 		It("Should hold neither an expression nor operations", func() {
-			ch := channel.Channel{Name: "payload", DataType: telem.Float64T}
+			ch := channel.Channel{Handle: "payload", DataType: telem.Float64T}
 			Expect(ch.ToPayload()).ToNot(HaveKey("expression"))
 			Expect(ch.ToPayload()).ToNot(HaveKey("operations"))
 		})
@@ -259,12 +303,12 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should return the channels whose name matches the term",
 			func(ctx SpecContext) {
 				inlet := channel.Channel{
-					Name:     "turbopump_inlet_pressure",
+					Handle:   "turbopump_inlet_pressure",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
 				outlet := channel.Channel{
-					Name:     "turbopump_outlet_pressure",
+					Handle:   "turbopump_outlet_pressure",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}

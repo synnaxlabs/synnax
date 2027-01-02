@@ -53,7 +53,7 @@ var _ = Describe("Session", func() {
 		db = node.DB
 		l = MustOpenContext(layer.Open(ctx, node))
 		ch = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -86,7 +86,7 @@ var _ = Describe("Session", func() {
 	Describe("Export", func() {
 		It("Should write a channel link as the channel's path", func(ctx SpecContext) {
 			Expect(string(exportLog(ctx, readAll))).
-				To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Name)))
+				To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Handle)))
 		})
 
 		It("Should write a channel the exporter cannot retrieve as its raw key", func(
@@ -94,7 +94,7 @@ var _ = Describe("Session", func() {
 		) {
 			file := string(exportLog(ctx, readNoChannel))
 			Expect(file).To(ContainSubstring(fmt.Sprintf(`"channel":%d`, ch.Key())))
-			Expect(file).ToNot(ContainSubstring(ch.Name))
+			Expect(file).ToNot(ContainSubstring(ch.Handle))
 		})
 
 		It(
@@ -106,10 +106,10 @@ var _ = Describe("Session", func() {
 				env := MustSucceed(exp.Export(log.ResourceID(lg.Key)))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return l.Channel.NewWriter(tx).
-						Rename(ctx, ch.Key(), "renamed", false)
+						ChangeHandle(ctx, ch.Key(), "renamed", false)
 				})).To(Succeed())
 				Expect(string(MustSucceed(json.Marshal(env)))).
-					To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Name)))
+					To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Handle)))
 			},
 		)
 	})
@@ -182,7 +182,7 @@ var _ = Describe("Session", func() {
 				GinkgoHelper()
 				p := project.Project{Name: name}
 				pt := channel.Channel{
-					Name: "pt_01", DataType: telem.Float32T, Virtual: true,
+					Handle: "pt_01", DataType: telem.Float32T, Virtual: true,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := l.Project.NewWriter(tx).Create(ctx, &p); err != nil {
@@ -279,7 +279,7 @@ var _ = Describe("Session", func() {
 			imp, _ := decode(ctx, readNoChannel)
 			Expect(imp.Err()).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("no channel is at %q", ch.Name)),
+				MatchError(ContainSubstring("no channel is at %q", ch.Handle)),
 			))
 		})
 	})

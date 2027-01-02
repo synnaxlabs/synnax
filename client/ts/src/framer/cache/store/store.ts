@@ -106,7 +106,7 @@ interface Mark {
 
 // What the store knows of one channel, apart from its blocks.
 interface ChannelState {
-  name?: string;
+  handle?: string;
   // The node that stores the channel, once known. A virtual channel has none.
   leaseholder?: number;
   calculated: boolean;
@@ -405,9 +405,9 @@ export class Store {
     );
   }
 
-  /** @returns the name of a channel that setChannel recorded. */
-  nameOf(ch: channel.Key): string | undefined {
-    return this.channels.get(ch)?.name;
+  /** @returns the handle of a channel that setChannel recorded. */
+  handleOf(ch: channel.Key): string | undefined {
+    return this.channels.get(ch)?.handle;
   }
 
   /**
@@ -441,7 +441,7 @@ export class Store {
    */
   setChannel(p: channel.Payload): void {
     const state = this.channelState(p.key);
-    state.name = p.name;
+    state.handle = p.handle;
     state.leaseholder = p.virtual ? undefined : p.leaseholder;
     if (!p.virtual || p.calculated) state.streamed = null;
     if (!p.calculated) return;

@@ -25,7 +25,7 @@ var _ = Describe("LastStored", func() {
 	var key channel.Key
 	create := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())

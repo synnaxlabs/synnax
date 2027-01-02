@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   DisconnectedError,
   type group,
   PathError,
@@ -80,8 +80,11 @@ const { useResult: useStored } = Flux.createRetrieve<
 >({
   name: "Channel",
   retrieve: async ({ client, query }) => {
-    const { name, group } = await client.channels.retrieve(query.channel);
-    return { name, folder: await retrieveFolder(client, group, query.project) };
+    const ch = await client.channels.retrieve(query.channel);
+    return {
+      name: channel.displayName(ch),
+      folder: await retrieveFolder(client, ch.group, query.project),
+    };
   },
 });
 

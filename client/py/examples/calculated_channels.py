@@ -27,7 +27,7 @@ client = sy.Synnax()
 squared_data_channel = client.channels.create(
     name="calculated_channels_squared_data",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # We'll store the average of "stream_write.data_1" and "stream_write.data_2" in this
@@ -35,7 +35,7 @@ squared_data_channel = client.channels.create(
 averaged_data_channel = client.channels.create(
     name="calculated_channels_averaged_data",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 with (

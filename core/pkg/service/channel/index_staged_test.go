@@ -71,8 +71,8 @@ var _ = Describe("Staged index facts", func() {
 		storeV062(ctx, index, data)
 		write(ctx, index, data, telem.SecondTS)
 		want := map[channel.Key]channel.IndexFact{
-			index: {Key: index, Name: "daq_time", Index: index, IsIndex: true},
-			data:  {Key: data, Name: "ai_0", Index: index},
+			index: {Key: index, Handle: "daq_time", Index: index, IsIndex: true},
+			data:  {Key: data, Handle: "ai_0", Index: index},
 		}
 		cfg, _ := serviceConfig(ctx, n, n.DB)
 		// The first start stops after the channel table migrated.
@@ -193,10 +193,10 @@ var _ = Describe("Leaseholder", func() {
 	It("Should filter channels by the node that leases them", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		svc := openService(ctx, n)
-		stored := channel.Channel{Name: "stored", DataType: telem.Float32T}
+		stored := channel.Channel{Handle: "stored", DataType: telem.Float32T}
 		free := channel.Channel{
 			RawKey:   channel.FreeKey,
-			Name:     "free",
+			Handle:   "free",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

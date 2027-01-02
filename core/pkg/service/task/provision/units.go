@@ -341,7 +341,7 @@ func (p planner) takeUnit(st *step) {
 			refuse(validate.Errorf(
 				"channel %s is in %s, but %s takes %s. Pick a channel in a unit that "+
 					"converts to %s, or add a scale, then deploy the task.",
-				st.channel.Name,
+				st.channel.Handle,
 				held,
 				st.slot.Entry,
 				next,

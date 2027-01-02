@@ -32,7 +32,7 @@ var _ = Describe("Signals", func() {
 		p := e.project(ctx)
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(unit.SetChannelName)).
+			Where(channel.MatchHandles(unit.SetChannelName)).
 			Entry(&ch).
 			Exec(ctx, node.DB)).To(Succeed())
 		changes := svctestutil.OpenStreamer(ctx, l.Framer, ch.Key())

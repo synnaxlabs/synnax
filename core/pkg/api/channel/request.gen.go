@@ -83,6 +83,25 @@ func retrieveOrder(r RetrieveRequest) (servicechannel.Order, error) {
 		dir = gorp.DirectionDesc
 	}
 	switch r.Order.Field {
+	case OrderFieldHandle:
+		if r.After == nil {
+			return servicechannel.OrderByHandle(dir), nil
+		}
+		if r.After.Handle == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by handle",
+				),
+				"after",
+				"handle",
+			)
+		}
+		return servicechannel.OrderByHandleAfter(
+			dir,
+			*r.After.Handle,
+			r.After.Key,
+		), nil
 	case OrderFieldName:
 		if r.After == nil {
 			return servicechannel.OrderByName(dir), nil

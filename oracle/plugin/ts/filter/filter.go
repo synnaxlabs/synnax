@@ -154,6 +154,8 @@ type orderData struct {
 	Cursor string
 	// Access reads the sort value from a record.
 	Access string
+	// Fallback reads the value that stands in for an empty sort value, if any.
+	Fallback string
 	// Compare is the function that orders two sort values.
 	Compare string
 	// Then is the order of records with the same sort value, for an enum's order.
@@ -360,9 +362,10 @@ func (b lineBuilder) bareLine(
 	ld *lineData,
 	line, field resolution.Field,
 ) (resolution.Type, error) {
-	if !lo.ContainsBy(b.fields, func(f resolution.Field) bool {
+	target, ok := lo.Find(b.fields, func(f resolution.Field) bool {
 		return f.Name == line.Name
-	}) {
+	})
+	if !ok {
 		return resolution.Type{}, errors.Newf(
 			"the bare line %s names no field of %s, which the cache holds",
 			line.Name,
@@ -394,6 +397,10 @@ func (b lineBuilder) bareLine(
 			line.Name,
 			op.QualifiedName,
 		)
+	}
+	if op.QualifiedName == resolution.OperatorString &&
+		resolution.IsHandle(target.Type, b.table) {
+		ld.Check = "matchesHandle"
 	}
 	ms := lo.Map(opForm.Fields, func(f resolution.Field, _ int) string {
 		return f.Name
@@ -487,6 +494,9 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 			}),
 			".",
 		),
+	}
+	if sort.Fallback != nil {
+		od.Fallback = tstypes.FieldName(sort.Fallback.Name)
 	}
 	switch {
 	case sort.Then != nil:
@@ -639,7 +649,7 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   {
 {{- range .Orders }}
     {{ .Name }}: /* @__PURE__ */ filter.orderBy(
-      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Fallback }} || record.{{ . }}{{ end }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
       (cursor: Cursor) => cursor.{{ .Cursor }},
       {{ .Compare }},
 {{- with .Then }}

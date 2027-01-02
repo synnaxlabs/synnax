@@ -37,9 +37,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *task.Task, rename bool) error {
 			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key task.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key task.Key,
+			field string,
+			value any,
+		) error {
 			_, err := svc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
-				task.SetPayload{Path: []string{"handle"}, Value: h},
+				task.SetPayload{Path: []string{field}, Value: value},
 			))
 			return err
 		},

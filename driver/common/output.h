@@ -68,7 +68,7 @@ using Inverses = std::unordered_map<synnax::channel::Key, x::curve::Inverse>;
                     std::format(
                         "Channel {} cannot use its scale over the range of its output, "
                         "{} to {}: {}. Pick another scale for it.",
-                        command.name,
+                        synnax::channel::display_name(command),
                         range.lower,
                         range.upper,
                         err.data()

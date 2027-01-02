@@ -78,7 +78,7 @@ func (p *Provider) PublishActions[K gorp.Key, A any](
 	f := &actionFeed[K, A]{
 		cfg:    cfg,
 		L:      p.cfg.L,
-		ch:     channel.Channel{Name: cfg.Name, DataType: telem.JSONT},
+		ch:     channel.Channel{Handle: cfg.Name, DataType: telem.JSONT},
 		checks: newCommitChecks(p.checkCommits),
 	}
 	return p.add(ctx, f, &f.ch)
@@ -141,7 +141,7 @@ func (f *actionFeed[K, A]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 		if err != nil {
 			f.L.Error(
 				"failed to marshal an action batch",
-				zap.String("channel", f.ch.Name),
+				zap.String("channel", f.ch.Handle),
 				zap.Error(err),
 			)
 			continue
@@ -151,7 +151,7 @@ func (f *actionFeed[K, A]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 			if !ok {
 				f.L.DPanic(
 					"an action batch has no check",
-					zap.String("channel", f.ch.Name),
+					zap.String("channel", f.ch.Handle),
 					zap.Uint64("batch", batch.ID),
 				)
 				continue
@@ -189,7 +189,7 @@ func (f *actionFeed[K, A]) check(c gorp.Commit, batches []actions.Scoped[K, A]) 
 		}
 		f.L.DPanic(
 			"a change has no action batch",
-			zap.String("channel", f.ch.Name),
+			zap.String("channel", f.ch.Handle),
 			zap.String("table", ch.Record.Table),
 			zap.String("key", ch.Record.Key),
 		)

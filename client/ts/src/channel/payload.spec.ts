@@ -13,70 +13,28 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { ValidationError } from "@/index";
 
-describe("nameZ", () => {
-  describe("valid names", () => {
-    const validNames = [
-      ["temperature", "lowercase letters"],
-      ["Pressure", "capitalized word"],
-      ["sensor1", "letters followed by digit"],
-      ["sensor_temp", "letters with underscore"],
-      ["temp123", "letters followed by digits"],
-      ["Sensor_temp", "capitalized with underscore"],
-      ["temp123_sensor_temp", "complex valid name"],
-      ["_private", "underscore prefix"],
-      ["__double", "double underscore prefix"],
-      ["a", "single letter"],
-      ["A", "single capital letter"],
-      ["_", "single underscore"],
-      ["_1", "underscore followed by digit"],
-    ];
-    validNames.forEach(([name, description]) => {
-      it(`should accept ${name} (${description})`, () => {
-        expect(channel.nameZ.validate(name)).toBe(true);
-      });
-    });
+describe("handleZ", () => {
+  it.each([
+    ["lowercase letters", "temperature"],
+    ["capital letters", "Ox_Tank_PT"],
+    ["digits after a letter", "temp123_sensor"],
+    ["an underscore first", "_private"],
+    ["one letter", "a"],
+    ["128 characters", "a".repeat(128)],
+  ])("should accept %s", (_, handle) => {
+    expect(channel.handleZ.safeParse(handle).success).toBe(true);
   });
 
-  describe("invalid names", () => {
-    it("should reject empty string", () => {
-      const result = channel.nameZ.safeParse("");
-      expect(result.success).toBe(false);
-      expect(result.error?.issues[0].message).toContain("Name is required");
-    });
-  });
-});
-
-describe("schema validation", () => {
-  const validNewChannel: channel.New = {
-    name: "temperature_sensor",
-    dataType: DataType.FLOAT32,
-    virtual: true,
-  };
-
-  describe("name validation", () => {
-    it("should accept valid channel names", () => {
-      expect(channel.payloadZ.validate(validNewChannel)).toBe(true);
-    });
-
-    it("should reject empty name", () => {
-      expect(channel.payloadZ.validate({ ...validNewChannel, name: "" })).toBe(false);
-    });
-
-    it("should accept name with underscores", () => {
-      const result = channel.payloadZ.safeParse({
-        ...validNewChannel,
-        name: "sensor_temp_123",
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it("should accept name starting with underscore", () => {
-      const result = channel.payloadZ.safeParse({
-        ...validNewChannel,
-        name: "_private_sensor",
-      });
-      expect(result.success).toBe(true);
-    });
+  it.each([
+    ["empty text", ""],
+    ["a digit first", "1sensor"],
+    ["a dash", "PT-01"],
+    ["a space", "inlet pressure"],
+    ["a dot", "stand.pt"],
+    ["a letter that is not ASCII", "café"],
+    ["129 characters", "a".repeat(129)],
+  ])("should refuse %s", (_, handle) => {
+    expect(channel.handleZ.safeParse(handle).success).toBe(false);
   });
 });
 
@@ -133,7 +91,7 @@ describe("lookups", () => {
   });
 
   it("should refuse a channel that was not created", () => {
-    const ch = new channel.Channel({ name: "pressure", dataType: DataType.FLOAT32 });
+    const ch = new channel.Channel({ handle: "pressure", dataType: DataType.FLOAT32 });
     expect(() => channel.lookups(ch)).toThrow(ValidationError);
     expect(() => channel.lookups(ch)).toThrow('channel "pressure" has no key');
   });
@@ -151,14 +109,14 @@ describe("paramsZ", () => {
   it("should hold lookups and payloads in one list", () => {
     const payload = channel.payloadZ.parse({
       key: 7,
-      name: "pressure",
+      handle: "pressure",
       dataType: DataType.FLOAT32,
     });
     expect(channel.paramsZ.parse(["time", payload, 12])).toEqual(["time", 7, 12]);
   });
 
   it("should refuse a payload with no key", () => {
-    const payload = { name: "pressure", dataType: DataType.FLOAT32 };
+    const payload = { handle: "pressure", dataType: DataType.FLOAT32 };
     expect(() => channel.paramsZ.parse(["time", payload])).toThrow(
       'channel "pressure" has no key',
     );

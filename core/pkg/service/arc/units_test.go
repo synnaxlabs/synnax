@@ -119,10 +119,10 @@ var _ = Describe("Units", func() {
 	var bar, plain, out channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
-			{Name: "au_bar", Units: map[channel.UnitKey]string{0: "bar"}},
-			{Name: "au_kelvin", Units: map[channel.UnitKey]string{0: "K"}},
-			{Name: "au_plain"},
-			{Name: "au_out"},
+			{Handle: "au_bar", Units: map[channel.UnitKey]string{0: "bar"}},
+			{Handle: "au_kelvin", Units: map[channel.UnitKey]string{0: "K"}},
+			{Handle: "au_plain"},
+			{Handle: "au_out"},
 		}
 		for i := range chs {
 			chs[i].Virtual, chs[i].DataType = true, telem.Float64T
@@ -162,7 +162,7 @@ var _ = Describe("Units", func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		return ch
@@ -178,7 +178,9 @@ var _ = Describe("Units", func() {
 	// late creates a channel with no unit, for an Arc that is older than the unit.
 	late := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		chs := []channel.Channel{{Name: name, Virtual: true, DataType: telem.Float64T}}
+		chs := []channel.Channel{
+			{Handle: name, Virtual: true, DataType: telem.Float64T},
+		}
 		createChannels(ctx, chs)
 		return chs[0]
 	}
@@ -267,7 +269,7 @@ var _ = Describe("Units", func() {
 		moved := func(ctx SpecContext, name string, t telem.DataType) channel.Channel {
 			GinkgoHelper()
 			chs := []channel.Channel{{
-				Name:     name,
+				Handle:   name,
 				Virtual:  true,
 				DataType: t,
 				Unit:     40_000,
@@ -418,7 +420,7 @@ var _ = Describe("Units", func() {
 
 		It("Should take two entries with the same unit as one", func(ctx SpecContext) {
 			chs := []channel.Channel{{
-				Name:     "au_twice",
+				Handle:   "au_twice",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Unit:     1,
@@ -1613,7 +1615,7 @@ var _ = Describe("Units", func() {
 		GinkgoHelper()
 		var changes channel.Changes
 		for _, ch := range next {
-			changes = changes.With(retrieveChannel(ctx, ch.Name), ch)
+			changes = changes.With(retrieveChannel(ctx, ch.Handle), ch)
 		}
 		return MustSucceed(svc.AffectedBy(ctx, changes))
 	}
@@ -1823,7 +1825,7 @@ var _ = Describe("Units", func() {
 			}
 			const raw = "return ed_calc + 1psi"
 			output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
-				Name: "ed_calc_out", Expression: raw,
+				Handle: "ed_calc_out", Expression: raw,
 			}))
 			label(ctx, &ch, "bar")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

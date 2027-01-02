@@ -89,7 +89,7 @@ func (s *Service) Migration(
 					return err
 				}
 				if dropped {
-					warnings = append(warnings, droppedStatus(output.Name))
+					warnings = append(warnings, droppedStatus(output.Handle))
 				}
 			}
 			s.moveStamps(tx, created...)

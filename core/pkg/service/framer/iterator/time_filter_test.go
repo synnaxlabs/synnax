@@ -29,11 +29,11 @@ var _ = Describe("Time filter", func() {
 			node := testutil.NewNode(ctx)
 			iteratorSvc, channelSvc, _ := openServices(ctx, node)
 			timed := &channel.Channel{
-				Name:     "filter_timed",
+				Handle:   "filter_timed",
 				DataType: telem.Float32T,
 			}
 			untimed := &channel.Channel{
-				Name:     "filter_untimed",
+				Handle:   "filter_untimed",
 				DataType: telem.Float32T,
 			}
 			for _, ch := range []*channel.Channel{timed, untimed} {
@@ -43,7 +43,7 @@ var _ = Describe("Time filter", func() {
 			// 10 to 12 seconds. The last one is in both sessions, so they share a
 			// clock.
 			beside := &channel.Channel{
-				Name:     "filter_beside",
+				Handle:   "filter_beside",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, beside)

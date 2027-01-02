@@ -37,7 +37,7 @@ func createApplyHolders(
 	b.Helper()
 	ctx := b.Context()
 	ch := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
+		Handle:   channeltestutil.UniqueChannelName(),
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}

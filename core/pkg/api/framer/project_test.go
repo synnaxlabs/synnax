@@ -41,7 +41,7 @@ var _ = Describe("Channels of one time group in two projects", func() {
 	create := func(ctx SpecContext, dt telem.DataType, unit string) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: dt,
 			Project:  units[unit],
 		}

@@ -308,14 +308,14 @@ cells there, select a cell in the table, and press **Ctrl+V** (**Cmd+V** on macO
 paste brings the text of the cells, not their formats:
 
 - A text cell gets the text.
-- A readout or a control gets the channel with that name. If no channel has the name, or
-  several do, the cell keeps its channel, and a warning lists the names.
+- A readout or a control gets the channel with that handle or path. If no channel has
+  it, or several do, the cell keeps its channel, and a warning lists the texts.
 - A readout or a control without a channel becomes a text cell if no channel has the
-  name.
+  handle or path.
 
-To make a table from a channel list, copy the column with the channel names. When each
-line names one channel, the table asks how to paste them. Click **Channels** to get a
-readout for each one, or click **Text** to keep the names.
+To make a table from a channel list, copy the column with the channel handles. When each
+line finds one channel, the table asks how to paste them. Click **Channels** to get a
+readout for each one, or click **Text** to keep the text.
 
 To use the values of a table in another program, copy the cells and paste them there.
 Each cell gives what it shows: its text, its value at the time of the copy, or the name

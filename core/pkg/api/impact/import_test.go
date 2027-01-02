@@ -213,14 +213,14 @@ var _ = Describe("Imports", Ordered, func() {
 				Effect:  impact.EffectKeep,
 				Choices: []impact.Effect{impact.EffectKeep, impact.EffectDrop},
 				Default: new(impact.EffectKeep),
-				Path:    new(kept.Name),
+				Path:    new(kept.Handle),
 			},
 			impact.Entry{
 				Record:  dropped.ResourceID(),
 				Effect:  impact.EffectDrop,
 				Choices: []impact.Effect{impact.EffectKeep, impact.EffectDrop},
 				Default: new(impact.EffectKeep),
-				Path:    new(dropped.Name),
+				Path:    new(dropped.Handle),
 			},
 			impact.Entry{Record: lost.ResourceID(), Effect: impact.EffectDrop},
 		))

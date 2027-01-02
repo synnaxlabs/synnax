@@ -61,12 +61,12 @@ inline Controller Controller::parse(x::json::Parser parser) {
         .path = parser.field<std::string>("path", "1,0"),
         .status = parser.field<std::optional<Status>>("status"),
     };
-    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
         parser.field_err(
             "handle",
-            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
     static const std::regex path_pattern(
         R"re(^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$)re"

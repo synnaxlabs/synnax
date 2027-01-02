@@ -77,12 +77,12 @@ var _ = Describe("Calculation fault checks", func() {
 			stored := func(name string) {
 				GinkgoHelper()
 				index := channel.Channel{
-					Name:     name + "_time",
+					Handle:   name + "_time",
 					DataType: telem.TimestampT,
 				}
 				create(&index)
 				data := channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 				}
 				create(&data)
@@ -115,7 +115,7 @@ var _ = Describe("Calculation fault checks", func() {
 			stored("b")
 			// A v0.62 Core gave the output an index, a free virtual channel.
 			index := channel.Channel{
-				Name:     "out_time",
+				Handle:   "out_time",
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
@@ -124,7 +124,7 @@ var _ = Describe("Calculation fault checks", func() {
 			c := calculation.Calculation{Expression: "return a + b"}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				outs, err := l.Calculation.NewWriter(tx).
-					CreateOutput(ctx, &c, channel.Channel{Name: "out"})
+					CreateOutput(ctx, &c, channel.Channel{Handle: "out"})
 				if err != nil {
 					return err
 				}

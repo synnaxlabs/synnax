@@ -135,7 +135,7 @@ describe("store", () => {
     await client.channels.delete(dead.key);
     const stored = await client.logs.retrieve({ key: log.key });
     expect(stored.channels).toEqual(log.channels);
-    const live = await client.channels.create(virtual(dead.name));
+    const live = await client.channels.create(virtual(dead.handle));
     await expect
       .poll(() =>
         expectLive(client.logs.watch(log.key).getCached()).channels.map(

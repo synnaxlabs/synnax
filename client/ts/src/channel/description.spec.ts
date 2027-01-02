@@ -15,7 +15,7 @@ import { createTestClient } from "@/testutil";
 
 const STORED = channel.payloadZ.parse({
   key: (1 << 20) | 5,
-  name: "pt_01",
+  handle: "pt_01",
   leaseholder: 1,
   dataType: DataType.FLOAT32,
   virtual: true,
@@ -66,7 +66,7 @@ describe("description", () => {
       create: {
         channel: {
           key: channel.MIN_KEY + 5,
-          name: "pt_01",
+          handle: "pt_01",
           dataType: "float32",
           virtual: true,
           description: "Inlet pressure",

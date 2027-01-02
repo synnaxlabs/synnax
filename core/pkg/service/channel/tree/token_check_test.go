@@ -44,8 +44,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
+			DB: db,
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
 					ctx context.Context,
@@ -87,7 +86,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	createChannel := func(ctx SpecContext, g *group.Group) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -102,13 +101,13 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	renameFolder := func(ctx SpecContext, k group.Key, name string) {
 		GinkgoHelper()
 		write(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Rename(ctx, k, name)
+			return groups.NewWriter(tx).ChangeHandle(ctx, k, name)
 		})
 	}
 	renameChannel := func(ctx SpecContext, k channel.Key, name string) {
 		GinkgoHelper()
 		write(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Rename(ctx, k, name, false)
+			return channels.NewWriter(tx).ChangeHandle(ctx, k, name, false)
 		})
 	}
 	// moveFolder moves the folder k into parent, or to the top for nil.
@@ -158,7 +157,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		names := make([]string, n)
 		for i := range n {
 			ch := createChannel(ctx, under)
-			keys[i], names[i] = ch.Key(), ch.Name
+			keys[i], names[i] = ch.Key(), ch.Handle
 		}
 		return keys, edit{
 			rename: func(ctx SpecContext, i int, name string) {
@@ -214,12 +213,12 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	var renameChannels kind = func(ctx SpecContext, under *group.Group, n int) edit {
 		GinkgoHelper()
 		keys, e := channelEdit(ctx, under, n)
-		return withEdit(e, svc.Rename(keys[0], UniqueChannelName()))
+		return withEdit(e, svc.ChangeHandle(keys[0], UniqueChannelName()))
 	}
 	var renameGroups kind = func(ctx SpecContext, under *group.Group, n int) edit {
 		GinkgoHelper()
 		keys, e := folderEdit(ctx, under, n)
-		return withEdit(e, svc.RenameGroup(keys[0], UniqueChannelName()))
+		return withEdit(e, svc.ChangeGroupHandle(keys[0], UniqueChannelName()))
 	}
 	var moveGroups kind = func(ctx SpecContext, under *group.Group, n int) edit {
 		GinkgoHelper()
@@ -284,8 +283,8 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			expectStale(ctx, e, planned)
 		},
 		Entry("move_channels", moveChannels),
-		Entry("rename_channel", renameChannels),
-		Entry("rename_group", renameGroups),
+		Entry("edit_channel", renameChannels),
+		Entry("edit_group", renameGroups),
 		Entry("move_groups", moveGroups),
 		Entry("ungroup_groups", ungroupGroups),
 		Entry("delete_groups", deleteGroups),
@@ -302,8 +301,8 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			expectStale(ctx, e, planned)
 		},
 		Entry("move_channels", moveChannels),
-		Entry("rename_channel", renameChannels),
-		Entry("rename_group", renameGroups),
+		Entry("edit_channel", renameChannels),
+		Entry("edit_group", renameGroups),
 		Entry("move_groups", moveGroups),
 		Entry("ungroup_groups", ungroupGroups),
 		Entry("delete_groups", deleteGroups),
@@ -320,8 +319,8 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			expectFresh(ctx, e, planned)
 		},
 		Entry("move_channels", moveChannels),
-		Entry("rename_channel", renameChannels),
-		Entry("rename_group", renameGroups),
+		Entry("edit_channel", renameChannels),
+		Entry("edit_group", renameGroups),
 		Entry("move_groups", moveGroups),
 		Entry("ungroup_groups", ungroupGroups),
 		Entry("delete_groups", deleteGroups),
@@ -340,8 +339,8 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			expectFresh(ctx, e, planned)
 		},
 		Entry("move_channels", moveChannels),
-		Entry("rename_channel", renameChannels),
-		Entry("rename_group", renameGroups),
+		Entry("edit_channel", renameChannels),
+		Entry("edit_group", renameGroups),
 		Entry("move_groups", moveGroups),
 		Entry("ungroup_groups", ungroupGroups),
 		Entry("delete_groups", deleteGroups),
@@ -374,8 +373,8 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			expectFresh(ctx, e, planned)
 		},
 		Entry("move_channels", moveChannels),
-		Entry("rename_channel", renameChannels),
-		Entry("rename_group", renameGroups),
+		Entry("edit_channel", renameChannels),
+		Entry("edit_group", renameGroups),
 		Entry("move_groups", moveGroups),
 		Entry("ungroup_groups", ungroupGroups),
 		Entry("delete_groups", deleteGroups),

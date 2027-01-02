@@ -129,12 +129,12 @@ inline Task Task::parse(x::json::Parser parser) {
             "channel_slots"
         ),
     };
-    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
         parser.field_err(
             "handle",
-            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
     if (result.rack.has_value() && !parser.field_has_err("rack") && *result.rack < 1)
         parser.field_err("rack", "must be greater than or equal to 1");

@@ -346,7 +346,7 @@ public:
         for (std::size_t i = 0; i < this->faults.size(); i++)
             if (this->faults[i])
                 problems.add(
-                    this->cfg.inputs[i].ch.name,
+                    synnax::channel::display_name(this->cfg.inputs[i].ch),
                     this->cfg.channels[i].tag,
                     this->faults[i]
                 );

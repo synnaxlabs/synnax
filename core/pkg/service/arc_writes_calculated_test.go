@@ -35,9 +35,9 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		l := layer.Start(ctx, n)
-		sent := channel.Channel{Name: "sent", DataType: telem.TimestampT}
+		sent := channel.Channel{Handle: "sent", DataType: telem.TimestampT}
 		trigger := channel.Channel{
-			Name:     "trigger",
+			Handle:   "trigger",
 			DataType: telem.Uint8T,
 			Virtual:  true,
 		}
@@ -60,7 +60,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 			outputs, err := l.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: "derived", Virtual: true},
+				channel.Channel{Handle: "derived", Virtual: true},
 			)
 			if err != nil {
 				return err

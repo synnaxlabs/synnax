@@ -37,7 +37,7 @@ var _ = Describe("NumberDuplicateNames", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db, NameRules: nameRules, Builtins: builtins,
+			DB: db, Builtins: builtins,
 		}))
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(
 			ctx,
@@ -66,7 +66,7 @@ var _ = Describe("NumberDuplicateNames", func() {
 		Expect(number(ctx, resource.TypeColor, high)).To(Equal(renamed(low)))
 	})
 
-	It("Should pass over the groups of a scope with a name rule", func(
+	It("Should pass over the groups of a namespaced scope", func(
 		ctx SpecContext,
 	) {
 		Expect(number(ctx, resource.TypeChannel)).To(BeEmpty())

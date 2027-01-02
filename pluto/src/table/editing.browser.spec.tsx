@@ -823,7 +823,7 @@ describe("Table editing", () => {
           { channel: second.key },
           { channel: 0 },
         ]);
-      const missing = `${first.name.slice(0, -1)}3`;
+      const missing = `${first.handle.slice(0, -1)}3`;
       await expect.poll(statuses).toMatchObject([
         {
           variant: "warning",

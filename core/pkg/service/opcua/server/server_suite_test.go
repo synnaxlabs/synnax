@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -57,7 +56,7 @@ func createChannels(ctx SpecContext) {
 	)
 	for k := range channel.Key(9) {
 		Expect(table.NewCreate().
-			Entry(&channel.Channel{RawKey: k + 1, Name: "ch"}).
+			Entry(&channel.Channel{RawKey: k + 1, Handle: "ch"}).
 			Exec(ctx, db)).To(Succeed())
 	}
 }
@@ -86,7 +85,7 @@ func openEnv(ctx SpecContext, db *gorp.DB) env {
 	MustOpen(
 		group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			group.ServiceConfig{DB: db},
 		),
 	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))

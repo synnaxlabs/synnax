@@ -181,6 +181,11 @@ var _ = Describe("Writer", func() {
 				HaveField("Key", v.Key),
 				HaveField("DispatchKey", "dk-2"),
 				HaveField("Actions", acts),
+			), SatisfyAll(
+				HaveField("DispatchKey", ""),
+				HaveField("Actions", []video.Action{video.NewSetAction(
+					video.SetPayload{Path: []string{"handle"}, Value: "after"},
+				)}),
 			)))
 		})
 

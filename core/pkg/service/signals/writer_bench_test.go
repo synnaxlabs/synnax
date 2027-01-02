@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -40,8 +39,7 @@ func openBenchProvider(
 	node = testutil.OpenNode(ctx)
 	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
+		DB: node.DB,
 	}))
 	channels := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
@@ -102,7 +100,7 @@ func BenchmarkPublishFromObservable(b *testing.B) {
 		ctx,
 		signals.ObservablePublisherConfig{
 			Observable: obs,
-			SetChannel: channel.Channel{Name: "bench_set", DataType: telem.Uint64T},
+			SetChannel: channel.Channel{Handle: "bench_set", DataType: telem.Uint64T},
 		},
 	))
 	stop := GoRun(ctx, sigs.Run)

@@ -95,7 +95,7 @@ var _ = Describe("Resource", func() {
 				channels := make([]channel.Channel, 3)
 				for i := range channels {
 					channels[i] = channel.Channel{
-						Name:     fmt.Sprintf("%s_%d", term, i),
+						Handle:   fmt.Sprintf("%s_%d", term, i),
 						DataType: telem.Float64T,
 						Virtual:  true,
 					}
@@ -319,12 +319,12 @@ var _ = Describe("Calculation", func() {
 	BeforeEach(func(ctx SpecContext) {
 		term := "calc_" + uuid.New().String()[:8]
 		input = channel.Channel{
-			Name:     term + "_in",
+			Handle:   term + "_in",
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		output = channel.Channel{
-			Name:     term + "_out",
+			Handle:   term + "_out",
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -336,7 +336,7 @@ var _ = Describe("Calculation", func() {
 		})).To(Succeed())
 		calc = calculation.Calculation{
 			Output:     output.Key(),
-			Expression: "return " + input.Name + " * 2",
+			Expression: "return " + input.Handle + " * 2",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &calc)
@@ -360,7 +360,7 @@ var _ = Describe("Calculation", func() {
 				IDs: []resource.ID{calculation.ResourceID(calc.Key)},
 			},
 		)).To(Equal(apiresource.RetrieveResponse{Resources: []resource.Resource{
-			{ID: calculation.ResourceID(calc.Key), Name: output.Name},
+			{ID: calculation.ResourceID(calc.Key), Name: output.Handle},
 		}}))
 	})
 
@@ -409,7 +409,7 @@ var _ = Describe("Calculation", func() {
 			)
 			term := ""
 			if withTerm {
-				term = output.Name
+				term = output.Handle
 			}
 			Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 				SearchTerm: term,

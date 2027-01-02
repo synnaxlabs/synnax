@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,7 +45,7 @@ export const MoveChannels = ({
       if (client == null) throw new DisconnectedError();
       const chain = folder == null ? [] : await Channel.retrieveChain(client, folder);
       const prefix = chain.reduce(
-        (below, { name }) => `${name}${Channel.SEPARATOR}${below}`,
+        (below, { handle }) => `${handle}${Channel.SEPARATOR}${below}`,
         "",
       );
       move(await client.channels.retrieve(keys), folder, () => {

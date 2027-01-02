@@ -26,7 +26,7 @@ var _ = Describe("Check: a CSV of a calculation beside its inputs", func() {
 	calculate := func(ctx SpecContext, expression string) svcchannel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return " + expression,
 		}))
@@ -56,7 +56,7 @@ var _ = Describe("Check: a CSV of a calculation beside its inputs", func() {
 					telem.NewSeries(b[part[0]:part[1]]),
 				)
 			}
-			output := calculate(ctx, inputs[0].Name+" - "+inputs[1].Name)
+			output := calculate(ctx, inputs[0].Handle+" - "+inputs[1].Handle)
 			res := response(
 				[]svcchannel.Channel{inputs[0], inputs[1], output},
 				svcframer.IteratorConfig{ChunkSize: chunk},
@@ -91,7 +91,7 @@ var _ = Describe("Check: a CSV of a calculation beside its inputs", func() {
 			offset,
 			telem.NewSeriesV[float64](100, 200),
 		)
-		output := calculate(ctx, pressure[0].Name+" + "+offset[0].Name)
+		output := calculate(ctx, pressure[0].Handle+" + "+offset[0].Handle)
 		rows := csvRows(MustSucceed(encode(ctx, csvEncoder, response(
 			[]svcchannel.Channel{pressure[0], output},
 			svcframer.IteratorConfig{},
@@ -118,8 +118,8 @@ var _ = Describe("Check: a CSV of a calculation beside its inputs", func() {
 				write(ctx, telem.NewSeriesV(telem.TimeStamp(i+2)*telem.SecondTS),
 					pressure, telem.NewSeriesV(float64(i)))
 			}
-			inner := calculate(ctx, pressure[0].Name+" + "+offset[0].Name)
-			output := calculate(ctx, inner.Name+" - "+pressure[0].Name)
+			inner := calculate(ctx, pressure[0].Handle+" + "+offset[0].Handle)
+			output := calculate(ctx, inner.Handle+" - "+pressure[0].Handle)
 			var want []string
 			for i := 0; i < n; i += 2 {
 				want = append(want, fmt.Sprintf(

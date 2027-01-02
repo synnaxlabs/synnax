@@ -40,7 +40,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: nameRules},
+			group.ServiceConfig{DB: db},
 		))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
@@ -54,7 +54,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		return group.Group{
 			Key:    uuid.New(),
 			Name:   name,
-			Scope:  resource.TypeChannel,
+			Scope:  resource.TypeSchematicSymbol,
 			Parent: &resource.ID{Type: resource.TypeProject, Key: project.String()},
 		}
 	}
@@ -68,7 +68,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		return g.Key
 	}
 	create := func(ctx context.Context, name string, parent *group.Key) error {
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		g := group.Group{Name: name, Scope: resource.TypeSchematicSymbol}
 		if parent != nil {
 			g.Parent = new(group.ResourceID(*parent))
 		}
@@ -78,7 +78,7 @@ var _ = Describe("Siblings of two tiers", func() {
 	}
 	rename := func(ctx context.Context, key group.Key, name string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(ctx, key, name)
+			return setName(ctx, svc.NewWriter(tx), key, name)
 		})
 	}
 	moveToTop := func(ctx context.Context, key group.Key) error {
@@ -108,7 +108,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		Expect(
 			MustBeOK(errors.AsType[gorp.UniqueError](err)),
 		).To(Equal(gorp.UniqueError{
-			Space:  "namespace.channel",
+			Space:  "namespace.schematic_symbol",
 			Holder: gorp.NewTarget("group", holder),
 			Value:  group.Sibling{Name: "pressure"},
 			Held:   group.Sibling{Project: stand3, Name: "pressure"},
@@ -121,7 +121,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		store(ctx, stand3, "pressure")
 		var fridge group.Group
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			fridge = group.Group{Name: "fridge", Scope: resource.TypeChannel}
+			fridge = group.Group{Name: "fridge", Scope: resource.TypeSchematicSymbol}
 			return svc.NewWriter(tx).Create(ctx, &fridge)
 		})).To(Succeed())
 		Expect(create(ctx, "pressure", &fridge.Key)).To(Succeed())
@@ -132,18 +132,15 @@ var _ = Describe("Siblings of two tiers", func() {
 		func(ctx SpecContext) {
 			g := store(ctx, stand3, "valves")
 			store(ctx, stand4, "pressure")
-			Expect(svc.CheckRename(ctx, db, g, "pressure", nil)).To(Succeed())
 			Expect(rename(ctx, g, "pressure")).To(Succeed())
 			Expect(rename(ctx, g, "valves")).To(Succeed())
 			Expect(create(ctx, "heaters", nil)).To(Succeed())
 			refused := MatchError(
 				"name: a group named heaters already exists in Global",
 			)
-			Expect(svc.CheckRename(ctx, db, g, "heaters", nil)).To(refused)
 			Expect(rename(ctx, g, "heaters")).To(refused)
 			store(ctx, stand3, "pumps")
 			refused = MatchError("name: a group named pumps already exists")
-			Expect(svc.CheckRename(ctx, db, g, "pumps", nil)).To(refused)
 			Expect(rename(ctx, g, "pumps")).To(refused)
 		},
 	)
@@ -154,6 +151,9 @@ var _ = Describe("Siblings of two tiers", func() {
 			other := store(ctx, stand4, "pressure")
 			Expect(moveToTop(ctx, g)).To(MatchError(inProject))
 			Expect(rename(ctx, other, "valves")).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeHandle(ctx, other, "valves")
+			})).To(Succeed())
 			Expect(moveToTop(ctx, g)).To(Succeed())
 		},
 	)
@@ -187,7 +187,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			))
 		}
 		top := group.Group{
-			Key: uuid.New(), Name: "pressure", Scope: resource.TypeChannel,
+			Key: uuid.New(), Name: "pressure", Scope: resource.TypeSchematicSymbol,
 		}
 
 		It("Should let two projects take one name", func(ctx SpecContext) {

@@ -189,7 +189,7 @@ var _ = Describe("Service", func() {
 		listener = createBus(ctx, "Listener", canbus.Bus{ListenOnly: true})
 		commands = lo.Times(2, func(int) channel.Key {
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Uint8T,
 				Virtual:  true,
 			}

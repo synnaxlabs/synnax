@@ -29,11 +29,11 @@ from x.fs import FilePath
 from x.telem import DataType
 
 
-def float_channels(*names: str) -> list[Payload]:
-    """Returns float64 channels with names, keyed from 1 in order."""
+def float_channels(*handles: str) -> list[Payload]:
+    """Returns float64 channels with handles, keyed from 1 in order."""
     return [
-        Payload(key=i, name=name, data_type=DataType.FLOAT64)
-        for i, name in enumerate(names, 1)
+        Payload(key=i, handle=handle, data_type=DataType.FLOAT64)
+        for i, handle in enumerate(handles, 1)
     ]
 
 
@@ -53,7 +53,7 @@ class ChannelUnaryClient:
         self._by_ref = {}
         for ch in channels:
             self._by_ref[ch.key] = ch
-            self._by_ref[ch.name] = ch
+            self._by_ref[ch.handle] = ch
 
     def use(self, *middleware: Middleware) -> None:
         pass
@@ -80,6 +80,9 @@ class ChannelUnaryClient:
         if body["strict"] and len(missing) > 0:
             raise NotFoundError(f"{missing[0]} does not exist")
         found = [self._by_ref[r].model_dump() for r in refs if r in self._by_ref]
+        if body.get("include_path"):
+            # Each channel is at the top level.
+            found = [{**ch, "path": ch["handle"]} for ch in found]
         return res_t.model_validate({"channels": found})
 
 

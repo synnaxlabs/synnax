@@ -515,15 +515,18 @@ func (s *Service) LSP(
 			}
 			return allowed, nil
 		},
-		Rename: func(ctx context.Context, key channel.Key, name string) error {
-			// The LSP renames with a context of its own, which holds no request
-			// metadata.
+		Rename: func(ctx context.Context, key channel.Key, to string) error {
+			// Text names a channel by its handle. The LSP renames with a context of its
+			// own, which holds no request metadata.
 			req := md
 			req.Context = ctx
 			_, err := s.dispatchChannel(req, apichannel.DispatchRequest{
 				Key: key,
 				Actions: []channel.Action{
-					channel.NewRenameAction(channel.RenamePayload{Name: name}),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"handle"},
+						Value: to,
+					}),
 				},
 			})
 			return err

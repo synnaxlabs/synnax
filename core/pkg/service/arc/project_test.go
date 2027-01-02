@@ -583,7 +583,7 @@ var _ = Describe("Projects", func() {
 		createIn := func(ctx SpecContext, g group.Group) channel.Channel {
 			GinkgoHelper()
 			chs := []channel.Channel{{
-				Name:     "pt_01",
+				Handle:   "pt_01",
 				DataType: telem.Float64T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -742,10 +742,16 @@ var _ = Describe("Projects", func() {
 			},
 		)
 
-		It("Should refuse a global folder with the name of a project's folder", func(
+		It("Should refuse a global folder with the handle of a project's folder", func(
 			ctx SpecContext,
 		) {
-			Expect(createFolder(ctx, nil, "pressure")).Error().To(SatisfyAll(
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &group.Group{
+					Name:   "Pressure",
+					Handle: "pressure",
+					Scope:  resource.TypeChannel,
+				})
+			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("already exists in a project")),
 			))

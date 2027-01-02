@@ -38,7 +38,7 @@ var _ = Describe("Rewriter", func() {
 			db,
 			resource.ID{Type: resource.TypeChannel, Key: "1"},
 			"Metrics",
-			v1.ReasonClash,
+			v1.ReasonRepeat,
 		)).To(Succeed())
 		renames := MustSucceed(v1.TextRename(db, map[v1.Key]v1.TextChannel{
 			1: {Name: "Metrics_2", DataType: telem.Float64T},

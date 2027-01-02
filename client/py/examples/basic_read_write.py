@@ -25,7 +25,7 @@ client = sy.Synnax()
 data_channel = client.channels.create(
     name="basic_read_write_data",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # We'll write 100 seconds of data at 1 kHz.
@@ -36,7 +36,7 @@ SAMPLE_COUNT = 100_000
 # if an earlier run wrote data that ends after now, start one period after that data
 # instead. Writing over stored data fails.
 start = sy.Timestamp.now()
-latest = client.read_latest([data_channel.name]).time(data_channel.name)
+latest = client.read_latest([data_channel.handle]).time(data_channel.handle)
 if len(latest) > 0:
     start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
@@ -51,14 +51,14 @@ data = (
 ).astype(np.float32)
 
 # Write the data to the Synnax cluster. "time" gives the time of each sample.
-client.write(start, {"time": stamps, data_channel.name: data})
+client.write(start, {"time": stamps, data_channel.handle: data})
 
 # Read the data back from the Synnax cluster. The frame also holds the time of each
 # sample.
 time_range = sy.TimeRange(start, end)
-frame = client.read(time_range, [data_channel.name])
-retrieved_time = frame.time(data_channel.name)
-retrieved_data = frame[data_channel.name].to_numpy()
+frame = client.read(time_range, [data_channel.handle])
+retrieved_time = frame.time(data_channel.handle)
+retrieved_data = frame[data_channel.handle].to_numpy()
 
 print(f"Read {len(retrieved_data)} samples from {time_range}")
 print(f"First sample: {sy.Timestamp(int(retrieved_time.to_numpy()[0]))}")

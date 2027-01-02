@@ -94,8 +94,8 @@ const (
 	deleteChange      = "delete_groups"
 	ungroupChange     = "ungroup_groups"
 	moveChange        = "move_channels"
-	renameChange      = "rename_channel"
-	renameGroupChange = "rename_group"
+	editChannelChange = "edit_channel"
+	editGroupChange   = "edit_group"
 	moveGroupsChange  = "move_groups"
 	moveToTierChange  = "move_to_tier"
 )
@@ -345,7 +345,7 @@ func tombstonePaths(
 	return channel.Paths(ctx, snap, lo.Map(
 		tombstones,
 		func(t channel.Tombstone, _ int) channel.Channel {
-			return channel.Channel{Name: t.Name, Group: t.Group, Project: t.Project}
+			return channel.Channel{Handle: t.Handle, Group: t.Group, Project: t.Project}
 		},
 	))
 }
@@ -445,7 +445,7 @@ func (s *Service) recordPlaces(
 		paths[folderAt[i]] = channel.Path{
 			Project: p.Project(),
 			Folders: p[:last],
-			Name:    p[last].Name,
+			Handle:  p[last].Handle,
 		}
 	}
 	places := make([]string, 0, 2*len(paths))

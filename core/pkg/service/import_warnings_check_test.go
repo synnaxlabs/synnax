@@ -129,8 +129,8 @@ var _ = Describe("Check: the warnings of an imported Arc of v0.62", func() {
 			Expect(importText(ctx, l, "pump", "clock -> stamp_in", true)).
 				To(Equal("clock -> stamp_in"))
 			Expect(told(ctx, l, "pump")).To(HaveExactElements(repeatedName))
-			Expect(importText(ctx, l, "valve", "'Stand A.clock' -> stamp_in", true)).
-				To(Equal("import time\n\ntime.of('Stand A.pressure') -> stamp_in"))
+			Expect(importText(ctx, l, "valve", "stand_a.clock -> stamp_in", true)).
+				To(Equal("import time\n\ntime.of(stand_a.pressure) -> stamp_in"))
 		},
 		Entry("with the higher key in the folder", true),
 		Entry("with the higher key at the top level", false),
@@ -152,6 +152,6 @@ var _ = Describe("Check: the warnings of an imported Arc of v0.62", func() {
 		Entry("of a name that several channels hold",
 			"clock -> stamp_in", "clock -> stamp_in", repeatedName),
 		Entry("of a name with a dash",
-			"pt-01 -> out", "'pt-01' -> out", dashedName),
+			"pt-01 -> out", "'pt_01' -> out", dashedName),
 	)
 })

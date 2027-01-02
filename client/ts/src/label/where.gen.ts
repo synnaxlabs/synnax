@@ -25,7 +25,7 @@ const matcher = /* @__PURE__ */ filter.createMatcher<
   "key" | "handle" | "name"
 >({
   key: filter.matchesSet,
-  handle: filter.matchesString,
+  handle: filter.matchesHandle,
   name: filter.matchesString,
 });
 

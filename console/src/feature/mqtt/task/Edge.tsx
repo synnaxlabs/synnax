@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,7 +86,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const ch = await client.channels.retrieve(key);
-      set(path.name, ch.name);
+      set(path.name, ch.handle);
     }, "Failed to name the tag");
   };
 

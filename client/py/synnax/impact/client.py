@@ -23,6 +23,10 @@ from synnax.impact.types_gen import (
     DeleteGroupsChange,
     DeleteGroupsResponse,
     DeleteResponse,
+    EditChannelChange,
+    EditChannelResponse,
+    EditGroupChange,
+    EditGroupResponse,
     Effect,
     ImportApplyParams,
     ImportPlanParams,
@@ -35,10 +39,6 @@ from synnax.impact.types_gen import (
     MoveToTierResponse,
     Plan,
     PlanRequest,
-    RenameChannelChange,
-    RenameChannelResponse,
-    RenameGroupChange,
-    RenameGroupResponse,
     UngroupGroupsChange,
     UngroupGroupsResponse,
     UnitPick,
@@ -134,31 +134,44 @@ def move_channels(
     return MoveChannelsChange(channels=keys, group=to)
 
 
-def rename_channel(
+def edit_channel(
     key: channel.Key,
-    name: str,
+    handle: str | None = None,
     *,
+    name: str | None = None,
     description: str | None = None,
     data_type: CrudeDataType | None = None,
-) -> RenameChannelChange:
-    """Returns the change that renames the channel with key to name, and heals the
-    tombstone at its new path.
+) -> EditChannelChange:
+    """Returns the change that edits the channel with key, and heals the tombstone at
+    its new path.
 
+    :param handle: The new handle. None leaves it as it is, but a handle that comes from
+        the name follows a new name.
+    :param name: The new name. An empty one shows the handle, and None leaves it as it
+        is.
     :param description: The new description. An empty one removes it, and None leaves it
         as it is.
     :param data_type: The new data type. None leaves it as it is.
     """
-    return RenameChannelChange(
+    return EditChannelChange(
         channel=key,
+        handle=handle,
         name=name,
         description=description,
         data_type=None if data_type is None else DataType(data_type),
     )
 
 
-def rename_group(key: group_.Key, name: str) -> RenameGroupChange:
-    """Returns the change that renames the channel folder with key to name."""
-    return RenameGroupChange(group=key, name=name)
+def edit_group(
+    key: group_.Key, handle: str | None = None, *, name: str | None = None
+) -> EditGroupChange:
+    """Returns the change that edits the channel folder with key.
+
+    :param handle: The new handle. None leaves it as it is, but a handle that comes from
+        the name follows a new name.
+    :param name: The new name. None leaves it as it is.
+    """
+    return EditGroupChange(group=key, handle=handle, name=name)
 
 
 def move_groups(
@@ -230,8 +243,8 @@ type _Response = (
     | DeleteGroupsResponse
     | UngroupGroupsResponse
     | MoveChannelsResponse
-    | RenameChannelResponse
-    | RenameGroupResponse
+    | EditChannelResponse
+    | EditGroupResponse
     | MoveGroupsResponse
     | MoveToTierResponse
 )
@@ -245,10 +258,10 @@ def _response_type(change: Change) -> type[_Response]:
         return UngroupGroupsResponse
     if isinstance(change, MoveChannelsChange):
         return MoveChannelsResponse
-    if isinstance(change, RenameChannelChange):
-        return RenameChannelResponse
-    if isinstance(change, RenameGroupChange):
-        return RenameGroupResponse
+    if isinstance(change, EditChannelChange):
+        return EditChannelResponse
+    if isinstance(change, EditGroupChange):
+        return EditGroupResponse
     if isinstance(change, MoveGroupsChange):
         return MoveGroupsResponse
     if isinstance(change, MoveToTierChange):

@@ -404,10 +404,10 @@ describe("UsePort", () => {
       { type: "analog", port: "AIN0", channel: (await createChannel()).key },
     ]);
     const { dialog, nameField, typeName, press } = await openDialog(device, "FIO5");
-    await waitFor(() => expect(nameField()).toHaveValue(`${folder.name}.`));
+    await waitFor(() => expect(nameField()).toHaveValue(`${folder.handle}.`));
     // A digital line has no settings to copy.
     expect(within(dialog).getByText(`The channel joins ${read.name}.`)).toBeVisible();
-    typeName(`${folder.name}.${uniqueToken()}`);
+    typeName(`${folder.handle}.${uniqueToken()}`);
     await press(/^Create channel$/);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const { channel: key = 0 } = (await entriesOf(read.key))[2];

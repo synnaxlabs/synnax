@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,7 +117,7 @@ var _ = Describe("Channels of a task", Ordered, func() {
 	createVirtual := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -205,7 +205,7 @@ var _ = Describe("Channels of a task", Ordered, func() {
 	DescribeTable("Should deploy an OPC UA task of an imported file on a text channel",
 		func(ctx SpecContext, version imex.Version, kept, deployed OmegaMatcher) {
 			held := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.StringT,
 				Virtual:  true,
 			}

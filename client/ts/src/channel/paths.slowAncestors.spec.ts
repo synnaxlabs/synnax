@@ -51,7 +51,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     await remote.batch.send(remote.channels.setGroupRequest(ch.key, inner.key));
     await expect
       .poll(() => latest[0]?.path)
-      .toEqual(`${outer.name}.${inner.name}.${ch.name}`);
+      .toEqual(`${outer.handle}.${inner.handle}.${ch.handle}`);
     await sleep.sleep(SETTLE);
     const reads = requestsTo(send, "/group/retrieve").filter(
       (req) => readsAncestors(req) && JSON.stringify(req).includes(inner.key),
@@ -90,7 +90,7 @@ describe("channel paths when the folders above a folder come back late", () => {
       ...remote.channels.setGroupRequest(b.key, other.inner.key),
     ]);
     const pathOf = ({ outer, inner }: typeof cached, ch: channel.Channel) =>
-      `${outer.name}.${inner.name}.${ch.name}`;
+      `${outer.handle}.${inner.handle}.${ch.handle}`;
     await expect
       .poll(() => latest.map(({ path }) => path).sort())
       .toEqual([pathOf(cached, a), pathOf(other, b)].sort());

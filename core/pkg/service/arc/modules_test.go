@@ -289,7 +289,7 @@ um_link_trig == 1 => um_link_m.s()
 				"um_link_fn":   telem.Int64T,
 				"um_link_seq":  telem.Uint8T,
 			} {
-				ch := channel.Channel{Name: name, Virtual: true, DataType: dt}
+				ch := channel.Channel{Handle: name, Virtual: true, DataType: dt}
 				if err := channelSvc.NewWriter(tx).Create(ctx, &ch); err != nil {
 					return err
 				}

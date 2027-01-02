@@ -15,6 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/validate"
 	"go.lsp.dev/protocol"
 )
 
@@ -39,6 +41,19 @@ var _ = Describe("Reserved words as names", func() {
 	reserved := func(word string) string {
 		return "syntax error: '" + word + "' is a reserved word and cannot be a name"
 	}
+
+	It("Should have no keyword that can be the handle of a channel", func() {
+		var words []string
+		for _, literal := range parser.NewArcLexer(nil).LiteralNames {
+			word := strings.Trim(literal, "'")
+			if !validate.IsIdentifier(word) {
+				continue
+			}
+			words = append(words, word)
+			Expect(handle.Check(word)).To(MatchError(validate.ErrValidation), word)
+		}
+		Expect(words).To(ContainElements("func", "stage", "f64"))
+	})
 
 	DescribeTable("Should say that struct is reserved as the name of",
 		func(source string) {

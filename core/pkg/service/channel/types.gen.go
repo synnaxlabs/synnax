@@ -31,9 +31,10 @@ type UnitKey = versions.UnitKey
 // UnitUse is the unit that a program reads and writes a channel in.
 type UnitUse = versions.UnitUse
 
-// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
-// and no invisible character. A name is unique in its group.
-type Name = versions.Name
+// Handle is the text that paths, Arc programs, files, and scripts name a channel by. It
+// holds letters, digits, and '_', and does not start with a digit. A handle is unique
+// in its folder, whatever its case.
+type Handle = versions.Handle
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.

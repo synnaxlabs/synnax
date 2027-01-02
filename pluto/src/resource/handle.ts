@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,9 +21,15 @@ interface SetHandle {
   set: { path: string[]; value: string; guards: [] };
 }
 
+/** The texts that stand for a record with a handle. The name can be empty. */
+export interface Handled {
+  name: string;
+  handle: string;
+}
+
 /** The calls that every client of a record with a handle answers. */
 interface HandledClient {
-  retrieve(key: string): Promise<{ handle: string }>;
+  retrieve(key: string): Promise<Handled>;
   dispatch(
     key: string,
     action: SetHandle,
@@ -39,7 +45,10 @@ const CLIENTS: Record<resource.Type, ((client: Synnax) => HandledClient) | null>
   calculation: null,
   can_bus: (client) => client.can.buses,
   certificate: (client) => client.certificates,
-  channel: null,
+  channel: ({ channels }) => ({
+    retrieve: async (key) => await channels.retrieve(Number(key)),
+    dispatch: async (key, action) => await channels.dispatch(Number(key), action),
+  }),
   color: null,
   commit: null,
   device: null,
@@ -97,13 +106,23 @@ const clientOf = (client: Synnax, { type }: resource.ID): HandledClient => {
 };
 
 /**
- * Retrieves the handle that files, scripts, and Arc imports name a record by.
+ * Retrieves the name of a record, and the handle that files, scripts, and Arc use.
  * @throws {NotFoundError} if the record does not exist.
  */
-export const retrieveHandle = async (
+export const retrieveHandled = async (
   client: Synnax,
   id: resource.ID,
-): Promise<string> => (await clientOf(client, id).retrieve(id.key)).handle;
+): Promise<Handled> => {
+  const { name, handle } = await clientOf(client, id).retrieve(id.key);
+  return { name, handle };
+};
+
+/** Returns why the Core refused a handle, as an error whose message is a sentence. */
+export const handleRefusal = (error: unknown): Error => {
+  const cause = PathError.matchExact(error) ? error.error : error;
+  const { description = "" } = status.fromException(cause, "");
+  return new Error(strings.startSentence(description), { cause: error });
+};
 
 /**
  * Changes the handle of a record. The change is no undo entry of its document.
@@ -123,8 +142,6 @@ export const changeHandle = async (
       { unrecorded: true },
     );
   } catch (e) {
-    const cause = PathError.matchExact(e) ? e.error : e;
-    const { description = "" } = status.fromException(cause, "");
-    throw new Error(strings.startSentence(description), { cause: e });
+    throw handleRefusal(e);
   }
 };

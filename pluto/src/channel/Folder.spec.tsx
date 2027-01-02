@@ -36,7 +36,7 @@ describe("Channel.Folder", () => {
     render(<Channel.Folder channel={ch} />, {
       wrapper: await createAsyncSynnaxWrapper({ client }),
     });
-    const folder = screen.getByText(`${outer.name}.${inner.name}`, { exact: true });
+    const folder = screen.getByText(`${outer.handle}.${inner.handle}`, { exact: true });
     expect(folder.classList).toContain(FOLDER_CLASS);
   });
 
@@ -47,13 +47,13 @@ describe("Channel.Folder", () => {
     render(<Channel.Folder channel={ch} />, {
       wrapper: await createAsyncSynnaxWrapper({ client }),
     });
-    const shown = await screen.findByText(folder.name, { exact: true });
+    const shown = await screen.findByText(folder.handle, { exact: true });
     expect(shown.classList).toContain(FOLDER_CLASS);
   });
 
   it("should show nothing for a channel at the top", async () => {
     const [top] = await retrieveWithPaths((await newVirtualChannel(client)).key);
-    expect(top.path).toBe(top.name);
+    expect(top.path).toBe(top.handle);
     const { container } = render(<Channel.Folder channel={top} />, {
       wrapper: await createAsyncSynnaxWrapper({ client }),
     });

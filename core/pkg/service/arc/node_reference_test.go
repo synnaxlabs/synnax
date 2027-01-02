@@ -45,7 +45,7 @@ var _ = Describe("Channel reference of a node input", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		ch := channel.Channel{
-			Name:     "rb3_channel",
+			Handle:   "rb3_channel",
 			Virtual:  true,
 			DataType: telem.Float64T,
 		}

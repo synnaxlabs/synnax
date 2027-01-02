@@ -61,7 +61,10 @@ var _ = Describe("Check: writes by a subject that cannot read a calculation", fu
 		in, out := createVirtual(ctx), createVirtual(ctx)
 		setUp(
 			ctx,
-			calculation.Calculation{Output: out.Key(), Expression: "return " + in.Name},
+			calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return " + in.Handle,
+			},
 			out.Key(),
 		)
 	}

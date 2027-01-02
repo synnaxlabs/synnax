@@ -367,7 +367,7 @@ var _ = Describe("Import", func() {
 		ctx SpecContext,
 	) {
 		ch := channel.Channel{
-			Name:     "hidden_" + uuid.New().String()[:8],
+			Handle:   "hidden_" + uuid.New().String()[:8],
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -378,10 +378,10 @@ var _ = Describe("Import", func() {
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
 		files := newBundle("Hidden")
 		files["Metrics.json"] = []byte(`{"version":2,"type":"log","name":"Metrics",` +
-			`"channels":[{"channel":"` + ch.Name + `"}]}`)
+			`"channels":[{"channel":"` + ch.Handle + `"}]}`)
 		Expect(importBundle(importCtx(ctx, u), files)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("no channel is at %q", ch.Name)),
+			MatchError(ContainSubstring("no channel is at %q", ch.Handle)),
 			Not(MatchError(access.ErrDenied)),
 		))
 	})

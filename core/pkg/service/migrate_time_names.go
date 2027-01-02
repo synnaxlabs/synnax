@@ -96,11 +96,11 @@ func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
 	}
 	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
 	}
 	same := make(map[channel.Key]string, len(p.found))
 	for k := range p.found {
-		same[k] = p.channels[k].Name
+		same[k] = p.channels[k].Handle
 	}
 	p.names = channelv1.PathRename(texts, same)
 	return p, nil
@@ -195,7 +195,7 @@ func (p *timeNamePass) arcs(ctx context.Context, tx gorp.Tx) error {
 // calculations finds the channels of p.found in the expression of each calculation.
 func (p *timeNamePass) calculations(ctx context.Context) error {
 	for _, c := range p.calcs {
-		name := p.channels[c.Output].Name
+		name := p.channels[c.Output].Handle
 		if err := p.find(
 			ctx,
 			channel.ResourceID(c.Output),

@@ -768,8 +768,8 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		channels := []channel.Channel{
-			{Name: UniqueChannelName(), DataType: telem.Float32T},
-			{Name: UniqueChannelName(), DataType: telem.Float32T},
+			{Handle: UniqueChannelName(), DataType: telem.Float32T},
+			{Handle: UniqueChannelName(), DataType: telem.Float32T},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).CreateMany(ctx, &channels)
@@ -799,7 +799,7 @@ var _ = Describe("BindTo", func() {
 		}
 		Expect(hasData()).To(BeTrue())
 		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
-			Names:  []string{channels[0].Name, channels[1].Name},
+			Names:  []string{channels[0].Handle, channels[1].Handle},
 			Bounds: telem.TimeRangeMax,
 		}, nil)).To(Succeed())
 		Expect(hasData()).To(BeFalse())
@@ -809,7 +809,7 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		virtual := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -824,7 +824,7 @@ var _ = Describe("BindTo", func() {
 
 	It("Should delete a channel whose storage the Core holds", func(ctx SpecContext) {
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -842,7 +842,7 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		source := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -851,9 +851,9 @@ var _ = Describe("BindTo", func() {
 		})).To(Succeed())
 		var calc channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			c := calculation.Calculation{Expression: "return " + source.Name + " * 2"}
+			c := calculation.Calculation{Expression: "return " + source.Handle + " * 2"}
 			created, err := svc.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+				CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
 			if err == nil {
 				calc = created[0]
 			}
@@ -863,7 +863,7 @@ var _ = Describe("BindTo", func() {
 		Expect(status).To(Equal(http.StatusBadRequest))
 		Expect(decodeError(body)).To(MatchError(fmt.Sprintf(
 			"channel %q: cannot open iterator on virtual channel: unsupported: query",
-			source.Name,
+			source.Handle,
 		)))
 	})
 
@@ -871,7 +871,7 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		data := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -895,7 +895,7 @@ var _ = Describe("BindTo", func() {
 		// kind byte and a length, then the error payload.
 		Expect(len(body)).To(BeNumerically(">", 5))
 		Expect(decodeError(body[5:])).To(MatchError(SatisfyAll(
-			ContainSubstring(fmt.Sprintf("channel %q", data.Name)),
+			ContainSubstring(fmt.Sprintf("channel %q", data.Handle)),
 			ContainSubstring(fstestutil.ErrFault.Error()),
 		)))
 	})

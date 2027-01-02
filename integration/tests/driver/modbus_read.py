@@ -262,10 +262,10 @@ class ModbusReadValues(ModbusReadTaskCase):
         by_name.update({f"modbus_value_{v[0]}": v[-1] for v in SCALED_VALUES})
         by_name.update({f"modbus_value_{k}_raw": v for k, v in RAW_VALUES.items()})
         channels = self.client.channels.retrieve(self._channel_keys(self.tsk))
-        expected = {ch.key: by_name[ch.name] for ch in channels}
+        expected = {ch.key: by_name[ch.handle] for ch in channels}
         # A replacement could not take the name of a channel that still exists.
         scaled = {f"modbus_value_{v[0]}" for v in SCALED_VALUES}
-        types = {ch.name: ch.data_type for ch in channels if ch.name in scaled}
+        types = {ch.handle: ch.data_type for ch in channels if ch.handle in scaled}
         assert types == dict.fromkeys(scaled, FLOAT64), (
             f"The deploy should make each scaled channel a float64, got {types}"
         )
@@ -386,7 +386,7 @@ class ModbusReadString(ModbusReadTaskCase):
         assert self.tsk is not None
         by_name = {f"modbus_{v[0]}": v[-1] for v in STRING_VALUES}
         channels = self.client.channels.retrieve(self._channel_keys(self.tsk))
-        expected = {ch.key: by_name[ch.name] for ch in channels}
+        expected = {ch.key: by_name[ch.handle] for ch in channels}
         received: dict[int, object] = {}
         timer = sy.Timer()
         with self.client.open_streamer(list(expected)) as streamer, self.tsk.run():

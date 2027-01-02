@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import {
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -1400,8 +1401,8 @@ describe("Kafka Write form", () => {
       const [deployed] = await deployWrite(container, draft.key);
       const keys = boundChannels(deployed);
       const channels = await client.channels.retrieve(keys);
-      const prefix = `${channel.escapeInvalidName(dev.name)}_plant_pumps_Pump_1`;
-      expect(channels.map(({ name }) => name)).toEqual([
+      const prefix = handleOf(`${dev.name}_plant_pumps_Pump_1`);
+      expect(channels.map(({ handle }) => handle)).toEqual([
         `${prefix}_speed_cmd`,
         `${prefix}_open_cmd`,
       ]);
@@ -1430,7 +1431,7 @@ describe("Kafka Write form", () => {
       const deployed = await deployWrite(container, draft.key);
       const channels = await client.channels.retrieve(deployed.flatMap(boundChannels));
       const name = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1_speed_cmd`;
-      expect(channels.map((ch) => ch.name)).toEqual([name, `${name}_2`]);
+      expect(channels.map((ch) => ch.handle)).toEqual([name, `${name}_2`]);
     });
   });
 });

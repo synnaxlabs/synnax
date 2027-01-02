@@ -49,7 +49,7 @@ func oldDelete(
 		}
 	}
 	if len(req.Names) > 0 {
-		return svc.NewWriter(tx).DeleteManyByNames(ctx, req.Names, false)
+		return svc.NewWriter(tx).DeleteManyByHandles(ctx, req.Names, false)
 	}
 	return nil
 }
@@ -82,7 +82,7 @@ var _ = Describe("Delete by key and by name", func() {
 		data := createStored(ctx, telem.Float32T)
 		req := apichannel.DeleteRequest{
 			Keys:  channel.Keys{data.Key()},
-			Names: []string{index.Name},
+			Names: []string{index.Handle},
 		}
 		Expect(oldDelete(ctx, db, channelSvc, req)).To(Succeed())
 		subject := retriever(ctx, db, layer)
@@ -154,7 +154,7 @@ var _ = Describe("Delete by key and by name", func() {
 			}))
 			for range 2 {
 				over = channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.TimestampT,
 				}
 				Expect(limitedDB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -171,7 +171,7 @@ var _ = Describe("Delete by key and by name", func() {
 
 		It("Should delete a channel over the license limit by name as it did before",
 			func(ctx SpecContext) {
-				req := apichannel.DeleteRequest{Names: []string{over.Name}}
+				req := apichannel.DeleteRequest{Names: []string{over.Handle}}
 				Expect(oldDelete(ctx, limitedDB, limited.Channel, req)).To(Succeed())
 				subject := retriever(ctx, limitedDB, limited)
 				Expect(limitedDB.WithTx(ctx, func(tx gorp.Tx) error {

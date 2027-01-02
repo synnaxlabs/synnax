@@ -131,12 +131,21 @@ var _ = Describe("Broadcasts", func() {
 			acts := []text.Action{rename("Caption")}
 			Expect(apply(ctx, acts...)).To(Succeed())
 			frames := rec.Snapshot()
-			Expect(frames).To(ConsistOf(frame{
+			Expect(frames).To(HaveExactElements(frame{
 				Key:         s.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
 				ID:          frames[0].ID,
 				Actions:     acts,
+			}, frame{
+				Key: s.Key,
+				Seq: frames[1].Seq,
+				ID:  frames[1].ID,
+				Actions: []text.Action{
+					text.NewSetAction(
+						text.SetPayload{Path: []string{"handle"}, Value: "caption"},
+					),
+				},
 			}))
 		})
 

@@ -10,8 +10,6 @@
 package arc_test
 
 import (
-	"crypto/rand"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -22,18 +20,18 @@ import (
 )
 
 var _ = Describe("Check: the lists of an imported older Arc file", func() {
-	It("Should write in quotes the path of a channel that the text writes by a bare "+
+	It("Should write the path of a channel that the text writes by a bare "+
 		"name, and list the channel", func(ctx SpecContext) {
 		stand := MustSucceed(groupSvc.CreateOrRetrieve(
 			ctx,
-			"Stand "+rand.Text(),
+			uniqueFolder(),
 			resource.TypeChannel,
 		))
 		src, dst := channeltestutil.UniqueChannelName(), channeltestutil.UniqueChannelName()
 		top, nested := createNested(ctx, src, dst, stand.Key)
 		key := importOlderArc(ctx, "arc", "lists", src+" -> "+dst)
 		Expect(storedText(ctx, key)).
-			To(Equal(src + " -> '" + stand.Name + "." + dst + "'"))
+			To(Equal(src + " -> " + stand.Name + "." + dst))
 		// The compile after the create stores the lists of the stored text.
 		Eventually(ctx, func(g Gomega) {
 			var a arc.Arc

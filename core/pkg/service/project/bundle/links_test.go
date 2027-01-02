@@ -48,7 +48,7 @@ func createFolderChannel(ctx SpecContext, folder, name string) channel.Key {
 			return err
 		}
 		ch := channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    new(g.Key),
@@ -203,7 +203,7 @@ var _ = Describe("Channel links", func() {
 				return err
 			}
 			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name:     "pt_01",
+				Handle:   "pt_01",
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -310,7 +310,7 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 		if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
 			return group.Key{}, nil, err
 		}
-		chs := []channel.Channel{{Name: first}, {Name: second}}
+		chs := []channel.Channel{{Handle: first}, {Handle: second}}
 		for i := range chs {
 			chs[i].DataType, chs[i].Virtual, chs[i].Group = telem.Float32T, true, &g.Key
 		}
@@ -348,18 +348,20 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 		}
 	})
 
-	// remake renames the folder and its channels, then makes a new folder with the old
-	// name that holds new channels with the old names, and returns their keys.
+	// remake changes the handles of the folder and its channels, then makes a new
+	// folder with the old handle that holds new channels with the old handles, and
+	// returns their
+	// keys.
 	remake := func(ctx SpecContext, tx gorp.Tx) ([]channel.Key, error) {
 		if err := groupSvc.NewWriter(tx).
-			Rename(ctx, oldFolder, folder+"_old"); err != nil {
+			ChangeHandle(ctx, oldFolder, folder+"_old"); err != nil {
 			return nil, err
 		}
 		w := channelSvc.NewWriter(tx)
-		if err := w.Rename(ctx, oldFirst, first+"_old", false); err != nil {
+		if err := w.ChangeHandle(ctx, oldFirst, first+"_old", false); err != nil {
 			return nil, err
 		}
-		if err := w.Rename(ctx, oldSecond, second+"_old", false); err != nil {
+		if err := w.ChangeHandle(ctx, oldSecond, second+"_old", false); err != nil {
 			return nil, err
 		}
 		_, keys, err := createFolder(ctx, tx)

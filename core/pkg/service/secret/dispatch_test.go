@@ -143,13 +143,15 @@ var _ = Describe("Dispatch", func() {
 					return err
 				})).To(Succeed())
 				frames := rec.Snapshot()
-				Expect(frames).To(HaveLen(1))
+				Expect(frames).To(HaveLen(2))
 				changed := secret.NewValueChangedAction(secret.ValueChangedPayload{
 					Updated: e.retrieve(ctx, s.Base().Key).Base().Updated,
 				})
 				Expect(frames[0].Actions).To(Equal(
 					[]secret.Action{set("name", "After"), changed},
 				))
+				Expect(frames[1].Actions).
+					To(Equal([]secret.Action{set("handle", "after")}))
 				Expect(added).To(Equal([]secret.Action{changed}))
 			},
 		)
@@ -215,6 +217,11 @@ var _ = Describe("Dispatch", func() {
 				Seq:         frames[0].Seq,
 				ID:          frames[0].ID,
 				Actions:     []secret.Action{set("name", "After")},
+			}, {
+				Key:     s.Base().Key,
+				Seq:     frames[1].Seq,
+				ID:      frames[1].ID,
+				Actions: []secret.Action{set("handle", "after")},
 			}}))
 		},
 	)
@@ -225,7 +232,8 @@ var _ = Describe("Dispatch", func() {
 			return w.Rename(ctx, s.Base().Key, "After")
 		})).To(Succeed())
 		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
+		Expect(frames).To(HaveLen(2))
 		Expect(frames[0].Actions).To(Equal([]secret.Action{set("name", "After")}))
+		Expect(frames[1].Actions).To(Equal([]secret.Action{set("handle", "after")}))
 	})
 })

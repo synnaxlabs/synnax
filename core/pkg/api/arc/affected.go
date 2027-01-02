@@ -216,7 +216,8 @@ func (s *Service) affectedBy(
 		if c.Moves() && old != "" && next != "" &&
 			allowed(channel.ResourceID(c.Prev.Key())) {
 			res.UnitMoves = append(res.UnitMoves, UnitMove{
-				Channel: c.Prev.Key(), Name: c.Prev.Name, Old: old, New: next,
+				Channel: c.Prev.Key(), Name: channel.DisplayName(c.Prev),
+				Old: old, New: next,
 			})
 		}
 	}

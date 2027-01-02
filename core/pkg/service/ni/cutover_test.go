@@ -132,7 +132,7 @@ var _ = Describe("Cutover", func() {
 		chs := make([]channel.Channel, count)
 		for i := range chs {
 			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: dataType,
 				Virtual:  true,
 			}
@@ -888,7 +888,7 @@ var _ = Describe("Cutover", func() {
 				Where(channel.MatchKeys(key)).
 				Entry(&ch).
 				Exec(ctx, node.DB)).To(Succeed())
-			return ch.Name
+			return ch.Handle
 		}
 		stand := func(
 			_ context.Context, _ gorp.Tx, keys []uuid.UUID,

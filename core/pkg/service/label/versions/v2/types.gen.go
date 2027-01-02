@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
@@ -47,7 +47,7 @@ type Label struct {
 func (l Label) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", l.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
 	if l.Name != "" {
 		v.Ternary("name", !validatePattern1.MatchString(string(l.Name)), "Name must contain text and must not start or end with a space")

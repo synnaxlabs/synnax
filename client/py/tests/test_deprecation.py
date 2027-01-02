@@ -106,7 +106,7 @@ class TestPositionalArguments:
 
     def test_controller(self, client: sy.Synnax, virtual_channel: sy.Channel) -> None:
         cmd = client.channels.create(
-            name=f"{virtual_channel.name}_cmd",
+            name=f"{virtual_channel.handle}_cmd",
             virtual=True,
             data_type=sy.DataType.FLOAT64,
         )

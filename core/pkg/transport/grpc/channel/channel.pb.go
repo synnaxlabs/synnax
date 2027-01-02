@@ -32,11 +32,11 @@ const (
 )
 
 type CreateRequest struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	Channels             []*pb.Channel          `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
-	RetrieveIfNameExists bool                   `protobuf:"varint,2,opt,name=retrieve_if_name_exists,json=retrieveIfNameExists,proto3" json:"retrieve_if_name_exists,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Channels         []*pb.Channel          `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	RetrieveIfExists bool                   `protobuf:"varint,2,opt,name=retrieve_if_exists,json=retrieveIfExists,proto3" json:"retrieve_if_exists,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CreateRequest) Reset() {
@@ -76,9 +76,9 @@ func (x *CreateRequest) GetChannels() []*pb.Channel {
 	return nil
 }
 
-func (x *CreateRequest) GetRetrieveIfNameExists() bool {
+func (x *CreateRequest) GetRetrieveIfExists() bool {
 	if x != nil {
-		return x.RetrieveIfNameExists
+		return x.RetrieveIfExists
 	}
 	return false
 }
@@ -175,10 +175,10 @@ var File_core_pkg_transport_grpc_channel_channel_proto protoreflect.FileDescript
 
 const file_core_pkg_transport_grpc_channel_channel_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/transport/grpc/channel/channel.proto\x12\fgrpc.channel\x1a%core/pkg/api/channel/pb/channel.proto\"{\n" +
+	"-core/pkg/transport/grpc/channel/channel.proto\x12\fgrpc.channel\x1a%core/pkg/api/channel/pb/channel.proto\"r\n" +
 	"\rCreateRequest\x123\n" +
-	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x125\n" +
-	"\x17retrieve_if_name_exists\x18\x02 \x01(\bR\x14retrieveIfNameExists\"E\n" +
+	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x12,\n" +
+	"\x12retrieve_if_exists\x18\x02 \x01(\bR\x10retrieveIfExists\"E\n" +
 	"\x0eCreateResponse\x123\n" +
 	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\"\x82\x01\n" +
 	"\x0fRetrieveRequest\x129\n" +

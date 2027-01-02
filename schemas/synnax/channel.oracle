@@ -13,6 +13,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/control"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -110,10 +111,11 @@ AffectedProgram struct {
     @pb omit
 }
 
-Name = string {
+Handle = handle.Text {
     @doc value """
-        is a human-readable name for a channel. It can hold any visible text, but no '.'
-        and no invisible character. A name is unique in its group.
+        is the text that paths, Arc programs, files, and scripts name a channel by. It
+        holds letters, digits, and '_', and does not start with a digit. A handle is
+        unique in its folder, whatever its case.
     """
     @go output "core/pkg/service/channel"
 }
@@ -123,8 +125,8 @@ Tombstone struct {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name                 {
-        @doc value "is the name of the deleted channel."
+    handle  string               {
+        @doc value "is the handle of the deleted channel."
     }
     group   group.Key?           {
         @doc value "is the group of the deleted channel, if any."
@@ -161,10 +163,19 @@ Channel struct {
         @go name   "RawKey"
         @key
     }
-    name        Name                 {
-        @doc value    "is the human-readable channel name."
+    handle      Handle               {
+        @doc value    "names the channel in paths, Arc programs, files, and scripts."
         @index sorted
         @search
+    }
+    name        string = "" {
+        @doc value        """
+            is free text that people read in place of the handle. It can repeat, and
+            nothing names the channel by it. Empty shows the handle.
+        """
+        @index fallback   handle
+        @index sorted
+        @search secondary
     }
     data_type   telem.DataType       {
         @doc value "is the data type of samples stored in this channel."
@@ -225,10 +236,10 @@ Channel struct {
     action Move = patch.Move
 
     action Rename {
-        name Name
+        name string
 
         @doc value """
-            renames the channel.
+            changes the name of the channel. A handle that the old name gives follows.
         """
     }
 
@@ -283,19 +294,34 @@ APIChannel struct {
         """
         @key
     }
-    name        Name                  {
-        @doc value "is the human-readable channel name."
+    handle      handle.Text = "" {
+        @doc value           """
+            names the channel in paths, Arc programs, files, and scripts. In a create,
+            an empty handle asks the Core to make one from the name.
+        """
+        @validate max_length 128
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_]*)?$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
+    }
+    name        string = "" {
+        @doc value           """
+            is free text that people read in place of the handle. It can repeat, and
+            nothing names the channel by it. Empty shows the handle.
+        """
+        @pb number           20
+        @validate max_length 1024
     }
     leaseholder node.Key = 0 {
         @doc value """
             is the node that holds the lease for this channel. Mostly for internal use.
         """
+        @pb number 3
     }
     data_type   telem.DataType        {
         @doc value """
             is the data type of samples stored in this channel (e.g., float64, int32,
             timestamp).
         """
+        @pb number 4
     }
     virtual     bool = false {
         @cpp name  "is_virtual"
@@ -335,9 +361,9 @@ APIChannel struct {
     }
     path        string?               {
         @doc value """
-            is the names of the channel's folders from the top, then its name, joined by
-            '.'. It is filled only when a retrieve request asks for it, and only when
-            the caller can retrieve every folder on it.
+            is the handles of the channel's folders from the top, then its handle,
+            joined by '.'. It is filled only when a retrieve request asks for it, and
+            only when the caller can retrieve every folder on it.
         """
         @include
         @pb number 12
@@ -531,7 +557,7 @@ CountLimitedResponse struct {
 
 Where filter Channel {
     key
-    name
+    handle
     leaseholder filter.Set<node.Key> {
         @doc value """
             matches the channels that any of the given nodes holds the lease of.
@@ -547,8 +573,8 @@ Where filter Channel {
     }
     path        filter.Set<string>   {
         @doc value """
-            matches the channels at full paths: the names of the folders from the top,
-            then the channel's name, joined by '.'.
+            matches the channels at full paths: the handles of the folders from the top,
+            then the channel's handle, joined by '.'.
         """
         @go match  "MatchPaths"
     }
@@ -612,16 +638,17 @@ Where filter Channel {
         that a person reads.
     """
     @request project   project.Key """
-        is the project to read each path of the where in, and each name of a strict
+        is the project to read each path of the where in, and each handle of a strict
         where: from the top of the project and of the Global tier. An absent project
         reads them in every project. A project that does not exist fails as not found.
     """
     @request strict    """
-        looks up each key, name, and path of the where as the Core does: a name is the
-        channel of that name at the top level, and a missing one fails as not found. A
-        strict where holds only key, name, and path matches, at the top level or as the
-        branches of one or. A strict retrieve takes no search term, order, cursor, or
-        limit. A name or path at which several projects hold a channel fails.
+        looks up each key, handle, and path of the where as the Core does: a handle is
+        the channel of that handle at the top level, and a missing one fails as not
+        found. A strict where holds only key, handle, and path matches, at the top level
+        or as the branches of one or. A strict retrieve takes no search term, order,
+        cursor, or limit. A handle or path at which several projects hold a channel
+        fails.
     """
     @response type     APIChannel
 }

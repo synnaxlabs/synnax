@@ -147,7 +147,7 @@ func createBenchChannels(
 	keys := make([]channel.Key, n)
 	for i := range keys {
 		ch := channel.Channel{
-			Name:     fmt.Sprintf("pt_%s_%d", name, i),
+			Handle:   fmt.Sprintf("pt_%s_%d", name, i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    new(groups[i%benchGroups].Key),

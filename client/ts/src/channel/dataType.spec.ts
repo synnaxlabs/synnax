@@ -59,7 +59,9 @@ describe("data type", () => {
         ch.key,
         channel.set({ path: ["data_type"], value: DataType.STRING.toString() }),
       ),
-    ).rejects.toThrow(`cannot change the data type of calculated channel "${ch.name}"`);
+    ).rejects.toThrow(
+      `cannot change the data type of calculated channel "${ch.handle}"`,
+    );
     expect((await client.channels.retrieve(ch.key)).dataType).toEqual(ch.dataType);
   });
 });

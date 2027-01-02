@@ -96,7 +96,7 @@ var _ = Describe("Projects", Ordered, func() {
 	}
 	channelIn := func(ctx SpecContext, g group.Group, name string) channel.Channel {
 		GinkgoHelper()
-		return store(ctx, channel.Channel{Name: name, Group: &g.Key})
+		return store(ctx, channel.Channel{Handle: name, Group: &g.Key})
 	}
 	channelAt := func(
 		ctx SpecContext,
@@ -104,7 +104,7 @@ var _ = Describe("Projects", Ordered, func() {
 		name string,
 	) channel.Channel {
 		GinkgoHelper()
-		return store(ctx, channel.Channel{Name: name, Project: p})
+		return store(ctx, channel.Channel{Handle: name, Project: p})
 	}
 	stored := func(ctx SpecContext, k channel.Key) channel.Channel {
 		GinkgoHelper()
@@ -152,7 +152,7 @@ var _ = Describe("Projects", Ordered, func() {
 			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName(), Group: &g.Key},
+				channel.Channel{Handle: UniqueChannelName(), Group: &g.Key},
 			)
 			return err
 		})).To(Succeed())
@@ -239,7 +239,7 @@ var _ = Describe("Projects", Ordered, func() {
 				_, err := svc.Apply(
 					ctx,
 					tx,
-					svc.RenameGroup(mine.Key, next),
+					svc.ChangeGroupHandle(mine.Key, next),
 					nil,
 					impact.ApplyOptions{},
 				)
@@ -272,7 +272,7 @@ var _ = Describe("Projects", Ordered, func() {
 			_, err := svc.Apply(
 				ctx,
 				tx,
-				svc.RenameGroup(top.Key, next),
+				svc.ChangeGroupHandle(top.Key, next),
 				nil,
 				impact.ApplyOptions{},
 			)
@@ -295,7 +295,7 @@ var _ = Describe("Projects", Ordered, func() {
 			c := calculationIn(ctx, mine, path)
 			d := calculationIn(ctx, theirs, path)
 			next := UniqueChannelName()
-			rename := svc.RenameGroup(mine.Key, next)
+			rename := svc.ChangeGroupHandle(mine.Key, next)
 			var pass *tree.TextPass
 			if prepared {
 				pass = MustSucceed(svc.Prepare(ctx, rename))
@@ -411,7 +411,7 @@ var _ = Describe("Projects", Ordered, func() {
 	) {
 		folder := folderAt(ctx, stand3, UniqueChannelName())
 		input := channelIn(ctx, folder, UniqueChannelName())
-		calc := calculationIn(ctx, folder, folder.Name+"."+input.Name)
+		calc := calculationIn(ctx, folder, folder.Name+"."+input.Handle)
 		to := folderAt(ctx, stand4, UniqueChannelName())
 		keys := []channel.Key{input.Key(), calc.Output}
 		move := svc.Move(keys, &to.Key)
@@ -421,7 +421,7 @@ var _ = Describe("Projects", Ordered, func() {
 			return err
 		})).To(Succeed())
 		Expect(expression(ctx, calc.Key)).
-			To(Equal("return " + to.Name + "." + input.Name))
+			To(Equal("return " + to.Name + "." + input.Handle))
 	})
 
 	It("Should keep a folder that moves to the top in its project", func(
@@ -430,12 +430,12 @@ var _ = Describe("Projects", Ordered, func() {
 		outer := folderAt(ctx, stand3, UniqueChannelName())
 		inner := folderIn(ctx, outer, UniqueChannelName())
 		ch := channelIn(ctx, inner, UniqueChannelName())
-		a := arcOf(ctx, stand3, outer.Name+"."+inner.Name+"."+ch.Name)
+		a := arcOf(ctx, stand3, outer.Name+"."+inner.Name+"."+ch.Handle)
 		moveFolders(ctx, nil, inner.Key)
 		Expect(MustSucceed(group.TopParent(ctx, db, inner.Key))).
 			To(HaveValue(Equal(project.ResourceID(*stand3))))
 		Expect(stored(ctx, ch.Key()).Project).To(Equal(stand3))
-		Expect(arcText(ctx, a)).To(Equal(fn(inner.Name + "." + ch.Name)))
+		Expect(arcText(ctx, a)).To(Equal(fn(inner.Name + "." + ch.Handle)))
 	})
 
 	It("Should move the members of an ungrouped folder to the top of its project", func(
@@ -443,7 +443,7 @@ var _ = Describe("Projects", Ordered, func() {
 	) {
 		g := folderAt(ctx, stand3, UniqueChannelName())
 		ch := channelIn(ctx, g, UniqueChannelName())
-		a := arcOf(ctx, stand3, g.Name+"."+ch.Name)
+		a := arcOf(ctx, stand3, g.Name+"."+ch.Handle)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.ApplyUngroup(ctx, tx, []group.Key{g.Key}, nil, nil, "")
 			return err
@@ -451,7 +451,7 @@ var _ = Describe("Projects", Ordered, func() {
 		moved := stored(ctx, ch.Key())
 		Expect(moved.Group).To(BeNil())
 		Expect(moved.Project).To(Equal(stand3))
-		Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+		Expect(arcText(ctx, a)).To(Equal(fn(ch.Handle)))
 	})
 
 	It("Should move the members of each folder of one ungroup to the parent of that "+
@@ -485,13 +485,13 @@ var _ = Describe("Projects", Ordered, func() {
 	) {
 		g := folderAt(ctx, nil, UniqueChannelName())
 		ch := channelIn(ctx, g, UniqueChannelName())
-		path := g.Name + "." + ch.Name
+		path := g.Name + "." + ch.Handle
 		wide, mine := arcOf(ctx, nil, path), arcOf(ctx, stand3, path)
 		dispatch(ctx, ch.Key(), setProject(stand3))
 		moved := stored(ctx, ch.Key())
 		Expect(moved.Group).To(BeNil())
 		Expect(moved.Project).To(Equal(stand3))
-		Expect(arcText(ctx, mine)).To(Equal(fn(ch.Name)))
+		Expect(arcText(ctx, mine)).To(Equal(fn(ch.Handle)))
 		Expect(arcText(ctx, wide)).To(Equal(fn(path)))
 	})
 
@@ -516,7 +516,7 @@ var _ = Describe("Projects", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, deleted.Key(), false)
 			})).To(Succeed())
-			live := channelAt(ctx, from(), deleted.Name)
+			live := channelAt(ctx, from(), deleted.Handle)
 			dispatch(ctx, live.Key(), setProject(to()))
 			var healed schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
@@ -597,7 +597,7 @@ var _ = Describe("Projects", Ordered, func() {
 				sub := folderIn(ctx, g, UniqueChannelName())
 				inner := channelIn(ctx, g, UniqueChannelName())
 				deep := channelIn(ctx, sub, UniqueChannelName())
-				reader := arcOf(ctx, stand3, g.Name+"."+sub.Name+"."+deep.Name)
+				reader := arcOf(ctx, stand3, g.Name+"."+sub.Name+"."+deep.Handle)
 				source := arcText(ctx, reader)
 				for _, to := range []*project.Key{nil, stand3} {
 					planned := MustSucceed(apply(ctx, svc.MoveToTier(
@@ -630,14 +630,14 @@ var _ = Describe("Projects", Ordered, func() {
 		) {
 			g := folderAt(ctx, stand3, UniqueChannelName())
 			ch := channelIn(ctx, g, UniqueChannelName())
-			a := arcOf(ctx, stand3, g.Name+"."+ch.Name)
+			a := arcOf(ctx, stand3, g.Name+"."+ch.Handle)
 			planned := MustSucceed(apply(
 				ctx, svc.MoveToTier([]channel.Key{ch.Key()}, nil, nil),
 			))
 			Expect(planned.Entries).To(Equal(
 				[]impact.Entry{updateText(arc.ResourceID(a))},
 			))
-			Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn(ch.Handle)))
 		})
 
 		It("Should move a calculation with the channel that it reads", func(
@@ -645,7 +645,7 @@ var _ = Describe("Projects", Ordered, func() {
 		) {
 			input := channelAt(ctx, stand3, UniqueChannelName())
 			g := folderAt(ctx, stand3, UniqueChannelName())
-			calc := calculationIn(ctx, g, input.Name)
+			calc := calculationIn(ctx, g, input.Handle)
 			MustSucceed(apply(ctx, svc.MoveToTier(
 				[]channel.Key{input.Key()}, []group.Key{g.Key}, nil,
 			)))
@@ -711,11 +711,11 @@ var _ = Describe("Projects", Ordered, func() {
 				if inFolder {
 					g := folderAt(ctx, *from, UniqueChannelName())
 					ch = channelIn(ctx, g, UniqueChannelName())
-					path = g.Name + "." + ch.Name
+					path = g.Name + "." + ch.Handle
 					groups = []group.Key{g.Key}
 				} else {
 					ch = channelAt(ctx, *from, UniqueChannelName())
-					path = ch.Name
+					path = ch.Handle
 					keys = []channel.Key{ch.Key()}
 				}
 				read(ctx, ch, path)
@@ -744,7 +744,7 @@ var _ = Describe("Projects", Ordered, func() {
 		) {
 			input := channelAt(ctx, stand3, UniqueChannelName())
 			g := folderAt(ctx, stand3, UniqueChannelName())
-			calc := calculationIn(ctx, g, input.Name)
+			calc := calculationIn(ctx, g, input.Handle)
 			_, err := apply(ctx, svc.MoveToTier(nil, []group.Key{g.Key}, nil))
 			Expect(MustBeOK(errors.AsType[gorp.OwnerError](err)).Links).To(HaveLen(1))
 			Expect(stored(ctx, calc.Output).Project).To(Equal(stand3))
@@ -756,7 +756,7 @@ var _ = Describe("Projects", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 			})).To(Succeed())
-			live := channelAt(ctx, stand3, dead.Name)
+			live := channelAt(ctx, stand3, dead.Handle)
 			planned := MustSucceed(apply(
 				ctx, svc.MoveToTier([]channel.Key{live.Key()}, nil, nil),
 			))
@@ -794,12 +794,12 @@ var _ = Describe("Projects", Ordered, func() {
 
 		It("Should refuse a channel and a folder of one name", func(ctx SpecContext) {
 			ch := channelAt(ctx, stand3, UniqueChannelName())
-			g := folderAt(ctx, stand4, ch.Name)
+			g := folderAt(ctx, stand4, ch.Handle)
 			// Neither name is taken in the project that both move to.
-			to := createProject(ctx, "stand_"+ch.Name)
+			to := createProject(ctx, "stand_"+ch.Handle)
 			move := svc.MoveToTier([]channel.Key{ch.Key()}, []group.Key{g.Key}, to)
 			refused := MatchError(
-				"name: a channel named " + ch.Name + " already exists",
+				"handle: a channel with the handle " + ch.Handle + " already exists",
 			)
 			Expect(svc.Plan(ctx, db, move, nil, impact.PlanOptions{})).
 				Error().To(refused)
@@ -823,7 +823,7 @@ var _ = Describe("Projects", Ordered, func() {
 	) {
 		ch := channelAt(ctx, stand3, UniqueChannelName())
 		next := UniqueChannelName()
-		rename := svc.Rename(ch.Key(), next)
+		rename := svc.ChangeHandle(ch.Key(), next)
 		planned := MustSucceed(svc.Plan(ctx, db, rename, nil, impact.PlanOptions{}))
 		dispatch(ctx, ch.Key(), setProject(stand4))
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -840,9 +840,9 @@ var _ = Describe("Projects", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := channelAt(ctx, stand3, UniqueChannelName())
-		a := arcOf(ctx, stand3, ch.Name)
+		a := arcOf(ctx, stand3, ch.Handle)
 		next := UniqueChannelName()
-		rename := svc.Rename(ch.Key(), next)
+		rename := svc.ChangeHandle(ch.Key(), next)
 		pass := MustSucceed(svc.Prepare(ctx, rename))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Arc.NewWriter(tx).Apply(ctx, a, arc.NewSetAction(
@@ -853,6 +853,6 @@ var _ = Describe("Projects", Ordered, func() {
 			_, err := svc.Apply(ctx, tx, rename, pass, impact.ApplyOptions{})
 			return err
 		})).To(Succeed())
-		Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+		Expect(arcText(ctx, a)).To(Equal(fn(ch.Handle)))
 	})
 })

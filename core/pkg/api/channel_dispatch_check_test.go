@@ -32,7 +32,7 @@ var _ = Describe("Channel dispatch text checks", func() {
 	createData := func(ctx SpecContext, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    g,
@@ -65,7 +65,9 @@ var _ = Describe("Channel dispatch text checks", func() {
 		return apichannel.DispatchRequest{
 			Key: key,
 			Actions: []channel.Action{
-				channel.NewRenameAction(channel.RenamePayload{Name: name}),
+				channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: name},
+				),
 			},
 		}
 	}
@@ -87,7 +89,7 @@ var _ = Describe("Channel dispatch text checks", func() {
 	It("Should edit the Arc text through two renames of one channel in one batch",
 		func(ctx SpecContext) {
 			ch := createData(ctx, nil)
-			key := createArc(ctx, fn(ch.Name))
+			key := createArc(ctx, fn(ch.Handle))
 			middle, last := UniqueChannelName(), UniqueChannelName()
 			Expect(batch(rename(ch.Key(), middle), rename(ch.Key(), last))).
 				To(Succeed())
@@ -98,13 +100,13 @@ var _ = Describe("Channel dispatch text checks", func() {
 	It("Should swap the names in the Arc text when one batch swaps two channel names",
 		func(ctx SpecContext) {
 			a, b := createData(ctx, nil), createData(ctx, nil)
-			key := createArc(ctx, fn(a.Name+" - "+b.Name))
+			key := createArc(ctx, fn(a.Handle+" - "+b.Handle))
 			Expect(batch(
 				rename(a.Key(), UniqueChannelName()),
-				rename(b.Key(), a.Name),
-				rename(a.Key(), b.Name),
+				rename(b.Key(), a.Handle),
+				rename(a.Key(), b.Handle),
 			)).To(Succeed())
-			Expect(arcText(ctx, key)).To(Equal(fn(b.Name + " - " + a.Name)))
+			Expect(arcText(ctx, key)).To(Equal(fn(b.Handle + " - " + a.Handle)))
 		},
 	)
 
@@ -122,13 +124,13 @@ var _ = Describe("Channel dispatch text checks", func() {
 		}
 		x := createData(ctx, g)
 		calc := calculation.Calculation{
-			Expression: "return " + ref(x.Name) + " + " + ref(x.Name),
+			Expression: "return " + ref(x.Handle) + " + " + ref(x.Handle),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName()},
+				channel.Channel{Handle: UniqueChannelName()},
 			)
 			return err
 		})).To(Succeed())

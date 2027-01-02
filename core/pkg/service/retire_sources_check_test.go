@@ -98,7 +98,7 @@ func (s *sourceStore) createChannels(
 	w := old.Channel.NewWriter(tx)
 	for g := range s.times {
 		s.times[g] = channel.Channel{
-			Name:     fmt.Sprintf("time_%d", g),
+			Handle:   fmt.Sprintf("time_%d", g),
 			DataType: telem.TimestampT,
 		}
 		if err := w.Create(ctx, &s.times[g]); err != nil {
@@ -111,7 +111,7 @@ func (s *sourceStore) createChannels(
 			index = s.times[1].Key()
 		}
 		s.datas[g] = channel.Channel{
-			Name:     fmt.Sprintf("data_%d", g),
+			Handle:   fmt.Sprintf("data_%d", g),
 			DataType: telem.Float32T,
 		}
 		if err := w.Create(ctx, &s.datas[g]); err != nil {
@@ -286,11 +286,11 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(got.Channels).To(HaveLen(len(stamps)))
 			for g := range stamps {
-				kept := at(ctx, l, n, s.times[g].Name).Key()
+				kept := at(ctx, l, n, s.times[g].Handle).Key()
 				Expect(got.Channels[g].Channel).To(Equal(kept))
 				Expect(calculationOf(ctx, n, l.Calculation, kept).Expression).
-					To(Equal("return time.of(" + s.datas[g].Name + ")"))
-				Expect(readTimes(ctx, l, kept)).To(Equal(stamps[g]), s.times[g].Name)
+					To(Equal("return time.of(" + s.datas[g].Handle + ")"))
+				Expect(readTimes(ctx, l, kept)).To(Equal(stamps[g]), s.times[g].Handle)
 			}
 		},
 		Entry("in a packed part", 3, "<="),
@@ -303,10 +303,10 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 		stamps := [][]telem.TimeStamp{stampsOf(0, 3), stampsOf(1, 3)}
 		s := writeSourceStore(ctx, true, stamps...)
 		l, n := s.open(ctx)
-		stays := at(ctx, l, n, s.times[0].Name)
+		stays := at(ctx, l, n, s.times[0].Handle)
 		Expect(stays.Key()).To(Equal(s.times[0].Key()))
 		Expect(readTimes(ctx, l, stays.Key())).To(Equal(stamps[0]))
-		kept := at(ctx, l, n, s.times[1].Name).Key()
+		kept := at(ctx, l, n, s.times[1].Handle).Key()
 		Expect(calculationOf(ctx, n, l.Calculation, kept).Expression).
 			To(Equal("return time.of(data_1)"))
 		Expect(readTimes(ctx, l, kept)).To(Equal(stamps[1]))
@@ -331,7 +331,7 @@ func oldDirectory(
 	size := uint32(ch.DataType.Density())
 	key := oldlayout.Key{
 		Channel: oldlayout.Channel{
-			Name:     ch.Name,
+			Name:     ch.Handle,
 			DataType: ch.DataType,
 			Key:      uint32(ch.Key()),
 			Index:    uint32(index),

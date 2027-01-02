@@ -368,7 +368,7 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
         const auto bind = [&by_key](auto &outputs) {
             for (auto &out: outputs) {
                 const auto &ch = by_key.at(out.channel);
-                out.name = ch.name;
+                out.name = synnax::channel::display_name(ch);
                 out.unit = common::unit_of(ch);
             }
         };

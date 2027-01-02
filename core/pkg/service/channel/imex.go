@@ -100,19 +100,19 @@ func (s *Service) Lift(
 }
 
 // decode decodes env into a Channel that has the unit of the file as the Core stores
-// it.
+// it. The name in a file is the handle, which text and files find a channel by.
 func decode(ctx context.Context, env imex.Envelope) (Channel, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
 		return Channel{}, err
 	}
+	c.Handle, c.Name = c.Name, ""
 	return LabelUnit(c, UnlabeledUnit, c.UnitText())
 }
 
 func (s *Service) envelopeOf(c Channel) (imex.Envelope, error) {
-	env := imex.Envelope{
-		Version: versions.Latest, Type: string(s.Type()), Name: c.Name,
-	}
+	c.Name = c.Handle
+	env := imex.Envelope{Version: versions.Latest, Type: string(s.Type()), Name: c.Name}
 	if err := env.Encode(
 		file{Channel: c, Unit: c.UnitText()}, "group", "project", "units",
 	); err != nil {
@@ -152,13 +152,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			err = w.Create(ctx, &c)
 		}
 		if err != nil {
-			return resource.ID{}, WithoutPosition(err)
+			return resource.ID{}, InFile(err)
 		}
 		return c.ResourceID(), nil
 	}, nil
 }
 
-// update writes the name, the place, the description, the unit, and the data type of
+// update writes the handle, the place, the description, the unit, and the data type of
 // next to the stored channel id, and returns its key. It sends only what differs.
 func (w Writer) update(
 	ctx context.Context,
@@ -197,12 +197,15 @@ func (w Writer) update(
 	return key, nil
 }
 
-// changes returns the actions that give prev the name, the place, the description, and
-// the unit of next.
+// changes returns the actions that give prev the handle, the place, the description,
+// and
+// the unit of next. The name stays, since a file does not hold it.
 func changes(prev, next Channel) []Action {
 	var acts []Action
-	if normalizeName(next.Name) != prev.Name {
-		acts = append(acts, NewRenameAction(RenamePayload{Name: next.Name}))
+	if next.Handle != prev.Handle {
+		acts = append(acts, newSetAction(patch.Set{
+			Path: []string{"handle"}, Value: next.Handle,
+		}))
 	}
 	if !sameGroup(prev.Group, next.Group) {
 		acts = append(acts, newSetAction(patch.Set{

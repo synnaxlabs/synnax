@@ -39,20 +39,24 @@ import (
 var _ = Describe("Groups", func() {
 	create := func(ctx context.Context, ch *channel.Channel) {
 		GinkgoHelper()
-		ch.Name += "_" + uuid.New().String()[:8]
+		ch.Handle += "_" + uuid.New().String()[:8]
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, ch)
 		})).To(Succeed())
 	}
 	newStored := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: "group_out", DataType: telem.Uint8T}
+		ch := channel.Channel{Handle: "group_out", DataType: telem.Uint8T}
 		create(ctx, &ch)
 		return ch
 	}
 	newVirtual := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: "group_src", Virtual: true, DataType: telem.Uint8T}
+		ch := channel.Channel{
+			Handle:   "group_src",
+			Virtual:  true,
+			DataType: telem.Uint8T,
+		}
 		create(ctx, &ch)
 		return ch
 	}
@@ -62,7 +66,7 @@ var _ = Describe("Groups", func() {
 		GinkgoHelper()
 		pairs := make([]string, 0, 2*len(names))
 		for name, ch := range names {
-			pairs = append(pairs, name, ch.Name)
+			pairs = append(pairs, name, ch.Handle)
 		}
 		prog := arc.Text{Raw: strings.NewReplacer(pairs...).Replace(raw)}
 		factory := MustSucceed(arctask.NewFactory(arctask.FactoryConfig{

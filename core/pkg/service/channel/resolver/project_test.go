@@ -59,7 +59,7 @@ var _ = Describe("Readers in projects", Ordered, func() {
 			if p != nil {
 				g.Parent = new(project.ResourceID(*p))
 			}
-			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+			ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
 					return err
@@ -102,15 +102,15 @@ var _ = Describe("Readers in projects", Ordered, func() {
 		ctx SpecContext,
 	) {
 		top := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Project:  stand3,
 		}
 		Create(ctx, db, svc, &top)
-		Expect(resolver.New(svc, db, stand3).Resolve(ctx, top.Name)).To(id(top))
+		Expect(resolver.New(svc, db, stand3).Resolve(ctx, top.Handle)).To(id(top))
 		for _, reader := range []*project.Key{nil, stand4} {
-			Expect(resolver.New(svc, db, reader).Resolve(ctx, top.Name)).Error().
+			Expect(resolver.New(svc, db, reader).Resolve(ctx, top.Handle)).Error().
 				To(MatchError(query.ErrNotFound))
 		}
 	})
@@ -131,7 +131,7 @@ var _ = Describe("Readers in projects", Ordered, func() {
 			want, not types.GomegaMatcher,
 		) {
 			GinkgoHelper()
-			found := MustSucceed(resolver.New(svc, db, reader).Search(ctx, at3.Name))
+			found := MustSucceed(resolver.New(svc, db, reader).Search(ctx, at3.Handle))
 			g.Expect(found).To(want)
 			g.Expect(found).ToNot(not)
 		}

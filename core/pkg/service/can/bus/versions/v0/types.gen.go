@@ -30,7 +30,7 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
 
-var validatePattern1 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern1 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 var validatePattern2 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
@@ -437,7 +437,7 @@ func (b *Bus) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (b Bus) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", b.Handle, 63)
-	v.Ternary("handle", !validatePattern1.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern1.MatchString(string(b.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", b.Rack)
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {

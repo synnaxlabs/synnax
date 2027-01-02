@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -511,7 +511,7 @@ describe("ChangeSource", () => {
     await pickPort(ch.name, /^AIN3$/);
     await press(/^Change and deploy$/);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    const reason = `again. Channel ${text.name} holds string`;
+    const reason = `again. Channel ${text.handle} holds string`;
     expect(notices()).toMatchObject([
       {
         variant: "error",

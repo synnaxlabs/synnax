@@ -54,7 +54,7 @@ var _ = Describe("Symbol save", func() {
 		})).To(Succeed())
 		// The command binding links the schematic to a channel that must exist.
 		vent := channel.Channel{
-			Name:     "vent_" + sym.Key.String()[:8],
+			Handle:   "vent_" + sym.Key.String()[:8],
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

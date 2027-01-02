@@ -286,7 +286,7 @@ describe("StreamMultiChannelLog", () => {
     await expect.poll(() => statuses.length, POLL).toBe(1);
     expect(statuses[0]).toMatchObject({
       variant: "warning",
-      name: core.data[0].name,
+      name: core.data[0].handle,
       message: "Dropped log samples with no time",
       description:
         "The times of these samples did not arrive. Check that what writes to this " +
@@ -1860,7 +1860,10 @@ describe("StreamMultiChannelLog with a Core", () => {
       newStoredChannel(admin),
       newStoredChannel(admin),
     ]);
-    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
+    const output = await newCalculatedChannel(
+      admin,
+      `return ${a.handle} + ${b.handle}`,
+    );
     const start = TimeStamp.now().sub(TimeSpan.seconds(100));
     const writer = await admin.openWriter([a.key, b.key]);
     closers.push(async () => await writer.close());
@@ -1900,7 +1903,10 @@ describe("StreamMultiChannelLog with a Core", () => {
       newStoredChannel(admin),
       newStoredChannel(admin),
     ]);
-    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
+    const output = await newCalculatedChannel(
+      admin,
+      `return ${a.handle} + ${b.handle}`,
+    );
     const samples = Array.from({ length: PAGE + 1_500 }, (_, i) => i);
     const start = TimeStamp.now().sub(TimeSpan.seconds(2 * samples.length));
     const stamps = samples.map((i) => start.add(TimeSpan.seconds(i)));
@@ -1926,7 +1932,7 @@ describe("StreamMultiChannelLog with a Core", () => {
 
   it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
     const data = await newStoredChannel(admin);
-    const output = await newCalculatedChannel(admin, `return ${data.name} * 2`);
+    const output = await newCalculatedChannel(admin, `return ${data.handle} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await admin.write(start, { time: stamps, [data.key]: [1, 2, 3] });

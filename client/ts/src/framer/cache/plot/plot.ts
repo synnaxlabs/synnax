@@ -517,7 +517,7 @@ export class Plot {
         if (this.closed) return;
         if (payload.virtual && !payload.calculated)
           throw new ValidationError(
-            `virtual channel ${payload.name} has no samples to draw`,
+            `virtual channel ${payload.handle} has no samples to draw`,
           );
         this.props.store.setChannel(payload);
         this.resolved = true;

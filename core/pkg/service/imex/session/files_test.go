@@ -260,7 +260,12 @@ func (d folders) key(ctx SpecContext, at string) *group.Key {
 	var stored []group.Group
 	Expect(d.Group.NewRetrieve().Entries(&stored).Exec(ctx, d.db)).To(Succeed())
 	same, ok := lo.Find(stored, func(s group.Group) bool {
-		return s.Name == g.Name && s.Scope == g.Scope &&
+		// A path names a folder of channels by its handle.
+		same := s.Name == g.Name
+		if g.Scope == resource.TypeChannel {
+			same = s.Handle == g.Name
+		}
+		return same && s.Scope == g.Scope &&
 			lo.FromPtr(s.Parent) == lo.FromPtr(g.Parent)
 	})
 	if !ok {

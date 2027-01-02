@@ -33,11 +33,11 @@ var _ = Describe("Reference changes at open", func() {
 	It("Should send the open ack before any reference change", func(ctx SpecContext) {
 		var references channel.Channel
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames("sy_reference_change")).
+			Where(channel.MatchHandles("sy_reference_change")).
 			Entry(&references).
 			Exec(ctx, db)).To(Succeed())
 		shown := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

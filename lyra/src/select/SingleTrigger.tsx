@@ -67,6 +67,8 @@ export interface SingleTriggerProps extends Omit<
   clearable?: boolean;
   /** Chooses an icon from the selected entry, overriding `icon`. */
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
+  /** Returns the text that names the selected entry. Defaults to its `name`. */
+  getName?: (entry: unknown) => string | undefined;
   /** Renders the drag preview of the selected entry. Defaults to its icon and name. */
   renderHaulPreview?: (entry: unknown) => ReactNode;
   /**
@@ -118,6 +120,7 @@ export const SingleTrigger = <K extends record.Key>({
   hideCaret = false,
   variant: triggerVariant = "outlined",
   renderIcon,
+  getName,
   renderHaulPreview,
   canDrop: canDropProp,
   onDrop,
@@ -141,7 +144,8 @@ export const SingleTrigger = <K extends record.Key>({
   const fixed = useIsFixed(selected);
   const fixedText = useText(selected);
   const item = List.useItem<K, SingleTriggerEntry<K>>(selected);
-  const { name, icon } = item ?? {};
+  const { icon } = item ?? {};
+  const name = getName?.(item) ?? item?.name;
   const resolvedIcon = renderIcon?.(item) ?? icon ?? baseIcon;
   const endContent = iconOnly ? undefined : renderEndContent?.(item);
   const canDrop: Haul.CanDrop = (hauled) => {

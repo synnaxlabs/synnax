@@ -85,9 +85,6 @@ func serviceConfig(
 	GinkgoHelper()
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB: db,
-		NameRules: map[resource.Type]group.NameRule{
-			resource.TypeChannel: channel.CheckFolderName,
-		},
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -198,8 +195,8 @@ func (x fixture) createMany(ctx context.Context, channels ...channel.Channel) er
 	})
 }
 
-// createIn creates a virtual channel named name in the folder g, or at the top level
-// when g is nil.
+// createIn creates a virtual channel with the handle name in the folder g, or at the
+// top level when g is nil.
 func (x fixture) createIn(
 	ctx context.Context,
 	name string,
@@ -213,7 +210,7 @@ func (x fixture) createIn(
 
 func (x fixture) rename(ctx context.Context, k channel.Key, name string) error {
 	return x.write(ctx, func(w channel.Writer) error {
-		return w.Rename(ctx, k, name, false)
+		return w.ChangeHandle(ctx, k, name, false)
 	})
 }
 
@@ -246,7 +243,25 @@ func (x fixture) tryFolder(
 	name string,
 	parent *group.Key,
 ) (group.Group, error) {
-	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	return x.createFolder(ctx, group.Group{Name: name}, parent)
+}
+
+// tryHandle creates a channel folder as tryFolder does, with the handle given, so that
+// a taken handle fails.
+func (x fixture) tryHandle(
+	ctx context.Context,
+	handle string,
+	parent *group.Key,
+) (group.Group, error) {
+	return x.createFolder(ctx, group.Group{Name: handle, Handle: handle}, parent)
+}
+
+func (x fixture) createFolder(
+	ctx context.Context,
+	g group.Group,
+	parent *group.Key,
+) (group.Group, error) {
+	g.Scope = resource.TypeChannel
 	if parent != nil {
 		g.Parent = new(group.ResourceID(*parent))
 	}
@@ -303,34 +318,34 @@ func (x fixture) keysAt(
 	return channel.KeysFromChannels(chs)
 }
 
-// virtualIn returns a virtual channel named name in the folder g.
+// virtualIn returns a virtual channel with the handle name in the folder g.
 func virtualIn(name string, g *group.Key) channel.Channel {
 	return channel.Channel{
-		Name:     name,
+		Handle:   name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 		Group:    g,
 	}
 }
 
-// takenText returns the text of the error for a name that holder, "channel" or "group",
-// has in the folder g.
+// takenText returns the text of the error for a handle that holder, "channel" or
+// "group", has in the folder g.
 func takenText(holder, name string, g *group.Key) string {
-	text := "a " + holder + " named " + name + " already exists"
+	text := "a " + holder + " with the handle " + name + " already exists"
 	if g != nil {
 		text += " in the same group"
 	}
 	return text
 }
 
-// refusedAt matches a validation error on the name at position i of a request.
+// refusedAt matches a validation error on the handle at position i of a request.
 func refusedAt(i int) OmegaMatcher {
 	return SatisfyAll(
 		MatchError(validate.ErrValidation),
 		WithTransform(func(err error) []string {
 			pathErr, _ := errors.AsType[validate.PathError](err)
 			return pathErr.Path
-		}, Equal([]string{strconv.Itoa(i), "name"})),
+		}, Equal([]string{strconv.Itoa(i), "handle"})),
 	)
 }
 
@@ -365,7 +380,7 @@ func createTyped(
 	dt telem.DataType,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: channeltestutil.UniqueChannelName(), DataType: dt}
+	ch := channel.Channel{Handle: channeltestutil.UniqueChannelName(), DataType: dt}
 	channeltestutil.Create(ctx, db, svc, &ch)
 	return ch
 }
@@ -417,9 +432,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 var testSubject = control.Subject{Name: "test_writer"}
 
-// storeName writes name to the channel with key k past the writer, as an older Core
-// could store it.
-func storeName(
+// storeHandle gives the channel with key k the handle name past the writer, as an older
+// Core could store it.
+func storeHandle(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *channel.Service,
@@ -428,7 +443,7 @@ func storeName(
 ) {
 	GinkgoHelper()
 	ch := retrieveChannel(ctx, svc, db, k)
-	ch.Name = name
+	ch.Handle = name
 	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 		To(Succeed())
 }

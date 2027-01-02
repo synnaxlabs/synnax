@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, rtsp, type task } from "@synnaxlabs/client";
+import { rtsp, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack } from "@/feature/rtsp/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
@@ -76,7 +77,7 @@ describe("RTSP read form", async () => {
     );
     expect(deployed.rack).toBe(rack.key);
     const ch = await client.channels.retrieve(deployed.config.channel);
-    expect(ch.name).toBe(`${camera.name}_video`);
+    expect(ch.handle).toBe(handleOf(`${camera.name}_video`));
     expect(ch.dataType.toString()).toBe("video");
     expect(ch.virtual).toBe(false);
     expect(deployed.config.dataSavingDisabled).toBe(false);
@@ -156,7 +157,7 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key);
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
-    await selectFromDropdown("New channel", picked.name, "Search channels...");
+    await selectFromDropdown("New channel", picked.handle, "Search channels...");
     const deployed = await deployAndAwaitTask(
       client,
       container,
@@ -183,7 +184,7 @@ describe("RTSP read form", async () => {
     await clickDeploy(container);
     expect(await screen.findByText("Path is required")).toBeTruthy();
     await expect(
-      client.channels.retrieve({ name: [`${camera.name}_video`] }),
+      client.channels.retrieve({ handle: [`${camera.name}_video`] }),
     ).resolves.toEqual([]);
   });
 
@@ -192,6 +193,6 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key, { name });
     const t = await createRead({ device: camera.key, path: "/live" });
     await renderRead(t.key);
-    await screen.findByPlaceholderText(`${channel.escapeInvalidName(name)}_video`);
+    await screen.findByPlaceholderText(handleOf(`${name}_video`));
   });
 });

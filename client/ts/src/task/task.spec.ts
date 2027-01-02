@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -475,7 +475,7 @@ describe("Task", async () => {
           serial: Math.floor(Math.random() * 0xfffffffe) + 1,
           connection: "LJM_ctUSB",
           model: "t7",
-          identifier: `lj_${id.create().slice(0, 8)}`,
+          identifier: `lj_${id.create().slice(0, 8).toLowerCase()}`,
         });
       const analog = (key: string, port: string, extra: object = {}) => ({
         type: "analog",
@@ -501,7 +501,7 @@ describe("Task", async () => {
         const [made, skipped] = channelsOf(configured);
         expect(skipped).toBe(0);
         const ch = await client.channels.retrieve(made);
-        expect(ch.name).toBe(`${dev.identifier}_AIN0`);
+        expect(ch.handle).toBe(`${dev.identifier}_ain0`);
         expect(configured.rack).toBe(testRack.key);
       });
 
@@ -526,12 +526,14 @@ describe("Task", async () => {
         });
         const [a, b] = channelsOf(second);
         expect(a).toBe(kept);
-        expect((await client.channels.retrieve(b)).name).toBe(`${dev.identifier}_AIN1`);
+        expect((await client.channels.retrieve(b)).handle).toBe(
+          `${dev.identifier}_ain1`,
+        );
       });
 
       it("should make a new channel in the folder that its name gives", async () => {
         const dev = await createDevice();
-        const folder = `folder_${id.create()}`;
+        const folder = `folder_${id.create()}`.toLowerCase();
         const configured = await client.tasks.configure({
           name: `task-provision-path ${id.create()}`,
           type: "labjack_read",
@@ -548,7 +550,7 @@ describe("Task", async () => {
         });
         expect(made.map(({ path }) => path)).toEqual([
           `${folder}.fuel.level`,
-          `${folder}.fuel.${dev.identifier}_AIN1`,
+          `${folder}.fuel.${dev.identifier}_ain1`,
         ]);
       });
 
@@ -657,7 +659,10 @@ describe("Task", async () => {
             task.set({ path: ["config", "channels", "a", "port"], value }),
           );
 
-        const setIdentifier = async (device: string, value = id.create()) => {
+        const setIdentifier = async (
+          device: string,
+          value = id.create().toLowerCase(),
+        ) => {
           await client.labjack.devices.dispatch(
             device,
             labjack.device.set({ path: ["identifier"], value }),
@@ -717,11 +722,11 @@ describe("Task", async () => {
           expect(slots.map(({ path, name }) => ({ path, name }))).toEqual([
             {
               path: ["config", "channels", "a", "channel"],
-              name: `${dev.identifier}_AIN0`,
+              name: `${dev.identifier}_ain0`,
             },
             {
               path: ["config", "channels", "a", "raw", "channel"],
-              name: `${dev.identifier}_AIN0_raw`,
+              name: `${dev.identifier}_ain0_raw`,
             },
           ]);
           expect(slots[0].accepts.some((t) => t.equals(DataType.FLOAT32))).toBe(true);
@@ -762,12 +767,12 @@ describe("Task", async () => {
         it("should answer a client that does not hold the task", async () => {
           const { key, dev } = await createRead();
           const answer = await createTestClient().tasks.channelSlots.retrieve(key);
-          expect(answer?.slots[CHANNEL].name).toBe(`${dev.identifier}_AIN0`);
+          expect(answer?.slots[CHANNEL].name).toBe(`${dev.identifier}_ain0`);
         });
 
         it("should keep the last answer until one that has slots", async () => {
           const { key, dev } = await createRead();
-          const name = `${dev.identifier}_AIN0`;
+          const name = `${dev.identifier}_ain0`;
           expect(heldName(client, key)).toBeNull();
           await client.tasks.channelSlots.retrieve(key);
           expect(heldName(client, key)).toBe(name);
@@ -782,7 +787,7 @@ describe("Task", async () => {
             task.set({ path: ["config", "channels", "a", "port"], value: "AIN1" }),
           ]);
           await client.tasks.channelSlots.retrieve(key);
-          expect(heldName(client, key)).toBe(`${dev.identifier}_AIN1`);
+          expect(heldName(client, key)).toBe(`${dev.identifier}_ain1`);
         });
 
         it("should drop the answer when any client deletes the task", async () => {
@@ -814,8 +819,8 @@ describe("Task", async () => {
             const identifier = await setIdentifier(dev.key);
             await expect.poll(held.identifierHeld).toBe(identifier);
             subscribe();
-            expect(held.nameHeld()).toBe(`${dev.identifier}_AIN0`);
-            await expect.poll(held.nameHeld).toBe(`${identifier}_AIN0`);
+            expect(held.nameHeld()).toBe(`${dev.identifier}_ain0`);
+            await expect.poll(held.nameHeld).toBe(`${identifier}_ain0`);
           });
 
           it("should read again after an edit of the task by another client", async () => {
@@ -824,7 +829,7 @@ describe("Task", async () => {
             subscribe();
             await channelSlots.retrieve(key);
             await setPort(key, "AIN5");
-            await expect.poll(nameHeld).toBe(`${dev.identifier}_AIN5`);
+            await expect.poll(nameHeld).toBe(`${dev.identifier}_ain5`);
           });
 
           it("should follow the device that the config names now", async () => {
@@ -837,10 +842,10 @@ describe("Task", async () => {
               key,
               task.set({ path: ["config", "device"], value: next.key }),
             );
-            await expect.poll(nameHeld).toBe(`${next.identifier}_AIN0`);
+            await expect.poll(nameHeld).toBe(`${next.identifier}_ain0`);
             await reader.labjack.devices.retrieve([dev.key, next.key]);
             const identifier = await setIdentifier(next.key);
-            await expect.poll(nameHeld).toBe(`${identifier}_AIN0`);
+            await expect.poll(nameHeld).toBe(`${identifier}_ain0`);
           });
 
           it("should follow a channel that takes the name, and its delete", async () => {
@@ -848,7 +853,7 @@ describe("Task", async () => {
               await createReader();
             subscribe();
             await channelSlots.retrieve(key);
-            const name = `${dev.identifier}_AIN0`;
+            const name = `${dev.identifier}_ain0`;
             const { key: taken } = await client.channels.create({
               name,
               dataType: "float32",
@@ -871,7 +876,7 @@ describe("Task", async () => {
               dataType: "float32",
               group: folder.key,
             });
-            const taken = `slots_${id.create()}`;
+            const taken = `slots_${id.create()}`.toLowerCase();
             await client.tasks.dispatch(
               key,
               task.set({
@@ -907,9 +912,9 @@ describe("Task", async () => {
               await setPort(key, `AIN${port}`, reader);
               await sleep.sleep(TimeSpan.milliseconds(60));
             }
-            await expect.poll(nameHeld).toBe(`${dev.identifier}_AIN8`);
+            await expect.poll(nameHeld).toBe(`${dev.identifier}_ain8`);
             await sleep.sleep(QUIET);
-            expect(nameHeld()).toBe(`${dev.identifier}_AIN8`);
+            expect(nameHeld()).toBe(`${dev.identifier}_ain8`);
             expect(mostOpen).toBe(1);
             // No answer goes back to an earlier config, and none empties the name.
             expect(seen).toEqual([...seen].sort());
@@ -971,10 +976,10 @@ describe("Task", async () => {
               onTestFinished(channelSlots.watch(key).onChange(() => {}));
               const read = async () =>
                 (await channelSlots.retrieve(key))?.slots[CHANNEL]?.name;
-              expect(await read()).toBe(`${dev.identifier}_AIN0`);
+              expect(await read()).toBe(`${dev.identifier}_ain0`);
               await setPort(key, "AIN5");
-              await expect.poll(read).toBe(`${dev.identifier}_AIN5`);
-              expect(heldName(reader, key)).toBe(`${dev.identifier}_AIN5`);
+              await expect.poll(read).toBe(`${dev.identifier}_ain5`);
+              expect(heldName(reader, key)).toBe(`${dev.identifier}_ain5`);
               expect(handleError).not.toHaveBeenCalled();
             },
           );

@@ -16,7 +16,7 @@ import (
 )
 
 // Resources returns the resource.Provider of channels. Searches and lists leave out
-// built-in channels.
+// built-in channels. The name of a channel with no name is its handle.
 func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
 	return s.provider(s.indexes.search)
 }
@@ -26,14 +26,24 @@ func (s *Service) provider(
 	index *gorp.SearchIndex[Key, *Channel],
 ) *resource.TableProvider[Key, *Channel] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
-		Table:     s.table,
-		Search:    index,
-		ID:        ResourceID,
-		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
-		Name:      func(c *Channel) string { return c.Name },
-		HiddenKey: s.IsBuiltin,
-		Internal:  func(c *Channel) bool { return s.IsInternal(*c) },
+		Table:      s.table,
+		Search:     index,
+		ID:         ResourceID,
+		Key:        func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
+		Name:       func(c *Channel) string { return DisplayName(*c) },
+		PlacedName: func(c *Channel) string { return c.Handle },
+		HiddenKey:  s.IsBuiltin,
+		Internal:   func(c *Channel) bool { return s.IsInternal(*c) },
 	})
+}
+
+// DisplayName returns the text that names c to a person: its name, or its handle when
+// it has no name.
+func DisplayName(c Channel) string {
+	if c.Name == "" {
+		return c.Handle
+	}
+	return c.Name
 }
 
 // IsInternal reports whether the Core keeps ch, though people can see it

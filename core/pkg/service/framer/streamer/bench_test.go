@@ -25,7 +25,6 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
@@ -138,7 +137,7 @@ func openBenchRecords(b *testing.B, node testutil.Node) benchRecords {
 	ctx := b.Context()
 	groupSvc, err := group.OpenService(
 		ctx,
-		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		group.ServiceConfig{DB: node.DB},
 	)
 	groupSvc = mustOpen(b, "group service", groupSvc, err)
 	labelSvc, err := label.OpenService(ctx, label.ServiceConfig{DB: node.DB})
@@ -189,7 +188,7 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	b.Helper()
 	ctx := b.Context()
 	ch := &channel.Channel{
-		Name:     name,
+		Handle:   name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -211,7 +210,7 @@ func (e *benchStreamerEnv) createStoredChannels(
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			Handle:   fmt.Sprintf("%s_sensor_%d", prefix, i),
 			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -230,7 +229,7 @@ func (e *benchStreamerEnv) createCalculation(
 	b.Helper()
 	ctx := b.Context()
 	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
-		Name:       name,
+		Handle:     name,
 		DataType:   telem.Float32T,
 		Expression: expression,
 	})

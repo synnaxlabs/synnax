@@ -40,7 +40,7 @@ var _ = Describe("Paths", func() {
 		hidden = group.Group{Name: hidDir, Scope: resource.TypeChannel}
 		virtual := func(g *group.Key) channel.Channel {
 			return channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -71,7 +71,7 @@ var _ = Describe("Paths", func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		return ch.Key()
@@ -81,13 +81,18 @@ var _ = Describe("Paths", func() {
 		res := MustSucceed(retrieveChannels(AuthedCtx(ctx, u), req))
 		paths := make(map[string]*string, len(res.Channels))
 		for _, ch := range res.Channels {
-			paths[ch.Name] = ch.Path
+			paths[ch.Handle] = ch.Path
 		}
 		return paths
 	}
 	byKeys := func(ctx SpecContext) *channel.Where {
 		return &channel.Where{Key: &filter.Set[channel.Key]{In: []channel.Key{
-			keyOf(ctx, atTop.Name), keyOf(ctx, inShown.Name), keyOf(ctx, inHidden.Name),
+			keyOf(
+				ctx,
+				atTop.Handle,
+			),
+			keyOf(ctx, inShown.Handle),
+			keyOf(ctx, inHidden.Handle),
 		}}}
 	}
 
@@ -96,9 +101,9 @@ var _ = Describe("Paths", func() {
 	) {
 		Expect(retrieve(ctx, apichannel.RetrieveRequest{Where: byKeys(ctx)})).
 			To(Equal(map[string]*string{
-				atTop.Name:    nil,
-				inShown.Name:  nil,
-				inHidden.Name: nil,
+				atTop.Handle:    nil,
+				inShown.Handle:  nil,
+				inHidden.Handle: nil,
 			}))
 	})
 
@@ -108,9 +113,9 @@ var _ = Describe("Paths", func() {
 				Where:       byKeys(ctx),
 				IncludePath: true,
 			})).To(Equal(map[string]*string{
-				atTop.Name:    new(atTop.Name),
-				inShown.Name:  new(shownDir + "." + inShown.Name),
-				inHidden.Name: nil,
+				atTop.Handle:    new(atTop.Handle),
+				inShown.Handle:  new(shownDir + "." + inShown.Handle),
+				inHidden.Handle: nil,
 			}))
 		},
 	)

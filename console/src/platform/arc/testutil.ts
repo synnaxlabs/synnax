@@ -62,7 +62,10 @@ export const createArcBeforeUnits = async (
   const created = await client.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
-    source: { mode: "text", text: { raw: `${input.name} > 50psi -> ${output.name}` } },
+    source: {
+      mode: "text",
+      text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
+    },
   });
   const bound = await createBoundArc(client, created);
   await client.channels.dispatch(
@@ -87,7 +90,7 @@ export const createIntegerCopier = async (): Promise<{
   const created = await client.arcs.create({
     name: uniqueName("copier"),
     type: "automation",
-    source: { mode: "text", text: { raw: `${input.name} -> ${output.name}` } },
+    source: { mode: "text", text: { raw: `${input.handle} -> ${output.handle}` } },
   });
   // The Core stores the channels of an automation a moment after the create.
   await expect

@@ -39,7 +39,12 @@ import (
 
 // TextChannel is a channel as the text passes read it.
 type TextChannel struct {
-	Name     string
+	// Name is the handle of the channel.
+	Name string
+	// OldName is the name by which the text of a v0.62 file reads the channel, when it
+	// is not Name. Such text also reads the channel by Name when no other channel holds
+	// that name.
+	OldName  string
 	DataType telem.DataType
 }
 
@@ -50,8 +55,8 @@ type Renames struct {
 	channels map[Key]TextChannel
 	// after holds the key of each renamed channel by its new name.
 	after map[string]Key
-	// given holds each name that the upgrade gave a channel, for a DashRename.
-	given []string
+	// given holds the new name of each renamed channel, for a DashRename.
+	given map[Key]string
 	// paths holds the path of each channel in a folder, for a PathRename.
 	paths map[Key]string
 	// independent is true for a PathRename: Rewrite keeps only a captured reference

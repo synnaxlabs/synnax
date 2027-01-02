@@ -309,7 +309,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     const list = await screen.findByRole("region", { name: "Older deleted channel" });
     assertDefined(created.deleted);
     expect(list.textContent).toContain(
-      [parent.name, folder.name, created.deleted.name].join("."),
+      [parent.handle, folder.handle, created.deleted.handle].join("."),
     );
     await findLastEnabledButton("Delete");
     await pressEscape();

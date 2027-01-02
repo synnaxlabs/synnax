@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
   createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitScaleOf,
   clickNewScale,
@@ -222,16 +223,16 @@ describe("AnalogRead", () => {
     ["ai_thermocouple", { units: "DegF" }, "°F"],
     ["ai_temp_builtin", {}, "°C"],
   ])("should start a new scale of an %s channel", async (type, overrides, unit) => {
-    const channel = createChannel(type, 0, { ...overrides, name: "chan" });
+    const channel = createChannel(type, 0, { ...overrides, name: "inlet" });
     const { draft } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [channel],
     });
-    fireEvent.click(await findChannelListItem("chan"));
+    fireEvent.click(await findChannelListItem("inlet"));
     await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
-    expect(s.name).toMatch(/^chan/);
+    expect(s.name).toMatch(/^inlet/);
     expect(s.rawUnit).toBe(unit);
     const raw = "range" in channel ? channel.range : { lower: 0, upper: 10 };
     expect(s.curve).toMatchObject({ type: "map", raw });
@@ -355,9 +356,9 @@ describe("AnalogRead", () => {
 
     const identifier = dev.identifier;
     const dataChannel = await client.channels.retrieve(c0.channel);
-    expect(dataChannel.name).toBe(`${identifier}_ai_0`);
+    expect(dataChannel.handle).toBe(handleOf(`${identifier}_ai_0`));
     const named = await client.channels.retrieve(c1.channel);
-    expect(named.name).toBe(namedChannel);
+    expect(named.handle).toBe(namedChannel);
   });
 
   it("should read into the channel that the user picks", async () => {
@@ -370,7 +371,7 @@ describe("AnalogRead", () => {
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [createChannel("ai_voltage", 0, { device: dev.key })],
     });
-    await pickChannel(await findSectionSelect("Channel"), picked.name);
+    await pickChannel(await findSectionSelect("Channel"), picked.handle);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -1492,7 +1493,7 @@ describe("AnalogRead disabled channels", () => {
     );
     expect(config.channels[0].channel).toBe(0);
     const created = await client.channels.retrieve(config.channels[1].channel);
-    expect(created.name).toBe(enabled);
+    expect(created.handle).toBe(enabled);
   });
 
   it("should deploy a disabled channel on a port the device does not have", async () => {

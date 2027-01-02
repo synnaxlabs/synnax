@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/handle"
 )
 
 type Writer struct {
@@ -173,13 +174,14 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // kind that does not match the data type of the channel.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
+	var followed handle.Handle
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *LinePlot](key)).
 		ChangeErr(func(_ gorp.Context, prev *LinePlot) (*LinePlot, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(prev, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, prev, &next); err != nil {
 				return nil, err
 			}
 			colored, err := w.fillColors(ctx, next)
@@ -218,6 +220,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return added, nil
 }
 

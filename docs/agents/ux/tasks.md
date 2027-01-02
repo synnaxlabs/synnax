@@ -27,16 +27,17 @@
   channel that fits: its data type suits the input, and no calculation, other task, or
   other entry of the task writes it. With a new channel, a **Name** field shows below,
   with the name that the Core plans as its placeholder, or "Channel name" until the Core
-  knows one. For a taken name it says "Saves as tank_2". A rename of an existing channel
-  stays in the task's list.
+  knows one. When deploying gives the channel another handle, it says so: "Saves as
+  tank_2". A rename of an existing channel stays in the task's list.
 - **The folder of a new channel is part of its name** (`Channel.PathInput`):
   `engine.fuel.tank`. A task has no folder of its own: a separate Folder field was
   rejected as bloat. The folder is dim and the name bright until the user edits them.
   Typing suggests folders, and the folder button at the end of the field lists them all.
   Tab and Enter take the highlighted folder, and Escape keeps the text as typed. A
-  folder that does not exist says "Creates folder engine.fuel". A name cannot reach a
-  folder of another project, so "Move to folder" disables those folders while a new
-  input is selected.
+  folder that does not exist says "Creates folder engine.fuel". A folder is found by its
+  handle, in any case, or by the handle that its text gives: `Fuel tank.level` goes to
+  the folder `fuel_tank`. A name cannot reach a folder of another project, so "Move to
+  folder" disables those folders while a new input is selected.
 - A new input takes the folder of the selected input, or else of the last one, however
   it is added: the add button, a duplicate, a free port, a drop, or a field of a message
   that is switched on for the first time. The list shows the folder, dim, after the name

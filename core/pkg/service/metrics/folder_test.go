@@ -38,18 +38,19 @@ var _ = Describe("Folder", func() {
 		groups, channels, db = cfg.Group, cfg.Channel, cfg.DB
 	})
 
-	It("Should open after a user renames the folder and names a root channel Metrics",
+	It(
+		"Should open after a user changes the handle of the folder and gives a root channel the handle metrics",
 		func(ctx SpecContext) {
 			folder := MustSucceed(
 				groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
 			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := groups.NewWriter(tx).
-					Rename(ctx, folder.Key, "Host metrics"); err != nil {
+					ChangeHandle(ctx, folder.Key, "host_metrics"); err != nil {
 					return err
 				}
 				ch := channel.Channel{
-					Name:     "Metrics",
+					Handle:   "metrics",
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -59,18 +60,18 @@ var _ = Describe("Folder", func() {
 		},
 	)
 
-	It("Should rename a root channel named Metrics past a name another channel holds",
+	It("Should change the handle of a root channel past one that another channel holds",
 		func(ctx SpecContext) {
 			folder := MustSucceed(
 				groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
 			)
 			chs := []channel.Channel{
-				{Name: "Metrics", DataType: telem.Float32T, Virtual: true},
-				{Name: "Metrics_2", DataType: telem.Float32T, Virtual: true},
+				{Handle: "metrics", DataType: telem.Float32T, Virtual: true},
+				{Handle: "metrics_2", DataType: telem.Float32T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := groups.NewWriter(tx).
-					Rename(ctx, folder.Key, "Host metrics"); err != nil {
+					ChangeHandle(ctx, folder.Key, "host_metrics"); err != nil {
 					return err
 				}
 				return channels.NewWriter(tx).CreateMany(ctx, &chs)
@@ -83,11 +84,11 @@ var _ = Describe("Folder", func() {
 				Exec(ctx, db)).To(Succeed())
 			names := make(map[channel.Key]string, len(renamed))
 			for _, ch := range renamed {
-				names[ch.Key()] = ch.Name
+				names[ch.Key()] = ch.Handle
 			}
 			Expect(names).To(Equal(map[channel.Key]string{
-				chs[0].Key(): "Metrics_3",
-				chs[1].Key(): "Metrics_2",
+				chs[0].Key(): "metrics_3",
+				chs[1].Key(): "metrics_2",
 			}))
 		},
 	)
@@ -114,7 +115,7 @@ var _ = Describe("Folder", func() {
 		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
 		var again group.Group
 		Expect(groups.NewRetrieve().
-			Where(group.MatchNames("Metrics")).
+			Where(group.MatchHandles("metrics")).
 			Where(group.MatchHasParent(false)).
 			Entry(&again).
 			Exec(ctx, db)).To(Succeed())

@@ -97,15 +97,15 @@ var _ = Describe("Recomputed", func() {
 
 	It("Should tell a create, a new expression, and a delete", func(ctx SpecContext) {
 		base := create(ctx, telem.Float64T)
-		c := calculation.Calculation{Expression: "return " + base.Name}
+		c := calculation.Calculation{Expression: "return " + base.Handle}
 		Expect(recomputed(ctx, func(w calculation.Writer) error {
 			_, err := w.CreateOutput(
-				ctx, &c, channel.Channel{Name: UniqueChannelName()},
+				ctx, &c, channel.Channel{Handle: UniqueChannelName()},
 			)
 			return err
 		})).To(ConsistOf(c.Output))
 		Expect(recomputed(ctx, func(w calculation.Writer) error {
-			_, err := w.Apply(ctx, c.Key, setExpression("return "+base.Name+" * 2"))
+			_, err := w.Apply(ctx, c.Key, setExpression("return "+base.Handle+" * 2"))
 			return err
 		})).To(ConsistOf(c.Output))
 		Expect(recomputed(ctx, func(w calculation.Writer) error {
@@ -115,7 +115,7 @@ var _ = Describe("Recomputed", func() {
 
 	It("Should tell nothing of an edit that changes no field", func(ctx SpecContext) {
 		base := create(ctx, telem.Float64T)
-		c := recordOf(ctx, calculate(ctx, "return "+base.Name))
+		c := recordOf(ctx, calculate(ctx, "return "+base.Handle))
 		Expect(recomputed(ctx, func(w calculation.Writer) error {
 			_, err := w.Apply(ctx, c.Key, setExpression(c.Expression))
 			return err
@@ -124,7 +124,7 @@ var _ = Describe("Recomputed", func() {
 
 	It("Should tell new reads", func(ctx SpecContext) {
 		base, other := create(ctx, telem.Float64T), create(ctx, telem.Float64T)
-		c := recordOf(ctx, calculate(ctx, "return "+base.Name))
+		c := recordOf(ctx, calculate(ctx, "return "+base.Handle))
 		Expect(recomputed(ctx, func(w calculation.Writer) error {
 			return w.SetReads(ctx, c, []channel.Key{other.Key()})
 		})).To(ConsistOf(c.Output))
@@ -132,7 +132,7 @@ var _ = Describe("Recomputed", func() {
 
 	It("Should tell a text edit only when it changes the reads", func(ctx SpecContext) {
 		base, other := create(ctx, telem.Float64T), create(ctx, telem.Float64T)
-		c := recordOf(ctx, calculate(ctx, "return "+base.Name))
+		c := recordOf(ctx, calculate(ctx, "return "+base.Handle))
 		edit := func(e text.Edit) []channel.Key {
 			GinkgoHelper()
 			return recomputed(ctx, func(w calculation.Writer) error {
@@ -141,7 +141,7 @@ var _ = Describe("Recomputed", func() {
 		}
 		Expect(edit(text.Edit{Text: " "})).To(BeEmpty())
 		Expect(edit(text.Edit{
-			Start: 8, End: 8 + len(base.Name), Text: other.Name,
+			Start: 8, End: 8 + len(base.Handle), Text: other.Handle,
 		})).To(ConsistOf(c.Output))
 	})
 
@@ -150,7 +150,7 @@ var _ = Describe("Recomputed", func() {
 	) {
 		base := create(ctx, telem.Float64T)
 		reset, moved := create(ctx, telem.BooleanT), create(ctx, telem.BooleanT)
-		calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+		calc := calculate(ctx, "return "+base.Handle, calculation.Operation{
 			Variant: calculation.MaxOperation{
 				Window: calculation.Window{Reset: new(reset.Key())},
 			},
@@ -173,14 +173,14 @@ var _ = Describe("Recomputed", func() {
 	It("Should find the calculations that read or reset on a channel through others",
 		func(ctx SpecContext) {
 			base := create(ctx, telem.Float64T)
-			root := calculate(ctx, "return "+base.Name+" > 1")
-			reset := calculate(ctx, "return "+base.Name, calculation.Operation{
+			root := calculate(ctx, "return "+base.Handle+" > 1")
+			reset := calculate(ctx, "return "+base.Handle, calculation.Operation{
 				Variant: calculation.MaxOperation{
 					Window: calculation.Window{Reset: new(root.Key())},
 				},
 			})
-			reader := calculate(ctx, "return "+reset.Name+" + 1")
-			calculate(ctx, "return "+base.Name+" * 5")
+			reader := calculate(ctx, "return "+reset.Handle+" + 1")
+			calculate(ctx, "return "+base.Handle+" * 5")
 			tr := (2 * telem.SecondTS).Range(3 * telem.SecondTS)
 			Expect(svc.Dependents(
 				ctx, db, map[channel.Key]telem.TimeRange{root.Key(): tr}, stampAfter,
@@ -231,10 +231,10 @@ var _ = Describe("Recomputed", func() {
 					ops[i].Variant = v
 				}
 				expression = strings.NewReplacer(
-					"IN", base.Name, "OTHER", other.Name,
+					"IN", base.Handle, "OTHER", other.Handle,
 				).Replace(expression)
 				calc := calculate(ctx, expression, ops...)
-				reader := calculate(ctx, "return "+calc.Name+" * 2")
+				reader := calculate(ctx, "return "+calc.Handle+" * 2")
 				Expect(dependents(ctx, tr, base.Key())).To(Equal(
 					map[channel.Key]telem.TimeRange{
 						calc.Key(): expected, reader.Key(): expected,
@@ -302,7 +302,7 @@ var _ = Describe("Recomputed", func() {
 		) {
 			w := window(10 * telem.Second)
 			w.Reset = new(other.Key())
-			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+			calc := calculate(ctx, "return "+base.Handle, calculation.Operation{
 				Variant: calculation.MaxOperation{Window: w},
 			})
 			Expect(dependents(ctx, tr, other.Key())).To(Equal(
@@ -311,7 +311,7 @@ var _ = Describe("Recomputed", func() {
 		})
 
 		It("Should stop at the end of time", func(ctx SpecContext) {
-			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+			calc := calculate(ctx, "return "+base.Handle, calculation.Operation{
 				Variant: calculation.MaxOperation{Window: window(10 * telem.Second)},
 			})
 			Expect(dependents(ctx, telem.TimeRangeMax, base.Key())).To(Equal(
@@ -322,13 +322,13 @@ var _ = Describe("Recomputed", func() {
 		It("Should span the changes of each path to a calculation", func(
 			ctx SpecContext,
 		) {
-			reset := calculate(ctx, "return "+other.Name)
+			reset := calculate(ctx, "return "+other.Handle)
 			w := window(10 * telem.Second)
 			w.Reset = new(reset.Key())
-			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+			calc := calculate(ctx, "return "+base.Handle, calculation.Operation{
 				Variant: calculation.MaxOperation{Window: w},
 			})
-			reader := calculate(ctx, "return "+calc.Name+" + 1")
+			reader := calculate(ctx, "return "+calc.Handle+" + 1")
 			early := between(11, 12)
 			Expect(svc.Dependents(ctx, db, map[channel.Key]telem.TimeRange{
 				base.Key(): tr, other.Key(): early,
@@ -367,7 +367,7 @@ var _ = Describe("Recomputed", func() {
 						Primary:    new(primary.Key()),
 					}
 					created, err := svc.NewWriter(tx).
-						CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+						CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
 					if err == nil {
 						out = created[0]
 					}
@@ -398,8 +398,8 @@ var _ = Describe("Recomputed", func() {
 			It("Should end at the next sample of an input that another one times", func(
 				ctx SpecContext,
 			) {
-				calc := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
-				reader := calculate(ctx, "return "+calc.Name+" * 2")
+				calc := timedBy(ctx, b, "return "+a.Handle+" + "+b.Handle)
+				reader := calculate(ctx, "return "+calc.Handle+" * 2")
 				Expect(rangeOf(ctx, calc)).To(Equal(between(72, 80)))
 				Expect(rangeOf(ctx, reader)).To(Equal(between(72, 80)))
 			})
@@ -407,14 +407,14 @@ var _ = Describe("Recomputed", func() {
 			It("Should not grow for the input that times the output", func(
 				ctx SpecContext,
 			) {
-				calc := timedBy(ctx, a, "return "+a.Name+" + "+b.Name)
+				calc := timedBy(ctx, a, "return "+a.Handle+" + "+b.Handle)
 				Expect(rangeOf(ctx, calc)).To(Equal(tr))
 			})
 
 			It("Should hold each stamp at which a join can pick another lead", func(
 				ctx SpecContext,
 			) {
-				calc := calculate(ctx, "return "+a.Name+" + "+b.Name)
+				calc := calculate(ctx, "return "+a.Handle+" + "+b.Handle)
 				Expect(rangeOf(ctx, calc)).To(Equal(telem.TimeRange{
 					Start: tr.Start.Add(-join.Stop), End: 96 * telem.SecondTS,
 				}))
@@ -423,53 +423,53 @@ var _ = Describe("Recomputed", func() {
 			It("Should have no end with too few later samples", func(
 				ctx SpecContext,
 			) {
-				calc := timedBy(ctx, a, "return "+a.Name+" + "+b.Name)
+				calc := timedBy(ctx, a, "return "+a.Handle+" + "+b.Handle)
 				late := (101 * telem.SecondTS).Range(102 * telem.SecondTS)
 				Expect(dependents(ctx, late, b.Key())[calc.Key()]).
 					To(Equal(from(late.Start)))
-				auto := calculate(ctx, "return "+a.Name+" + "+b.Name)
+				auto := calculate(ctx, "return "+a.Handle+" + "+b.Handle)
 				Expect(dependents(ctx, between(85, 86), a.Key())[auto.Key()]).
 					To(Equal(from((85 * telem.SecondTS).Add(-join.Stop))))
 			})
 
 			It("Should hold the next output of a derivative", func(ctx SpecContext) {
-				calc := calculate(ctx, "return "+a.Name, derivative)
+				calc := calculate(ctx, "return "+a.Handle, derivative)
 				Expect(rangeOf(ctx, calc)).To(Equal(
 					tr.Start.Range(80*telem.SecondTS + 1),
 				))
-				joined := timedBy(ctx, a, "return "+a.Name+" + "+b.Name, derivative)
+				joined := timedBy(ctx, a, "return "+a.Handle+" + "+b.Handle, derivative)
 				Expect(rangeOf(ctx, joined)).To(Equal(from(tr.Start)))
 			})
 
 			It("Should follow a held calculation of one input to its samples", func(
 				ctx SpecContext,
 			) {
-				double := calculate(ctx, "return "+a.Name+" * 2")
-				calc := timedBy(ctx, b, "return "+double.Name+" + "+b.Name)
+				double := calculate(ctx, "return "+a.Handle+" * 2")
+				calc := timedBy(ctx, b, "return "+double.Handle+" + "+b.Handle)
 				Expect(rangeOf(ctx, calc)).To(Equal(between(72, 80)))
 			})
 
 			It("Should have no end for another held calculation", func(
 				ctx SpecContext,
 			) {
-				peak := calculate(ctx, "return "+a.Name, calculation.Operation{
+				peak := calculate(ctx, "return "+a.Handle, calculation.Operation{
 					Variant: calculation.MaxOperation{
 						Window: window(10 * telem.Second),
 					},
 				})
-				calc := timedBy(ctx, b, "return "+peak.Name+" + "+b.Name)
+				calc := timedBy(ctx, b, "return "+peak.Handle+" + "+b.Handle)
 				Expect(rangeOf(ctx, calc)).To(Equal(from(70 * telem.SecondTS)))
 			})
 
 			It("Should have no end for a change with no end", func(ctx SpecContext) {
-				calc := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				calc := timedBy(ctx, b, "return "+a.Handle+" + "+b.Handle)
 				Expect(dependents(ctx, from(tr.Start), a.Key())[calc.Key()]).
 					To(Equal(from(tr.Start)))
 			})
 
 			It("Should look up each sample once", func(ctx SpecContext) {
-				sum := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
-				product := timedBy(ctx, b, "return "+a.Name+" * "+b.Name)
+				sum := timedBy(ctx, b, "return "+a.Handle+" + "+b.Handle)
+				product := timedBy(ctx, b, "return "+a.Handle+" * "+b.Handle)
 				var lookups int
 				Expect(svc.Dependents(
 					ctx,
@@ -491,8 +491,8 @@ var _ = Describe("Recomputed", func() {
 			})
 
 			It("Should have no end after one failed lookup", func(ctx SpecContext) {
-				sum := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
-				product := timedBy(ctx, b, "return "+a.Name+" * "+b.Name)
+				sum := timedBy(ctx, b, "return "+a.Handle+" + "+b.Handle)
+				product := timedBy(ctx, b, "return "+a.Handle+" * "+b.Handle)
 				var lookups int
 				Expect(svc.Dependents(
 					ctx,
@@ -513,7 +513,7 @@ var _ = Describe("Recomputed", func() {
 			It("Should return the error of a ctx that ends in a lookup", func(
 				ctx SpecContext,
 			) {
-				timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				timedBy(ctx, b, "return "+a.Handle+" + "+b.Handle)
 				lookupCtx, cancel := context.WithCancel(ctx)
 				defer cancel()
 				Expect(svc.Dependents(

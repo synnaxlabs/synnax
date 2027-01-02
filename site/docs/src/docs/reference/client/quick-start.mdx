@@ -173,7 +173,7 @@ The samples and their timestamps go in a data channel. For more about channels, 
 pressure = client.channels.create(
     name="tank_pressure",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 ```
 
@@ -184,7 +184,7 @@ pressure = client.channels.create(
 ```typescript
 const pressure = await client.channels.create(
   { name: "tank_pressure", dataType: DataType.FLOAT32 },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 ```
 

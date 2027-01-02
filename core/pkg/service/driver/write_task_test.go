@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -113,7 +113,7 @@ var _ = Describe("WriteTask", func() {
 		createTask(ctx, t)
 		sink = &recordingSink{health: make(chan error, 1)}
 		cmdCh = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -293,7 +293,7 @@ var _ = Describe("WriteTask", func() {
 				g.Expect(stat.Message).To(Equal("Skipped 1 of 1 command"))
 				g.Expect(stat.Description).To(Equal(fmt.Sprintf(
 					"channel %s (%d) has samples in V, which do not convert to bar",
-					cmdCh.Name, cmdCh.Key(),
+					cmdCh.Handle, cmdCh.Key(),
 				)))
 			})
 			Expect(sink.received()).To(BeEmpty())

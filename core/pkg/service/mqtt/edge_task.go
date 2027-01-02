@@ -75,7 +75,7 @@ func newPublishedTag(
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: channel %s of type %s cannot be sent as %s",
-			cfg.Name, ch.Name, ch.DataType, sparkplugType,
+			cfg.Name, ch.Handle, ch.DataType, sparkplugType,
 		)
 	}
 	command, err := newCommandTag(node, cfg, sparkplugType, channels)
@@ -125,7 +125,7 @@ func newCommandTag(
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s of type %s cannot take values of %s",
-			cfg.Name, cmd.Name, command.dataType,
+			cfg.Name, cmd.Handle, command.dataType,
 			dataType,
 		)
 	}

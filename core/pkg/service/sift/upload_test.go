@@ -153,11 +153,11 @@ var _ = Describe("Upload", func() {
 			HaveField("Details.Ended", BeTrue()),
 			HaveField("Message", "Uploaded to Sift without some channels"),
 			HaveField("Description", "Sent 4 samples to asset stand. Sift did not "+
-				"get these channels: channel "+mixed.Name+" holds samples of the "+
+				"get these channels: channel "+mixed.Handle+" holds samples of the "+
 				"data types float64, string, which Sift cannot take as one type."),
 		))
-		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
-		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+		Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
+		Expect(server.Points("stand", mixed.Handle)).To(BeEmpty())
 	})
 
 	It("Should not run an upload again once it ends without some channels", func(
@@ -193,7 +193,7 @@ var _ = Describe("Upload", func() {
 			HaveField("Message", "Uploaded to Sift"),
 			HaveField("Description", "Sent 4 samples to asset stand."),
 		))
-		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 		Expect(server.Runs()).To(HaveExactElements(SatisfyAll(
 			HaveField("Name", rng.Name),
 			HaveField(
@@ -247,7 +247,7 @@ var _ = Describe("Upload", func() {
 		configure(ctx)
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Message", "Uploaded to Sift"))
-		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 	})
 
 	It("Should count a single sample in the singular", func(ctx SpecContext) {
@@ -412,7 +412,7 @@ var _ = Describe("Upload", func() {
 				HaveField("Variant", status.VariantSuccess),
 				HaveField("Message", "Uploaded to Sift"),
 			))
-			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 			Expect(server.Runs()).To(BeEmpty())
 		})
 
@@ -453,7 +453,7 @@ var _ = Describe("Upload", func() {
 				_, err := uploadStatus(ctx, second)
 				return err
 			}).WithTimeout(300 * time.Millisecond).Should(MatchError(query.ErrNotFound))
-			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 		})
 
 	It("Should warn while it retries a temporary Sift failure", func(ctx SpecContext) {
@@ -470,7 +470,7 @@ var _ = Describe("Upload", func() {
 			g.Expect(uploadStatus(ctx, key)).
 				To(HaveField("Variant", status.VariantSuccess))
 		})).WithTimeout(10 * time.Second).Should(Succeed())
-		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 	})
 
 	It("Should send the data written so far of a range that has not ended",
@@ -482,7 +482,7 @@ var _ = Describe("Upload", func() {
 			before := telem.Now()
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
-			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 			Expect(uploadStatus(ctx, key)).To(HaveField(
 				"Details.TimeRange.End",
 				SatisfyAll(
@@ -502,7 +502,7 @@ var _ = Describe("Upload", func() {
 		server.ResumeRuns()
 		configure(ctx)
 		statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
-		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 		Expect(server.Runs()).To(HaveLen(1))
 	})
 
@@ -584,7 +584,7 @@ var _ = Describe("Upload", func() {
 			dt = next
 			StartRun(dt.Run)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
-			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 		})
 
 	It("Should end a claim at its deadline while the last scan task stops", func(
@@ -666,7 +666,7 @@ var _ = Describe("Upload", func() {
 					"the environment, then try again.",
 			)),
 		))
-		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+		Expect(server.Points("stand", ch.Handle)).To(BeEmpty())
 		Expect(server.Runs()).To(BeEmpty())
 	})
 
@@ -788,7 +788,7 @@ var _ = Describe("Upload", func() {
 			GinkgoHelper()
 			ctx := context.Background()
 			virtual := channel.Channel{
-				Name:     "virtual_" + uuid.New().String()[:8],
+				Handle:   "virtual_" + uuid.New().String()[:8],
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -874,7 +874,7 @@ var _ = Describe("Upload", func() {
 			waiting(ctx, key)
 			StartRun(run.Run)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
-			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 		})
 
 		It(
@@ -884,7 +884,7 @@ var _ = Describe("Upload", func() {
 				claim(ctx)
 				key := upload(ctx)
 				statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
-				Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+				Expect(server.Points("stand", ch.Handle)).To(HaveLen(4))
 			},
 		)
 

@@ -49,7 +49,7 @@ var _ = Describe("Channels in projects", func() {
 	folder := func(ctx SpecContext, name string, parent *resource.ID) *group.Key {
 		GinkgoHelper()
 		g := group.Group{
-			Key: uuid.New(), Name: name, Scope: resource.TypeChannel, Parent: parent,
+			Key: uuid.New(), Handle: name, Scope: resource.TypeChannel, Parent: parent,
 		}
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).To(Succeed())
 		return &g.Key
@@ -92,7 +92,7 @@ var _ = Describe("Channels in projects", func() {
 				GinkgoHelper()
 				var channels []channel.Channel
 				Expect(svc.NewRetrieve().
-					Where(channel.MatchNames(pt)).
+					Where(channel.MatchHandles(pt)).
 					Where(channel.MatchGlobal(global)).
 					Entries(&channels).
 					Exec(ctx, db)).To(Succeed())
@@ -367,7 +367,9 @@ var _ = Describe("Channels in projects", func() {
 		)
 		Expect(paths[0].Project).To(Equal(stand3.Key))
 		Expect(paths[1].Project).To(Equal(uuid.Nil()))
-		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Name}))
+		Expect(
+			paths[2],
+		).To(Equal(channel.Path{Project: stand4.Key, Handle: top.Handle}))
 	})
 
 	Describe("MoveToTop", func() {
@@ -403,12 +405,12 @@ var _ = Describe("Channels in projects", func() {
 			ctx SpecContext,
 		) {
 			held := createTop(ctx, UniqueChannelName(), stand4)
-			ch := createTop(ctx, held.Name, stand3)
+			ch := createTop(ctx, held.Handle, stand3)
 			Expect(moveToTop(ctx, &stand4.Key, ch.Key())).To(MatchError(
-				"0.name: a channel named " + held.Name + " already exists",
+				"0.handle: a channel with the handle " + held.Handle + " already exists",
 			))
 			Expect(moveToTop(ctx, nil, ch.Key())).To(MatchError(
-				"0.name: a channel named " + held.Name +
+				"0.handle: a channel with the handle " + held.Handle +
 					" already exists in a project",
 			))
 			Expect(x.stored(ctx, ch.Key()).Project).To(Equal(&stand3.Key))
@@ -471,10 +473,10 @@ var _ = Describe("Channels in projects", func() {
 		It("Should find the channel of the project by name", func(ctx SpecContext) {
 			ch3 := createTop(ctx, name, stand3)
 			found := inProject(name, &stand3.Key)
-			Expect(x.create(ctx, &found, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(x.create(ctx, &found, channel.RetrieveIfExists())).To(Succeed())
 			Expect(found.Key()).To(Equal(ch3.Key()))
 			made := inProject(name, &stand4.Key)
-			Expect(x.create(ctx, &made, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(x.create(ctx, &made, channel.RetrieveIfExists())).To(Succeed())
 			Expect(made.Key()).ToNot(Equal(ch3.Key()))
 			Expect(made.Project).To(HaveValue(Equal(stand4.Key)))
 		})
@@ -504,7 +506,7 @@ var _ = Describe("Channels in projects", func() {
 			),
 		)))
 		Expect(svc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 

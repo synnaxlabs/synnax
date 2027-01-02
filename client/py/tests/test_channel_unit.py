@@ -40,7 +40,7 @@ class TestChannelUnit:
         """Should keep the unit of a channel built before its create."""
         ch = client.channels.create(
             Channel(
-                name=f"unit_{random_name()}",
+                handle=f"unit_{random_name()}",
                 data_type=sy.DataType.FLOAT32,
                 virtual=True,
                 unit="bar",

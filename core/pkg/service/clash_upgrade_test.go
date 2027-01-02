@@ -34,19 +34,19 @@ var _ = Describe("Clash upgrade", func() {
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{channelv1.MetricsFolder, "less"},
-				func(cs []channelv1.Channel) { cs[1].Expression = "return Metrics-1" },
-				folder(channelv1.MetricsFolder),
+				[]string{channelv1.MetricsHandle, "less"},
+				func(cs []channelv1.Channel) { cs[1].Expression = "return metrics-1" },
+				folder("Metrics"),
 			)
-			arcs := storeArcs(ctx, n, []string{"x := Metrics-1"}, nil)
+			arcs := storeArcs(ctx, n, []string{"x := metrics-1"}, nil)
 			// The layer opens with name validation on, the default, so v0.62 read
-			// "Metrics-1" as Metrics minus 1.
+			// "metrics-1" as metrics minus 1.
 			MustOpenContext(layer.Open(ctx, n))
-			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
+			Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("metrics_2"))
 			Expect(
 				expressionOf(ctx, n, stored[1].Key()),
-			).To(Equal("return Metrics_2-1"))
-			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2-1"))
+			).To(Equal("return metrics_2-1"))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := metrics_2-1"))
 		})
 
 	It(
@@ -58,21 +58,21 @@ var _ = Describe("Clash upgrade", func() {
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{channelv1.MetricsFolder, channelv1.MetricsFolder, "doubled"},
+				[]string{channelv1.MetricsHandle, channelv1.MetricsHandle, "doubled"},
 				func(cs []channelv1.Channel) {
 					cs[0].Group = &plant.Key
-					cs[2].Expression = "return Metrics * 2"
+					cs[2].Expression = "return metrics * 2"
 				},
 				plant,
-				folder(channelv1.MetricsFolder),
+				folder("Metrics"),
 			)
-			// "Metrics" reads the channel with the highest key: the top-level one.
+			// "metrics" reads the channel with the highest key: the top-level one.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
 			l := MustOpenContext(layer.Open(ctx, n))
-			names := namesOf(ctx, n, stored)
-			Expect(names[bound]).To(Equal("Metrics_2"))
-			Expect(names[other]).To(Equal(channelv1.MetricsFolder))
+			names := handlesOf(ctx, n, stored)
+			Expect(names[bound]).To(Equal("metrics_2"))
+			Expect(names[other]).To(Equal(channelv1.MetricsHandle))
 			var calc channel.Channel
 			Expect(gorp.BindValue(gorp.NewRetrieve[channel.Key, *channel.Channel]().
 				Where(gorp.MatchKeys[channel.Key, *channel.Channel](stored[2].Key())),
@@ -83,21 +83,44 @@ var _ = Describe("Clash upgrade", func() {
 		},
 	)
 
+	It("Should number one of two channels whose names differ only in case, and move "+
+		"the text to it", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"PT1", "pt1", "Ox_Tank_PT", "summed"},
+			func(cs []channelv1.Channel) {
+				cs[3].Expression = "return PT1 + pt1 * Ox_Tank_PT"
+			},
+		)
+		arcs := storeArcs(ctx, n, []string{"x := PT1 - pt1"}, nil)
+		MustOpenContext(layer.Open(ctx, n))
+		handles := handlesOf(ctx, n, stored)
+		Expect(handles[stored[0].Key()]).To(Equal("PT1_2"))
+		Expect(handles[stored[1].Key()]).To(Equal("pt1"))
+		Expect(handles[stored[2].Key()]).To(Equal("Ox_Tank_PT"))
+		Expect(expressionOf(ctx, n, stored[3].Key())).
+			To(Equal("return PT1_2 + pt1 * Ox_Tank_PT"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := PT1_2 - pt1"))
+		Expect(renameStatuses(ctx, n)).To(HaveKey("PT1_2"))
+	})
+
 	It("Should not let a local of the new name capture the read of a renamed channel",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
 				ctx,
 				n,
-				[]string{channelv1.MetricsFolder, "scaled", "pt", "control"},
+				[]string{channelv1.MetricsHandle, "scaled", "pt", "control"},
 				func(cs []channelv1.Channel) {
-					cs[1].Expression = "Metrics_2 f32 := 2.0\nreturn Metrics * Metrics_2"
+					cs[1].Expression = "metrics_2 f32 := 2.0\nreturn metrics * metrics_2"
 					cs[3].Expression = "pt_2 f32 := 2.0\nreturn pt * pt_2"
 				},
-				folder(channelv1.MetricsFolder),
+				folder("Metrics"),
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
+			Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("metrics_2"))
 			var calcs []channel.Channel
 			Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
 				Where(gorp.MatchKeys[channel.Key, *channel.Channel](
@@ -118,12 +141,12 @@ var _ = Describe("Clash upgrade", func() {
 			)).To(ConsistOf(stored[2].Key()))
 			// A local in scope holds the new name, so only quotes name the channel.
 			Expect(expressionOf(ctx, n, byKey[stored[1].Key()].Key())).
-				To(Equal("Metrics_2 f32 := 2.0\nreturn 'Metrics_2' * Metrics_2"))
+				To(Equal("metrics_2 f32 := 2.0\nreturn 'metrics_2' * metrics_2"))
 			Expect(keptStatuses(ctx, n)).To(BeEmpty())
 		})
 
-	It("Should write in quotes the path and the new name of a renamed channel in a "+
-		"folder with a space", func(ctx SpecContext) {
+	It("Should write the path of handles of a renamed channel in a folder with a "+
+		"space in its name", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
 		// "pt" reads the user's channel, the higher key, and the built-in of the name
@@ -140,9 +163,9 @@ var _ = Describe("Clash upgrade", func() {
 			stand,
 		)
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
+		Expect(handlesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).
-			To(Equal("return 'Stand A.pt_2' * 2"))
+			To(Equal("return stand_a.pt_2 * 2"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
@@ -152,9 +175,9 @@ var _ = Describe("Clash upgrade", func() {
 			storeV062(
 				ctx,
 				n,
-				[]string{channelv1.MetricsFolder},
+				[]string{channelv1.MetricsHandle},
 				func([]channelv1.Channel) {},
-				folder(channelv1.MetricsFolder),
+				folder("Metrics"),
 			)
 			storeArcs(ctx, n, nil, nil)
 			isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
@@ -166,9 +189,9 @@ var _ = Describe("Clash upgrade", func() {
 					Where(gorp.Match(isRoot)), &root).
 					Exec(ctx, n.DB),
 			).To(Succeed())
-			// v0.62 binds the input in the scope of the function, so the body reads
-			// the input and not the channel Metrics.
-			const body = "{ return Metrics * 2 }"
+			// v0.62 binds the input in the scope of the function, so the body reads the
+			// input and not the channel metrics.
+			const body = "{ return metrics * 2 }"
 			a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
 				Key:    uuid.New(),
 				Name:   "graph",
@@ -177,7 +200,7 @@ var _ = Describe("Clash upgrade", func() {
 					Functions: ir.Functions{{
 						Key: "scale",
 						Inputs: types.Params{
-							{Name: channelv1.MetricsFolder, Type: types.F64()},
+							{Name: channelv1.MetricsHandle, Type: types.F64()},
 						},
 						Outputs: types.Params{
 							{Name: ir.DefaultOutputParam, Type: types.F64()},
@@ -192,42 +215,41 @@ var _ = Describe("Clash upgrade", func() {
 			Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(body))
 		})
 
-	It("Should report the reserved metrics name for a Metrics channel when the store "+
-		"held no folder of the name", func(ctx SpecContext) {
+	It("Should report the reserved handle of a metrics channel when the store held no "+
+		"metrics folder", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeV062(
 			ctx,
 			n,
-			[]string{channelv1.MetricsFolder},
+			[]string{channelv1.MetricsHandle},
 			func([]channelv1.Channel) {},
 		)
 		MustOpenContext(layer.Open(ctx, n))
 		statuses := renameStatuses(ctx, n)
 		Expect(statuses).To(HaveLen(1))
-		Expect(statuses["Metrics_2"].Description).To(Equal(
-			`The upgrade renamed channel "Metrics" to "Metrics_2", because the Core ` +
-				`keeps the top-level name "Metrics" for its metrics folder. Update ` +
-				"each reference to the old name outside Synnax.",
+		Expect(statuses["metrics_2"].Description).To(Equal(
+			`The upgrade gave channel "metrics" the handle "metrics_2", because the ` +
+				`Core keeps the top-level handle "metrics" for its metrics folder. Use ` +
+				"the handle in each reference to the channel outside Synnax.",
 		))
 	})
 
-	It("Should report a repeat for a second top-level Metrics folder",
+	It("Should keep the names of two top-level Metrics folders, and report neither",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			first, second := folder(
-				channelv1.MetricsFolder,
-			), folder(
-				channelv1.MetricsFolder,
-			)
+			first, second := folder("Metrics"), folder("Metrics")
 			first.Key = uuid.MustParse("00000000-0000-4000-8000-000000000001")
 			second.Key = uuid.MustParse("00000000-0000-4000-8000-000000000002")
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, first, second)
 			MustOpenContext(layer.Open(ctx, n))
-			Expect(folderName(ctx, n, second.Key)).To(Equal("Metrics_2"))
-			Expect(renameStatuses(ctx, n)["Metrics_2"].Description).To(Equal(
-				`The upgrade renamed folder "Metrics" to "Metrics_2", because ` +
-					"another folder beside it held the same name. Update each " +
-					"reference to the old name outside Synnax.",
+			Expect(folderOf(ctx, n, first.Key)).To(SatisfyAll(
+				HaveField("Name", "Metrics"),
+				HaveField("Handle", "metrics"),
 			))
+			Expect(folderOf(ctx, n, second.Key)).To(SatisfyAll(
+				HaveField("Name", "Metrics"),
+				HaveField("Handle", "metrics_2"),
+			))
+			Expect(renameStatuses(ctx, n)).To(BeEmpty())
 		})
 })

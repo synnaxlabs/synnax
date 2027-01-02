@@ -25,11 +25,11 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// member stands in for a record of the channel scope, which takes a name in a group.
+// member stands in for a record of the channel scope, which takes a handle in a group.
 type member struct {
-	Key   string    `json:"key"   msgpack:"key"`
-	Group group.Key `json:"group" msgpack:"group"`
-	Name  string    `json:"name"  msgpack:"name"`
+	Key    string    `json:"key"    msgpack:"key"`
+	Group  group.Key `json:"group"  msgpack:"group"`
+	Handle string    `json:"handle" msgpack:"handle"`
 }
 
 func (m member) GorpKey() string { return m.Key }
@@ -37,7 +37,7 @@ func (m member) GorpKey() string { return m.Key }
 func (m member) EncodeOrc(w *orc.Writer) error {
 	w.String(m.Key)
 	w.Write(m.Group[:])
-	w.String(m.Name)
+	w.String(m.Handle)
 	return nil
 }
 
@@ -49,7 +49,7 @@ func (m *member) DecodeOrc(r *orc.Reader) error {
 	if _, err = r.Read(m.Group[:]); err != nil {
 		return err
 	}
-	m.Name, err = r.String()
+	m.Handle, err = r.String()
 	return err
 }
 
@@ -64,7 +64,7 @@ var _ = Describe("NewMemberIndex", func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: nameRules},
+			group.ServiceConfig{DB: db},
 		))
 		members = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *member]{
 			DB:   db,
@@ -72,7 +72,7 @@ var _ = Describe("NewMemberIndex", func() {
 			Indexes: []gorp.Index[string, *member]{group.NewMemberIndex(
 				resource.TypeChannel,
 				func(m *member) group.Sibling {
-					return group.Sibling{Parent: m.Group, Name: m.Name}
+					return group.Sibling{Parent: m.Group, Name: m.Handle}
 				},
 			)},
 		}))
@@ -92,38 +92,50 @@ var _ = Describe("NewMemberIndex", func() {
 		return members.NewCreate().Entry(&m).Exec(ctx, db)
 	}
 
-	It("Should refuse a member whose name a folder of its scope holds in its group",
+	It("Should refuse a member whose handle a folder of its scope holds in its group",
 		func(ctx SpecContext) {
 			stand := folder(ctx, "stand", nil)
-			Expect(create(ctx, member{Key: "1", Name: "stand"})).
+			Expect(create(ctx, member{Key: "1", Handle: "stand"})).
 				To(MatchError(query.ErrUniqueViolation))
-			Expect(create(ctx, member{Key: "2", Group: stand.Key, Name: "pt"})).
+			Expect(create(ctx, member{Key: "2", Group: stand.Key, Handle: "pt"})).
 				To(Succeed())
 		})
 
-	It("Should take a member whose name a folder holds in another group", func(
+	It("Should take a member whose handle a folder holds in another group", func(
 		ctx SpecContext,
 	) {
 		plant := folder(ctx, "plant", nil)
 		folder(ctx, "stand", &plant.Key)
-		Expect(create(ctx, member{Key: "1", Name: "stand"})).To(Succeed())
+		Expect(create(ctx, member{Key: "1", Handle: "stand"})).To(Succeed())
 	})
 
-	It("Should refuse a second member of one name in one group", func(ctx SpecContext) {
-		Expect(create(ctx, member{Key: "1", Group: uuid.Nil(), Name: "pt"})).
-			To(Succeed())
-		Expect(create(ctx, member{Key: "2", Group: uuid.Nil(), Name: "pt"})).
+	It("Should take a member whose handle is only the name of a folder", func(
+		ctx SpecContext,
+	) {
+		stand := folder(ctx, "stand-3", nil)
+		Expect(create(ctx, member{Key: "1", Handle: "stand-3"})).To(Succeed())
+		Expect(create(ctx, member{Key: "2", Handle: stand.Handle})).
 			To(MatchError(query.ErrUniqueViolation))
 	})
 
-	It("Should name the sibling space of its scope and the sibling in a clash",
+	It(
+		"Should refuse a second member of one handle in one group",
+		func(ctx SpecContext) {
+			Expect(create(ctx, member{Key: "1", Group: uuid.Nil(), Handle: "pt"})).
+				To(Succeed())
+			Expect(create(ctx, member{Key: "2", Group: uuid.Nil(), Handle: "pt"})).
+				To(MatchError(query.ErrUniqueViolation))
+		},
+	)
+
+	It("Should name the handle space of its scope and the sibling in a clash",
 		func(ctx SpecContext) {
 			stand := folder(ctx, "stand", nil)
-			Expect(create(ctx, member{Key: "1", Group: stand.Key, Name: "pt"})).
+			Expect(create(ctx, member{Key: "1", Group: stand.Key, Handle: "pt"})).
 				To(Succeed())
-			err := create(ctx, member{Key: "2", Group: stand.Key, Name: "pt"})
+			err := create(ctx, member{Key: "2", Group: stand.Key, Handle: "pt"})
 			clash := MustBeOK(errors.AsType[gorp.UniqueError](err))
-			Expect(clash.Space).To(Equal("namespace.channel"))
+			Expect(clash.Space).To(Equal("handle.group.channel"))
 			Expect(clash.Value).To(Equal(group.Sibling{Parent: stand.Key, Name: "pt"}))
 		})
 })

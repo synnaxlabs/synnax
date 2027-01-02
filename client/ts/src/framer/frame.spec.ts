@@ -47,11 +47,11 @@ describe("framer.Frame", () => {
       const SERIES = new Series({ data: new Float32Array([1, 2, 3]) });
 
       test.each<[string, channel.PrimitiveParams, Series | Series[], number, string]>([
-        ["names", ["a", "b"], [SERIES, SERIES], 6, "name"],
+        ["names", ["a", "b"], [SERIES, SERIES], 6, "path"],
         ["keys", [12, 13], [SERIES, SERIES], 6, "key"],
-        ["a name and a list", "a", [SERIES], 3, "name"],
+        ["a name and a list", "a", [SERIES], 3, "path"],
         ["a key and a list", 12, [SERIES], 3, "key"],
-        ["a name and one series", "a", SERIES, 3, "name"],
+        ["a name and one series", "a", SERIES, 3, "path"],
         ["a key and one series", 12, SERIES, 3, "key"],
       ])("from %s", (_, columns, series, length, colType) => {
         const f = new framer.Frame(columns, series);
@@ -234,6 +234,20 @@ describe("framer.Frame", () => {
         const f = createTwo();
         expect(f.filter((k) => k === 12).columns).toEqual([12]);
       });
+    });
+  });
+
+  describe("get and has", () => {
+    it("should find a column by its path in any case", () => {
+      const series = seriesOf([1, 2, 3], [40, 50000]);
+      const f = new framer.Frame({ "Stand.PT_01": series, other: series });
+      for (const path of ["Stand.PT_01", "stand.pt_01", "STAND.pt_01"]) {
+        expect(f.has(path)).toBe(true);
+        expect(f.get(path).series).toEqual([series]);
+        expect(f.get([path]).columns).toEqual(["Stand.PT_01"]);
+      }
+      expect(f.has("stand.pt_1")).toBe(false);
+      expect(f.get("stand.pt_1").series).toEqual([]);
     });
   });
 

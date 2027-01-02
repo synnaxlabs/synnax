@@ -25,7 +25,6 @@ import { LinePlot } from "@/feature/lineplot";
 import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Panel as PlatformPanel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   findTreeRow,
@@ -159,9 +158,7 @@ describe("Mod+E", () => {
     const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
     assertDefined(ch);
     const host = createHostItems((c) => [
-      Tree.createSource(c.channels, query.keysRequest([ch.key]), (r) =>
-        Tree.toResource("channel")(r.payload),
-      ),
+      Channel.createTreeSource(c, query.keysRequest([ch.key])),
     ]);
     let statuses: Status.NotificationSpec[] = [];
     const { store } = await renderLiveTree({
@@ -177,7 +174,7 @@ describe("Mod+E", () => {
       ),
     });
     focusTab(store);
-    const row = await findTreeRow(ch.name);
+    const row = await findTreeRow(ch.handle);
     fireEvent.click(row);
     await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
     const tree = screen.getByRole("tree");

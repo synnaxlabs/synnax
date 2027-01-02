@@ -46,7 +46,7 @@ export const echoValve = async ({
       { name: `${name}_cmd`, dataType: "uint8" },
       { name: `${name}_state`, dataType: "uint8" },
     ],
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
 
   const writer = await client.openWriter({

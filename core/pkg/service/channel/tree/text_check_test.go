@@ -66,10 +66,10 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	createIn := func(ctx SpecContext, g *group.Group) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
-		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		data := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		if g != nil {
 			idx.Group, data.Group = &g.Key, &g.Key
 		}
@@ -93,7 +93,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName()},
+				channel.Channel{Handle: UniqueChannelName()},
 			)
 			return err
 		})).To(Succeed())
@@ -119,7 +119,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	deleteShownNamed := func(ctx SpecContext, g group.Group, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -193,7 +193,9 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	}
 	fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
 	renameAct := func(name string) group.Action {
-		return group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name})
+		return group.NewSetAction(
+			group.SetPayload{Path: []string{"handle"}, Value: name},
+		)
 	}
 	applyMove := func(
 		ctx SpecContext,
@@ -212,11 +214,19 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			return err
 		})).To(Succeed())
 	}
+	// setGroup moves the channel k into g with a write of the channel alone, which
+	// edits no text.
+	setGroup := func(ctx SpecContext, k channel.Key, g group.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g, k)
+		})).To(Succeed())
+	}
 	renameGroup := func(ctx SpecContext, k group.Key, name string, pass *tree.TextPass) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.Apply(
-				ctx, tx, svc.RenameGroup(k, name), pass, impact.ApplyOptions{},
+				ctx, tx, svc.ChangeGroupHandle(k, name), pass, impact.ApplyOptions{},
 			)
 			return err
 		})).To(Succeed())
@@ -227,7 +237,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			"dispatch renames its folder", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			a := textArc(fn(f.Name + "." + ch.Name))
+			a := textArc(fn(f.Name + "." + ch.Handle))
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -236,7 +246,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				}
 				return svc.DispatchGroup(ctx, tx, "dk", f.Key, nil, renameAct(name))
 			})).To(Succeed())
-			Expect(arcText(ctx, a.ResourceID())).To(Equal(fn(name + "." + ch.Name)))
+			Expect(arcText(ctx, a.ResourceID())).To(Equal(fn(name + "." + ch.Handle)))
 		})
 
 		It("Should edit the text that the transaction wrote into an Arc before a "+
@@ -251,13 +261,13 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				if err := layer.Arc.NewWriter(tx).EditText(ctx, arcKey(a), []text.Edit{{
 					Start: start,
 					End:   start + len("1.0"),
-					Text:  f.Name + "." + ch.Name,
+					Text:  f.Name + "." + ch.Handle,
 				}}); err != nil {
 					return err
 				}
 				return svc.DispatchGroup(ctx, tx, "dk", f.Key, nil, renameAct(name))
 			})).To(Succeed())
-			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Handle)))
 		})
 
 		It("Should edit a calculation that the transaction created before a folder "+
@@ -265,7 +275,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			calc := calculation.Calculation{
-				Expression: "return " + f.Name + "." + ch.Name,
+				Expression: "return " + f.Name + "." + ch.Handle,
 			}
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
@@ -273,7 +283,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				if _, err := layer.Calculation.NewWriter(tx).CreateOutput(
 					ctx,
 					&calc,
-					channel.Channel{Name: UniqueChannelName()},
+					channel.Channel{Handle: UniqueChannelName()},
 				); err != nil {
 					return err
 				}
@@ -281,7 +291,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(
 				expression(ctx, calc.Key),
-			).To(Equal("return " + name + "." + ch.Name))
+			).To(Equal("return " + name + "." + ch.Handle))
 		})
 
 		It("Should edit the expression that the transaction set on a calculation "+
@@ -289,8 +299,8 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			other := createIn(ctx, nil)
-			calc := createCalculation(ctx, "return "+other.Name)
-			next := "return " + f.Name + "." + ch.Name
+			calc := createCalculation(ctx, "return "+other.Handle)
+			next := "return " + f.Name + "." + ch.Handle
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -301,7 +311,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(
 				expression(ctx, calc.Key),
-			).To(Equal("return " + name + "." + ch.Name))
+			).To(Equal("return " + name + "." + ch.Handle))
 		})
 
 		It("Should edit an Arc through two folder dispatches in one transaction", func(
@@ -309,7 +319,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			a := createArc(ctx, fn(f.Name+"."+ch.Name))
+			a := createArc(ctx, fn(f.Name+"."+ch.Handle))
 			first, second := UniqueChannelName(), UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -320,7 +330,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				}
 				return svc.DispatchGroup(ctx, tx, "dk", f.Key, nil, renameAct(second))
 			})).To(Succeed())
-			Expect(arcText(ctx, a)).To(Equal(fn(second + "." + ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn(second + "." + ch.Handle)))
 		})
 
 		It("Should edit an Arc that the transaction created before a folder "+
@@ -328,7 +338,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			p := createFolder(ctx, UniqueChannelName(), nil)
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			a := textArc(fn(f.Name + "." + ch.Name))
+			a := textArc(fn(f.Name + "." + ch.Handle))
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
@@ -347,7 +357,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(
 				arcText(ctx, a.ResourceID()),
-			).To(Equal(fn(p.Name + "." + f.Name + "." + ch.Name)))
+			).To(Equal(fn(p.Name + "." + f.Name + "." + ch.Handle)))
 		})
 	})
 
@@ -370,17 +380,17 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Notes:  []impact.Note{impact.NoteBareRebind},
 		}
 	}
-	// quoted creates a channel at the top and an Arc that names it bare twice, and
-	// moves the channel into a folder whose name holds a space. Each name takes the
-	// path in quotes.
+	// quoted creates a channel at the top and an Arc that names it in quotes twice, and
+	// moves the channel into a folder. Each name takes the path in quotes.
 	quoted := func(ctx SpecContext) (channel.Channel, resource.ID) {
 		GinkgoHelper()
-		u := createFolder(ctx, "rig "+UniqueChannelName(), nil)
+		u := createFolder(ctx, UniqueChannelName(), nil)
 		ch := createIn(ctx, nil)
-		a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
+		name := "'" + ch.Handle + "'"
+		a := createArc(ctx, sum(name+" + "+name))
 		awaitReads(ctx, a, ch.Key())
 		moveIn(ctx, ch.Key(), &u.Key)
-		path := "'" + u.Name + "." + ch.Name + "'"
+		path := "'" + u.Name + "." + ch.Handle + "'"
 		Expect(arcText(ctx, a)).To(Equal(sum(path + " + " + path)))
 		return ch, a
 	}
@@ -390,13 +400,17 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			"move, rename first", func(ctx SpecContext) {
 			g := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, nil)
-			a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
+			a := createArc(ctx, sum(ch.Handle+" + "+ch.Handle))
 			awaitReads(ctx, a, ch.Key())
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if _, err := svc.Apply(
-					ctx, tx, svc.Rename(ch.Key(), name), nil, impact.ApplyOptions{},
+					ctx,
+					tx,
+					svc.ChangeHandle(ch.Key(), name),
+					nil,
+					impact.ApplyOptions{},
 				); err != nil {
 					return err
 				}
@@ -418,7 +432,11 @@ var _ = Describe("Check: text pass", Ordered, func() {
 					return err
 				}
 				_, err := svc.Apply(
-					ctx, tx, svc.Rename(ch.Key(), name), nil, impact.ApplyOptions{},
+					ctx,
+					tx,
+					svc.ChangeHandle(ch.Key(), name),
+					nil,
+					impact.ApplyOptions{},
 				)
 				return err
 			})).To(Succeed())
@@ -432,69 +450,76 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			"plan", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			gone := createArc(ctx, fn(f.Name+"."+ch.Name))
-			kept := createArc(ctx, fn(f.Name+"."+ch.Name))
+			gone := createArc(ctx, fn(f.Name+"."+ch.Handle))
+			kept := createArc(ctx, fn(f.Name+"."+ch.Handle))
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 			Expect(MustSucceed(
 				svc.Plan(
-					ctx, db, svc.RenameGroup(f.Key, name), pass, impact.PlanOptions{},
+					ctx,
+					db,
+					svc.ChangeGroupHandle(f.Key, name),
+					pass,
+					impact.PlanOptions{},
 				),
 			).Entries).To(HaveLen(2))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Arc.NewWriter(tx).Delete(ctx, arcKey(gone))
 			})).To(Succeed())
 			renameGroup(ctx, f.Key, name, pass)
-			Expect(arcText(ctx, kept)).To(Equal(fn(name + "." + ch.Name)))
+			Expect(arcText(ctx, kept)).To(Equal(fn(name + "." + ch.Handle)))
 		})
 
 		It("Should apply with no token when a planned calculation is deleted after "+
 			"the plan", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			gone := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
-			kept := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
+			gone := createCalculation(ctx, "return "+f.Name+"."+ch.Handle)
+			kept := createCalculation(ctx, "return "+f.Name+"."+ch.Handle)
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).Delete(ctx, gone.Key)
 			})).To(Succeed())
 			renameGroup(ctx, f.Key, name, pass)
 			Expect(
 				expression(ctx, kept.Key),
-			).To(Equal("return " + name + "." + ch.Name))
+			).To(Equal("return " + name + "." + ch.Handle))
 		})
 
 		It("Should edit an expression set after the prepare", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			other := createIn(ctx, nil)
-			calc := createCalculation(ctx, "return "+other.Name)
+			calc := createCalculation(ctx, "return "+other.Handle)
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return setExpression(ctx, tx, calc.Key, "return "+f.Name+"."+ch.Name)
+				return setExpression(ctx, tx, calc.Key, "return "+f.Name+"."+ch.Handle)
 			})).To(Succeed())
 			renameGroup(ctx, f.Key, name, pass)
 			Expect(
 				expression(ctx, calc.Key),
-			).To(Equal("return " + name + "." + ch.Name))
+			).To(Equal("return " + name + "." + ch.Handle))
 		})
 
 		It("Should edit a holder written after the prepare when the change differs "+
 			"at the lock", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
-			a := createArc(ctx, fn(f.Name+"."+ch.Name))
+			a := createArc(ctx, fn(f.Name+"."+ch.Handle))
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 			dead := deleteShown(ctx, f)
-			later := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+dead.Name))
+			later := createArc(
+				ctx,
+				fn(f.Name+"."+ch.Handle+" + "+f.Name+"."+dead.Handle),
+			)
 			renameGroup(ctx, f.Key, name, pass)
-			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Handle)))
 			Expect(
 				arcText(ctx, later),
-			).To(Equal(fn(name + "." + ch.Name + " + " + name + "." + dead.Name)))
+			).To(Equal(fn(name + "." + ch.Handle + " + " + name + "." + dead.Handle)))
 		})
 
 		It("Should edit the moved paths when the move commits after the prepare", func(
@@ -503,13 +528,17 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			g := createFolder(ctx, UniqueChannelName(), nil)
 			ch, a := quoted(ctx)
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.Rename(ch.Key(), name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeHandle(ch.Key(), name)))
 			moveIn(ctx, ch.Key(), &g.Key)
-			moved := "'" + g.Name + "." + ch.Name + "'"
+			moved := "'" + g.Name + "." + ch.Handle + "'"
 			Expect(arcText(ctx, a)).To(Equal(sum(moved + " + " + moved)))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.Apply(
-					ctx, tx, svc.Rename(ch.Key(), name), pass, impact.ApplyOptions{},
+					ctx,
+					tx,
+					svc.ChangeHandle(ch.Key(), name),
+					pass,
+					impact.ApplyOptions{},
 				)
 				return err
 			})).To(Succeed())
@@ -519,10 +548,10 @@ var _ = Describe("Check: text pass", Ordered, func() {
 
 		It("Should note a bare name that a move outside the text pass left, in the "+
 			"plan of a delete", func(ctx SpecContext) {
-			f := createFolder(ctx, "rig "+UniqueChannelName(), nil)
+			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, nil)
 			Expect(svc.Refresh(ctx)).To(Succeed())
-			a := createArc(ctx, sum(ch.Name))
+			a := createArc(ctx, sum(ch.Handle))
 			awaitReads(ctx, a, ch.Key())
 			// The move skips the text pass, so the Arc keeps the bare name.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -541,18 +570,16 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			"Should list an Arc that keeps a bare name in the plan of a delete that lets "+
 				"the name read another channel",
 			func(ctx SpecContext) {
-				f := createFolder(ctx, `rig "`+UniqueChannelName()+`"`, nil)
+				f := createFolder(ctx, UniqueChannelName(), nil)
 				ch := createIn(ctx, nil)
-				raw := `func a() str { return rf"{` + ch.Name + `}" }`
+				raw := `func a() str { return rf"{` + ch.Handle + `}" }`
 				a := createArc(ctx, raw)
 				awaitReads(ctx, a, ch.Key())
 				Expect(svc.Refresh(ctx)).To(Succeed())
-				moveIn(ctx, ch.Key(), &f.Key)
-				// A raw format string cannot hold the quote in the path, so the name
-				// stays.
+				setGroup(ctx, ch.Key(), f.Key)
 				Expect(arcText(ctx, a)).To(Equal(raw))
 				top := channel.Channel{
-					Name:     ch.Name,
+					Handle:   ch.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -589,15 +616,15 @@ var _ = Describe("Check: text pass", Ordered, func() {
 					top channel.Key,
 				) func(gorp.Tx) (impact.Plan, error),
 			) {
-				f := createFolder(ctx, `rig "`+UniqueChannelName()+`"`, nil)
+				f := createFolder(ctx, UniqueChannelName(), nil)
 				ch := createIn(ctx, nil)
-				raw := `func a() str { return rf"{` + ch.Name + `}" }`
+				raw := `func a() str { return rf"{` + ch.Handle + `}" }`
 				a := createArc(ctx, raw)
 				awaitReads(ctx, a, ch.Key())
 				Expect(svc.Refresh(ctx)).To(Succeed())
-				moveIn(ctx, ch.Key(), &f.Key)
+				setGroup(ctx, ch.Key(), f.Key)
 				top := channel.Channel{
-					Name:     ch.Name,
+					Handle:   ch.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -626,7 +653,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 					return svc.Apply(
 						ctx,
 						tx,
-						svc.Rename(top, name),
+						svc.ChangeHandle(top, name),
 						nil,
 						impact.ApplyOptions{},
 					)
@@ -649,11 +676,11 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			ch := createIn(ctx, &f)
 			dead := UniqueChannelName()
 			body := func(dir string) string {
-				return dir + "." + ch.Name + " + " + dir + "." + dead
+				return dir + "." + ch.Handle + " + " + dir + "." + dead
 			}
 			a := createArc(ctx, fn(body(f.Name)))
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 			deleteShownNamed(ctx, f, dead)
 			renameGroup(ctx, f.Key, name, pass)
 			Expect(arcText(ctx, a)).To(Equal(fn(body(name))))
@@ -666,12 +693,12 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			ch := createIn(ctx, &f)
 			keys := []group.Key{f.Key}
 			pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
-			later := createArc(ctx, fn(f.Name+"."+ch.Name))
+			later := createArc(ctx, fn(f.Name+"."+ch.Handle))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.ApplyUngroup(ctx, tx, keys, pass, nil, "")
 				return err
 			})).To(Succeed())
-			Expect(arcText(ctx, later)).To(Equal(fn(ch.Name)))
+			Expect(arcText(ctx, later)).To(Equal(fn(ch.Handle)))
 		})
 	})
 
@@ -680,12 +707,12 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		f := createFolder(ctx, UniqueChannelName(), nil)
 		g := createFolder(ctx, UniqueChannelName(), nil)
 		ch := createIn(ctx, &f)
-		calc := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
+		calc := createCalculation(ctx, "return "+f.Name+"."+ch.Handle)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Output)
 		})).To(Succeed())
-		out := retrieveChannel(ctx, calc.Output).Name
-		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+out))
+		out := retrieveChannel(ctx, calc.Output).Handle
+		a := createArc(ctx, fn(f.Name+"."+ch.Handle+" + "+f.Name+"."+out))
 		keys := []channel.Key{ch.Key(), calc.Output}
 		pass := MustSucceed(svc.Prepare(ctx, svc.Move(keys, &g.Key)))
 		planned := MustSucceed(
@@ -700,11 +727,11 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		})).To(Succeed())
 		Expect(
 			expression(ctx, calc.Key),
-		).To(Equal("return " + g.Name + "." + ch.Name))
+		).To(Equal("return " + g.Name + "." + ch.Handle))
 		Expect(retrieveChannel(ctx, calc.Output).Group).To(Equal(&g.Key))
 		Expect(
 			arcText(ctx, a),
-		).To(Equal(fn(g.Name + "." + ch.Name + " + " + g.Name + "." + out)))
+		).To(Equal(fn(g.Name + "." + ch.Handle + " + " + g.Name + "." + out)))
 	})
 
 	It("Should edit the paths below a folder and its child when one move takes "+
@@ -715,7 +742,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		x := createIn(ctx, &outer)
 		y := createIn(ctx, &inner)
 		a := createArc(ctx, fn(
-			outer.Name+"."+x.Name+" + "+outer.Name+"."+inner.Name+"."+y.Name,
+			outer.Name+"."+x.Handle+" + "+outer.Name+"."+inner.Name+"."+y.Handle,
 		))
 		keys := []group.Key{outer.Key, inner.Key}
 		pass := MustSucceed(svc.Prepare(ctx, svc.MoveGroups(keys, &p.Key)))
@@ -730,8 +757,8 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			return err
 		})).To(Succeed())
 		Expect(arcText(ctx, a)).To(Equal(fn(
-			p.Name + "." + outer.Name + "." + x.Name + " + " +
-				p.Name + "." + inner.Name + "." + y.Name,
+			p.Name + "." + outer.Name + "." + x.Handle + " + " +
+				p.Name + "." + inner.Name + "." + y.Handle,
 		)))
 	})
 
@@ -742,7 +769,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		x := createIn(ctx, &outer)
 		y := createIn(ctx, &inner)
 		a := createArc(ctx, fn(
-			outer.Name+"."+x.Name+" + "+outer.Name+"."+inner.Name+"."+y.Name,
+			outer.Name+"."+x.Handle+" + "+outer.Name+"."+inner.Name+"."+y.Handle,
 		))
 		keys := []group.Key{outer.Key, inner.Key}
 		pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
@@ -750,7 +777,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			_, err := svc.ApplyUngroup(ctx, tx, keys, pass, nil, "")
 			return err
 		})).To(Succeed())
-		Expect(arcText(ctx, a)).To(Equal(fn(x.Name + " + " + y.Name)))
+		Expect(arcText(ctx, a)).To(Equal(fn(x.Handle + " + " + y.Handle)))
 	})
 
 	It("Should edit a module Arc below a renamed folder", func(ctx SpecContext) {
@@ -758,27 +785,27 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		ch := createIn(ctx, &f)
 		m := arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
 			Name:   UniqueChannelName(),
-			Source: textSource(fn(f.Name + "." + ch.Name)),
+			Source: textSource(fn(f.Name + "." + ch.Handle)),
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Arc.NewWriter(tx).Create(ctx, &m)
 		})).To(Succeed())
 		name := UniqueChannelName()
-		pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+		pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 		renameGroup(ctx, f.Key, name, pass)
-		Expect(arcText(ctx, m.ResourceID())).To(Equal(fn(name + "." + ch.Name)))
+		Expect(arcText(ctx, m.ResourceID())).To(Equal(fn(name + "." + ch.Handle)))
 	})
 
 	It("Should edit both lines of a two-line expression", func(ctx SpecContext) {
 		f := createFolder(ctx, UniqueChannelName(), nil)
 		ch := createIn(ctx, &f)
-		path := func(dir string) string { return dir + "." + ch.Name }
+		path := func(dir string) string { return dir + "." + ch.Handle }
 		body := func(dir string) string {
 			return "x := " + path(dir) + "\nreturn x * " + path(dir)
 		}
 		calc := createCalculation(ctx, body(f.Name))
 		name := UniqueChannelName()
-		pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+		pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 		renameGroup(ctx, f.Key, name, pass)
 		Expect(expression(ctx, calc.Key)).To(Equal(body(name)))
 	})
@@ -807,13 +834,13 @@ var _ = Describe("Check: text index after a restart", func() {
 		}
 		first := MustSucceed(svclayer.Open(ctx, node))
 		f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := first.Group.NewWriter(tx).Create(ctx, &f); err != nil {
 				return err
 			}
 			idx := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.TimestampT,
 				Group:    &f.Key,
 			}
@@ -824,17 +851,17 @@ var _ = Describe("Check: text index after a restart", func() {
 			ch.Group = &f.Key
 			return w.Create(ctx, &ch)
 		})).To(Succeed())
-		before := createArc(first, fn(f.Name+"."+ch.Name))
+		before := createArc(first, fn(f.Name+"."+ch.Handle))
 		Expect(first.Close(ctx)).To(Succeed())
 		second := MustOpenContext(svclayer.Open(ctx, node))
-		after := createArc(second, fn(f.Name+"."+ch.Name))
+		after := createArc(second, fn(f.Name+"."+ch.Handle))
 		name := UniqueChannelName()
 		pass := MustSucceed(second.Tree.Prepare(
-			ctx, second.Tree.RenameGroup(f.Key, name),
+			ctx, second.Tree.ChangeGroupHandle(f.Key, name),
 		))
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := second.Tree.Apply(
-				ctx, tx, second.Tree.RenameGroup(f.Key, name), pass,
+				ctx, tx, second.Tree.ChangeGroupHandle(f.Key, name), pass,
 				impact.ApplyOptions{},
 			)
 			return err
@@ -842,7 +869,7 @@ var _ = Describe("Check: text index after a restart", func() {
 		for _, a := range []arc.Arc{before, after} {
 			src, ok := MustSucceed2(second.Arc.ReadText(ctx, node.DB, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src.Source).To(Equal(fn(name + "." + ch.Name)))
+			Expect(src.Source).To(Equal(fn(name + "." + ch.Handle)))
 		}
 	})
 })

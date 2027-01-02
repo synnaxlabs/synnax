@@ -192,7 +192,7 @@ var _ = Describe(
 					"delete",
 					[]resource.ID{channel.ResourceID(ch.Key())},
 					guessed,
-					ch.Name,
+					ch.Handle,
 					tsk.Name,
 				)
 				answer := func(token string) string {
@@ -317,11 +317,11 @@ var _ = Describe(
 					impact.PlanOptions{},
 				))
 				Expect(planned.Entries).To(BeEmpty())
-				// Channel names are unique, so live takes the name of dead only now.
-				// The move then lands on the tombstone of dead.
+				// Channels of a folder share no handle, so live takes the one of dead
+				// only now. The move then lands on the tombstone of dead.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).
-						Rename(ctx, live.Key(), name, false)
+						ChangeHandle(ctx, live.Key(), name, false)
 				})).To(Succeed())
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: moveTo(g, live),
@@ -345,9 +345,9 @@ var _ = Describe(
 					all,
 					channel.ResourceID(live.Key()),
 				))
-				change := apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 					Channel: live.Key(),
-					Name:    name,
+					Handle:  &name,
 				}}
 				Expect(plan(
 					AuthedCtx(ctx, u),
@@ -356,7 +356,7 @@ var _ = Describe(
 				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					layer.Tree.Rename(live.Key(), name),
+					layer.Tree.ChangeHandle(live.Key(), name),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -369,7 +369,7 @@ var _ = Describe(
 					Where(channel.MatchKeys(live.Key())).
 					Entry(&ch).
 					Exec(ctx, db)).To(Succeed())
-				Expect(ch.Name).To(Equal(live.Name))
+				Expect(ch.Handle).To(Equal(live.Handle))
 				Expect(layer.Channel.TombstonesOf(ctx, db, dead.Key())).To(HaveLen(1))
 			})
 		})
@@ -428,10 +428,14 @@ var _ = Describe(
 				var opts impact.PlanOptions
 				var p impact.Plan
 				switch v := c.Variant.(type) {
-				case apiimpact.RenameChannelChange:
+				case apiimpact.EditChannelChange:
 					p = MustSucceed(
 						layer.Tree.Plan(
-							ctx, db, layer.Tree.Rename(v.Channel, v.Name), nil, opts,
+							ctx,
+							db,
+							layer.Tree.ChangeHandle(v.Channel, *v.Handle),
+							nil,
+							opts,
 						),
 					)
 				case apiimpact.MoveChannelsChange:
@@ -440,10 +444,14 @@ var _ = Describe(
 							ctx, db, layer.Tree.Move(v.Channels, v.Group), nil, opts,
 						),
 					)
-				case apiimpact.RenameGroupChange:
+				case apiimpact.EditGroupChange:
 					p = MustSucceed(
 						layer.Tree.Plan(
-							ctx, db, layer.Tree.RenameGroup(v.Group, v.Name), nil, opts,
+							ctx,
+							db,
+							layer.Tree.ChangeGroupHandle(v.Group, *v.Handle),
+							nil,
+							opts,
 						),
 					)
 				case apiimpact.MoveGroupsChange:
@@ -508,9 +516,9 @@ var _ = Describe(
 				},
 				Entry("for a rename of a channel in the folder",
 					func(x fixture) apiimpact.Change {
-						return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+						return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 							Channel: x.ch.Key(),
-							Name:    x.ch.Name + "_renamed",
+							Handle:  new(x.ch.Handle + "_renamed"),
 						}}
 					},
 				),
@@ -531,9 +539,9 @@ var _ = Describe(
 				),
 				Entry("for a rename of a folder in the folder",
 					func(x fixture) apiimpact.Change {
-						return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
-							Group: x.g.Key,
-							Name:  x.g.Name + "_renamed",
+						return apiimpact.Change{Variant: apiimpact.EditGroupChange{
+							Group:  x.g.Key,
+							Handle: new(x.g.Name + "_renamed"),
 						}}
 					},
 				),

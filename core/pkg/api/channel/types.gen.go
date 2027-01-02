@@ -12,6 +12,7 @@
 package channel
 
 import (
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -21,9 +22,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
 
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -31,8 +37,12 @@ import (
 type Channel struct {
 	// Key is the unique identifier for this channel, automatically assigned by Synnax.
 	Key servicechannel.Key `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
-	Name servicechannel.Name `json:"name" msgpack:"name"`
+	// Handle names the channel in paths, Arc programs, files, and scripts. In a create,
+	// an empty handle asks the Core to make one from the name.
+	Handle handle.Text `json:"handle" msgpack:"handle"`
+	// Name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `json:"name" msgpack:"name"`
 	// Leaseholder is the node that holds the lease for this channel. Mostly for
 	// internal use.
 	Leaseholder node.Key `json:"leaseholder" msgpack:"leaseholder"`
@@ -53,9 +63,9 @@ type Channel struct {
 	// retrieve, filled only when a retrieve request asks for them. A task config shows
 	// as its task.
 	Uses []Use `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Path is the names of the channel's folders from the top, then its name, joined by
-	// '.'. It is filled only when a retrieve request asks for it, and only when the
-	// caller can retrieve every folder on it.
+	// Path is the handles of the channel's folders from the top, then its handle,
+	// joined by '.'. It is filled only when a retrieve request asks for it, and only
+	// when the caller can retrieve every folder on it.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Description is free text that says what the channel holds.
 	Description string `json:"description" msgpack:"description"`
@@ -83,7 +93,9 @@ type Channel struct {
 func (c Channel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
-	v.NotEmptyString("name", c.Name)
+	v.MaxLength("handle", c.Handle, 128)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
+	v.MaxLength("name", c.Name, 1024)
 	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Uses {
 		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
@@ -164,21 +176,41 @@ type CountLimitedResponse struct {
 type Cursor struct {
 	// Key is the key of the channel at the position.
 	Key servicechannel.Key `json:"key" msgpack:"key"`
-	// Name is the name of the channel at the position, when the order sorts by it.
-	Name *servicechannel.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Handle is the handle of the channel at the position, when the order sorts by it.
+	Handle *servicechannel.Handle `json:"handle,omitzero" msgpack:"handle,omitempty"`
+	// Name is the name of the channel at the position, or its handle where that is
+	// empty, when the order sorts by it.
+	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Cursor) Validate() error {
+	v := validate.New()
+	if c.Handle != nil {
+		v.MaxLength("handle", *c.Handle, 128)
+	}
+	if c.Handle != nil {
+		v.Ternary("handle", !validatePattern1.MatchString(string(*c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
+	}
+	return v.Error()
 }
 
 // OrderField is a field that channels can be sorted by.
 type OrderField string
 
-// OrderFieldName sorts the channels by name.
-const OrderFieldName OrderField = "name"
+const (
+	// OrderFieldHandle sorts the channels by handle.
+	OrderFieldHandle OrderField = "handle"
+	// OrderFieldName sorts the channels by name, or by handle where that is empty.
+	OrderFieldName OrderField = "name"
+)
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldName:
+	case OrderFieldHandle, OrderFieldName:
 		return true
 	default:
 		return false
@@ -221,16 +253,17 @@ type RetrieveRequest struct {
 	// the address where a task uses it there, such as "daq left ain2". It is for lists
 	// that a person reads.
 	ByPoint bool `json:"by_point" msgpack:"by_point"`
-	// Project is the project to read each path of the where in, and each name of a
+	// Project is the project to read each path of the where in, and each handle of a
 	// strict where: from the top of the project and of the Global tier. An absent
 	// project reads them in every project. A project that does not exist fails as not
 	// found.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Strict looks up each key, name, and path of the where as the Core does: a name is
-	// the channel of that name at the top level, and a missing one fails as not found.
-	// A strict where holds only key, name, and path matches, at the top level or as the
-	// branches of one or. A strict retrieve takes no search term, order, cursor, or
-	// limit. A name or path at which several projects hold a channel fails.
+	// Strict looks up each key, handle, and path of the where as the Core does: a
+	// handle is the channel of that handle at the top level, and a missing one fails as
+	// not found. A strict where holds only key, handle, and path matches, at the top
+	// level or as the branches of one or. A strict retrieve takes no search term,
+	// order, cursor, or limit. A handle or path at which several projects hold a
+	// channel fails.
 	Strict bool `json:"strict" msgpack:"strict"`
 }
 
@@ -243,6 +276,9 @@ func (r RetrieveRequest) Validate() error {
 	}
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
+	}
+	if r.After != nil {
+		v.Exec(func() error { return validate.PathedError(r.After.Validate(), "after") })
 	}
 	return v.Error()
 }

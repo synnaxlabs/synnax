@@ -34,7 +34,11 @@ var _ = Describe("Calculated line", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		n = testutil.NewNode(ctx)
 		l = MustOpenContext(layer.Open(ctx, n))
-		plain = channel.Channel{Name: "plain", DataType: telem.Float32T, Virtual: true}
+		plain = channel.Channel{
+			Handle:   "plain",
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
 		calc = calculation.Calculation{Expression: "return 1.0"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).Create(ctx, &plain); err != nil {
@@ -43,7 +47,7 @@ var _ = Describe("Calculated line", Ordered, func() {
 			outputs, err := l.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: "computed", Virtual: true},
+				channel.Channel{Handle: "computed", Virtual: true},
 			)
 			if err != nil {
 				return err

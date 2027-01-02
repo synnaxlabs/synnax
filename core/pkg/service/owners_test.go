@@ -127,7 +127,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 	createChannel := func(ctx SpecContext, p *project.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Project:  p,
@@ -232,12 +232,12 @@ var _ = Describe("Links between projects", Ordered, func() {
 		ctx SpecContext,
 	) {
 		input := createChannel(ctx, nil)
-		calc := calculation.Calculation{Expression: "return " + input.Name}
+		calc := calculation.Calculation{Expression: "return " + input.Handle}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName(), Project: &stand3.Key},
+				channel.Channel{Handle: UniqueChannelName(), Project: &stand3.Key},
 			)
 			return err
 		})).To(Succeed())

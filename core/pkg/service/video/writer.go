@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 )
 
 // Writer is used to create, update, and delete video views within Synnax. The writer
@@ -151,13 +152,14 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // and stores nothing, if the actions leave the video view invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
+	var followed handle.Handle
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Video](key)).
 		ChangeErr(func(_ gorp.Context, prev *Video) (*Video, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(prev, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement
@@ -181,5 +183,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return added, nil
 }

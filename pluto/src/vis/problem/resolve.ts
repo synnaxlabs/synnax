@@ -55,7 +55,7 @@ export const countParts = ({ parts }: Pick<Cause, "parts">): number =>
 type Task = Pick<task.Task, "key" | "name" | "rack" | "configHash" | "status">;
 type Calculation = Pick<calculation.Calculation, "key" | "output" | "reads" | "status">;
 type Rack = Pick<rack.Rack, "key" | "name" | "status">;
-type Channel = Pick<channel.Channel, "key" | "name" | "uses">;
+type Channel = Pick<channel.Channel, "key" | "handle" | "name" | "uses">;
 
 /** Records is what the Core knows of the channels in the reports. */
 export interface Records {
@@ -212,7 +212,7 @@ export const resolve = (
     return {
       key: `calculation:${calc.key}`,
       kind: "failed",
-      source: ch.name,
+      source: channel.displayName(ch),
       message: calc.status.message,
       description: calc.status.description,
       opens: channel.resourceID(ch.key),
@@ -225,7 +225,10 @@ export const resolve = (
       if (input == null) continue;
       const found = failureOf(input) ?? calculationFailureOf(input);
       if (found != null)
-        return { ...found, via: `${ch.name} is calculated from ${input.name}.` };
+        return {
+          ...found,
+          via: `${channel.displayName(ch)} is calculated from ${channel.displayName(input)}.`,
+        };
     }
     return null;
   };
@@ -295,11 +298,11 @@ export const resolve = (
   for (const [key, report] of ordered) {
     const { name, stale, missing, unmatched, unreadable, deleted, unset, group } =
       report;
-    const partOf = (ch: channel.Key): Part => ({
-      key,
-      name: name || (channels.get(ch)?.name ?? ""),
-      group,
-    });
+    const partOf = (channelKey: channel.Key): Part => {
+      const ch = channels.get(channelKey);
+      const channelName = ch == null ? "" : channel.displayName(ch);
+      return { key, name: name || channelName, group };
+    };
     const lost = [...stale, ...missing, ...unmatched, ...unreadable, ...deleted];
     // The state of the Core never explains a channel that nobody picked.
     if (unset === true) add(partOf(0), UNSET);

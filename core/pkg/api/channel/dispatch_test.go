@@ -36,7 +36,9 @@ var _ = Describe("Dispatch text", func() {
 		return apichannel.DispatchRequest{
 			Key: key,
 			Actions: []channel.Action{
-				channel.NewRenameAction(channel.RenamePayload{Name: name}),
+				channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: name},
+				),
 			},
 		}
 	}
@@ -53,7 +55,7 @@ var _ = Describe("Dispatch text", func() {
 			"name the Arc only to a subject that can retrieve it",
 		func(ctx SpecContext, retrievable bool) {
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -63,7 +65,7 @@ var _ = Describe("Dispatch text", func() {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: UniqueChannelName(),
 				Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: fn(ch.Name)}},
+					Variant: arc.TextSource{Text: text.Text{Raw: fn(ch.Handle)}},
 				},
 			}}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -90,10 +92,10 @@ var _ = Describe("Dispatch text", func() {
 				AuthedCtx(ctx, u),
 				renameTo(ch.Key(), UniqueChannelName()),
 			)).Error().To(match)
-			Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
+			Expect(retrieveChannel(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src.Source).To(Equal(fn(ch.Name)))
+			Expect(src.Source).To(Equal(fn(ch.Handle)))
 		},
 		Entry("a subject that cannot retrieve the Arc", false),
 		Entry("a subject that can retrieve the Arc", true),
@@ -122,7 +124,7 @@ var _ = Describe("Dispatch text", func() {
 				Actions: acts(),
 			})).Error().To(Denied(u, access.ActionUpdate, channel.ResourceID(missing)))
 			stored := retrieveChannel(ctx, ch.Key())
-			Expect(stored.Name).To(Equal(ch.Name))
+			Expect(stored.Handle).To(Equal(ch.Handle))
 			Expect(stored.Group).To(BeNil())
 		},
 		Entry("a rename", func() []channel.Action {
@@ -155,7 +157,7 @@ var _ = Describe("Dispatch text", func() {
 		u := updater(ctx, channel.ResourceID(ch.Key()))
 		name := UniqueChannelName()
 		Expect(dispatchInTx(ctx, u, renameTo(ch.Key(), name))).To(Succeed())
-		Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(name))
+		Expect(retrieveChannel(ctx, ch.Key()).Handle).To(Equal(name))
 	}, SpecTimeout(30*time.Second))
 
 	It("Should check access in an open transaction before it reads the channel", func(

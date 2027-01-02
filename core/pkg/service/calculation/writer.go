@@ -139,8 +139,9 @@ func (w Writer) CreateOutput(
 	}
 	output = channel.Channel{
 		RawKey:      channel.FreeKey,
-		Name:        output.Name,
+		Handle:      output.Handle,
 		Group:       output.Group,
+		Name:        output.Name,
 		Description: output.Description,
 		Virtual:     true,
 		Project:     output.Project,
@@ -218,7 +219,7 @@ func (w Writer) checkOutput(
 
 func outputError(format string, ch channel.Channel) error {
 	return validate.PathedError(
-		errors.Wrapf(validate.ErrValidation, format, ch.Name),
+		errors.Wrapf(validate.ErrValidation, format, ch.Handle),
 		"output",
 	)
 }
@@ -611,7 +612,7 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 	}
 	names := make(map[channel.Key]string, len(channels))
 	for _, ch := range channels {
-		names[ch.Key()] = ch.Name
+		names[ch.Key()] = ch.Handle
 	}
 	steps := make([]string, len(path))
 	for i, k := range path {

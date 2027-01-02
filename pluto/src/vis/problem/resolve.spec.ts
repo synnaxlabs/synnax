@@ -87,7 +87,12 @@ const writtenBy = (
 const newChannel = (
   key: channel.Key,
   ...uses: channel.Use[]
-): Problem.Records["channels"][number] => ({ key, name: `channel_${key}`, uses });
+): Problem.Records["channels"][number] => ({
+  key,
+  handle: `channel_${key}`,
+  name: "",
+  uses,
+});
 
 const fromTask = (
   key: channel.Key,

@@ -777,7 +777,7 @@ var _ = Describe("Runner", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -789,7 +789,7 @@ var _ = Describe("Runner", func() {
 				Err: errors.New("disk full"),
 			}
 		})
-		named := func() string { return fmt.Sprintf("channel %q: disk full", ch.Name) }
+		named := func() string { return fmt.Sprintf("channel %q: disk full", ch.Handle) }
 
 		It("Should name the channel of an error that fails a start",
 			func(ctx SpecContext) {

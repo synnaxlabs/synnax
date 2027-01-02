@@ -22,7 +22,7 @@ from synnax import (
     rack as rack_,
     resource,
 )
-from x import telem
+from x import handle as handle_, telem
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
 
@@ -60,12 +60,10 @@ Effect = Literal[
 
 NOTE_BARE_REBIND: Literal["bare_rebind"] = "bare_rebind"
 
-NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
-
 NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
 
 
-Note = Literal["bare_rebind", "format_split", "unparsed"]
+Note = Literal["bare_rebind", "unparsed"]
 
 UNIT_CHANGE_CREATE: Literal["create"] = "create"
 
@@ -116,6 +114,23 @@ class Entry(BaseModel):
     default: Effect | None = None
     path: str | None = None
     notes: list[Note] = Field(default_factory=list)
+
+
+class Follow(BaseModel):
+    """Is what a new name does to a handle that follows it.
+
+    Attributes:
+        handle: Is the handle that the new name gives.
+        stays: Is true when the record keeps its handle, because it cannot take the new
+            one.
+        holder: Is the record that has the new handle. Absent when the handle follows,
+            when no record can have the new one there, and when the caller cannot
+            retrieve the record.
+    """
+
+    handle: handle_.Text
+    stays: bool
+    holder: resource.ID | None = None
 
 
 class UnmatchedLink(BaseModel):
@@ -270,25 +285,29 @@ class MoveChannelsChange(BaseModel):
     group: group_.Key | None = None
 
 
-class RenameChannelChange(BaseModel):
-    """Renames a channel, and heals the tombstone at its new path. In the same write, it
-    can set the description and the data type of the channel. When the Core refuses one
-    of the three, none changes.
+class EditChannelChange(BaseModel):
+    """Changes the handle or the name of a channel, and heals the tombstone at its new
+    path. In the same write, it can set the description and the data type of the
+    channel. When the Core refuses one of the four, none changes.
     """
 
-    type: Literal["rename_channel"] = "rename_channel"
+    type: Literal["edit_channel"] = "edit_channel"
     channel: channel_.Key = Field(ge=0, le=4294967295)
-    name: str
+    handle: str | None = None
+    name: str | None = None
     description: str | None = None
     data_type: telem.DataType | None = None
 
 
-class RenameGroupChange(BaseModel):
-    """Renames a channel folder."""
+class EditGroupChange(BaseModel):
+    """Changes the handle or the name of a channel folder, and so each path below it
+    that holds the handle.
+    """
 
-    type: Literal["rename_group"] = "rename_group"
+    type: Literal["edit_group"] = "edit_group"
     group: group_.Key
-    name: str
+    handle: str | None = None
+    name: str | None = None
 
 
 class MoveGroupsChange(BaseModel):
@@ -320,8 +339,8 @@ Change = Annotated[
     | DeleteGroupsChange
     | UngroupGroupsChange
     | MoveChannelsChange
-    | RenameChannelChange
-    | RenameGroupChange
+    | EditChannelChange
+    | EditGroupChange
     | MoveGroupsChange
     | MoveToTierChange,
     Field(discriminator="type"),
@@ -339,12 +358,16 @@ class Plan(BaseModel):
             picks. Apply refuses a token that no longer matches.
         records: Are the records that the change names, and after the apply of an
             import, the record that it made.
+        follow: Is what the new name of the change does to the handle of its record.
+            Absent when the change sets no name, and when the handle does not follow it,
+            as when a person set the handle.
     """
 
     entries: list[Entry] = Field(default_factory=list)
     kept: int = Field(ge=0, le=4294967295)
     token: str
     records: list[resource.ID] = Field(default_factory=list)
+    follow: Follow | None = None
 
 
 class UnitLine(BaseModel):
@@ -564,17 +587,17 @@ class MoveChannelsResponse(BaseModel):
     plan: Plan
 
 
-class RenameChannelResponse(BaseModel):
-    """Answers a rename of a channel."""
+class EditChannelResponse(BaseModel):
+    """Answers an edit of a channel."""
 
-    type: Literal["rename_channel"] = "rename_channel"
+    type: Literal["edit_channel"] = "edit_channel"
     plan: Plan
 
 
-class RenameGroupResponse(BaseModel):
-    """Answers a rename of a channel folder."""
+class EditGroupResponse(BaseModel):
+    """Answers a change of the handle of a channel folder."""
 
-    type: Literal["rename_group"] = "rename_group"
+    type: Literal["edit_group"] = "edit_group"
     plan: Plan
 
 
@@ -605,8 +628,8 @@ Response = Annotated[
     | DeleteGroupsResponse
     | UngroupGroupsResponse
     | MoveChannelsResponse
-    | RenameChannelResponse
-    | RenameGroupResponse
+    | EditChannelResponse
+    | EditGroupResponse
     | MoveGroupsResponse
     | MoveToTierResponse
     | ImportResponse,

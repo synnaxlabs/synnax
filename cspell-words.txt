@@ -956,6 +956,7 @@ wrapverb
 writeback
 wsadata
 xcolor
+xcolumns
 xconfig
 xcontrol
 xcrun

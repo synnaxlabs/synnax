@@ -90,7 +90,7 @@ var _ = Describe("Stored segments of mixed data types", func() {
 			Expect(encoder.EncodeStream(ctx, &buf, read(ctx, ch))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(
-					ContainSubstring("cannot hold video: remove channel "+ch.Name),
+					ContainSubstring("cannot hold video: remove channel "+ch.Handle),
 				),
 			))
 			Expect(buf.Len()).To(BeZero())
@@ -118,7 +118,7 @@ var _ = Describe("Stored segments of mixed data types", func() {
 				encode(ctx, tdmsEncoder, read(ctx, ch)),
 			))
 			nan := telem.ByteOrder.AppendUint32(nil, 0x7FC00000)
-			declaredPath := tdmsPath(tdmsTime, ch.Name)
+			declaredPath := tdmsPath(tdmsTime, ch.Handle)
 			Expect(tdmsChannelData(segments, declaredPath)).To(Equal(tdmsObject{
 				path:     declaredPath,
 				dataType: 0x09,
@@ -129,7 +129,7 @@ var _ = Describe("Stored segments of mixed data types", func() {
 					nan,
 				),
 			}))
-			typed := ch.Name + " (string)"
+			typed := ch.Handle + " (string)"
 			var text []string
 			for _, seg := range segments {
 				for _, o := range seg.objects {

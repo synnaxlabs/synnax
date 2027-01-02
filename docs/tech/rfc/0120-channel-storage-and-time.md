@@ -1141,7 +1141,7 @@ Core.
   form finds its shared index through the device
   (`console/src/feature/ni/task/configureRead.ts:52-55`). From the phase that drops a
   device's index fields, it finds the index by the path at which it makes it, with the
-  `retrieveIfNameExists` option of a create of that path
+  `retrieveIfExists` option of a create of that path
   (`client/ts/src/channel/client.ts:93`), which looks up that exact path from RFC 0119's
   flip, so an index in a device's folder is found. OPC UA's "Use as index" becomes "Use
   as time" at Phase 36.

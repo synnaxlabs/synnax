@@ -34,6 +34,7 @@ inline std::pair<::api::channel::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::api::channel::pb::OrderField> kMap =
         {
+            {ORDER_FIELD_HANDLE, ::api::channel::pb::ORDER_FIELD_HANDLE},
             {ORDER_FIELD_NAME, ::api::channel::pb::ORDER_FIELD_NAME},
     };
     auto it = kMap.find(cpp);
@@ -45,6 +46,8 @@ order_field_to_pb(const std::string &cpp) {
 inline std::pair<std::string, x::errors::Error>
 order_field_from_pb(::api::channel::pb::OrderField pb) {
     switch (pb) {
+        case ::api::channel::pb::ORDER_FIELD_HANDLE:
+            return {ORDER_FIELD_HANDLE, x::errors::NIL};
         case ::api::channel::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
@@ -208,6 +211,7 @@ inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
     pb.set_key(this->key);
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
     pb.set_leaseholder(this->leaseholder);
     pb.set_data_type(this->data_type.to_proto());
@@ -233,6 +237,7 @@ inline std::pair<Channel, x::errors::Error>
 Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     Channel cpp;
     cpp.key = pb.key();
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
     {
         auto [v, err] = x::pb::narrow<std::uint16_t>(pb.leaseholder());
@@ -295,10 +300,10 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
-    if (this->name.has_value()) {
-        auto [v, err] = this->name->to_proto();
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
         if (err) return {{}, err};
-        *pb.mutable_name() = v;
+        *pb.mutable_handle() = v;
     }
     if (this->leaseholder.has_value()) {
         auto [v, err] = node_key_set_to_proto(*this->leaseholder);
@@ -347,10 +352,10 @@ Where::from_proto(const ::service::channel::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
-    if (pb.has_name()) {
-        auto [v, err] = ::x::filter::String::from_proto(pb.name());
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
         if (err) return {{}, err};
-        cpp.name = v;
+        cpp.handle = v;
     }
     if (pb.has_leaseholder()) {
         auto [v, err] = node_key_set_from_proto(pb.leaseholder());
@@ -380,6 +385,7 @@ inline std::pair<::api::channel::pb::Cursor, x::errors::Error>
 Cursor::to_proto() const {
     ::api::channel::pb::Cursor pb;
     pb.set_key(this->key);
+    if (this->handle.has_value()) pb.set_handle(*this->handle);
     if (this->name.has_value()) pb.set_name(*this->name);
     return {pb, x::errors::NIL};
 }
@@ -388,6 +394,7 @@ inline std::pair<Cursor, x::errors::Error>
 Cursor::from_proto(const ::api::channel::pb::Cursor &pb) {
     Cursor cpp;
     cpp.key = pb.key();
+    if (pb.has_handle()) cpp.handle = pb.handle();
     if (pb.has_name()) cpp.name = pb.name();
     return {cpp, x::errors::NIL};
 }

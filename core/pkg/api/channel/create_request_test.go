@@ -59,8 +59,8 @@ var _ = Describe("Create request of a v0.62 client", func() {
 	decode := func(codec http.Codec, entries ...any) apichannel.CreateRequest {
 		GinkgoHelper()
 		body := MustSucceed(codec.Encode(map[string]any{
-			"channels":                entries,
-			"retrieve_if_name_exists": true,
+			"channels":           entries,
+			"retrieve_if_exists": true,
 		}))
 		var req apichannel.CreateRequest
 		Expect(codec.Decode(body, &req)).To(Succeed())
@@ -92,7 +92,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 					MatchError(ContainSubstring("frame.time(channel)")),
 				))
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(first, second)).
+					Where(channel.MatchHandles(first, second)).
 					Exists(ctx, db)).To(BeFalse())
 			},
 				Entry("That is an index", "1.is_index", true, uint32(0)),
@@ -104,10 +104,10 @@ var _ = Describe("Create request of a v0.62 client", func() {
 			) {
 				name := UniqueChannelName()
 				req := decode(codec, entry(name, telem.Float32T, false, 0))
-				Expect(req.RetrieveIfNameExists).To(BeTrue())
+				Expect(req.RetrieveIfExists).To(BeTrue())
 				res := MustSucceed(createChannels(AuthedCtx(ctx, u), req))
 				Expect(res.Channels).To(ConsistOf(SatisfyAll(
-					HaveField("Name", name),
+					HaveField("Handle", name),
 					HaveField("DataType", telem.Float32T),
 					HaveField("Virtual", false),
 				)))

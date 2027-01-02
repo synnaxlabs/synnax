@@ -527,10 +527,16 @@ var _ = Describe("Writer", func() {
 					),
 				})).To(Succeed())
 				received := rec.Snapshot()
-				Expect(received).To(HaveLen(2))
-				Expect(received[0].DispatchKey).To(Equal("dk-1"))
-				Expect(received[1].DispatchKey).To(Equal("dk-2"))
-				Expect(received[1].Seq > received[0].Seq).To(BeTrue())
+				// Each new name also moves the handle, in a batch with no dispatch key.
+				Expect(received).To(HaveExactElements(
+					HaveField("DispatchKey", "dk-1"),
+					HaveField("DispatchKey", ""),
+					HaveField("DispatchKey", "dk-2"),
+					HaveField("DispatchKey", ""),
+				))
+				for i := 2; i < len(received); i++ {
+					Expect(received[i].Seq).To(BeNumerically(">", received[i-2].Seq))
+				}
 			},
 		)
 	})

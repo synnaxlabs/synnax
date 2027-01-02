@@ -418,7 +418,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	) {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "feed_time", DataType: telem.Float32T, Virtual: true,
+				Handle: "feed_time", DataType: telem.Float32T, Virtual: true,
 			})
 		})).To(Succeed())
 		id := importFile(ctx, file("task_kafka_sends_an_index"), allowAll)

@@ -40,7 +40,6 @@ const ConnectDeviceIcon = Icon.createFromPath(
 
 const useRename = Tree.createUseRename({
   useUpdate: Rack.useRename,
-  resourceID: rack.resourceID,
   convertKey: Number,
 });
 

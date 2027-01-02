@@ -20,10 +20,10 @@ import (
 )
 
 // CheckMove returns the error that a write returns when it moves each channel of keys
-// to the folder and the project that next returns for it, for a name that a channel or
-// a folder there holds, or that two of the channels share, as seen by snap. It passes
-// over a name whose holder allowed refuses, so that its answer names no record that the
-// caller cannot see. A nil allowed accepts each record.
+// to the folder and the project that next returns for it, for a handle that a channel
+// or a folder there holds, or that two of the channels share, as seen by snap. It
+// passes over a handle whose holder allowed refuses, so that its answer names no record
+// that the caller cannot see. A nil allowed accepts each record.
 func (s *Service) CheckMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -66,13 +66,15 @@ func arrivalOf(c Channel) group.Arrival {
 		Record: targetOf(c.Key()),
 		Scope:  resource.TypeChannel,
 		Place:  placeOf(c),
+		// The handles of channels and of their folders share one space.
+		OfHandle: true,
 	}
 }
 
 // targetOf returns the target that names the channel with key k as a holder.
 func targetOf(k Key) gorp.Target { return gorp.NewTarget(tableName, k) }
 
-// clashError returns err, when it is a clash of sibling names, as the error that a
+// clashError returns err, when it is a clash of sibling handles, as the error that a
 // write of one channel returns for it, and returns err unchanged otherwise.
 func clashError(err error) error {
 	if _, ok := errors.AsType[gorp.UniqueError](err); !ok {

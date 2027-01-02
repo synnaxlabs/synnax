@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -205,7 +206,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Arc](
 			"search",
 			func(e *Arc) []string {
-				return []string{string(e.Base().Name), e.Base().Handle}
+				return []string{string(e.Base().Name), string(e.Base().Handle)}
 			},
 		),
 	}
@@ -280,7 +281,7 @@ func OrderByHandle(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByHandleAfter(
 	dir gorp.Direction,
-	value string,
+	value handle.Text,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
@@ -364,20 +365,14 @@ func MatchNames(vals ...resource.Name) Filter {
 
 // MatchHandles returns a filter for
 // arcs whose Handle matches any of the
-// provided values.
-func MatchHandles(vals ...string) Filter {
+// provided values, in any case.
+func MatchHandles(vals ...handle.Text) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Arc] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
-		want := set.New(vals...)
-		return gorp.And(
-			r.indexes.handle.Filter(keys...),
-			gorp.Match(func(_ gorp.Context, e *Arc) (bool, error) {
-				return want.Contains(e.Base().Handle), nil
-			}),
-		)
+		return r.indexes.handle.Filter(keys...)
 	}
 }
 

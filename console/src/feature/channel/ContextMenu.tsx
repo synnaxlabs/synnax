@@ -20,6 +20,7 @@ import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
@@ -79,17 +80,15 @@ export const ContextMenu = ({
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const plan = Impact.useDialog();
+  const { updateAsync: renameChannel } = Impact.useRenameChannel();
   const rename = Modals.useEditName("Channel", editName);
   const handleError = Status.useErrorHandler();
   const handleRename = (ch: channel.Channel) => {
     if (onRename != null) return onRename(ch);
+    const shown = channel.displayName(ch);
     handleError(
-      () =>
-        rename(ch.name, async (name) => {
-          const change = impact.renameChannel(ch.key, name);
-          return (await plan({ change, names: [ch.name] })) != null;
-        }),
-      `Failed to rename ${ch.name}`,
+      () => rename(shown, (name) => renameChannel({ key: ch.key, name })),
+      `Failed to rename ${shown}`,
     );
   };
   const openDownload = Framer.useDownloadModal();
@@ -113,7 +112,7 @@ export const ContextMenu = ({
       channels: downloadable.map(({ key }) => key),
       name:
         downloadable.length === 1
-          ? downloadable[0].name
+          ? channel.displayName(downloadable[0])
           : `${downloadable.length} channels`,
     };
     if (onDownload != null) return onDownload(download);
@@ -146,6 +145,12 @@ export const ContextMenu = ({
               shortcut={renameCommand}
             />
           )}
+          {single != null && !single.builtin && (
+            <Handle.ChangeMenuItem
+              id={channel.resourceID(single.key)}
+              changeOf={(handle) => impact.editChannel(single.key, { handle })}
+            />
+          )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
           <Impact.MoveToTierItem ids={ids} />
           <Device.ChangeSourceMenuItem keys={keys} />
@@ -163,7 +168,7 @@ export const ContextMenu = ({
       {single != null && stored.length > 0 && (
         <Retention.RuleMenuItem
           id={channel.resourceID(single.key)}
-          name={single.name}
+          name={channel.displayName(single)}
         />
       )}
       {stored.length > 0 && (
@@ -179,7 +184,7 @@ export const ContextMenu = ({
           onClick={() =>
             void plan({
               change: impact.deleteChannels(keys),
-              names: channels.map((ch) => ch.name),
+              names: channels.map(channel.displayName),
             })
           }
         />

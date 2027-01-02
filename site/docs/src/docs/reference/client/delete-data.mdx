@@ -92,8 +92,8 @@ disk use the same. After an update from 0.62 or earlier, see
 
 A delete of a time range with no data does nothing and raises no error.
 
-When several projects have a channel with the name that you delete, give `project` the
-key or the name of the project. See
+When several projects have a channel at the path that you delete, give `project` the key
+or the name of the project. See
 [channels in a project](/reference/channels#channels-in-a-project).
 
 You can delete the old data of a channel while a writer records it. The writer goes on.
@@ -316,8 +316,8 @@ The Core rejects a delete in these cases:
 - **Newer data on a channel that a writer records** -> you cannot delete, in one call,
   the samples of the writer and data that is newer than them. The error gives the time
   where the newer data starts. Delete the time before it, then the time from there on.
-- **A channel key or name that does not exist** -> the Core deletes nothing and raises a
-  not found error. When the name matches a channel in a folder, the error names the path
+- **A channel key or path that does not exist** -> the Core deletes nothing and raises a
+  not found error. When a handle matches a channel in a folder, the error names the path
   of that channel.
 - **No permission** -> your user needs permission to delete the data of each channel.
   Users with the Viewer role cannot delete data.

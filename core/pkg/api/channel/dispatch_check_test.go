@@ -32,12 +32,12 @@ var _ = Describe("Dispatch text checks", func() {
 		func(ctx SpecContext, act func(ch channel.Channel) channel.Action) {
 			g := createChannelGroup(ctx, UniqueChannelName())
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
 			}
-			raw := "func a() f64 {\n    return " + ch.Name + "\n}"
+			raw := "func a() f64 {\n    return " + ch.Handle + "\n}"
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: UniqueChannelName(),
 				Source: arc.Source{
@@ -69,13 +69,15 @@ var _ = Describe("Dispatch text checks", func() {
 				Key:     ch.Key(),
 				Actions: []channel.Action{act(ch)},
 			}))
-			Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
+			Expect(retrieveChannel(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
 			Expect(src.Source).To(Equal(raw))
 		},
 		Entry("a rename to its own name", func(ch channel.Channel) channel.Action {
-			return channel.NewRenameAction(channel.RenamePayload{Name: ch.Name})
+			return channel.NewSetAction(
+				channel.SetPayload{Path: []string{"handle"}, Value: ch.Handle},
+			)
 		}),
 		Entry("a move to its own folder", func(ch channel.Channel) channel.Action {
 			return channel.NewSetAction(channel.SetPayload{

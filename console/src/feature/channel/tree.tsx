@@ -12,7 +12,6 @@ import "@/feature/channel/tree.css";
 import {
   channel,
   DisconnectedError,
-  impact,
   project,
   query,
   type Synnax,
@@ -63,18 +62,19 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
   return <PChannel.HaulPreview channel={ch.payload} count={count} />;
 };
 
-const toResource = (ch: channel.Channel): Tree.Resource =>
-  Tree.toResource("channel")(ch.payload);
+const useRenameInPlace = Tree.createUseRename({
+  useUpdate: Impact.useRenameChannel,
+  convertKey: Number,
+});
 
 // A built-in channel keeps its name, so Cmd+E in the tree leaves it alone.
 const useRename = () => {
-  const rename = Impact.useRename();
+  const rename = useRenameInPlace();
   const client = PSynnax.use();
   return (resource: Tree.Resource) => {
-    const key = Number(resource.id.key);
-    const ch = client?.channels.watch(key).getCached();
+    const ch = client?.channels.watch(Number(resource.id.key)).getCached();
     if (query.isLive(ch) && ch.builtin) return;
-    rename({ resource, changeOf: (name) => impact.renameChannel(key, name) });
+    rename(resource);
   };
 };
 
@@ -251,7 +251,7 @@ const CreateItems = ({ group }: Group.CreateItemsProps): ReactElement | null => 
 };
 
 const toPlacedResource = (ch: channel.Channel): Tree.Resource => ({
-  ...toResource(ch),
+  ...Channel.toTreeResource(ch),
   points: placesOf(ch.uses ?? []),
 });
 
@@ -259,8 +259,8 @@ const toPlacedResource = (ch: channel.Channel): Tree.Resource => ({
 export const GROUP_MEMBER: Group.Member = {
   type: "channel",
   children: (client, key) =>
-    Tree.createSource(
-      client.channels,
+    Channel.createTreeSource(
+      client,
       { where: { groups: [key] }, includeUses: true },
       toPlacedResource,
     ),
@@ -282,8 +282,8 @@ export const createListTier =
         : { scope: "channel", parents: [project.resourceID(tier)] },
       Tree.toResource("group"),
     ),
-    Tree.createSource(
-      client.channels,
+    Channel.createTreeSource(
+      client,
       {
         where: {
           grouped: false,

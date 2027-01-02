@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -245,7 +245,7 @@ var _ = Describe("Applier.ExportLinked", func() {
 			all, _ := MustSucceed2(applier.Export(ctx, c.db, units, nil))
 			Expect(files).To(Equal(all))
 			Expect(contents(files)).To(SatisfyAll(
-				HaveKeyWithValue(events, ContainSubstring("Feed.pt_1")),
+				HaveKeyWithValue(events, ContainSubstring("feed.pt_1")),
 				HaveKeyWithValue(states, ContainSubstring(`"Open"`)),
 			))
 			Expect(got).To(Equal(set.New(hidden)))

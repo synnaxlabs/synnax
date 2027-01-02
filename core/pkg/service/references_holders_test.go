@@ -57,7 +57,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -296,12 +296,12 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		prefix := "search_" + UniqueChannelName()
 		builtin := channel.Channel{
-			Name:     prefix + "_builtin",
+			Handle:   prefix + "_builtin",
 			DataType: telem.JSONT,
 			Virtual:  true,
 		}
 		user := channel.Channel{
-			Name:     prefix + "_user",
+			Handle:   prefix + "_user",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

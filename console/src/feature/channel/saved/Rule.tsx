@@ -53,7 +53,9 @@ const Base = ({ ch }: RuleProps): ReactElement | null => {
       level="small"
       textColor={9}
       tooltip={inherited ? `Same as ${owner.name}` : "Retention rule"}
-      onClick={() => open({ id: channel.resourceID(ch.key), name: ch.name })}
+      onClick={() =>
+        open({ id: channel.resourceID(ch.key), name: channel.displayName(ch) })
+      }
     >
       {inherited && owner.icon}
       {rule?.keep == null

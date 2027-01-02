@@ -295,7 +295,10 @@ func CollectNamedPrimaries(
 			return
 		}
 		if pe, ok := t.(IPrimaryExpressionContext); ok {
-			if name := PrimaryName(pe); name.Head != "" && !seen.Contains(name) {
+			name := PrimaryName(pe)
+			// The place of a name in the source does not make it another name.
+			name.stop = nil
+			if name.Head != "" && !seen.Contains(name) {
 				seen.Add(name)
 				primaries = append(primaries, pe)
 			}
@@ -577,31 +580,37 @@ type Name struct {
 	// text is the source of a qualified name that holds no space, which Head and Tail
 	// slice. String returns it without joining them.
 	text string
-	// start is the first token of a qualified name.
-	start antlr.Token
+	// stop is the last token of a dotted name or of a bare name in an expression.
+	stop antlr.Token
 }
 
-// Before returns the source on the line of n before n, or "" when n is not a qualified
-// name of a parse tree. It reads no wrapper that ParseBody adds to the source.
-func (n Name) Before() string {
-	if n.start == nil {
+// maxDashed is the most bytes after a name that Dashed reads: the length limit of a
+// channel handle.
+const maxDashed = 128
+
+// Dashed returns n with the text after it that a channel handle with a dash would hold:
+// "pt-01-raw" for the name pt in "pt-01-raw * 2", which Arc reads as a subtraction. It
+// returns "" when no such text follows n in the source, or n has no source.
+func (n Name) Dashed() string {
+	if n.stop == nil {
 		return ""
 	}
-	in, start := n.start.GetInputStream(), n.start.GetStart()
-	from := 0
-	if s, ok := in.(*configuredStream); ok {
-		from = s.bodyStart
-	}
-	// A token of ParseExpressionAt has the column of an enclosing source.
-	if from = max(from, start-n.start.GetColumn()); from >= start {
+	in, from := n.stop.GetInputStream(), n.stop.GetStop()+1
+	if from >= in.Size() {
 		return ""
 	}
-	before := in.GetText(from, start-1)
-	// The lexer starts a line only after a line feed.
-	if _, after, found := strings.CutLast(before, "\r"); found {
-		return after
+	after := in.GetText(from, min(from+maxDashed, in.Size())-1)
+	end := strings.IndexFunc(after, func(r rune) bool {
+		return r != '-' && r != '_' && (r < '0' || r > '9') &&
+			(r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+	})
+	if end >= 0 {
+		after = after[:end]
 	}
-	return before
+	if after = strings.TrimRight(after, "-"); after == "" || after[0] != '-' {
+		return ""
+	}
+	return n.String() + after
 }
 
 // KeywordSegment reports whether n is a dotted name with a keyword segment, which only
@@ -688,10 +697,10 @@ func qualifiedName(qid IQualifiedIdentifierContext) Name {
 	text := start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
 	if strings.ContainsAny(text, " \t\r\n/") {
 		head, tail := QualifiedNameParts(qid)
-		return Name{Head: head, Tail: tail, start: start}
+		return Name{Head: head, Tail: tail, stop: stop}
 	}
 	dot := strings.IndexByte(text, '.')
-	return Name{Head: text[:dot], Tail: text[dot+1:], text: text, start: start}
+	return Name{Head: text[:dot], Tail: text[dot+1:], text: text, stop: stop}
 }
 
 // IdentifierName returns the name of a flow identifier. A bare identifier returns its
@@ -717,7 +726,7 @@ func PrimaryName(primary IPrimaryExpressionContext) Name {
 		return n
 	}
 	if id := primary.IDENTIFIER(); id != nil {
-		return Name{Head: id.GetText(), Callee: isCallee(primary)}
+		return Name{Head: id.GetText(), Callee: isCallee(primary), stop: id.GetSymbol()}
 	}
 	if path := primary.CHANNEL_PATH(); path != nil {
 		n := QuotedName(path.GetText())

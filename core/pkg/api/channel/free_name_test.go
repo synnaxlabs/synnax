@@ -1,0 +1,168 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel_test
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+	"github.com/vmihailenco/msgpack/v5"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+)
+
+var _ = Describe("Name", func() {
+	ch := apichannel.Channel{
+		Key:      7,
+		Handle:   "pt_01",
+		DataType: telem.Float32T,
+		Virtual:  true,
+		Name:     "Inlet pressure é\U0001F600",
+	}
+
+	var u user.User
+	BeforeEach(func(ctx SpecContext) {
+		u = CreateUser(ctx, db, layer)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{
+				access.ActionCreate,
+				access.ActionUpdate,
+				access.ActionRetrieve,
+			},
+			resource.ID{Type: resource.TypeChannel},
+		)
+	})
+	create := func(
+		ctx SpecContext,
+		name string,
+	) (apichannel.Channel, error) {
+		res, err := createChannels(
+			AuthedCtx(ctx, u),
+			apichannel.CreateRequest{Channels: []apichannel.Channel{{
+				Handle:   UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Name:     name,
+			}}},
+		)
+		if err != nil {
+			return apichannel.Channel{}, err
+		}
+		return res.Channels[0], nil
+	}
+	retrieve := func(ctx SpecContext, key channel.Key) string {
+		GinkgoHelper()
+		res := MustSucceed(retrieveChannels(
+			AuthedCtx(ctx, u),
+			apichannel.RetrieveRequest{Where: &channel.Where{
+				Key: &filter.Set[channel.Key]{Eq: &key},
+			}},
+		))
+		return res.Channels[0].Name
+	}
+
+	It("Should keep the name through a proto round trip on its field", func() {
+		msg := MustSucceed(pb.ChannelToPB(ch))
+		desc := msg.ProtoReflect().Descriptor().Fields().ByName("name")
+		b := MustSucceed(proto.Marshal(msg))
+		var found bool
+		for len(b) > 0 {
+			num, typ, n := protowire.ConsumeTag(b)
+			Expect(n).To(BeNumerically(">", 0))
+			b = b[n:]
+			if num == desc.Number() {
+				Expect(typ).To(Equal(protowire.BytesType))
+				v, m := protowire.ConsumeBytes(b)
+				Expect(string(v)).To(Equal(ch.Name))
+				found = true
+				b = b[m:]
+				continue
+			}
+			m := protowire.ConsumeFieldValue(num, typ, b)
+			Expect(m).To(BeNumerically(">=", 0))
+			b = b[m:]
+		}
+		Expect(found).To(BeTrue())
+		var decoded pb.Channel
+		Expect(proto.Unmarshal(MustSucceed(proto.Marshal(msg)), &decoded)).To(Succeed())
+		back := MustSucceed(pb.ChannelFromPB(&decoded))
+		Expect(back.Name).To(Equal(ch.Name))
+	})
+
+	It("Should keep the name through JSON and msgpack round trips", func() {
+		var fromJSON apichannel.Channel
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(ch)), &fromJSON)).To(Succeed())
+		Expect(fromJSON.Name).To(Equal(ch.Name))
+		var fromMsgpack apichannel.Channel
+		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(ch)), &fromMsgpack)).
+			To(Succeed())
+		Expect(fromMsgpack.Name).To(Equal(ch.Name))
+	})
+
+	It("Should read a channel with no name member as an empty one", func() {
+		var decoded apichannel.Channel
+		Expect(json.Unmarshal(
+			[]byte(`{"key":1,"handle":"a","data_type":"float32"}`),
+			&decoded,
+		)).To(Succeed())
+		Expect(decoded.Name).To(BeEmpty())
+	})
+
+	It("Should refuse a create with a name over the cap", func(ctx SpecContext) {
+		Expect(create(ctx, strings.Repeat("é", 1025))).Error().
+			To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should keep the name of a channel through create and retrieve", func(
+		ctx SpecContext,
+	) {
+		created := MustSucceed(create(ctx, ch.Name))
+		Expect(created.Name).To(Equal(ch.Name))
+		Expect(retrieve(ctx, created.Key)).To(Equal(ch.Name))
+	})
+
+	It("Should set a name through dispatch and find it by search", func(
+		ctx SpecContext,
+	) {
+		created := MustSucceed(create(ctx, ""))
+		word := fmt.Sprintf("kw%016x", rand.Uint64())
+		MustSucceed(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+			Key: created.Key,
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"name"},
+				Value: "flow " + word,
+			})},
+		}))
+		Expect(retrieve(ctx, created.Key)).To(Equal("flow " + word))
+		found := MustSucceed(retrieveChannels(
+			AuthedCtx(ctx, u),
+			apichannel.RetrieveRequest{SearchTerm: word},
+		)).Channels
+		Expect(found).To(ContainElement(HaveField("Key", created.Key)))
+	})
+})

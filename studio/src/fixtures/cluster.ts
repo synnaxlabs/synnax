@@ -289,7 +289,7 @@ export const createStaticTelemetry = async ({
   try {
     const data = await client.channels.create(
       channels.map((name) => ({ name, dataType: "float32" })),
-      { retrieveIfNameExists: true },
+      { retrieveIfExists: true },
     );
 
     const span = TimeSpan.milliseconds(periodMs * samples);

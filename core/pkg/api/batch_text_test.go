@@ -45,7 +45,7 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 		f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		parent := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -69,7 +69,7 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 		// With the index current, only the batch's own writes can name the Arc.
 		Expect(svc.Tree.Refresh(ctx)).To(Succeed())
 		fn := func(path string) string { return "func a() f64 {\n    return " + path + "\n}" }
-		ops := crdt.New(2).Insert(0, fn(f.Name+"."+ch.Name))
+		ops := crdt.New(2).Insert(0, fn(f.Name+"."+ch.Handle))
 		acts := make([]arc.Action, len(ops))
 		for i, op := range ops {
 			acts[i] = arc.NewInsertCharAction(arc.InsertCharPayload{
@@ -106,23 +106,27 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 		Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
-		Expect(src.Source).To(Equal(fn(parent.Name + "." + f.Name + "." + ch.Name)))
+		Expect(src.Source).To(Equal(fn(parent.Name + "." + f.Name + "." + ch.Handle)))
 	})
 })
 
 var _ = Describe(
-	"A batch that renames a folder whose text the subject cannot edit",
+	"A batch that changes the handle of a folder whose text the subject cannot edit",
 	func() {
 		DescribeTable("Should refuse it, and name the Arc only to a subject that can "+
 			"retrieve it",
 			func(ctx SpecContext, retrievable bool) {
-				f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+				f := group.Group{
+					Name:   "Pressures",
+					Handle: UniqueChannelName(),
+					Scope:  resource.TypeChannel,
+				}
 				ch := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				src := "func a() f64 {\n    return " + f.Name + "." + ch.Name + "\n}"
+				src := "func a() f64 {\n    return " + f.Handle + "." + ch.Handle + "\n}"
 				a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 					Name: UniqueChannelName(),
 					Source: arc.Source{
@@ -179,7 +183,7 @@ var _ = Describe(
 				rename := MustSucceed(json.Codec.Encode(apigroup.DispatchRequest{
 					Key: f.Key,
 					Actions: []group.Action{group.NewSetAction(group.SetPayload{
-						Path:  []string{"name"},
+						Path:  []string{"handle"},
 						Value: UniqueChannelName(),
 					})},
 				}))

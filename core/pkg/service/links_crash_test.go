@@ -75,11 +75,11 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 		const metricName = "sy_node_1_metrics_total_size_gb"
 		var metric channel.Channel
 		Expect(old.layer.Channel.NewRetrieve().
-			Where(channel.MatchNames(metricName)).
+			Where(channel.MatchHandles(metricName)).
 			Entry(&metric).
 			Exec(ctx, old.node.DB)).To(Succeed())
 		last := channel.Channel{
-			Name:     "last_0_62_channel",
+			Handle:   "last_0_62_channel",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -114,7 +114,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			Where(channel.MatchKeys(never)).
 			Entry(&taker).
 			Exec(ctx, unfinished.node.DB)).To(Succeed())
-		GinkgoWriter.Printf("key %d now belongs to %q\n", never, taker.Name)
+		GinkgoWriter.Printf("key %d now belongs to %q\n", never, taker.Handle)
 		stop(unfinished)
 		unapply()
 

@@ -200,7 +200,7 @@ describe("TaskControls", () => {
       { name: uniqueName("out"), dataType: "int64", virtual: true },
     ]);
     const moduleName = uniqueName("mod");
-    const flow = `${trig.name} -> ${moduleName}.f() -> ${out.name}`;
+    const flow = `${trig.handle} -> ${moduleName}.f() -> ${out.handle}`;
     const m = await client.arcs.create({
       name: moduleName,
       type: "module",

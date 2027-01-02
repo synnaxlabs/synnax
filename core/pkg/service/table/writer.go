@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -204,14 +205,17 @@ func duplicateKey[T any](items []T, keyOf func(T) string) (string, bool) {
 // each such move after acts and returns them. It returns a validation error, and stores
 // nothing, if the actions leave the table invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
-	var added []Action
+	var (
+		added    []Action
+		followed handle.Handle
+	)
 	if err := w.tbl.NewUpdate().Where(gorp.MatchKeys[Key, *Table](key)).
 		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
 			next, err := reduceBatch(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(prev, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement
@@ -238,5 +242,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return added, nil
 }

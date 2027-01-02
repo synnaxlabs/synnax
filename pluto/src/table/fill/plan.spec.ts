@@ -21,8 +21,8 @@ const THIN = table.lineZ.parse({ width: 1 });
 const WIDTH = 100;
 
 let nextKey = 1;
-const channelOf = (name: string, dataType = DataType.FLOAT32): channel.Payload =>
-  channel.payloadZ.parse({ key: nextKey++, name, dataType, virtual: true });
+const channelOf = (handle: string, dataType = DataType.FLOAT32): channel.Payload =>
+  channel.payloadZ.parse({ key: nextKey++, handle, dataType, virtual: true });
 
 const HEATERS = [1, 2, 3, 4, 5, 6].map((i) => channelOf(`ht_${i}`));
 const COMMANDS = [1, 2, 3].map((i) => channelOf(`ht_${i}_cmd`));
@@ -47,8 +47,8 @@ const readout = (
 
 const tableOf = (rows: Content[][]): table.Table => createTable(rows, WIDTH);
 
-const byName = (channels: channel.Payload[]) =>
-  new Map(Map.groupBy(channels, ({ name }) => name));
+const byHandle = (channels: channel.Payload[]) =>
+  new Map(Map.groupBy(channels, ({ handle }) => handle));
 
 interface Filled extends Fill.Plan {
   /** The table after the fill. */
@@ -72,7 +72,7 @@ const fill = (
   count: number,
   { direction = "y", channels = CHANNELS }: FillOptions = {},
 ): Filled => {
-  const named = byName(channels);
+  const named = byHandle(channels);
   const options = {
     selected,
     direction,
@@ -88,14 +88,14 @@ const fill = (
   return { ...plan, next: apply(t, plan.actions) };
 };
 
-// What each cell shows: its text, or the names of its channels.
+// What each cell shows: its text, or the handles of its channels.
 const shown = ({ next }: Filled, channels = CHANNELS): string[][] => {
-  const names = new Map(channels.map(({ key, name }) => [key, name]));
+  const handles = new Map(channels.map(({ key, handle }) => [key, handle]));
   return next.rows.map(({ cells }) =>
     cells.map(({ config }) => {
       const parts: string[] = [];
       Table.Cell.mapChannels(config, (key) => {
-        parts.push(names.get(key) ?? "none");
+        parts.push(handles.get(key) ?? "none");
         return key;
       });
       return parts.length === 0 ? (Table.Cell.textOf(config) ?? "") : parts.join(" ");
@@ -164,7 +164,7 @@ describe("a fill of a table", () => {
     expect(plan.missing).toEqual([["ht_7"]]);
   });
 
-  it("should repeat a channel whose name has no number", () => {
+  it("should repeat a channel whose handle has no number", () => {
     const chamber = channelOf("chamber");
     const channels = [chamber];
     const plan = fill(tableOf([[readout(chamber)], [text()]]), ["a1"], 1, { channels });
@@ -173,7 +173,7 @@ describe("a fill of a table", () => {
   });
 
   describe("a channel that it cannot tell", () => {
-    it("should stay empty when no channel has the name", () => {
+    it("should stay empty when no channel has the path", () => {
       const last = HEATERS[5];
       const plan = fill(tableOf([[readout(last)], [text()]]), ["a1"], 1);
       expect(shown(plan)[1]).toEqual(["none"]);
@@ -193,8 +193,8 @@ describe("a fill of a table", () => {
       expect(plan.missing).toEqual([["ht_7"], ["ht_4_cmd"]]);
     });
 
-    it("should stay empty when two names fit", () => {
-      const channels = ["r1_c1", "r1_c2", "r2_c1"].map((name) => channelOf(name));
+    it("should stay empty when two handles fit", () => {
+      const channels = ["r1_c1", "r1_c2", "r2_c1"].map((handle) => channelOf(handle));
       const t = tableOf([[readout(channels[0])], [text()]]);
       const plan = fill(t, ["a1"], 1, { channels });
       expect(shown(plan, channels)[1]).toEqual(["none"]);
@@ -202,8 +202,8 @@ describe("a fill of a table", () => {
       expect(plan.missing).toEqual([["r2_c1", "r1_c2"]]);
     });
 
-    it("should stay empty when two channels share the name", () => {
-      const channels = ["ht_1", "ht_2", "ht_2"].map((name) => channelOf(name));
+    it("should stay empty when two channels share the handle", () => {
+      const channels = ["ht_1", "ht_2", "ht_2"].map((handle) => channelOf(handle));
       const t = tableOf([[readout(channels[0])], [text()]]);
       expect(shown(fill(t, ["a1"], 1, { channels }), channels)[1]).toEqual(["none"]);
     });
@@ -222,7 +222,7 @@ describe("a fill of a table", () => {
       expect(plan.cells[0].labels).toEqual([{ text: "No channel", empty: true }]);
     });
 
-    it("should have no label until its name is looked up", () => {
+    it("should have no label until its handle is looked up", () => {
       const t = tableOf([[readout(HT_1)], [text()]]);
       const plan = Fill.planOf(t, {
         selected: ["a1"],

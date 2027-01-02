@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -39,7 +40,7 @@ func newCastLoops(src Source, a Analysis, renames *Renames) castLoops {
 	l := castLoops{
 		casts:   a.Casts,
 		longest: max(longestSeries(a.AST), 1),
-		taken:   set.New(renames.given...),
+		taken:   set.New(lo.Values(renames.given)...),
 		scope:   a.Scope,
 	}
 	for _, c := range renames.channels {

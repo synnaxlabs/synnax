@@ -272,7 +272,7 @@ func (s *Service) rejectDefinition(
 ) {
 	err = s.cfg.Channel.NameErrors(ctx, err, nil)
 	st := &Status{
-		Name:        ch.Name,
+		Name:        channel.DisplayName(ch),
 		Variant:     status.VariantError,
 		Message:     message,
 		Description: errors.MessageWithout(err, validate.ErrValidation),
@@ -593,12 +593,12 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 }
 
 // sameModule reports whether a and b run the same calculation, with the same code, on
-// channels of the same types and clocks, each in the same unit. The names of the
+// channels of the same types and clocks, each in the same unit. The handles of the
 // channels can differ. The first unit of a channel says what its numbers already were,
 // so it changes nothing.
 func sameModule(a, b compiler.Module) bool {
 	output := a.Channel.Key()
-	return a.Channel.Equals(b.Channel, "Name") &&
+	return a.Channel.Equals(b.Channel, "Handle") &&
 		a.Dependencies.Units[output] == b.Dependencies.Units[output] &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
@@ -616,7 +616,7 @@ func sameModule(a, b compiler.Module) bool {
 		digests(a).Equal(digests(b))
 }
 
-// digests returns the digest of each channel that m touches, without its name.
+// digests returns the digest of each channel that m touches, without its handle.
 func digests(m compiler.Module) set.Set[channels.Digest] {
 	ds := make(set.Set[channels.Digest], len(m.Dependencies.ChannelDigests))
 	for _, d := range m.Dependencies.ChannelDigests {

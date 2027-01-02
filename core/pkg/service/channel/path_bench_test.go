@@ -47,12 +47,12 @@ func BenchmarkRetrieveByPath(b *testing.B) {
 					parent = &g.Key
 				}
 				ch := channel.Channel{
-					Name:     "by_path",
+					Handle:   "by_path",
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    parent,
 				}
-				segments = append(segments, ch.Name)
+				segments = append(segments, ch.Handle)
 				return env.svc.NewWriter(tx).Create(b.Context(), &ch)
 			}); err != nil {
 				b.Fatal(err)

@@ -182,7 +182,7 @@ describe("Uses", () => {
     expect(retrieved.uses).toEqual([
       { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
     ]);
-    expect(retrieved.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(retrieved.path).toEqual(`${folder.handle}.${ch.handle}`);
   });
 
   it("should leave uses out when the request does not ask for them", async () => {
@@ -476,8 +476,8 @@ describe("Uses", () => {
     "should fetch a list that reads uses again only for a foreign channel it matches",
     { retry: RECONCILE_RETRY },
     async () => {
-      const prefix = `uses_${id.create()}`;
-      const otherName = `other_${id.create()}`;
+      const prefix = `uses_${id.create().toLowerCase()}`;
+      const otherName = `other_${id.create().toLowerCase()}`;
       const create = async (name: string) =>
         (await client.channels.create({ name, dataType: "float32", virtual: true }))
           .key;
@@ -485,10 +485,10 @@ describe("Uses", () => {
         route: "/channel/retrieve",
         watchMatched: (c) =>
           c.channels.watch({
-            where: { name: { startsWith: prefix } },
+            where: { handle: { startsWith: prefix } },
             includeUses: true,
           }),
-        watchForeign: (c) => c.channels.watch({ where: { name: { eq: otherName } } }),
+        watchForeign: (c) => c.channels.watch({ where: { handle: { eq: otherName } } }),
         createMatched: async () => await create(`${prefix}_0`),
         createForeign: async () => await create(otherName),
       });

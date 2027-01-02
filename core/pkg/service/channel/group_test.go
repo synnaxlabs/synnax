@@ -37,7 +37,7 @@ var _ = Describe("Group", Ordered, func() {
 	create := func(ctx context.Context, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Group:    g,
 		}
@@ -78,7 +78,7 @@ var _ = Describe("Group", Ordered, func() {
 	It("Should delete a free channel by name", func(ctx SpecContext) {
 		calc := createFree(ctx, nil)
 		Expect(x.write(ctx, func(w channel.Writer) error {
-			return w.DeleteManyByNames(ctx, []string{calc.Name}, false)
+			return w.DeleteManyByHandles(ctx, []string{calc.Handle}, false)
 		})).To(Succeed())
 		Expect(x.svc.NewRetrieve().
 			Where(channel.MatchKeys(calc.Key())).
@@ -87,7 +87,7 @@ var _ = Describe("Group", Ordered, func() {
 
 	It("Should reject a group that does not exist", func(ctx SpecContext) {
 		Expect(x.createMany(ctx, channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Group:    new(uuid.New()),
 		})).To(MatchError(ContainSubstring("does not exist")))
@@ -114,8 +114,8 @@ var _ = Describe("Group", Ordered, func() {
 		"Should keep the stored group when a channel is created again",
 		func(ctx SpecContext) {
 			ch := create(ctx, g)
-			again := channel.Channel{Name: ch.Name, DataType: ch.DataType, Group: g}
-			Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
+			again := channel.Channel{Handle: ch.Handle, DataType: ch.DataType, Group: g}
+			Expect(x.create(ctx, &again, channel.RetrieveIfExists())).To(Succeed())
 			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(x.stored(ctx, ch.Key()).Group).To(Equal(g))
 		},

@@ -602,25 +602,11 @@ export default class Synnax extends framer.Client {
         ...ch.payload,
         path: ch.path,
       }));
-    const retrieveTopLevel = async (
-      names: channel.Name[],
-      project?: project.Lookup,
-    ) => {
-      // A name of digits has no '.', so it is the path of a channel in no group. The
-      // Core fails a request that names a channel that the caller cannot retrieve, but
-      // inside an "and" it leaves the channel out.
-      const found = await this.channels.retrieve({
-        where: { and: [{ path: { in: names } }] },
-        project: project == null ? undefined : await this.projects.lookUpKey(project),
-      });
-      return found.map((ch) => ch.payload);
-    };
     super({
       stream: transport.stream,
       unary: transport.unary,
       file: transport.file,
       retrieveChannels,
-      retrieveTopLevel,
       lookUpProject: async (lookup) => await this.projects.lookUpKey(lookup),
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.

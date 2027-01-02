@@ -81,12 +81,12 @@ inline Server Server::parse(x::json::Parser parser) {
         .max_message_size = parser.field<std::uint32_t>("max_message_size", 16777216),
         .status = parser.field<std::optional<Status>>("status"),
     };
-    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
         parser.field_err(
             "handle",
-            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
     if (!parser.field_has_err("max_message_size") && result.max_message_size < 1)
         parser.field_err("max_message_size", "must be greater than or equal to 1");

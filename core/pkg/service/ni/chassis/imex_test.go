@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -45,4 +46,21 @@ var _ = Describe("Imports", func() {
 	}
 
 	ItImportsFoundDevices(open)
+
+	It("Should keep the handle under a new name", func(ctx SpecContext) {
+		d := open(ctx)
+		svc, ok := d.Service.(*chassis.Service)
+		Expect(ok).To(BeTrue())
+		stored := MustSucceed(svc.Export(ctx, d.Tx, d.Stored))
+		env := WireRoundTrip(stored)
+		env.Name = "Cryostat"
+		write := MustSucceed(svc.Decode(ctx, MustSucceed(env.Keep(stored, nil, nil))))
+		Expect(write(ctx, d.Tx, imex.ImportOptions{Tree: true, Record: &d.Stored})).
+			To(Equal(d.Stored))
+		var got chassis.Chassis
+		Expect(svc.NewRetrieve().Entry(&got).Exec(ctx, d.Tx)).To(Succeed())
+		Expect(got).To(SatisfyAll(
+			HaveField("Name", "Cryostat"), HaveField("Handle", "fridge"),
+		))
+	})
 })

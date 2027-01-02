@@ -32,21 +32,21 @@ class LoadCurrentSimDAQ(SimDAQ):
         client.channels.create(
             name="load_current",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="end_test_cmd",
             data_type=sy.DataType.UINT8,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="flag",
             data_type=sy.DataType.UINT8,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         now = sy.Timestamp.now()

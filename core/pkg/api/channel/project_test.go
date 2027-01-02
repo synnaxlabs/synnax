@@ -61,7 +61,7 @@ var _ = Describe("Projects", func() {
 		})).To(Succeed())
 		folders = append(folders, g.ResourceID())
 		ch := channel.Channel{
-			Name: name, DataType: telem.Float32T, Virtual: true, Group: &g.Key,
+			Handle: name, DataType: telem.Float32T, Virtual: true, Group: &g.Key,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -304,7 +304,7 @@ var _ = Describe("Projects", func() {
 		It("Should create a channel at the top of a project", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			res := MustSucceed(create(ctx, apichannel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Project:  &stand3.Key,
@@ -322,7 +322,7 @@ var _ = Describe("Projects", func() {
 		) {
 			name := UniqueChannelName()
 			Expect(create(ctx, apichannel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Project:  &stand4.Key,
@@ -331,7 +331,7 @@ var _ = Describe("Projects", func() {
 				MatchError(ContainSubstring(stand4.Key.String())),
 			))
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Exists(ctx, db)).To(BeFalse())
 		})
 	})

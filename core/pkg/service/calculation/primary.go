@@ -446,8 +446,8 @@ func checkClock(
 		validate.ErrValidation,
 		"channel %s has no stored timestamps, so it cannot time the calculation "+
 			"while channel %s has them",
-		p.Name,
-		timed.Name,
+		p.Handle,
+		timed.Handle,
 	), "primary")
 }
 

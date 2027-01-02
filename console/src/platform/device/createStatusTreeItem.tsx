@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, task } from "@synnaxlabs/client";
+import { task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, type Flux, type Location, type Status } from "@synnaxlabs/pluto";
@@ -43,7 +43,6 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> extends Pick
   /** What the resource is called in a menu, such as "Modbus server". */
   typeName: string;
   icon: Icon.ReactElement;
-  resourceID: (key: string) => resource.ID;
   useRetrieve: (query: { key: string }) => { data?: R };
   useDelete: Flux.UseUpdate<string | string[]>;
   /** Renames the resource. Without it, the item has no rename. */
@@ -71,7 +70,6 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> extends Pick
 export const createStatusTreeItem = <R extends StatusRecord>({
   typeName,
   icon,
-  resourceID,
   useRetrieve,
   useDelete,
   useRename,
@@ -96,7 +94,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   const useRenameResource =
     useRename == null
       ? undefined
-      : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
+      : Tree.createUseRename({ useUpdate: useRename, convertKey: String });
   const renameable = useRenameResource != null;
 
   const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {

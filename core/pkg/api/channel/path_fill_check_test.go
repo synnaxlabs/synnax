@@ -59,7 +59,7 @@ var _ = Describe("Path fill checks", func() {
 			}
 			virtual := func(g *group.Key) channel.Channel {
 				return channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    g,
@@ -81,19 +81,21 @@ var _ = Describe("Path fill checks", func() {
 		)
 		res := MustSucceed(
 			retrieveChannels(AuthedCtx(ctx, u), apichannel.RetrieveRequest{
-				Where: &channel.Where{Name: &filter.String{
-					In: []string{shownChain.Name, underHidden.Name},
+				Where: &channel.Where{Handle: &filter.String{
+					In: []string{shownChain.Handle, underHidden.Handle},
 				}},
 				IncludePath: true,
 			}),
 		)
 		paths := make(map[string]*string, len(res.Channels))
 		for _, ch := range res.Channels {
-			paths[ch.Name] = ch.Path
+			paths[ch.Handle] = ch.Path
 		}
 		Expect(paths).To(Equal(map[string]*string{
-			shownChain.Name:  new(top.Name + "." + mid.Name + "." + shownChain.Name),
-			underHidden.Name: nil,
+			shownChain.Handle: new(
+				top.Name + "." + mid.Name + "." + shownChain.Handle,
+			),
+			underHidden.Handle: nil,
 		}))
 	})
 })

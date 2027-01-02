@@ -49,7 +49,7 @@ var _ = Describe("Calculation heal", Ordered, func() {
 		create := func(name string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -59,21 +59,21 @@ var _ = Describe("Calculation heal", Ordered, func() {
 		}
 		a := create(UniqueChannelName())
 		c := calculation.Calculation{
-			Expression: fmt.Sprintf("return %s.%s * 2", g.Name, a.Name),
+			Expression: fmt.Sprintf("return %s.%s * 2", g.Name, a.Handle),
 			Primary:    new(a.Key()),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: UniqueChannelName(), Group: &g.Key},
+				channel.Channel{Handle: UniqueChannelName(), Group: &g.Key},
 			)
 			return err
 		})).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Delete(ctx, a.Key(), false)
 		})).To(Succeed())
-		healed := create(a.Name)
+		healed := create(a.Handle)
 		var stored calculation.Calculation
 		Expect(layer.Calculation.NewRetrieve().
 			Where(calculation.MatchKeys(c.Key)).

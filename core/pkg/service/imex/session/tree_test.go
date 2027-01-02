@@ -109,7 +109,7 @@ var _ = Describe("Tree files", func() {
 		l = MustOpenContext(layer.Open(ctx, node))
 		proj = project.Project{Name: "Stand"}
 		ch = channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+			Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
 		}
 		write(ctx, func(tx gorp.Tx) error {
 			if err := l.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
@@ -490,7 +490,7 @@ var _ = Describe("Tree files", func() {
 			ctx SpecContext,
 		) {
 			own := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+				Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
 				Project: &proj.Key,
 			}
 			write(ctx, func(tx gorp.Tx) error {
@@ -509,7 +509,7 @@ var _ = Describe("Tree files", func() {
 				return l.Task.NewWriter(tx).Create(ctx, &t)
 			})
 			text := treeText(ctx, task.ResourceID(t.Key), nil)
-			Expect(text).To(ContainSubstring(`"channel":"` + own.Name + `"`))
+			Expect(text).To(ContainSubstring(`"channel":"` + own.Handle + `"`))
 			f := fileIn(nil, strings.Replace(text, `"address":1`, `"address":2`, 1))
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
@@ -701,8 +701,8 @@ var _ = Describe("Tree files", func() {
 			))
 			Expect(f.Text).To(SatisfyAll(
 				ContainSubstring(`"enumeration":"Modes"`),
-				ContainSubstring(`"command_channel":"`+ch.Name+`"`),
-				ContainSubstring(`"state_channel":"`+ch.Name+`"`),
+				ContainSubstring(`"command_channel":"`+ch.Handle+`"`),
+				ContainSubstring(`"state_channel":"`+ch.Handle+`"`),
 			))
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{sch.ResourceID()}))
@@ -799,7 +799,7 @@ var _ = Describe("Tree files", func() {
 				lineplot.ResourceID(plot.Key),
 				func(b map[string]any) {
 					Expect(b).ToNot(HaveKey("ranges"))
-					b["channels"] = map[string]any{"y1": []any{ch.Name}}
+					b["channels"] = map[string]any{"y1": []any{ch.Handle}}
 				},
 			)
 			Expect(MustSucceed(apply(ctx, fileIn(nil, text), "")).Records).

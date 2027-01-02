@@ -95,7 +95,7 @@ func (c *useCore) stored(
 ) channel.Keys {
 	GinkgoHelper()
 	return channel.Keys{
-		c.create(ctx, channel.Channel{Name: name, DataType: dt}).Key(),
+		c.create(ctx, channel.Channel{Handle: name, DataType: dt}).Key(),
 	}
 }
 
@@ -111,7 +111,7 @@ func (c *useCore) calculation(
 ) channel.Channel {
 	GinkgoHelper()
 	return MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
-		Name: name, Expression: "return " + expression,
+		Handle: name, Expression: "return " + expression,
 	}))
 }
 
@@ -656,7 +656,7 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			pressure := c.stored(ctx, "pressure", telem.Float64T)
 			offset := c.stored(ctx, "offset", telem.Float64T)
 			MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
-				Name: "running", Expression: expression, Operations: operations,
+				Handle: "running", Expression: expression, Operations: operations,
 			}))
 			output := c.calculation(ctx, "use_out", "pressure + running")
 			echo := c.calculation(ctx, "echo", "pressure * 1")
@@ -727,7 +727,7 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 		pressure := c.stored(ctx, "pressure", telem.Float64T)
 		offset := c.stored(ctx, "offset", telem.Float64T)
 		average := MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
-			Name: "average", Expression: "return offset",
+			Handle: "average", Expression: "return offset",
 			Operations: []calculation.Operation{{
 				Variant: calculation.AvgOperation{
 					Duration: new(telem.Minute),
@@ -856,7 +856,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		seconds []float64,
 	) {
 		GinkgoHelper()
-		pressure := channel.Keys{c.named(ctx, channel.MatchNames("pressure")).Key()}
+		pressure := channel.Keys{c.named(ctx, channel.MatchHandles("pressure")).Key()}
 		w := c.openWriter(ctx, subject, seconds[0], pressure)
 		var got []useOutput
 		want := make([]useOutput, 0, len(seconds))
@@ -874,7 +874,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 	}
 	setType := func(ctx context.Context, c *useCore, dt telem.DataType) {
 		GinkgoHelper()
-		offset := c.named(ctx, channel.MatchNames("offset"))
+		offset := c.named(ctx, channel.MatchHandles("offset"))
 		Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return c.cfg.Channel.NewWriter(tx).ChangeDataType(ctx, offset.Key(), dt)
 		})).To(Succeed())
@@ -904,7 +904,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 
 	It("Should hold it after a restart", func(ctx SpecContext) {
 		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
-		output := c.named(ctx, channel.MatchNames("use_out"))
+		output := c.named(ctx, channel.MatchHandles("use_out"))
 		s := c.stream(ctx, output)
 		step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020))
 		s.close()

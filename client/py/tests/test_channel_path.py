@@ -36,4 +36,4 @@ class TestChannelPath:
             group=folder.key,
         )
         got = client.channels.retrieve(ch.key, include_path=True)
-        assert got.path == f"{folder.name}.{name}"
+        assert got.path == f"{folder.handle}.{name.lower()}"

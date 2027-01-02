@@ -89,7 +89,7 @@ func turnOf(e entry, module bool) turn {
 	switch {
 	case !module:
 		return turnAutomation
-	case handle.FitsCased(e.name):
+	case handle.Fits(e.name) && handle.Check(e.name) == nil:
 		return turnNamed
 	default:
 		return turnModule

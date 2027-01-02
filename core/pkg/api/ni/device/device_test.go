@@ -496,7 +496,7 @@ var _ = Describe("Service", func() {
 				chs = make([]channel.Channel, 2)
 				for i := range chs {
 					chs[i] = channel.Channel{
-						Name:     "c" + uuid.New().String()[:8],
+						Handle:   "c" + uuid.New().String()[:8],
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}

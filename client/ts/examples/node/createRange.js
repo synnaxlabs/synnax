@@ -34,7 +34,7 @@ const dataChannel = await client.channels.create(
     name: "create_range_data",
     dataType: DataType.FLOAT64,
   },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 // We'll start our write at the current time. A second run reuses the same channel, so if

@@ -32,7 +32,7 @@ var _ = Describe("Operation resets", func() {
 	})
 	createVirtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
@@ -76,7 +76,7 @@ var _ = Describe("Operation resets", func() {
 			createVirtual(ctx, "base")
 			// A boolean second leaves the cycle as the one fault of the last save.
 			second := channel.Channel{
-				Name:     "second",
+				Handle:   "second",
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			}
@@ -120,7 +120,7 @@ var _ = Describe("Operation resets", func() {
 			}
 			Expect(create(ctx, &second)).To(Succeed())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).DeleteManyByNames(
+				return channels.NewWriter(tx).DeleteManyByHandles(
 					ctx,
 					[]string{"dep"},
 					false,

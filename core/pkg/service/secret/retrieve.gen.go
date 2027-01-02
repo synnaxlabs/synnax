@@ -255,12 +255,15 @@ func MatchKeys(keys ...Key) Filter {
 
 // MatchHandles returns a filter for
 // secrets whose Handle matches any of the
-// provided values.
+// provided values, in any case.
 func MatchHandles(vals ...handle.Handle) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Secret] {
-		want := set.New(vals...)
+		want := make(set.Set[string], len(vals))
+		for _, v := range vals {
+			want.Add(compare.TextKey(string(v)))
+		}
 		return gorp.Match(func(_ gorp.Context, e *Secret) (bool, error) {
-			return want.Contains(e.Base().Handle), nil
+			return want.Contains(compare.TextKey(string(e.Base().Handle))), nil
 		})
 	}
 }

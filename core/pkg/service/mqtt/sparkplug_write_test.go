@@ -471,7 +471,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 					writeConfig(dev, tagTarget(
 						"plant", "line1", "pump", "speed", tagType, ch,
 					)),
-					"tag plant/line1/pump/speed: channel "+ch.Name+" of type "+
+					"tag plant/line1/pump/speed: channel "+ch.Handle+" of type "+
 						string(dt)+" cannot be sent as "+name,
 				)
 			},

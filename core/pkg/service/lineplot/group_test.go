@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -80,8 +79,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			StartRun(moveDB.Run)
 			var plots *lineplot.Service
 			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: channeltestutil.NameRules(),
-				DB:        moveDB,
+				DB: moveDB,
 				MoveMembers: func(
 					ctx context.Context,
 					tx gorp.Tx,
@@ -141,7 +139,13 @@ var _ = Describe("Writer in concurrent transactions", func() {
 						continue
 					}
 					Expect(moveDB.WithTx(ctx, func(tx gorp.Tx) error {
-						return groups.NewWriter(tx).Rename(ctx, g.Key, "renamed")
+						return groups.NewWriter(tx).Apply(
+							ctx,
+							g.Key,
+							group.NewSetAction(group.SetPayload{
+								Path: []string{"name"}, Value: "renamed",
+							}),
+						)
 					})).To(Succeed())
 				}
 			})

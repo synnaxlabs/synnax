@@ -54,7 +54,7 @@ var _ = Describe("Leaseholder and concurrency", func() {
 		free bool,
 		concurrency control.Concurrency,
 	) {
-		ch.Name, ch.DataType = UniqueChannelName(), telem.Float32T
+		ch.Handle, ch.DataType = UniqueChannelName(), telem.Float32T
 		made := MustSucceed(create(ctx, ch)).Channels[0]
 		Expect(made.Key.Free()).To(Equal(free))
 		if free {
@@ -85,16 +85,16 @@ var _ = Describe("Leaseholder and concurrency", func() {
 		first := UniqueChannelName()
 		Expect(create(
 			ctx,
-			apichannel.Channel{Name: first, DataType: telem.Float32T},
+			apichannel.Channel{Handle: first, DataType: telem.Float32T},
 			apichannel.Channel{
-				Name: UniqueChannelName(), DataType: telem.Float32T, Leaseholder: 9,
+				Handle: UniqueChannelName(), DataType: telem.Float32T, Leaseholder: 9,
 			},
 		)).Error().To(SatisfyAll(
 			MatchError(query.ErrNotFound),
 			MatchError(ContainSubstring("1.leaseholder")),
 		))
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(first)).
+			Where(channel.MatchHandles(first)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 
@@ -104,7 +104,7 @@ var _ = Describe("Leaseholder and concurrency", func() {
 		message string,
 	) {
 		Expect(create(ctx, apichannel.Channel{
-			Name:        UniqueChannelName(),
+			Handle:      UniqueChannelName(),
 			DataType:    telem.Float32T,
 			Concurrency: concurrency,
 		})).Error().To(SatisfyAll(

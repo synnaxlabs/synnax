@@ -332,7 +332,7 @@ func environmentStatus(
 func createData(ctx context.Context) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     "data_" + uuid.New().String()[:8],
+		Handle:   "data_" + uuid.New().String()[:8],
 		DataType: telem.Float64T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -346,7 +346,7 @@ func createData(ctx context.Context) channel.Channel {
 func createIndex(ctx context.Context, timed ...channel.Key) channel.Channel {
 	GinkgoHelper()
 	idx := createData(ctx)
-	idx.Name, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
+	idx.Handle, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), timed...)
 		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, &idx)

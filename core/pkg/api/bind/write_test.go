@@ -898,7 +898,7 @@ var _ = Describe("Write", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			out = channel.Channel{
-				Name:     "out_" + uuid.New().String()[:8],
+				Handle:   "out_" + uuid.New().String()[:8],
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -1160,7 +1160,7 @@ var _ = Describe("Mirror records", func() {
 		u := newUser(ctx)
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 			return gorp.NewCreate[channel.Key, *channel.Tombstone]().
-				Entry(&channel.Tombstone{Key: 1, Name: "orphan"}).
+				Entry(&channel.Tombstone{Key: 1, Handle: "orphan"}).
 				Exec(ctx, tx)
 		})).To(MatchError(
 			"[bind] - a write changed mirror records and no record they mirror",
@@ -1171,7 +1171,7 @@ var _ = Describe("Mirror records", func() {
 		var ch channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -1181,7 +1181,7 @@ var _ = Describe("Mirror records", func() {
 		})
 		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
 			if err := gorp.NewCreate[channel.Key, *channel.Tombstone]().
-				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
+				Entry(&channel.Tombstone{Key: ch.Key(), Handle: ch.Handle}).
 				Exec(ctx, tx); err != nil {
 				return err
 			}

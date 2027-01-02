@@ -53,7 +53,7 @@ var _ = Describe("Tombstone", func() {
 			AuthedCtx(ctx, author),
 			apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}},
 		))
-		Expect(MustSucceed(tombstone(ctx, ch.Key())).Name).To(Equal(ch.Name))
+		Expect(MustSucceed(tombstone(ctx, ch.Key())).Handle).To(Equal(ch.Handle))
 	})
 
 	// taker puts a channel at the path of a deleted channel, and returns its key.
@@ -74,7 +74,7 @@ var _ = Describe("Tombstone", func() {
 			GinkgoHelper()
 			res, err := createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Name:     dead.Name,
+					Handle:   dead.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},
@@ -92,7 +92,7 @@ var _ = Describe("Tombstone", func() {
 		g := createChannelGroup(ctx, UniqueChannelName())
 		dead := createChannel(ctx, telem.Float32T)
 		putIn(ctx, g, &dead)
-		live := createNamedChannel(ctx, dead.Name, telem.Float32T)
+		live := createNamedChannel(ctx, dead.Handle, telem.Float32T)
 		grantOn(
 			ctx,
 			u.ResourceID(),
@@ -133,7 +133,7 @@ var _ = Describe("Tombstone", func() {
 			named := func(ctx SpecContext) (chs []channel.Channel) {
 				GinkgoHelper()
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(dead.Name)).
+					Where(channel.MatchHandles(dead.Handle)).
 					Entries(&chs).
 					Exec(ctx, db)).To(Succeed())
 				return chs

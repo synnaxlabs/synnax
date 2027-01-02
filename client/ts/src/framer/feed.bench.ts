@@ -39,7 +39,7 @@ const createCalculated = async (n: number): Promise<channel.Key[]> => {
   const created = await client.calculations.create(
     Array.from({ length: n }, () => ({
       name: id.create(),
-      expression: `return ${base.name}`,
+      expression: `return ${base.handle}`,
     })),
   );
   return created.map((c) => c.output);

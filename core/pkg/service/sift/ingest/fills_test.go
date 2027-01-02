@@ -272,7 +272,7 @@ var _ = Describe("Fills", func() {
 		sendInParts := func() { interval = telem.Nanosecond }
 
 		points := func(ch channel.Channel) func() []fake.Point {
-			return func() []fake.Point { return server.Points("stand", ch.Name) }
+			return func() []fake.Point { return server.Points("stand", ch.Handle) }
 		}
 
 		// writeLong writes count samples 1 ms apart from 1 s on, and returns their

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -75,12 +76,12 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // when a record that refuses the delete of a channel still holds one of them. It leaves
 // no tombstone, so a new channel at the path of one takes over none of its links.
 //
-// kept maps an index of keys to the channel, in the same folder, that takes its name.
-// When no channel can have the path of the index any more, it takes the first free name
-// after that.
+// kept maps an index of keys to the channel, in the same folder, that takes its handle.
+// When no channel can have the path of the index any more, it takes the first free
+// handle after that.
 //
-// gone maps an index to its new name of FreeName. The channel of kept takes that name,
-// or the index itself when keys does not hold it.
+// gone maps an index to its new handle of FreeHandle. The channel of kept takes that
+// handle, or the index itself when keys does not hold it.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. For
 // each index of owed, the next Service.CopyExtraTimes after the commit copies the
@@ -90,14 +91,14 @@ func (w Writer) RetireIndexes(
 	keys Keys,
 	kept, extra map[Key]Key,
 	owed set.Set[Key],
-	gone map[Key]string,
+	gone map[Key]Handle,
 ) error {
-	names, err := w.newNames(ctx, keys, kept, gone)
+	handles, err := w.newHandles(ctx, keys, kept, gone)
 	if err != nil {
 		return err
 	}
 	if len(keys) == 0 {
-		return w.setNames(ctx, names)
+		return w.setHandles(ctx, handles)
 	}
 	facts, err := IndexFacts(ctx, w.tx)
 	if err != nil {
@@ -117,7 +118,7 @@ func (w Writer) RetireIndexes(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err = w.setNames(ctx, names); err != nil {
+	if err = w.setHandles(ctx, handles); err != nil {
 		return err
 	}
 	if err = w.clearLimitStatus(ctx); err != nil {
@@ -211,42 +212,44 @@ func (w Writer) RecordExtra(ctx context.Context, key, extra Key) error {
 		Exec(ctx, w.tx)
 }
 
-// FreeName returns the first free name after the one of the channel with key in its
-// folder: the name with _2, _3, and so on. It steps over the names of promised.
-func (w Writer) FreeName(
+// FreeHandle returns the first free handle after the one of the channel with key in its
+// folder: the handle with _2, _3, and so on. It steps over the handles of promised,
+// which holds them in the form of handle.Fold.
+func (w Writer) FreeHandle(
 	ctx context.Context,
 	key Key,
-	promised set.Set[string],
-) (string, error) {
+	promised set.Set[Handle],
+) (Handle, error) {
 	ch, err := w.index(ctx, key)
 	if err != nil {
 		return "", err
 	}
-	return w.svc.freeName(ctx, w.tx, placeOf(ch), promised)
+	return w.svc.freeHandle(ctx, w.tx, placeOf(ch), promised)
 }
 
-// ExtraName returns the name that CreateExtra gives the channel for the index with key:
-// the name of the index with _extra, or the first free name after that in its folder.
-func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
+// ExtraHandle returns the handle that CreateExtra gives the channel for the index with
+// key: the handle of the index with _extra, or the first free handle after that in its
+// folder.
+func (w Writer) ExtraHandle(ctx context.Context, key Key) (Handle, error) {
 	index, err := w.index(ctx, key)
 	if err != nil {
 		return "", err
 	}
-	return w.extraName(ctx, index)
+	return w.extraHandle(ctx, index)
 }
 
-func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
-	index.Name += "_extra"
+func (w Writer) extraHandle(ctx context.Context, index Channel) (Handle, error) {
+	index.Handle = handle.WithSuffix(index.Handle, "extra")
 	place := placeOf(index)
 	if held, err := w.svc.placeHeld(ctx, w.tx, place); err != nil || !held {
 		return place.Name, err
 	}
-	return w.svc.freeName(ctx, w.tx, place, nil)
+	return w.svc.freeHandle(ctx, w.tx, place, nil)
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
 // time no other channel, and returns it. The channel sits in the folder of the index,
-// under ExtraName, and has storage when the index has. The channel limit does not
+// under ExtraHandle, and has storage when the index has. The channel limit does not
 // apply, since the channel takes the place of an index that RetireIndexes removes in
 // the same transaction.
 func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
@@ -254,12 +257,13 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 	if err != nil {
 		return Channel{}, err
 	}
-	name, err := w.extraName(ctx, index)
+	extra, err := w.extraHandle(ctx, index)
 	if err != nil {
 		return Channel{}, err
 	}
 	created := []Channel{{
-		Name:        name,
+		Handle:      extra,
+		Name:        index.Name,
 		Group:       index.Group,
 		Project:     index.Project,
 		Description: index.Description,
@@ -279,49 +283,50 @@ func (w Writer) index(ctx context.Context, key Key) (Channel, error) {
 	return ch, err
 }
 
-// newNames returns the name that RetireIndexes gives each channel of kept, and each
-// index of gone that is not in retired. A program can still hold each old name, so call
-// it while the channels have them: no new name is then an old one of another channel.
-func (w Writer) newNames(
+// newHandles returns the handle that RetireIndexes gives each channel of kept, and each
+// index of gone that is not in retired. A program can still hold each old handle, so
+// call it while the channels have them: no new handle is then an old one of another
+// channel.
+func (w Writer) newHandles(
 	ctx context.Context,
 	retired Keys,
 	kept map[Key]Key,
-	gone map[Key]string,
-) (map[Key]string, error) {
-	names := make(map[Key]string, len(kept)+len(gone))
+	gone map[Key]Handle,
+) (map[Key]Handle, error) {
+	handles := make(map[Key]Handle, len(kept)+len(gone))
 	for key, to := range kept {
 		c, err := w.index(ctx, key)
 		if err != nil {
 			return nil, err
 		}
-		names[to] = c.Name
-		if name, ok := gone[key]; ok {
-			names[to] = name
-		} else if checkPath(c.Group, c.Name) != nil {
-			if names[to], err = w.svc.freeName(
+		handles[to] = c.Handle
+		if free, ok := gone[key]; ok {
+			handles[to] = free
+		} else if checkPath(c.Group, c.Handle) != nil {
+			if handles[to], err = w.svc.freeHandle(
 				ctx, w.tx, placeOf(c), nil,
 			); err != nil {
 				return nil, err
 			}
 		}
 	}
-	for key, name := range gone {
+	for key, free := range gone {
 		if !slices.Contains(retired, key) {
-			names[key] = name
+			handles[key] = free
 		}
 	}
-	return names, nil
+	return handles, nil
 }
 
-// setNames gives each channel of names its name there.
-func (w Writer) setNames(ctx context.Context, names map[Key]string) error {
-	if len(names) == 0 {
+// setHandles gives each channel of handles its handle there.
+func (w Writer) setHandles(ctx context.Context, handles map[Key]Handle) error {
+	if len(handles) == 0 {
 		return nil
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Channel](slices.Collect(maps.Keys(names))...)).
+		Where(gorp.MatchKeys[Key, *Channel](slices.Collect(maps.Keys(handles))...)).
 		Change(func(_ gorp.Context, c *Channel) *Channel {
-			c.Name = names[c.Key()]
+			c.Handle = handles[c.Key()]
 			return c
 		}).
 		Exec(ctx, w.tx)

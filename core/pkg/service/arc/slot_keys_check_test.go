@@ -99,23 +99,23 @@ sequence main() {
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			free = channel.Channel{
-				Name:     "sk_free",
+				Handle:   "sk_free",
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
 				DataType: telem.Float64T,
 			}
 			low = channel.Channel{
-				Name:     "sk_low",
+				Handle:   "sk_low",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			sink = channel.Channel{
-				Name:     "sk_sink",
+				Handle:   "sk_sink",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			src = channel.Channel{
-				Name:     "sk_src",
+				Handle:   "sk_src",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
@@ -134,7 +134,7 @@ sequence main() {
 						Expression: "total $= 0.0\ntotal = total + sk_low\n" +
 							"return total",
 					},
-					channel.Channel{Name: "sk_calc"},
+					channel.Channel{Handle: "sk_calc"},
 				)
 				if err != nil {
 					return err

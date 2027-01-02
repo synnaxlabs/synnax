@@ -40,9 +40,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *schematic.Schematic, rename bool) error {
 			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key schematic.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key schematic.Key,
+			field string,
+			value any,
+		) error {
 			_, err := svc.NewWriter(tx).Apply(ctx, key, schematic.NewSetAction(
-				schematic.SetPayload{Path: []string{"handle"}, Value: h},
+				schematic.SetPayload{Path: []string{field}, Value: value},
 			))
 			return err
 		},

@@ -44,7 +44,13 @@ var _ = Describe("A folder that is gone before the graph reads its change", func
 		rename := func(f group.Group, name string) {
 			GinkgoHelper()
 			write(func(tx gorp.Tx) error {
-				return s.groups.NewWriter(tx).Rename(ctx, f.Key, name)
+				return s.groups.NewWriter(tx).Apply(
+					ctx,
+					f.Key,
+					group.NewSetAction(group.SetPayload{
+						Path: []string{"name"}, Value: name,
+					}),
+				)
 			})
 		}
 		create := func(name string, f group.Group) {
@@ -65,7 +71,7 @@ var _ = Describe("A folder that is gone before the graph reads its change", func
 		Eventually(created, 2*time.Second).Should(BeClosed())
 		inspected := waitForBatch(g, "gone_calc")
 		calc := MustSucceed(s.calcs.Create(ctx, calctestutil.Calculation{
-			Name:       "gone_calc",
+			Handle:     "gone_calc",
 			DataType:   telem.Int64T,
 			Expression: "return gone_stand.gone_y + 1",
 		}))

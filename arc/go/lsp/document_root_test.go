@@ -248,6 +248,19 @@ var _ = Describe("NewDocumentRoot", func() {
 			"func f() f64 {\n    sensor := 1.0\n    return sensor\n}",
 			nil,
 		),
+		Entry(
+			"above a variable that takes the name, and not below it",
+			programURI,
+			"func f() f32 {\n    y := sensor\n    sensor := 1.0\n    "+
+				"z := sensor\n    return y\n}",
+			[]protocol.Range{at(1, 9, 15)},
+		),
+		Entry(
+			"on the line of a variable that takes the name in a function block",
+			blockURI,
+			"y := sensor\nsensor := 1.0\nreturn y",
+			[]protocol.Range{at(0, 5, 11)},
+		),
 	)
 
 	DescribeTable(

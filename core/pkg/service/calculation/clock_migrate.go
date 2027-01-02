@@ -256,7 +256,7 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 		}
 		p.report.indexes = append(
 			p.report.indexes,
-			keptIndex{name: r.index.Name, holders: holders},
+			keptIndex{name: r.index.Handle, holders: holders},
 		)
 		return nil
 	case used && len(r.calcs) == 1:
@@ -375,7 +375,7 @@ func (p *clockPass) explain(
 		variant = status.VariantWarning
 	}
 	return p.statuses.Set(ctx, &Status{
-		Name:    r.index.Name,
+		Name:    r.index.Handle,
 		Variant: variant,
 		Message: "Kept as a calculated channel",
 		Description: fmt.Sprintf(
@@ -474,14 +474,14 @@ func (p *clockPass) unlist(
 			return err
 		}
 		if err = p.statuses.Set(ctx, &Status{
-			Name:    r.index.Name,
+			Name:    r.index.Handle,
 			Variant: status.VariantWarning,
 			Message: "Stopped sending a time channel",
 			Description: fmt.Sprintf(
 				"The upgrade took `%s` out of the channels that %s sends, because the "+
 					"channel no longer times a calculated channel. A task that sends "+
 					"no other channel does not start until you add one.",
-				r.index.Name,
+				r.index.Handle,
 				holder,
 			),
 			Time: telem.Now(),
@@ -567,7 +567,7 @@ func (p *clockPass) reportUses(
 					"all, so the upgrade deleted it. Until you change this place, it "+
 					"does not compile, or it gets no data.%s %s",
 				u.Record,
-				r.index.Name,
+				r.index.Handle,
 				u.At,
 				names,
 				started,
@@ -833,7 +833,7 @@ type retireReport struct {
 // add records each holder that the delete of the index of r leaves on it. moved reports
 // whether the migration moves the holders of a reference.
 func (rep *retireReport) add(r retiredIndex, moved func(gorp.ReferenceID) bool) {
-	name := r.index.Name
+	name := r.index.Handle
 	rep.kept = append(rep.kept, held(staying(r.effects.Weak, moved), name)...)
 	rep.lost = append(rep.lost, held(staying(r.effects.Detaches, moved), name)...)
 	rep.deleted = append(rep.deleted, held(staying(r.effects.Cascades, moved), name)...)
@@ -1013,7 +1013,7 @@ func (p *clockPass) pick(
 					err,
 					"failed to read the timestamps of channel %s to pick the clock that "+
 						"replaces the index of a calculation",
-					in.Name,
+					in.Handle,
 				))
 			}
 			continue

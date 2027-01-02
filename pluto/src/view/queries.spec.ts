@@ -209,7 +209,7 @@ describe("View queries", () => {
       const channels = deep.variant(path, "type", "channel");
       const where = {
         dataType: { in: [DataType.FLOAT32] },
-        name: { startsWith: "ox_", caseInsensitive: false },
+        handle: { startsWith: "ox_", caseInsensitive: false },
       };
       act(() => {
         result.current.form.set(channels.where, where);

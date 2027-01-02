@@ -51,12 +51,12 @@ inline Scale Scale::parse(x::json::Parser parser) {
             "uses"
         ),
     };
-    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
         parser.field_err(
             "handle",
-            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
         );
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
         parser.field_err("handle", "must be at most 63 characters long");

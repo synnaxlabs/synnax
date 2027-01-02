@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,7 +50,6 @@ const createStreamedClient = async (recordCap?: number) => {
     unary,
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
-    retrieveTopLevel: async () => [],
     lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });

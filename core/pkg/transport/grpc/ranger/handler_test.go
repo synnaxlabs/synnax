@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/pb"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
@@ -184,7 +183,7 @@ var _ = Describe("Dispatch to a range", func() {
 		groups := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc := MustOpen(svcranger.OpenService(ctx, svcranger.ServiceConfig{

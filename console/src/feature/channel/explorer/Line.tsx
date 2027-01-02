@@ -9,11 +9,10 @@
 
 import "@/feature/channel/explorer/Line.css";
 
-import { channel, impact, type view } from "@synnaxlabs/client";
+import { channel, type view } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
@@ -54,18 +53,11 @@ const Kind = ({ channel: { payload } }: KindProps): ReactElement => {
   );
 };
 
-const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
-  const { key, name, builtin } = ch;
+const useRename = ({ key, builtin }: channel.Channel) => {
   const canRename = Access.useUpdateGranted(channel.resourceID(key));
-  const plan = Impact.useDialog();
-  const handleError = Status.useErrorHandler();
+  const { updateAsync } = Impact.useRenameChannel();
   if (!canRename || builtin) return undefined;
-  return (next: string) =>
-    handleError(async () => {
-      const change = impact.renameChannel(key, next);
-      const applied = await plan({ change, names: [name] });
-      if (applied == null) Text.revert(List.itemNameID(itemKey), next);
-    }, `Failed to rename ${name}`);
+  return async (name: string) => await updateAsync({ key, name });
 };
 
 /** Drags the line, and every other selected channel when the line is selected. */
@@ -100,7 +92,7 @@ const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => 
   const { key, channel: ch, folder, places } = line;
   const { term } = View.useSearch();
   const highlight = term === "" ? undefined : term;
-  const rename = useRename(line);
+  const rename = useRename(ch);
   const drag = useDrag(ch);
   const openTab = Panel.useOpenTab();
   const canOpenTab = Panel.useCanOpenTab() === true;
@@ -112,7 +104,7 @@ const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => 
       {...item}
       {...drag}
       role="listitem"
-      aria-label={ch.name}
+      aria-label={channel.displayName(ch)}
       checkable
       onActivate={canOpenTab ? open : undefined}
       className={CSS.BE(B, "line")}
@@ -121,7 +113,7 @@ const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => 
       <span className={CSS.BE(B, "title")}>
         <Text.MaybeEditable
           id={List.itemNameID(key)}
-          value={ch.name}
+          value={channel.displayName(ch)}
           onChange={rename}
           allowDoubleClick={false}
           overflow="fade"

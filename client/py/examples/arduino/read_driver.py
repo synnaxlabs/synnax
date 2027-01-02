@@ -27,7 +27,7 @@ client = sy.Synnax(
 data_channel = client.channels.create(
     name="arduino_value",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Set up the serial connection

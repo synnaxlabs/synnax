@@ -739,7 +739,7 @@ class TestRangeClient:
             self, rng: sy.Range, two_channels: list[sy.Channel]
         ) -> None:
             """Should access a channel by name"""
-            assert rng[two_channels[0].name].name == two_channels[0].name
+            assert rng[two_channels[0].handle].name == two_channels[0].name
 
         def test_repeated_access_retrieves_once(
             self,
@@ -752,12 +752,12 @@ class TestRangeClient:
             r = client.ranges.retrieve(key=rng.key)
             counter.count = 0
             for _ in range(100):
-                assert r[two_channels[0].name].key == two_channels[0].key
+                assert r[two_channels[0].handle].key == two_channels[0].key
                 assert r[two_channels[1].key].key == two_channels[1].key
             assert counter.count == 2
 
         def test_channel_not_found(self, rng: sy.Range) -> None:
-            """Should raise NotFoundError when no channel has the name"""
+            """Should raise NotFoundError when no channel has the path"""
             with pytest.raises(
                 sy.NotFoundError, match="Channel matching not_found not found"
             ):
@@ -765,7 +765,7 @@ class TestRangeClient:
 
         def test_pattern(self, rng: sy.Range, two_channels: list[sy.Channel]) -> None:
             """Should read a pattern as an exact name and find no channel"""
-            prefix = two_channels[0].name.removesuffix("_1")
+            prefix = two_channels[0].handle.removesuffix("_1")
             with pytest.raises(sy.NotFoundError, match=f"Channel matching {prefix}_"):
                 rng[f"{prefix}_[12]"].to_numpy()
 
@@ -1542,11 +1542,11 @@ class TestRangeData:
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
-        assert len(rng[data_ch.name]) == 4
-        assert rng[data_ch.name][0] == 1.0
-        assert rng[data_ch.name][1] == 2.0
-        assert rng[data_ch.name][2] == 3.0
-        assert rng[data_ch.name][3] == 4.0
+        assert len(rng[data_ch.handle]) == 4
+        assert rng[data_ch.handle][0] == 1.0
+        assert rng[data_ch.handle][1] == 2.0
+        assert rng[data_ch.handle][2] == 3.0
+        assert rng[data_ch.handle][3] == 4.0
 
     def test_array_operators(self, client: sy.Synnax) -> None:
         """It should apply NumPy operators to the channel's data on the range"""
@@ -1558,7 +1558,7 @@ class TestRangeData:
             name=random_name(),
             time_range=start.span_range(3 * sy.TimeSpan.SECOND),
         )
-        scoped = rng[data_ch.name]
+        scoped = rng[data_ch.handle]
         assert np.array_equal(scoped > 1, [False, True, True])
         assert np.array_equal(scoped * 2, [2.0, 4.0, 6.0])
         assert np.array_equal(10 - scoped, [9.0, 8.0, 7.0])
@@ -1579,11 +1579,11 @@ class TestRangeData:
         )
         rng.write(
             {
-                data_ch.name: [1.0, 2.0, 3.0, 4.0],
+                data_ch.handle: [1.0, 2.0, 3.0, 4.0],
                 "time": [start + i * sy.TimeSpan.SECOND for i in range(4)],
             }
         )
-        assert rng[data_ch.name].to_numpy().tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert rng[data_ch.handle].to_numpy().tolist() == [1.0, 2.0, 3.0, 4.0]
 
     def test_write_time(self, client: sy.Synnax) -> None:
         """Should store one channel at its time option"""
@@ -1618,7 +1618,7 @@ class TestOnCreate:
 
     def latest_state(self, client: sy.Synnax, sample: sy.Series) -> Latest:
         ch = client.channels.retrieve("sy_range_set")
-        state = State({ch.name: ch.key})
+        state = State({ch.handle: ch.key})
         state.update(sy.Frame([ch.key], [sample]))
         return Latest(state)
 

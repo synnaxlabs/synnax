@@ -69,7 +69,7 @@ var _ = Describe("Delete by keys and names", func() {
 		byName, nameHasData := written(ctx)
 		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{byKey.Key()},
-			Names:  []string{byName.Name},
+			Names:  []string{byName.Handle},
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
 		Expect(keyHasData()).To(BeFalse())
@@ -84,7 +84,7 @@ var _ = Describe("Delete by keys and names", func() {
 		_, otherHasData := written(ctx)
 		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{both.Key()},
-			Names:  []string{both.Name, byName.Name},
+			Names:  []string{both.Handle, byName.Handle},
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
 		Expect(bothHasData()).To(BeFalse())
@@ -113,7 +113,7 @@ var _ = Describe("Delete by keys and names", func() {
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
 				apiframer.DeleteRequest{
-					Names:  []string{ch.Name},
+					Names:  []string{ch.Handle},
 					Bounds: telem.TimeRangeMax,
 				},
 			)).Error().ToNot(HaveOccurred())
@@ -182,7 +182,7 @@ var _ = Describe("Delete by keys and names", func() {
 			To(Succeed())
 		missing := uuid.New()
 		req := apiframer.DeleteRequest{
-			Names:   []string{ch.Name},
+			Names:   []string{ch.Handle},
 			Project: &missing,
 			Bounds:  telem.TimeRangeMax,
 		}

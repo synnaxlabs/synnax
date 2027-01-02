@@ -11,6 +11,7 @@ package v3_test
 
 import (
 	"encoding/json"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,8 +21,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -43,7 +46,9 @@ var _ = Describe("Migrations", func() {
 			Instrumentation: alamos.New("test"),
 			DB:              db,
 			Namespace:       "channel",
-			Migrations:      []gorp.Migration{v3.StageIndexFacts, v3.Migration},
+			Migrations: []gorp.Migration{
+				v3.StageIndexFacts, v3.Migration, v3.NameMigration,
+			},
 		})).To(Succeed())
 	}
 	// staged returns the fact that the migrations staged for key.
@@ -61,6 +66,7 @@ var _ = Describe("Migrations", func() {
 	It("Should keep their keys, which the applied set holds forever", func() {
 		Expect(v3.StageIndexFacts.Key()).To(Equal("v63_stage_index_facts"))
 		Expect(v3.Migration.Key()).To(Equal("v63_store_whole_key"))
+		Expect(v3.NameMigration.Key()).To(Equal("v63_channel_names"))
 	})
 
 	It("Should store each key whole, under the key that the record had", func(
@@ -93,18 +99,18 @@ var _ = Describe("Migrations", func() {
 		Expect(migrated).To(ConsistOf(
 			v3.Channel{
 				RawKey:      1<<20 | 2,
-				Name:        "ai_0",
+				Handle:      "ai_0",
 				DataType:    telem.Float32T,
 				Group:       &g,
 				Description: "of the tank",
 			},
 			v3.Channel{
 				RawKey:   channel.NewKey(node.KeyFree, 3),
-				Name:     "doubled",
+				Handle:   "doubled",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			},
-			v3.Channel{RawKey: 2<<20 | 5, Name: "remote", DataType: telem.Uint8T},
+			v3.Channel{RawKey: 2<<20 | 5, Handle: "remote", DataType: telem.Uint8T},
 		))
 		for _, ch := range migrated {
 			Expect(gorp.NewRetrieve[v3.Key, *v3.Channel]().
@@ -161,4 +167,53 @@ var _ = Describe("Migrations", func() {
 		Entry("none", channel.LocalKey(0)),
 		Entry("an index with no record", channel.LocalKey(99)),
 	)
+
+	Describe("NameMigration", func() {
+		// migrated returns the channel with key 1 after an upgrade of an old channel
+		// whose name from became the handle tank for reason.
+		migrated := func(
+			ctx SpecContext,
+			from string,
+			reason v1.Reason,
+		) v3.Channel {
+			GinkgoHelper()
+			store(ctx, v2.Channel{
+				Name: "tank", LocalKey: 1, Leaseholder: 1, DataType: telem.Float32T,
+			})
+			key := channel.NewKey(1, 1)
+			Expect(v1.StageRename(
+				ctx, db, resource.ID{Type: resource.TypeChannel, Key: key.String()},
+				from, reason,
+			)).To(Succeed())
+			migrate(ctx)
+			var ch *v3.Channel
+			Expect(gorp.NewRetrieve[v3.Key, *v3.Channel]().
+				Where(gorp.MatchKeys[v3.Key, *v3.Channel](key)).
+				Entry(&ch).Exec(ctx, db)).To(Succeed())
+			return *ch
+		}
+
+		DescribeTable("Should keep an old name that was no handle",
+			func(ctx SpecContext, from, name string) {
+				ch := migrated(ctx, from, v1.ReasonFormat)
+				Expect(ch.Handle).To(Equal("tank"))
+				Expect(ch.Name).To(Equal(name))
+			},
+			Entry("with a space", "Tank (psi)", "Tank (psi)"),
+			Entry("with an invalid byte", "Tank\xff", "Tank\uFFFD"),
+			Entry(
+				"longer than a name can be",
+				strings.Repeat("é", 1025),
+				strings.Repeat("é", 1024),
+			),
+		)
+
+		It("Should leave the name empty when the old name was a handle", func(
+			ctx SpecContext,
+		) {
+			ch := migrated(ctx, "tank_pressure", v1.ReasonRepeat)
+			Expect(ch.Handle).To(Equal("tank"))
+			Expect(ch.Name).To(BeEmpty())
+		})
+	})
 })

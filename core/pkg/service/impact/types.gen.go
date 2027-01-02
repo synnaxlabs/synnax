@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -59,9 +60,6 @@ const (
 	// folder that the change deletes or renames, which can bind another channel at the
 	// next compile.
 	NoteBareRebind Note = "bare_rebind"
-	// NoteFormatSplit is a site in a raw format string that cannot hold the new text,
-	// so the plan does not edit it.
-	NoteFormatSplit Note = "format_split"
 	// NoteUnparsed is text that does not parse, which the plan edits by lexer tokens.
 	NoteUnparsed Note = "unparsed"
 )
@@ -70,7 +68,7 @@ const (
 // values.
 func (n Note) IsValid() bool {
 	switch n {
-	case NoteBareRebind, NoteFormatSplit, NoteUnparsed:
+	case NoteBareRebind, NoteUnparsed:
 		return true
 	default:
 		return false
@@ -108,6 +106,29 @@ func (e Entry) Validate() error {
 	return v.Error()
 }
 
+// Follow is what a new name does to a handle that follows it.
+type Follow struct {
+	// Handle is the handle that the new name gives.
+	Handle handle.Text `json:"handle" msgpack:"handle"`
+	// Stays is true when the record keeps its handle, because it cannot take the new
+	// one.
+	Stays bool `json:"stays" msgpack:"stays"`
+	// Holder is the record that has the new handle. Absent when the handle follows,
+	// when no record can have the new one there, and when the caller cannot retrieve
+	// the record.
+	Holder *resource.ID `json:"holder,omitzero" msgpack:"holder,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f Follow) Validate() error {
+	v := validate.New()
+	if f.Holder != nil {
+		v.Exec(func() error { return validate.PathedError(f.Holder.Validate(), "holder") })
+	}
+	return v.Error()
+}
+
 // Plan is every record that a change touches, with the picks for each.
 type Plan struct {
 	// Entries are the records that the change touches, sorted by record.
@@ -121,6 +142,10 @@ type Plan struct {
 	// Records are the records that the change names, and after the apply of an import,
 	// the record that it made.
 	Records []resource.ID `json:"records" msgpack:"records"`
+	// Follow is what the new name of the change does to the handle of its record.
+	// Absent when the change sets no name, and when the handle does not follow it, as
+	// when a person set the handle.
+	Follow *Follow `json:"follow,omitzero" msgpack:"follow,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -132,6 +157,9 @@ func (p Plan) Validate() error {
 	}
 	for i := range p.Records {
 		v.Exec(func() error { return validate.PathedError(p.Records[i].Validate(), "records", strconv.Itoa(i)) })
+	}
+	if p.Follow != nil {
+		v.Exec(func() error { return validate.PathedError(p.Follow.Validate(), "follow") })
 	}
 	return v.Error()
 }

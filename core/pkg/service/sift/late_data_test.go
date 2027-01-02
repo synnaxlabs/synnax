@@ -151,7 +151,7 @@ var _ = Describe("Late data", func() {
 	}
 
 	values := func() []any {
-		points := server.Points("stand", ch.Name)
+		points := server.Points("stand", ch.Handle)
 		vs := make([]any, len(points))
 		for i, p := range points {
 			vs[i] = p.Value
@@ -473,7 +473,7 @@ var _ = Describe("Late data", func() {
 			alone(10, 100, 110)
 			alone(5, 50, 60)
 			otherPoints := func() []fake.Point {
-				return server.Points("stand", other.Name)
+				return server.Points("stand", other.Handle)
 			}
 			Eventually(otherPoints).Should(ContainElements(
 				HaveField("Value", 50.0), HaveField("Value", 60.0),
@@ -617,10 +617,10 @@ var _ = Describe("Late data", func() {
 			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", "Left channels out of the Sift stream"),
-				HaveField("Description", ContainSubstring(mixed.Name)),
+				HaveField("Description", ContainSubstring(mixed.Handle)),
 			))
 			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
-			Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+			Expect(server.Points("stand", mixed.Handle)).To(BeEmpty())
 			Expect(values()).To(ConsistOf(10.0, 11.0))
 		})
 

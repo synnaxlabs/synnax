@@ -53,6 +53,8 @@ export interface MultipleTagProps<K extends record.Key> extends Omit<
   onRemove: () => void;
   onDragStart: (key: K, event: DragEvent<HTMLElement>) => void;
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
+  /** Returns the text that names the entry. Defaults to its `name`. */
+  getName?: (entry: unknown) => string | undefined;
   /** The text of a tag whose key names no entry. Defaults to the key. */
   missing?: string;
   /** Whether the tag opens the context menu of the trigger. */
@@ -69,15 +71,15 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
   onClick,
   onRemove,
   renderIcon,
+  getName,
   missing,
   hasMenu = false,
   edit,
 }: MultipleTagProps<K>): ReactElement | null => {
   const fixed = useIsFixed(itemKey);
   const item = List.useItem<K, E>(itemKey);
-  const label = primitive.isNonZero(item?.name)
-    ? item.name
-    : (missing ?? itemKey.toString());
+  const name = getName?.(item) ?? item?.name;
+  const label = primitive.isNonZero(name) ? name : (missing ?? itemKey.toString());
   const resolvedIcon = fixed ? undefined : (renderIcon?.(item) ?? item?.icon ?? icon);
   const isTarget = hasMenu && item != null && !fixed;
   let content: ReactNode = fixed ? <Label itemKey={itemKey} /> : label;
@@ -135,6 +137,8 @@ export interface MultipleTriggerProps<
   hideTags?: boolean;
   children?: Component.RenderProp<MultipleTagProps<K>>;
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
+  /** Returns the text that names an entry. Defaults to its `name`. */
+  getName?: (entry: unknown) => string | undefined;
   /**
    * The context menu of a chosen item. A right click on the item in the trigger opens
    * it with the key of that item. A fixed item has none.
@@ -188,6 +192,7 @@ export const MultipleTrigger = <
   hideTags = false,
   children = multipleTag as unknown as Component.RenderProp<MultipleTagProps<K>>,
   renderIcon,
+  getName,
   className,
   size,
   menu,
@@ -234,7 +239,7 @@ export const MultipleTrigger = <
       item = createHaulItem(entry);
     }
     const named = entry as MultipleEntry<K> | undefined;
-    const name = primitive.isNonZero(named?.name) ? named.name : key.toString();
+    const name = getName?.(entry) ?? named?.name;
     startDrag({
       event,
       items: [item],
@@ -242,7 +247,7 @@ export const MultipleTrigger = <
         <Haul.Preview
           icon={renderIcon?.(entry) ?? named?.icon ?? icon}
           swatch={color.cssString(named?.color)}
-          name={name}
+          name={primitive.isNonZero(name) ? name : key.toString()}
         />
       ),
       onSuccessfulDrop: handleSuccessfulDrop,
@@ -350,6 +355,7 @@ export const MultipleTrigger = <
           onClick: openAt,
           icon,
           renderIcon,
+          getName,
           hasMenu: menu != null,
           edit: triggerMenu.getEdit(v),
         }),

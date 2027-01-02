@@ -45,7 +45,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 			arc.Text{Raw: sourceOf(ctx, n, arcs[0])},
 			symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)),
 		)).Error().ToNot(HaveOccurred())
-		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
+		Expect(folderOf(ctx, n, math.Key).Handle).To(Equal("math_2"))
 	})
 
 	It("Should rename a folder that a stored graph body reads a module member through "+
@@ -66,6 +66,6 @@ var _ = Describe("Check: module clash upgrade", func() {
 			},
 		}, symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)))).
 			Error().ToNot(HaveOccurred())
-		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
+		Expect(folderOf(ctx, n, math.Key).Handle).To(Equal("math_2"))
 	})
 })

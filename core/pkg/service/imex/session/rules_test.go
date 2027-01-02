@@ -847,14 +847,14 @@ var _ = Describe("Retention rules", func() {
 		It("Should change the rule of a folder beside an empty one", func(
 			ctx SpecContext,
 		) {
-			// Both names are one path on a disk that ignores case.
+			// Both names give one handle, so the second folder gets a suffix.
 			empty := createFolder(ctx, "Pumps", p.ResourceID())
 			createRule(ctx, new(empty.ResourceID()), days(90))
 			pumps := createFolder(ctx, "pumps", p.ResourceID())
 			c.createChannel(ctx, "feed_pt", telem.Float32T, pumps, &p.Key, nil)
 			createRule(ctx, new(pumps.ResourceID()), days(30))
 			unit := applied(ctx, &p.Key)
-			const at = "channels/pumps/folder.json"
+			const at = "channels/pumps_2/folder.json"
 			setRule(unit.Files, standFolder+"/"+at, rule("60d"))
 			res := MustSucceed(apply(ctx, unit))
 			Expect(linePaths(res)).To(HaveExactElements(at + ":retention"))

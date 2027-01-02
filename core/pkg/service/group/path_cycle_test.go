@@ -86,8 +86,7 @@ var _ = Describe("Writes over a stored folder cycle", func() {
 		first, second = uuid.New(), uuid.New()
 		// The open runs the migrations, which would place the cycle.
 		Expect(MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: nameRules,
-			DB:        db,
+			DB: db,
 		})).Close()).To(Succeed())
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(
 			ctx,
@@ -105,8 +104,7 @@ var _ = Describe("Writes over a stored folder cycle", func() {
 			},
 		)).To(Succeed())
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: nameRules,
-			DB:        db,
+			DB: db,
 		}))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *rack]{
 			DB:   db,

@@ -180,7 +180,7 @@ func BenchmarkIteratorCalculatedCount(b *testing.B) {
 			fillers := make([]calctestutil.Calculation, count)
 			for i := range fillers {
 				fillers[i] = calctestutil.Calculation{
-					Name:       fmt.Sprintf("count_filler_%d", i),
+					Handle:     fmt.Sprintf("count_filler_%d", i),
 					DataType:   telem.Float32T,
 					Expression: "return count_sensor_0 + 1",
 				}

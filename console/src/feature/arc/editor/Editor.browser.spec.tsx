@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import { arc, channel, DataType, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Code, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Code, Panel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Suspense } from "react";
@@ -77,8 +77,8 @@ const renderPane = async (
   const { panelKey, tabKey } = await createResourceTab(client, arc.resourceID(key));
   const { container } = await renderSuspended(
     <Code.Provider>
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <div
             className={CSS.B("arc")}
             style={{
@@ -93,8 +93,8 @@ const renderPane = async (
               <Content />
             </Suspense>
           </div>
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>
     </Code.Provider>,
     { wrapper },
   );
@@ -131,7 +131,7 @@ describe("Arc editor units", { timeout: MONACO_TIMEOUT }, () => {
       { name: uniqueName("high"), dataType: DataType.BOOLEAN, virtual: true },
     ]);
     const { container, key } = await renderPane(
-      { mode: "text", text: { raw: `${input.name} > 50 -> ${out.name}` } },
+      { mode: "text", text: { raw: `${input.handle} > 50 -> ${out.handle}` } },
       900,
       600,
     );

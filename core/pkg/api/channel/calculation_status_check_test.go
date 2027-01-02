@@ -60,7 +60,7 @@ var _ = Describe("Calculation status checks", func() {
 			apicalculation.CreateRequest{Calculations: []apicalculation.Input{{
 				Name: UniqueChannelName(),
 				Calculation: calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 2", input.Name),
+					Expression: fmt.Sprintf("return %s * 2", input.Handle),
 				},
 			}}},
 		)).Calculations[0]
@@ -133,7 +133,7 @@ var _ = Describe("Calculation status checks", func() {
 				return statusSvc.NewWriter(tx).Set(ctx, calculation.StatusFromError(
 					c.Key,
 					"status check",
-					errors.New("cannot read "+input.Name),
+					errors.New("cannot read "+input.Handle),
 				))
 			})).To(Succeed())
 			reader := newUser(
@@ -147,7 +147,7 @@ var _ = Describe("Calculation status checks", func() {
 			Expect(res.Calculations).To(BeEmpty())
 			Expect(retrieveAs(ctx, reader, byKey(c))).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
-				Not(MatchError(ContainSubstring(input.Name))),
+				Not(MatchError(ContainSubstring(input.Handle))),
 				Not(MatchError(ContainSubstring(strconv.Itoa(int(input.Key()))))),
 			))
 			ch := retrieveChannelAs(ctx, reader, c.Output)

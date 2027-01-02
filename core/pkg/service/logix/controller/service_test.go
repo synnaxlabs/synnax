@@ -102,13 +102,14 @@ var _ = Describe("Service", func() {
 			Create: func(ctx context.Context, r *controller.Controller, rename bool) error {
 				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
-			SetHandle: func(
+			Set: func(
 				ctx context.Context,
 				key controller.Key,
-				h handle.Handle,
+				field string,
+				value any,
 			) error {
 				return svc.NewWriter(tx).Apply(ctx, key, controller.NewSetAction(
-					controller.SetPayload{Path: []string{"handle"}, Value: h},
+					controller.SetPayload{Path: []string{field}, Value: value},
 				))
 			},
 			Matched: func(

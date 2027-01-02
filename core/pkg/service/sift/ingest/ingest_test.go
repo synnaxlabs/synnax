@@ -243,7 +243,7 @@ func (c *sentConn) NewStream(
 func (c *sentConn) times(ch channel.Channel) []telem.TimeStamp {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Clone(c.sent[ch.Name])
+	return slices.Clone(c.sent[ch.Handle])
 }
 
 type sentStream struct {
@@ -486,7 +486,7 @@ var _ = Describe("Engine", func() {
 
 		It("Should reject a virtual channel", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Name:     "virtual_" + uuid.New().String()[:8],
+				Handle:   "virtual_" + uuid.New().String()[:8],
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -503,7 +503,7 @@ var _ = Describe("Engine", func() {
 				OnCheckpoint: rec.onCheckpoint,
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("channel "+ch.Name+" is virtual, and the Core stores no "+
+				MatchError("channel "+ch.Handle+" is virtual, and the Core stores no "+
 					"data for virtual channels"),
 			))
 		})
@@ -511,9 +511,9 @@ var _ = Describe("Engine", func() {
 		It("Should reject a calculated channel", func(ctx SpecContext) {
 			data := createData(ctx, telem.Float64T)
 			ch := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "calculated_" + uuid.New().String()[:8],
+				Handle:     "calculated_" + uuid.New().String()[:8],
 				DataType:   telem.Float64T,
-				Expression: "return " + data.Name + " * 2",
+				Expression: "return " + data.Handle + " * 2",
 			}))
 			Expect(ingest.New(ctx, ingest.Config{
 				DB:           db,
@@ -525,7 +525,7 @@ var _ = Describe("Engine", func() {
 				OnCheckpoint: rec.onCheckpoint,
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("channel "+ch.Name+" is virtual, and the Core stores no "+
+				MatchError("channel "+ch.Handle+" is virtual, and the Core stores no "+
 					"data for virtual channels"),
 			))
 		})
@@ -533,7 +533,7 @@ var _ = Describe("Engine", func() {
 		It("Should reject a channel with a name Sift cannot take",
 			func(ctx SpecContext) {
 				ch := createData(ctx, telem.Float64T)
-				ch.Name = strings.Repeat("a", 248) + uuid.New().String()[:8]
+				ch.Handle = strings.Repeat("a", 248) + uuid.New().String()[:8]
 				store(ctx, &ch)
 				Expect(ingest.New(ctx, ingest.Config{
 					DB:           db,
@@ -545,7 +545,7 @@ var _ = Describe("Engine", func() {
 					OnCheckpoint: rec.onCheckpoint,
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("channel "+ch.Name+" has a name longer than the 255 "+
+					MatchError("channel "+ch.Handle+" has a name longer than the 255 "+
 						"characters Sift allows"),
 				))
 			})
@@ -596,7 +596,7 @@ var _ = Describe("Engine", func() {
 			e := open(ctx, channel.Keys{ch.Key()})
 			Expect(e.Dropped()).To(BeEmpty())
 			Expect(e.Upload(ctx, all, nil)).To(Succeed())
-			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+			Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 				point(at(1), 1.5),
 				point(at(2), 7.0),
 			}))
@@ -613,7 +613,7 @@ var _ = Describe("Engine", func() {
 			})
 			Expect(e.Upload(ctx, telem.TimeRange{Start: at(2), End: at(10)}, nil)).
 				To(Succeed())
-			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+			Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 				point(at(2), float32(2.5)),
 			}))
 		})
@@ -662,7 +662,7 @@ var _ = Describe("Engine", func() {
 					Fills:     fills,
 				})
 				Expect(e.Dropped()).To(HaveExactElements(
-					MatchError(ContainSubstring(mixed.Name)),
+					MatchError(ContainSubstring(mixed.Handle)),
 				))
 			},
 		)
@@ -680,14 +680,14 @@ var _ = Describe("Engine", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
 						"channel %s holds samples of the data types float32, string",
-						mixed.Name,
+						mixed.Handle,
 					)),
 				)))
 				Expect(e.Upload(ctx, all, nil)).To(Succeed())
-				Expect(server.Points("stand", kept.Name)).To(Equal([]fake.Point{
+				Expect(server.Points("stand", kept.Handle)).To(Equal([]fake.Point{
 					point(at(3), 3.0),
 				}))
-				Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+				Expect(server.Points("stand", mixed.Handle)).To(BeEmpty())
 			},
 		)
 
@@ -695,7 +695,7 @@ var _ = Describe("Engine", func() {
 			var ch channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				ch = channel.Channel{
-					Name:     "units_" + uuid.New().String()[:8],
+					Handle:   "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
 				}
@@ -743,7 +743,7 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{ch.Key()})
 				Expect(e.Dropped()).To(BeEmpty())
 				Expect(e.Upload(ctx, all, nil)).To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 					point(at(1), 150.0),
 					point(at(2), 200.0),
 				}))
@@ -758,9 +758,9 @@ var _ = Describe("Engine", func() {
 					upload(ctx, all)
 					move(ctx, "bar")
 					upload(ctx, all)
-					Expect(server.Points("stand", ch.Name)).
+					Expect(server.Points("stand", ch.Handle)).
 						To(Equal([]fake.Point{point(at(1), 150.0)}))
-					Expect(server.PointsIn("stand", ch.Name, "bar")).
+					Expect(server.PointsIn("stand", ch.Handle, "bar")).
 						To(Equal([]fake.Point{point(at(1), 1.5)}))
 					By("Going back to the first unit")
 					move(ctx, "kPa")
@@ -782,7 +782,7 @@ var _ = Describe("Engine", func() {
 					move(ctx, "")
 					upload(ctx, rest)
 					Expect(server.IngestionConfigs()).To(HaveLen(1))
-					Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 						point(at(1), 150.0),
 						point(at(2), 200.0),
 					}))
@@ -823,14 +823,14 @@ var _ = Describe("Engine", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
 						"channel %s (%d) has samples in V, which do not convert to kPa",
-						ch.Name, ch.Key(),
+						ch.Handle, ch.Key(),
 					)),
 				)))
 				Expect(e.Upload(ctx, all, nil)).To(Succeed())
-				Expect(server.Points("stand", kept.Name)).To(Equal([]fake.Point{
+				Expect(server.Points("stand", kept.Handle)).To(Equal([]fake.Point{
 					point(at(3), 3.0),
 				}))
-				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+				Expect(server.Points("stand", ch.Handle)).To(BeEmpty())
 			})
 
 			It("Should end an upload with no retry on a later sample that does not "+
@@ -847,7 +847,7 @@ var _ = Describe("Engine", func() {
 			It("Should send a whole-number channel with converted samples as decimals",
 				func(ctx SpecContext) {
 					count := channel.Channel{
-						Name:     "units_" + uuid.New().String()[:8],
+						Handle:   "units_" + uuid.New().String()[:8],
 						DataType: telem.Int32T,
 						Units: map[channel.UnitKey]string{
 							channel.UnlabeledUnit: "m",
@@ -875,7 +875,7 @@ var _ = Describe("Engine", func() {
 					e := open(ctx, channel.Keys{count.Key()})
 					Expect(e.Dropped()).To(BeEmpty())
 					Expect(e.Upload(ctx, all, nil)).To(Succeed())
-					Expect(server.Points("stand", count.Name)).To(Equal([]fake.Point{
+					Expect(server.Points("stand", count.Handle)).To(Equal([]fake.Point{
 						point(at(1), 50.0),
 						point(at(2), 0.5),
 					}))
@@ -900,7 +900,7 @@ var _ = Describe("Engine", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"channel %s holds samples of the data types float32, string",
-					ch.Name,
+					ch.Handle,
 				)),
 			))
 		})
@@ -913,7 +913,7 @@ var _ = Describe("Engine", func() {
 				writeAs(ctx, ch, 2, telem.NewSeriesV("open"))
 				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
 					"channel %s: cannot convert a string series to float32",
-					ch.Name,
+					ch.Handle,
 				)))
 				Expect(rec.retryErrors()).To(BeEmpty())
 			},
@@ -927,7 +927,7 @@ var _ = Describe("Engine", func() {
 				writeAs(ctx, ch, 2, telem.NewSeriesV[float32](1.5))
 				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
 					"channel %s: value 1.5 of a float32 series is not a whole number",
-					ch.Name,
+					ch.Handle,
 				)))
 				Expect(rec.retryErrors()).To(BeEmpty())
 			},
@@ -940,7 +940,7 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{ch.Key()})
 				writeAs(ctx, ch, 2, telem.NewSeriesV[float32](2))
 				Expect(e.Upload(ctx, all, nil)).To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 					point(at(1), int32(1)),
 					point(at(2), int32(2)),
 				}))
@@ -961,7 +961,7 @@ var _ = Describe("Engine", func() {
 				Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
 					To(Succeed())
 				ch := channel.Channel{
-					Name: "pt_01", DataType: telem.Float64T, Project: &p.Key,
+					Handle: "pt_01", DataType: telem.Float64T, Project: &p.Key,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1020,7 +1020,7 @@ var _ = Describe("Engine", func() {
 
 		It("Should reject a channel that New rejects", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Name:     "virtual_" + uuid.New().String()[:8],
+				Handle:   "virtual_" + uuid.New().String()[:8],
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1030,7 +1030,7 @@ var _ = Describe("Engine", func() {
 			Expect(ingest.Validate(ctx, db, channelSvc, channel.Keys{ch.Key()})).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("channel "+ch.Name+" is virtual")),
+					MatchError(ContainSubstring("channel "+ch.Handle+" is virtual")),
 				))
 		})
 
@@ -1071,7 +1071,7 @@ var _ = Describe("Engine", func() {
 			e := open(ctx, channel.Keys{ch.Key()})
 			Expect(e.Upload(ctx, telem.TimeRange{Start: at(2), End: at(4)}, nil)).
 				To(Succeed())
-			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+			Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 				point(at(2), 2.0),
 				point(at(3), 3.0),
 			}))
@@ -1087,7 +1087,7 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{ch.Key()})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
 					To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 					point(at(1), expected),
 				}))
 			},
@@ -1130,8 +1130,8 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{a.Key(), b.Key()})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
 					To(Succeed())
-				Expect(server.Points("stand", a.Name)).To(HaveLen(2))
-				Expect(server.Points("stand", b.Name)).To(Equal([]fake.Point{
+				Expect(server.Points("stand", a.Handle)).To(HaveLen(2))
+				Expect(server.Points("stand", b.Handle)).To(Equal([]fake.Point{
 					point(at(2), 20.0),
 				}))
 				Expect(server.Invalid()).To(BeEmpty())
@@ -1159,7 +1159,7 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{ch.Key()})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
 					To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(HaveLen(1))
+				Expect(server.Points("stand", ch.Handle)).To(HaveLen(1))
 				Expect(rec.retryErrors()).To(HaveExactElements(MatchError(
 					"Sift reported an ingestion config that it does not list",
 				)))
@@ -1174,7 +1174,7 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{ch.Key()})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
 					To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(HaveLen(2))
+				Expect(server.Points("stand", ch.Handle)).To(HaveLen(2))
 				Expect(rec.retryErrors()).To(HaveExactElements(
 					MatchError(ContainSubstring("down")),
 				))
@@ -1194,7 +1194,7 @@ var _ = Describe("Engine", func() {
 				})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
 					To(MatchError(ContainSubstring("down")))
-				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+				Expect(server.Points("stand", ch.Handle)).To(BeEmpty())
 			})
 
 		It("Should return an error that retrying cannot fix", func(ctx SpecContext) {
@@ -1250,7 +1250,7 @@ var _ = Describe("Engine", func() {
 				Eventually(server.Received).Should(BeNumerically(">", 1000))
 				e.Stop()
 				Eventually(done).Should(Receive(MatchError(context.Canceled)))
-				points := server.Points("stand", ch.Name)
+				points := server.Points("stand", ch.Handle)
 				Expect(len(points)).To(BeNumerically("<", count))
 				Expect(rec.samples()).To(BeEquivalentTo(len(points)))
 				Expect(rec.last().Positions).To(Equal(ingest.Positions{
@@ -1343,7 +1343,7 @@ var _ = Describe("Engine", func() {
 
 		// points returns the points Sift stores for ch.
 		points := func(ch channel.Channel) func() []fake.Point {
-			return func() []fake.Point { return server.Points("stand", ch.Name) }
+			return func() []fake.Point { return server.Points("stand", ch.Handle) }
 		}
 
 		It("Should refuse one name in two folders, on two clocks", func(
@@ -1410,17 +1410,17 @@ var _ = Describe("Engine", func() {
 				Expect(created).To(HaveLen(1))
 				Expect(created[0].Flows).To(HaveExactElements(
 					SatisfyAll(
-						HaveField("Name", a.Name),
+						HaveField("Name", a.Handle),
 						HaveField("Channels", HaveExactElements(
-							HaveField("Name", a.Name),
-							HaveField("Name", c.Name),
+							HaveField("Name", a.Handle),
+							HaveField("Name", c.Handle),
 						)),
 					),
 					SatisfyAll(
-						HaveField("Name", b.Name),
+						HaveField("Name", b.Handle),
 						HaveField(
 							"Channels",
-							HaveExactElements(HaveField("Name", b.Name)),
+							HaveExactElements(HaveField("Name", b.Handle)),
 						),
 					),
 				))
@@ -1466,7 +1466,7 @@ var _ = Describe("Engine", func() {
 				keys := channel.Keys{a.Key(), b.Key()}
 				e := open(ctx, keys, ingest.Config{TimeRange: tr})
 				Expect(e.Upload(ctx, tr, nil)).To(Succeed())
-				Expect(server.FlowNames("stand")).To(HaveExactElements(a.Name))
+				Expect(server.FlowNames("stand")).To(HaveExactElements(a.Handle))
 			})
 
 		It("Should use the same ingestion config each time it opens over the same data",
@@ -1498,7 +1498,7 @@ var _ = Describe("Engine", func() {
 				Expect(keys).To(HaveEach(keys[0]))
 				Expect(server.IngestionConfigs()).To(HaveLen(1))
 				Expect(server.FlowNames("stand")).To(ConsistOf(
-					a.Name, b.Name, idle.Name,
+					a.Handle, b.Handle, idle.Handle,
 				))
 			})
 
@@ -1533,7 +1533,7 @@ var _ = Describe("Engine", func() {
 				Eventually(points(idle)).Should(Equal([]fake.Point{point(at(2), 2.0)}))
 				Eventually(points(late)).Should(Equal([]fake.Point{point(at(3), 3.0)}))
 				Expect(stop()).To(Succeed())
-				Expect(server.FlowNames("stand")).To(ConsistOf(a.Name, idle.Name))
+				Expect(server.FlowNames("stand")).To(ConsistOf(a.Handle, idle.Handle))
 			})
 
 		It("Should send each sample once when the clocks change between two opens",
@@ -1578,7 +1578,9 @@ var _ = Describe("Engine", func() {
 				}))
 				Expect(rec.samples()).To(BeEquivalentTo(7))
 				// The first open had one flow for both channels.
-				Expect(server.FlowNames("stand")).To(ConsistOf(a.Name, a.Name, b.Name))
+				Expect(
+					server.FlowNames("stand"),
+				).To(ConsistOf(a.Handle, a.Handle, b.Handle))
 			})
 
 		It("Should send more samples than one batch holds, on two clocks, once and in "+
@@ -1774,7 +1776,7 @@ var _ = Describe("Engine", func() {
 					a.Key(): at(7) + 1,
 					b.Key(): at(5) + 1,
 				}))
-				Expect(server.FlowNames("stand")).To(ConsistOf(a.Name, b.Name))
+				Expect(server.FlowNames("stand")).To(ConsistOf(a.Handle, b.Handle))
 			},
 		)
 
@@ -1892,7 +1894,7 @@ var _ = Describe("Engine", func() {
 				unit channel.UnitKey,
 			) {
 				ch := channel.Channel{
-					Name:     "units_" + uuid.New().String()[:8],
+					Handle:   "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units: map[channel.UnitKey]string{
 						channel.UnlabeledUnit: "kPa",
@@ -2490,7 +2492,7 @@ var _ = Describe("Engine", func() {
 			}()
 			id := MustSucceed(e.SetRun(ctx, run))
 			Eventually(done).Should(Receive(Succeed()))
-			Expect(server.Points("stand", data.Name)).To(HaveLen(2))
+			Expect(server.Points("stand", data.Handle)).To(HaveLen(2))
 			Expect(server.Runs()).To(HaveExactElements(HaveField("RunId", id)))
 		})
 
@@ -2655,12 +2657,12 @@ var _ = Describe("Engine", func() {
 				})
 				stop := stream(ctx, e, ingest.Positions{ch.Key(): at(2)})
 				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
+					return server.Points("stand", ch.Handle)
 				}).Should(Equal([]fake.Point{point(at(2), 2.0)}))
 				write(ctx, []telem.TimeStamp{at(3)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
 				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
+					return server.Points("stand", ch.Handle)
 				}).Should(Equal([]fake.Point{
 					point(at(2), 2.0),
 					point(at(3), 3.0),
@@ -2685,7 +2687,7 @@ var _ = Describe("Engine", func() {
 				write(ctx, []telem.TimeStamp{later},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(2.0)})
 				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
+					return server.Points("stand", ch.Handle)
 				}).Should(Equal([]fake.Point{point(later, 2.0)}))
 				Expect(stop()).To(Succeed())
 			})
@@ -2783,7 +2785,7 @@ var _ = Describe("Engine", func() {
 			Expect(authorized).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			Eventually(func() []fake.Point {
-				return server.Points("stand", ch.Name)
+				return server.Points("stand", ch.Handle)
 			}).Should(Equal([]fake.Point{point(at(1), 1.0), point(at(2), 2.0)}))
 			Expect(stop()).To(Succeed())
 		})
@@ -2846,7 +2848,7 @@ var _ = Describe("Engine", func() {
 				),
 			).To(BeTrue())
 			Eventually(func() []fake.Point {
-				return server.Points("stand", ch.Name)
+				return server.Points("stand", ch.Handle)
 			}).Should(Equal([]fake.Point{point(at(2), 2.0)}))
 			Expect(w.Close()).To(Succeed())
 			Expect(stop()).To(Succeed())
@@ -2864,7 +2866,7 @@ var _ = Describe("Engine", func() {
 			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			Eventually(func() []fake.Point {
-				return server.Points("stand", ch.Name)
+				return server.Points("stand", ch.Handle)
 			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))
 			cancel()
 			Eventually(done).Should(Receive(MatchError(context.Canceled)))
@@ -2929,9 +2931,9 @@ var _ = Describe("Engine", func() {
 			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			Eventually(server.Received).Should(Equal(1))
-			Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+			Expect(server.Points("stand", ch.Handle)).To(BeEmpty())
 			Expect(stop()).To(Succeed())
-			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+			Expect(server.Points("stand", ch.Handle)).To(Equal([]fake.Point{
 				point(at(1), 1.0),
 			}))
 			Expect(rec.last().Positions).To(Equal(ingest.Positions{
@@ -2959,7 +2961,7 @@ var _ = Describe("Engine", func() {
 				Eventually(done).Should(Receive())
 				// An idle tick may report the start, but never the unconfirmed sample.
 				Expect(rec.last().Positions[ch.Key()]).To(Equal(at(0)))
-				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+				Expect(server.Points("stand", ch.Handle)).To(BeEmpty())
 			})
 
 		It("Should stop within the confirm timeout when Sift stops reading",
@@ -3096,7 +3098,7 @@ var _ = Describe("Engine", func() {
 				}
 				server.Resume()
 				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
+					return server.Points("stand", ch.Handle)
 				}).WithTimeout(10 * time.Second).Should(HaveLen(count))
 				Expect(stop()).To(Succeed())
 			})
@@ -3113,7 +3115,7 @@ var _ = Describe("Engine", func() {
 					write(ctx, []telem.TimeStamp{at(1)},
 						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 					Eventually(func() []fake.Point {
-						return server.Points("stand", ch.Name)
+						return server.Points("stand", ch.Handle)
 					}).Should(HaveLen(1))
 					keys := channel.Keys{ch.Key()}
 					stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -3139,7 +3141,7 @@ var _ = Describe("Engine", func() {
 					write(ctx, []telem.TimeStamp{at(3)},
 						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
 					Eventually(func() []fake.Point {
-						return server.Points("stand", ch.Name)
+						return server.Points("stand", ch.Handle)
 					}).Should(Equal([]fake.Point{
 						point(at(1), 1.0),
 						point(at(2), 2.0),
@@ -3185,7 +3187,7 @@ var _ = Describe("Engine", func() {
 				Expect(authorized).To(BeTrue())
 				Expect(a.Close()).To(Succeed())
 				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
+					return server.Points("stand", ch.Handle)
 				}).Should(Equal([]fake.Point{
 					point(at(1), 1.0),
 					point(at(2), 2.0),
@@ -3218,7 +3220,7 @@ var _ = Describe("Engine", func() {
 				tick(1)
 				tick(2)
 				Eventually(func() []fake.Point {
-					return server.Points("stand", other.Name)
+					return server.Points("stand", other.Handle)
 				}).Should(HaveLen(2))
 				server.Pause()
 				// More frames than the live buffer holds, so the stream falls behind.
@@ -3244,7 +3246,7 @@ var _ = Describe("Engine", func() {
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0, 4.0)},
 				)))).To(BeTrue())
 				server.Resume()
-				chPoints := func() []fake.Point { return server.Points("stand", ch.Name) }
+				chPoints := func() []fake.Point { return server.Points("stand", ch.Handle) }
 				Eventually(chPoints).WithTimeout(5 * time.Second).Should(HaveLen(2))
 				_, authorized = MustSucceed2(values.Commit())
 				Expect(authorized).To(BeTrue())
@@ -3310,7 +3312,7 @@ var _ = Describe("Engine", func() {
 						ch.Key(): telem.NewSeries(make([]float64, count)),
 					})
 					points = func() []fake.Point {
-						return server.Points("stand", ch.Name)
+						return server.Points("stand", ch.Handle)
 					}
 				})
 
@@ -3435,7 +3437,7 @@ var _ = Describe("Engine", func() {
 					first := telem.Now()
 					write(ctx, []telem.TimeStamp{first},
 						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
-					points := func() []fake.Point { return server.Points("stand", ch.Name) }
+					points := func() []fake.Point { return server.Points("stand", ch.Handle) }
 					Eventually(points).Should(Equal([]fake.Point{point(first, 1.0)}))
 					behind := first + 10*telem.MillisecondTS
 					Eventually(func() telem.TimeStamp {
@@ -3485,7 +3487,7 @@ var _ = Describe("Engine", func() {
 			})
 			stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
 			Eventually(func() []fake.Point {
-				return server.Points("stand", ch.Name)
+				return server.Points("stand", ch.Handle)
 			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))
 			Expect(stop()).To(Succeed())
 			Expect(rec.retryErrors()).To(HaveExactElements(

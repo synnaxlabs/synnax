@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,15 +110,15 @@ x::errors::Error Manager::open_streamer() {
             std::to_string(channels.size())
         );
     for (const auto &channel: channels)
-        if (channel.name == synnax::task::SET_CHANNEL)
+        if (channel.handle == synnax::task::SET_CHANNEL)
             this->channels.task_set = channel;
-        else if (channel.name == synnax::task::DELETE_CHANNEL)
+        else if (channel.handle == synnax::task::DELETE_CHANNEL)
             this->channels.task_delete = channel;
-        else if (channel.name == synnax::task::CMD_CHANNEL)
+        else if (channel.handle == synnax::task::CMD_CHANNEL)
             this->channels.task_cmd = channel;
-        else if (channel.name == synnax::control::CHANNEL_NAME)
+        else if (channel.handle == synnax::control::CHANNEL_NAME)
             this->channels.control_state = channel;
-        else if (channel.name == synnax::rack::SET_CHANNEL)
+        else if (channel.handle == synnax::rack::SET_CHANNEL)
             this->channels.rack_set = channel;
 
     if (this->exit_early) return x::errors::NIL;
@@ -406,8 +406,9 @@ void Manager::retrieve_rack_name() {
 
 bool holds_type_of(const synnax::channel::Channel &ch, const x::telem::Series &series) {
     if (series.data_type() == ch.data_type) return true;
-    LOG(WARNING) << "skipped a " << series.data_type() << " series of " << ch.name
-                 << ", which holds " << ch.data_type;
+    LOG(WARNING) << "skipped a " << series.data_type() << " series of "
+                 << synnax::channel::display_name(ch) << ", which holds "
+                 << ch.data_type;
     return false;
 }
 

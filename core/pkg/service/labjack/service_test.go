@@ -69,8 +69,7 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: channeltestutil.NameRules(),
+			DB: db,
 		}))
 		channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))

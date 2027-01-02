@@ -699,7 +699,8 @@ def assert_streamed_values(
         if received[key] != exp_val:
             ch = client.channels.retrieve(key)
             raise AssertionError(
-                f"{prefix}Channel '{ch.name}': expected {exp_val}, got {received[key]}"
+                f"{prefix}Channel '{ch.handle}': expected {exp_val}, "
+                f"got {received[key]}"
             )
 
 
@@ -729,12 +730,12 @@ def assert_sample_counts_in_range(
         if num_samples < min_samples or num_samples > max_samples:
             if strict:
                 raise AssertionError(
-                    f"{prefix}Channel '{ch.name}' has {num_samples} samples, "
+                    f"{prefix}Channel '{ch.handle}' has {num_samples} samples, "
                     f"expected {expected_samples} ±50% "
                     f"({min_samples}-{max_samples})"
                 )
             raise AssertionError(
-                f"{prefix}Channel '{ch.name}' has {num_samples} samples, "
+                f"{prefix}Channel '{ch.handle}' has {num_samples} samples, "
                 f"expected at least {min_samples} sample(s)"
             )
 
@@ -801,7 +802,7 @@ def assert_sample_rate(
         counts.append(count)
         if count < (2 if strict else 1):
             raise AssertionError(
-                f"{prefix}Channel '{ch.name}' has {count} samples since steady state"
+                f"{prefix}Channel '{ch.handle}' has {count} samples since steady state"
             )
         if not strict:
             continue
@@ -809,12 +810,12 @@ def assert_sample_rate(
         measured = (count - 1) / span.seconds
         error = (measured - sample_rate) / sample_rate
         log(
-            f"{prefix}Channel '{ch.name}': {measured:.1f} Hz measured, "
+            f"{prefix}Channel '{ch.handle}': {measured:.1f} Hz measured, "
             f"{sample_rate:g} Hz expected ({error:+.1%})"
         )
         if abs(error) > RATE_TOLERANCE:
             raise AssertionError(
-                f"{prefix}Channel '{ch.name}' rate is off by {error:+.1%}, "
+                f"{prefix}Channel '{ch.handle}' rate is off by {error:+.1%}, "
                 f"tolerance is ±{RATE_TOLERANCE:.0%}"
             )
     if len(set(counts)) > 1:
@@ -902,7 +903,7 @@ class TaskCase[TaskT: Task](TestCase):
 
         channel_keys = self._channel_keys(self.tsk)
         channels = self.client.channels.retrieve(channel_keys)
-        expected_names = [ch.name for ch in channels]
+        expected_names = [ch.handle for ch in channels]
         self.assert_channel_names(task=self.tsk, expected_names=expected_names)
 
     def assert_channel_names(
@@ -912,7 +913,7 @@ class TaskCase[TaskT: Task](TestCase):
         actual_names = []
         for key in self._channel_keys(task):
             ch = self.client.channels.retrieve(key)
-            actual_names.append(ch.name)
+            actual_names.append(ch.handle)
 
         expected_sorted = sorted(expected_names)
         actual_sorted = sorted(actual_names)
@@ -1018,7 +1019,7 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
                 pass
             else:
                 raise AssertionError(
-                    f"Channel '{ch.name}' deletion should have been rejected while "
+                    f"Channel '{ch.handle}' deletion should have been rejected while "
                     "task is running"
                 )
 
@@ -1083,7 +1084,7 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
             num_samples = len(ch.read(time_range))
             if num_samples > 0:
                 raise AssertionError(
-                    f"Channel '{ch.name}' has {num_samples} persisted samples "
+                    f"Channel '{ch.handle}' has {num_samples} persisted samples "
                     f"with data_saving disabled, expected 0"
                 )
 

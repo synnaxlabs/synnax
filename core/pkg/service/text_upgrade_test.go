@@ -90,16 +90,16 @@ func keptStatuses(ctx context.Context, n testutil.Node) []status.Status[any] {
 }
 
 var _ = Describe("Text upgrade", func() {
-	// storeMetrics stores a v0.62 channel named Metrics beside the Metrics folder, so
-	// the upgrade renames it to Metrics_2.
+	// storeMetrics stores a v0.62 channel named metrics beside the Metrics folder, so
+	// the upgrade renames it to metrics_2.
 	storeMetrics := func(ctx context.Context, n testutil.Node) {
 		GinkgoHelper()
 		storeV062(
 			ctx,
 			n,
-			[]string{channelv1.MetricsFolder},
+			[]string{channelv1.MetricsHandle},
 			func([]channelv1.Channel) {},
-			folder(channelv1.MetricsFolder),
+			folder("Metrics"),
 		)
 	}
 
@@ -108,8 +108,8 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		storeGraph(ctx, n, ir.Functions{
-			{Key: "a", Body: ir.Body{Raw: "{ return Metrics * }"}},
-			{Key: "b", Body: ir.Body{Raw: "{ return Metrics * }"}},
+			{Key: "a", Body: ir.Body{Raw: "{ return metrics * }"}},
+			{Key: "b", Body: ir.Body{Raw: "{ return metrics * }"}},
 		})
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(2))
@@ -121,7 +121,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		storeGraph(ctx, n, ir.Functions{
-			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * }"}},
+			{Key: "f", Body: ir.Body{Raw: "{ return metrics * }"}},
 		})
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
@@ -135,11 +135,11 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		key := storeGraph(ctx, n, ir.Functions{
-			{Key: "Metrics_2", Body: ir.Body{Raw: "{ return 1.0 }"}},
-			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * 2 }"}},
+			{Key: "metrics_2", Body: ir.Body{Raw: "{ return 1.0 }"}},
+			{Key: "f", Body: ir.Body{Raw: "{ return metrics * 2 }"}},
 		})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return 'Metrics_2' * 2 }"))
+		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return 'metrics_2' * 2 }"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
@@ -147,10 +147,10 @@ var _ = Describe("Text upgrade", func() {
 		"graph by its function too", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
-		storeArcs(ctx, n, []string{"x := Metrics * 1.0\nMetrics := 2.0"}, nil)
+		storeArcs(ctx, n, []string{"x := metrics * 1.0\nmetrics := 2.0"}, nil)
 		storeGraph(ctx, n, ir.Functions{{
 			Key:  "f",
-			Body: ir.Body{Raw: "{\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n}"},
+			Body: ir.Body{Raw: "{\n\ty := metrics * 1.0\n\tmetrics := 2.0\n}"},
 		}})
 		MustOpenContext(layer.Open(ctx, n))
 		const why = "because a symbol that the text declares later also holds that " +
@@ -158,11 +158,11 @@ var _ = Describe("Text upgrade", func() {
 			"rename the symbol, then write the new name, or its path when the " +
 			"channel is in a folder."
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(
-			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
-				`"Metrics_2", but the text of Arc "text" still reads the old name at `+
+			HaveField("Description", `The upgrade gave channel "metrics" the `+
+				`handle "metrics_2", but the text of Arc "text" still reads the old name at `+
 				`line 1, column 6, `+why),
-			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
-				`"Metrics_2", but the text of function "f" of Arc "graph" still `+
+			HaveField("Description", `The upgrade gave channel "metrics" the `+
+				`handle "metrics_2", but the text of function "f" of Arc "graph" still `+
 				`reads the old name at line 2, column 7, `+why),
 		))
 	})
@@ -182,13 +182,13 @@ var _ = Describe("Text upgrade", func() {
 				Key:     "f",
 				Inputs:  types.Params{{Name: "g", Type: types.F64()}},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
-				Body:    ir.Body{Raw: "{ return Metrics * g }"},
+				Body:    ir.Body{Raw: "{ return metrics * g }"},
 			},
-		}, "{ return Metrics_2 * g }"),
+		}, "{ return metrics_2 * g }"),
 		Entry("a second function under that key", ir.Functions{
 			{Key: "g"},
-			{Key: "g", Body: ir.Body{Raw: "{ return Metrics }"}},
-		}, "{ return Metrics_2 }"),
+			{Key: "g", Body: ir.Body{Raw: "{ return metrics }"}},
+		}, "{ return metrics_2 }"),
 	)
 
 	It("Should open a v0.62 store that holds a graph function whose input holds the "+
@@ -200,10 +200,10 @@ var _ = Describe("Text upgrade", func() {
 			Key:     "scale",
 			Inputs:  types.Params{{Name: "scale", Type: types.F64()}},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
-			Body:    ir.Body{Raw: "{ return Metrics * scale }"},
+			Body:    ir.Body{Raw: "{ return metrics * scale }"},
 		}})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(bodiesOf(ctx, n, key)).To(Equal([]string{"{ return Metrics * scale }"}))
+		Expect(bodiesOf(ctx, n, key)).To(Equal([]string{"{ return metrics * scale }"}))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
 	})
 })

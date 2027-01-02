@@ -141,7 +141,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			"pt_out":   telem.Int64T,
 			"pt_relay": telem.Int64T,
 		} {
-			ch := &channel.Channel{Name: name, Virtual: true, DataType: dt}
+			ch := &channel.Channel{Handle: name, Virtual: true, DataType: dt}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
@@ -298,9 +298,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			})).To(Succeed())
 		}
 		BeforeEach(func(ctx SpecContext) {
-			in = channel.Channel{Name: "pt_in", Virtual: true, DataType: telem.Int64T}
+			in = channel.Channel{Handle: "pt_in", Virtual: true, DataType: telem.Int64T}
 			out = channel.Channel{
-				Name:     "pt_result",
+				Handle:   "pt_result",
 				Virtual:  true,
 				DataType: telem.Int64T,
 			}
@@ -429,7 +429,8 @@ var _ = Describe("Change propagation", Ordered, func() {
 			rename := func(name string) {
 				GinkgoHelper()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Rename(ctx, in.Key(), name, false)
+					return channelSvc.NewWriter(tx).
+						ChangeHandle(ctx, in.Key(), name, false)
 				})).To(Succeed())
 			}
 			rename("pt_in_2")

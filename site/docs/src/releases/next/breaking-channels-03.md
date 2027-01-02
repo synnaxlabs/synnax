@@ -10,5 +10,5 @@ topic: Channels
   the path, the automation or calculated channel does not compile, or it runs without
   the channel. A deployed automation that does not compile does not start after the
   update. The warning status "Kept a channel name in text" names the automation or
-  calculated channel, the line, and the column. A path with a name that Arc cannot read
-  alone, such as `Stand A`, goes in single quotes: `'Stand A.pt_01'`.
+  calculated channel, the line, and the column. A path with a handle that is a keyword
+  goes in single quotes: `'stand_a.next'`.

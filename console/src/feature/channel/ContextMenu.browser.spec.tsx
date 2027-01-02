@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -528,7 +528,7 @@ describe("Channel.ContextMenu", () => {
       await client.channels.setGroup(keys, folder.key);
       // The Core answers in the order of the keys as numbers.
       channels.sort((a, b) => b.key - a.key);
-      const [a, b] = channels.map(({ name }) => `${folder.name}.${name}`);
+      const [a, b] = channels.map(({ handle }) => `${folder.handle}.${handle}`);
       const shown = channels.map(({ key }) => key);
       await renderResourceMenu(<Channel.ContextMenu keys={shown} />, { client });
       await screen.findByText("Copy");
@@ -555,13 +555,13 @@ describe("Channel.ContextMenu", () => {
       await waitFor(() => {
         fireEvent.click(within(copy).getByText("Python code"));
         expect(writeText).toHaveBeenLastCalledWith(
-          `ch = client.channels.retrieve("${ch.name}", project="${holder}")`,
+          `ch = client.channels.retrieve("${ch.handle}", project="${holder}")`,
         );
       });
       fireEvent.click(within(copy).getByText("TypeScript code"));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          `const ch = await client.channels.retrieve("${ch.name}", { project: "${holder}" });`,
+          `const ch = await client.channels.retrieve("${ch.handle}", { project: "${holder}" });`,
         ),
       );
     });

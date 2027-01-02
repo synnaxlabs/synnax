@@ -74,7 +74,7 @@ var _ = Describe("Runtime status", func() {
 			Eventually(held, 2*time.Second).Should(BeClosed())
 
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "rt_a4_race", DataType: telem.Int64T,
+				Handle: "rt_a4_race", DataType: telem.Int64T,
 				Expression: "return rt_a4_race_dep + 1",
 			}))
 			// The runtime of the first expression still runs: the calculation service
@@ -110,7 +110,7 @@ var _ = Describe("Runtime status", func() {
 			Eventually(held, 2*time.Second).Should(BeClosed())
 
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "rt_a4_aba", DataType: telem.Int64T,
+				Handle: "rt_a4_aba", DataType: telem.Int64T,
 				Expression: "return rt_a4_aba_dep + 1",
 			}))
 			Expect(
@@ -141,7 +141,7 @@ var _ = Describe("Runtime status", func() {
 		Eventually(held, 2*time.Second).Should(BeClosed())
 
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name: "rt_a4_two", DataType: telem.Int64T,
+			Handle: "rt_a4_two", DataType: telem.Int64T,
 			Expression: "return rt_a4_two_dep + 1",
 		}))
 		Expect(
@@ -164,34 +164,34 @@ var _ = Describe("Runtime status", func() {
 	It("Should clear a status of a tracked node after an edit and its revert",
 		func(ctx SpecContext) {
 			g := openGraph(ctx)
-			createDep(ctx, "rt_a4_taba_dep")
-			tracked := waitForBatch(g, "rt_a4_taba")
+			createDep(ctx, "rt_a4_tab_a_dep")
+			tracked := waitForBatch(g, "rt_a4_tab_a")
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "rt_a4_taba", DataType: telem.Int64T,
-				Expression: "return rt_a4_taba_dep + 1",
+				Handle: "rt_a4_tab_a", DataType: telem.Int64T,
+				Expression: "return rt_a4_tab_a_dep + 1",
 			}))
 			Eventually(tracked, 2*time.Second).Should(BeClosed())
 			Expect(
 				g.SetRuntimeStatus(
 					ctx,
 					calc.Key(),
-					"return rt_a4_taba_dep + 1",
-					report("rt_a4_taba"),
+					"return rt_a4_tab_a_dep + 1",
+					report("rt_a4_tab_a"),
 				),
 			).
 				To(Succeed())
-			setExpression(ctx, calc.Key(), "return rt_a4_taba_dep + 2")
+			setExpression(ctx, calc.Key(), "return rt_a4_tab_a_dep + 2")
 			eventuallyExpectNoStatus(ctx, calc.Key())
 			Expect(
 				g.SetRuntimeStatus(
 					ctx,
 					calc.Key(),
-					"return rt_a4_taba_dep + 2",
-					report("rt_a4_taba"),
+					"return rt_a4_tab_a_dep + 2",
+					report("rt_a4_tab_a"),
 				),
 			).
 				To(Succeed())
-			setExpression(ctx, calc.Key(), "return rt_a4_taba_dep + 1")
+			setExpression(ctx, calc.Key(), "return rt_a4_tab_a_dep + 1")
 			eventuallyExpectNoStatus(ctx, calc.Key())
 		},
 	)
@@ -207,7 +207,7 @@ var _ = Describe("Runtime status", func() {
 		Eventually(held, 2*time.Second).Should(BeClosed())
 
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name: "rt_a4_never", DataType: telem.Int64T,
+			Handle: "rt_a4_never", DataType: telem.Int64T,
 			Expression: "return rt_a4_never_dep + 1",
 		}))
 		deleteDep(ctx, "rt_a4_never_dep")

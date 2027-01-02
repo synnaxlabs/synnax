@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createNIDevice, renderNITaskForm } from "@/feature/ni/task/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { Task } from "@/platform/task";
 import {
   commitFieldInput,
@@ -108,9 +109,9 @@ describe("DigitalWrite", () => {
 
     const identifier = dev.identifier;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(`${identifier}_do_0_0_cmd`);
+    expect(cmd.handle).toBe(handleOf(`${identifier}_do_0_0_cmd`));
     const state = await client.channels.retrieve(c1.stateChannel);
-    expect(state.name).toBe(`${identifier}_do_0_1_state`);
+    expect(state.handle).toBe(handleOf(`${identifier}_do_0_1_state`));
   });
 
   it("should create the command and state channels of each device on deploy", async () => {
@@ -130,9 +131,9 @@ describe("DigitalWrite", () => {
     );
     const [onA, onB] = config.channels;
     expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
-    const nameOf = async (key: number) => (await client.channels.retrieve(key)).name;
-    expect(await nameOf(onA.cmdChannel)).toBe(`${a.identifier}_do_0_0_cmd`);
-    expect(await nameOf(onB.cmdChannel)).toBe(`${b.identifier}_do_0_0_cmd`);
+    const nameOf = async (key: number) => (await client.channels.retrieve(key)).handle;
+    expect(await nameOf(onA.cmdChannel)).toBe(handleOf(`${a.identifier}_do_0_0_cmd`));
+    expect(await nameOf(onB.cmdChannel)).toBe(handleOf(`${b.identifier}_do_0_0_cmd`));
   });
 
   it("should keep the channels of an output that moves to another line", async () => {
@@ -148,7 +149,7 @@ describe("DigitalWrite", () => {
     );
     const [{ cmdChannel, stateChannel }] = deployed.config.channels;
     const cmd = await client.channels.retrieve(cmdChannel);
-    await screen.findByText(cmd.name);
+    await screen.findByText(cmd.handle);
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Line"), "7");
     await waitFor(async () => {
       const saved = await client.tasks.retrieve({
@@ -161,7 +162,7 @@ describe("DigitalWrite", () => {
         stateChannel,
       });
     });
-    expect(screen.getByText(cmd.name)).toBeTruthy();
+    expect(screen.getByText(cmd.handle)).toBeTruthy();
   });
 
   it("should use custom command and state channel names when provided", async () => {
@@ -186,9 +187,9 @@ describe("DigitalWrite", () => {
     });
     const [c0] = created.config.channels;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   it("should create the task with one channel", async () => {
@@ -229,8 +230,8 @@ describe("DigitalWrite channel names", () => {
     const dev = await createNIDevice(client);
     await renderDigitalWrite(createConfig([createChannel(0, 2)], dev.key));
     const { identifier } = dev;
-    const item = await findChannelListItem(`${identifier}_do_0_2_cmd`);
-    expect(within(item).getByText(`${identifier}_do_0_2_state`)).toBeTruthy();
+    const item = await findChannelListItem(handleOf(`${identifier}_do_0_2_cmd`));
+    expect(within(item).getByText(handleOf(`${identifier}_do_0_2_state`))).toBeTruthy();
     expect(within(item).getAllByRole("img", { name: "New channel" })).toHaveLength(2);
   });
 
@@ -238,7 +239,7 @@ describe("DigitalWrite channel names", () => {
     const dev = await createNIDevice(client);
     const ch = createChannel(0, 2, { disabled: true });
     const { draft } = await renderDigitalWrite(createConfig([ch], dev.key));
-    await findChannelListItem(`${dev.identifier}_do_0_2_cmd`);
+    await findChannelListItem(handleOf(`${dev.identifier}_do_0_2_cmd`));
     const editID = Task.getChannelNameID(ch.key, "cmd");
     act(() => Text.edit(editID));
     const el = await awaitTextEditing(editID);

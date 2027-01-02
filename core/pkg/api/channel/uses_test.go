@@ -231,7 +231,7 @@ var _ = Describe("Uses", func() {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: uuid.New().String(),
 				Source: arc.Source{Variant: arc.TextSource{
-					Text: text.Text{Raw: ch.Name + " -> " + out.Name},
+					Text: text.Text{Raw: ch.Handle + " -> " + out.Handle},
 				}},
 			}}}
 			var deployed *task.Task
@@ -299,7 +299,7 @@ var _ = Describe("Built-in channels", func() {
 	var builtin channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		builtin = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.JSONT,
 			Virtual:  true,
 		}

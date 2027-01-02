@@ -45,7 +45,10 @@ describe("Deleter", () => {
     });
     const res = await client.read(TimeRange.MAX, dataCh.key);
     expect(res.data.length).toEqual(10);
-    await client.delete(dataCh.name, TimeStamp.seconds(5).range(TimeStamp.seconds(7)));
+    await client.delete(
+      dataCh.handle,
+      TimeStamp.seconds(5).range(TimeStamp.seconds(7)),
+    );
 
     const deletedRes = await client.read(TimeRange.MAX, dataCh.key);
     expect(deletedRes.data.length).toEqual(8);
@@ -62,7 +65,7 @@ describe("Deleter", () => {
       [c.key]: [7, 8, 9],
     });
     await client.delete(
-      [a, b.name, c.key],
+      [a, b.handle, c.key],
       TimeStamp.seconds(5).range(TimeStamp.seconds(7)),
     );
     const frame = await client.read(TimeRange.MAX, [a, b, c]);
@@ -148,7 +151,9 @@ describe("Deleter", () => {
     expect(preview.inRanges.valueOf()).toBeGreaterThanOrEqual(loss!.size.valueOf());
     expect(preview.size.valueOf()).toBeGreaterThanOrEqual(preview.inRanges.valueOf());
     expect(preview.hiddenRanges).toEqual(0);
-    const kept = await client.previewDelete(dataCh.name, bounds, { keepRanges: true });
+    const kept = await client.previewDelete(dataCh.handle, bounds, {
+      keepRanges: true,
+    });
     expect(kept.ranges).toHaveLength(0);
     expect(kept.inRanges.valueOf()).toEqual(0);
     expect(kept.size.valueOf()).toBeLessThan(preview.size.valueOf());
@@ -170,7 +175,7 @@ describe("diskUsage", () => {
       [written.key]: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     });
     const usage = await client.diskUsage(
-      [empty.key, written.name],
+      [empty.key, written.handle],
       [
         TimeStamp.seconds(0).range(TimeStamp.seconds(100)),
         TimeStamp.seconds(200).range(TimeStamp.seconds(300)),

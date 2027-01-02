@@ -57,7 +57,7 @@ var _ = Describe("Dispatch and made outputs of a calculation", func() {
 		out := createVirtual(ctx)
 		c := calculation.Calculation{
 			Output:     out.Key(),
-			Expression: "return " + first.Name,
+			Expression: "return " + first.Handle,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -66,7 +66,7 @@ var _ = Describe("Dispatch and made outputs of a calculation", func() {
 		DeferCleanup(svc.Calculation.Actions().OnChange(rec.Record))
 		sent := []calculation.Action{
 			calculation.NewSetExpressionAction(
-				calculation.SetExpressionPayload{Expression: "return " + second.Name},
+				calculation.SetExpressionPayload{Expression: "return " + second.Handle},
 			),
 		}
 		dispatchKey := uuid.New().String()
@@ -104,12 +104,12 @@ var _ = Describe("Dispatch and made outputs of a calculation", func() {
 				},
 				{
 					Calculation: calculation.Calculation{Expression: "return 2"},
-					Name:        taken.Name,
+					Name:        taken.Handle,
 				},
 			},
 		})).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("calculations.1.name")),
+			MatchError(ContainSubstring("calculations.1.handle")),
 		))
 	})
 
@@ -123,7 +123,7 @@ var _ = Describe("Dispatch and made outputs of a calculation", func() {
 		res := MustSucceed(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
 			Calculations: []apicalculation.Input{{
 				Calculation: calculation.Calculation{
-					Expression: "return " + input.Name,
+					Expression: "return " + input.Handle,
 					Operations: []calculation.Operation{
 						{Variant: calculation.DerivativeOperation{}},
 					},
@@ -151,20 +151,20 @@ var _ = Describe("Dispatch and made outputs of a calculation", func() {
 		Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
 			Calculations: []apicalculation.Input{{
 				Calculation: calculation.Calculation{
-					Expression: "return " + input.Name,
+					Expression: "return " + input.Handle,
 					Primary:    new(other.Key()),
 				},
 				Name: name,
 			}},
 		})).Error().To(MatchError(ContainSubstring("calculations.0.primary")))
 		Expect(svc.Channel.NewRetrieve().
-			Where(channel.MatchNames(name, name+"_time")).
+			Where(channel.MatchHandles(name, name+"_time")).
 			Exists(ctx, db)).To(BeFalse())
 		res := MustSucceed(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
 			Calculations: []apicalculation.Input{
 				{
 					Calculation: calculation.Calculation{
-						Expression: "return " + input.Name,
+						Expression: "return " + input.Handle,
 					},
 					Name: name,
 				},
@@ -193,7 +193,7 @@ var _ = Describe("Dispatch and made outputs of a calculation", func() {
 			}},
 		})).Error().To(MatchError(access.ErrDenied))
 		Expect(svc.Channel.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 })

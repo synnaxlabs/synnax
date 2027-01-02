@@ -43,8 +43,8 @@ var _ = Describe("MatchDevices", func() {
 		node = testutil.NewNode(ctx)
 		svc = openService(ctx, node, cfgs...)
 		chs := []channel.Channel{
-			{Name: "a", DataType: telem.Float32T, Virtual: true},
-			{Name: "b", DataType: telem.Float32T, Virtual: true},
+			{Handle: "a", DataType: telem.Float32T, Virtual: true},
+			{Handle: "b", DataType: telem.Float32T, Virtual: true},
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).CreateMany(ctx, &chs)
@@ -203,7 +203,7 @@ var _ = Describe("Search by point", func() {
 			[]string{"valve", "pump", "tank", "heater", "daq_left_ain2"},
 			func(name string, _ int) channel.Channel {
 				return channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -237,7 +237,7 @@ var _ = Describe("Search by point", func() {
 			Where(channel.MatchSearch(term)).
 			Entries(&res).
 			Exec(ctx, node.DB)).To(Succeed())
-		return lo.Map(res, func(ch channel.Channel, _ int) string { return ch.Name })
+		return lo.Map(res, func(ch channel.Channel, _ int) string { return ch.Handle })
 	}
 	find := func(
 		ctx SpecContext,
@@ -251,7 +251,7 @@ var _ = Describe("Search by point", func() {
 		}))
 		names := map[resource.ID]string{}
 		for _, ch := range []channel.Channel{valve, pump, tank, heater, named} {
-			names[ch.ResourceID()] = ch.Name
+			names[ch.ResourceID()] = ch.Handle
 		}
 		return lo.Map(res.Keys, func(id resource.ID, _ int) string { return names[id] })
 	}
@@ -325,7 +325,7 @@ var _ = Describe("Search by point", func() {
 			Where(channel.MatchSearch("right ain2")).
 			Entries(&res).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(res).ToNot(ContainElement(HaveField("Name", "tank")))
+		Expect(res).ToNot(ContainElement(HaveField("Handle", "tank")))
 		Expect(read).To(BeEmpty())
 	})
 
@@ -338,7 +338,7 @@ var _ = Describe("Search by point", func() {
 			Where(channel.MatchKeys(tank.Key())).
 			Entries(&res).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(res).To(HaveExactElements(HaveField("Name", "tank")))
+		Expect(res).To(HaveExactElements(HaveField("Handle", "tank")))
 	})
 
 	It("Should read through the snapshot of the query", func(ctx SpecContext) {

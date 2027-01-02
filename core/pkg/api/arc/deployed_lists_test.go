@@ -27,8 +27,12 @@ import (
 var _ = Describe("Deployed lists", func() {
 	It("Should keep the deployed lists of a task when a rack that does not run the "+
 		"task takes the program of its automation", func(ctx SpecContext) {
-		in := channel.Channel{Name: "bk2_in", DataType: telem.Float64T, Virtual: true}
-		out := channel.Channel{Name: "bk2_out", DataType: telem.Float64T, Virtual: true}
+		in := channel.Channel{Handle: "bk2_in", DataType: telem.Float64T, Virtual: true}
+		out := channel.Channel{
+			Handle:   "bk2_out",
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
 		otherRack := rack.Rack{Name: "bk2 other rack"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
@@ -71,13 +75,13 @@ var _ = Describe("Deployed lists", func() {
 		// A rename schedules no resync, so the task's config and the program that its
 		// Driver runs stay on the first bk2_in.
 		again := channel.Channel{
-			Name:     "bk2_in",
+			Handle:   "bk2_in",
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
-			if err := w.Rename(ctx, in.Key(), "bk2_was", false); err != nil {
+			if err := w.ChangeHandle(ctx, in.Key(), "bk2_was", false); err != nil {
 				return err
 			}
 			return w.Create(ctx, &again)

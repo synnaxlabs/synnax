@@ -473,7 +473,7 @@ class TestMQTTTaskRack:
             name="mqtt_rack_test_cmd",
             data_type="float64",
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         value = sy.icd.FloatJSONField(name="v", pointer="/v")
         message = sy.icd.Message(

@@ -86,7 +86,7 @@ var _ = Describe("Cumulative", func() {
 			base := create(ctx, telem.Float64T)
 			calc := calculate(
 				ctx,
-				"return "+base.Name,
+				"return "+base.Handle,
 				calculation.Operation{Variant: variant},
 			)
 			Expect(isCumulative(ctx, calc)).To(Equal(want))
@@ -111,7 +111,7 @@ var _ = Describe("Cumulative", func() {
 			base, reset := create(ctx, telem.Float64T), create(ctx, telem.BooleanT)
 			w := window(duration)
 			w.Reset = new(reset.Key())
-			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+			calc := calculate(ctx, "return "+base.Handle, calculation.Operation{
 				Variant: calculation.MaxOperation{Window: w},
 			})
 			Expect(isCumulative(ctx, calc)).To(Equal(want))
@@ -123,7 +123,7 @@ var _ = Describe("Cumulative", func() {
 	DescribeTable("Should tell an expression that keeps a value",
 		func(ctx SpecContext, format string, want bool) {
 			base := create(ctx, telem.Float64T)
-			calc := calculate(ctx, strings.ReplaceAll(format, "$base", base.Name))
+			calc := calculate(ctx, strings.ReplaceAll(format, "$base", base.Handle))
 			Expect(isCumulative(ctx, calc)).To(Equal(want))
 		},
 		Entry(
@@ -144,11 +144,11 @@ var _ = Describe("Cumulative", func() {
 		ctx SpecContext,
 	) {
 		base := create(ctx, telem.Float64T)
-		highest := calculate(ctx, "return "+base.Name, calculation.Operation{
+		highest := calculate(ctx, "return "+base.Handle, calculation.Operation{
 			Variant: calculation.MaxOperation{},
 		})
-		doubled := calculate(ctx, "return "+highest.Name+" * 2")
-		top := calculate(ctx, "return "+base.Name+" + "+doubled.Name)
+		doubled := calculate(ctx, "return "+highest.Handle+" * 2")
+		top := calculate(ctx, "return "+base.Handle+" + "+doubled.Handle)
 		Expect(isCumulative(ctx, top)).To(BeTrue())
 	})
 
@@ -156,11 +156,11 @@ var _ = Describe("Cumulative", func() {
 		ctx SpecContext,
 	) {
 		base := create(ctx, telem.Float64T)
-		highest := calculate(ctx, "return "+base.Name, calculation.Operation{
+		highest := calculate(ctx, "return "+base.Handle, calculation.Operation{
 			Variant: calculation.MaxOperation{},
 		})
-		reader := calculate(ctx, "return "+highest.Name+" * 2")
-		plain := calculate(ctx, "return "+base.Name+" * 2")
+		reader := calculate(ctx, "return "+highest.Handle+" * 2")
+		plain := calculate(ctx, "return "+base.Handle+" * 2")
 		Expect(MustSucceed(svc.Cumulative(
 			ctx,
 			db,

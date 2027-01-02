@@ -10,7 +10,9 @@
 package v1
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -25,10 +27,11 @@ import (
 // PathRename returns how text that a Core stored while a bare name matched a channel in
 // any folder reads each channel name. channels holds each channel by key, and paths the
 // path of each channel in a folder. A name reads the channel with the highest key that
-// holds it. The new name of that channel is its path when it is in a folder, and its
-// name when Arc reads it only in quotes. A rewrite keeps a reference on its name only
-// when it is captured, when the format string around it cannot hold the path, or when
-// the rewrite keeps the name (Rewriter.OldNames, Reference.Beside).
+// holds it, by its TextChannel.OldName when it has one. The new name of that channel is
+// its path when it is in a folder, and its name when the text reads an old one or when
+// Arc reads the name only in quotes. A rewrite keeps a reference on its name only when
+// it is captured, when the format string around it cannot hold the path, or when the
+// rewrite keeps the name (Rewriter.OldNames, Reference.Beside).
 func PathRename(channels map[Key]TextChannel, paths map[Key]string) *Renames {
 	r := &Renames{
 		bound:       make(map[string]binding, len(channels)),
@@ -38,24 +41,49 @@ func PathRename(channels map[Key]TextChannel, paths map[Key]string) *Renames {
 		independent: true,
 	}
 	for key, c := range channels {
-		if b, ok := r.bound[c.Name]; !ok || key > b.key {
-			r.bound[c.Name] = binding{key: key}
+		name := cmp.Or(c.OldName, c.Name)
+		if b, ok := r.bound[name]; !ok || key > b.key {
+			r.bound[name] = binding{key: key}
 		}
 		r.channels[key] = c
 	}
+	bindNewNames(r.bound, channels)
 	for name, b := range r.bound {
 		path, folded := paths[b.key]
 		if !folded {
-			r.bound[name] = binding{key: b.key, renamed: needsQuotes(name)}
+			c := channels[b.key]
+			renamed := name != c.Name
+			if renamed {
+				r.after[c.Name] = b.key
+			}
+			r.bound[name] = binding{key: b.key, renamed: renamed || needsQuotes(name)}
 			continue
 		}
 		r.bound[name] = binding{key: b.key, renamed: true}
-		c := r.channels[b.key]
+		c := channels[b.key]
 		c.Name = path
 		r.channels[b.key] = c
 		r.after[path] = b.key
 	}
 	return r
+}
+
+// bindNewNames binds in bound the TextChannel.Name of each channel of channels that has
+// an OldName, when no channel holds that name yet.
+func bindNewNames(bound map[string]binding, channels map[Key]TextChannel) {
+	added := make(map[string]binding)
+	for key, c := range channels {
+		if c.OldName == "" {
+			continue
+		}
+		if _, ok := bound[c.Name]; ok {
+			continue
+		}
+		if b, ok := added[c.Name]; !ok || key > b.key {
+			added[c.Name] = binding{key: key}
+		}
+	}
+	maps.Copy(bound, added)
 }
 
 // Bound returns the key of the channel that name reads, and false when no channel held

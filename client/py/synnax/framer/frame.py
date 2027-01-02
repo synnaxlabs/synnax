@@ -62,21 +62,22 @@ class FramePayload(BaseModel):
 class Frame:
     """
     A frame is a collection of telemetry series mapped to particular channels. Frames
-    can be keyed by channel name, channel key, or both. Frames read from the Core
-    carry the time of the channels they read. Use time() to get it.
+    can be keyed by channel path, channel key, or both. A path finds a channel in any
+    case. Frames read from the Core carry the time of the channels they read. Use time()
+    to get it.
 
-    :ivar names: The names of channels in the frame, by channel key. Frames read from
-        the Core carry the names of the channels they read.
+    :ivar paths: The paths of channels in the frame, by channel key. Frames read from
+        the Core carry the path of each channel they read. A channel has none when the
+        caller cannot see one of its folders.
     """
 
     channels: list[channel.Key | str]
     series: list[Series] = Field(default_factory=list)
-    names: dict[channel.Key, str]
+    paths: dict[channel.Key, str]
     # _times holds the time series of each clock, by clock key.
     _times: dict[int, list[Series]]
-    # _paths holds the text that keys each channel of a read by name or path, by channel
-    # key.
-    _paths: dict[channel.Key, str]
+    # _lookups holds the text that keys each channel of a read by path, by channel key.
+    _lookups: dict[channel.Key, str]
     # _extremes is True when a sample is the least or the greatest one of a group, so
     # the stamps of the group are not the time of the sample.
     _extremes: bool
@@ -87,7 +88,7 @@ class Frame:
         channels: list[channel.Key | str],
         series: Sequence[TypedCrudeSeries] | None = None,
     ) -> None:
-        """Builds a frame from a list that mixes channel keys and names."""
+        """Builds a frame from a list that mixes channel keys and paths."""
 
     @overload
     def __init__(
@@ -124,16 +125,16 @@ class Frame:
         ) = None,
         series: Sequence[TypedCrudeSeries] | None = None,
     ) -> None:
-        self.names = {}
+        self.paths = {}
         self._times = {}
-        self._paths = {}
+        self._lookups = {}
         self._extremes = False
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
-            self.names = channels.names
+            self.paths = channels.paths
             self._times = channels._times
-            self._paths = channels._paths
+            self._lookups = channels._lookups
             self._extremes = channels._extremes
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
@@ -166,7 +167,7 @@ class Frame:
     @overload
     def append(self, col_or_frame: channel.Key | str, series: Series) -> None:
         """Adds a new series to the frame for the given channel.
-        :param col_or_frame: The channel key or name to append the series to.
+        :param col_or_frame: The channel key or path to append the series to.
         :param series: The series to append to the frame
         """
 
@@ -185,16 +186,16 @@ class Frame:
         """Appends a frame or series to the current frame. If a frame is provided, the
         series and channels from the frame are appended to the current frame. If a
         series is provided, the series is appended to the frame for the given channel.
-        :param col_or_frame: The channel key or name to append the series to, or the
+        :param col_or_frame: The channel key or path to append the series to, or the
             frame to append to the current frame.
         :param series: The series to append to the frame, if col_or_frame is a channel
-            key or name.
+            key or path.
         """
         if isinstance(col_or_frame, Frame):
             self.series.extend(col_or_frame.series)
             self.channels.extend(col_or_frame.channels)
-            self.names.update(col_or_frame.names)
-            self._paths.update(col_or_frame._paths)
+            self.paths.update(col_or_frame.paths)
+            self._lookups.update(col_or_frame._lookups)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
             self._extremes = self._extremes or col_or_frame._extremes
@@ -215,10 +216,10 @@ class Frame:
 
     @overload
     def __getitem__(self, key: channel.Key | str) -> MultiSeries:
-        """Gets the series of a channel by its key or name. A name also finds a
-        channel keyed by key when the frame knows its name.
+        """Gets the series of a channel by its key or path. A path also finds a
+        channel keyed by key when the frame knows its path.
 
-        :raises MultipleFoundError: If two channels in the frame share the name.
+        :raises MultipleFoundError: If two channels in the frame share the path.
         """
 
     @overload
@@ -241,18 +242,23 @@ class Frame:
     def _columns(self, key: channel.Key | str) -> set[channel.Key | str]:
         if isinstance(key, channel.Key):
             cols: set[channel.Key | str] = {key}
-            if key in self._paths:
-                cols.add(self._paths[key])
-            name = self.names.get(key)
-            if name is not None and list(self.names.values()).count(name) == 1:
-                cols.add(name)
+            if key in self._lookups:
+                cols.add(self._lookups[key])
+            path = self.paths.get(key)
+            if path is not None and list(self.paths.values()).count(path) == 1:
+                cols.add(path)
             return cols
         keys = self._keys(key)
         if len(keys) > 1:
             raise MultipleFoundError(
-                f"Channels {keys} in the frame share the name {key}. Use a key."
+                f"Channels {keys} in the frame share the path {key}. Use a key."
             )
-        return {key, *keys, *(self._paths[k] for k in keys if k in self._paths)}
+        folded = key.lower()
+        return {
+            *(c for c in self.channels if isinstance(c, str) and c.lower() == folded),
+            *keys,
+            *(self._lookups[k] for k in keys if k in self._lookups),
+        }
 
     @overload
     def get(
@@ -265,9 +271,9 @@ class Frame:
     def get(
         self, key: channel.Key | str, default: MultiSeries | None = None
     ) -> MultiSeries | None:
-        """Gets the series of a channel by its key or name.
+        """Gets the series of a channel by its key or path.
 
-        :param key: The channel key or name to get the series for.
+        :param key: The channel key or path to get the series for.
         :param default: The value to return when the frame has no series for the
             channel.
         :returns: The series of the channel, or default when the frame has no series
@@ -295,7 +301,7 @@ class Frame:
         """Gets the time series of one series of the frame, with the same length."""
 
     def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
-        """Gets the time of a channel by its key or name, or of one series.
+        """Gets the time of a channel by its key or path, or of one series.
 
         :raises NotFoundError: If the frame holds no time for the channel or series:
             the read marked the channel untimed, its stamps are in another frame of the
@@ -304,7 +310,7 @@ class Frame:
         if isinstance(target, Series):
             return self._time_of(target, "the series", {})
         name = (
-            self.names.get(target, str(target)) if isinstance(target, int) else target
+            self.paths.get(target, str(target)) if isinstance(target, int) else target
         )
         lookups: dict[int, _ClockTimes] = {}
         return MultiSeries(
@@ -332,12 +338,12 @@ class Frame:
     def to_payload(self) -> FramePayload:
         """Converts the frame to its payload for transport over the network, for
         internal use.
-        :raises: ValidationError if the frame is keyed by channel name instead of key.
+        :raises: ValidationError if the frame is keyed by channel path instead of key.
         """
         if not all(isinstance(k, channel.Key) for k in self.channels):
             diff = [k for k in self.channels if not isinstance(k, channel.Key)]
             raise ValidationError(f"""
-            Cannot convert a frame that contains channel names to a payload.
+            Cannot convert a frame that contains channel paths to a payload.
             The following channels are invalid: {diff}
             """)
         keys: list[channel.Key] = [k for k in self.channels if isinstance(k, int)]
@@ -346,8 +352,8 @@ class Frame:
     def to_df(self) -> DataFrame:
         """Converts the frame to a pandas DataFrame with one column per channel. The
         columns are in the order the channels first appear in the frame. Each column
-        is the channel name, or the channel key when the frame does not know the name
-        or when two channels in the frame share the name.
+        is the channel path, or the channel key when the frame does not know the path
+        or when two channels in the frame share the path.
 
         When the frame holds the time of every channel, the DataFrame index is a UTC
         DatetimeIndex named "time", and a channel that holds the time of a channel in
@@ -397,7 +403,7 @@ class Frame:
     def _column_names(self) -> dict[channel.Key | str, channel.Key | str]:
         """Returns the DataFrame column of each channel, in order of appearance."""
         cols = {
-            k: self.names.get(k, k) if isinstance(k, channel.Key) else k
+            k: self.paths.get(k, k) if isinstance(k, channel.Key) else k
             for k in self.channels
         }
         counts = Counter(cols.values())
@@ -422,10 +428,12 @@ class Frame:
         return keys[0] if len(keys) == 1 else None
 
     def _keys(self, text: str) -> list[channel.Key]:
-        """Returns the keys of the channels that text names, by path or by name."""
-        if text in self._paths.values():
-            return [k for k, path in self._paths.items() if path == text]
-        return [k for k, name in self.names.items() if name == text]
+        """Returns the keys of the channels that text names, in any case."""
+        folded = text.lower()
+        named = [k for k, lookup in self._lookups.items() if lookup.lower() == folded]
+        if len(named) > 0:
+            return named
+        return [k for k, path in self.paths.items() if path.lower() == folded]
 
     def __contains__(self, key: channel.Key | str) -> bool:
         return not self._columns(key).isdisjoint(self.channels)

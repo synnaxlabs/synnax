@@ -1233,7 +1233,7 @@ var _ = Describe("Read task", func() {
 						fmt.Sprintf(
 							"field v of kind float cannot read into channel %s of "+
 								"data type int8",
-							data[0].Name,
+							data[0].Handle,
 						)
 				},
 			),
@@ -1248,7 +1248,7 @@ var _ = Describe("Read task", func() {
 							`field v of message plant/x (topic "plant/x") and field v `+
 								`of message plant/y (topic "plant/y") both use `+
 								"channel %s. Give each its own channel",
-							data[0].Name,
+							data[0].Handle,
 						)
 				},
 			),
@@ -1272,7 +1272,7 @@ var _ = Describe("Read task", func() {
 							`field v of message plant/x (topic "plant/x") and field `+
 								`again of message plant/x (topic "plant/x") both use `+
 								"channel %s. Give each its own channel",
-							data[0].Name,
+							data[0].Handle,
 						)
 				},
 			),

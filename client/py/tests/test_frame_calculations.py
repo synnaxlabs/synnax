@@ -89,7 +89,7 @@ class _Chain:
         self.steps = steps
         self.channels = {n: create_stored(client, sy.DataType.FLOAT32) for n in sources}
         for name, (expression, _) in steps.items():
-            names = {n: ch.name for n, ch in self.channels.items()}
+            names = {n: ch.handle for n, ch in self.channels.items()}
             self.channels[name] = _create_calculated(client, expression.format(**names))
         self.keys = [self.channels[name].key for name in steps]
 
@@ -128,7 +128,7 @@ class TestCalculatedChannelStreaming:
     def test_basic_calculated_channel_stream(self, client: sy.Synnax) -> None:
         src_channels = [create_stored(client, sy.DataType.FLOAT32) for _ in range(2)]
         calc_channel = _create_calculated(
-            client, f"return {src_channels[0].name} + {src_channels[1].name}"
+            client, f"return {src_channels[0].handle} + {src_channels[1].handle}"
         )
         value = np.array([2.0], dtype=np.float32)
         with (
@@ -173,7 +173,7 @@ class TestCalculatedChannelStreaming:
         it.
         """
         times = create_stored(client, sy.DataType.TIMESTAMP)
-        calc = _create_calculated(client, f"return {times.name}")
+        calc = _create_calculated(client, f"return {times.handle}")
         start = sy.Timestamp.now()
         sent = [int(start + i * sy.TimeSpan.SECOND) for i in range(20)]
         received: dict[int, list[int]] = {times.key: [], calc.key: []}
@@ -207,8 +207,8 @@ class TestCalculatedChannelStreaming:
     ) -> None:
         """Should stream each sample once on each channel with its own time."""
         temp = create_stored(client, sy.DataType.FLOAT32)
-        calc = _create_calculated(client, f"return {temp.name} * 2")
-        nested = _create_calculated(client, f"return {calc.name} + 1")
+        calc = _create_calculated(client, f"return {temp.handle} * 2")
+        nested = _create_calculated(client, f"return {calc.handle} + 1")
         start = sy.Timestamp.now()
         stamps = [start + i * sy.TimeSpan.SECOND for i in range(100, 103)]
         channels = {"temp": temp, "calc": calc, "nested": nested}
@@ -272,7 +272,7 @@ class TestCalculatedChannelStreaming:
         virt = client.channels.create(
             name=random_name(), data_type=data_type, virtual=True
         )
-        calc = _create_calculated(client, f"return {virt.name} * 2")
+        calc = _create_calculated(client, f"return {virt.handle} * 2")
         value = np.array([3], dtype=np.uint8)
         with (
             client.open_streamer(calc.key) as streamer,
@@ -397,7 +397,7 @@ class TestCalculatedChannelRead:
     def test_read_after_each_write(self, client: sy.Synnax) -> None:
         """Should read later and earlier domains that are written after a read."""
         src = create_stored(client, sy.DataType.FLOAT32)
-        calc = _create_calculated(client, f"return {src.name}")
+        calc = _create_calculated(client, f"return {src.handle}")
         written: dict[int, list[float]] = {}
         for start, values in (
             (5, [10.0, 20.0, 30.0]),
@@ -413,7 +413,7 @@ class TestCalculatedChannelRead:
     def test_read_to_df(self, client: sy.Synnax) -> None:
         """Should index the rows of a calculation by its time."""
         src = create_stored(client, sy.DataType.FLOAT32)
-        calc = _create_calculated(client, f"return {src.name} * 2")
+        calc = _create_calculated(client, f"return {src.handle} * 2")
         _write_domain(client, 5, {src: [1.0, 2.0, 3.0]})
         df = client.read(sy.TimeRange.MAX, [calc.name]).to_df()
         assert list(df.columns) == [calc.name]
@@ -425,7 +425,7 @@ class TestCalculatedChannelRead:
     def test_read_after_source_is_deleted(self, client: sy.Synnax) -> None:
         """Should fail to read a calculated channel after its source is deleted."""
         src = create_stored(client, sy.DataType.FLOAT32)
-        calc = _create_calculated(client, f"return {src.name} * 2")
+        calc = _create_calculated(client, f"return {src.handle} * 2")
         _write_domain(client, 5, {src: [1.0, 2.0, 3.0]})
         assert len(client.read(sy.TimeRange.MAX, calc.key)) == 3
         client.channels.delete(src.key)
@@ -446,8 +446,8 @@ class TestCalculatedChannelRead:
     ) -> None:
         """Should refuse to create a calculation that cannot compile."""
         names = {
-            "f32": create_stored(client, sy.DataType.FLOAT32).name,
-            "f64": create_stored(client, sy.DataType.FLOAT64).name,
+            "f32": create_stored(client, sy.DataType.FLOAT32).handle,
+            "f64": create_stored(client, sy.DataType.FLOAT64).handle,
         }
         with pytest.raises(Exception, match=match):
             _create_calculated(client, expression.format(**names))
@@ -565,7 +565,7 @@ class TestCalculationOperations:
         """Should carry the state of an operation from one write to the next."""
         data = create_stored(client, sy.DataType.FLOAT32)
         reset = create_stored(client, sy.DataType.BOOLEAN)
-        calc = _create_calculated(client, f"return {data.name}", operation(reset.key))
+        calc = _create_calculated(client, f"return {data.handle}", operation(reset.key))
         # Each window starts at a multiple of its duration, so a start on a multiple of
         # 30 seconds puts the same samples in each window on every pass.
         now = int(sy.Timestamp.now())
@@ -607,7 +607,7 @@ class TestCalculationOperations:
         """Should give the one distinct value as the min, the max, and the average."""
         data = create_stored(client, sy.DataType.FLOAT32)
         calcs = [
-            _create_calculated(client, f"return {data.name}", operation)
+            _create_calculated(client, f"return {data.handle}", operation)
             for operation in (
                 sy.calculation.MinOperation(),
                 sy.calculation.MaxOperation(),
@@ -645,7 +645,7 @@ class TestCalculationOperations:
     ) -> None:
         """Should give one sample for each domain, at the last sample it holds."""
         data = create_stored(client, sy.DataType.FLOAT32)
-        calc = _create_calculated(client, f"return {data.name}", operation())
+        calc = _create_calculated(client, f"return {data.handle}", operation())
         _write_domain(client, 1, {data: one})
         _write_domain(client, 6, {data: two})
         res = client.read(sy.TimeRange.MAX, [calc.key])

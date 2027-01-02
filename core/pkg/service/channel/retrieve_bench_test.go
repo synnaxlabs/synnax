@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -49,7 +48,6 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	node := testutil.OpenNode(b.Context())
 	var svc *channel.Service
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
 		MoveMembers: func(
 			ctx context.Context, tx gorp.Tx, groups []group.Key, top *resource.ID,
 		) error {
@@ -106,7 +104,7 @@ func createBenchChannels(
 ) []channel.Key {
 	b.Helper()
 	base := channel.Channel{
-		Name:     "bench_base",
+		Handle:   "bench_base",
 		DataType: telem.Float32T,
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
@@ -117,7 +115,7 @@ func createBenchChannels(
 	calcs := make([]channel.Channel, count)
 	for i := range calcs {
 		calcs[i] = channel.Channel{
-			Name:     fmt.Sprintf("bench_calc_%d", i),
+			Handle:   fmt.Sprintf("bench_calc_%d", i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

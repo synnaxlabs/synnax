@@ -20,7 +20,7 @@ const channelOf = (
   key: number,
   name: string,
   dataType: DataType = DataType.FLOAT32,
-): Channel.Dropped => ({ key, name, dataType });
+): Channel.Dropped => ({ key, handle: name, name, dataType });
 
 const PRESSURE = channelOf(1, "pressure");
 const TEMPERATURE = channelOf(2, "temperature");

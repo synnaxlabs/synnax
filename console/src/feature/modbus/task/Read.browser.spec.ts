@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -331,9 +332,9 @@ describe("Read", () => {
     expect(register.channel).not.toBe(0);
 
     const coilCh = await client.channels.retrieve(coil.channel);
-    expect(coilCh.name).toBe(`${dev.name}_coil_input_0`);
+    expect(coilCh.handle).toBe(handleOf(`${dev.name}_coil_input_0`));
     const registerCh = await client.channels.retrieve(register.channel);
-    expect(registerCh.name.startsWith(`${dev.name}_register_input_1`)).toBe(true);
+    expect(registerCh.handle.startsWith(`${dev.name}_register_input_1`)).toBe(true);
     expect(registerCh.dataType.toString()).toBe("uint16");
   });
 
@@ -402,7 +403,7 @@ describe("Read", () => {
       Modbus.Task.READ_SCHEMAS,
     );
     const enabled = await client.channels.retrieve(deployed.config.channels[0].channel);
-    expect(enabled.name).toBe(name);
+    expect(enabled.handle).toBe(name);
     await screen.findByText(name);
     const saved = await client.tasks.retrieve({
       key: draft.key,
@@ -464,8 +465,8 @@ describe("Read", () => {
       const [firstCh, secondCh] = await Promise.all(
         [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
       );
-      expect(firstCh.name).toBe(first.name);
-      expect(secondCh.name).toBe(second.name);
+      expect(firstCh.handle).toBe(first.name);
+      expect(secondCh.handle).toBe(second.name);
       expect(await deploy(false)).toEqual([firstKey, secondKey]);
     });
 
@@ -537,9 +538,9 @@ describe("Read", () => {
       const { first, draft, save, deploy } = await setup();
       const [firstKey] = await deploy();
       await save((c) => ({ disabled: c.key === first.key }));
-      const { name } = await client.channels.retrieve(firstKey);
+      const { handle } = await client.channels.retrieve(firstKey);
       await renderRead({ client, taskKey: draft.key });
-      await screen.findByText(`${name}_2`);
+      await screen.findByText(`${handle}_2`);
     });
 
     it("should number the name of a read that takes the place of a disabled read", async () => {
@@ -551,7 +552,7 @@ describe("Read", () => {
       const [firstCh, secondCh] = await Promise.all(
         [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
       );
-      expect(secondCh.name).toBe(`${firstCh.name}_2`);
+      expect(secondCh.handle).toBe(handleOf(`${firstCh.handle}_2`));
       await save((c) => ({ disabled: c.key !== first.key }));
       expect(await deploy()).toEqual([firstKey, secondKey]);
     });
@@ -585,7 +586,7 @@ describe("Read", () => {
     const [str] = created.config.channels;
     expect(str).toMatchObject({ type: "input_register_string", length: 6 });
     const ch = await client.channels.retrieve(str.channel);
-    expect(ch.name).toBe(`${dev.name}_register_input_305_str`);
+    expect(ch.handle).toBe(handleOf(`${dev.name}_register_input_305_str`));
     expect(ch.dataType.toString()).toBe("string");
   });
 
@@ -605,7 +606,7 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key });
     await pickChannel(
       await screen.findByRole("button", { name: "Channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,
@@ -640,7 +641,7 @@ describe("Read", () => {
     const [bit] = created.config.channels;
     expect(bit).toMatchObject({ address: 141, bit: 5 });
     const ch = await client.channels.retrieve(bit.channel);
-    expect(ch.name).toBe(`${dev.name}_register_bit_input_141_5`);
+    expect(ch.handle).toBe(handleOf(`${dev.name}_register_bit_input_141_5`));
     expect(ch.dataType.toString()).toBe("uint8");
   });
 

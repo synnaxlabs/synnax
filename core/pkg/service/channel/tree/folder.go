@@ -17,13 +17,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"golang.org/x/text/unicode/norm"
 )
 
 // DispatchGroup applies acts to the channel folder with key in tx, as
 // group.Writer.Apply does, with dispatchKey on their broadcast. When the actions change
 // the folder's path, it edits the text that names a path below the folder, as an apply
-// of the rename or move with no picks does. pass is what PrepareDispatchGroup prepared,
+// of the change or move with no picks does. pass is what PrepareDispatchGroup prepared,
 // or nil. A group that is not a channel folder fails with a validation error.
 func (s *Service) DispatchGroup(
 	ctx context.Context,
@@ -89,7 +88,7 @@ func (s *Service) dispatchPaths(
 	if err != nil {
 		return nil, err
 	}
-	next, err := group.Reduce(folders[0], acts...)
+	next, err := s.cfg.Group.Follow(ctx, snap, folders[0], acts...)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +99,7 @@ func (s *Service) dispatchPaths(
 	return s.folderPaths(
 		ctx,
 		snap,
-		map[group.Key]place{key: parent.in(norm.NFC.String(next.Name))},
+		map[group.Key]place{key: parent.in(next.Handle)},
 		nil,
 	)
 }

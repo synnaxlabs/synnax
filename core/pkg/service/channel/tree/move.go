@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
@@ -69,13 +68,15 @@ type Placement struct {
 	// Group is the folder of the channel, or nil for the top of its project, or of
 	// Global.
 	Group *group.Key
-	// Name is the name of the channel.
-	Name string
+	// Handle is the handle of the channel.
+	Handle channel.Handle
 }
 
 func (p Placement) actions() []channel.Action {
 	return []channel.Action{
-		channel.NewRenameAction(channel.RenamePayload{Name: p.Name}),
+		channel.NewSetAction(channel.SetPayload{
+			Path: []string{"handle"}, Value: p.Handle,
+		}),
 		channel.NewSetAction(channel.SetPayload{
 			Path: []string{"group"}, Value: p.Group,
 		}),
@@ -179,8 +180,7 @@ func (s *Service) dispatchEdit(
 	if err != nil {
 		return channelEdit{}, err
 	}
-	next.Name = norm.NFC.String(next.Name)
-	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next)
+	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next, acts...)
 	if errors.Is(err, validate.ErrValidation) {
 		return channelEdit{prev: prev, next: prev}, nil
 	}

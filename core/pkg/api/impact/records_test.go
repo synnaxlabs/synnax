@@ -63,7 +63,7 @@ func (r *records) createChannel(
 ) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     name,
+		Handle:   name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 		Group:    g,

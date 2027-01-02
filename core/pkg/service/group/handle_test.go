@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -58,7 +59,7 @@ func placeOfPump(p *pump) (group.Sibling, bool) {
 // fromStand is a source that differs from the name of p.
 func fromStand(
 	_ context.Context,
-	_ gorp.Tx,
+	_ gorp.Snapshot,
 	p *pump,
 ) (group.HandleSource, error) {
 	return group.HandleSource{Text: "Stand " + p.Name, IfTaken: "Bench B"}, nil
@@ -235,44 +236,205 @@ var _ = Describe("HandledTable", func() {
 		})
 	})
 
-	Describe("CheckChange", func() {
-		change := func(from, to handle.Handle, draft bool) error {
-			prev, next := named("1", "Pump"), named("1", "Pump")
-			prev.Handle, next.Handle, next.Draft = from, to, draft
-			return pumps.CheckChange(&prev, &next)
+	Describe("Follow", func() {
+		// follow gives an entry with the handle h and the name name a new form with
+		// change, and returns the handle of the new form and the one that Follow gave.
+		follow := func(
+			ctx context.Context,
+			h handle.Handle,
+			name string,
+			change func(p *pump),
+		) (got, followed handle.Handle, err error) {
+			prev := named("1", name)
+			prev.Handle = h
+			next := prev
+			change(&next)
+			followed, err = pumps.Follow(ctx, db, &prev, &next)
+			if err != nil {
+				return "", followed, err
+			}
+			return next.Handle, followed, nil
 		}
+		rename := func(to string) func(*pump) { return func(p *pump) { p.Name = to } }
 
 		DescribeTable(
-			"Should allow",
-			func(from, to handle.Handle, draft bool) {
-				Expect(change(from, to, draft)).To(Succeed())
+			"Should give an entry the handle of its new name",
+			func(ctx SpecContext, h handle.Handle, from, to string, want handle.Handle) {
+				got, followed := MustSucceed2(follow(ctx, h, from, rename(to)))
+				Expect(got).To(Equal(want))
+				Expect(followed).To(Equal(want))
 			},
-			Entry("a new handle", handle.Handle("pump"), handle.Handle("valve"), false),
 			Entry(
-				"the same handle",
-				handle.Handle("pump"),
-				handle.Handle("pump"),
-				false,
+				"when the old name gave the handle",
+				handle.Handle("thrust_lbf"), "Thrust (lbf)", "Main thrust",
+				handle.Handle("main_thrust"),
 			),
-			Entry("an exempt entry", handle.Handle("pump"), handle.Handle(""), true),
+			Entry(
+				"when the handle has another case than the name gives",
+				handle.Handle("Ox_Tank"), "Ox tank", "Fuel tank",
+				handle.Handle("fuel_tank"),
+			),
+			Entry(
+				"when the entry had no name",
+				handle.Handle("Ox_Tank"), "", "Fuel tank", handle.Handle("fuel_tank"),
+			),
+			Entry(
+				"when the entry had no name, and no name gives its handle",
+				handle.Handle("Tank__PT_"), "", "Fuel", handle.Handle("fuel"),
+			),
+			Entry(
+				"when the create numbered the handle",
+				handle.Handle("daq_read_2"), "DAQ Read", "Slow read",
+				handle.Handle("slow_read"),
+			),
+			Entry(
+				"when the type gave the handle",
+				handle.Handle("schematic"), "-", "Stand 3", handle.Handle("stand_3"),
+			),
 		)
 
 		DescribeTable(
-			"Should refuse",
-			func(to handle.Handle, message string) {
-				Expect(change("pump", to, false)).To(SatisfyAll(
+			"Should leave the handle as it is",
+			func(ctx SpecContext, h handle.Handle, from, to string) {
+				got, followed := MustSucceed2(follow(ctx, h, from, rename(to)))
+				Expect(got).To(Equal(h))
+				Expect(followed).To(BeEmpty())
+			},
+			Entry("when the name stays", handle.Handle("daq"), "DAQ", "DAQ"),
+			Entry(
+				"when a person set it",
+				handle.Handle("daq"),
+				"DAQ Read",
+				"Slow read",
+			),
+			Entry(
+				"when it starts like one that the name gives",
+				handle.Handle("ni_9205_bench"),
+				"NI 9205",
+				"Pressures",
+			),
+			Entry(
+				"when the new name gives it in another case",
+				handle.Handle("Ox_Tank"), "Ox tank", "OX TANK",
+			),
+			Entry("when the new name is empty", handle.Handle("daq"), "DAQ", ""),
+			Entry("when the new name gives none", handle.Handle("daq"), "DAQ", "-"),
+			Entry(
+				"when it ends in a number that no create gives",
+				handle.Handle("daq_1"), "DAQ", "Slow read",
+			),
+			Entry(
+				"when it ends in a word", handle.Handle("daq_old"), "DAQ", "Slow read",
+			),
+		)
+
+		DescribeTable(
+			"Should compare the handle with the source of the entry",
+			func(ctx SpecContext, h, want handle.Handle) {
+				pumps.SourceOf = fromStand
+				got, _ := MustSucceed2(follow(ctx, h, "DAQ", rename("Slow read")))
+				Expect(got).To(Equal(want))
+			},
+			Entry("when the source gave it",
+				handle.Handle("stand_daq"), handle.Handle("stand_slow_read")),
+			Entry("when it has a number",
+				handle.Handle("stand_daq_2"), handle.Handle("stand_slow_read")),
+			Entry("when it has the text for a clash",
+				handle.Handle("stand_daq_bench_b"), handle.Handle("stand_slow_read")),
+			Entry("when it has the text for a clash and a number",
+				handle.Handle("stand_daq_bench_b_2"),
+				handle.Handle("stand_slow_read")),
+			Entry("when only the name gives it",
+				handle.Handle("daq"), handle.Handle("daq")),
+		)
+
+		It("Should use the text for a clash when another entry has the handle", func(
+			ctx SpecContext,
+		) {
+			pumps.SourceOf = fromStand
+			Expect(create(ctx, named("2", "Slow read"))).
+				To(Equal(handle.Handle("stand_slow_read")))
+			got, _ := MustSucceed2(follow(ctx, "stand_daq", "DAQ", rename("Slow read")))
+			Expect(got).To(Equal(handle.Handle("stand_slow_read_bench_b")))
+		})
+
+		It("Should use the text for a clash when the source says so", func(
+			ctx SpecContext,
+		) {
+			pumps.SourceOf = func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				p *pump,
+			) (group.HandleSource, error) {
+				source, err := fromStand(ctx, snap, p)
+				source.AlwaysSuffixed = true
+				return source, err
+			}
+			got, _ := MustSucceed2(follow(ctx, "stand_daq", "DAQ", rename("Slow read")))
+			Expect(got).To(Equal(handle.Handle("stand_slow_read_bench_b")))
+		})
+
+		It("Should return the error of the source", func(ctx SpecContext) {
+			broken := errors.New("no stand")
+			pumps.SourceOf = func(
+				context.Context,
+				gorp.Snapshot,
+				*pump,
+			) (group.HandleSource, error) {
+				return group.HandleSource{}, broken
+			}
+			Expect(follow(ctx, "daq", "DAQ", rename("Slow read"))).Error().
+				To(MatchError(broken))
+		})
+
+		It("Should keep a handle that the change sets", func(ctx SpecContext) {
+			got, followed := MustSucceed2(follow(ctx, "daq", "DAQ", func(p *pump) {
+				p.Name, p.Handle = "Slow read", "reader"
+			}))
+			Expect(got).To(Equal(handle.Handle("reader")))
+			Expect(followed).To(BeEmpty())
+		})
+
+		It("Should leave an exempt entry as it is", func(ctx SpecContext) {
+			got, followed := MustSucceed2(follow(ctx, "daq", "DAQ", func(p *pump) {
+				p.Name, p.Draft = "Slow read", true
+			}))
+			Expect(got).To(Equal(handle.Handle("daq")))
+			Expect(followed).To(BeEmpty())
+		})
+
+		It("Should number the new handle when another entry has it, in any case", func(
+			ctx SpecContext,
+		) {
+			holder := named("2", "Something else")
+			holder.Handle = "Slow_Read"
+			Expect(create(ctx, holder)).To(Equal(handle.Handle("Slow_Read")))
+			got, followed := MustSucceed2(
+				follow(ctx, "daq", "DAQ", rename("Slow read")),
+			)
+			Expect(got).To(Equal(handle.Handle("slow_read_2")))
+			Expect(followed).To(Equal(got))
+		})
+
+		DescribeTable(
+			"Should refuse a change",
+			func(ctx SpecContext, to handle.Handle, message string) {
+				_, followed, err := follow(ctx, "pump", "Pump", func(p *pump) {
+					p.Handle = to
+				})
+				Expect(followed).To(BeEmpty())
+				Expect(err).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("handle: "+message)),
 				))
 			},
 			Entry(
-				"an empty handle",
+				"to an empty handle",
 				handle.Handle(""), "a handle can change, but it cannot be empty",
 			),
 			Entry(
-				"a reserved word",
-				handle.Handle("com1"),
-				`"com1" is a reserved word`,
+				"to a reserved word",
+				handle.Handle("com1"), `"com1" is a reserved word`,
 			),
 		)
 	})

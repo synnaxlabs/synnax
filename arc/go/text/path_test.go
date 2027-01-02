@@ -11,7 +11,6 @@ package text_test
 
 import (
 	"context"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -215,8 +214,6 @@ stand.trig -> f()
 	})
 
 	Describe("A root that hides channel names", func() {
-		// kelvin is the Kelvin sign, whose NFC form is the letter K.
-		kelvin := string(rune(0x212A))
 		hint := func(ctx SpecContext, path, source string) string {
 			GinkgoHelper()
 			root := symbol.NewRoot(
@@ -225,67 +222,45 @@ stand.trig -> f()
 				symbol.WithChannelNamesHidden(true),
 			)
 			_, err := arc.CompileText(ctx, text.Text{Raw: source}, root)
-			Expect(err).To(MatchError(ContainSubstring("q.pt_01")))
+			Expect(err).To(MatchError(ContainSubstring("error [E4")))
 			return err.Error()
 		}
 
-		DescribeTable("Should offer quotes around the path as the text spells it",
-			func(ctx SpecContext, path, written, quoted, absent string) {
+		DescribeTable(
+			"Should offer quotes around a path with a dash in its handle",
+			func(ctx SpecContext, path, written string) {
 				source := "func f() f64 {\n    return " + written + "\n}"
 				Expect(hint(ctx, path, source)).To(SatisfyAll(
-					ContainSubstring("note: to name a channel, write "+quoted),
-					Not(ContainSubstring(absent)),
-					Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
+					ContainSubstring("note: to name a channel, write '"+path+"'"),
+					Not(ContainSubstring("did you mean")),
+					Not(ContainSubstring("no channel has the path")),
 				))
 			},
+			Entry("in a folder", "stand.pt-01", "stand.pt-01"),
+			Entry("in no folder", "pt-01", "pt-01"),
+			Entry("with an operator after it", "pt-01", "pt-01 * 2.0"),
+			Entry("with another subtraction after it", "pt-01", "pt-01-0.5"),
+			Entry("with several dashes", "pt-01-raw", "pt-01-raw"),
 			Entry(
-				"as the folder is stored",
-				"W q.pt_01",
-				"W q.pt_01",
-				"'W q.pt_01'",
-				"did you mean",
-			),
-			Entry(
-				"at the end of a long line",
-				"W q.pt_01",
-				strings.Repeat("1.0 + ", 50)+"W q.pt_01",
-				"'W q.pt_01'",
-				"did you mean",
-			),
-			Entry(
-				"in the normal form of a stored path that is not in NFC",
-				kelvin+" q.pt_01",
-				"K q.pt_01",
-				"'K q.pt_01'",
-				kelvin,
+				"in a placeholder of a format string",
+				"stand.pt-01",
+				`f"{stand.pt-01}"`,
 			),
 		)
 
 		DescribeTable(
 			"Should point to the editor when the text does not spell the path",
-			func(ctx SpecContext, path, written, stored string) {
+			func(ctx SpecContext, path, written string) {
 				source := "func f() f64 {\n    return " + written + "\n}"
 				Expect(hint(ctx, path, source)).To(SatisfyAll(
-					ContainSubstring(`no channel has the name "q.pt_01". open it in `+
-						`the editor to see similar names`),
-					Not(ContainSubstring(stored)),
-					Not(ContainSubstring("folder")),
+					ContainSubstring(`no channel has the path "stand.pt". open it in `+
+						`the editor to see similar paths`),
+					Not(ContainSubstring(path)),
 				))
 			},
-			Entry("in another folder", "W q.pt_01", "v q.pt_01", "W q"),
-			Entry(
-				"in a placeholder of a format string",
-				"W q.pt_01",
-				`f"{q.pt_01}"`,
-				"W q",
-			),
-			Entry("in another case", "W q.pt_01", "w q.pt_01", "W q"),
-			Entry(
-				"in a case that only a full case fold matches",
-				"Straße q.pt_01",
-				"STRASSE q.pt_01",
-				"Straße",
-			),
+			Entry("another handle", "stand.pt-02", "stand.pt-01"),
+			Entry("another case", "stand.pt-0A", "stand.pt-0a"),
+			Entry("a space before the dash", "stand.pt-01", "stand.pt -01"),
 		)
 	})
 })

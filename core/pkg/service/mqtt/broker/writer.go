@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -143,33 +144,32 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
-	if err := w.update(ctx, key, func(b Broker) (Broker, error) {
+	return w.update(ctx, key, func(b Broker) (Broker, error) {
 		return Reduce(b, acts...)
-	}); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	}, acts...)
 }
 
-// update applies change to the broker stored under key. A rename or rack move updates
-// the status, or writes a pending one when it is missing.
+// update applies change to the broker stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status, or writes a pending
+// one when it is missing. With no acts, a new name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
 	change func(Broker) (Broker, error),
+	acts ...Action,
 ) error {
 	var prev, next Broker
 	var left bool
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Broker](key)).
 		ChangeErr(func(_ gorp.Context, b *Broker) (*Broker, error) {
 			prev = *b
 			updated, err := change(*b)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, b, &updated)
 			}
-			if err := w.handled.CheckChange(b, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -190,6 +190,10 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)
 	}

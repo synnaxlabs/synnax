@@ -258,7 +258,7 @@ var _ = Describe("Purge", func() {
 				return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(
 					ctx,
 					&channel.Channel{
-						Name:     "recorded",
+						Handle:   "recorded",
 						RawKey:   low[0],
 						DataType: telem.Int64T,
 					},

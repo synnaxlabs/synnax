@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,7 +89,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		Expect(planned.Entries).To(Equal([]impact.Entry{{
 			Record: channel.ResourceID(dead.Key()),
 			Effect: impact.EffectDelete,
-			Path:   new(g.Name + "." + dead.Name),
+			Path:   new(g.Name + "." + dead.Handle),
 		}}))
 		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteGroups(g.Key),
@@ -153,7 +153,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		Expect(changed.Plan.Entries).To(ContainElement(impact.Entry{
 			Record: channel.ResourceID(later.Key()),
 			Effect: impact.EffectDelete,
-			Path:   new(g.Name + "." + later.Name),
+			Path:   new(g.Name + "." + later.Handle),
 		}))
 		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 		Expect(folderExists(ctx, g.Key)).To(BeTrue())

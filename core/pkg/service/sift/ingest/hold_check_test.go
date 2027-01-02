@@ -68,12 +68,12 @@ var _ = Describe("Hold check", func() {
 		}
 		writeOther(0)
 		writeOther(1)
-		Eventually(points(other.Name)).Should(HaveLen(2))
+		Eventually(points(other.Handle)).Should(HaveLen(2))
 		if drop {
 			// A paused Sift fills the live buffer, so the stream drops the next frames.
 			server.Pause()
 			writeOther(2)
-			Consistently(points(other.Name), 50*time.Millisecond).Should(HaveLen(2))
+			Consistently(points(other.Handle), 50*time.Millisecond).Should(HaveLen(2))
 		} else {
 			writeOther(2)
 		}
@@ -103,7 +103,7 @@ var _ = Describe("Hold check", func() {
 			server.Resume()
 		}
 		// The engine sends the values of a live frame before their commit.
-		Eventually(points(ch.Name)).WithTimeout(10 * time.Second).
+		Eventually(points(ch.Handle)).WithTimeout(10 * time.Second).
 			Should(HaveLen(BeNumerically(">=", 2)))
 		_, authorized = MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
@@ -126,7 +126,7 @@ var _ = Describe("Hold check", func() {
 		Expect(it.Close()).To(Succeed())
 		Expect(stored).To(Equal([]float64{1, 2, 3, 4}))
 		Eventually(
-			points(ch.Name),
+			points(ch.Handle),
 		).WithTimeout(5 * time.Second).
 			Should(Equal([]fake.Point{
 				point(at(1), 1.0),
@@ -136,7 +136,7 @@ var _ = Describe("Hold check", func() {
 			}))
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
-		Expect(server.Points("stand", other.Name)).To(HaveLen(count))
+		Expect(server.Points("stand", other.Handle)).To(HaveLen(count))
 		Expect(server.Invalid()).To(BeEmpty())
 	},
 		Entry("when the live stream drops both frames", true),

@@ -226,7 +226,7 @@ public:
             if (!command.error) continue;
             const auto &[tag, _, ch] = this->cfg.channels[command.position];
             this->refuse(ch.key);
-            problems.add(ch.name, tag, command.error);
+            problems.add(synnax::channel::display_name(ch), tag, command.error);
         }
         if (auto warning = problems.warning("Failed to write commands");
             !warning.empty())

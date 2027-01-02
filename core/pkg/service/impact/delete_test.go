@@ -576,7 +576,7 @@ var _ = Describe("Delete", Ordered, func() {
 					name := UniqueChannelName()
 					key := MustSucceed(channel.ParseKey(id.Key))
 					return name, layer.Channel.NewWriter(tx).
-						Rename(ctx, key, name, false)
+						ChangeHandle(ctx, key, name, false)
 				},
 			),
 			Entry("when another viewer renames a task",

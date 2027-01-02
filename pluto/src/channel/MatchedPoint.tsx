@@ -20,8 +20,8 @@ interface Point extends Pick<channel.Point, "address" | "names"> {
   device: string;
 }
 
-const namesOf = ({ name, description }: channel.Channel): string =>
-  `${name} ${description}`;
+const namesOf = ({ name, handle, description }: channel.Channel): string =>
+  `${name} ${handle} ${description}`;
 
 /** @returns true if the Core finds the channel of the point by term. */
 const isFoundBy = ({ device, address, names }: Point, term: string): boolean =>
@@ -77,7 +77,7 @@ export interface MatchedPointProps
 /**
  * Shows the device and the address that a search by point found a channel by, such as
  * "DAQ left AIN2", to follow its name. Shows its children, such as the folder of the
- * channel, when the term is empty or matches the name and the description.
+ * channel, when the term is empty or matches the name, the handle, and the description.
  */
 export const MatchedPoint = ({ term = "", ...rest }: MatchedPointProps): ReactNode => {
   if (search.matches(namesOf(rest.channel), term)) return rest.children;

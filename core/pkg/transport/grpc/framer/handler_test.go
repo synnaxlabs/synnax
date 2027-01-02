@@ -56,7 +56,7 @@ var (
 
 func createVirtualChannel(ctx context.Context, dt telem.DataType) channel.Keys {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
+	ch := channel.Channel{Handle: UniqueChannelName(), DataType: dt, Virtual: true}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())

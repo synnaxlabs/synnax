@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,18 +19,27 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"golang.org/x/text/unicode/norm"
+	"github.com/synnaxlabs/x/handle"
 )
 
-// Edit is a rename or a move of channels or of channel folders. Plan, Apply, and
-// Prepare take each edit in the same way.
+// Edit is a change of a handle or a move, of channels or of channel folders. Plan,
+// Apply, and Prepare take each edit in the same way.
 type Edit struct {
+	// at, when set, returns the edit that this one stands for, as snap sees it. No
+	// other field is then set.
+	at func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		allowed func(resource.ID) (bool, error),
+	) (Edit, error)
+	// follow is what a new name does to the handle, for the plan.
+	follow *impact.Follow
 	// kind names the edit in its token, as its API arm does.
 	kind string
 	// values are what the edit holds beyond its records, for its token.
 	values []string
 	// channels are the channels that take the place that next returns for each. The
-	// channels in a folder that the edit changes keep their folder and name, so they
+	// channels in a folder that the edit changes keep their folder and handle, so they
 	// are not among them.
 	channels []channel.Key
 	next     func(channel.Channel) channel.Channel
@@ -48,21 +57,26 @@ type Edit struct {
 	write func(ctx context.Context, tx gorp.Tx, w channel.Writer) error
 }
 
-// Rename returns the rename of the channel key to name. It then applies edits to the
-// channel, as channel.Writer.Apply does. The plan does not cover them, so they must not
-// change the name, the folder, or the project. A name that another channel holds, or
-// the rename of a built-in channel, fails, as channel.Writer.Rename does.
-func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) Edit {
+// ChangeHandle returns the change of the handle of the channel key to to. It then
+// applies edits to the channel, as channel.Writer.Apply does. The plan does not cover
+// them, so they must not change the handle, the folder, or the project. A handle that
+// another channel or a folder holds, or a change of a built-in channel, fails, as
+// channel.Writer.ChangeHandle does.
+func (s *Service) ChangeHandle(
+	key channel.Key,
+	to channel.Handle,
+	edits ...channel.Action,
+) Edit {
 	var (
 		keys = []channel.Key{key}
 		next = func(c channel.Channel) channel.Channel {
-			c.Name = norm.NFC.String(name)
+			c.Handle = to
 			return c
 		}
 	)
 	return Edit{
-		kind:     renameChange,
-		values:   []string{name},
+		kind:     editChannelChange,
+		values:   []string{to},
 		channels: keys,
 		next:     next,
 		records: func(context.Context, gorp.Snapshot) ([]resource.ID, error) {
@@ -76,16 +90,51 @@ func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) 
 			snap gorp.Snapshot,
 			allowed func(resource.ID) (bool, error),
 		) error {
-			return s.cfg.Channel.CheckRename(ctx, snap, key, name, allowed)
+			return s.cfg.Channel.CheckHandle(ctx, snap, key, to, allowed)
 		},
 		write: func(ctx context.Context, _ gorp.Tx, w channel.Writer) error {
-			err := w.Rename(ctx, key, name, false)
-			if err == nil && len(edits) > 0 {
-				_, err = w.Apply(ctx, key, edits...)
+			if len(edits) == 0 {
+				return w.ChangeHandle(ctx, key, to, false)
 			}
+			// One apply sets the handle and the name, so the handle does not follow.
+			set := channel.NewSetAction(channel.SetPayload{
+				Path: []string{"handle"}, Value: to,
+			})
+			_, err := w.Apply(ctx, key, append([]channel.Action{set}, edits...)...)
 			return err
 		},
 	}
+}
+
+// Rename returns the apply of edits to the channel key, with the change of the handle
+// that follows a new name, as channel.Service.Place says. Its plan says what the name
+// does to the handle. The edits must not change the handle, the folder, or the project.
+func (s *Service) Rename(key channel.Key, edits ...channel.Action) Edit {
+	return Edit{at: func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		allowed func(resource.ID) (bool, error),
+	) (Edit, error) {
+		next, follow, err := s.cfg.Channel.Follow(ctx, snap, key, allowed, edits...)
+		if err != nil {
+			return Edit{}, err
+		}
+		e := s.ChangeHandle(key, next.Handle)
+		e.follow = (*impact.Follow)(follow)
+		e.check = passes
+		e.write = func(ctx context.Context, _ gorp.Tx, w channel.Writer) error {
+			_, err := w.Apply(ctx, key, edits...)
+			return err
+		}
+		return e, nil
+	}}
+}
+
+// passes is the check of an edit that no other record can refuse.
+func passes(
+	context.Context, gorp.Snapshot, func(resource.ID) (bool, error),
+) error {
+	return nil
 }
 
 // Move returns the move of the channels keys to the channel folder to, or for nil to
@@ -125,13 +174,18 @@ func (s *Service) Move(keys []channel.Key, to *group.Key) Edit {
 	}
 }
 
-// RenameGroup returns the rename of the channel folder key to name. A group that is not
-// a channel folder fails with a validation error. A name that a sibling holds or that
-// the folder name rule refuses fails, as group.Writer.Rename does.
-func (s *Service) RenameGroup(key group.Key, name string) Edit {
+// ChangeGroupHandle returns the change of the handle of the channel folder key to to.
+// It then applies edits to the folder, which must not change the handle or the parent.
+// A group that is not a channel folder fails with a validation error. A handle that a
+// sibling holds or that breaks the format fails, as group.Writer.ChangeHandle does.
+func (s *Service) ChangeGroupHandle(
+	key group.Key,
+	to handle.Handle,
+	edits ...group.Action,
+) Edit {
 	return Edit{
-		kind:   renameGroupChange,
-		values: []string{name},
+		kind:   editGroupChange,
+		values: []string{to},
 		records: func(ctx context.Context, snap gorp.Snapshot) ([]resource.ID, error) {
 			_, records, err := s.channelFolders(ctx, snap, []group.Key{key})
 			return records, err
@@ -145,28 +199,76 @@ func (s *Service) RenameGroup(key group.Key, name string) Edit {
 			if err != nil {
 				return nil, err
 			}
-			to := parent.in(norm.NFC.String(name))
-			return s.folderPaths(ctx, snap, map[group.Key]place{key: to}, nil)
+			places := map[group.Key]place{key: parent.in(to)}
+			return s.folderPaths(ctx, snap, places, nil)
 		},
 		check: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			allowed func(resource.ID) (bool, error),
 		) error {
-			return s.cfg.Group.CheckRename(ctx, snap, key, name, allowed)
+			return s.cfg.Group.CheckHandle(ctx, snap, key, to, allowed)
 		},
 		write: func(ctx context.Context, tx gorp.Tx, _ channel.Writer) error {
-			return s.cfg.Group.NewWriter(tx).Rename(ctx, key, name)
+			// One apply sets the handle and the name, so the handle does not follow.
+			set := group.NewSetAction(
+				group.SetPayload{Path: []string{"handle"}, Value: to},
+			)
+			return s.cfg.Group.NewWriter(tx).
+				Apply(ctx, key, append([]group.Action{set}, edits...)...)
 		},
 	}
 }
 
+// RenameGroup returns the apply of edits to the channel folder key, with the change of
+// the handle that follows a new name, as group.Service.Follow says. Its plan says what
+// the name does to the handle. The edits must not change the handle or the parent. A
+// group that is not a channel folder fails with a validation error.
+func (s *Service) RenameGroup(key group.Key, edits ...group.Action) Edit {
+	return Edit{at: func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		_ func(resource.ID) (bool, error),
+	) (Edit, error) {
+		folders, _, err := s.channelFolders(ctx, snap, []group.Key{key})
+		if err != nil {
+			return Edit{}, err
+		}
+		next, err := s.cfg.Group.Follow(ctx, snap, folders[0], edits...)
+		if err != nil {
+			return Edit{}, err
+		}
+		e := s.ChangeGroupHandle(key, next.Handle)
+		if next.Handle != folders[0].Handle {
+			e.follow = &impact.Follow{Handle: next.Handle}
+		}
+		e.check = passes
+		e.write = func(ctx context.Context, tx gorp.Tx, _ channel.Writer) error {
+			return s.cfg.Group.NewWriter(tx).Apply(ctx, key, edits...)
+		}
+		return e, nil
+	}}
+}
+
+// resolved returns the edit that e stands for, as snap sees it, or e itself. allowed is
+// that of impact.PlanOptions.
+func (e Edit) resolved(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed func(resource.ID) (bool, error),
+) (Edit, error) {
+	if e.at == nil {
+		return e, nil
+	}
+	return e.at(ctx, snap, allowed)
+}
+
 // MoveGroups returns the move of the channel folders groups into the channel folder
 // parent, or for nil to the top of the project that holds each, or of Global. A group
-// or a parent that is not a channel folder fails with a validation error. A name that a
-// sibling holds, or a move into a folder below itself, fails, as group.Writer.SetParent
-// does. Its token holds the parent apart from the groups, so a move of a folder into a
-// folder and a move of both to the top differ.
+// or a parent that is not a channel folder fails with a validation error. A handle that
+// a sibling holds, or a move into a folder below itself, fails, as
+// group.Writer.SetParent does. Its token holds the parent apart from the groups, so a
+// move of a folder into a folder and a move of both to the top differ.
 func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 	var value string
 	if parent != nil {
@@ -198,7 +300,7 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 				if err != nil {
 					return nil, err
 				}
-				places[f.Key] = dir.in(f.Name)
+				places[f.Key] = dir.in(f.Handle)
 			}
 			return s.folderPaths(ctx, snap, places, nil)
 		},
@@ -242,7 +344,7 @@ func moveTarget(
 // MoveToTier returns the move of the channels keys and of the channel folders groups,
 // each with every channel and folder in it, to the top of the project to, or of Global
 // for nil. A group that is not a channel folder fails with a validation error, and so
-// does a name that a channel or a folder at the new place holds, or that two of the
+// does a handle that a channel or a folder at the new place holds, or that two of the
 // moved ones share. A link that the move leaves from one project to another, or from a
 // global record to a record of a project, fails the apply, not the plan.
 func (s *Service) MoveToTier(
@@ -321,7 +423,7 @@ func (s *Service) topPaths(
 	}
 	places := make(map[group.Key]place, len(folders))
 	for _, f := range folders {
-		places[f.Key] = place{project: lo.FromPtr(to)}.in(f.Name)
+		places[f.Key] = place{project: lo.FromPtr(to)}.in(f.Handle)
 	}
 	return s.folderPaths(ctx, snap, places, nil)
 }
@@ -357,10 +459,10 @@ func (s *Service) checkTop(
 // record that holds the deleted channel only through links that a heal leaves counts in
 // Plan.Kept when opts.Allowed accepts it. Each Arc and calculation whose text names a
 // changed path is an entry with the effect update_text, and offers no choice. A record
-// whose text does not parse, or holds a raw format string that cannot hold the new
-// path, carries a note. A pick that no entry of its record offers fails with a
-// validation error. An edit that Apply would refuse fails, but a name whose holder
-// opts.Allowed refuses fails only at the apply. pass is what Prepare prepared, or nil.
+// whose text does not parse carries a note. A pick that no entry of its record offers
+// fails with a validation error. An edit that Apply would refuse fails, but a handle
+// whose holder opts.Allowed refuses fails only at the apply. pass is what Prepare
+// prepared, or nil.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -368,6 +470,10 @@ func (s *Service) Plan(
 	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
+	e, err := e.resolved(ctx, snap, opts.Allowed)
+	if err != nil {
+		return impact.Plan{}, err
+	}
 	p, _, _, err := s.plan(ctx, snap, e, pass, opts)
 	if err != nil {
 		return impact.Plan{}, err
@@ -385,7 +491,8 @@ func (s *Service) Plan(
 // tombstone at a new path, with the picks of opts, as Plan plans. It plans e in tx, and
 // fails with an impact.PlanChangedError before any write when opts.Token names another
 // plan. An empty token skips the check. With no picks and no token, the plan it returns
-// holds only the records; otherwise it holds the entries that it applied.
+// holds only the records and the change of the handle; otherwise it holds the entries
+// that it applied.
 func (s *Service) Apply(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -393,6 +500,10 @@ func (s *Service) Apply(
 	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
+	e, err := e.resolved(ctx, tx, opts.Allowed)
+	if err != nil {
+		return impact.Plan{}, err
+	}
 	p, h, t, err := s.plan(
 		ctx, tx, e, pass, impact.PlanOptions{Picks: opts.Picks, Allowed: opts.Allowed},
 	)
@@ -413,7 +524,7 @@ func (s *Service) Apply(
 		return impact.Plan{}, err
 	}
 	if len(opts.Picks) == 0 && opts.Token == "" {
-		return impact.Plan{Records: p.Records}, nil
+		return impact.Plan{Records: p.Records, Follow: p.Follow}, nil
 	}
 	return p, nil
 }
@@ -422,6 +533,10 @@ func (s *Service) Apply(
 // Apply.
 func (s *Service) Prepare(ctx context.Context, e Edit) (*TextPass, error) {
 	return s.prepare(ctx, func(snap gorp.Snapshot) (*changes, error) {
+		e, err := e.resolved(ctx, snap, nil)
+		if err != nil {
+			return nil, err
+		}
 		return e.paths(ctx, snap)
 	})
 }
@@ -446,7 +561,7 @@ func (s *Service) plan(
 	if err != nil {
 		return p, h, t, err
 	}
-	p.Kept = h.kept
+	p.Kept, p.Follow = h.kept, e.follow
 	c, err := e.paths(ctx, snap)
 	if err != nil {
 		return p, h, t, err

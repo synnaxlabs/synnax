@@ -222,7 +222,7 @@ func editTimeOf(
 			return nil, timeOfRefs{}, errors.Wrapf(
 				validate.ErrValidation,
 				"calculation %s declares %s, which time.of(%s) needs",
-				cfg.Channel.Name,
+				cfg.Channel.Handle,
 				name,
 				ref.Name,
 			)
@@ -238,7 +238,7 @@ func editTimeOf(
 			validate.ErrValidation,
 			"time.of in calculation %s takes the name of a channel, such as "+
 				"time.of(pressure)",
-			cfg.Channel.Name,
+			cfg.Channel.Handle,
 		)
 	}
 	return edits, refs, nil
@@ -256,7 +256,7 @@ func timeInputs(cfg Config, inputs []input, refs timeOfRefs) ([]input, error) {
 		if i < 0 {
 			return nil, errors.Newf(
 				"calculation %s calls time.of on channel %d, which it does not read",
-				cfg.Channel.Name,
+				cfg.Channel.Handle,
 				key,
 			)
 		}
@@ -266,7 +266,7 @@ func timeInputs(cfg Config, inputs []input, refs timeOfRefs) ([]input, error) {
 				validate.ErrValidation,
 				"calculation %s reads a channel named %s and calls time.of, which "+
 					"needs that name",
-				cfg.Channel.Name,
+				cfg.Channel.Handle,
 				name,
 			)
 		}

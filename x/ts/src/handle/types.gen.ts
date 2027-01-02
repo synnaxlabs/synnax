@@ -13,11 +13,13 @@ import * as z from "zod";
 
 import { zod } from "@/zod";
 
-export const handleZ = z
-  .string()
+export const textZ = z.string();
+export type Text = z.infer<typeof textZ>;
+
+export const handleZ = textZ
   .check(zod.maxLength(63, { label: "Handle" }))
   .regex(
-    /^([a-z_][a-z0-9_]*)?$/u,
-    "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit",
+    /^([A-Za-z_][A-Za-z0-9_]*)?$/u,
+    "Handle must hold only letters, digits, and underscores, and not start with a digit",
   );
 export type Handle = z.infer<typeof handleZ>;

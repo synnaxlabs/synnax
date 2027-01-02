@@ -65,7 +65,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 	createVirtual := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
@@ -82,7 +82,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 	declare := func(ctx context.Context, virtual bool) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  virtual,
 		}
@@ -160,7 +160,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 			chs := make([]channel.Channel, 3)
 			for i, suffix := range []string{"_a", "_b", "_c"} {
 				chs[i] = channel.Channel{
-					Name:     prefix + suffix,
+					Handle:   prefix + suffix,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -169,7 +169,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 				return w.CreateMany(ctx, &chs)
 			})).To(Succeed())
 			Expect(write(ctx, func(w channel.Writer) error {
-				return w.DeleteManyByNames(
+				return w.DeleteManyByHandles(
 					ctx,
 					[]string{prefix + "_a", prefix + "_.*", prefix + "_c"},
 					false,
@@ -201,7 +201,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 				)
 			}),
 			Entry("by name", func(ctx context.Context, tx gorp.Tx) error {
-				return svc.NewWriter(tx).DeleteManyByNames(
+				return svc.NewWriter(tx).DeleteManyByHandles(
 					ctx,
 					[]string{UniqueChannelName(), UniqueChannelName()},
 					false,
@@ -287,7 +287,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 			"transaction that commits", func(ctx SpecContext) {
 			ch, builtin := createWithSamples(ctx), declare(ctx, false)
 			other := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 			}
 			Expect(write(ctx, func(w channel.Writer) error {
@@ -381,7 +381,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 
 		It("Should delete a free channel that a writer holds", func(ctx SpecContext) {
 			free := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				RawKey:   channel.FreeKey,
 				Virtual:  true,
@@ -554,7 +554,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 		) {
 			ch := createVirtual(ctx)
 			other := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -571,7 +571,7 @@ func deleteNames(
 	w channel.Writer,
 	channels ...channel.Channel,
 ) error {
-	return w.DeleteManyByNames(ctx, Names(channels), false)
+	return w.DeleteManyByHandles(ctx, Handles(channels), false)
 }
 
 // deleteEach deletes channels by their keys, in a delete each.

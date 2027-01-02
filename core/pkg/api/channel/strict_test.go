@@ -77,7 +77,7 @@ var _ = Describe("Strict retrieve", func() {
 		})
 	}
 	byName := func(names ...string) channel.Where {
-		return channel.Where{Name: &filter.String{In: names}}
+		return channel.Where{Handle: &filter.String{In: names}}
 	}
 
 	It("Should refuse a name that no channel at the top level holds, naming only the "+
@@ -104,7 +104,7 @@ var _ = Describe("Strict retrieve", func() {
 	})
 
 	It("Should return the channel of a name at the top level", func(ctx SpecContext) {
-		res := MustSucceed(retrieve(ctx, byName(top.Name), true))
+		res := MustSucceed(retrieve(ctx, byName(top.Handle), true))
 		Expect(res.Channels).To(ConsistOf(HaveField("Key", top.Key())))
 	})
 
@@ -114,7 +114,7 @@ var _ = Describe("Strict retrieve", func() {
 		path := shown.Name + "." + solo
 		res := MustSucceed(retrieve(ctx, channel.Where{Or: []channel.Where{
 			{Key: &filter.Set[channel.Key]{In: []channel.Key{inShown.Key()}}},
-			{Name: &filter.String{In: []string{top.Name}}},
+			{Handle: &filter.String{In: []string{top.Handle}}},
 			{Path: &filter.Set[string]{In: []string{path}}},
 		}}, true))
 		Expect(res.Channels).To(ConsistOf(
@@ -130,7 +130,7 @@ var _ = Describe("Strict retrieve", func() {
 		res := MustSucceed(retrieve(ctx, channel.Where{Or: []channel.Where{
 			{Path: &filter.Set[string]{Eq: &path}},
 			{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}},
-			{Name: &filter.String{Eq: &top.Name}},
+			{Handle: &filter.String{Eq: &top.Handle}},
 			{Path: &filter.Set[string]{Eq: &path}},
 		}}, true))
 		Expect(keysOf(res)).
@@ -157,7 +157,7 @@ var _ = Describe("Strict retrieve", func() {
 		ctx SpecContext,
 	) {
 		res := MustSucceed(retrieve(ctx, channel.Where{Path: &filter.Set[string]{
-			In: []string{top.Name, shown.Name + "." + solo, top.Name},
+			In: []string{top.Handle, shown.Name + "." + solo, top.Handle},
 		}}, true))
 		Expect(keysOf(res)).To(Equal(channel.Keys{top.Key(), alone.Key(), top.Key()}))
 	})
@@ -168,8 +168,8 @@ var _ = Describe("Strict retrieve", func() {
 		func(ctx SpecContext) {
 			path, nested := shown.Name+"."+solo, shown.Name+"."+name
 			match := channel.Where{
-				Path: &filter.Set[string]{Eq: &path, In: []string{nested}},
-				Name: &filter.String{Eq: &top.Name, In: []string{top.Name}},
+				Path:   &filter.Set[string]{Eq: &path, In: []string{nested}},
+				Handle: &filter.String{Eq: &top.Handle, In: []string{top.Handle}},
 				Key: &filter.Set[channel.Key]{
 					Eq: new(inHidden.Key()),
 					In: []channel.Key{alone.Key()},
@@ -233,7 +233,7 @@ var _ = Describe("Strict retrieve", func() {
 			Expect(lookUp(ctx, where())).To(MatchError(access.ErrDenied))
 		},
 			Entry("by a name at the top level", func() channel.Where {
-				return channel.Where{Name: &filter.String{Eq: &top.Name}}
+				return channel.Where{Handle: &filter.String{Eq: &top.Handle}}
 			}),
 			Entry("by a path", func() channel.Where {
 				path := shown.Name + "." + name
@@ -252,9 +252,9 @@ var _ = Describe("Strict retrieve", func() {
 				deniedFirst bool,
 			) {
 				missing := UniqueChannelName()
-				names := []string{missing, top.Name}
+				names := []string{missing, top.Handle}
 				if deniedFirst {
-					names = []string{top.Name, missing}
+					names = []string{top.Handle, missing}
 				}
 				Expect(lookUp(ctx, byName(names...))).To(SatisfyAll(
 					MatchError(query.ErrNotFound),
@@ -307,7 +307,7 @@ var _ = Describe("Strict retrieve", func() {
 	It("Should refuse a name in a branch of the or that no channel at the top level "+
 		"holds", func(ctx SpecContext) {
 		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
-			{Name: &filter.String{In: []string{name}}},
+			{Handle: &filter.String{In: []string{name}}},
 		}}, true)).Error().To(MatchError(query.ErrNotFound))
 	})
 
@@ -324,49 +324,49 @@ var _ = Describe("Strict retrieve", func() {
 		Entry("no match", channel.Where{}),
 		Entry("an empty and", channel.Where{And: []channel.Where{}}),
 		Entry("an empty branch of an or", channel.Where{Or: []channel.Where{
-			{Name: &filter.String{In: []string{"x"}}},
+			{Handle: &filter.String{In: []string{"x"}}},
 			{},
 		}}),
 		Entry("a data type", channel.Where{
-			Name:     &filter.String{In: []string{"x"}},
+			Handle:   &filter.String{In: []string{"x"}},
 			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
 		}),
 		Entry("a used filter in an or branch", channel.Where{Or: []channel.Where{
-			{Name: &filter.String{Eq: new("x")}},
-			{Name: &filter.String{Eq: new("y")}, Used: &filter.Bool{Eq: new(false)}},
+			{Handle: &filter.String{Eq: new("x")}},
+			{Handle: &filter.String{Eq: new("y")}, Used: &filter.Bool{Eq: new(false)}},
 		}}),
 		Entry("a name prefix", channel.Where{
-			Name: &filter.String{StartsWith: new("x")},
+			Handle: &filter.String{StartsWith: new("x")},
 		}),
 		Entry("a name beside a substring", channel.Where{
-			Name: &filter.String{Eq: new("x"), Contains: new("x")},
+			Handle: &filter.String{Eq: new("x"), Contains: new("x")},
 		}),
 		Entry("a name beside a prefix", channel.Where{
-			Name: &filter.String{Eq: new("x"), StartsWith: new("x")},
+			Handle: &filter.String{Eq: new("x"), StartsWith: new("x")},
 		}),
 		Entry("a name beside a pattern", channel.Where{
-			Name: &filter.String{Eq: new("x"), Regex: new("x")},
+			Handle: &filter.String{Eq: new("x"), Regex: new("x")},
 		}),
 		Entry("a name beside a match in any case", channel.Where{
-			Name: &filter.String{Eq: new("x"), CaseInsensitive: true},
+			Handle: &filter.String{Eq: new("x"), CaseInsensitive: true},
 		}),
 		Entry("a nested and", channel.Where{Or: []channel.Where{
-			{And: []channel.Where{{Name: &filter.String{In: []string{"x"}}}}},
+			{And: []channel.Where{{Handle: &filter.String{In: []string{"x"}}}}},
 		}}),
 		Entry("an or beside another match", channel.Where{
-			Or:   []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
-			Name: &filter.String{In: []string{"y"}},
+			Or:     []channel.Where{{Handle: &filter.String{In: []string{"x"}}}},
+			Handle: &filter.String{In: []string{"y"}},
 		}),
 		Entry("an or beside a key", channel.Where{
-			Or:  []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Or:  []channel.Where{{Handle: &filter.String{In: []string{"x"}}}},
 			Key: &filter.Set[channel.Key]{Eq: new(channel.Key(1))},
 		}),
 		Entry("an or beside a path", channel.Where{
-			Or:   []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Or:   []channel.Where{{Handle: &filter.String{In: []string{"x"}}}},
 			Path: &filter.Set[string]{Eq: new("y")},
 		}),
 		Entry("an or beside a data type", channel.Where{
-			Or:       []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Or:       []channel.Where{{Handle: &filter.String{In: []string{"x"}}}},
 			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
 		}),
 	)
@@ -395,7 +395,7 @@ var _ = Describe("Strict retrieve", func() {
 		Entry(
 			"an order",
 			apichannel.RetrieveRequest{
-				Order: &apichannel.Order{Field: apichannel.OrderFieldName},
+				Order: &apichannel.Order{Field: apichannel.OrderFieldHandle},
 			},
 			"order: a strict retrieve takes no order",
 		),
@@ -443,7 +443,7 @@ func otherWhereFields() []TableEntry {
 		if slices.Contains([]string{"Key", "Name", "Path", "Or"}, field) {
 			continue
 		}
-		w := channel.Where{Name: &filter.String{In: []string{"x"}}}
+		w := channel.Where{Handle: &filter.String{In: []string{"x"}}}
 		set(reflect.ValueOf(&w).Elem().Field(i))
 		entries = append(entries, Entry(field, w))
 	}
@@ -452,8 +452,8 @@ func otherWhereFields() []TableEntry {
 		fresh func() (channel.Where, reflect.Value)
 	}{
 		{"name", func() (channel.Where, reflect.Value) {
-			w := channel.Where{Name: &filter.String{}}
-			return w, reflect.ValueOf(w.Name).Elem()
+			w := channel.Where{Handle: &filter.String{}}
+			return w, reflect.ValueOf(w.Handle).Elem()
 		}},
 		{"key", func() (channel.Where, reflect.Value) {
 			w := channel.Where{Key: &filter.Set[channel.Key]{Eq: new(channel.Key(1))}}
@@ -483,7 +483,7 @@ func otherWhereFields() []TableEntry {
 // write past the writer.
 func storedChannel(name string, key channel.Key, g *group.Key) channel.Channel {
 	return channel.Channel{
-		Name:     name,
+		Handle:   name,
 		RawKey:   channel.FreeKey + key,
 		DataType: telem.Float32T,
 		Virtual:  true,

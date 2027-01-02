@@ -247,18 +247,16 @@ credentials, and projects. A path is the handles of the folders from the top dow
 the handle of the record, joined by `.`. No handle holds a `.`, so a path has one
 reading.
 
-| Record                        | Characters                                           | Longest |
-| ----------------------------- | ---------------------------------------------------- | ------- |
-| Channel                       | Letters, digits, `_`, and `-`. A letter or `_` first | 128     |
-| Arc program and folder        | Letters, digits, and `_`. A letter or `_` first      | 128     |
-| Every other record and folder | Lowercase letters, digits, `_`. No digit first       | 63      |
+A handle is a valid Python identifier: letters, digits, and `_`, with no digit first. A
+create refuses a keyword of Python or of Arc. The handle of a channel, an Arc program,
+or an Arc folder has at most 128 characters, and every other handle has at most 63.
 
-A record that text in a stable release names keeps its case: a channel, an Arc module,
-and an Arc folder. An Arc automation follows its modules. Every other handle is
-lowercase, so no two of them differ only in case, and no two files clash on a disk that
-ignores case. Channels share one file for each folder. A create refuses an Arc handle
-that differs only in case from another in its folder. An upgrade can leave two such
-Arcs, and an export then fails and names both.
+A person can type capitals, and the Core keeps them. Two handles that differ only in
+case are one: a create refuses `ox_tank_pt` beside `Ox_Tank_PT`, and a lookup by a
+handle or a path ignores case. So no two files clash on a disk that ignores case. Arc
+compiles are the exception. An Arc identifier has a case, so text in another case fails,
+and the error names the stored path. An upgrade can leave two Arcs whose handles differ
+only in case, and an export then fails and names both.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
@@ -269,10 +267,32 @@ and an export fails and names it.
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
 characters into one `_`, trims, puts `_` before a first digit, and takes the first free
-suffix (`_2`, `_3`). For a channel, an Arc, or an Arc folder it keeps the case. A name
-with no letter or digit gives the word for the type. A create that gives a taken handle
-fails, and the error names the holder. An import that makes a copy takes the first free
-suffix instead. A change to the name never changes the handle.
+suffix (`_2`, `_3`). A name with no letter or digit gives the word for the type. A
+channel takes no suffix and no such word: its create fails. A create that gives a taken
+handle fails, and the error names the holder. An import that makes a copy takes the
+first free suffix instead.
+
+**The name of a new channel in a task**: It is a path, and each part is free text. The
+last part gives the channel its handle and stays as its name, so `tank.Pressure (bar)`
+makes `tank.pressure_bar` with the name "Pressure (bar)". Each part before it finds a
+folder by its handle, in any case, or by the handle that the part gives. A deploy makes
+a folder that does not exist, with the part as its name, and refuses one whose handle a
+channel has. The default name of an integration is one part, also when it holds a `.`. A
+deploy adds the first free suffix to a taken handle of a channel.
+
+**A changed name**: The handle follows the name until a person sets a handle that
+differs. No field records this. On a rename, the Core compares the handle with the one
+that it makes for the old record, ignoring case. When they are equal, or when there was
+no name, the handle becomes what the Core makes for the new name. A suffix or a rack
+name that the Core added counts as equal, except on a channel, which never gets one.
+When the new handle is taken, a record takes the one that a create gives it: with the
+name of its rack if it has one, then with the first free suffix. A channel keeps its
+handle, since scripts name it, and the plan names the holder. A new name that gives no
+handle changes only the name. A followed handle is a changed handle in every other way,
+so an export moves the file of the record. A found device follows too, though its handle
+came from its alias: a rename of `NI 9205` to `Thrust load cells` changes `cdaq1mod3` to
+`thrust_load_cells`. An Arc program, module, or folder keeps its handle on a rename
+until the Core rewrites the text of its importers.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
@@ -285,7 +305,10 @@ tells the device apart on its rack. An NI chassis or device takes its NI MAX ali
 and the end of its serial. An EtherCAT slave takes the handle of its master and its own
 name. When another rack has that handle, the rack's name goes after it:
 `cdaq1mod3_stand_b_pc`. A module has the rack in its handle when its chassis does. A new
-alias or a new name changes no handle.
+alias changes no handle, and neither does a new rack name or a new handle of the master.
+After one of these, the Core can no longer tell that it made the handle, so a new name
+keeps it too. In all other cases a new name changes a handle that the Core made. The
+alias stays in its own field.
 
 **A status**: A status that a record owns has no handle. A file names it through its
 owner: `{"task": "daq_read"}`. A status with no owner has a handle that is unique in the
@@ -374,8 +397,9 @@ unique in its folder, or in its unit when the type has no folder. Labels, roles,
 policies, secrets, certificates, and projects have a handle that is unique in the Core.
 A name is unique nowhere. A migration at Core start gives each stored record a handle:
 
-1. A channel, an Arc module, or an Arc folder whose name fits the rule takes it as its
-   handle. The channel has no name until a person writes one, and it shows its handle.
+1. A channel, an Arc module, or an Arc folder whose name fits the rule, or is a keyword,
+   takes it as its handle, in the case that it has. The channel has no name until a
+   person writes one, and it shows its handle.
 2. Every other record takes the handle that a create makes from its name, and keeps the
    name.
 3. When two records want one handle, a built-in takes it first, then a global record,

@@ -19,7 +19,7 @@ import synnax as sy
 client = sy.Synnax()
 
 channel = client.channels.create(
-    name="signal", data_type="uint8", virtual=True, retrieve_if_name_exists=True
+    name="signal", data_type="uint8", virtual=True, retrieve_if_exists=True
 )
 
 with client.control.acquire(

@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel as PChannel, Project } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
@@ -22,7 +21,6 @@ import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Errors } from "@/platform/errors";
 import { Impact } from "@/platform/impact";
 import { RecordPage } from "@/platform/record-page";
 
@@ -31,37 +29,24 @@ export interface PartProps {
   canEdit: boolean;
 }
 
+const nameZ = PChannel.formSchema.shape.name;
+
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
-  const plan = Impact.useDialog();
+  const shown = channel.displayName(ch);
   const nameRef = RecordPage.useNameRef();
-  const handleError = Status.useErrorHandler();
   // The refused text stays in the input, so the user can correct it.
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
     null,
   );
-  const handleChange = (name: string): void => {
-    if (name === ch.name) {
-      setRefused(null);
+  const { update } = Impact.useRenameChannel();
+  const handleChange = (text: string): void => {
+    const { data: name, error } = nameZ.safeParse(text);
+    if (error != null) {
+      setRefused({ name: text, message: error.issues[0].message });
       return;
     }
-    const issue = channel.nameZ.safeParse(name).error?.issues[0]?.message;
-    if (issue != null) {
-      setRefused({ name, message: issue });
-      return;
-    }
-    handleError(async () => {
-      setRefused(null);
-      await plan({
-        change: impact.renameChannel(ch.key, name),
-        names: [ch.name],
-        onRefused: (error) => {
-          const message = Errors.nameRefusal(error);
-          if (message == null) return false;
-          setRefused({ name, message });
-          return true;
-        },
-      });
-    }, `Failed to rename ${ch.name}`);
+    setRefused(null);
+    if (name !== shown) update({ key: ch.key, name });
   };
   return (
     <Input.Item
@@ -75,7 +60,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         placeholder="Name"
         aria-label="Name"
         ref={nameRef}
-        value={refused?.name ?? ch.name}
+        value={refused?.name ?? shown}
         onChange={handleChange}
         disabled={!canEdit}
         onlyChangeOnBlur
@@ -190,7 +175,10 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
             variant="outlined"
             gap="small"
             onClick={() =>
-              open({ key: String(ch.key), id, name: ch.name }, { newView: true })
+              open(
+                { key: String(ch.key), id, name: channel.displayName(ch) },
+                { newView: true },
+              )
             }
           >
             {view.icon}
@@ -198,7 +186,7 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
           </Button.Button>
           <Divider.Divider y />
           <Core.CopyLinkToolbarButton
-            name={ch.name}
+            name={channel.displayName(ch)}
             resourceID={id}
             tooltip="Copy link"
             tooltipLocation="bottom"

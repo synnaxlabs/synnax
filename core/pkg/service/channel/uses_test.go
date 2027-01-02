@@ -59,7 +59,7 @@ var _ = Describe("Uses", func() {
 			},
 		}))
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

@@ -67,7 +67,7 @@ describe("Check: calculation queries", () => {
   describe("tree item", () => {
     it("should show a status whose description alone changes", async () => {
       const src = await newVirtualChannel(root);
-      const calc = await createCalculation(`return ${src.name} * 2`);
+      const calc = await createCalculation(`return ${src.handle} * 2`);
       const wrapper = await live(createTestClient());
       const { result } = renderHook(() => useTreeItem(calc.output), { wrapper });
       await waitFor(() => expect(result.current.calc).toEqual(calc.key));
@@ -81,7 +81,7 @@ describe("Check: calculation queries", () => {
 
     it("should show the icon and no status to a reader without it", async () => {
       const src = await newVirtualChannel(root);
-      const calc = await createCalculation(`return ${src.name} * 2`);
+      const calc = await createCalculation(`return ${src.handle} * 2`);
       await setStatus(calc.key, "hidden");
       const reader = await createTestClientWithPolicy(root, {
         name: "check",
@@ -99,7 +99,7 @@ describe("Check: calculation queries", () => {
   describe("calculated form", () => {
     it("should show an expression that another client saves", async () => {
       const src = await newVirtualChannel(root);
-      const calc = await createCalculation(`return ${src.name} * 2`);
+      const calc = await createCalculation(`return ${src.handle} * 2`);
       const wrapper = await live(createTestClient());
       const { result } = await renderHookSuspended(
         () => Channel.useCalculatedForm({ query: { key: calc.output } }),
@@ -108,7 +108,7 @@ describe("Check: calculation queries", () => {
       await waitFor(() =>
         expect(result.current.form.get(PATH.expression).value).toEqual(calc.expression),
       );
-      const next = `return ${src.name} * 3`;
+      const next = `return ${src.handle} * 3`;
       await root.calculations.setExpression(calc.key, next);
       await waitFor(() =>
         expect(result.current.form.get(PATH.expression).value).toEqual(next),
@@ -155,7 +155,7 @@ describe("Check: calculation queries", () => {
         });
         const calc = await root.calculations.create({
           name: id.create(),
-          expression: `return ${src.name} * 2`,
+          expression: `return ${src.handle} * 2`,
           operations: operations.map((op) =>
             op.type === "min" ? { ...op, reset: reset.key } : op,
           ),
@@ -188,14 +188,14 @@ describe("Check: calculation queries", () => {
           { type: "avg", ...WINDOW },
         ]);
         expect(result.current.form.get(PATH.operations).value).toHaveLength(3);
-        act(() => result.current.form.set(PATH.expression, `return ${src.name} * 4`));
+        act(() => result.current.form.set(PATH.expression, `return ${src.handle} * 4`));
         await save();
         const { expression, operations } = await stored();
         const [min, derivative, avg] = operations;
         expect(min).toEqual({ type: "min", ...WINDOW, reset });
         expect(derivative).toEqual({ type: "derivative" });
         expect(avg).toEqual({ type: "avg", ...WINDOW });
-        expect(expression).toEqual(`return ${src.name} * 4`);
+        expect(expression).toEqual(`return ${src.handle} * 4`);
       });
 
       it("should keep the other operations when the first changes", async () => {
@@ -253,7 +253,7 @@ describe("Check: calculation queries", () => {
         expect(
           result.current.form.get(PATH.operations).value.map(({ type }) => type),
         ).toEqual(["none", "derivative"]);
-        const next = `return ${src.name} * 4`;
+        const next = `return ${src.handle} * 4`;
         act(() => result.current.form.set(PATH.expression, next));
         await save();
         const { expression, operations } = await stored();
@@ -266,7 +266,7 @@ describe("Check: calculation queries", () => {
           { type: "avg", ...WINDOW },
           { type: "derivative" },
         ]);
-        act(() => result.current.form.set(PATH.expression, `return ${src.name} * 4`));
+        act(() => result.current.form.set(PATH.expression, `return ${src.handle} * 4`));
         const next: calculation.Operation[] = [
           { type: "derivative" },
           { type: "max", ...WINDOW },

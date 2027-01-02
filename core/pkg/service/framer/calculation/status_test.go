@@ -61,8 +61,8 @@ var _ = Describe("Status", func() {
 		Expect(storedStatus(ctx, output)).To(SatisfyAll(
 			requestFailed,
 			HaveField("Variant", status.VariantError),
-			HaveField("Name", output.Name),
-			HaveField("Description", ContainSubstring(base.Name)),
+			HaveField("Name", output.Handle),
+			HaveField("Description", ContainSubstring(base.Handle)),
 			HaveField("Owner", HaveValue(Equal(statusOwner(ctx, output)))),
 		))
 	})
@@ -88,6 +88,38 @@ var _ = Describe("Status", func() {
 		},
 	)
 
+	It("Should show the names of the channels of a failed step", func(ctx SpecContext) {
+		base := channel.Channel{
+			Handle:   UniqueChannelName(),
+			Name:     "Flow rate",
+			DataType: telem.Int64T,
+			Virtual:  true,
+		}
+		commit(ctx, func(tx gorp.Tx) error {
+			return svcs.Channel.NewWriter(tx).Create(ctx, &base)
+		})
+		output := calculate(ctx, "return 100 / %s", base)
+		commit(ctx, func(tx gorp.Tx) error {
+			_, err := svcs.Channel.NewWriter(tx).Apply(
+				ctx,
+				output.Key(),
+				channel.NewSetAction(channel.SetPayload{
+					Path: []string{"name"}, Value: "Fill time",
+				}),
+			)
+			return err
+		})
+		openRequest(ctx, live, output)
+		w := openSource(ctx, []channel.Channel{base})
+		Eventually(func(g Gomega) {
+			w.writeOnce(base, ints(0))
+			g.Expect(storedStatus(ctx, output)).To(SatisfyAll(
+				stepFailed,
+				HaveField("Name", "Fill time"),
+			))
+		}).Should(Succeed())
+	})
+
 	It("Should name the channel of a Cesium error", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
 		output := calculate(ctx, "return %s * 2", base)
@@ -99,7 +131,7 @@ var _ = Describe("Status", func() {
 		expectStatus(ctx, output, SatisfyAll(requestFailed, HaveField(
 			"Description",
 			"failed to compile calculated channel "+output.String()+
-				": channel \""+base.Name+"\": storage failed",
+				": channel \""+base.Handle+"\": storage failed",
 		)))
 	})
 
@@ -116,7 +148,7 @@ var _ = Describe("Status", func() {
 		expectStatus(ctx, output, SatisfyAll(
 			compileFailed,
 			HaveField("Variant", status.VariantError),
-			HaveField("Description", ContainSubstring(base.Name)),
+			HaveField("Description", ContainSubstring(base.Handle)),
 		))
 	})
 
@@ -131,7 +163,7 @@ var _ = Describe("Status", func() {
 			// An open rejected request starts the dependency once the rename fixes it,
 			// so it would not start only as the input of its reader.
 			rejected.Close()
-			renameTo(ctx, base, base.Name)
+			renameTo(ctx, base, base.Handle)
 			expectNone(ctx, dependency)
 			openRequest(ctx, live, calculate(ctx, "return %s * 2", dependency))
 			w := openSource(ctx, []channel.Channel{base})
@@ -316,20 +348,20 @@ var _ = Describe("Status", func() {
 			// that calc reads.
 			Entry("for a cycle", func(ctx context.Context, d *divider) {
 				dependent := calculate(ctx, "return %s * 2", d.calc)
-				name := d.base.Name
-				d.base.Name = UniqueChannelName()
+				name := d.base.Handle
+				d.base.Handle = UniqueChannelName()
 				commit(ctx, func(tx gorp.Tx) error {
 					w := svcs.Channel.NewWriter(tx)
-					if err := w.Rename(
-						ctx, d.base.Key(), d.base.Name, false,
+					if err := w.ChangeHandle(
+						ctx, d.base.Key(), d.base.Handle, false,
 					); err != nil {
 						return err
 					}
-					return w.Rename(ctx, dependent.Key(), name, false)
+					return w.ChangeHandle(ctx, dependent.Key(), name, false)
 				})
 			}, "circular"),
 			Entry("for a renamed input", func(ctx context.Context, d *divider) {
-				d.base.Name = rename(ctx, d.base)
+				d.base.Handle = rename(ctx, d.base)
 			}, ""),
 		)
 
@@ -339,7 +371,7 @@ var _ = Describe("Status", func() {
 				fail(d)
 				rename(ctx, d.base)
 				expectWritten(d, ContainElement(compileFailed))
-				renameTo(ctx, d.base, d.base.Name)
+				renameTo(ctx, d.base, d.base.Handle)
 				expectNone(ctx, d.calc)
 				settle(ctx)
 				d.w.writeOnce(d.base, ints(0))

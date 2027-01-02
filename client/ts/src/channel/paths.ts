@@ -14,7 +14,7 @@ import type { group } from "@/group";
 import type { project } from "@/project";
 import { query } from "@/query";
 
-/** Joins the names on a path. Matches the separator of the Core. */
+/** Joins the handles on a path. Matches the separator of the Core. */
 const SEPARATOR = ".";
 
 /**
@@ -30,13 +30,13 @@ const filtersFolders = (where?: Where): boolean =>
     filtersFolders(where.not));
 
 interface Folder {
-  name: string;
+  handle: string;
   /** The key of the group or the project that the folder sits in. */
   parent?: string;
 }
 
-const folderOf = ({ name, parent }: group.Group): Folder => ({
-  name,
+const folderOf = ({ handle, parent }: group.Group): Folder => ({
+  handle,
   parent: parent?.key,
 });
 
@@ -50,8 +50,8 @@ export interface PathsConfig {
 }
 
 /**
- * Builds the path of a channel from its name and the cached folders, as the Core builds
- * it, so a rename or a move changes the path with no channel fetch.
+ * Builds the path of a channel from its handle and the cached folders, as the Core
+ * builds it, so a change of a handle or a move changes the path with no channel fetch.
  */
 export class Paths {
   /**
@@ -61,11 +61,11 @@ export class Paths {
   readonly triggers: Array<query.Trigger<RetrieveRequest, Key>>;
   private readonly cfg: PathsConfig;
   /**
-   * The name and parent of each channel folder that Paths has seen, so a set tells a
-   * rename or a move apart from a write that keeps both.
+   * The handle and parent of each channel folder that Paths has seen, so a set tells a
+   * change of a handle or a move apart from a write that keeps both.
    */
   private readonly folders = new Map<group.Key, Folder>();
-  /** Counts the renames and moves of the folders that Paths has seen. */
+  /** Counts the moves and the changed handles of the folders that Paths has seen. */
   private moves = 0;
   /** Counts the moves and each change to a channel folder that Paths has not seen. */
   private pathMatches = 0;
@@ -89,13 +89,15 @@ export class Paths {
    * the chain of one makes it old. A new read would join its fetch, so it runs again.
    */
   private readonly reads = new Set<{ keys: group.Key[]; old: boolean }>();
-  /** The cached channels of each name. */
-  private readonly byName: query.LookupIndex<Key, Channel>;
+  /** The cached channels of each handle, in lower case. */
+  private readonly byHandle: query.LookupIndex<Key, Channel>;
 
   constructor(cfg: PathsConfig) {
     this.cfg = cfg;
     const { channels, groups } = cfg;
-    this.byName = channels.index(new query.LookupIndex<Key, Channel>((ch) => ch.name));
+    this.byHandle = channels.index(
+      new query.LookupIndex<Key, Channel>((ch) => ch.handle.toLowerCase()),
+    );
     // A folder that the Core deletes holds nothing, so a delete changes no path. This
     // subscriber counts before the triggers' subscribers read the counts.
     groups.store.subscribe((event) => {
@@ -120,7 +122,7 @@ export class Paths {
         if (query.isChange(event)) this.pathMatches++;
         return;
       }
-      if (before.name === after.name && before.parent === after.parent) return;
+      if (before.handle === after.handle && before.parent === after.parent) return;
       this.moves++;
       this.pathMatches++;
     });
@@ -229,8 +231,8 @@ export class Paths {
    * @returns the path of the channel, or undefined when a folder on it is not cached or
    * the Core left it absent.
    */
-  get(ch: Pick<Payload, "key" | "name" | "group">): string | undefined {
-    if (ch.group == null) return ch.name;
+  get(ch: Pick<Payload, "key" | "handle" | "group">): string | undefined {
+    if (ch.group == null) return ch.handle;
     if (this.hidden.get(ch.key) === ch.group) return undefined;
     return this.build(ch);
   }
@@ -239,23 +241,24 @@ export class Paths {
    * @returns whether the client knows the path of the channel: the Core left it absent,
    * or sent it for the channel's folder and the folders on it are cached.
    */
-  known(ch: Pick<Payload, "key" | "name" | "group">): boolean {
+  known(ch: Pick<Payload, "key" | "handle" | "group">): boolean {
     if (ch.group == null || this.hidden.get(ch.key) === ch.group) return true;
     return this.sent.get(ch.key) === ch.group && this.build(ch) != null;
   }
 
   /**
-   * @returns the one cached channel whose known path is the text in NFC, from the top
-   * of the Global tier or of the given project. It returns undefined when no cached
+   * @returns the one cached channel whose known path is the text in any case, from the
+   * top of the Global tier or of the given project. It returns undefined when no cached
    * channel or more than one has that path, or when the path holds an edit that the
    * Core has not applied. With no project, it also returns undefined for a path that
    * starts in a project, since only the Core knows if another project holds it too.
    */
-  at(text: string, unit?: project.Key): Channel | undefined {
-    const path = text.normalize("NFC");
+  at(path: string, unit?: project.Key): Channel | undefined {
     let found: Channel | undefined;
-    for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
-      if (!this.known(ch) || this.get(ch) !== path) continue;
+    const folded = path.toLowerCase();
+    const handle = folded.slice(folded.lastIndexOf(SEPARATOR) + 1);
+    for (const ch of this.byHandle.get(handle)) {
+      if (!this.known(ch) || this.get(ch)?.toLowerCase() !== folded) continue;
       if (ch.project != null && ch.project !== unit) continue;
       if (found != null) return undefined;
       found = ch;
@@ -343,12 +346,12 @@ export class Paths {
   }
 
   private build({
-    name,
+    handle,
     group: g,
-  }: Pick<Payload, "name" | "group">): string | undefined {
-    if (g == null) return name;
+  }: Pick<Payload, "handle" | "group">): string | undefined {
+    if (g == null) return handle;
     const folders = this.cfg.groups.getCachedPath(g);
-    return folders == null ? undefined : [...folders, name].join(SEPARATOR);
+    return folders == null ? undefined : [...folders, handle].join(SEPARATOR);
   }
 
   /** @returns whether the cached chain of folders up from start passes a folder. */

@@ -170,10 +170,14 @@ describe("Sample project", () => {
     expect((await client.projects.retrieve({ key: sample.project })).name).toBe(
       "Sample project",
     );
-    const names = ["sample_tank_pt", "sample_press_vlv_cmd", "sample_press_vlv_state"];
-    const channels = await client.channels.retrieve(names);
-    const [pt, cmd, state] = names.map(
-      (name) => channels.find((ch) => ch.name === name)?.key,
+    const handles = [
+      "sample_tank_pt",
+      "sample_press_vlv_cmd",
+      "sample_press_vlv_state",
+    ];
+    const channels = await client.channels.retrieve(handles);
+    const [pt, cmd, state] = handles.map(
+      (handle) => channels.find((ch) => ch.handle === handle)?.key,
     );
     const configs = client.schematics.configsOf(
       await client.schematics.retrieve({ key: sample.schematic }),

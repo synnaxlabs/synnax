@@ -318,7 +318,10 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             else
                 warnings.push_back(
                     "Failed to convert " + f.field + " for channel " +
-                    this->endpoints.inputs.at(f.channel).ch.name + ": " + f.error.data()
+                    synnax::channel::display_name(
+                        this->endpoints.inputs.at(f.channel).ch
+                    ) +
+                    ": " + f.error.data()
                 );
         if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
             !stall.empty())

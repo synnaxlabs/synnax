@@ -58,12 +58,21 @@ Change union on type {
             moves channels to a channel folder, and heals each tombstone at a new path.
         """
     }
-    rename_channel {
+    edit_channel {
         channel     channel.Key     {
-            @doc value "is the channel to rename."
+            @doc value "is the channel to edit."
         }
-        name        string          {
-            @doc value "is the new name of the channel."
+        handle      string?         {
+            @doc value """
+                is the new handle of the channel. Absent lets the handle follow the new
+                name, as a dispatch of the name does.
+            """
+        }
+        name        string?         {
+            @doc value """
+                is the new name of the channel. An empty one removes it. Absent leaves
+                it as it is.
+            """
         }
         description string?         {
             @doc value """
@@ -78,20 +87,32 @@ Change union on type {
         }
 
         @doc value """
-            renames a channel, and heals the tombstone at its new path. In the same
-            write, it can set the description and the data type of the channel. When the
-            Core refuses one of the three, none changes.
+            changes the handle or the name of a channel, and heals the tombstone at its
+            new path. In the same write, it can set the description and the data type of
+            the channel. When the Core refuses one of the four, none changes.
         """
     }
-    rename_group {
-        group group.Key {
-            @doc value "is the channel folder to rename."
+    edit_group {
+        group  group.Key {
+            @doc value "is the channel folder to change."
         }
-        name  string    {
-            @doc value "is the new name of the folder."
+        handle string?   {
+            @doc value """
+                is the new handle of the folder. Absent lets the handle follow the new
+                name, as a dispatch of the name does.
+            """
+        }
+        name   string?   {
+            @doc value """
+                is the new name of the folder. An empty one removes it. Absent leaves it
+                as it is.
+            """
         }
 
-        @doc value "renames a channel folder."
+        @doc value """
+            changes the handle or the name of a channel folder, and so each path below
+            it that holds the handle.
+        """
     }
     move_groups {
         groups group.Key[] {
@@ -165,19 +186,19 @@ Response union on type {
 
         @doc value "answers a move of channels."
     }
-    rename_channel {
+    edit_channel {
         plan impact.Plan {
-            @doc value "is the plan of the rename."
+            @doc value "is the plan of the edit."
         }
 
-        @doc value "answers a rename of a channel."
+        @doc value "answers an edit of a channel."
     }
-    rename_group {
+    edit_group {
         plan impact.Plan {
-            @doc value "is the plan of the rename."
+            @doc value "is the plan of the change."
         }
 
-        @doc value "answers a rename of a channel folder."
+        @doc value "answers a change of the handle of a channel folder."
     }
     move_groups {
         plan impact.Plan {

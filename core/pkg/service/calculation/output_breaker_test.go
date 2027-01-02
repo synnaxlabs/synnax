@@ -33,7 +33,7 @@ var _ = Describe("CreateOutput breaker", func() {
 	})
 	createInput := func(ctx SpecContext, name string, dt telem.DataType) {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: dt, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: dt, Virtual: true}
 		channeltestutil.Create(ctx, node.DB, channels, &ch)
 	}
 	exists := func(ctx SpecContext, filter channel.Filter) bool {
@@ -58,11 +58,11 @@ var _ = Describe("CreateOutput breaker", func() {
 			_, err := svc.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: "doubled"},
+				channel.Channel{Handle: "doubled"},
 			)
 			return err
 		})).To(MatchError(ContainSubstring("reset")))
-		Expect(exists(ctx, channel.MatchNames("doubled", "doubled_time"))).
+		Expect(exists(ctx, channel.MatchHandles("doubled", "doubled_time"))).
 			To(BeFalse())
 	})
 
@@ -76,11 +76,11 @@ var _ = Describe("CreateOutput breaker", func() {
 			_, err := svc.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: "taken"},
+				channel.Channel{Handle: "taken"},
 			)
 			return err
 		})).To(MatchError(validate.ErrValidation))
-		Expect(exists(ctx, channel.MatchNames("taken_time"))).To(BeFalse())
+		Expect(exists(ctx, channel.MatchHandles("taken_time"))).To(BeFalse())
 	})
 })
 
@@ -93,7 +93,7 @@ func channelKey(
 	GinkgoHelper()
 	var ch channel.Channel
 	Expect(channels.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchHandles(name)).
 		Entry(&ch).
 		Exec(ctx, node.DB)).To(Succeed())
 	return ch.Key()

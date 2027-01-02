@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
@@ -161,12 +162,16 @@ type Service struct {
 
 const channelBufferSize = 10
 
-// folderName is the name of the top-level channel folder that holds the metrics
-// channels.
-const folderName = "Metrics"
+const (
+	// folderName is the name of the top-level channel folder that holds the metrics
+	// channels.
+	folderName = "Metrics"
+	// folderHandle is the handle that folderName gives.
+	folderHandle handle.Handle = "metrics"
+)
 
-// openFolder returns the top-level channel folder named folderName, and creates it when
-// there is none. Each channel and folder that refuses the name yields first
+// openFolder returns the top-level channel folder with folderHandle, and creates it
+// when there is none. Each channel and folder that holds the handle yields first
 // (channel.Writer.Vacate).
 func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	g, err := cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
@@ -174,7 +179,7 @@ func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 		return g, err
 	}
 	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return cfg.Channel.NewWriter(tx).Vacate(ctx, folderName, "its metrics folder")
+		return cfg.Channel.NewWriter(tx).Vacate(ctx, folderHandle, "its metrics folder")
 	}); err != nil {
 		return group.Group{}, err
 	}
@@ -295,9 +300,8 @@ func (s *Service) createCalculatedChannels(
 	})
 }
 
-// findOrCreate sets each of chs to the stored channel of its name
-// (channel.RetrieveIfNameExists), and creates each other one in the folder of the
-// metrics.
+// findOrCreate sets each of chs to the stored channel of its handle
+// (channel.RetrieveIfExists), and creates each other one in the folder of the metrics.
 func (s *Service) findOrCreate(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -310,7 +314,7 @@ func (s *Service) findOrCreate(
 	if err := s.cfg.Channel.NewWriter(tx).CreateMany(
 		ctx,
 		&created,
-		channel.RetrieveIfNameExists(),
+		channel.RetrieveIfExists(),
 	); err != nil {
 		return err
 	}

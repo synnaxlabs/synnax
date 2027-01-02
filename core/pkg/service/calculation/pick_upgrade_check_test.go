@@ -109,7 +109,7 @@ func (u pickUpgrade) create(
 		outs, err := u.svc.NewWriter(tx).CreateOutput(
 			ctx,
 			&c,
-			channel.Channel{Name: "out"},
+			channel.Channel{Handle: "out"},
 		)
 		if err != nil {
 			return err
@@ -125,7 +125,7 @@ func (u pickUpgrade) create(
 func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 	GinkgoHelper()
 	idx := channel.Channel{
-		Name:     out.Name + "_time",
+		Handle:   out.Handle + "_time",
 		DataType: telem.Float32T,
 		Virtual:  true,
 		RawKey:   channel.FreeKey,

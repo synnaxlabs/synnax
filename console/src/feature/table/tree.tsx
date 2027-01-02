@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Table } from "@synnaxlabs/pluto";
 
@@ -20,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "table",
   typeName: "Table",
   icon: <Icon.Table />,
-  resourceID: table.resourceID,
   useUpdate: Table.useRename,
   ContextMenu,
   retriever: (client) => client.tables,

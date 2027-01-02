@@ -210,7 +210,7 @@ export const createStreamer = ({
     onLive?.();
     onOpen?.();
     const handleChange = (frame: framer.Frame) => {
-      const namesInFrame = frame.uniqueNames.sort(channelNameSort);
+      const namesInFrame = frame.uniquePaths.sort(channelNameSort);
       applied = applied.then(async () => {
         const slicer = new scheduler.Slicer();
         for (const name of namesInFrame) {

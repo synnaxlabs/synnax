@@ -18,7 +18,6 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	channelv3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -91,7 +90,7 @@ var _ = Describe("Index facts of an upgrade", func() {
 		GinkgoHelper()
 		statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
 		groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-			DB: n.DB, NameRules: channeltestutil.NameRules(),
+			DB: n.DB,
 		}))
 		channels := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: n.Channel,
@@ -119,12 +118,12 @@ var _ = Describe("Index facts of an upgrade", func() {
 		Expect(staged()).To(BeZero())
 		var channels []channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames("daq_time", "ai_0")).
+			Where(channel.MatchHandles("daq_time", "ai_0")).
 			Entries(&channels).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(channels).To(HaveExactElements(SatisfyAll(
 			HaveField("RawKey", data.Key()),
-			HaveField("Name", "ai_0"),
+			HaveField("Handle", "ai_0"),
 			HaveField("DataType", telem.Float32T),
 		)))
 	},

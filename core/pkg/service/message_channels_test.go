@@ -113,7 +113,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 	createVirtual := func(ctx context.Context, dt telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: dt,
 			Virtual:  true,
 		}
@@ -187,10 +187,10 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(bound).To(HaveLen(2))
 		first := retrieve(ctx, bound[0].Channel)
 		second := retrieve(ctx, bound[1].Channel)
-		Expect(first.Name).To(Equal("Plant_1_oven_temp"))
+		Expect(first.Handle).To(Equal("plant_1_oven_temp"))
 		Expect(first.DataType).To(Equal(telem.Float64T))
 		Expect(first.Virtual).To(BeFalse())
-		Expect(second.Name).To(Equal("Plant_1_oven_mode"))
+		Expect(second.Handle).To(Equal("plant_1_oven_mode"))
 		Expect(second.DataType).To(Equal(telem.StringT))
 		Expect(second.Virtual).To(BeFalse())
 	})
@@ -318,7 +318,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			config func(ctx SpecContext, ic icd.Key, m icd.ReadMessage) any,
 		) {
 			held := channel.Channel{
-				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,
+				Handle: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,
 			}
 			tank := icd.ICD{
 				Key:  uuid.New(),
@@ -402,7 +402,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		"read through a scale", func(ctx SpecContext) {
 		volts := MustSucceed(scaletestutil.Create(ctx, db, layer.Scale, ""))
 		held := channel.Channel{
-			Name: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
+			Handle: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &held)
@@ -531,13 +531,13 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		}, &stored)
 		read, ok := stored.Entries[0].Variant.(mqtt.PlainReadEntry)
 		Expect(ok).To(BeTrue())
-		Expect(retrieve(ctx, read.Messages[0].Bindings[0].Channel).Name).To(
-			Equal("Site_line_1_temp"),
+		Expect(retrieve(ctx, read.Messages[0].Bindings[0].Channel).Handle).To(
+			Equal("site_line_1_temp"),
 		)
 		flow, ok := stored.Entries[1].Variant.(mqtt.SparkplugReadEntry)
 		Expect(ok).To(BeTrue())
 		ch := retrieve(ctx, flow.Channel)
-		Expect(ch.Name).To(Equal("Site_plant_edge_flow"))
+		Expect(ch.Handle).To(Equal("site_plant_edge_flow"))
 		Expect(ch.DataType).To(Equal(telem.Int32T))
 	})
 
@@ -546,7 +546,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			"names a decimal",
 		func(ctx SpecContext, named *telem.DataType, expected telem.DataType) {
 			held := channel.Channel{
-				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,
+				Handle: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &held)
@@ -594,7 +594,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
 			return err
-		})).To(MatchError("config.entries.0.channel: channel " + held.Name +
+		})).To(MatchError("config.entries.0.channel: channel " + held.Handle +
 			" holds boolean, but tag flow needs float64. Pick another channel or Create " +
 			"channel, then deploy the task."))
 		held.DataType = telem.BooleanT
@@ -606,7 +606,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			"its type",
 		func(ctx SpecContext) {
 			held := channel.Channel{
-				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
+				Handle: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
 			}
 			// payload returns a payload of one integer field, temp, that the ICD
 			// scales.
@@ -712,16 +712,16 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(lo.Map(sent.Message.Bindings, func(b icd.WriteBinding, _ int) string {
 			bound, ok := b.Variant.(icd.ChannelWriteBinding)
 			Expect(ok).To(BeTrue())
-			return retrieve(ctx, bound.Channel).Name
+			return retrieve(ctx, bound.Channel).Handle
 		})).To(Equal([]string{
-			"Site_line_2_temp_cmd", "Site_line_2_mode_cmd", "Site_line_2_text_cmd",
+			"site_line_2_temp_cmd", "site_line_2_mode_cmd", "site_line_2_text_cmd",
 		}))
 		speed, ok := stored.Targets[1].Variant.(mqtt.SparkplugWriteTarget)
 		Expect(ok).To(BeTrue())
 		command, ok := speed.Command.Variant.(mqtt.ChannelWriteCommand)
 		Expect(ok).To(BeTrue())
 		ch := retrieve(ctx, command.Channel)
-		Expect(ch.Name).To(Equal("pump_speed"))
+		Expect(ch.Handle).To(Equal("pump_speed"))
 		Expect(ch.DataType).To(Equal(telem.Float32T))
 	})
 
@@ -729,7 +729,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		ctx SpecContext,
 	) {
 		shared := channel.Channel{
-			Name: "line_set", DataType: telem.Float64T, Virtual: true,
+			Handle: "line_set", DataType: telem.Float64T, Virtual: true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &shared)
@@ -833,7 +833,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 	It("Should make the command channel of a tag of an edge node", func(
 		ctx SpecContext,
 	) {
-		source := channel.Channel{Name: "tank_level", DataType: telem.Float32T}
+		source := channel.Channel{Handle: "tank_level", DataType: telem.Float32T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &source)
 		})).To(Succeed())
@@ -861,7 +861,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		command, ok := stored.Tags[1].Command.Variant.(mqtt.ChannelEdgeCommand)
 		Expect(ok).To(BeTrue())
 		ch := retrieve(ctx, command.Channel)
-		Expect(ch.Name).To(Equal("level_setpoint"))
+		Expect(ch.Handle).To(Equal("level_setpoint"))
 		Expect(ch.DataType).To(Equal(telem.Float32T))
 	})
 
@@ -955,8 +955,8 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			) channel.Key {
 				return ep.Messages[0].Bindings[0].Channel
 			})
-			Expect(retrieve(ctx, keys[0]).Name).To(Equal("Weather_API_units_3_temp"))
-			Expect(retrieve(ctx, keys[1]).Name).To(Equal("Weather_API_temp"))
+			Expect(retrieve(ctx, keys[0]).Handle).To(Equal("weather_api_units_3_temp"))
+			Expect(retrieve(ctx, keys[1]).Handle).To(Equal("weather_api_temp"))
 			Expect(keys[2]).To(BeZero())
 		})
 
@@ -990,11 +990,11 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 				) string {
 					bound, ok := b.Variant.(icd.ChannelWriteBinding)
 					Expect(ok).To(BeTrue())
-					return retrieve(ctx, bound.Channel).Name
+					return retrieve(ctx, bound.Channel).Handle
 				})).To(Equal([]string{
-					"Weather_API_setpoint_temp_cmd",
-					"Weather_API_setpoint_mode_cmd",
-					"Weather_API_setpoint_text_cmd",
+					"weather_api_setpoint_temp_cmd",
+					"weather_api_setpoint_mode_cmd",
+					"weather_api_setpoint_text_cmd",
 				}))
 			},
 		)

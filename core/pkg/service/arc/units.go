@@ -541,7 +541,10 @@ func (s *Service) movedUnits(
 		now, _ := channel.UnitOf(c, after)
 		if c.Units[was] != c.Units[now] {
 			changes = append(changes, channel.ProgramChange{Message: fmt.Sprintf(
-				"takes %s in %s, not in %s", c.Name, c.Units[now], c.Units[was],
+				"takes %s in %s, not in %s",
+				channel.DisplayName(c),
+				c.Units[now],
+				c.Units[was],
 			)})
 		}
 	}

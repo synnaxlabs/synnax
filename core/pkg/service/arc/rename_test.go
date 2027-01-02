@@ -39,7 +39,7 @@ var _ = Describe("LSP Rename", func() {
 	) (*lsp.Server, uri.URI, channel.Channel) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     "lsp_rename_ch",
+			Handle:   "lsp_rename_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -106,7 +106,7 @@ var _ = Describe("LSP Rename", func() {
 
 	It("Should reject rename on built-in channels", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Name:     "lsp_rename_internal",
+			Handle:   "lsp_rename_internal",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -134,6 +134,6 @@ var _ = Describe("LSP Rename", func() {
 		Expect(channelSvc.NewRetrieve().
 			Where(channel.MatchKeys(ch.Key())).
 			Entry(&original).Exec(ctx, db)).To(Succeed())
-		Expect(original.Name).To(Equal("lsp_rename_internal"))
+		Expect(original.Handle).To(Equal("lsp_rename_internal"))
 	})
 })

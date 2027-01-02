@@ -37,7 +37,7 @@ var _ = Describe("Check: a denial on a channel that the subject cannot see", fun
 		secret, middle = createVirtual(ctx), createVirtual(ctx)
 		reads := calculation.Calculation{
 			Output:     middle.Key(),
-			Expression: "return " + secret.Name,
+			Expression: "return " + secret.Handle,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &reads)
@@ -67,7 +67,7 @@ var _ = Describe("Check: a denial on a channel that the subject cannot see", fun
 		return SatisfyAll(
 			MatchError(access.ErrDenied),
 			Not(MatchError(ContainSubstring(strconv.Itoa(int(secret.Key()))))),
-			Not(MatchError(ContainSubstring(secret.Name))),
+			Not(MatchError(ContainSubstring(secret.Handle))),
 		)
 	}
 
@@ -77,7 +77,7 @@ var _ = Describe("Check: a denial on a channel that the subject cannot see", fun
 			Calculations: []apicalculation.Input{{
 				Calculation: calculation.Calculation{
 					Output:     visibleOutput(ctx).Key(),
-					Expression: "return " + middle.Name,
+					Expression: "return " + middle.Handle,
 				},
 			}},
 		})).Error().To(hidesSecret())
@@ -97,7 +97,7 @@ var _ = Describe("Check: a denial on a channel that the subject cannot see", fun
 			Actions: []calculation.Action{
 				calculation.NewSetExpressionAction(
 					calculation.SetExpressionPayload{
-						Expression: "return " + middle.Name,
+						Expression: "return " + middle.Handle,
 					},
 				),
 			},
@@ -108,7 +108,7 @@ var _ = Describe("Check: a denial on a channel that the subject cannot see", fun
 		"calculation that reads it", func(ctx SpecContext) {
 		c := calculation.Calculation{
 			Output:     visibleOutput(ctx).Key(),
-			Expression: "return " + secret.Name,
+			Expression: "return " + secret.Handle,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -131,7 +131,7 @@ var _ = Describe("Check: a write on a calculation with a hidden output", func() 
 		in, out = createVirtual(ctx), createVirtual(ctx)
 		c = calculation.Calculation{
 			Output:     out.Key(),
-			Expression: "return " + in.Name,
+			Expression: "return " + in.Handle,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -154,7 +154,7 @@ var _ = Describe("Check: a write on a calculation with a hidden output", func() 
 		return Or(BeNil(), SatisfyAll(
 			MatchError(access.ErrDenied),
 			Not(MatchError(ContainSubstring(strconv.Itoa(int(out.Key()))))),
-			Not(MatchError(ContainSubstring(out.Name))),
+			Not(MatchError(ContainSubstring(out.Handle))),
 		))
 	}
 
@@ -181,7 +181,10 @@ var _ = Describe("Check: an edit that leaves a read of a hidden channel", func()
 	It("Should refuse a dispatch of the operations with a denial that hides the "+
 		"channel, and keep the operations", func(ctx SpecContext) {
 		in, out := createVirtual(ctx), createVirtual(ctx)
-		c := calculation.Calculation{Output: out.Key(), Expression: "return " + in.Name}
+		c := calculation.Calculation{
+			Output:     out.Key(),
+			Expression: "return " + in.Handle,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())
@@ -209,7 +212,7 @@ var _ = Describe("Check: an edit that leaves a read of a hidden channel", func()
 		})).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			Not(MatchError(ContainSubstring(strconv.Itoa(int(in.Key()))))),
-			Not(MatchError(ContainSubstring(in.Name))),
+			Not(MatchError(ContainSubstring(in.Handle))),
 		))
 		var stored calculation.Calculation
 		Expect(svc.Calculation.NewRetrieve().

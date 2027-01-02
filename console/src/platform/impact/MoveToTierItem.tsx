@@ -28,7 +28,13 @@ const keysOf = (ids: resource.ID[], type: resource.Type): string[] =>
 
 const channelToMovable = (ch: channel.Channel): Movable[] =>
   ch.group == null && !ch.builtin
-    ? [{ id: channel.resourceID(ch.key), name: ch.name, tier: ch.project ?? null }]
+    ? [
+        {
+          id: channel.resourceID(ch.key),
+          name: channel.displayName(ch),
+          tier: ch.project ?? null,
+        },
+      ]
     : [];
 
 const groupToMovable = ({ key, name, scope, parent }: group.Group): Movable[] => {

@@ -244,7 +244,7 @@ func (m importMove) replace(
 		p.key, err = m.calculations.NewWriter(tx).CreateTimeOf(
 			ctx,
 			p.source.Key,
-			channel.Channel{Name: p.place.Name, Group: p.place.Group},
+			channel.Channel{Handle: p.place.Handle, Group: p.place.Group},
 		)
 		if err == nil {
 			err = m.warnShared(ctx, tx, clock, p.source)
@@ -320,7 +320,7 @@ func (m importMove) label(clock channel.RetiredClock) string {
 	if !allowsOf(m.opts)(access.ActionRetrieve, channel.ResourceID(clock.Key)) {
 		return fmt.Sprintf("with key %d", clock.Key)
 	}
-	return "`" + indexChannel(clock).Name + "`"
+	return "`" + indexChannel(clock).Handle + "`"
 }
 
 // importPlan is what an import does with a link that reads a removed index.
@@ -379,7 +379,7 @@ func (i indexImport) plan(
 	// A folder that is gone leaves the channel beside the first user. The source can
 	// change with a new sample, and the plan of the import holds this path.
 	for _, at := range []string{
-		clock.Path, sibling(ch.Users[0].Path, indexChannel(clock).Name),
+		clock.Path, sibling(ch.Users[0].Path, indexChannel(clock).Handle),
 	} {
 		if p.place, ok, err = i.channels.VacantPlace(ctx, snap, at); err != nil {
 			return importPlan{}, err
@@ -388,7 +388,7 @@ func (i indexImport) plan(
 			break
 		}
 	}
-	made := channel.Channel{Name: p.place.Name, Group: p.place.Group}
+	made := channel.Channel{Handle: p.place.Handle, Group: p.place.Group}
 	if p.path, err = visiblePath(ctx, snap, made, readable); err != nil {
 		return importPlan{}, err
 	}

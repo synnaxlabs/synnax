@@ -784,11 +784,11 @@ void Scanner::on_signal(
     const synnax::channel::Channel &ch,
     const x::telem::Series &series
 ) {
-    if (ch.name == synnax::ethercat::master::SET_CHANNEL)
+    if (ch.handle == synnax::ethercat::master::SET_CHANNEL)
         each_set<MasterResource>(series, [this](const auto &m) {
             this->masters.on_set(m);
         });
-    else if (ch.name == synnax::ethercat::slave::SET_CHANNEL)
+    else if (ch.handle == synnax::ethercat::slave::SET_CHANNEL)
         each_set<SlaveResource>(series, [this](const SlaveResource &s) {
             const auto before = this->slaves.get(this->slave_store.match_key(s));
             this->slaves.on_set(s);
@@ -797,14 +797,14 @@ void Scanner::on_signal(
             const bool was_disabled = before.has_value() && before->disabled;
             if (s.disabled != was_disabled) this->set_enabled_status(s);
         });
-    else if (ch.name == synnax::ethercat::master::DELETE_CHANNEL)
+    else if (ch.handle == synnax::ethercat::master::DELETE_CHANNEL)
         for (const auto &key: series.uuids())
             this->masters.on_delete(key);
-    else if (ch.name == synnax::ethercat::slave::DELETE_CHANNEL)
+    else if (ch.handle == synnax::ethercat::slave::DELETE_CHANNEL)
         for (const auto &key: series.uuids())
             this->slaves.on_delete(key);
     else
-        throw std::invalid_argument("unknown EtherCAT signal channel " + ch.name);
+        throw std::invalid_argument("unknown EtherCAT signal channel " + ch.handle);
 }
 
 void Scanner::set_enabled_status(const SlaveResource &s) const {

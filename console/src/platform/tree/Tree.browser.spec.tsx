@@ -42,6 +42,7 @@ import {
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Access } from "@/platform/access";
+import { Channel } from "@/platform/channel";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
@@ -594,11 +595,7 @@ describe("Tree.Tree", () => {
         { parents: [group.resourceID(groupKey)] },
         Tree.toResource("group"),
       ),
-      Tree.createSource(
-        c.channels,
-        { where: { groups: [groupKey] } },
-        Tree.toResource("channel"),
-      ),
+      Channel.createTreeSource(c, { where: { groups: [groupKey] } }),
     ];
 
     beforeAll(async () => {

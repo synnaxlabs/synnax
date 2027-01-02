@@ -1713,7 +1713,7 @@ protected:
     /// @brief sends the set signal of s to the scanner.
     void signal_set(const SlaveResource &s) const {
         this->scanner->on_signal(
-            synnax::channel::Channel{.name = synnax::ethercat::slave::SET_CHANNEL},
+            synnax::channel::Channel{.handle = synnax::ethercat::slave::SET_CHANNEL},
             x::telem::Series(s.to_json().dump())
         );
     }
@@ -1725,7 +1725,7 @@ protected:
         x::telem::Series series(x::telem::UUID_T, 1);
         series.write(key.data(), 1);
         this->scanner->on_signal(
-            synnax::channel::Channel{.name = synnax::ethercat::slave::DELETE_CHANNEL},
+            synnax::channel::Channel{.handle = synnax::ethercat::slave::DELETE_CHANNEL},
             series
         );
     }
@@ -1828,7 +1828,7 @@ TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfAnEditedSlave) {
 TEST_F(EtherCATScanSignalTest, ThrowsOnAnUnknownSignalChannel) {
     EXPECT_THROW(
         this->scanner->on_signal(
-            synnax::channel::Channel{.name = "sy_ni_device_set"},
+            synnax::channel::Channel{.handle = "sy_ni_device_set"},
             x::telem::Series(std::string("{}"))
         ),
         std::invalid_argument

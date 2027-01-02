@@ -129,14 +129,14 @@ const createChannel = async (container: group.Group): Promise<channel.Channel> =
     group: container.key,
   });
 
-/** Creates a program whose text names the channel at the path of names. */
-const createProgram = async (...names: string[]): Promise<arc.Arc> =>
+/** Creates a program whose text names the channel at the path of handles. */
+const createProgram = async (...handles: string[]): Promise<arc.Arc> =>
   await client.arcs.create({
     name: uniqueName("program"),
     type: "automation",
     source: {
       mode: "text",
-      text: { raw: `func a() f64 {\n    return ${names.join(".")}\n}` },
+      text: { raw: `func a() f64 {\n    return ${handles.join(".")}\n}` },
     },
   });
 
@@ -356,7 +356,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     const container = await createContainer();
     const a = await createChannel(container);
     const b = await createChannel(container);
-    await createProgram(container.name, a.name);
+    await createProgram(container.handle, a.handle);
     await renderChannels(container);
     const editable = await groupSelection(a.name, b.name);
     const name = uniqueName("grp");
@@ -383,7 +383,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     });
     const a = await createChannel(inner);
     const b = await createChannel(inner);
-    await createProgram(container.name, outer.name, inner.name, a.name);
+    await createProgram(container.handle, outer.handle, inner.handle, a.handle);
     await renderChannels(container);
     await findTreeRow(outer.name);
     expandTreeRow(outer.name);
@@ -439,8 +439,8 @@ describe("useCreateFromSelection in the channel tree", () => {
     });
     const inSub = await createChannel(sub);
     const ch = await createChannel(container);
-    await createProgram(container.name, sub.name, inSub.name);
-    await createProgram(container.name, ch.name);
+    await createProgram(container.handle, sub.handle, inSub.handle);
+    await createProgram(container.handle, ch.handle);
     await renderChannels(container);
     fireEvent.click(await findTreeRow(sub.name));
     const chRow = await findTreeRow(ch.name);

@@ -73,7 +73,7 @@ var _ = Describe("Text holder", func() {
 	createData := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		return createChannel(ctx, channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -85,7 +85,7 @@ var _ = Describe("Text holder", func() {
 	) (calculation.Calculation, error) {
 		c := calculation.Calculation{Expression: expression}
 		_, err := svc.NewWriter(tx).
-			CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+			CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
 		return c, err
 	}
 	create := func(ctx SpecContext, expression string) calculation.Calculation {
@@ -111,14 +111,14 @@ var _ = Describe("Text holder", func() {
 	Describe("TextWritten", func() {
 		It("Should list every calculation for a zero stamp", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			Expect(written(ctx, 0)).To(ContainElement(c.Key))
 		})
 
 		It("Should list a calculation after its create", func(ctx SpecContext) {
 			data := createData(ctx)
 			since := stamp(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
 		})
 
@@ -126,12 +126,12 @@ var _ = Describe("Text holder", func() {
 			ctx SpecContext,
 		) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).Apply(ctx, c.Key,
 					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-						Expression: "return " + data.Name + " * 2",
+						Expression: "return " + data.Handle + " * 2",
 					}),
 				)
 				return err
@@ -141,7 +141,7 @@ var _ = Describe("Text holder", func() {
 
 		It("Should list a calculation after its delete", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, c.Key)
@@ -153,7 +153,7 @@ var _ = Describe("Text holder", func() {
 			ctx SpecContext,
 		) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Delete(ctx, c.Output, false)
@@ -165,13 +165,13 @@ var _ = Describe("Text holder", func() {
 			func(ctx SpecContext) {
 				Expect(channels.Heal(ctx)).To(Succeed())
 				data := createData(ctx)
-				c := create(ctx, "return "+data.Name)
+				c := create(ctx, "return "+data.Handle)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channels.NewWriter(tx).Delete(ctx, data.Key(), false)
 				})).To(Succeed())
 				since := stamp(ctx)
 				live := createChannel(ctx, channel.Channel{
-					Name:     data.Name,
+					Handle:   data.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				})
@@ -184,7 +184,7 @@ var _ = Describe("Text holder", func() {
 				Expect(healed.Reads).To(Equal([]channel.Key{live.Key()}))
 				text, ok := MustSucceed2(svc.ReadText(ctx, db, c.Key))
 				Expect(ok).To(BeTrue())
-				Expect(text.Source).To(Equal("return " + data.Name))
+				Expect(text.Source).To(Equal("return " + data.Handle))
 			},
 		)
 
@@ -219,14 +219,14 @@ var _ = Describe("Text holder", func() {
 			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
 		})
 
-		It("Should list nothing after a rename of its output or a create of a "+
+		It("Should list nothing after a new handle of its output or a create of a "+
 			"channel", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).
-					Rename(ctx, c.Output, UniqueChannelName(), false)
+					ChangeHandle(ctx, c.Output, UniqueChannelName(), false)
 			})).To(Succeed())
 			createData(ctx)
 			Expect(written(ctx, since)).To(BeEmpty())
@@ -237,7 +237,7 @@ var _ = Describe("Text holder", func() {
 				data := createData(ctx)
 				since := stamp(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					c, err := createCalculation(ctx, tx, "return "+data.Name)
+					c, err := createCalculation(ctx, tx, "return "+data.Handle)
 					if err != nil {
 						return err
 					}
@@ -261,7 +261,7 @@ var _ = Describe("Text holder", func() {
 				if c, err = createCalculation(
 					ctx,
 					tx,
-					"return "+data.Name,
+					"return "+data.Handle,
 				); err != nil {
 					return err
 				}
@@ -283,7 +283,7 @@ var _ = Describe("Text holder", func() {
 			ctx SpecContext,
 		) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			Expect(svc.KeptChannels(ctx, db, c.Key)).
 				To(Equal([]channel.Key{data.Key()}))
 		})
@@ -297,10 +297,10 @@ var _ = Describe("Text holder", func() {
 	Describe("ReadText", func() {
 		It("Should return the expression of a calculation", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			got, ok := MustSucceed2(svc.ReadText(ctx, db, c.Key))
 			Expect(ok).To(BeTrue())
-			Expect(got.Source).To(Equal("return " + data.Name))
+			Expect(got.Source).To(Equal("return " + data.Handle))
 		})
 
 		It("Should hold no text for a calculation that does not exist", func(
@@ -328,44 +328,44 @@ var _ = Describe("Text holder", func() {
 
 		It("Should bind a channel on the first line", func(ctx SpecContext) {
 			data := createData(ctx)
-			src := "return " + data.Name
+			src := "return " + data.Handle
 			c := create(ctx, src)
 			scopeAt, parsed := MustSucceed2(
 				svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, src),
 			)
 			Expect(parsed).To(BeTrue())
-			sym := MustSucceed(scopeAt(1, 7).Resolve(ctx, data.Name))
+			sym := MustSucceed(scopeAt(1, 7).Resolve(ctx, data.Handle))
 			Expect(sym.Kind).To(Equal(symbol.KindChannel))
 		})
 
 		It("Should give the scopes of an expression that returns no value, where a "+
 			"local variable binds", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
-			src := data.Name + " := 1.0\n" + data.Name + " + 1"
+			c := create(ctx, "return "+data.Handle)
+			src := data.Handle + " := 1.0\n" + data.Handle + " + 1"
 			scopeAt, parsed := MustSucceed2(
 				svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, src),
 			)
 			Expect(parsed).To(BeTrue())
-			sym := MustSucceed(scopeAt(2, 0).Resolve(ctx, data.Name))
+			sym := MustSucceed(scopeAt(2, 0).Resolve(ctx, data.Handle))
 			Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
 		})
 
 		It("Should bind channels at the root, and record each lookup, for an "+
 			"expression that does not parse", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			lookups := &resolver.Lookups{}
 			scopeAt, parsed := MustSucceed2(
 				svc.AnalyzeText(ctx, db, lookups, c.Key, "return ("),
 			)
 			Expect(parsed).To(BeFalse())
-			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Name))
+			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Handle))
 			Expect(sym.Kind).To(Equal(symbol.KindChannel))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).
-					Rename(ctx, data.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, data.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
@@ -374,10 +374,10 @@ var _ = Describe("Text holder", func() {
 			"that does not parse",
 			func(ctx SpecContext) {
 				data := createData(ctx)
-				c := create(ctx, "return "+data.Name)
+				c := create(ctx, "return "+data.Handle)
 				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
 				folder := group.Group{
-					Name:  "rig " + UniqueChannelName(),
+					Name:  UniqueChannelName(),
 					Scope: resource.TypeChannel,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -390,7 +390,7 @@ var _ = Describe("Text holder", func() {
 					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, "return ("),
 				)
 				Expect(parsed).To(BeFalse())
-				path := folder.Name + "." + data.Name
+				path := folder.Name + "." + data.Handle
 				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, path)).ID).
 					To(Equal(int(data.Key())))
 			},
@@ -399,10 +399,10 @@ var _ = Describe("Text holder", func() {
 		It("Should record the path of a quoted name, for an expression that parses",
 			func(ctx SpecContext) {
 				data := createData(ctx)
-				c := create(ctx, "return "+data.Name)
+				c := create(ctx, "return "+data.Handle)
 				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
 				folder := group.Group{
-					Name:  "rig " + UniqueChannelName(),
+					Name:  UniqueChannelName(),
 					Scope: resource.TypeChannel,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -411,7 +411,7 @@ var _ = Describe("Text holder", func() {
 					}
 					return channels.NewWriter(tx).SetGroup(ctx, &folder.Key, data.Key())
 				})).To(Succeed())
-				path := folder.Name + "." + data.Name
+				path := folder.Name + "." + data.Handle
 				lookups := &resolver.Lookups{}
 				scopeAt, parsed := MustSucceed2(
 					svc.AnalyzeText(ctx, db, lookups, c.Key, "return '"+path+"'"),
@@ -422,7 +422,7 @@ var _ = Describe("Text holder", func() {
 				Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return groups.NewWriter(tx).
-						Rename(ctx, folder.Key, "rig "+UniqueChannelName())
+						ChangeHandle(ctx, folder.Key, UniqueChannelName())
 				})).To(Succeed())
 				Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 			})
@@ -462,28 +462,28 @@ var _ = Describe("Text holder", func() {
 		) {
 			data := createData(ctx)
 			other := createChannel(ctx, channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			})
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			Expect(output(ctx, c).DataType).To(Equal(telem.Float32T))
 			Expect(edit(ctx, c.Key, text.Edit{
 				Start: 7,
-				End:   7 + len(data.Name),
-				Text:  other.Name,
+				End:   7 + len(data.Handle),
+				Text:  other.Handle,
 			})).To(Succeed())
-			Expect(expression(ctx, c.Key)).To(Equal("return " + other.Name))
+			Expect(expression(ctx, c.Key)).To(Equal("return " + other.Handle))
 			Expect(output(ctx, c).DataType).To(Equal(telem.Float64T))
 		})
 
 		It("Should write an expression that does not compile, and keep the type of "+
 			"the output", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			Expect(edit(ctx, c.Key, text.Edit{
 				Start: 7,
-				End:   7 + len(data.Name),
+				End:   7 + len(data.Handle),
 				Text:  "no_such_channel",
 			})).To(Succeed())
 			Expect(expression(ctx, c.Key)).To(Equal("return no_such_channel"))
@@ -492,7 +492,7 @@ var _ = Describe("Text holder", func() {
 
 		It("Should move the text stamp", func(ctx SpecContext) {
 			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
+			c := create(ctx, "return "+data.Handle)
 			since := stamp(ctx)
 			Expect(edit(ctx, c.Key, text.Edit{Start: 0, End: 0, Text: " "})).
 				To(Succeed())
@@ -503,13 +503,13 @@ var _ = Describe("Text holder", func() {
 			ctx SpecContext,
 		) {
 			data := createData(ctx)
-			src := "return " + data.Name
+			src := "return " + data.Handle
 			a := create(ctx, src)
-			b := create(ctx, "return "+output(ctx, a).Name)
+			b := create(ctx, "return "+output(ctx, a).Handle)
 			Expect(edit(ctx, a.Key, text.Edit{
 				Start: 7,
 				End:   len(src),
-				Text:  output(ctx, b).Name,
+				Text:  output(ctx, b).Handle,
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("would read each other")),

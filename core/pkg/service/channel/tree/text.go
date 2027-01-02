@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -305,8 +306,7 @@ func (s *Service) planSource(
 	if err != nil {
 		return holderText{}, false, err
 	}
-	var refused []text.Reference
-	if ht.edits, refused, err = s.editPaths(
+	if ht.edits, err = s.editPaths(
 		ctx,
 		snap,
 		ht.lookups,
@@ -329,18 +329,14 @@ func (s *Service) planSource(
 	if err != nil {
 		return holderText{}, false, err
 	}
-	ht.notes = notesOf(len(refused) > 0, !parsed, rebinds)
+	ht.notes = notesOf(!parsed, rebinds)
 	return ht, true, nil
 }
 
-// notesOf returns the notes, in order, of a text with a path that no edit can keep
-// (split), a text that does not parse (unparsed), and a text with a bare name that
-// binds to another channel after the change (rebinds).
-func notesOf(split, unparsed, rebinds bool) []impact.Note {
+// notesOf returns the notes, in order, of a text that does not parse (unparsed), and of
+// a text with a bare name that binds to another channel after the change (rebinds).
+func notesOf(unparsed, rebinds bool) []impact.Note {
 	notes := make(set.Set[impact.Note])
-	if split {
-		notes.Add(impact.NoteFormatSplit)
-	}
 	if unparsed {
 		notes.Add(impact.NoteUnparsed)
 	}
@@ -351,8 +347,7 @@ func notesOf(split, unparsed, rebinds bool) []impact.Note {
 }
 
 // editPaths returns the edits that keep each path of src, the text of the record id, on
-// its channel after c, and the paths that it cannot edit. It leaves the channels of
-// misread alone.
+// its channel after c. It leaves the channels of misread alone.
 func (s *Service) editPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -362,12 +357,12 @@ func (s *Service) editPaths(
 	scopeAt func(line, column int) *symbol.Symbol,
 	parsed bool,
 	src string,
-) ([]text.Edit, []text.Reference, error) {
+) ([]text.Edit, error) {
 	misread, err := s.misread(ctx, snap, lookups, c, id, scopeAt, src)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return text.EditPaths(
+	edits, refused, err := text.EditPaths(
 		ctx,
 		src,
 		parser.Config{},
@@ -380,6 +375,16 @@ func (s *Service) editPaths(
 			return c.to(ref, ch)
 		},
 	)
+	if err != nil {
+		return nil, err
+	}
+	// A handle holds no quote, so a format string can hold each path.
+	if len(refused) > 0 {
+		return nil, errors.Newf(
+			"the text of %s cannot hold the new path of %s", id, refused[0].Name,
+		)
+	}
+	return edits, nil
 }
 
 // readersOf returns the project of the record that holds t before and after c, as snap
@@ -410,7 +415,7 @@ func (s *Service) readersOf(
 		return readers{}, err
 	}
 	for _, p := range paths {
-		if to, ok := c.above(p.Folders, p.Name); ok {
+		if to, ok := c.above(p.Folders, p.Handle); ok {
 			r.after = to.project
 		}
 	}

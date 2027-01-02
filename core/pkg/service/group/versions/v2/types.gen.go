@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for a group, represented as a UUID.
 type Key = v1.Key
@@ -48,7 +48,7 @@ func (g Group) Validate() error {
 	v := validate.New()
 	v.Ternaryf("scope", !g.Scope.IsValid(), "invalid scope: %v", g.Scope)
 	v.MaxLength("handle", g.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(g.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(g.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", g.Name)
 	if g.Parent != nil {
 		v.Exec(func() error { return validate.PathedError(g.Parent.Validate(), "parent") })

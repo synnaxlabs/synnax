@@ -141,7 +141,7 @@ var _ = Describe("View", func() {
 					s := view.View{Variant: view.ChannelView{
 						Base: view.Base{Name: "Pressures"},
 						Where: &channel.Where{
-							Name:    &filter.String{Contains: new("pt")},
+							Handle:  &filter.String{Contains: new("pt")},
 							Virtual: new(false),
 						},
 						Sort:     view.ChannelSortLargest,
@@ -167,12 +167,12 @@ var _ = Describe("View", func() {
 					"with an invalid regex",
 					view.ChannelView{
 						Where: &channel.Where{
-							Name: &filter.String{Regex: new("(")},
+							Handle: &filter.String{Regex: new("(")},
 						},
 						Sort:     view.ChannelSortName,
 						Grouping: view.ChannelGroupingFolder,
 					},
-					"where.name.regex: error parsing regexp: missing closing )",
+					"where.handle.regex: error parsing regexp: missing closing )",
 				),
 				Entry(
 					"with a filter that has no operator",

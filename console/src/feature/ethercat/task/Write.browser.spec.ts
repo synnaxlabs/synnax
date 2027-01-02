@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  type ethercat,
-  type rack,
-  type Synnax,
-  type task,
-} from "@synnaxlabs/client";
+import type { ethercat, rack, Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -32,6 +26,7 @@ import {
   createRepeatedNamePDOs,
   createUnresolvedWriteChannel,
 } from "@/feature/ethercat/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
@@ -175,8 +170,10 @@ describe("Write", () => {
     const stateKeys = created.config.channels.map(({ stateChannel }) => stateChannel);
     expect(new Set([...cmdKeys, ...stateKeys]).size).toBe(16);
     const cmds = await client.channels.retrieve(cmdKeys);
-    expect(cmds.map(({ name }) => name).sort()).toEqual(
-      outputs.map((_, i) => `${identifier}_Channel_${i + 1}_Output_cmd`).sort(),
+    expect(cmds.map(({ handle }) => handle).sort()).toEqual(
+      outputs
+        .map((_, i) => handleOf(`${identifier}_Channel_${i + 1}_Output_cmd`))
+        .sort(),
     );
   });
 
@@ -281,10 +278,10 @@ describe("Write", () => {
     expect(ch.stateChannel).not.toBe(0);
 
     const cmd = await client.channels.retrieve(ch.cmdChannel);
-    expect(cmd.name).toBe(`${identifier}_Control_cmd`);
+    expect(cmd.handle).toBe(handleOf(`${identifier}_Control_cmd`));
     expect(cmd.dataType.toString()).toBe("uint16");
     const state = await client.channels.retrieve(ch.stateChannel);
-    expect(state.name).toBe(`${identifier}_Control_state`);
+    expect(state.handle).toBe(handleOf(`${identifier}_Control_state`));
   });
 
   it("should save the stop value typed for a selected channel", async () => {
@@ -321,8 +318,8 @@ describe("Write", () => {
       writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
     fireEvent.click(await screen.findByRole("option", { name: /0x7000:01/ }));
-    await pickChannel(await findSectionSelect("Command channel"), cmd.name);
-    await pickChannel(await findSectionSelect("State channel"), state.name);
+    await pickChannel(await findSectionSelect("Command channel"), cmd.handle);
+    await pickChannel(await findSectionSelect("State channel"), state.handle);
     const { config } = await deployDraft(container, draft);
     expect(config.channels[0]).toMatchObject({
       cmdChannel: cmd.key,
@@ -349,9 +346,9 @@ describe("Write", () => {
     const created = await deployDraft(container, draft);
     const [ch] = created.config.channels;
     const cmd = await client.channels.retrieve(ch.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(ch.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   // A custom command name is not reused by name, so it fails on the name it holds.
@@ -446,7 +443,7 @@ describe("Write channel names", () => {
     await renderWrite(
       writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
-    const base = channel.escapeInvalidName(`${identifier}_Control`);
+    const base = handleOf(`${identifier}_Control`);
     const item = await findChannelListItem(`${base}_cmd`);
     expect(within(item).getByText(`${base}_state`)).toBeTruthy();
   });
@@ -501,7 +498,7 @@ describe("Write channel usage", () => {
     const counted = Number(creates.exec(footer.textContent ?? "")?.[1]);
     await deployAndAwaitTask(client, container, draft.key, EtherCAT.Task.WRITE_SCHEMAS);
     const created = await client.channels.retrieve({
-      where: { name: { startsWith: slave.identifier } },
+      where: { handle: { startsWith: slave.identifier } },
     });
     expect(created).toHaveLength(counted);
   });

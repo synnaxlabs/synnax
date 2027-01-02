@@ -1,7 +1,7 @@
 ---
 title: "Find channels"
 description:
-  "Find channels in the Console, or retrieve them in code by name, key, pattern, or
+  "Find channels in the Console, or retrieve them in code by handle, key, pattern, or
   search term."
 ---
 
@@ -29,21 +29,21 @@ to add it to the focused line plot or log, if you can edit it and it can show th
 channel. Otherwise, the page of the channel opens.
 
 To search the open project and Global, click <Icon.Search /> in the toolbar header and
-type part of a name. Click <Icon.TreeView /> to show the results in their folders. Press
-**Escape** in the field to close the search.
+type part of a name or a handle. Click <Icon.TreeView /> to show the results in their
+folders. Press **Escape** in the field to close the search.
 
 <Video id="client/channels/search" label="Filter the channels toolbar by name" />
 
 You can also find a channel from anywhere in the Console. Click <Icon.Search /> at the
 top of the left bar, or press **Ctrl+P** (**Cmd+P** on macOS), to open the
 [search palette](/reference/get-started/ui-overview#search-and-command-palette). Then
-type part of the name. For a channel that a line plot can show, the palette shows its
-newest value and a small plot of its last 2 minutes of data, with the highest and the
-lowest value. It also shows what writes and reads the channel. Press **Enter** to do the
-same as a double-click in the toolbar. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to
-open the channel in a new line plot, [log](/reference/visualize/logs), or
-[video view](/reference/visualize/video). A channel of another project opens in that
-project.
+type part of the name or the handle. For a channel that a line plot can show, the
+palette shows its newest value and a small plot of its last 2 minutes of data, with the
+highest and the lowest value. It also shows what writes and reads the channel. Press
+**Enter** to do the same as a double-click in the toolbar. Press **Ctrl+Enter**
+(**Cmd+Enter** on macOS) to open the channel in a new line plot,
+[log](/reference/visualize/logs), or [video view](/reference/visualize/video). A channel
+of another project opens in that project.
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
@@ -66,7 +66,7 @@ command from the
 Each channel shows the task that writes it, and the device and port that it reads from.
 In the channel explorer, you can:
 
-- Search for a channel by its name, folder, task, device, or port.
+- Search for a channel by its name, handle, folder, task, device, or port.
 - Click **Filter** to filter the channels by folder, data type, or kind.
 - Group the channels by folder, device, or task.
 - Sort the channels by name, or put the largest first to see
@@ -74,8 +74,8 @@ In the channel explorer, you can:
 - Click a channel to open its page.
 - Hold **Shift** or **Ctrl** (**Cmd** on macOS) and click to select more than one
   channel. Press **Ctrl+A** (**Cmd+A** on macOS) to select all of them.
-- Right-click a channel to plot, rename, copy, or delete it, or to download or delete
-  its data. The menu acts on every selected channel.
+- Right-click a channel to plot, rename, copy, or delete it, to change its handle, or to
+  download or delete its data. The menu acts on every selected channel.
 - Right-click the heading of a folder, device, or task to select its channels or to
   download their data.
 
@@ -114,10 +114,12 @@ folder in the [channels toolbar](/reference/channels#channels-in-the-console) an
 
 - **A folder** -> select its checkbox to take every channel in it. A folder with only
   some channels selected shows a line in its checkbox and a count, such as "2 of 16".
-- **A search** -> type part of a name, then press **Enter** to add every match to the
-  selection. `*` stands for any text, so `valve_*_state` finds `valve_12_state`.
-- **A list of names** -> copy the names from a spreadsheet or a script, one on each
-  line, and paste them into the search. The dialog names each one that it does not find.
+- **A search** -> type part of a name or a handle, then press **Enter** to add every
+  match to the selection. `*` stands for any text, so `valve_*_state` finds
+  `valve_12_state`.
+- **A list** -> copy the names or the handles from a spreadsheet or a script, one on
+  each line, and paste them into the search. The dialog shows each one that it does not
+  find.
 - **Lines next to each other** -> select the first, then hold **Shift** and select the
   last.
 
@@ -128,9 +130,9 @@ To check the selection, click **Show selected** below the list.
 ## Retrieve channels in code
 
 A script gets a channel from the Core before it reads or writes its data. Retrieve
-channels by name or key, by a pattern, or by a search term.
+channels by handle or key, by a pattern, or by a search term.
 
-### By name or key
+### By handle or key
 
 <Client.Tabs
   unavailable={{
@@ -141,23 +143,23 @@ channels by name or key, by a pattern, or by a search term.
   <Fragment slot="python">
 
 ```python
-# One channel, by name or by key
+# One channel, by handle or by key
 tank_pressure = client.channels.retrieve("tank_pressure")
 tank_pressure = client.channels.retrieve(tank_pressure.key)
 
-# Many channels, by names or by keys
+# Many channels, by handles or by keys
 channels = client.channels.retrieve(["tank_pressure", "tank_temperature"])
 by_key = client.channels.retrieve([ch.key for ch in channels])
 ```
 
-When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
-the channel of that name at the top level. For a channel in a folder, pass its path,
-such as `engine.tank_pressure`. `retrieve` raises `sy.NotFoundError` when no channel
-matches. If you can see a channel with that name at another path, the error names the
-path. When you pass a list, `retrieve` returns a list and leaves out the channels that
-it does not find. To get one channel for any other filter, pass `one=True`.
+When you pass one handle or key, `retrieve` returns one channel. A handle finds the
+channel of that handle at the top level. For a channel in a folder, pass its path, such
+as `engine.tank_pressure`. `retrieve` raises `sy.NotFoundError` when no channel matches.
+If you can see a channel with that handle at another path, the error names the path.
+When you pass a list, `retrieve` returns a list and leaves out the channels that it does
+not find. To get one channel for any other filter, pass `one=True`.
 
-A list can hold names, paths, and keys. A key never changes, but a name can change.
+A list can hold handles, paths, and keys. A key never changes, but a handle can change.
 Store keys in programs that run for a long time.
 
   </Fragment>
@@ -165,27 +167,27 @@ Store keys in programs that run for a long time.
   <Fragment slot="typescript">
 
 ```typescript
-// One channel, by name or by key
+// One channel, by handle or by key
 const tankPressure = await client.channels.retrieve("tank_pressure");
 const sameChannel = await client.channels.retrieve(tankPressure.key);
 
-// Many channels, by names or by keys
-const names = ["tank_pressure", "tank_temperature"];
-const byName = await client.channels.retrieve(names);
-const byKey = await client.channels.retrieve(byName.map((ch) => ch.key));
+// Many channels, by handles or by keys
+const handles = ["tank_pressure", "tank_temperature"];
+const byHandle = await client.channels.retrieve(handles);
+const byKey = await client.channels.retrieve(byHandle.map((ch) => ch.key));
 ```
 
-When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
-the channel of that name at the top level. For a channel in a folder, pass its path,
-such as `engine.tank_pressure`. `retrieve` throws a `NotFoundError` when no channel
-matches. If you can see a channel with that name at another path, the error names the
-path. When you pass an array, `retrieve` returns an array and leaves out the channels
-that it does not find. To get one channel for any other filter, pass `one: true`.
+When you pass one handle or key, `retrieve` returns one channel. A handle finds the
+channel of that handle at the top level. For a channel in a folder, pass its path, such
+as `engine.tank_pressure`. `retrieve` throws a `NotFoundError` when no channel matches.
+If you can see a channel with that handle at another path, the error names the path.
+When you pass an array, `retrieve` returns an array and leaves out the channels that it
+does not find. To get one channel for any other filter, pass `one: true`.
 
-An array can mix names, paths, and numeric keys. `client.channels.lookUp` takes the same
-array, but throws a `NotFoundError` if any lookup fails. Pass a key as a number: a
-string of digits is a name. For a single result, omit `limit` and `after`. Store keys in
-long-running programs because a rename does not change the key.
+An array can mix handles, paths, and numeric keys. `client.channels.lookUp` takes the
+same array, but throws a `NotFoundError` if any lookup fails. Pass a key as a number: a
+string is always a path. For a single result, omit `limit` and `after`. Store keys in
+long-running programs because a key never changes.
 
   </Fragment>
 
@@ -246,20 +248,20 @@ same `project` for the paths that you pass them.
 
 ### By pattern
 
-A `name` filter selects channels by a pattern in their name. Set one or more operators.
-A channel must match all of them. A plain name, as in the section above, always matches
-exactly.
+A `handle` filter selects channels by a pattern in their handle. Set one or more
+operators. A channel must match all of them. A plain handle, as in the section above,
+always matches exactly.
 
-| Python             | TypeScript        | Matches names that                                                                           |
+| Python             | TypeScript        | Matches handles that                                                                         |
 | ------------------ | ----------------- | -------------------------------------------------------------------------------------------- |
 | `contains`         | `contains`        | Hold the text.                                                                               |
 | `starts_with`      | `startsWith`      | Start with the text.                                                                         |
 | `regex`            | `regex`           | Match the regular expression, in [Go RE2 syntax](https://github.com/google/re2/wiki/Syntax). |
-| `in_`              | `in`              | Equal one of the names in the list.                                                          |
+| `in_`              | `in`              | Equal one of the handles in the list.                                                        |
 | `case_insensitive` | `caseInsensitive` | Set to true, the other operators ignore case.                                                |
 
-A `regex` can match any part of the name, so start it with `^` to match from the start.
-For example, `^tank_` matches `tank_pressure` and `tank_time`, but not
+A `regex` can match any part of the handle, so start it with `^` to match from the
+start. For example, `^tank_` matches `tank_pressure` and `tank_time`, but not
 `ox_tank_pressure`.
 
 <Client.Tabs
@@ -275,11 +277,11 @@ import synnax as sy
 
 # Returns list[sy.Channel]
 tank_channels = client.channels.retrieve(
-    where=sy.channel.Where(name=sy.filter.String(regex="^tank_"))
+    where=sy.channel.Where(handle=sy.filter.String(regex="^tank_"))
 )
 pressures = client.channels.retrieve(
     where=sy.channel.Where(
-        name=sy.filter.String(contains="pressure", case_insensitive=True)
+        handle=sy.filter.String(contains="pressure", case_insensitive=True)
     )
 )
 ```
@@ -291,10 +293,10 @@ pressures = client.channels.retrieve(
 ```typescript
 // Returns Channel[]
 const tankChannels = await client.channels.retrieve({
-  where: { name: { regex: "^tank_" } },
+  where: { handle: { regex: "^tank_" } },
 });
 const pressures = await client.channels.retrieve({
-  where: { name: { contains: "pressure", caseInsensitive: true } },
+  where: { handle: { contains: "pressure", caseInsensitive: true } },
 });
 ```
 
@@ -304,8 +306,8 @@ const pressures = await client.channels.retrieve({
 
 ### By search term
 
-Both clients search channel names and descriptions. A match in the name ranks higher.
-You can also filter channels by their properties.
+Both clients search the names, handles, and descriptions of channels. A match in the
+handle ranks first. You can also filter channels by their properties.
 
 <Client.Tabs
   unavailable={{
@@ -337,10 +339,10 @@ To read past the first page, sort with `order` and pass the position of the last
 as `after`:
 
 ```python
-order = sy.channel.Order(field="name")
+order = sy.channel.Order(field="handle")
 page = client.channels.retrieve(order=order, limit=100)
 last = page[-1]
-after = sy.channel.Cursor(key=last.key, name=last.name)
+after = sy.channel.Cursor(key=last.key, handle=last.handle)
 next_page = client.channels.retrieve(order=order, after=after, limit=100)
 ```
 
@@ -367,15 +369,15 @@ const floats = await client.channels.retrieve({
 const calculated = await client.channels.retrieve({ calculated: true });
 ```
 
-| Filter       | Returns channels that                      |
-| ------------ | ------------------------------------------ |
-| `searchTerm` | Match the term in the name or description. |
-| `where`      | Match the filter.                          |
-| `limit`      | Are in the first `limit` results.          |
-| `order`      | Sort by this field.                        |
-| `after`      | Come after this position in the order.     |
+| Filter       | Returns channels that                               |
+| ------------ | --------------------------------------------------- |
+| `searchTerm` | Match the term in the name, handle, or description. |
+| `where`      | Match the filter.                                   |
+| `limit`      | Are in the first `limit` results.                   |
+| `order`      | Sort by this field.                                 |
+| `after`      | Come after this position in the order.              |
 
-A `where` filter can match `key`, `name`, `dataType`, `virtual`, `calculated`,
+A `where` filter can match `key`, `handle`, `dataType`, `virtual`, `calculated`,
 `builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, `grouped`, and `projects`.
 You can also pass these fields at the top level. Use `and`, `or`, and `not` to combine
 filters.

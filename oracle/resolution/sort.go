@@ -35,6 +35,8 @@ type Sort struct {
 	Rank []EnumValue
 	// Then is the textual order of records with the same member, set with Rank.
 	Then *Sort
+	// Fallback is the text field whose value stands in for an empty value, or nil.
+	Fallback *Field
 }
 
 // Leaf returns the field whose value the order compares.
@@ -44,7 +46,8 @@ func (s Sort) Leaf() Field { return s.Path[len(s.Path)-1] }
 // order. fields must hold each field that an `@index then` names. It returns an error
 // for a mark that names no sub-field of a struct, that does not list each member of an
 // enum, that orders a value that is neither a string nor a number, or that shares its
-// field with `@index lookup`.
+// field with `@index lookup`, and for an `@index fallback` that joins no two text
+// fields.
 func Sorts(fields []Field, table *Table) ([]Sort, error) {
 	var sorts []Sort
 	for _, field := range fields {
@@ -55,6 +58,9 @@ func Sorts(fields []Field, table *Table) ([]Sort, error) {
 		sorts = append(sorts, declared...)
 	}
 	if err := linkThen(sorts); err != nil {
+		return nil, err
+	}
+	if err := linkFallback(sorts, fields, table); err != nil {
 		return nil, err
 	}
 	return sorts, nil
@@ -151,6 +157,34 @@ func linkThen(sorts []Sort) error {
 			)
 		}
 		sorts[i].Then = &next
+	}
+	return nil
+}
+
+// linkFallback sets Fallback of each order in sorts whose field has an `@index
+// fallback` mark to the one of fields that the mark names.
+func linkFallback(sorts []Sort, fields []Field, table *Table) error {
+	for _, field := range fields {
+		expr, ok := field.Domains["index"].Expressions.Find("fallback")
+		if !ok {
+			continue
+		}
+		_, i, sorted := lo.FindIndexOf(sorts, func(s Sort) bool {
+			return s.Textual && s.Name == field.Name
+		})
+		next, found := lo.Find(fields, func(f Field) bool {
+			return len(expr.Values) == 1 && f.Name == expr.Values[0].IdentValue &&
+				f.Name != field.Name && !f.Optional &&
+				PrimitiveBase(f.Type, table) == "string"
+		})
+		if !sorted || !found {
+			return errors.Newf(
+				"%s: @index fallback needs @index sorted on a text field and the name "+
+					"of another required text field",
+				field.Name,
+			)
+		}
+		sorts[i].Fallback = &next
 	}
 	return nil
 }

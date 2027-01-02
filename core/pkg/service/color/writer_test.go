@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -42,7 +41,7 @@ var _ = Describe("Writer", func() {
 		groups = MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc = MustOpen(
@@ -216,7 +215,7 @@ var _ = Describe("Writer", func() {
 			green := MustSucceed(xcolor.Parse("#00ff00"))
 			Expect(retrieve(ctx, n.Key)).To(Equal(color.Named{
 				Key:    n.Key,
-				Handle: "breaker",
+				Handle: "valve",
 				Name:   "Valve",
 				Light:  red,
 				Dark:   &green,

@@ -276,7 +276,8 @@ export const Section = ({
     },
   });
   const handleCreate = (term: string): void => {
-    const source = term || main?.name || planned || "";
+    const mainName = main == null ? "" : channel.displayName(main);
+    const source = term || mainName || planned || "";
     const name = strings.trimSpace(source) || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };

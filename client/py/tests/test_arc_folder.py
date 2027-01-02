@@ -36,7 +36,7 @@ class TestArcFolder:
         root = dirs.root()
         id_ = uuid4().hex
         made = dirs.create(f"My lib {id_}", parent=root)
-        assert made.handle == f"My_lib_{id_}"
+        assert made.handle == f"my_lib_{id_}"
         given = dirs.create(f"Other lib {id_}", parent=root, handle=f"lib_{id_}")
         assert given.handle == f"lib_{id_}"
         dirs.delete([made.key, given.key])

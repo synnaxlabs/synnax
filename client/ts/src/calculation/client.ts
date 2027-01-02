@@ -56,13 +56,15 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 /**
- * A calculation to create. With an output, the calculation writes that virtual
- * channel. With a name in place of an output, the create makes a virtual output with
- * that name, in group and with description if set, typed by the expression. project
- * puts the output at the top of a project, as on the create of a channel.
+ * A calculation to create. With an output, the calculation writes that virtual channel.
+ * With a handle or a name in place of an output, the create makes a virtual output with
+ * them, in group and with description if set, typed by the expression. Without a
+ * handle, the Core makes one from the name. project puts the output at the top of a
+ * project, as on the create of a channel.
  */
 export interface CreateInput extends Omit<New, "output" | "reads" | "status"> {
   output?: channel.Key;
+  handle?: channel.Handle;
   name?: string;
   group?: group.Key;
   description?: string;
@@ -71,6 +73,7 @@ export interface CreateInput extends Omit<New, "output" | "reads" | "status"> {
 
 const inputZ = z.object({
   calculation: calculationZ,
+  handle: z.string(),
   name: z.string(),
   group: group.keyZ.optional(),
   description: z.string(),
@@ -126,20 +129,21 @@ export class Client extends statused.Client<
   }
 
   /**
-   * Creates calculations. Each input names its output, or holds the name, and the
-   * group, description, and project if any, of a virtual output for the create to make.
-   * When the client caches an output, the cached channel holds the data type that the
-   * Core stored before the create resolves.
+   * Creates calculations. Each input names its output, or holds the handle or the name,
+   * and the group, description, and project if any, of a virtual output for the create
+   * to make. When the client caches an output, the cached channel holds the data type
+   * that the Core stored before the create resolves.
    * @throws {ValidationError} if a calculation is not valid, if an input names both or
-   * neither of an output and a name, if an input names an output and sets the group,
-   * description, or project of one to make, or if an output stores its samples or has
-   * another writer.
+   * neither of an output and a handle or name, if an input names an output and sets the
+   * group, description, or project of one to make, or if an output stores its samples
+   * or has another writer.
    * @throws {NotFoundError} if an output does not exist.
    * @throws {AccessDeniedError} if the caller cannot read the data of a channel that a
    * calculation reads, directly or through another calculation.
    * @throws {Error} if the read of a cached output channel fails. The Core created the
    * calculations and refuses a create of the same inputs again, so retrieve them by
-   * output instead. The name of an input finds the output that the create made for it.
+   * output instead. The handle of an input finds the output that the create made for
+   * it.
    */
   override async create(
     input: CreateInput,
@@ -156,12 +160,13 @@ export class Client extends statused.Client<
     const isSingle = !Array.isArray(inputs);
     const parsed: Input[] = array
       .toArray(inputs)
-      .map(({ output, name, group, description, project, ...rest }) => ({
+      .map(({ output, handle, name, group, description, project, ...rest }) => ({
         calculation: zod.parse(
           calculationZ,
           { ...rest, output: output ?? 0 },
           { label: "calculation" },
         ),
+        handle: handle ?? "",
         name: name ?? "",
         group,
         description: description ?? "",

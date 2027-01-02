@@ -105,7 +105,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

@@ -28,7 +28,7 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(builtin)).
+			Where(channel.MatchHandles(builtin)).
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(ch.DataType).To(Equal(telem.JSONT))
@@ -67,7 +67,7 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, l)
 		// The upgrade keeps a calculation with no data type, under a free name.
-		Expect(namesOf(ctx, n, stored)).
+		Expect(handlesOf(ctx, n, stored)).
 			To(HaveKeyWithValue(stored[0].Key(), builtin+"_2"))
 		Expect(renameStatuses(ctx, n)).To(HaveKey(builtin + "_2"))
 	})

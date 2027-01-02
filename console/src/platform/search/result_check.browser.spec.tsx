@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore presure pressuure
+
+import type { channel } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -24,9 +27,8 @@ const client = createTestClient();
 
 // The text of the description line that the result shows for the term, or null when
 // the result shows none.
-const shownDescription = async (
-  name: string,
-  description: string,
+const shownText = async (
+  { name, handle, description }: channel.Channel,
   term: string,
 ): Promise<string | null> => {
   const { wrapper } = await createConsoleWrapper({ client: null });
@@ -36,6 +38,7 @@ const shownDescription = async (
       onSelect={() => {}}
       name={name}
       icon={<Icon.Channel />}
+      handle={handle}
       description={description}
     />
   );
@@ -57,6 +60,25 @@ const shownDescription = async (
   });
   return document.querySelector(".console-palette__description")?.textContent ?? null;
 };
+
+describe("Check: a search result that matches the handle", () => {
+  it.each([
+    ["a word of the handle", "inlet_pressure_upstream", "inlet", "inlet"],
+    ["a word with one typo", "inlet_pressure_upstream", "presure", "pressure"],
+    ["a word with one letter added", "inlet_pressure_line", "pressuure", "pressure"],
+  ])("should show why it matched for %s", async (_, prefix, term, word) => {
+    const ch = await client.channels.create({
+      name: `Check ${id.create()}`,
+      handle: `${prefix}_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    });
+    const found = await client.channels.retrieve({ searchTerm: term });
+    expect(found.map((c) => c.key)).toContain(ch.key);
+    const shown = await shownText(ch, term);
+    expect(shown).toContain(word);
+  });
+});
 
 describe("Check: a search result that matches its description", () => {
   it.each([
@@ -94,7 +116,7 @@ describe("Check: a search result that matches its description", () => {
     });
     const found = await client.channels.retrieve({ searchTerm: term });
     expect(found.map((c) => c.key)).toContain(ch.key);
-    const shown = await shownDescription(ch.name, ch.description, term);
+    const shown = await shownText(ch, term);
     expect(shown).toContain(word);
   });
 });

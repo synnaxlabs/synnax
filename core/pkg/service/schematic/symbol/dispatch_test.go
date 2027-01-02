@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	namedcolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -57,7 +56,7 @@ var _ = Describe("Dispatch", func() {
 		groupSvc = MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc = MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
@@ -120,7 +119,7 @@ var _ = Describe("Dispatch", func() {
 		)).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(symbol.Symbol{
 			Key:    sym.Key,
-			Handle: sym.Handle,
+			Handle: "after",
 			Name:   "After",
 			Data:   data,
 			Group:  &g.Key,
@@ -204,6 +203,12 @@ var _ = Describe("Dispatch", func() {
 				Seq:         frames[1].Seq,
 				ID:          frames[1].ID,
 				Actions:     []symbol.Action{set("name", "After")},
+			},
+			{
+				Key:     sym.Key,
+				Seq:     frames[2].Seq,
+				ID:      frames[2].ID,
+				Actions: []symbol.Action{set("handle", "after")},
 			},
 		}))
 	})

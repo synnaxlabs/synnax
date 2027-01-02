@@ -122,17 +122,17 @@ var _ = Describe("Graph after a record change", func() {
 			openGraph(ctx)
 			createDep(ctx, "brk_repl_base")
 			floatBase := channel.Channel{
-				Name:     "brk_repl_fbase",
+				Handle:   "brk_repl_f_base",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
 			channeltestutil.Create(ctx, db, channelSvc, &floatBase)
 			inner := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "brk_repl_inner",
+				Handle:     "brk_repl_inner",
 				Expression: "return brk_repl_base * 2",
 			}))
 			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "brk_repl_outer",
+				Handle:     "brk_repl_outer",
 				Expression: "return brk_repl_inner + 1",
 			}))
 			Expect(retrieveChannelDataType(ctx, outer.Key())).To(Equal(telem.Int64T))
@@ -144,7 +144,7 @@ var _ = Describe("Graph after a record change", func() {
 				}
 				return w.Create(ctx, &calculation.Calculation{
 					Output:     inner.Key(),
-					Expression: "return brk_repl_fbase * 2",
+					Expression: "return brk_repl_f_base * 2",
 				})
 			})).To(Succeed())
 			Expect(retrieveChannelDataType(ctx, inner.Key())).To(Equal(telem.Float64T))

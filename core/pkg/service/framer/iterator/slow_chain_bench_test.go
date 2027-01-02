@@ -99,7 +99,7 @@ func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
 	keys := make(channel.Keys, 0, 8)
 	for i := range 8 {
 		name := fmt.Sprintf("shared_calc_%d", i)
-		expression := fmt.Sprintf("return %s * %d", data[0].Name, i+2)
+		expression := fmt.Sprintf("return %s * %d", data[0].Handle, i+2)
 		keys = append(keys, env.createCalculation(b, name, expression).Key())
 	}
 	for _, count := range []int{1, 2, 8} {
@@ -129,7 +129,7 @@ func BenchmarkIteratorCalc_SlowPieces(b *testing.B) {
 			env.writeSlow(b, p, rate.count, rate.step, 0)
 			env.writeSlow(b, q, rate.count, rate.step, 0)
 			key := env.createCalculation(
-				b, "piece_sum", "return "+p[0].Name+" + "+q[0].Name,
+				b, "piece_sum", "return "+p[0].Handle+" + "+q[0].Handle,
 			).Key()
 			end := telem.SecondTS.Add(telem.TimeSpan(rate.count) * rate.step)
 			blocks := telem.TimeRange{
@@ -203,7 +203,7 @@ func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 	second := "slow_q_sensor_0"
 	if stamps == "one_clock" {
 		p = env.createChannels(b, "slow_both", 2)
-		second = p[1].Name
+		second = p[1].Handle
 	} else {
 		var delay telem.TimeSpan
 		if stamps == "apart" {
@@ -214,8 +214,8 @@ func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 	}
 	env.writeSlow(b, p, count, step, 0)
 	for level, expression := range []string{
-		"return " + p[0].Name + " + " + second,
-		"return slow_level_0 - " + p[0].Name,
+		"return " + p[0].Handle + " + " + second,
+		"return slow_level_0 - " + p[0].Handle,
 		"return slow_level_1 + slow_level_0",
 	} {
 		name := fmt.Sprintf("slow_level_%d", level)

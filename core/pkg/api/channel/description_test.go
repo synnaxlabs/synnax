@@ -37,7 +37,7 @@ import (
 var _ = Describe("Description", func() {
 	ch := apichannel.Channel{
 		Key:         7,
-		Name:        "pt_01",
+		Handle:      "pt_01",
 		DataType:    telem.Float32T,
 		Virtual:     true,
 		Description: "Inlet pressure é\U0001F600",
@@ -64,7 +64,7 @@ var _ = Describe("Description", func() {
 		res, err := createChannels(
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:        UniqueChannelName(),
+				Handle:      UniqueChannelName(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Description: description,
@@ -127,7 +127,7 @@ var _ = Describe("Description", func() {
 	It("Should read a channel with no description member as an empty one", func() {
 		var decoded apichannel.Channel
 		Expect(json.Unmarshal(
-			[]byte(`{"key":1,"name":"a","data_type":"float32"}`),
+			[]byte(`{"key":1,"handle":"a","data_type":"float32"}`),
 			&decoded,
 		)).To(Succeed())
 		Expect(decoded.Description).To(BeEmpty())

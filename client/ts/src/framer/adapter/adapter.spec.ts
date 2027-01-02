@@ -50,7 +50,7 @@ const createInFolder = async (
     virtual: true,
   });
   await client.batch.send(client.channels.setGroupRequest(ch.key, folder.key));
-  return { ch, path: `${folder.name}.${ch.name}` };
+  return { ch, path: `${folder.handle}.${ch.handle}` };
 };
 
 interface UpdateContext {
@@ -91,7 +91,7 @@ const itReportsUpdates = ({ adapter, timeCh, dataCh }: UpdateContext): void => {
 
   it("should return false when updating with channel names that resolve to same keys", async () => {
     await adapter().update([timeCh().key, dataCh().key]);
-    const hasChanged = await adapter().update([timeCh().name, dataCh().name]);
+    const hasChanged = await adapter().update([timeCh().handle, dataCh().handle]);
     expect(hasChanged).toBe(false);
   });
 };
@@ -116,13 +116,13 @@ describe("WriteFrameAdapter", () => {
     ],
     [
       "a record of names",
-      async (ts) => await adapter.adapt({ [timeCh.name]: ts, [dataCh.name]: 1 }),
+      async (ts) => await adapter.adapt({ [timeCh.handle]: ts, [dataCh.handle]: 1 }),
     ],
     [
       "a list of names and a list of series",
       async (ts) =>
         await adapter.adapt(
-          [timeCh.name, dataCh.name],
+          [timeCh.handle, dataCh.handle],
           [new Series(ts), new Series(1)],
         ),
     ],
@@ -130,7 +130,10 @@ describe("WriteFrameAdapter", () => {
       "a frame keyed by name",
       async (ts) =>
         await adapter.adapt(
-          new Frame({ [timeCh.name]: new Series(ts), [dataCh.name]: new Series(1) }),
+          new Frame({
+            [timeCh.handle]: new Series(ts),
+            [dataCh.handle]: new Series(1),
+          }),
         ),
     ],
     [
@@ -148,7 +151,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it.each<[string, () => Promise<Frame>]>([
-    ["a name", async () => await adapter.adapt(dataCh.name, new Series(1))],
+    ["a name", async () => await adapter.adapt(dataCh.handle, new Series(1))],
     ["a map", async () => await adapter.adapt(new Map([[dataCh.key, new Series(1)]]))],
   ])("should adapt one series given with %s", async (_, write) => {
     const res = await write();
@@ -157,7 +160,7 @@ describe("WriteFrameAdapter", () => {
   });
 
   it("should read a name pattern as an exact channel name", async () => {
-    const pattern = `(${timeCh.name}|${dataCh.name})`;
+    const pattern = `(${timeCh.handle}|${dataCh.handle})`;
     const adapt = adapter.adapt(pattern, new Series(1));
     await expect(adapt).rejects.toThrow(NotFoundError);
     await expect(adapt).rejects.toThrow(`${pattern} does not exist`);
@@ -200,65 +203,18 @@ describe("WriteFrameAdapter", () => {
     expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
-  describe("a record property of digits", () => {
-    const payload = (key: channel.Key, name: string): channel.Payload =>
-      channel.payloadZ.parse({
-        key,
-        name,
-        dataType: "float32",
-        virtual: true,
-        leaseholder: 1,
-      });
-    const named = payload(65538, "65539");
-    const keyed = payload(65539, "other");
-    const openByKey = async (channels: channel.Payload[]): Promise<WriteAdapter> =>
-      await WriteAdapter.open(
-        async (lookups) =>
-          lookups.map((l) => {
-            const found = channels.find(({ key }) => key === l);
-            if (found == null) throw new NotFoundError(`${l} does not exist`);
-            return found;
-          }),
-        channels.map(({ key }) => key),
-      );
-
-    it.each([
-      ["the name of a channel of the writer", named],
-      ["a key when no channel of the writer has the name", keyed],
-    ])("should be %s", async (_, ch) => {
-      const byKey = await openByKey([ch]);
-      expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([ch.key]);
-      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]))).toEqual([ch.key]);
+  it("should read a record property of digits as a key", async () => {
+    const payload = channel.payloadZ.parse({
+      key: 65539,
+      handle: "pt_01",
+      dataType: "float32",
+      virtual: true,
+      leaseholder: 1,
     });
-
-    it("should fail when it is the name of one channel of the writer and the key of another", async () => {
-      const both = await openByKey([named, keyed]);
-      await expect(both.adapt({ 65539: 1 })).rejects.toThrow(
-        "65539 is the name of channel 65538 and the key of channel other",
-      );
-      expect((await both.adapt(new Map([[65539, new Series(1)]]))).columns).toEqual([
-        65539,
-      ]);
-    });
-
-    it("should fail in a frame when it is the name of one channel of the writer and the key of another", async () => {
-      const both = await openByKey([named, keyed]);
-      await expect(both.adapt(new Frame({ 65539: new Series(1) }))).rejects.toThrow(
-        "65539 is the name of channel 65538 and the key of channel other, and the writer holds both. Write a map or a list",
-      );
-      expect((await both.adapt([65539], [1])).columns).toEqual([65539]);
-      const alone = await openByKey([keyed]);
-      expect((await alone.adapt(new Frame({ 65539: new Series(1) }))).columns).toEqual([
-        65539,
-      ]);
-    });
-  });
-
-  it("should adapt a record keyed by a path whose folder name starts with digits", async () => {
-    const { ch, path } = await createInFolder(`2024_${id.create()}`);
-    const byPath = await WriteAdapter.open(retrieveChannels, [path]);
-    const res = await byPath.adapt({ [path]: 1 });
-    expect(res.get(ch.key).at(0)).toEqual(1);
+    const byKey = await WriteAdapter.open(async () => [payload], [65539]);
+    expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([65539]);
+    const frame = new Frame({ 65539: new Series(1) });
+    expect((await byKey.adapt(frame)).columns).toEqual([65539]);
   });
 
   it.each([
@@ -271,7 +227,7 @@ describe("WriteFrameAdapter", () => {
       virtual: true,
     });
     const adapter = await WriteAdapter.open(retrieveChannels, [ch.key]);
-    const res = await adapter.adapt(ch.name, data);
+    const res = await adapter.adapt(ch.handle, data);
     expect(res.columns).toEqual([ch.key]);
     expect(res.series.map((s) => [...s])).toEqual([[{ dog: "blue" }]]);
   });
@@ -289,7 +245,7 @@ describe("WriteFrameAdapter", () => {
 
   describe("adaptParams", () => {
     it("should correctly adapt generic object keys", async () => {
-      const res = await adapter.adaptParams([timeCh.name, dataCh.name]);
+      const res = await adapter.adaptParams([timeCh.handle, dataCh.handle]);
       expect(res).toContain(timeCh.key);
       expect(res).toContain(dataCh.key);
     });
@@ -357,10 +313,10 @@ describe("writes to a json channel", () => {
   const SAMPLE = { valve: "open", limits: [1, 2] };
   const create = (
     key: channel.Key,
-    name: channel.Name,
+    handle: string,
     dataType: DataType,
   ): channel.Payload =>
-    channel.payloadZ.parse({ key, name, dataType, leaseholder: 1, virtual: true });
+    channel.payloadZ.parse({ key, handle, dataType, leaseholder: 1, virtual: true });
   const channels = new Map([
     [KEY, create(KEY, "state", DataType.JSON)],
     [FLOAT_KEY, create(FLOAT_KEY, "pressure", DataType.FLOAT32)],
@@ -458,8 +414,8 @@ describe("writes to a json channel", () => {
 });
 
 describe("the unit of a write", () => {
-  const create = (key: channel.Key, name: string, unit: string): channel.Payload =>
-    channel.payloadZ.parse({ key, name, dataType: "float64", virtual: true, unit });
+  const create = (key: channel.Key, handle: string, unit: string): channel.Payload =>
+    channel.payloadZ.parse({ key, handle, dataType: "float64", virtual: true, unit });
   const P1 = create(1, "p1", "psi");
   const CHANNELS: Record<channel.Lookup, channel.Payload> = {
     1: P1,
@@ -538,7 +494,7 @@ describe("ReadFrameAdapter", () => {
     adapter = await ReadAdapter.open(retrieveChannels, [timeCh.key, dataCh.key]);
   });
 
-  describe.each(["key", "name"] as const)("adapt for a reader opened by %s", (by) => {
+  describe.each(["key", "handle"] as const)("adapt for a reader opened by %s", (by) => {
     const SERIES = {
       time: new Series({ data: [1n, 2n, 3n], dataType: DataType.TIMESTAMP }),
       data: new Series({ data: [1.5, 2.5], dataType: DataType.FLOAT32 }),
@@ -627,7 +583,7 @@ describe("ReadFrameAdapter", () => {
 
     it("should throw a NotFoundError when updating with a name that does not exist", async () => {
       const name = id.create();
-      const update = adapter.update([timeCh.name, name]);
+      const update = adapter.update([timeCh.handle, name]);
       await expect(update).rejects.toThrow(NotFoundError);
       await expect(update).rejects.toThrow(`${name} does not exist`);
     });

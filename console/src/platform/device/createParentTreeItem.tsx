@@ -76,7 +76,6 @@ export const createParentTreeItem = <R extends StatusRecord>({
   });
   const useRenameResource = Tree.createUseRename({
     useUpdate: useRename,
-    resourceID,
     convertKey: String,
   });
 

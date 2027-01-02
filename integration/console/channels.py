@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
 from typing import Required, TypedDict
 from uuid import UUID
 
@@ -324,9 +325,7 @@ class ChannelClient(ResourceClient):
         item = self.tree.get_group(old_name)
         key = UUID(self.tree.key_of(item))
         self.tree.rename(item, new_name)
-        self.layout.confirm_change(
-            "Rename", lambda: self.client.groups.retrieve(key).name == new_name
-        )
+        self._wait_for_rename(lambda: self.client.groups.retrieve(key).name, new_name)
 
     def delete_group(self, name: str, *, parent_group: str | None = None) -> None:
         """Delete a channel group via context menu.
@@ -481,8 +480,7 @@ class ChannelClient(ResourceClient):
         names: str | list[str] | tuple[str],
         new_names: str | list[str] | tuple[str],
     ) -> None:
-        """Renames one or more channels via console UI, and presses Rename in each
-        change dialog that opens.
+        """Renames one or more channels via console UI. The handles stay the same.
 
         :param names: The name(s) of the channel(s) to rename.
         :param new_names: The new name(s) for the channel(s), one for each name.
@@ -495,37 +493,58 @@ class ChannelClient(ResourceClient):
         if len(old_list) != len(new_list):
             raise ValueError(f"Got {len(old_list)} names and {len(new_list)} new names")
         for old_name, new_name in zip(old_list, new_list, strict=True):
-            key = self.start_rename(str(old_name), str(new_name))
-            self.confirm_rename(key, str(new_name))
+            item = self._ctx_menu_action(str(old_name), "Rename")
+            key = int(self.tree.key_of(item))
+            channel_name_element = item.locator("p.lyra-text--editable")
+            channel_name_element.click()
+            channel_name_element.fill(str(new_name))
+            self.layout.press_enter()
+            self.wait_for_name(key, str(new_name))
             self.hide_channels()
 
-    def start_rename(self, old_name: str, new_name: str) -> int:
-        """Types a new name for a channel in the tree and commits it. The rename lands
-        at once, or a change dialog opens when the rename touches other records.
-        Finish it with confirm_rename.
-
-        :param old_name: The name of the channel.
-        :param new_name: The new name of the channel.
-        :returns: The key of the channel.
-        :raises ValueError: If no channel has old_name.
-        """
-        item = self._ctx_menu_action(old_name, "Rename")
-        key = int(self.tree.key_of(item))
-        channel_name_element = item.locator("p.lyra-text--editable")
-        channel_name_element.click()
-        channel_name_element.fill(new_name)
-        self.layout.press_enter()
-        return key
-
-    def confirm_rename(self, key: int, name: str) -> None:
-        """Wait for a rename of a channel to land, and press Rename when the change
-        dialog asks.
+    def wait_for_name(self, key: int, name: str) -> None:
+        """Wait for a rename of a channel to land in the Core.
 
         :param key: The key of the channel that the rename changes.
         :param name: The new name of the channel.
+        :raises PlaywrightTimeoutError: If the rename does not land.
+        """
+        self._wait_for_rename(lambda: self.client.channels.retrieve(key).name, name)
+
+    @staticmethod
+    def _wait_for_rename(read: Callable[[], str], name: str) -> None:
+        landed = sy.poll(
+            lambda: True if read() == name else None, timeout=5, interval=0.1
+        )
+        if landed is None:
+            raise PlaywrightTimeoutError(f"The rename to {name} did not land")
+
+    def start_handle_change(self, name: str, handle: str) -> int:
+        """Types a new handle for a channel in the prompt of its context menu and saves
+        it. The change lands at once, or a change dialog opens when it touches other
+        records. Finish it with confirm_handle_change.
+
+        :param name: The name of the channel.
+        :param handle: The new handle of the channel.
+        :returns: The key of the channel.
+        :raises ValueError: If no channel has the name.
+        """
+        item = self._ctx_menu_action(name, "Change handle")
+        key = int(self.tree.key_of(item))
+        modal = self.layout.page.locator(self.layout.MODAL_SELECTOR)
+        modal.get_by_role("textbox", name="Handle").fill(handle)
+        modal.get_by_role("button", name="Save", exact=True).click()
+        return key
+
+    def confirm_handle_change(self, key: int, handle: str) -> None:
+        """Wait for a new handle of a channel to land, and press Change when the change
+        dialog asks.
+
+        :param key: The key of the channel that the change edits.
+        :param handle: The new handle of the channel.
         """
         self.layout.confirm_change(
-            "Rename", lambda: self.client.channels.retrieve(key).name == name
+            "Change", lambda: self.client.channels.retrieve(key).handle == handle
         )
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:

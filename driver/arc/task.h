@@ -120,7 +120,7 @@ inline ::arc::stl::channels::Digest digest_of(const synnax::channel::Channel &ch
         .key = ch.key,
         .data_type = ch.data_type,
         .is_virtual = ch.is_virtual,
-        .name = ch.name,
+        .name = synnax::channel::display_name(ch),
         .unit = ch.unit_key,
         .units = ch.units.value_or(
             std::unordered_map<synnax::channel::UnitKey, std::string>{}
@@ -742,7 +742,8 @@ class Task final : public task::Task {
                 if (needed.contains(key))
                     return x::errors::Error(
                         x::errors::VALIDATION,
-                        "The Core cannot compute " + channels.back().name +
+                        "The Core cannot compute " +
+                            synnax::channel::display_name(channels.back()) +
                             ". Fix its expression."
                     );
             }
@@ -1335,7 +1336,7 @@ public:
             if (ch_err) return {nullptr, ch_err};
             std::unordered_map<synnax::channel::Key, std::string> names;
             for (const auto &ch: channels)
-                names[ch.key] = ch.name;
+                names[ch.key] = synnax::channel::display_name(ch);
             task->late = std::make_unique<late::Counter>(
                 !cfg.data_saving_disabled,
                 names,
@@ -1419,11 +1420,11 @@ public:
             if (channels_err) return {nullptr, channels_err};
             Signals signals;
             for (const auto &ch: channels)
-                if (ch.name == synnax::channel::SET_CHANNEL)
+                if (ch.handle == synnax::channel::SET_CHANNEL)
                     signals.channel_set = ch;
-                else if (ch.name == synnax::channel::DELETE_CHANNEL)
+                else if (ch.handle == synnax::channel::DELETE_CHANNEL)
                     signals.channel_delete = ch;
-                else if (ch.name == synnax::arc::CALCULATION_SET_CHANNEL)
+                else if (ch.handle == synnax::arc::CALCULATION_SET_CHANNEL)
                     signals.calculation_set = ch;
             if (!watch_factory)
                 watch_factory = std::make_shared<pipeline::SynnaxStreamerFactory>(

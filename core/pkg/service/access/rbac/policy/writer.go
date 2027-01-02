@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -117,6 +118,7 @@ func (w Writer) write(
 // built-in role and w does not allow internal writes, and an error wrapping
 // query.ErrNotFound when no policy has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Policy](key)).
 		ChangeErr(func(ctx gorp.Context, p *Policy) (*Policy, error) {
@@ -129,7 +131,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(p, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, p, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {
@@ -146,6 +148,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

@@ -34,7 +34,7 @@ broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 cmd = client.channels.create(
     name="sparkplug_setpoint_cmd",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 tsk = mqtt.WriteTask(
@@ -60,11 +60,11 @@ try:
     with tsk.run():
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[cmd.name],
+            channels=[cmd.handle],
         ) as writer:
             setpoint = 0.0
             while True:
-                writer.write({"time": sy.Timestamp.now(), cmd.name: setpoint})
+                writer.write({"time": sy.Timestamp.now(), cmd.handle: setpoint})
                 print(f"setpoint={setpoint:.0f}", end="\r", flush=True)
                 setpoint = (setpoint + 100) % 2000
                 sy.sleep(1)

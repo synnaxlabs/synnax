@@ -40,9 +40,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *secret.Secret, rename bool) error {
 			return env.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e, nil)
 		},
-		SetHandle: func(ctx context.Context, key secret.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key secret.Key,
+			field string,
+			value any,
+		) error {
 			_, err := env.svc.NewWriter(tx).Apply(ctx, key, secret.NewSetAction(
-				secret.SetPayload{Path: []string{"handle"}, Value: h},
+				secret.SetPayload{Path: []string{field}, Value: value},
 			))
 			return err
 		},

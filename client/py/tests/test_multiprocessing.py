@@ -92,7 +92,7 @@ class TestMultiprocessing:
             client.ranges.retrieve(key=rng.key),
             client.tasks.retrieve(task.key),
         ):
-            with pytest.raises(TypeError, match="Pass its key or name"):
+            with pytest.raises(TypeError, match="Pass its key"):
                 pickle.dumps(record)
 
     def test_open_streams(self, client: sy.Synnax, stored_channel: sy.Channel) -> None:
@@ -295,7 +295,7 @@ class TestPickle:
         assert pickle.loads(pickle.dumps(typed)).name == "t"
         typed.set_internal(task)
         for t in (task, typed):
-            with pytest.raises(TypeError, match="Pass its key or name"):
+            with pytest.raises(TypeError, match="Pass its key"):
                 pickle.dumps(t)
 
     def test_close_before_use(self, core: _FakeCore) -> None:

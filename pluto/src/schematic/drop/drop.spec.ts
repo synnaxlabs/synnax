@@ -18,7 +18,7 @@ let next = 1;
 const createChannel = (
   name: string,
   dataType: DataType = DataType.FLOAT32,
-): Drop.Channel => ({ key: next++, name, dataType });
+): Drop.Channel => ({ key: next++, handle: name, name, dataType });
 
 const VALVE = Node.BUILTINS.get("gate_valve");
 

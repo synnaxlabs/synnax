@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,13 +86,13 @@ var _ = Describe("Storage", func() {
 				chs[i] = createTyped(ctx, node.DB, svc, telem.Float64T)
 				writeSamples(ctx, node.Storage.TS, chs[i].Key())
 			}
-			names := channeltestutil.Names(chs)
+			names := channeltestutil.Handles(chs)
 			stored := ContainElements(liveKey(chs[0].Key()), liveKey(chs[1].Key()))
 			neither := Not(ContainElement(
 				SatisfyAny(liveKey(chs[0].Key()), liveKey(chs[1].Key())),
 			))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				Expect(svc.NewWriter(tx).DeleteManyByNames(ctx, names, false)).
+				Expect(svc.NewWriter(tx).DeleteManyByHandles(ctx, names, false)).
 					To(Succeed())
 				saved := pendingDrops(ctx, tx)
 				Expect(saved).To(HaveLen(1))
@@ -201,7 +201,7 @@ var _ = Describe("Storage", func() {
 			"above each key that its records and storage hold",
 			func(ctx SpecContext, recorded, stored channel.Key) {
 				createStored(ctx, node.DB, channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					RawKey:   recorded,
 					DataType: telem.Float64T,
 				})

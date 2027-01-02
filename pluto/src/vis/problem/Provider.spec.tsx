@@ -193,7 +193,7 @@ describe("Problem.Provider", () => {
     await fail(writer);
     const calc = await client.calculations.create({
       name: id.create(),
-      expression: `return ${source.name} * 2`,
+      expression: `return ${source.handle} * 2`,
     });
     const { causes } = await renderProblems({
       parts: [{ partKey: "PDT-1", stale: [calc.output] }],
@@ -206,7 +206,7 @@ describe("Problem.Provider", () => {
     const [source] = await createChannels(1);
     const calc = await client.calculations.create({
       name: id.create(),
-      expression: `return ${source.name} * 2`,
+      expression: `return ${source.handle} * 2`,
     });
     await client.channels.delete(source.key);
     const { causes } = await renderProblems({

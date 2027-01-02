@@ -26,6 +26,12 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Group] {
 		ID:     ResourceID,
 		Key:    KeyFromResourceID,
 		Name:   func(g *Group) string { return g.Name },
+		PlacedName: func(g *Group) string {
+			if g.Scope == resource.TypeChannel {
+				return g.Handle
+			}
+			return g.Name
+		},
 	})
 }
 

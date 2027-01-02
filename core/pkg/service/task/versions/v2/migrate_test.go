@@ -212,8 +212,7 @@ var _ = Describe("Migrations", func() {
 			Expect(targets.CreateDevice(ctx, "dev-ni")).To(Succeed())
 			Expect(targets.CreateDevice(ctx, "dev-lj")).To(Succeed())
 			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        db,
-				NameRules: channeltestutil.NameRules(),
+				DB: db,
 			}))
 			channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,

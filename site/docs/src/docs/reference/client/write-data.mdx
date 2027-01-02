@@ -172,7 +172,7 @@ In a write, `time` holds the time of the samples. All the channels in the write 
 it, so give one time for each sample of a channel. A read or a stream gives these times
 back with the samples of each channel.
 
-A channel in a folder, or an older channel, can also have the name `time`. To write to
+A channel in a folder, or an older channel, can also have the handle `time`. To write to
 the older channel, use its key. A write fails when its `time` is the time of no channel.
 
 ### Write formats
@@ -603,7 +603,7 @@ await writer.write({
 </Field.Item>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
-  The names or keys of the channels to write to.
+  The paths or keys of the channels to write to.
 </Field.Item>
 
 <Field.Item name="mode" id="python-mode" type="str" default="persist_stream">
@@ -693,7 +693,7 @@ await writer.write({
   default="True"
 >
   Raise a `ValidationError` when a write holds a channel that the writer is not open on.
-  When false, a write of a `Frame` or a DataFrame leaves out a channel name that the
+  When false, a write of a `Frame` or a DataFrame leaves out a channel path that the
   writer is not open on. Other writes still raise.
 </Field.Item>
 
@@ -705,8 +705,8 @@ await writer.write({
 </Field.Item>
 
 <Field.Item name="project" id="python-project" type="str | Project">
-  The project to find each channel name in: its key, its name, or the `Project`. A name
-  starts at the top of the project or of Global. Without it, a name that several
+  The project to find each channel path in: its key, its name, or the `Project`. A path
+  starts at the top of the project or of Global. Without it, a path that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
   [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
@@ -733,7 +733,7 @@ await writer.write({
   id="typescript-channels"
   type="Channel | string | number | (Channel | string | number)[]"
 >
-  The channels to write to, as channel objects, names, or keys. One list can mix them.
+  The channels to write to, as channel objects, paths, or keys. One list can mix them.
 </Field.Item>
 
 <Field.Item name="mode" id="typescript-mode" type="string" default="persistStream">
@@ -816,8 +816,8 @@ await writer.write({
 </Field.Item>
 
 <Field.Item name="project" id="typescript-project" type="string | Project">
-  The project to find each channel name in: its key, its name, or the `Project`. A name
-  starts at the top of the project or of Global. Without it, a name that several
+  The project to find each channel path in: its key, its name, or the `Project`. A path
+  starts at the top of the project or of Global. Without it, a path that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
   [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>

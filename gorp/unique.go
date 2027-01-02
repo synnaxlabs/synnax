@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/index"
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/errors"
@@ -31,7 +32,8 @@ type UniqueError struct {
 	// Value is the value that clashed.
 	Value any
 	// Held is the value that Holder holds: Value, or for a value with an owner (Owned),
-	// the same value with another owner or none.
+	// the same value with another owner or none. A folded index can give the folded
+	// form of it, since that is what it keeps.
 	Held any
 }
 
@@ -78,6 +80,9 @@ type UniqueIndex[K Key, E Entry[K], V comparable] struct {
 	// owned maps each value that an owner holds, without its owner, to the entries that
 	// hold it. It is nil when the values have no owners.
 	owned *index.Lookup[*txState, K, V]
+	// fold returns the form of a value that the index compares, or is nil when the
+	// index compares the value itself. store and owned hold values in this form.
+	fold func(v V) V
 	// members is the space of the index on the DB of its table, and table is the name
 	// of that table. Both are set when the index joins its space. joined is true from
 	// then until the index leaves.
@@ -118,6 +123,40 @@ func NewOwnedUniqueIndex[K Key, E Entry[K], V Owned[V]](
 	return u
 }
 
+// NewFoldedUniqueIndex constructs a UniqueIndex, as NewOwnedUniqueIndex does, that
+// takes two values as one when fold returns the same for both, such as two texts that
+// differ only in case. Each lookup folds the value that it gets too. Every index of the
+// space must come from NewFoldedUniqueIndex, with the same fold, and fold must keep the
+// owner of a value.
+func NewFoldedUniqueIndex[K Key, E Entry[K], V Owned[V]](
+	name string,
+	space string,
+	value func(e E) (V, bool),
+	fold func(v V) V,
+) *UniqueIndex[K, E, V] {
+	u := NewOwnedUniqueIndex(name, space, value)
+	u.fold = fold
+	return u
+}
+
+// folded returns v in the form that u compares.
+func (u *UniqueIndex[K, E, V]) folded(v V) V {
+	if u.fold == nil {
+		return v
+	}
+	return u.fold(v)
+}
+
+// foldedValue returns the value of e in the form that u compares, and false when e
+// holds none.
+func (u *UniqueIndex[K, E, V]) foldedValue(e E) (V, bool) {
+	v, ok := u.value(e)
+	if !ok {
+		return v, false
+	}
+	return u.folded(v), true
+}
+
 // Name implements Index.
 func (u *UniqueIndex[K, E, V]) Name() string { return u.name }
 
@@ -125,7 +164,7 @@ func (u *UniqueIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := u.store.Populate()
 	if u.owned == nil {
 		return func(entry E) {
-				if v, ok := u.value(entry); ok {
+				if v, ok := u.foldedValue(entry); ok {
 					insert(entry.GorpKey(), v)
 				}
 			},
@@ -133,7 +172,7 @@ func (u *UniqueIndex[K, E, V]) populate() (func(E), func(error)) {
 	}
 	insertOwned, finishOwned := u.owned.Populate()
 	return func(entry E) {
-			v, ok := u.value(entry)
+			v, ok := u.foldedValue(entry)
 			if !ok {
 				return
 			}
@@ -150,7 +189,7 @@ func (u *UniqueIndex[K, E, V]) populate() (func(E), func(error)) {
 }
 
 func (u *UniqueIndex[K, E, V]) stageSet(tx Tx, entry E) {
-	v, ok := u.value(entry)
+	v, ok := u.foldedValue(entry)
 	if !ok {
 		u.stageDelete(tx, entry.GorpKey())
 		return
@@ -185,7 +224,7 @@ func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e E) error {
 	scope := tx.txIdentity()
 	k := e.GorpKey()
 	held, holds, err := u.store.Value(scope, k)
-	if err != nil || (holds && held == v) {
+	if err != nil || (holds && held == u.folded(v)) {
 		return err
 	}
 	if clash, found, err := u.refusing(scope, v, &k); err != nil {
@@ -214,13 +253,13 @@ func (u *UniqueIndex[K, E, V]) refusing(
 	v V,
 	skip *K,
 ) (UniqueError, bool, error) {
-	held := v
-	k, found, err := u.store.Holder(scope, v, skip)
+	held := u.folded(v)
+	k, found, err := u.store.Holder(scope, held, skip)
 	if err == nil && !found && u.unowned != nil {
-		if shared, owned := u.unowned(v); owned {
+		if shared, owned := u.unowned(held); owned {
 			held = shared
 			k, found, err = u.store.Holder(scope, shared, skip)
-		} else if k, found, err = u.owned.Holder(scope, v, skip); err == nil && found {
+		} else if k, found, err = u.owned.Holder(scope, held, skip); err == nil && found {
 			held, _, err = u.store.Value(scope, k)
 		}
 	}
@@ -277,7 +316,7 @@ func (u *UniqueIndex[K, E, V]) Key(ctx context.Context, tx Tx, v V) (K, bool, er
 		var none K
 		return none, false, err
 	}
-	return u.store.Holder(tx.txIdentity(), v, nil)
+	return u.store.Holder(tx.txIdentity(), u.folded(v), nil)
 }
 
 // Taken returns the error of a write of v by a new entry in tx, with the changes that
@@ -301,6 +340,9 @@ func (u *UniqueIndex[K, E, V]) Taken(
 // Filter returns a Filter that matches the entries of the table of u whose value is one
 // of values. A match is what storage holds, as with FilterFunc.
 func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
+	if u.fold != nil {
+		values = lo.Map(values, func(v V, _ int) V { return u.fold(v) })
+	}
 	return indexFilter[K, E](u.store, u.holds, values)
 }
 
@@ -312,15 +354,21 @@ func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 func (u *UniqueIndex[K, E, V]) FilterFunc(
 	f func(ctx Context) ([]V, error),
 ) Filter[K, E] {
-	return indexFilterFunc[K, E, V](u, f)
+	if u.fold == nil {
+		return indexFilterFunc[K, E, V](u, f)
+	}
+	return indexFilterFunc[K, E, V](u, func(ctx Context) ([]V, error) {
+		values, err := f(ctx)
+		return lo.Map(values, func(v V, _ int) V { return u.fold(v) }), err
+	})
 }
 
 // readSide implements funcIndex.
 func (u *UniqueIndex[K, E, V]) readSide() indexStore[K, V] { return u.store }
 
-// holds reports whether e holds a value that in accepts.
+// holds reports whether e holds a value whose folded form in accepts.
 func (u *UniqueIndex[K, E, V]) holds(e E, in func(V) bool) bool {
-	v, ok := u.value(e)
+	v, ok := u.foldedValue(e)
 	return ok && in(v)
 }
 
@@ -360,7 +408,7 @@ func (u *UniqueIndex[K, E, V]) stored(
 	snap Snapshot,
 	v V,
 ) (holder Target, found bool, err error) {
-	err = u.read(ctx, snap, u.store, v, func(t Target, _ V) bool {
+	err = u.read(ctx, snap, u.store, u.folded(v), func(t Target, _ V) bool {
 		holder, found = t, true
 		return false
 	})
@@ -378,21 +426,23 @@ func (u *UniqueIndex[K, E, V]) refusers(
 		clashes = append(clashes, u.clash(holder, v, held))
 		return true
 	}
-	err := u.read(ctx, snap, u.store, v, add)
+	compared := u.folded(v)
+	err := u.read(ctx, snap, u.store, compared, add)
 	if err != nil || u.unowned == nil {
 		return clashes, err
 	}
-	if shared, owned := u.unowned(v); owned {
+	if shared, owned := u.unowned(compared); owned {
 		err = u.read(ctx, snap, u.store, shared, add)
 	} else {
-		err = u.read(ctx, snap, u.owned, v, add)
+		err = u.read(ctx, snap, u.owned, compared, add)
 	}
 	return clashes, err
 }
 
 // read passes yield each entry that from, the store or the owned lookup of u, maps to
-// v, as storage holds it in snap, with the value that it holds, until yield returns
-// false. It reads the entries with no query and no binding, since it returns only keys.
+// v, a folded value, as storage holds it in snap, with the value that it holds, until
+// yield returns false. It reads the entries with no query and no binding, since it
+// returns only keys.
 func (u *UniqueIndex[K, E, V]) read(
 	ctx context.Context,
 	snap Snapshot,
@@ -420,8 +470,11 @@ func (u *UniqueIndex[K, E, V]) read(
 		}
 		held, ok := u.value(s.cur)
 		mapped := held
-		if ok && from == u.owned {
-			mapped, ok = u.unowned(held)
+		if ok {
+			mapped = u.folded(held)
+			if from == u.owned {
+				mapped, ok = u.unowned(mapped)
+			}
 		}
 		if ok && mapped == v && !yield(NewTarget(u.table, k), held) {
 			return nil
@@ -453,6 +506,12 @@ func (u *UniqueIndex[K, E, V]) canJoin(r *registry) error {
 			u.space,
 		)
 	}
+	if space.folded != (u.fold != nil) {
+		return errors.Newf(
+			"[gorp] - only some indexes of space %q fold their values",
+			u.space,
+		)
+	}
 	return nil
 }
 
@@ -460,7 +519,7 @@ func (u *UniqueIndex[K, E, V]) canJoin(r *registry) error {
 func (u *UniqueIndex[K, E, V]) join(r *registry, table string, prefix []byte) {
 	space, ok := r.spaces[u.space].(*uniqueSpace[V])
 	if !ok {
-		space = &uniqueSpace[V]{owned: u.unowned != nil}
+		space = &uniqueSpace[V]{owned: u.unowned != nil, folded: u.fold != nil}
 		space.members.Store(&[]uniqueMember[V]{})
 		r.spaces[u.space] = space
 	}
@@ -523,6 +582,8 @@ type uniqueMember[V comparable] interface {
 type uniqueSpace[V comparable] struct {
 	// owned is true when the indexes come from NewOwnedUniqueIndex.
 	owned bool
+	// folded is true when the indexes come from NewFoldedUniqueIndex.
+	folded bool
 	// members holds the indexes of the space. A change replaces the slice under the
 	// lock of the registry, so a check reads it with no lock.
 	members atomic.Pointer[[]uniqueMember[V]]

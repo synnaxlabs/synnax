@@ -15,7 +15,7 @@ ch = client.channels.create(
     name="strings",
     virtual=True,
     data_type=sy.DataType.STRING,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 loop = sy.Loop(sy.Rate.HZ * 20)

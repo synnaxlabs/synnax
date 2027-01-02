@@ -32,7 +32,6 @@ export interface CreatePanelTreeParams<D extends record.KeyedNamed<string>> {
   /** What the panel is called in a menu, such as "Line plot". */
   typeName: string;
   icon: Icon.ReactElement;
-  resourceID: (key: string) => resource.ID;
   useUpdate: Flux.UseUpdate<record.KeyedNamed<string>>;
   ContextMenu: ComponentType<TreeMenuProps<D>>;
   /** Returns the typed client of the panel records. */
@@ -49,7 +48,6 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
   type,
   typeName,
   icon,
-  resourceID,
   useUpdate,
   ContextMenu,
   retriever,
@@ -58,7 +56,6 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
   const toResource = Tree.toResource(type);
   const useRename = Tree.createUseRename({
     useUpdate,
-    resourceID,
     convertKey: String,
   });
   const TreeContextMenu: Tree.ContextMenu = (props) => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -6,6 +6,8 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
+import "@/platform/modals/useRename.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,6 +19,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { errors, strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
+import { CSS } from "@/platform/css";
 import { createPrompt } from "@/platform/modals/factory";
 import { useBusy } from "@/platform/modals/Modal";
 import type { Session } from "@/session";
@@ -35,7 +38,7 @@ export interface RenameParams {
   allowEmpty?: boolean;
   initialValue?: string;
   label?: string;
-  /** Says what the value does, in one line under the field. */
+  /** Says what the value does, under the field. */
   description?: string;
   title?: string;
   icon?: Icon.ReactElement;
@@ -44,8 +47,8 @@ export interface RenameParams {
    * shows the reason and stays open. */
   validate?: (name: string) => string | undefined;
   /** Saves the name before the prompt closes. The prompt shows the message of an error
-   * and stays open. */
-  save?: (name: string) => Promise<void>;
+   * and stays open. It also stays open when save resolves false, as after a cancel. */
+  save?: (name: string) => Promise<boolean>;
 }
 
 const Rename = ({
@@ -67,16 +70,17 @@ const Rename = ({
   const blank = trimmed === "";
   const [saving, setSaving] = useState(false);
   useBusy(saving);
-  const handleSave = async (save: (value: string) => Promise<void>) => {
+  const handleSave = async (save: (value: string) => Promise<boolean>) => {
     setSaving(true);
     let reason: string | undefined;
+    let saved = false;
     try {
-      await save(trimmed);
+      saved = await save(trimmed);
     } catch (e) {
       reason = errors.fromUnknown(e).message;
     }
     setSaving(false);
-    if (reason == null) close(trimmed);
+    if (saved) close(trimmed);
     else setError(reason);
   };
   const handleClick = () => {
@@ -90,7 +94,7 @@ const Rename = ({
     setError(`${label} is required`);
   };
   return (
-    <Modal.Frame>
+    <Modal.Frame className={CSS.B("rename")}>
       <Modal.Header icon={icon}>{title}</Modal.Header>
       <Modal.Body>
         <Input.Item

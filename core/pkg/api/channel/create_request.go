@@ -21,8 +21,8 @@ import (
 
 // createBody is a CreateRequest as a client sends it.
 type createBody struct {
-	Channels             []createEntry `json:"channels"`
-	RetrieveIfNameExists bool          `json:"retrieve_if_name_exists"`
+	Channels         []createEntry `json:"channels"`
+	RetrieveIfExists bool          `json:"retrieve_if_exists"`
 }
 
 // createEntry is a channel of a createBody. A client of v0.62 can still send the fields
@@ -55,8 +55,8 @@ func (r *CreateRequest) DecodeMsgpack(dec *msgpack.Decoder) error {
 
 func (b createBody) request() CreateRequest {
 	r := CreateRequest{
-		RetrieveIfNameExists: b.RetrieveIfNameExists,
-		refused:              refuseIndexes(b.Channels),
+		RetrieveIfExists: b.RetrieveIfExists,
+		refused:          refuseIndexes(b.Channels),
 	}
 	if b.Channels != nil {
 		r.Channels = make([]Channel, len(b.Channels))

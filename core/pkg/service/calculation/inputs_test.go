@@ -48,7 +48,7 @@ var _ = Describe("Service", func() {
 			}
 			c := calculation.Calculation{Expression: expression, Operations: ops}
 			created, err := svc.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: ch.Name})
+				CreateOutput(ctx, &c, channel.Channel{Handle: ch.Handle})
 			if err == nil {
 				*ch = created[0]
 			}
@@ -66,7 +66,7 @@ var _ = Describe("Service", func() {
 		create := func(ctx SpecContext, expression string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -82,8 +82,8 @@ var _ = Describe("Service", func() {
 			"Should return the channels a calculation reads through other calculations",
 			func(ctx SpecContext) {
 				base := create(ctx, "")
-				inner := create(ctx, "return "+base.Name+" * 2")
-				outer := create(ctx, "return "+inner.Name+" + 1")
+				inner := create(ctx, "return "+base.Handle+" * 2")
+				outer := create(ctx, "return "+inner.Handle+" + 1")
 				Expect(inputs(ctx, keys([]channel.Channel{outer}))).
 					To(ConsistOf(inner.Key(), base.Key()))
 			},
@@ -93,13 +93,13 @@ var _ = Describe("Service", func() {
 		) {
 			base := create(ctx, "")
 			reset := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			}
 			createChannel(ctx, &reset, "")
-			calc := channel.Channel{Name: UniqueChannelName(), Virtual: true}
-			createChannel(ctx, &calc, "return "+base.Name, calculation.Operation{
+			calc := channel.Channel{Handle: UniqueChannelName(), Virtual: true}
+			createChannel(ctx, &calc, "return "+base.Handle, calculation.Operation{
 				Variant: calculation.MaxOperation{
 					Window: calculation.Window{Reset: new(reset.Key())},
 				},
@@ -111,7 +111,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			base := create(ctx, "")
-			calc := create(ctx, "return "+base.Name+" * 2")
+			calc := create(ctx, "return "+base.Handle+" * 2")
 			Expect(inputs(ctx, keys([]channel.Channel{calc, base}))).
 				To(ConsistOf(base.Key()))
 		})
@@ -119,8 +119,8 @@ var _ = Describe("Service", func() {
 			"Should return a given calculation that another given calculation reads",
 			func(ctx SpecContext) {
 				base := create(ctx, "")
-				inner := create(ctx, "return "+base.Name+" * 2")
-				outer := create(ctx, "return "+inner.Name+" + 1")
+				inner := create(ctx, "return "+base.Handle+" * 2")
+				outer := create(ctx, "return "+inner.Handle+" + 1")
 				Expect(inputs(ctx, keys([]channel.Channel{inner, outer}))).
 					To(ConsistOf(inner.Key(), base.Key()))
 			},
@@ -129,7 +129,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				kept := create(ctx, "")
 				gone := create(ctx, "")
-				calc := create(ctx, "return "+kept.Name+" + "+gone.Name)
+				calc := create(ctx, "return "+kept.Handle+" + "+gone.Handle)
 				write(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, gone.Key(), false)
 				})
@@ -140,16 +140,16 @@ var _ = Describe("Service", func() {
 		It("Should read through the given snapshot", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			base := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
 			Expect(channels.NewWriter(tx).Create(ctx, &base)).To(Succeed())
-			c := calculation.Calculation{Expression: "return " + base.Name + " * 2"}
+			c := calculation.Calculation{Expression: "return " + base.Handle + " * 2"}
 			calc := MustSucceed(svc.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: UniqueChannelName()},
+				channel.Channel{Handle: UniqueChannelName()},
 			))
 			Expect(svc.Inputs(ctx, tx, keys(calc))).To(ConsistOf(base.Key()))
 			Expect(inputs(ctx, keys(calc))).To(BeEmpty())
@@ -169,7 +169,7 @@ var _ = Describe("Service", func() {
 			) channel.Keys {
 				GinkgoHelper()
 				base := create(ctx, "")
-				calc := create(ctx, "return "+base.Name+" * 2")
+				calc := create(ctx, "return "+base.Handle+" * 2")
 				write(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, base.Key(), false)
 				})

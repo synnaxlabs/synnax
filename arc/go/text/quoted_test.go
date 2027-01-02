@@ -147,7 +147,7 @@ func f() {
 		Expect(reads(inter, 50)).To(BeTrue())
 	})
 
-	It("Should fail when no channel has the name", func(ctx SpecContext) {
+	It("Should fail when no channel has the path", func(ctx SpecContext) {
 		_, diagnostics := analyze(ctx, `'pt-02' -> 'valve-cmd'`)
 		Expect(diagnostics.String()).To(ContainSubstring("pt-02 does not exist"))
 	})

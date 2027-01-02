@@ -406,8 +406,8 @@ var _ = Describe("Entries", func() {
 						Notes:  notes,
 					}}}
 				}
-				Expect(impact.Token("rename_group", records, withNotes(a))).
-					ToNot(Equal(impact.Token("rename_group", records, withNotes(b))))
+				Expect(impact.Token("edit_group", records, withNotes(a))).
+					ToNot(Equal(impact.Token("edit_group", records, withNotes(b))))
 			},
 			Entry("none and one", nil, []impact.Note{impact.NoteUnparsed}),
 			Entry(
@@ -423,16 +423,16 @@ var _ = Describe("Entries", func() {
 		})
 
 		It("Should give one value of a change one token", func() {
-			Expect(impact.Token("rename_group", records, impact.Plan{}, "a")).
-				To(Equal(impact.Token("rename_group", records, impact.Plan{}, "a")))
+			Expect(impact.Token("edit_group", records, impact.Plan{}, "a")).
+				To(Equal(impact.Token("edit_group", records, impact.Plan{}, "a")))
 		})
 
 		DescribeTable(
 			"Should give two values of a change two tokens",
 			func(a, b []string) {
-				Expect(impact.Token("rename_group", records, impact.Plan{}, a...)).
+				Expect(impact.Token("edit_group", records, impact.Plan{}, a...)).
 					ToNot(Equal(
-						impact.Token("rename_group", records, impact.Plan{}, b...),
+						impact.Token("edit_group", records, impact.Plan{}, b...),
 					))
 			},
 			Entry("two names", []string{"a"}, []string{"b"}),

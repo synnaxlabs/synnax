@@ -197,7 +197,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		GinkgoHelper()
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := l.Calculation.NewWriter(tx).CreateTimeOf(
-				ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
+				ctx, ai0.Key(), channel.Channel{Handle: "daq_time"},
 			)
 			return err
 		})).To(Succeed())
@@ -335,7 +335,10 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			Where(channel.MatchBuiltin(false)).
 			Entries(&channels).
 			Exec(ctx, n.DB)).To(Succeed())
-		return lo.Map(channels, func(c channel.Channel, _ int) string { return c.Name })
+		return lo.Map(
+			channels,
+			func(c channel.Channel, _ int) string { return c.Handle },
+		)
 	}
 
 	// The name of storeArcV062 is text.
@@ -915,7 +918,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			l := upgrade(ctx)
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-					Name: "daq_time_extra", DataType: telem.TimestampT, Virtual: true,
+					Handle: "daq_time_extra", DataType: telem.TimestampT, Virtual: true,
 				})
 			})).To(Succeed())
 			for range 2 {
@@ -1229,7 +1232,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		l := upgrade(ctx)
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "daq_time", DataType: telem.TimestampT, Virtual: true,
+				Handle: "daq_time", DataType: telem.TimestampT, Virtual: true,
 			})
 		})).To(Succeed())
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
@@ -1325,9 +1328,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			HaveField("Description", ContainSubstring(description)),
 		)))
 	},
-		Entry("by its quoted path",
-			"'Stand A.clock' -> stamp_in",
-			"import time\n\ntime.of('Stand A.pressure') -> stamp_in",
+		Entry("by its path",
+			"stand_a.clock -> stamp_in",
+			"import time\n\ntime.of(stand_a.pressure) -> stamp_in",
 			"Moved to the time of a data channel",
 			"clock"),
 		Entry(

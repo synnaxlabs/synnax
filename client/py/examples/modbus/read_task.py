@@ -42,13 +42,13 @@ dev = client.modbus.servers.retrieve(name="Modbus Server")
 input_reg_0 = client.channels.create(
     name="input_register_0",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 input_reg_1 = client.channels.create(
     name="input_register_1",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the Modbus Read Task

@@ -477,6 +477,9 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 			return resource.ID{}, err
 		}
 		g := group.Group{Name: name, Scope: scope}
+		if scope == resource.TypeChannel {
+			g.Handle = name
+		}
 		if !parent.IsZero() {
 			g.Parent = &parent
 		}
@@ -484,6 +487,9 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 			WithRenameIfTaken(w.opts.freeNames && scope != resource.TypeChannel).
 			Create(w.ctx, &g)
 		if err != nil {
+			if scope == resource.TypeChannel {
+				err = channel.InFile(err)
+			}
 			return resource.ID{}, err
 		}
 		return g.ResourceID(), nil

@@ -38,21 +38,21 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
 	builtin := func(name string) channel.Channel {
-		return channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+		return channel.Channel{Handle: name, DataType: telem.JSONT, Virtual: true}
 	}
 	declare := func(ctx SpecContext, ch *channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Declare(ctx, ch)
 		})
 	}
-	folderName := func(ctx SpecContext, key group.Key) string {
+	folderHandle := func(ctx SpecContext, key group.Key) string {
 		GinkgoHelper()
 		var g group.Group
 		Expect(groupSvc.NewRetrieve().
 			Where(group.MatchKeys(key)).
 			Entry(&g).
 			Exec(ctx, db)).To(Succeed())
-		return g.Name
+		return g.Handle
 	}
 	retrieve := func(ctx SpecContext, key channel.Key) channel.Channel {
 		GinkgoHelper()
@@ -87,7 +87,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 				parent = CreateFolder(ctx, db, groupSvc, UniqueChannelName()).Key
 			}
 			held := channel.Channel{
-				Name:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &parent,
@@ -98,12 +98,12 @@ var _ = Describe("Folders that hold a built-in name", func() {
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.Group).To(BeNil())
 			kept := retrieve(ctx, held.Key())
-			Expect(kept.Name).To(Equal(name))
+			Expect(kept.Handle).To(Equal(name))
 			Expect(kept.Group).To(HaveValue(Equal(parent)))
-			renamed := folderName(ctx, top.Key)
+			renamed := folderHandle(ctx, top.Key)
 			Expect(renamed).ToNot(Equal(name))
-			Expect(warnings(ctx, "Renamed channel", name)).To(BeEmpty())
-			Expect(warnings(ctx, "Renamed folder", renamed)).To(HaveLen(1))
+			Expect(warnings(ctx, "Changed handle of channel", name)).To(BeEmpty())
+			Expect(warnings(ctx, "Changed handle of folder", renamed)).To(HaveLen(1))
 		},
 		Entry("when the channel is in the folder", true),
 		Entry("when the channel is in another folder", false),
@@ -113,7 +113,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		"transaction", func(ctx SpecContext) {
 		first, second := CreateFolder(ctx, db, groupSvc, UniqueChannelName()),
 			CreateFolder(ctx, db, groupSvc, UniqueChannelName())
-		a, b := builtin(first.Name), builtin(second.Name)
+		a, b := builtin(first.Handle), builtin(second.Handle)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)
 			if err := w.Declare(ctx, &a); err != nil {
@@ -123,42 +123,48 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		})).To(Succeed())
 		Expect(svc.IsBuiltin(a.Key())).To(BeTrue())
 		Expect(svc.IsBuiltin(b.Key())).To(BeTrue())
-		Expect(folderName(ctx, first.Key)).To(Equal(first.Name + "_2"))
-		Expect(folderName(ctx, second.Key)).To(Equal(second.Name + "_2"))
+		Expect(folderHandle(ctx, first.Key)).To(Equal(first.Handle + "_2"))
+		Expect(folderHandle(ctx, second.Key)).To(Equal(second.Handle + "_2"))
 	})
 
 	It("Should move the folder once across two Declares of the built-in", func(
 		ctx SpecContext,
 	) {
 		top := CreateFolder(ctx, db, groupSvc, UniqueChannelName())
-		ch := builtin(top.Name)
+		ch := builtin(top.Handle)
 		Expect(declare(ctx, &ch)).To(Succeed())
-		again := builtin(top.Name)
+		again := builtin(top.Handle)
 		Expect(declare(ctx, &again)).To(Succeed())
 		Expect(again.Key()).To(Equal(ch.Key()))
-		Expect(folderName(ctx, top.Key)).To(Equal(top.Name + "_2"))
-		Expect(warnings(ctx, "Renamed folder", top.Name+"_2")).To(HaveLen(1))
-		Expect(warnings(ctx, "Renamed folder", top.Name+"_3")).To(BeEmpty())
+		Expect(folderHandle(ctx, top.Key)).To(Equal(top.Handle + "_2"))
+		Expect(
+			warnings(ctx, "Changed handle of folder", top.Handle+"_2"),
+		).To(HaveLen(1))
+		Expect(warnings(ctx, "Changed handle of folder", top.Handle+"_3")).To(BeEmpty())
 	})
 
 	DescribeTable("Should keep the folder name and write no warning when the Declare "+
 		"that moves it rolls back",
 		func(ctx SpecContext, end func(gorp.Tx) error) {
 			top := CreateFolder(ctx, db, groupSvc, UniqueChannelName())
-			ch := builtin(top.Name)
+			ch := builtin(top.Handle)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Declare(ctx, &ch); err != nil {
 					return err
 				}
 				return end(tx)
 			})).To(MatchError(errRollback))
-			Expect(folderName(ctx, top.Key)).To(Equal(top.Name))
-			Expect(warnings(ctx, "Renamed folder", top.Name+"_2")).To(BeEmpty())
-			again := builtin(top.Name)
+			Expect(folderHandle(ctx, top.Key)).To(Equal(top.Handle))
+			Expect(
+				warnings(ctx, "Changed handle of folder", top.Handle+"_2"),
+			).To(BeEmpty())
+			again := builtin(top.Handle)
 			Expect(declare(ctx, &again)).To(Succeed())
 			Expect(svc.IsBuiltin(again.Key())).To(BeTrue())
-			Expect(folderName(ctx, top.Key)).To(Equal(top.Name + "_2"))
-			Expect(warnings(ctx, "Renamed folder", top.Name+"_2")).To(HaveLen(1))
+			Expect(folderHandle(ctx, top.Key)).To(Equal(top.Handle + "_2"))
+			Expect(
+				warnings(ctx, "Changed handle of folder", top.Handle+"_2"),
+			).To(HaveLen(1))
 		},
 		Entry("when the transaction returns an error", bodyFails),
 		Entry("when a later hook fails the commit", laterHookFails),

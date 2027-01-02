@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,9 +56,14 @@ var _ = svctestutil.DescribeHandles(func(
 		CreateLater: func(ctx context.Context, e *chassis.Chassis) error {
 			return svc.NewWriter(tx).WithHandlesLater().Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key chassis.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key chassis.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, chassis.NewSetAction(
-				chassis.SetPayload{Path: []string{"handle"}, Value: h},
+				chassis.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(
@@ -104,5 +109,35 @@ var _ = Describe("HandleSource", func() {
 		r := MustSucceed(racks.Get(ctx, c.Rack))
 		Expect(chassis.HandleSource(ctx, env.DB, c)).
 			To(Equal(group.HandleSource{Text: "cDAQ1", IfTaken: r.Name}))
+	})
+})
+
+var _ = Describe("The handle of a scanned chassis", func() {
+	It("Should follow the first name that a person gives", func(ctx SpecContext) {
+		env := racktestutil.OpenServices(ctx)
+		svc := MustOpen(chassis.OpenService(ctx, hardware.Config{
+			DB:     env.DB,
+			Status: env.Status,
+		}))
+		tx := DeferClose(env.DB.OpenTx())
+		c := chassis.Chassis{
+			Rack:         env.Rack.EmbeddedKey,
+			Name:         "NI cDAQ-9178",
+			Serial:       uuid.New().String(),
+			ResourceName: "cDAQ1",
+			Model:        "cDAQ-9178",
+			Alias:        "cDAQ1",
+		}
+		w := svc.NewWriter(tx)
+		Expect(w.Create(ctx, &c)).To(Succeed())
+		Expect(c.Handle).To(Equal("cdaq1"))
+		Expect(w.Apply(ctx, c.Key, chassis.NewSetAction(
+			chassis.SetPayload{Path: []string{"name"}, Value: "Thrust DAQ"},
+		))).To(Succeed())
+		var stored chassis.Chassis
+		Expect(svc.NewRetrieve().Where(chassis.MatchKeys(c.Key)).Entry(&stored).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(stored.Handle).To(Equal("thrust_daq"))
+		Expect(stored.Alias).To(Equal("cDAQ1"))
 	})
 })

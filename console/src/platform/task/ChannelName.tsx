@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/platform/task/ChannelName.css";
 
-import { type channel, channel as clientChannel, impact } from "@synnaxlabs/client";
+import { type channel, channel as clientChannel } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -165,13 +165,11 @@ const Resolved = ({
   ...rest
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
-  const plan = Impact.useDialog();
+  const { updateAsync } = Impact.useRenameChannel();
   const result = PChannel.useResultName({ key: channel });
   if (result.variant === "success") {
-    const names = [result.data];
     const handleRename = canRename
-      ? async (name: string) =>
-          (await plan({ change: impact.renameChannel(channel, name), names })) != null
+      ? async (name: string) => await updateAsync({ key: channel, name })
       : undefined;
     return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
   }

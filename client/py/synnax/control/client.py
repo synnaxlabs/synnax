@@ -80,20 +80,20 @@ class Client:
         """Retrieves the current control state of channels in the cluster.
 
         :param key: Read the state of a single channel by key.
-        :param name: Read the state of a single channel by name.
+        :param name: Read the state of a single channel by path.
         :param keys: Read the state of several channels by key.
-        :param names: Read the state of several channels by name.
-        :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Global tier.
-            Without it, a name that several projects hold fails with a
+        :param names: Read the state of several channels by path.
+        :param project: The project to read each channel path in: its key, its name, or
+            the project. A path starts at the top of the project or of the Global tier.
+            Without it, a path that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: A single state, or None when the channel is uncontrolled, if key or
             name is given. Otherwise one state per controlled channel, with
             uncontrolled channels absent. Passing nothing reads every controlled
             channel in the cluster.
-        :raises NotFoundError: If the channel given by key or name does not exist, or if
-            the project of a name does not exist.
-        :raises MultipleFoundError: If several projects hold a channel at a name, and no
+        :raises NotFoundError: If the channel given by key or path does not exist, or if
+            the project of a path does not exist.
+        :raises MultipleFoundError: If several projects hold a channel at a path, and no
             project is given.
         """
         retriever = self.retriever.in_project(project)
@@ -138,9 +138,9 @@ class Client:
         :param write_authorities: The authority that the controller holds on each
         channel of write: one authority for all of them, or one for each channel, in
         the same order.
-        :param project: The project to read each channel name in, here and in the calls
-        of the controller: its key, its name, or the project. A name starts at the top
-        of the project or of the Global tier. Without it, a name that several projects
+        :param project: The project to read each channel path in, here and in the calls
+        of the controller: its key, its name, or the project. A path starts at the top
+        of the project or of the Global tier. Without it, a path that several projects
         hold fails with a MultipleFoundError. A channel key needs no project.
         """
         return Controller(

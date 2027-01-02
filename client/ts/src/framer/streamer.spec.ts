@@ -67,10 +67,10 @@ describe("Streamer", () => {
     const a = await newVirtualChannel(client);
     const b = await newVirtualChannel(client);
     const c = await newVirtualChannel(client);
-    await using streamer = await client.openStreamer([a, b.name]);
+    await using streamer = await client.openStreamer([a, b.handle]);
     expect(streamer.keys).toEqual([a.key, b.key]);
     const frame = streamer.read();
-    await streamer.update([c, a.key, b.name], { waitForAck: true });
+    await streamer.update([c, a.key, b.handle], { waitForAck: true });
     expect(streamer.keys).toEqual([c.key, a.key, b.key]);
     await write(c, [1, 2]);
     expect(Array.from((await frame).get(c.key))).toEqual([1, 2]);
@@ -140,7 +140,7 @@ describe("Streamer", () => {
         virtual: true,
         group: folder.key,
       });
-      return { ch, path: `${folder.name}.${ch.name}` };
+      return { ch, path: `${folder.handle}.${ch.handle}` };
     };
 
     test("should key each column by key when the first lookup is a key", async () => {
@@ -154,8 +154,8 @@ describe("Streamer", () => {
     test("should label each column by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
       const a = await newVirtualChannel(client);
       const { ch: b, path } = await createInFolder();
-      const fr = await streamMixed([a.name, b.key], a, b);
-      expect(Array.from(fr.get(a.name))).toEqual([1]);
+      const fr = await streamMixed([a.handle, b.key], a, b);
+      expect(Array.from(fr.get(a.handle))).toEqual([1]);
       expect(Array.from(fr.get(path))).toEqual([2]);
     });
 
@@ -596,7 +596,7 @@ describe("Streamer", () => {
 
         const calcChannel = await newCalculatedChannel(
           client,
-          `return ${channelA.name} + ${channelB.name}`,
+          `return ${channelA.handle} + ${channelB.handle}`,
         );
 
         const streamer = await client.openStreamer(calcChannel.key);
@@ -630,8 +630,11 @@ describe("Streamer", () => {
         "should stream each stamp once beside a calculation at a throttle of %i",
         async (rate) => {
           const data = await newStoredChannel(client);
-          const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
-          const nested = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+          const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
+          const nested = await newCalculatedChannel(
+            client,
+            `return ${calc.handle} + 1`,
+          );
           const streamer = await client.openStreamer({
             channels: [data.key, calc.key, nested.key],
             throttleRate: rate,
@@ -677,7 +680,7 @@ describe("Streamer", () => {
 
       it("should stream each sample of a timestamp channel once beside a calculation of it", async () => {
         const times = await newStoredChannel(client, DataType.TIMESTAMP);
-        const calc = await newCalculatedChannel(client, `return ${times.name}`);
+        const calc = await newCalculatedChannel(client, `return ${times.handle}`);
         const streamer = await client.openStreamer([times.key, calc.key]);
         const start = TimeStamp.now();
         const writer = await client.openWriter({ start, channels: times.key });
@@ -709,7 +712,7 @@ describe("Streamer", () => {
 
         const calcChannel = await newCalculatedChannel(
           client,
-          `return ${baseChannel.name} + 5`,
+          `return ${baseChannel.handle} + 5`,
         );
 
         const streamer = await client.openStreamer(calcChannel.key);
@@ -750,7 +753,7 @@ describe("Streamer", () => {
 
         const calcChannel = await newCalculatedChannel(
           client,
-          `return (${channelA.name} * 2) + (${channelB.name} / 2)`,
+          `return (${channelA.handle} * 2) + (${channelB.handle} / 2)`,
         );
 
         const streamer = await client.openStreamer(calcChannel.key);

@@ -68,12 +68,12 @@ var _ = Describe("Service", func() {
 			DeferCleanup(
 				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
 					for ch := range svc.Changes(c) {
-						names = append(names, ch.Value.Name)
+						names = append(names, ch.Value.Handle)
 					}
 				}),
 			)
 			ch := createTyped(ctx, db, svc, telem.Float64T)
-			Expect(names).To(Equal([]string{ch.Name}))
+			Expect(names).To(Equal([]string{ch.Handle}))
 		})
 	})
 })

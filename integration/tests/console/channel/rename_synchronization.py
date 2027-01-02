@@ -92,9 +92,9 @@ class RenameSynchronization(ConsoleCase):
         )
         console.channels.hide_channels()
 
-        ch = self.client.channels.retrieve(self.new_name)
+        ch = self.client.channels.retrieve(self.data_name)
         assert ch.name == self.new_name, (
-            f"Server should have channel with name {self.new_name}"
+            f"The Core should have the channel with the name {self.new_name}"
         )
 
         self.log("Verifying sync in Line Plot Toolbar")

@@ -69,7 +69,7 @@ var _ = Describe("Signals", Ordered, func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(env.Channel.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entry(&ch).
 			Exec(ctx, env.Node.DB)).To(Succeed())
 		check := MustBeOK(env.Provider.Records()[ch.Key()].Check(sample))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,30 +13,35 @@ import { strings } from "@synnaxlabs/x";
 // More names than this do not fit in a toast.
 const MAX_LISTED = 4;
 
-/** Channels by their name. Several channels can share one. */
+/** Channels by their handle. Several channels can share one in different folders. */
 export type Named = Map<string, channel.Payload[]>;
 
-/** @returns the channels with each of the names. */
-export const byName = (names: string[], channels: channel.Payload[]): Named => {
-  const groups = Map.groupBy(channels, ({ name }) => name);
-  return new Map(names.map((name) => [name, groups.get(name) ?? []]));
+/** @returns the channels with each of the handles, in any case. */
+export const byHandle = (handles: string[], channels: channel.Payload[]): Named => {
+  const groups = Map.groupBy(channels, ({ handle }) => handle.toLowerCase());
+  return new Map(
+    handles.map((handle) => [handle, groups.get(handle.toLowerCase()) ?? []]),
+  );
 };
 
-/** @returns the channels with each of the names, from the Core. */
-export const findByName = async (client: Synnax, names: string[]): Promise<Named> => {
-  if (names.length === 0) return new Map();
-  const found = await client.channels.retrieve({ where: { name: { in: names } } });
-  return byName(names, found);
+/** @returns the channels with each of the handles, in any case, from the Core. */
+export const findByHandle = async (
+  client: Synnax,
+  handles: string[],
+): Promise<Named> => {
+  if (handles.length === 0) return new Map();
+  const found = await client.channels.retrieve({ where: { handle: { in: handles } } });
+  return byHandle(handles, found);
 };
 
 /**
  * @returns the text for cells whose channel has no single match. Each entry holds the
- * names that could fit one of the cells.
+ * handles that could fit one of the cells.
  */
 export const describeMissing = (missing: string[][]): string => {
   const listed = missing
     .slice(0, MAX_LISTED)
-    .map((names) => names.map((name) => `\`${name}\``).join(" or "));
+    .map((handles) => handles.map((handle) => `\`${handle}\``).join(" or "));
   const rest = missing.length - listed.length;
   if (rest > 0) listed.push(`${rest} more`);
   return `There is no single match for ${strings.naturalLanguageJoin(listed)}. Set the channels of these cells by hand.`;

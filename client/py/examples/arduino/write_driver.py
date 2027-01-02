@@ -28,7 +28,7 @@ command_channel = client.channels.create(
     name="arduino_command",
     data_type=sy.DataType.UINT8,
     virtual=True,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 with client.open_streamer(["arduino_command"]) as streamer:

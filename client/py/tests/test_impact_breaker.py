@@ -103,7 +103,7 @@ def test_raise_too_large_for_the_core_http_413(
     assert len(core.sent) == 1
 
 
-_LARGE = sy.impact.rename_channel(1048577, "a" * REQUEST_SIZE_LIMIT)
+_LARGE = sy.impact.edit_channel(1048577, "a", name="a" * REQUEST_SIZE_LIMIT)
 
 
 @pytest.mark.impact

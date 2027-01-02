@@ -111,6 +111,7 @@ func createFolder(
 	g := group.Group{
 		Key:    uuid.New(),
 		Name:   name,
+		Handle: name,
 		Scope:  resource.TypeChannel,
 		Parent: new(p.ResourceID()),
 	}
@@ -141,7 +142,7 @@ func createVirtual(
 ) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
+		Handle:   channeltestutil.UniqueChannelName(),
 		DataType: dataType,
 		Virtual:  true,
 	}
@@ -161,9 +162,9 @@ func createOutput(
 	var out channel.Channel
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		c := calculation.Calculation{Expression: expression, Operations: ops}
-		name := channeltestutil.UniqueChannelName()
+		handle := channeltestutil.UniqueChannelName()
 		created, err := svc.NewWriter(tx).
-			CreateOutput(ctx, &c, channel.Channel{Name: name})
+			CreateOutput(ctx, &c, channel.Channel{Handle: handle})
 		if err == nil {
 			out = created[0]
 		}

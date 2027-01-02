@@ -363,7 +363,7 @@ func (s *Service) upgradeText(
 ) error {
 	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channel.ImportText(c)
 	}
 	renames, err := channelv1.DashRename(tx, texts)
 	if err != nil {
@@ -437,10 +437,10 @@ func (s *Service) reportRepeats(
 	})...)
 	holders := make(map[string][]channel.Channel)
 	for _, c := range channels {
-		holders[c.Name] = append(holders[c.Name], c)
+		holders[c.Handle] = append(holders[c.Handle], c)
 	}
 	for _, c := range channels {
-		repeated := holders[c.Name]
+		repeated := holders[c.Handle]
 		if !used.Contains(c.Key()) || len(repeated) < 2 {
 			continue
 		}
@@ -470,7 +470,7 @@ func (s *Service) reportRepeats(
 					"older Core cannot tell which one it means, so the import kept the "+
 					"name. %s",
 				name,
-				c.Name,
+				c.Handle,
 				len(repeated),
 				reads,
 			),

@@ -19,6 +19,8 @@ import {
   type Change,
   type DeleteChange,
   type DeleteGroupsChange,
+  type EditChannelChange,
+  type EditGroupChange,
   type Effect,
   importApplyParamsZ,
   importPlanParamsZ,
@@ -28,8 +30,6 @@ import {
   type Plan,
   planRequestZ,
   planZ,
-  type RenameChannelChange,
-  type RenameGroupChange,
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
@@ -252,30 +252,46 @@ export const moveChannels = (
   group: to,
 });
 
-/** The edits that a rename of a channel can make to it in the same write. */
-export interface RenameChannelEdits {
+/** The edits that a change can make to a channel in one write. */
+export interface ChannelEdits {
+  /** handle is the new handle of the channel. */
+  handle?: EditChannelChange["handle"];
+  /**
+   * name is the new name of the channel. An empty one removes it. Without a handle
+   * beside it, a handle that comes from the name follows it.
+   */
+  name?: EditChannelChange["name"];
   /** description is the new description of the channel. An empty one removes it. */
-  description?: RenameChannelChange["description"];
+  description?: EditChannelChange["description"];
   /** dataType is the new data type of the channel. */
-  dataType?: RenameChannelChange["dataType"];
+  dataType?: EditChannelChange["dataType"];
 }
 
 /**
- * Returns the change that renames the channel with key to name, and heals the tombstone
- * at its new path. It also makes edits to the channel. When the Core refuses the name
- * or an edit, the channel keeps all its values.
+ * Returns the change that makes edits to the channel with key, and heals the tombstone
+ * at its new path. When the Core refuses an edit, the channel keeps all its values.
  */
-export const renameChannel = (
+export const editChannel = (
   key: channel.Key,
-  name: string,
-  edits: RenameChannelEdits = {},
-): RenameChannelChange => ({ type: "rename_channel", channel: key, name, ...edits });
+  edits: ChannelEdits,
+): EditChannelChange => ({ type: "edit_channel", channel: key, ...edits });
 
-/** Returns the change that renames the channel folder with key to name. */
-export const renameGroup = (key: group.Key, name: string): RenameGroupChange => ({
-  type: "rename_group",
+/** The edits that a change can make to a channel folder in one write. */
+export interface GroupEdits {
+  /** handle is the new handle of the folder. */
+  handle?: EditGroupChange["handle"];
+  /**
+   * name is the new name of the folder. Without a handle beside it, a handle that comes
+   * from the name follows it.
+   */
+  name?: EditGroupChange["name"];
+}
+
+/** Returns the change that makes edits to the channel folder with key. */
+export const editGroup = (key: group.Key, edits: GroupEdits): EditGroupChange => ({
+  type: "edit_group",
   group: key,
-  name,
+  ...edits,
 });
 
 /**

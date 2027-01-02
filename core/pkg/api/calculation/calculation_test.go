@@ -204,28 +204,33 @@ var _ = Describe("Calculation", func() {
 			name := "made_" + uuid.New().String()[:8]
 			res := MustSucceed(createInput(ctx, apicalculation.Input{
 				Calculation: calculation.Calculation{
-					Expression: "return " + input.Name,
+					Expression: "return " + input.Handle,
 				},
 				Name:  name,
 				Group: &g.Key,
 			}))
 			Expect(res.Calculations).To(HaveLen(1))
 			output := retrieveChannel(ctx, res.Calculations[0].Output)
-			Expect(output.Name).To(Equal(name))
+			Expect(output.Handle).To(Equal(name))
 			Expect(output.Virtual).To(BeTrue())
 			Expect(output.DataType).To(Equal(input.DataType))
 			Expect(output.Group).To(Equal(&g.Key))
 		})
 
-		It("Should give a made output its description", func(ctx SpecContext) {
-			res := MustSucceed(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{Expression: "return 2"},
-				Name:        "made_" + uuid.New().String()[:8],
-				Description: "Twice one",
-			}))
-			output := retrieveChannel(ctx, res.Calculations[0].Output)
-			Expect(output.Description).To(Equal("Twice one"))
-		})
+		It(
+			"Should give a made output its name and its description",
+			func(ctx SpecContext) {
+				res := MustSucceed(createInput(ctx, apicalculation.Input{
+					Calculation: calculation.Calculation{Expression: "return 2"},
+					Handle:      "made_" + uuid.New().String()[:8],
+					Name:        "Twice",
+					Description: "Twice one",
+				}))
+				output := retrieveChannel(ctx, res.Calculations[0].Output)
+				Expect(output.Name).To(Equal("Twice"))
+				Expect(output.Description).To(Equal("Twice one"))
+			},
+		)
 
 		Describe("In a project", func() {
 			var stand project.Project
@@ -260,7 +265,7 @@ var _ = Describe("Calculation", func() {
 					Expect(createInput(ctx, in)).Error().
 						To(MatchError(access.ErrDenied))
 					Expect(svc.Channel.NewRetrieve().
-						Where(channel.MatchNames(in.Name)).
+						Where(channel.MatchHandles(in.Name)).
 						Exists(ctx, db)).To(BeFalse())
 				},
 			)
@@ -282,6 +287,7 @@ var _ = Describe("Calculation", func() {
 			},
 			Entry("name", "name", apicalculation.Input{Name: "made"}),
 			Entry("group", "group", apicalculation.Input{Group: new(uuid.New())}),
+			Entry("handle", "handle", apicalculation.Input{Handle: "twice_one"}),
 			Entry(
 				"description",
 				"description",
@@ -290,14 +296,14 @@ var _ = Describe("Calculation", func() {
 			Entry("project", "project", apicalculation.Input{Project: new(uuid.New())}),
 		)
 
-		It("Should refuse an input that names no output and no name", func(
+		It("Should refuse an input that names no output, no handle, and no name", func(
 			ctx SpecContext,
 		) {
 			Expect(createInput(ctx, apicalculation.Input{
 				Calculation: calculation.Calculation{Expression: "return 2"},
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.name")),
+				MatchError(ContainSubstring("calculations.0.handle: required")),
 			))
 		})
 
@@ -358,7 +364,7 @@ var _ = Describe("Calculation", func() {
 				access.ActionRetrieve,
 				channel.ResourceID(out.Key()),
 			)),
-			Not(MatchError(ContainSubstring(out.Name))),
+			Not(MatchError(ContainSubstring(out.Handle))),
 		))
 	})
 
@@ -368,7 +374,7 @@ var _ = Describe("Calculation", func() {
 			GinkgoHelper()
 			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + in.Name + " * 2",
+				Expression: "return " + in.Handle + " * 2",
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -380,9 +386,9 @@ var _ = Describe("Calculation", func() {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring("lead back to its output")),
-				Not(MatchError(ContainSubstring(o.Name))),
-				Not(MatchError(ContainSubstring(x.Name))),
-				Not(MatchError(ContainSubstring(y.Name))),
+				Not(MatchError(ContainSubstring(o.Handle))),
+				Not(MatchError(ContainSubstring(x.Handle))),
+				Not(MatchError(ContainSubstring(y.Handle))),
 				Not(MatchError(ContainSubstring(o.Key().String()))),
 				Not(MatchError(ContainSubstring(x.Key().String()))),
 				Not(MatchError(ContainSubstring(y.Key().String()))),
@@ -425,7 +431,7 @@ var _ = Describe("Calculation", func() {
 			Expect(create(AuthedCtx(ctx, full), req)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					o.Name+" -> "+x.Name+" -> "+y.Name+" -> "+o.Name,
+					o.Handle+" -> "+x.Handle+" -> "+y.Handle+" -> "+o.Handle,
 				)),
 			))
 		})
@@ -450,7 +456,7 @@ var _ = Describe("Calculation", func() {
 				Actions: []calculation.Action{
 					calculation.NewSetExpressionAction(
 						calculation.SetExpressionPayload{
-							Expression: "return " + x.Name + " * 2",
+							Expression: "return " + x.Handle + " * 2",
 						},
 					),
 				},
@@ -460,7 +466,7 @@ var _ = Describe("Calculation", func() {
 			Expect(dispatch(AuthedCtx(ctx, full), req)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					o.Name+" -> "+x.Name+" -> "+y.Name+" -> "+o.Name,
+					o.Handle+" -> "+x.Handle+" -> "+y.Handle+" -> "+o.Handle,
 				)),
 			))
 		})
@@ -540,7 +546,7 @@ var _ = Describe("Calculation", func() {
 			secret, middle = createVirtual(ctx), createVirtual(ctx)
 			reads := calculation.Calculation{
 				Output:     middle.Key(),
-				Expression: "return " + secret.Name,
+				Expression: "return " + secret.Handle,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Calculation.NewWriter(tx).Create(ctx, &reads)
@@ -568,7 +574,7 @@ var _ = Describe("Calculation", func() {
 				Calculations: []apicalculation.Input{{
 					Calculation: calculation.Calculation{
 						Output:     createVirtual(ctx).Key(),
-						Expression: "return " + middle.Name,
+						Expression: "return " + middle.Handle,
 					},
 				}},
 			})).Error().To(MatchError(deniedSecret()))
@@ -584,7 +590,7 @@ var _ = Describe("Calculation", func() {
 				Actions: []calculation.Action{
 					calculation.NewSetExpressionAction(
 						calculation.SetExpressionPayload{
-							Expression: "return " + middle.Name,
+							Expression: "return " + middle.Handle,
 						},
 					),
 				},
@@ -610,7 +616,7 @@ var _ = Describe("Calculation", func() {
 			Actions: []calculation.Action{
 				calculation.NewSetExpressionAction(
 					calculation.SetExpressionPayload{
-						Expression: "return " + input.Name,
+						Expression: "return " + input.Handle,
 					},
 				),
 			},
@@ -642,7 +648,7 @@ var _ = Describe("Calculation", func() {
 		input, output := createVirtual(ctx), createVirtual(ctx)
 		c := calculation.Calculation{
 			Output:     output.Key(),
-			Expression: "return " + input.Name + " * 2",
+			Expression: "return " + input.Handle + " * 2",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -662,7 +668,7 @@ var _ = Describe("Calculation", func() {
 			anyCalculation,
 			resource.ID{Type: resource.TypeFramer},
 		)
-		expression := "return " + input.Name + " * 3"
+		expression := "return " + input.Handle + " * 3"
 		MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
 			Actions: []calculation.Action{calculation.NewSetExpressionAction(

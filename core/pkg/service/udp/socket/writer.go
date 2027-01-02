@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -126,33 +127,32 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
-	if err := w.update(ctx, key, func(s Socket) (Socket, error) {
+	return w.update(ctx, key, func(s Socket) (Socket, error) {
 		return Reduce(s, acts...)
-	}); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	}, acts...)
 }
 
-// update applies change to the socket stored under key. A rename or rack move updates
-// the status.
+// update applies change to the socket stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status. With no acts, a new
+// name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
 	change func(Socket) (Socket, error),
+	acts ...Action,
 ) error {
 	var prev, next Socket
 	var left bool
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Socket](key)).
 		ChangeErr(func(_ gorp.Context, s *Socket) (*Socket, error) {
 			prev = *s
 			updated, err := change(*s)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, s, &updated)
 			}
-			if err := w.handled.CheckChange(s, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -184,6 +184,10 @@ func (w Writer) update(
 			return err
 		}
 	}
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return nil
 }
 

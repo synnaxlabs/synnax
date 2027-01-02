@@ -112,7 +112,7 @@ func (g Group) Next(
 		if err != nil {
 			m.Failed, m.missing, m.waited = true, nil, 0
 			m.save(ctx, report, Status{
-				Name:        m.Channel().Name,
+				Name:        channel.DisplayName(m.Channel()),
 				Variant:     status.VariantError,
 				Message:     "Failed to run calculation",
 				Description: errors.MessageWithout(err, validate.ErrValidation),
@@ -161,12 +161,12 @@ func (m *Member) reportMissing(ctx context.Context, report Report) {
 	for i, in := range missing {
 		sentences[i] = fmt.Sprintf(
 			"%s has no value yet, so %s has no output.",
-			m.cfg.Module.JoinInputs[in].Name,
-			m.Channel().Name,
+			channel.DisplayName(m.cfg.Module.JoinInputs[in]),
+			channel.DisplayName(m.Channel()),
 		)
 	}
 	if m.save(ctx, report, Status{
-		Name:    m.Channel().Name,
+		Name:    channel.DisplayName(m.Channel()),
 		Variant: status.VariantWarning,
 		Message: "Input has no value",
 		// The samples and the stamps of one channel are two inputs.
@@ -179,7 +179,7 @@ func (m *Member) reportMissing(ctx context.Context, report Report) {
 // running returns the status of m after a clean step with output.
 func (m *Member) running() Status {
 	return Status{
-		Name:    m.Channel().Name,
+		Name:    channel.DisplayName(m.Channel()),
 		Variant: status.VariantSuccess,
 		Message: "Calculation running",
 	}
@@ -207,7 +207,7 @@ func (m *Member) save(ctx context.Context, report Report, st Status) bool {
 				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
 					"times did not arrive. The stored data is complete. Check the "+
 					"writer that gives the times of %[2]s.",
-				m.Channel().Name,
+				channel.DisplayName(m.Channel()),
 				skip.Name,
 				skip.Key,
 			)

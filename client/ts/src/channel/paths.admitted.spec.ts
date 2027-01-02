@@ -36,6 +36,6 @@ describe("channel paths of a channel that joins an answer", () => {
     await expect.poll(() => latest.some((c) => c.key === ch.key)).toBe(true);
     await expect
       .poll(() => latest.find((c) => c.key === ch.key)?.path)
-      .toEqual(`${folder.name}.${ch.name}`);
+      .toEqual(`${folder.handle}.${ch.handle}`);
   });
 });

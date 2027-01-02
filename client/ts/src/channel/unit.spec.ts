@@ -157,7 +157,7 @@ describe("unit", () => {
     // The calculation keeps psi, so the new channel gets it as an earlier unit.
     await client.calculations.create({
       name: id.create(),
-      expression: `return ${old.name} * 2`,
+      expression: `return ${old.handle} * 2`,
     });
     await client.channels.delete(old.key);
     const { key } = await client.channels.create({
@@ -181,10 +181,10 @@ describe("unit", () => {
       create: {
         channel: {
           key: channel.MIN_KEY + 5,
-          name: "pt_01",
+          handle: "pt_01",
+          name: "",
           dataType: "float32",
           virtual: true,
-          description: "",
           unit: 2,
           units: { 1: "psi", 2: "bar" },
         },

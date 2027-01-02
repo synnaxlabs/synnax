@@ -499,14 +499,14 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by name
-    actuator chan f64,  // channel-reference: resolved by name
+    sensor chan f64,    // channel-reference: resolved by path
+    actuator chan f64,  // channel-reference: resolved by path
 ) {enable bool} f64 {
 // function body
 }
 ```
 
-A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+A `chan` parameter takes a channel: its path, a variable that holds a channel, or a
 `chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
@@ -538,7 +538,7 @@ func clamp() {value f64, min f64 = 0.0, max f64 = 1.0} f64 {
   `average(10ms, 100)` sets the first and second. Trailing inputs with defaults may be
   omitted.
 - With any expression: `trigger -> f(time.now())` passes the value computed when the
-  call fires. A channel name passes the value of the channel at that time, or the
+  call fires. A channel path passes the value of the channel at that time, or the
   channel itself to a `chan` input.
 
 ### Triggers
@@ -616,7 +616,7 @@ func controller(input chan f64, output chan f64, threshold f64) {
 }
 ```
 
-Functions can also reference global channels directly by name.
+Functions can also reference global channels directly by path.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a
@@ -1116,11 +1116,11 @@ ChannelPath ::= Identifier ('.' Identifier)* | "'" PathCharacter+ "'"
 PathCharacter ::= [^'\\\r\n] | "\'" | '\\' | '\n' | '\r'
 ```
 
-A path joins the folder names and the channel name with dots. A path in single quotes,
-such as `'Stand A.pt-01'`, holds any name, always names a channel, and works at each
-place that takes a channel: a flow node, an expression, an assignment target, a call
-argument, an authority entry, and a format string placeholder. A path with no quotes
-that is also a member of an imported module does not compile.
+A path joins the handles of the folders and the channel with dots. A path in single
+quotes, such as `'stand_a.next'`, always names a channel, and works at each place that
+takes a channel: a flow node, an expression, an assignment target, a call argument, an
+authority entry, and a format string placeholder. A path with no quotes that is also a
+member of an imported module does not compile.
 
 ## Language restrictions
 

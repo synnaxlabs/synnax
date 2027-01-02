@@ -13,7 +13,6 @@ import (
 	"context"
 	"math/rand/v2"
 	"strings"
-	"unicode/utf8"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,13 +21,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"golang.org/x/text/unicode/norm"
 )
 
-var _ = Describe("NameRuleMigration", func() {
+var _ = Describe("HandleMigration", func() {
 	var db *gorp.DB
 	BeforeEach(func() { db = DeferClose(gorp.Wrap(memkv.New())) })
 	channel := func(local v1.LocalKey, name string, group *uuid.UUID) v1.Channel {
@@ -42,8 +40,8 @@ var _ = Describe("NameRuleMigration", func() {
 			Group:       group,
 		}
 	}
-	// migrate stores channels, runs the migration, and returns the name of each channel
-	// by local key.
+	// migrate stores channels, runs the migration, and returns the handle of each
+	// channel by local key.
 	migrate := func(ctx context.Context, channels ...v1.Channel) map[v1.LocalKey]string {
 		GinkgoHelper()
 		Expect(
@@ -55,7 +53,7 @@ var _ = Describe("NameRuleMigration", func() {
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "channel",
-			Migrations: []gorp.Migration{v1.NameRuleMigration},
+			Migrations: []gorp.Migration{v1.HandleMigration},
 		})).To(Succeed())
 		var stored []v1.Channel
 		Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).
@@ -66,74 +64,61 @@ var _ = Describe("NameRuleMigration", func() {
 		}
 		return names
 	}
-	staged := func() map[string]string {
-		GinkgoHelper()
-		renames := MustSucceed(v1.StagedRenames(db))
-		from := make(map[string]string, len(renames))
-		for _, r := range renames {
-			Expect(r.ID.Type).To(Equal(resource.TypeChannel))
-			from[r.ID.Key] = r.From
-		}
-		return from
-	}
 
-	DescribeTable("Should rewrite a name that a path cannot hold",
+	DescribeTable("Should make a handle from a name that is not one, and stage it",
 		func(ctx SpecContext, name, expected string) {
-			names := migrate(ctx, channel(1, name, nil))
-			Expect(names[1]).To(Equal(expected))
-			key := channel(1, name, nil).Key().String()
-			Expect(staged()).To(Equal(map[string]string{key: name}))
+			ch := channel(1, name, nil)
+			Expect(migrate(ctx, ch)[1]).To(Equal(expected))
+			Expect(MustSucceed(v1.StagedRenames(db))).To(Equal([]v1.StagedRename{
+				{ID: ch.ResourceID(), From: name, Reason: v1.ReasonFormat},
+			}))
 		},
-		Entry("a separator", "stand.pt", "stand_pt"),
-		Entry("each invalid byte", "pt\xff\xfe", "pt\uFFFD\uFFFD"),
-		Entry("a separator in a name not in NFC", "e\u0301.x", "\u00E9_x"),
+		Entry("with a dot", "stand.pt", "stand_pt"),
+		Entry("with a space after a dash", "Stand A-01", "stand_a_01"),
+		Entry("with a dash", "PT-FU-01", "pt_fu_01"),
+		Entry("with a unit in parentheses", "Tank Pressure (psi)", "tank_pressure_psi"),
+		Entry("with an accent", "Café", "cafe"),
+		Entry("with an accent not in NFC", "De\u0301bit", "debit"),
+		Entry("that starts with a digit", "1_pt", "_1_pt"),
+		Entry("with invalid bytes", "pt\xff\xfe", "pt"),
+		Entry("with a control character", "pt\x00a", "pt_a"),
+		Entry("that is too long", strings.Repeat("a", 200), strings.Repeat("a", 63)),
 	)
 
-	DescribeTable("Should keep a name that breaks the rule but not a path",
+	DescribeTable("Should name a channel by its key when its name gives no handle",
 		func(ctx SpecContext, name string) {
-			Expect(migrate(ctx, channel(1, name, nil))[1]).To(Equal(name))
-			Expect(staged()).To(BeEmpty())
+			ch := channel(1, name, nil)
+			Expect(migrate(ctx, ch)[1]).To(Equal("channel_" + ch.Key().String()))
 		},
-		Entry("a dash and a space", "Stand A-01"),
-		Entry("a control character", "pt\x00a"),
-		Entry("a zero-width space", "pt\u200B01"),
-		Entry("a no-break space", "pt\u00A001"),
+		Entry("an empty name", ""),
 		Entry("spaces only", "   "),
+		Entry("another script", "压力"),
 	)
 
-	It("Should write a kept name in NFC with no staged rename", func(ctx SpecContext) {
-		Expect(migrate(ctx, channel(1, "cafe\u0301", nil))[1]).To(Equal("caf\u00E9"))
-		Expect(staged()).To(BeEmpty())
-	})
-
-	It("Should name a channel channel_<key> when its name is empty",
-		func(ctx SpecContext) {
-			ch := channel(1, "", nil)
-			Expect(migrate(ctx, ch)[1]).To(Equal("channel_" + ch.Key().String()))
-		})
-
-	It("Should keep each legal name, built-ins and repeats in other groups included",
+	It("Should keep each name that is a handle, repeats in other groups included",
 		func(ctx SpecContext) {
 			a, b := uuid.New(), uuid.New()
 			builtin := channel(3, "sy_node_1_metrics", nil)
 			builtin.Internal = true
 			names := migrate(
 				ctx,
-				channel(1, "Stand A-01", nil),
+				channel(1, "Ox_Tank_PT", nil),
 				channel(2, "pressure", &a),
-				channel(4, "pressure", &b),
+				channel(4, "Pressure", &b),
+				channel(5, "class", nil),
 				builtin,
 			)
 			Expect(names).To(Equal(map[v1.LocalKey]string{
-				1: "Stand A-01",
+				1: "Ox_Tank_PT",
 				2: "pressure",
 				3: "sy_node_1_metrics",
-				4: "pressure",
+				4: "Pressure",
+				5: "class",
 			}))
-			Expect(staged()).To(BeEmpty())
+			Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 		})
 
-	It("Should keep the name of the higher key in a group and move the lower keys",
+	It("Should keep the name of the highest key in a group and move the lower keys",
 		func(ctx SpecContext) {
 			g := uuid.New()
 			names := migrate(
@@ -149,29 +134,41 @@ var _ = Describe("NameRuleMigration", func() {
 				7: "pressure",
 				8: "pressure",
 			}))
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
+				v1.StagedRename{
+					ID:     channel(2, "", nil).ResourceID(),
+					From:   "pressure",
+					Reason: v1.ReasonRepeat,
+				},
+				v1.StagedRename{
+					ID:     channel(5, "", nil).ResourceID(),
+					From:   "pressure",
+					Reason: v1.ReasonRepeat,
+				},
+			))
 		})
 
-	It("Should keep a legal name when a higher key matches it only after NFC",
+	It("Should keep only the highest key of names that differ in case in a group",
 		func(ctx SpecContext) {
-			names := migrate(
-				ctx,
-				channel(2, "cafe\u0301", nil),
-				channel(1, "caf\u00E9", nil),
-			)
-			Expect(names[1]).To(Equal("caf\u00E9"))
-			Expect(names[2]).To(Equal("caf\u00E9_2"))
+			names := migrate(ctx, channel(1, "PT1", nil), channel(2, "pt1", nil))
+			Expect(names).To(Equal(map[v1.LocalKey]string{1: "PT1_2", 2: "pt1"}))
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(v1.StagedRename{
+				ID:     channel(1, "", nil).ResourceID(),
+				From:   "PT1",
+				Reason: v1.ReasonRepeat,
+			}))
 		})
 
 	It("Should move a channel that holds the name of a built-in in its group, even "+
-		"with a lower key", func(ctx SpecContext) {
-		builtin := channel(9, "sy_node_1_metrics", nil)
+		"with a higher key", func(ctx SpecContext) {
+		builtin := channel(1, "sy_node_1_metrics", nil)
 		builtin.Internal = true
-		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtin)
-		Expect(names[9]).To(Equal("sy_node_1_metrics"))
-		Expect(names[1]).To(Equal("sy_node_1_metrics_2"))
+		names := migrate(ctx, channel(9, "sy_node_1_metrics", nil), builtin)
+		Expect(names[1]).To(Equal("sy_node_1_metrics"))
+		Expect(names[9]).To(Equal("sy_node_1_metrics_2"))
 	})
 
-	It("Should keep the name of a built-in, even one that breaks the rule",
+	It("Should keep the name of a built-in, even one that is not a handle",
 		func(ctx SpecContext) {
 			builtin := channel(9, "sy.metrics", nil)
 			builtin.Internal = true
@@ -180,7 +177,7 @@ var _ = Describe("NameRuleMigration", func() {
 			Expect(names[1]).To(Equal("sy_metrics"))
 		})
 
-	It("Should give a new name the first suffix that no channel in any group holds",
+	It("Should give a new handle the first suffix that no channel in any group holds",
 		func(ctx SpecContext) {
 			g := uuid.New()
 			names := migrate(
@@ -194,24 +191,25 @@ var _ = Describe("NameRuleMigration", func() {
 			Expect(names[3]).To(Equal("stand_pt_3"))
 		})
 
-	It("Should give each of several new names its own suffix", func(ctx SpecContext) {
-		first, second := uuid.New(), uuid.New()
-		names := migrate(
-			ctx,
-			channel(1, "a.b", nil),
-			channel(2, "a.b", &first),
-			channel(3, "a.b", &second),
-		)
-		Expect(names).To(Equal(map[v1.LocalKey]string{
-			1: "a_b_3",
-			2: "a_b_2",
-			3: "a_b",
-		}))
-	})
-
-	It("Should leave only names that a path can hold, which a second pass keeps",
+	It("Should give each of several new handles its own suffix",
 		func(ctx SpecContext) {
-			pool := []rune{'a', 'Z', '.', ' ', '\u0301', '\u200B', '\u00A0', '\uFFFD'}
+			first, second := uuid.New(), uuid.New()
+			names := migrate(
+				ctx,
+				channel(1, "a.b", nil),
+				channel(2, "a b", &first),
+				channel(3, "a.b", &second),
+			)
+			Expect(names).To(Equal(map[v1.LocalKey]string{
+				1: "a_b_3",
+				2: "a_b_2",
+				3: "a_b",
+			}))
+		})
+
+	It("Should leave only handles, no two alike, which a second pass keeps",
+		func(ctx SpecContext) {
+			pool := []rune{'a', 'Z', '-', '.', ' ', '\u0301', '\u200B', '\uFFFD'}
 			rng := rand.New(rand.NewPCG(1, 2))
 			channels := make([]v1.Channel, 2_000)
 			for i := range channels {
@@ -225,16 +223,14 @@ var _ = Describe("NameRuleMigration", func() {
 				channels[i] = channel(v1.LocalKey(i+1), b.String(), nil)
 			}
 			names := migrate(ctx, channels...)
+			Expect(lo.UniqBy(lo.Values(names), handle.Fold)).To(HaveLen(len(channels)))
 			for _, name := range names {
-				Expect(name).ToNot(BeEmpty())
-				Expect(name).ToNot(ContainSubstring("."))
-				Expect(utf8.ValidString(name)).To(BeTrue(), "%q", name)
-				Expect(norm.NFC.IsNormalString(name)).To(BeTrue(), "%q", name)
+				Expect(handle.Fits(name)).To(BeTrue(), "%q", name)
 			}
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
 				Namespace:  "second_pass",
-				Migrations: []gorp.Migration{v1.NameRuleMigration},
+				Migrations: []gorp.Migration{v1.HandleMigration},
 			})).To(Succeed())
 			var stored []v1.Channel
 			Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).

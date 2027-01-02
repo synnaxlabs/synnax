@@ -270,8 +270,8 @@ class Range(Payload, _Clients):
     https://docs.synnaxlabs.com/reference/ranges for an introduction to ranges and how
     they work.
 
-    An unknown attribute reads the channel of that name. A Range attribute, such as
-    name or metadata, comes first: index the range to read a channel with such a name.
+    An unknown attribute reads the channel of that handle. A Range attribute, such as
+    name or metadata, comes first: index the range to read a channel with such a handle.
     """
 
     @deprecate_positional("name", "time_range", "key", "color", "parent")

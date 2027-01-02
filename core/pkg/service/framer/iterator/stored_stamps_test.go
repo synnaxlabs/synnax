@@ -43,7 +43,7 @@ func oldKey(
 ) oldlayout.Key {
 	return oldlayout.Key{
 		Channel: oldlayout.Channel{
-			Name:     ch.Name,
+			Name:     ch.Handle,
 			DataType: ch.DataType,
 			Key:      uint32(ch.Key()),
 			Index:    uint32(index.Key()),
@@ -110,13 +110,13 @@ func writeOld(ctx context.Context, fast, slow []telem.TimeStamp) oldStore {
 	index := func(name string) channel.Channel {
 		GinkgoHelper()
 		return create(channel.Channel{
-			Name: name, DataType: telem.TimestampT,
+			Handle: name, DataType: telem.TimestampT,
 		})
 	}
 	data := func(name string) channel.Channel {
 		GinkgoHelper()
 		return create(channel.Channel{
-			Name: name, DataType: telem.Float32T,
+			Handle: name, DataType: telem.Float32T,
 		})
 	}
 	fastTime, slowTime := index("fast_time"), index("slow_time")
@@ -163,7 +163,7 @@ func openConverted(ctx context.Context, fast, slow []telem.TimeStamp) converted 
 		calc: MustSucceed(calctestutil.Creator{
 			DB: node.DB, Channel: channelSvc, Calculation: calcSvc,
 		}.Create(ctx, calctestutil.Calculation{
-			Name:       "sum",
+			Handle:     "sum",
 			Expression: "return fast + other + slow",
 			Primary:    new(old.primary.Key()),
 		})),

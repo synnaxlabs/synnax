@@ -56,7 +56,7 @@ var _ = Describe("Check: the Arcs of an empty time channel", func() {
 		arcKey := storeArcV062(ctx, first, raw)
 		Expect(first.Storage.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		index := channel.Channel{
-			Name:     "abort_time",
+			Handle:   "abort_time",
 			RawKey:   key,
 			DataType: telem.TimestampT,
 		}

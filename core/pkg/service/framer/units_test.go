@@ -56,7 +56,7 @@ var _ = Describe("Units", func() {
 		DeferClose(svc)
 		StartRun(svc.Run)
 		ch = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Units:    units{channel.UnlabeledUnit: "psi"},
 		}
@@ -193,7 +193,7 @@ var _ = Describe("Units", func() {
 		creator := calctestutil.Creator{
 			DB: n.DB, Channel: cfg.Channel, Calculation: cfg.Calculation,
 		}
-		calc.Name = UniqueChannelName()
+		calc.Handle = UniqueChannelName()
 		return MustSucceed(creator.Create(ctx, calc)).Key()
 	}
 	calculate := func(
@@ -347,7 +347,7 @@ var _ = Describe("Units", func() {
 		It("Should calculate from every sample in the unit of its channel", func(
 			ctx SpecContext,
 		) {
-			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			Expect(values(MustSucceed(read(ctx, out, framer.UnitSelection{})))).
 				To(HaveExactElements(about(20), about(2*barInPSI)))
 		})
@@ -355,7 +355,7 @@ var _ = Describe("Units", func() {
 		It("Should give a calculation in the unit that the reader names", func(
 			ctx SpecContext,
 		) {
-			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			applyTo(ctx, out, channel.NewSetUnitAction(
 				channel.SetUnitPayload{Unit: "psi"},
 			))
@@ -368,11 +368,11 @@ var _ = Describe("Units", func() {
 			ctx SpecContext,
 		) {
 			write(ctx, 3, 5, "V")
-			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			Expect(read(ctx, out, framer.UnitSelection{})).Error().To(MatchError(
 				ContainSubstring(
 					"channel %s (%d) has samples in V, which do not convert to psi",
-					ch.Name, ch.Key(),
+					ch.Handle, ch.Key(),
 				),
 			))
 		})
@@ -393,7 +393,7 @@ var _ = Describe("Units", func() {
 		It("Should calculate from live samples in the unit of the channel", func(
 			ctx SpecContext,
 		) {
-			output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			next := stream(ctx, output, framer.UnitSelection{})
 			write(ctx, 1, 1, "bar")
 			Expect(next().Unmarshal[float64]()).
@@ -402,7 +402,7 @@ var _ = Describe("Units", func() {
 
 		It("Should calculate into the unit that the output gets while it is streamed",
 			func(ctx SpecContext) {
-				output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+				output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 				next := stream(ctx, output, framer.UnitSelection{})
 				write(ctx, 1, 1, "")
 				Expect(next().Unit).To(BeZero())
@@ -419,7 +419,7 @@ var _ = Describe("Units", func() {
 
 		It("Should keep the units of an open reader and an open writer when the "+
 			"channel gets another one", func(ctx SpecContext) {
-			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
@@ -458,7 +458,7 @@ var _ = Describe("Units", func() {
 		double := func(ctx context.Context, dataType telem.DataType) {
 			GinkgoHelper()
 			ch = channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: dataType,
 				Units:    units{0: "psi", 1: "bar"},
 				Unit:     1,
@@ -466,7 +466,7 @@ var _ = Describe("Units", func() {
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			expression := fmt.Sprintf("return %s * 2", ch.Name)
+			expression := fmt.Sprintf("return %s * 2", ch.Handle)
 			inPSI = calculate(ctx, expression, channel.UnitUse{Channel: ch.Key()})
 			inBar = calculate(ctx, expression)
 		}
@@ -568,17 +568,17 @@ var _ = Describe("Units", func() {
 		It("Should keep a running result when its input gets its first unit", func(
 			ctx SpecContext,
 		) {
-			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
 			highest := calculateWith(ctx, calctestutil.Calculation{
-				Expression: "return " + ch.Name,
+				Expression: "return " + ch.Handle,
 				Operations: []calculation.Operation{{Variant: calculation.MaxOperation{
 					Window: calculation.Window{Duration: new(telem.Hour)},
 				}}},
 			})
-			later := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			later := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			nextHighest := stream(ctx, highest, framer.UnitSelection{})
 			nextLater := stream(ctx, later, framer.UnitSelection{})
 			write(ctx, 1, 10, "")
@@ -588,7 +588,7 @@ var _ = Describe("Units", func() {
 			// The other calculation changes after the unit, so its result shows that
 			// the running calculations took the unit.
 			change(ctx, later, func(calc *calculation.Calculation) {
-				calc.Expression = fmt.Sprintf("return %s * 3", ch.Name)
+				calc.Expression = fmt.Sprintf("return %s * 3", ch.Handle)
 			})
 			second := telem.TimeStamp(1)
 			Eventually(func(g Gomega) {
@@ -605,7 +605,7 @@ var _ = Describe("Units", func() {
 		// puts back the record from before bar, as a restore of only the metadata does.
 		putBack := func(ctx context.Context) {
 			GinkgoHelper()
-			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())

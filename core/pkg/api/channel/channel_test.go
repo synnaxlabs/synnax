@@ -54,7 +54,7 @@ func createNamedChannel(
 	dt telem.DataType,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, DataType: dt, Virtual: true}
+	ch := channel.Channel{Handle: name, DataType: dt, Virtual: true}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -64,7 +64,7 @@ func createNamedChannel(
 // createStored creates a channel that stores its samples.
 func createStored(ctx SpecContext, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
+	ch := channel.Channel{Handle: UniqueChannelName(), DataType: dt}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -140,7 +140,7 @@ var _ = Describe("Service", func() {
 				return createChannels(
 					KeyedCtx(AuthedCtx(ctx, u), key),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
-						Name:     name,
+						Handle:   name,
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}}},
@@ -171,11 +171,11 @@ var _ = Describe("Service", func() {
 					req := func() apichannel.CreateRequest {
 						return apichannel.CreateRequest{
 							Channels: []apichannel.Channel{{
-								Name:     stored.Name,
+								Handle:   stored.Handle,
 								DataType: telem.Float32T,
 								Virtual:  true,
 							}},
-							RetrieveIfNameExists: true,
+							RetrieveIfExists: true,
 						}
 					}
 					keyed := KeyedCtx(AuthedCtx(ctx, reader), key)
@@ -228,7 +228,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should keep the concurrency of a created channel", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, apichannel.Channel{
-				Name:        UniqueChannelName(),
+				Handle:      UniqueChannelName(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Concurrency: control.ConcurrencyShared,
@@ -262,7 +262,7 @@ var _ = Describe("Service", func() {
 				created := MustSucceed(createChannels(
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
-						Name:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
@@ -292,7 +292,7 @@ var _ = Describe("Service", func() {
 				Expect(createChannels(
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
-						Name:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
@@ -300,18 +300,18 @@ var _ = Describe("Service", func() {
 			},
 		)
 	})
-	Describe("RetrieveIfNameExists", func() {
+	Describe("RetrieveIfExists", func() {
 		var (
 			existing channel.Channel
 			u        user.User
 			create   = func(ctx SpecContext) (apichannel.CreateResponse, error) {
 				return createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Name:     existing.Name,
+						Handle:   existing.Handle,
 						DataType: existing.DataType,
 						Virtual:  true,
 					}},
-					RetrieveIfNameExists: true,
+					RetrieveIfExists: true,
 				})
 			}
 		)
@@ -394,7 +394,7 @@ var _ = Describe("Service", func() {
 					Calculation: layer.Calculation,
 				}
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					Expression: "return 1 + 1",
 				}))
 				named := createChannel(ctx, telem.Float32T)
@@ -410,7 +410,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, deleter),
 					apichannel.DeleteRequest{
 						Keys:  channel.Keys{calc.Key()},
-						Names: []string{named.Name},
+						Names: []string{named.Handle},
 					},
 				))
 				Expect(res.Keys).To(ConsistOf(calc.Key(), named.Key()))
@@ -431,7 +431,7 @@ var _ = Describe("Service", func() {
 				if missing {
 					req.Keys = append(req.Keys, channel.Key(1<<30))
 				} else {
-					req.Names = []string{ch.Name}
+					req.Names = []string{ch.Handle}
 				}
 				MustSucceed(deleteChannels(AuthedCtx(ctx, deleter), req))
 				Expect(channelSvc.NewRetrieve().
@@ -474,7 +474,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, outsider),
 					apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}},
 				)).Error().To(MatchError(access.ErrDenied))
-				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
+				Expect(retrieveChannel(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 				frame := MustSucceed(dist.Storage.TS.Read(
 					ctx,
 					telem.TimeRangeMax,
@@ -494,7 +494,7 @@ var _ = Describe("Service", func() {
 				)
 				MustSucceed(deleteChannels(
 					AuthedCtx(ctx, outsider),
-					apichannel.DeleteRequest{Names: []string{ch.Name}},
+					apichannel.DeleteRequest{Names: []string{ch.Handle}},
 				))
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchKeys(ch.Key())).
@@ -510,7 +510,9 @@ var _ = Describe("Service", func() {
 				return apichannel.DispatchRequest{
 					Key: ch.Key(),
 					Actions: []channel.Action{
-						channel.NewRenameAction(channel.RenamePayload{Name: name}),
+						channel.NewSetAction(
+							channel.SetPayload{Path: []string{"handle"}, Value: name},
+						),
 					},
 				}
 			}
@@ -522,7 +524,7 @@ var _ = Describe("Service", func() {
 				).
 					Error().
 					To(MatchError(access.ErrDenied))
-				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
+				Expect(retrieveChannel(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 			})
 			It("Should rename the channel record with update on it", func(
 				ctx SpecContext,
@@ -536,7 +538,7 @@ var _ = Describe("Service", func() {
 				name := UniqueChannelName()
 				Expect(dispatch(AuthedCtx(ctx, outsider), renameTo(name))).
 					To(Equal(apichannel.DispatchResponse{}))
-				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(name))
+				Expect(retrieveChannel(ctx, ch.Key()).Handle).To(Equal(name))
 			})
 		})
 	})
@@ -554,11 +556,11 @@ var _ = Describe("Service", func() {
 			putIn(ctx, folder, &inFolder)
 			kept = createChannel(ctx, telem.Float32T)
 			// A v0.62 store can hold one name in two folders.
-			kept.Name = inFolder.Name
+			kept.Handle = inFolder.Handle
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
 			subject = CreateUser(ctx, db, layer)
-			path = folder.Name + "." + inFolder.Name
+			path = folder.Name + "." + inFolder.Handle
 			// Deleting a channel in a folder updates the folder.
 			grantOn(
 				ctx,
@@ -652,7 +654,7 @@ var _ = Describe("Service", func() {
 			ch = createChannel(ctx, telem.Float32T)
 			putIn(ctx, folder, &ch)
 			subject = CreateUser(ctx, db, layer)
-			path = folder.Name + "." + ch.Name
+			path = folder.Name + "." + ch.Handle
 		})
 		// lookUp returns the keys of the channels at paths whose data the subject can
 		// delete.
@@ -1010,7 +1012,7 @@ var _ = Describe("Service", func() {
 	Describe("RetrieveName", func() {
 		It("Should resolve the name of an existing channel", func(ctx SpecContext) {
 			ch := createChannel(ctx, telem.Float32T)
-			Expect(apiSvc.RetrieveName(ctx, ch.Key())).To(Equal(ch.Name))
+			Expect(apiSvc.RetrieveName(ctx, ch.Key())).To(Equal(ch.Handle))
 		})
 
 		It(
@@ -1059,17 +1061,17 @@ var _ = Describe("Service", func() {
 			a := createNamedChannel(ctx, prefix+"_a", telem.Float32T)
 			b := createNamedChannel(ctx, prefix+"_b", telem.Float32T)
 			c := createNamedChannel(ctx, prefix+"_c", telem.Float32T)
-			names := []string{b.Name, a.Name, c.Name}
+			names := []string{b.Handle, a.Handle, c.Handle}
 			for range 30 {
 				res := MustSucceed(retrieveChannels(
 					AuthedCtx(ctx, author),
 					apichannel.RetrieveRequest{
-						Where: &channel.Where{Name: &filter.String{In: names}},
+						Where: &channel.Where{Handle: &filter.String{In: names}},
 					},
 				))
 				got := make([]string, len(res.Channels))
 				for i, ch := range res.Channels {
-					got[i] = ch.Name
+					got[i] = ch.Handle
 				}
 				Expect(got).To(Equal(names))
 			}
@@ -1104,7 +1106,7 @@ var _ = Describe("Service", func() {
 				res := MustSucceed(retrieveChannels(
 					AuthedCtx(ctx, reader),
 					apichannel.RetrieveRequest{Where: &channel.Where{
-						Name: &filter.String{StartsWith: new(prefix)},
+						Handle: &filter.String{StartsWith: new(prefix)},
 					}},
 				))
 				Expect(res.Channels).To(ConsistOf(HaveField("Key", allowed.Key())))
@@ -1119,8 +1121,8 @@ var _ = Describe("Service", func() {
 						apichannel.RetrieveRequest{
 							Where: &channel.Where{And: []channel.Where{
 								{
-									Name: &filter.String{
-										In: []string{allowed.Name, blocked.Name},
+									Handle: &filter.String{
+										In: []string{allowed.Handle, blocked.Handle},
 									},
 								},
 								{Grouped: new(false)},
@@ -1145,23 +1147,25 @@ var _ = Describe("Service", func() {
 					}}
 				}),
 				Entry("in a list of names", func() channel.Where {
-					return channel.Where{Name: &filter.String{
-						In: []string{allowed.Name, blocked.Name},
+					return channel.Where{Handle: &filter.String{
+						In: []string{allowed.Handle, blocked.Handle},
 					}}
 				}),
 				Entry("by its name", func() channel.Where {
-					return channel.Where{Name: &filter.String{Eq: new(blocked.Name)}}
+					return channel.Where{
+						Handle: &filter.String{Eq: new(blocked.Handle)},
+					}
 				}),
 				Entry("by its name and a match that it passes", func() channel.Where {
 					return channel.Where{
-						Name:    &filter.String{Eq: new(blocked.Name)},
+						Handle:  &filter.String{Eq: new(blocked.Handle)},
 						Virtual: new(true),
 					}
 				}),
 				Entry("by its path in an or of lookups", func() channel.Where {
 					return channel.Where{Or: []channel.Where{
 						{Key: &filter.Set[channel.Key]{Eq: new(allowed.Key())}},
-						{Path: &filter.Set[string]{In: []string{blocked.Name}}},
+						{Path: &filter.Set[string]{In: []string{blocked.Handle}}},
 					}}
 				}),
 				Entry("by its key in an or of lookups", func() channel.Where {
@@ -1171,7 +1175,7 @@ var _ = Describe("Service", func() {
 								In: []channel.Key{blocked.Key()},
 							},
 						},
-						{Path: &filter.Set[string]{Eq: new(allowed.Name)}},
+						{Path: &filter.Set[string]{Eq: new(allowed.Handle)}},
 					}}
 				}),
 			)
@@ -1186,8 +1190,8 @@ var _ = Describe("Service", func() {
 					Expect(retrieveChannels(
 						AuthedCtx(ctx, reader),
 						apichannel.RetrieveRequest{Where: &channel.Where{
-							Name: &filter.String{
-								In: []string{allowed.Name, blocked.Name},
+							Handle: &filter.String{
+								In: []string{allowed.Handle, blocked.Handle},
 							},
 						}},
 					)).Error().To(denied(blocked))
@@ -1195,8 +1199,8 @@ var _ = Describe("Service", func() {
 						AuthedCtx(ctx, reader),
 						apichannel.RetrieveRequest{Where: &channel.Where{
 							Path: &filter.Set[string]{In: []string{
-								dir.Name + "." + allowed.Name,
-								dir.Name + "." + blocked.Name,
+								dir.Name + "." + allowed.Handle,
+								dir.Name + "." + blocked.Handle,
 							}},
 						}},
 					)).Error().To(denied(blocked))
@@ -1207,7 +1211,7 @@ var _ = Describe("Service", func() {
 				"Should apply the other matches to a channel named by name that the "+
 					"subject can retrieve",
 				func(ctx SpecContext, where channel.Where, returned bool) {
-					where.Name = &filter.String{Eq: new(allowed.Name)}
+					where.Handle = &filter.String{Eq: new(allowed.Handle)}
 					res := MustSucceed(retrieveChannels(
 						AuthedCtx(ctx, reader),
 						apichannel.RetrieveRequest{Where: &where},
@@ -1251,7 +1255,9 @@ var _ = Describe("Service", func() {
 					))
 				},
 				Entry("a name prefix", func() channel.Where {
-					return channel.Where{Name: &filter.String{StartsWith: new(prefix)}}
+					return channel.Where{
+						Handle: &filter.String{StartsWith: new(prefix)},
+					}
 				}),
 				Entry("a branch that matches every channel", func() channel.Where {
 					return channel.Where{}
@@ -1278,7 +1284,7 @@ var _ = Describe("Service", func() {
 					"by a name and a data type",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Name:     &filter.String{Eq: new(other.Name)},
+							Handle:   &filter.String{Eq: new(other.Handle)},
 							DataType: float32Only(),
 						}
 					},
@@ -1287,8 +1293,8 @@ var _ = Describe("Service", func() {
 					"by a name in another case and a data type",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Name: &filter.String{
-								Eq:              new(strings.ToUpper(other.Name)),
+							Handle: &filter.String{
+								Eq:              new(strings.ToUpper(other.Handle)),
 								CaseInsensitive: true,
 							},
 							DataType: float32Only(),
@@ -1299,8 +1305,8 @@ var _ = Describe("Service", func() {
 					"by a name with its prefix and a data type",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Name: &filter.String{
-								Eq:         new(other.Name),
+							Handle: &filter.String{
+								Eq:         new(other.Handle),
 								StartsWith: new(prefix),
 							},
 							DataType: float32Only(),
@@ -1311,7 +1317,7 @@ var _ = Describe("Service", func() {
 					"by a path and a data type",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Path:     &filter.Set[string]{Eq: new(other.Name)},
+							Path:     &filter.Set[string]{Eq: new(other.Handle)},
 							DataType: float32Only(),
 						}
 					},
@@ -1320,8 +1326,8 @@ var _ = Describe("Service", func() {
 					"by a name and another path",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Name: &filter.String{Eq: new(other.Name)},
-							Path: &filter.Set[string]{Eq: new(prefix + "_none")},
+							Handle: &filter.String{Eq: new(other.Handle)},
+							Path:   &filter.Set[string]{Eq: new(prefix + "_none")},
 						}
 					},
 				),
@@ -1330,7 +1336,7 @@ var _ = Describe("Service", func() {
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
 							Or: []channel.Where{
-								{Name: &filter.String{Eq: new(other.Name)}},
+								{Handle: &filter.String{Eq: new(other.Handle)}},
 							},
 							DataType: float32Only(),
 						}
@@ -1340,9 +1346,9 @@ var _ = Describe("Service", func() {
 					"by a name beside an or of lookups",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Name: &filter.String{Eq: new(other.Name)},
+							Handle: &filter.String{Eq: new(other.Handle)},
 							Or: []channel.Where{
-								{Name: &filter.String{Eq: new(prefix + "_none")}},
+								{Handle: &filter.String{Eq: new(prefix + "_none")}},
 							},
 						}
 					},
@@ -1351,9 +1357,9 @@ var _ = Describe("Service", func() {
 					"by a name beside an or with a branch that is not a lookup",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Name: &filter.String{Eq: new(other.Name)},
+							Handle: &filter.String{Eq: new(other.Handle)},
 							Or: []channel.Where{
-								{Name: &filter.String{StartsWith: new(prefix)}},
+								{Handle: &filter.String{StartsWith: new(prefix)}},
 							},
 						}
 					},
@@ -1362,8 +1368,8 @@ var _ = Describe("Service", func() {
 					"by a key in a branch of an or that also names another channel",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{Or: []channel.Where{{
-							Key:  &filter.Set[channel.Key]{Eq: new(other.Key())},
-							Name: &filter.String{Eq: new(prefix + "_none")},
+							Key:    &filter.Set[channel.Key]{Eq: new(other.Key())},
+							Handle: &filter.String{Eq: new(prefix + "_none")},
 						}}}
 					},
 				),
@@ -1374,7 +1380,7 @@ var _ = Describe("Service", func() {
 					"cursor, or limit",
 				func(ctx SpecContext, narrow func(req *apichannel.RetrieveRequest)) {
 					req := apichannel.RetrieveRequest{Where: &channel.Where{
-						Name: &filter.String{Eq: new(blocked.Name)},
+						Handle: &filter.String{Eq: new(blocked.Handle)},
 					}}
 					narrow(&req)
 					Expect(retrieveChannels(
@@ -1398,12 +1404,12 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannels(
 				AuthedCtx(ctx, author),
 				apichannel.RetrieveRequest{
-					Where: &channel.Where{Name: &filter.String{Regex: new("(a")}},
+					Where: &channel.Where{Handle: &filter.String{Regex: new("(a")}},
 				},
 			)).Error().To(SatisfyAll(
 				BeAssignableToTypeOf(validate.PathError{}),
 				MatchError(
-					"where.name.regex: error parsing regexp: missing closing ): `(a`: validation error",
+					"where.handle.regex: error parsing regexp: missing closing ): `(a`: validation error",
 				),
 			))
 		})

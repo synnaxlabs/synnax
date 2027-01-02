@@ -14,24 +14,39 @@ import type { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
-import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
+import {
+  usePlannedChannelName,
+  useSavedChannelName,
+} from "@/platform/task/channelSlots";
 import { formPath } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
 const LABEL_PROPS = { label: "Name", padHelpText: false } as const;
 
+interface Paths {
+  /** Holds the key of the channel. The Core names a new channel by its path. */
+  path: deep.Target<channel.Key>;
+  /** Holds the typed name. */
+  namePath: deep.Target<string | undefined>;
+}
+
 /** @returns the props of the label and of the input of a field that holds the name. */
-const useProps = (path: deep.Target<channel.Key>, name: string) => {
+const useProps = ({ path, namePath }: Paths, name: string) => {
   const planned = usePlannedChannelName(path);
+  const saved = useSavedChannelName(path, namePath, name);
   const project = Form.useFieldValue(formPath.project, { optional: true });
   const [isEdited, setIsEdited] = useState(false);
   const folders = Channel.useFolders(
     isEdited || Channel.splitPath(name).folder !== "",
     project ?? undefined,
   );
-  const created = Channel.newFolder(folders, name);
-  const helpText =
-    created == null ? numberedHelpText(name, planned) : `Creates folder ${created}`;
+  const created = Channel.newFolder(folders, name, saved);
+  // A path that ends at a folder leaves the name to the Core, which the input shows.
+  const isOther =
+    saved != null && saved !== name && Channel.splitPath(name).name !== "";
+  let helpText: string | undefined;
+  if (created != null) helpText = `Creates folder ${created}`;
+  else if (isOther) helpText = `Saves as ${saved}`;
   return {
     item: { ...LABEL_PROPS, ...(helpText != null && { helpText }) },
     // The task has a Name field too.
@@ -44,10 +59,7 @@ const useProps = (path: deep.Target<channel.Key>, name: string) => {
   };
 };
 
-export interface NewChannelNameFieldProps extends Input.Control<string> {
-  /** Holds the key of the channel. The Core names a new channel by its path. */
-  path: deep.Target<channel.Key>;
-}
+export interface NewChannelNameFieldProps extends Input.Control<string>, Paths {}
 
 /**
  * Names a channel that deploying creates, with the folder it goes in. When the name is
@@ -55,10 +67,11 @@ export interface NewChannelNameFieldProps extends Input.Control<string> {
  */
 export const NewChannelNameField = ({
   path,
+  namePath,
   value,
   onChange,
 }: NewChannelNameFieldProps): ReactElement => {
-  const { item, input } = useProps(path, value);
+  const { item, input } = useProps({ path, namePath }, value);
   const isPreview = useIsPreview();
   return (
     <Input.Item {...item}>
@@ -72,20 +85,10 @@ export const NewChannelNameField = ({
   );
 };
 
-export interface NewChannelNameFormFieldProps extends Pick<
-  NewChannelNameFieldProps,
-  "path"
-> {
-  namePath: deep.Target<string | undefined>;
-}
-
 /** A {@link NewChannelNameField} that keeps the name at namePath in the form. */
-export const NewChannelNameFormField = ({
-  path,
-  namePath,
-}: NewChannelNameFormFieldProps): ReactElement => {
+export const NewChannelNameFormField = ({ path, namePath }: Paths): ReactElement => {
   const name = Form.useFieldValue(namePath, { optional: true }) ?? "";
-  const { item, input } = useProps(path, name);
+  const { item, input } = useProps({ path, namePath }, name);
   return (
     <Form.Field path={namePath} {...item}>
       {({ value, onChange, preview }) => (

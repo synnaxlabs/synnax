@@ -1385,7 +1385,7 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         made, skipped = _read_channels(tsk)
         assert skipped == 0
-        assert client.channels.retrieve(made).name == name
+        assert client.channels.retrieve(made).handle == name
         client.tasks.configure(tsk)
         assert _read_channels(tsk) == [made, 0]
 
@@ -1474,7 +1474,7 @@ class TestTaskClient:
         with pytest.raises(sy.ValidationError, match="both use channel"):
             client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).config == stored
-        assert client.channels.retrieve(name=[name]) == []
+        assert client.channels.retrieve(handle=[name]) == []
 
     def test_configure_puts_task_on_rack_of_device(self, client: sy.Synnax) -> None:
         """Should configure a task with no rack onto the rack of its device."""

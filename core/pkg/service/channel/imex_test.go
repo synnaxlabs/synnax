@@ -243,7 +243,7 @@ var _ = Describe("ImEx", func() {
 			id := MustSucceed(importOne(ctx, env, in(stand4)))
 			Expect(id).ToNot(Equal(first))
 			got := retrieve(ctx, id)
-			Expect(got.Name).To(Equal("pt_1"))
+			Expect(got.Handle).To(Equal("pt_1"))
 			Expect(got.DataType).To(Equal(telem.Float32T))
 			Expect(got.Virtual).To(BeTrue())
 			Expect(got.Description).To(Equal("Helium supply pressure"))
@@ -354,7 +354,7 @@ var _ = Describe("ImEx", func() {
 			}`, imex.ImportOptions{
 				Tree: true, Parent: stand3.ResourceID(), Group: &pressure.Key,
 			})
-			Expect(got.Name).To(Equal("pt_2"))
+			Expect(got.Handle).To(Equal("pt_2"))
 			Expect(got.DataType).To(Equal(telem.Int64T))
 			Expect(got.Description).To(Equal("Oxygen supply pressure"))
 			Expect(got.Group).To(HaveValue(Equal(pressure.Key)))
@@ -525,5 +525,18 @@ var _ = Describe("ImEx", func() {
 			"group: taken", []string{"group"},
 		),
 		Entry("keeps an error with no path", errors.New("taken"), "taken", nil),
+	)
+
+	DescribeTable("InFile",
+		func(err error, message string) {
+			Expect(channel.InFile(err)).To(MatchError(message))
+		},
+		Entry("gives the handle the field that holds it in a file",
+			validate.PathedError(errors.New("taken"), "0", "handle"), "name: taken",
+		),
+		Entry("keeps another field",
+			validate.PathedError(errors.New("taken"), "0", "unit"), "unit: taken",
+		),
+		Entry("keeps an error with no path", errors.New("taken"), "taken"),
 	)
 })

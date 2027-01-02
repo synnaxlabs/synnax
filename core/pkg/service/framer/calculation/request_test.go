@@ -244,9 +244,9 @@ var _ = Describe("Request", func() {
 				out := openStream(x)
 				commit(ctx, func(tx gorp.Tx) error {
 					if renames {
-						x.Name = UniqueChannelName()
+						x.Handle = UniqueChannelName()
 						if err := svcs.Channel.NewWriter(tx).
-							Rename(ctx, x.Key(), x.Name, false); err != nil {
+							ChangeHandle(ctx, x.Key(), x.Handle, false); err != nil {
 							return err
 						}
 					}
@@ -385,7 +385,7 @@ var _ = Describe("Request", func() {
 			GinkgoHelper()
 			base, x = virtual(ctx, telem.Int64T), virtual(ctx, telem.Int64T)
 			save(ctx, x, "return %s * 2", base)
-			base.Name = rename(ctx, base)
+			base.Handle = rename(ctx, base)
 			return base, x
 		}
 

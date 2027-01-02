@@ -103,9 +103,9 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		n = testutil.NewNode(ctx)
 		old = MustSucceed(layer.Open(ctx, n))
 		proj = project.Project{Name: "Upgraded"}
-		daqTime = channel.Channel{Name: "daq_time", DataType: telem.TimestampT}
-		ai0 = channel.Channel{Name: "ai_0", DataType: telem.Float32T}
-		ai1 = channel.Channel{Name: "ai_1", DataType: telem.Float32T}
+		daqTime = channel.Channel{Handle: "daq_time", DataType: telem.TimestampT}
+		ai0 = channel.Channel{Handle: "ai_0", DataType: telem.Float32T}
+		ai1 = channel.Channel{Handle: "ai_1", DataType: telem.Float32T}
 		store(ctx, func(tx gorp.Tx) error {
 			if err := old.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
 				return err
@@ -295,8 +295,8 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		store(ctx, func(tx gorp.Tx) error {
 			w := old.Channel.NewWriter(tx)
 			for _, ch := range []channel.Channel{
-				{Name: "trig", DataType: telem.Float32T},
-				{Name: "stamp_in", DataType: telem.TimestampT},
+				{Handle: "trig", DataType: telem.Float32T},
+				{Handle: "stamp_in", DataType: telem.TimestampT},
 			} {
 				ch.Virtual, ch.RawKey = true, channel.FreeKey
 				if err := w.Create(ctx, &ch); err != nil {
@@ -479,8 +479,8 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		// No task holds mark_time. It stays, since only its own samples tell of it.
 		var markTime, mark channel.Channel
 		BeforeEach(func(ctx SpecContext) {
-			markTime = channel.Channel{Name: "mark_time", DataType: telem.TimestampT}
-			mark = channel.Channel{Name: "mark", DataType: telem.Float32T}
+			markTime = channel.Channel{Handle: "mark_time", DataType: telem.TimestampT}
+			mark = channel.Channel{Handle: "mark", DataType: telem.Float32T}
 			store(ctx, func(tx gorp.Tx) error {
 				w := old.Channel.NewWriter(tx)
 				if err := w.Create(ctx, &markTime); err != nil {

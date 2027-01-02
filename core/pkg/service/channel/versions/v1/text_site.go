@@ -73,17 +73,21 @@ func (s TextSite) Report(holder string) (message, description string) {
 	switch s.Dash {
 	case DashName:
 		return "Read a name with a dash as a channel", fmt.Sprintf(
-			"%s holds %q, first at %s. The upgrade read it as the channel, and put it "+
-				"in quotes. It could also be a subtraction, because each part of it "+
+			"%s holds %q, first at %s. The upgrade read it as the channel, which now has "+
+				"the handle %q. It could also be a subtraction, because each part of it "+
 				"names something. If you meant to subtract, write %s there.",
-			where, s.Name, at, spaced,
+			where,
+			s.Name,
+			at,
+			s.NewName,
+			spaced,
 		)
 	case DashMinus:
 		return "Read a name with a dash as a subtraction", fmt.Sprintf(
 			"%s holds %q, first at %s. The upgrade read it as the subtraction %s, "+
-				"although a channel has that name. To use the channel, write %s there, "+
+				"although a channel had that name. To use the channel, write %s there, "+
 				"or its path when the channel is in a folder.",
-			where, s.Name, at, spaced, parser.QuotePath(s.Name),
+			where, s.Name, at, spaced, s.NewName,
 		)
 	case DashGraph:
 		return "Kept a name with a dash in text", fmt.Sprintf(
@@ -121,9 +125,15 @@ func (s TextSite) reportKept(noun, holder, at string) (message, description stri
 		)
 	}
 	return "Kept an old channel name in text", fmt.Sprintf(
-		"The upgrade renamed channel %q to %q, but the text of %s %q still reads the "+
+		"The upgrade gave channel %q the handle %q, but the text of %s %q still reads the "+
 			"old name at %s, because %s. %s",
-		s.Name, s.NewName, noun, holder, at, why, fix,
+		s.Name,
+		s.NewName,
+		noun,
+		holder,
+		at,
+		why,
+		fix,
 	)
 }
 

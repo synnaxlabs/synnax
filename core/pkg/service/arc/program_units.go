@@ -135,7 +135,7 @@ func (s *Service) readUnits(
 			} else if units.conflict == nil && first.differs(taken) {
 				units.conflict = validate.Errorf(
 					"channel %q is %s, but %s. A program takes each channel in one unit",
-					ch.Name,
+					ch.Handle,
 					*first,
 					taken,
 				)

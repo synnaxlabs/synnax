@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -138,6 +139,7 @@ func (w Writer) CreateMany(ctx context.Context, named []Named) error {
 // wrapping query.ErrNotFound when no named color has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
+	var followed handle.Handle
 	if err := w.table.
 		NewUpdate().
 		Where(gorp.MatchKeys[Key, *Named](key)).
@@ -146,7 +148,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(n, &next); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, n, &next); err != nil {
 				return nil, err
 			}
 			if err := check(next); err != nil {
@@ -174,6 +176,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	return added, nil
 }
 

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore pressur
+
 package symbol_test
 
 import (
@@ -88,8 +90,8 @@ var _ = Describe("Scope", func() {
 			Expect(MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, child, "pressur"),
 			)).GetHint()).To(Equal(
-				`no channel has the name "pressur". open it in the editor to see ` +
-					`similar names`,
+				`no channel has the path "pressur". open it in the editor to see ` +
+					`similar paths`,
 			))
 		})
 

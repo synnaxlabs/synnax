@@ -32,12 +32,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// Places of the channels that hold one name, in key order: the top level, a folder
-// whose path needs no quotes, and a folder whose path needs quotes.
+// The places of a holder of a repeated name: at the top level, or in a folder.
 const (
-	placeTop      = "top"
-	placeUnquoted = "unquoted"
-	placeQuoted   = "quoted"
+	placeTop    = "top"
+	placeFolder = "folder"
 )
 
 // repeatHolder is a channel that holds a name, with its path and the Arc text that
@@ -57,7 +55,7 @@ func createRepeatHolders(
 	holders := make([]repeatHolder, len(places))
 	for i, place := range places {
 		holders[i] = repeatHolder{
-			Name:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -67,17 +65,12 @@ func createRepeatHolders(
 		if place == placeTop {
 			continue
 		}
-		folder := "rf_" + rand.Text()
-		if place == placeQuoted {
-			folder = "Stand " + rand.Text()
-		}
-		g := MustSucceed(groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
+		g := MustSucceed(
+			groupSvc.CreateOrRetrieve(ctx, uniqueFolder(), resource.TypeChannel),
+		)
 		holders[i].Group = &g.Key
 		holders[i].path = g.Name + "." + name
 		holders[i].text = holders[i].path
-		if place == placeQuoted {
-			holders[i].text = "'" + holders[i].path + "'"
-		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := channelSvc.NewWriter(tx)
@@ -147,12 +140,15 @@ func importArc(
 	return key
 }
 
+// uniqueFolder returns a random name of a folder that is also its handle.
+func uniqueFolder() string { return "plant_" + strings.ToLower(rand.Text()) }
+
 // createIn creates a virtual float32 channel named name in the top-level folder named
 // folder, or at the top level when folder is empty.
 func createIn(ctx context.Context, folder, name string) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     name,
+		Handle:   name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 		RawKey:   channel.FreeKey,
@@ -174,9 +170,9 @@ func createNested(
 ) (channel.Channel, channel.Channel) {
 	GinkgoHelper()
 	chs := []channel.Channel{
-		{Name: top, DataType: telem.Float32T, Virtual: true, RawKey: channel.FreeKey},
+		{Handle: top, DataType: telem.Float32T, Virtual: true, RawKey: channel.FreeKey},
 		{
-			Name:     nested,
+			Handle:   nested,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -238,10 +234,10 @@ func repeatWarnings(ctx SpecContext, name string) []status.Status[any] {
 
 // folderOf returns the folder of h, or "" when h is a top-level channel.
 func folderOf(h repeatHolder) string {
-	if h.path == h.Name {
+	if h.path == h.Handle {
 		return ""
 	}
-	return strings.TrimSuffix(h.path, "."+h.Name)
+	return strings.TrimSuffix(h.path, "."+h.Handle)
 }
 
 // foldersOf returns the folder of each of holders that is not a top-level channel.
@@ -275,7 +271,7 @@ func compileText(folders []string, texts ...OmegaMatcher) OmegaMatcher {
 // the bare name name, which only channels in folders hold.
 func storedHint(name string, folders ...string) OmegaMatcher {
 	return compileText(folders, ContainSubstring(fmt.Sprintf(
-		"channels in folders have the name %q. read one by its path",
+		"channels in folders have the handle %q. read one by its path",
 		name,
 	)))
 }
@@ -300,7 +296,7 @@ func expectRepeatWarning(warnings []status.Status[any], holders []repeatHolder) 
 	GinkgoHelper()
 	Expect(warnings).To(HaveLen(1))
 	text := warnings[0].Message + "\n" + warnings[0].Description
-	Expect(text).To(ContainSubstring(holders[0].Name))
+	Expect(text).To(ContainSubstring(holders[0].Handle))
 	for _, folder := range foldersOf(holders) {
 		Expect(text).ToNot(ContainSubstring(folder))
 	}
@@ -325,21 +321,16 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 				}
 				expectRepeatWarning(repeatWarnings(ctx, arcName), holders)
 			},
-			Entry(
-				"a folder whose path needs quotes",
-				placeTop,
-				placeQuoted,
-			),
-			Entry("a folder whose path needs no quotes", placeTop, placeUnquoted),
-			Entry("two folders", placeTop, placeUnquoted, placeQuoted),
+			Entry("a folder", placeTop, placeFolder),
+			Entry("two folders", placeTop, placeFolder, placeFolder),
 		)
 
-		DescribeTable(
+		It(
 			"Should write the path of the one channel that holds a bare name, and "+
 				"write no warning",
-			func(ctx SpecContext, place string) {
+			func(ctx SpecContext) {
 				name := channeltestutil.UniqueChannelName()
-				holders := createRepeatHolders(ctx, name, place)
+				holders := createRepeatHolders(ctx, name, placeFolder)
 				arcName := "rep_" + rand.Text()
 				key := importOlderArc(
 					ctx,
@@ -353,17 +344,15 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 					To(ContainElement(holders[0].Key()))
 				Expect(repeatWarnings(ctx, arcName)).To(BeEmpty())
 			},
-			Entry("a folder whose path needs no quotes", placeUnquoted),
-			Entry("a folder whose path needs quotes", placeQuoted),
 		)
 
-		DescribeTable(
+		It(
 			"Should keep a bare name that only channels in folders hold, refuse to "+
 				"build the Arc with no folder named, and write one warning that names "+
 				"no folder",
-			func(ctx SpecContext, places ...string) {
+			func(ctx SpecContext) {
 				name := channeltestutil.UniqueChannelName()
-				holders := createRepeatHolders(ctx, name, places...)
+				holders := createRepeatHolders(ctx, name, placeFolder, placeFolder)
 				arcName := "rep_" + rand.Text()
 				raw := "func f() f32 { return " + name + " }"
 				key := importOlderArc(ctx, "arc", arcName, raw)
@@ -372,34 +361,14 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 					To(storedHint(name, foldersOf(holders)...))
 				expectRepeatWarning(repeatWarnings(ctx, arcName), holders)
 			},
-			Entry(
-				"two folders whose paths need no quotes",
-				placeUnquoted,
-				placeUnquoted,
-			),
-			Entry(
-				"two folders whose paths need quotes",
-				placeQuoted,
-				placeQuoted,
-			),
-			Entry(
-				"a folder whose path needs quotes, with the lower key",
-				placeQuoted,
-				placeUnquoted,
-			),
-			Entry(
-				"a folder whose path needs quotes, with the higher key",
-				placeUnquoted,
-				placeQuoted,
-			),
 		)
 
-		DescribeTable(
+		It(
 			"Should refuse to build an automation that imports a module whose "+
 				"bare name only channels in folders hold, with no folder named",
-			func(ctx SpecContext, places ...string) {
+			func(ctx SpecContext) {
 				name := channeltestutil.UniqueChannelName()
-				holders := createRepeatHolders(ctx, name, places...)
+				holders := createRepeatHolders(ctx, name, placeFolder, placeFolder)
 				module := "repm_" + strings.ToLower(rand.Text())
 				importOlderArc(
 					ctx,
@@ -416,29 +385,14 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 				Expect(svc.CompileProgram(ctx, importer)).Error().
 					To(storedHint(name, foldersOf(holders)...))
 			},
-			Entry(
-				"two folders whose paths need quotes",
-				placeQuoted,
-				placeQuoted,
-			),
-			Entry(
-				"a folder whose path needs quotes, with the lower key",
-				placeQuoted,
-				placeUnquoted,
-			),
-			Entry(
-				"a folder whose path needs quotes, with the higher key",
-				placeUnquoted,
-				placeQuoted,
-			),
 		)
 
 		It(
 			"Should build an automation that imports a module whose bare name one channel "+
-				"in a folder whose path needs quotes holds",
+				"in a folder holds",
 			func(ctx SpecContext) {
 				name := channeltestutil.UniqueChannelName()
-				holders := createRepeatHolders(ctx, name, placeQuoted)
+				holders := createRepeatHolders(ctx, name, placeFolder)
 				module := "repm_" + strings.ToLower(rand.Text())
 				key := importOlderArc(
 					ctx,
@@ -459,10 +413,10 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 			},
 		)
 
-		It("Should keep reading the channel of a path in quotes when a top-level "+
+		It("Should keep reading the channel of a path when a top-level "+
 			"channel takes the bare name of the file", func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
-			holders := createRepeatHolders(ctx, name, placeQuoted)
+			holders := createRepeatHolders(ctx, name, placeFolder)
 			key := importOlderArc(
 				ctx,
 				"arc",
@@ -483,7 +437,7 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 				"import cannot analyze the text",
 			func(ctx SpecContext, module bool) {
 				name := channeltestutil.UniqueChannelName()
-				holders := createRepeatHolders(ctx, name, placeTop, placeUnquoted)
+				holders := createRepeatHolders(ctx, name, placeTop, placeFolder)
 				prefix, other := "", "missing_"+strings.ToLower(rand.Text())
 				if module {
 					m := "repm_" + strings.ToLower(rand.Text())

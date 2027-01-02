@@ -35,7 +35,7 @@ var _ = Describe("Written", func() {
 	})
 	virtual := func() channel.Channel {
 		return channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
@@ -59,7 +59,7 @@ var _ = Describe("Written", func() {
 		var first, second channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, first = createOutput(ctx, tx, "return 1")
-			_, second = createOutput(ctx, tx, "return "+input.Name)
+			_, second = createOutput(ctx, tx, "return "+input.Handle)
 			return nil
 		})).To(Succeed())
 		Expect(svc.Written(ctx, db)).To(ConsistOf(first.Key(), second.Key()))

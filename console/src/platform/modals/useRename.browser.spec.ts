@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { Modals } from "@/platform/modals";
 import {
@@ -16,6 +17,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { getBySelector } from "@/testutil";
 
 const openRename = async (
   params: Modals.RenameParams = {},
@@ -28,6 +30,17 @@ describe("Rename", () => {
   it("should populate the input with the initial value", async () => {
     await openRename({ initialValue: "original" });
     await waitFor(() => expect(getInput().value).toEqual("original"));
+  });
+
+  it("should wrap a long description at the width of a confirm", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, 800);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await openRename({ description: "Scripts use this handle. ".repeat(20) });
+    await screen.findByRole("textbox");
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const prompt = getBySelector(document.body, ".console-rename");
+    expect(prompt.getBoundingClientRect().width).toBeCloseTo(110 * rem, 0);
   });
 
   it("should resolve with the edited value and close the modal when saved", async () => {
@@ -83,7 +96,8 @@ describe("Rename", () => {
   it("should close only after the save ends", async () => {
     let finish = () => {};
     const save = vi.fn(
-      async () => await new Promise<void>((resolve) => (finish = resolve)),
+      async () =>
+        await new Promise<boolean>((resolve) => (finish = () => resolve(true))),
     );
     const handle = await openRename({ initialValue: "tank", save });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
@@ -99,9 +113,9 @@ describe("Rename", () => {
 
   it("should show why a save failed and stay open until one succeeds", async () => {
     const save = vi
-      .fn<(name: string) => Promise<void>>()
+      .fn<(name: string) => Promise<boolean>>()
       .mockRejectedValueOnce(new Error("Name is taken"))
-      .mockResolvedValueOnce();
+      .mockResolvedValueOnce(true);
     const handle = await openRename({ initialValue: "tank", save });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await screen.findByText("Name is taken");
@@ -109,6 +123,24 @@ describe("Rename", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     await expect(handle.result()).resolves.toEqual("tank_2");
+  });
+
+  it("should stay open with no error when a save resolves false", async () => {
+    const save = vi
+      .fn<(name: string) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const handle = await openRename({ initialValue: "tank", save });
+    // The refusal sets state, so the click waits for the save to settle.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(save).toHaveBeenCalledOnce();
+    expect(getInput().value).toEqual("tank");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    await expect(handle.result()).resolves.toEqual("tank");
   });
 
   it("should show why a name is invalid and stay open until it is valid", async () => {

@@ -28,7 +28,6 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
-    check_labels_of_write,
 )
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
@@ -120,8 +119,7 @@ class Client:
     def __reduce__(self) -> tuple[Any, ...]:
         raise TypeError(
             "cannot pickle an object that came from a Synnax client, because it holds "
-            "open connections. Pass its key or name, and retrieve it in the other "
-            "process."
+            "open connections. Pass its key, and retrieve it in the other process."
         )
 
     @deprecate_positional("authorities")
@@ -153,8 +151,8 @@ class Client:
         also keeps their deletes out. With no start, the writer claims no time until its
         first write, in every mode. A writer fails to open when stored data on any of
         its channels holds start.
-        :param channels: The channels to write to. This can be a single channel name, a
-        list of channel names, a single channel key, or a list of channel keys.
+        :param channels: The channels to write to. This can be a single channel path, a
+        list of channel paths, a single channel key, or a list of channel keys.
         :param authorities: The control authority to set for each channel on the writer.
         Defaults to absolute authority. If not working with concurrent control, it's
         best to leave this as the default.
@@ -197,9 +195,9 @@ class Client:
         the time of each sample, as frame.time(channel) returns it, and fails when
         time_of has no stored sample at one of them. While the disk of the Core is full,
         a write fails with a DiskFullError.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
         unit. It wins over the unit of a series. A channel that it does not name takes
@@ -210,7 +208,8 @@ class Client:
         a Frame or a DataFrame leaves out a channel name that the writer is not open on.
         Other writes still raise.
         :raises ValidationError: If channels or time_groups names "time", which holds
-        the time of a write. Open the writer on the key of a channel named "time".
+        the time of a write. Open the writer on the key of a channel whose handle is
+        "time".
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")
@@ -325,9 +324,9 @@ class Client:
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
-        :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Global tier.
-            Without it, a name that several projects hold fails with a
+        :param project: The project to read each channel path in: its key, its name, or
+            the project. A path starts at the top of the project or of the Global tier.
+            Without it, a path that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
             channel to unit. A channel that it does not name comes in its own unit.
@@ -388,16 +387,16 @@ class Client:
 
         :param tr: A time range to iterate over.
         :param channels: The channels to iterate over. This can be a single channel
-            name, a list of channel names, a single channel key, or a list of channel
+            path, a list of channel paths, a single channel key, or a list of channel
             keys.
         :param chunk_size: The most samples of each channel to read in a chunk with
             AUTO_SPAN. A chunk of many channels holds fewer. Defaults to 100000.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
-        :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Global tier.
-            Without it, a name that several projects hold fails with a
+        :param project: The project to read each channel path in: its key, its name, or
+            the project. A path starts at the top of the project or of the Global tier.
+            Without it, a path that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
             channel to unit. A channel that it does not name comes in its own unit.
@@ -482,22 +481,21 @@ class Client:
         :param series: The data of channels, when channels holds no data.
         :param time: The time of each sample, for a write of one channel. Other writes
         hold "time" in their data, which is always the time of the samples, never a
-        channel of that name.
+        channel of that handle.
         :param arrival_timed: When True, the Core stamps the samples when they arrive,
         so the write holds no time.
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
         unit. It wins over the unit of a series. A channel that it does not name takes
         samples in its own unit, and a write of a series in another unit fails. The unit
         of a channel stays as it is.
         :raises ValidationError: If time is given for a write of more than one channel,
-        or if "time" is the time of no channel in the write, or if a label reads as
-        a key and is also the name of a top-level channel with another key.
+        or if "time" is the time of no channel in the write.
         :raises ValueError: If a cell of a DataFrame is missing.
         :raises DiskFullError: If the disk of the Core is full. Write the samples again
         later.
@@ -509,7 +507,6 @@ class Client:
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
             timed = {TIME: time, channels: series}
-        check_labels_of_write(self._channels.in_project(project), channels)
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
@@ -579,19 +576,19 @@ class Client:
 
         :param tr: The time range to read from, or a sequence of time ranges in any
         order. The samples of every range arrive in time order.
-        :param channels: A channel, a key, or a name, or a sequence of them.
+        :param channels: A channel, a key, or a path, or a sequence of them.
         :param reduction: How the Core reduces the samples of each channel. A
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
         channel to about point_limit points. Defaults to keeping every sample.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
         channel to unit. A channel that it does not name comes in its own unit. Samples
         that do not convert come as they were recorded, and their series has a
         target_unit. "stored" gives the samples of every channel as they were recorded.
-        :returns: A MultiSeries for one channel, key, or name. A Frame for a sequence,
+        :returns: A MultiSeries for one channel, key, or path. A Frame for a sequence,
         even a sequence with one item. A Frame holds the time of each channel: get it
         with time, as in ``frame.time("temperature")``. A channel with no data in the
         time range gives an empty series.
@@ -623,10 +620,10 @@ class Client:
         recording does not start one.
 
         :param tr: The time range to look in.
-        :param channel: The key or name of the channel.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param channel: The key or path of the channel.
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :returns: The time ranges in time order, cut to tr, with none that overlap or
         touch. It is empty when the channel stores nothing in tr.
@@ -656,13 +653,13 @@ class Client:
 
         :param tr: The time range to read from, or a sequence of time ranges in any
         order. The CSV has one header, then the rows of every range in time order.
-        :param channels: The keys or names of the channels to read from.
+        :param channels: The keys or paths of the channels to read from.
         :param dest: The path of the CSV file to write. It must end in .csv.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
         channel to unit. A channel that it does not name comes in its own unit. "stored"
@@ -691,13 +688,13 @@ class Client:
 
         :param tr: The time range to read from, or a sequence of time ranges in any
         order. The file holds the samples of every range in time order.
-        :param channels: The keys or names of the channels to read from.
+        :param channels: The keys or paths of the channels to read from.
         :param dest: The path of the TDMS file to write. It must end in .tdms.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
         channel to unit. A channel that it does not name comes in its own unit. "stored"
@@ -750,18 +747,18 @@ class Client:
         """Reads the latest n samples from the given channels. If fewer than n samples
         are available, returns only the samples that exist.
 
-        :param channels: A channel, a key, or a name, or a sequence of them.
+        :param channels: A channel, a key, or a path, or a sequence of them.
         :param n: The maximum number of samples to read from each channel.
-        :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Global tier.
-            Without it, a name that several projects hold fails with a
+        :param project: The project to read each channel path in: its key, its name, or
+            the project. A path starts at the top of the project or of the Global tier.
+            Without it, a path that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
             channel to unit. A channel that it does not name comes in its own unit.
             Samples that do not convert come as they were recorded, and their series has
             a target_unit. "stored" gives the samples of every channel as they were
             recorded.
-        :returns: A MultiSeries for one channel, key, or name. A Frame for a sequence,
+        :returns: A MultiSeries for one channel, key, or path. A Frame for a sequence,
         even a sequence with one item.
         """
         single = isinstance(channels, (channel.Key, str, channel.Payload))
@@ -797,8 +794,8 @@ class Client:
         """Opens a new streamer on the given channels. The streamer will immediately
         being receiving frames of data from the given channels.
 
-        :param channels: The channels to stream from. This can be a single channel name,
-        a list of channel names, a single channel key, or a list of channel keys.
+        :param channels: The channels to stream from. This can be a single channel path,
+        a list of channel paths, a single channel key, or a list of channel keys.
         :param downsample_factor: The downsample factor to use for the streamer.
         :param throttle_rate: The highest rate, in Hz, at which the Core sends data to
         the client. Each send holds at most one frame of written samples and one frame
@@ -811,9 +808,9 @@ class Client:
         changed. Called once for each run of drops, and once each time the Core finds
         that the access changed, which can cover several access changes. Called after
         a logged warning. The stream continues, and the missed changes never arrive.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit to get the samples in, such as "psi", or a mapping of
         channel to unit. A channel that it does not name comes in its own unit. Samples
@@ -878,9 +875,9 @@ class Client:
         time range needs, back to its keyframe.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
-        :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Global tier.
-        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        :param project: The project to read each channel path in: its key, its name, or
+        the project. A path starts at the top of the project or of the Global tier.
+        Without it, a path that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param keep_ranges: keeps the data inside every range that exists when the
             delete starts, also a range that the user cannot see.
@@ -900,7 +897,7 @@ class Client:
         sizes are estimates, because the Core reads no samples for them.
         :param channels: channels the delete would take data from.
         :param tr: time range the delete would take data from.
-        :param project: The project to read each channel name in, as in delete.
+        :param project: The project to read each channel path in, as in delete.
         :param keep_ranges: true for a delete that keeps the data inside every range.
         :returns: the size of the data, the disk space that comes back, and the ranges
             that lose data.
@@ -921,7 +918,7 @@ class Client:
         :param channels: channels to measure. By default, every channel that the user
             can read. An empty list asks the Core nothing, so the answer holds no disk.
         :param time_ranges: time ranges to measure. By default, all time.
-        :param project: The project to read each channel name in, as in delete.
+        :param project: The project to read each channel path in, as in delete.
         :returns: the usage of each channel, and the size in each time range.
         """
         refs = [] if channels is None else channel.lookups(channels)

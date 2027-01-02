@@ -27,8 +27,12 @@ import (
 var _ = Describe("Compile keys check 4", func() {
 	It("Should read the stored deployed lists of a graph whose Driver runs the "+
 		"current config", func(ctx SpecContext) {
-		in := channel.Channel{Name: "kc4_in", Virtual: true, DataType: telem.Float64T}
-		out := channel.Channel{Name: "kc4_out", Virtual: true, DataType: telem.Float64T}
+		in := channel.Channel{Handle: "kc4_in", Virtual: true, DataType: telem.Float64T}
+		out := channel.Channel{
+			Handle:   "kc4_out",
+			Virtual:  true,
+			DataType: telem.Float64T,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
 			if err := w.Create(ctx, &in); err != nil {

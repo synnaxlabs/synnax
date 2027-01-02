@@ -81,7 +81,7 @@ var _ = Describe("Change channels", func() {
 	find := func(ctx SpecContext, name string) {
 		GinkgoHelper()
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 	}
@@ -545,7 +545,7 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				virtual := func(name string) channel.Channel {
 					return channel.Channel{
-						Name:     name + "_" + uuid.New().String()[:8],
+						Handle:   name + "_" + uuid.New().String()[:8],
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -593,8 +593,8 @@ var _ = Describe("Change channels", func() {
 		ctx SpecContext,
 	) {
 		chs := []channel.Channel{
-			{Name: "deployed_in", DataType: telem.Float64T, Virtual: true},
-			{Name: "deployed_out", DataType: telem.Float64T, Virtual: true},
+			{Handle: "deployed_in", DataType: telem.Float64T, Virtual: true},
+			{Handle: "deployed_out", DataType: telem.Float64T, Virtual: true},
 		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: "deployed",
@@ -648,7 +648,11 @@ var _ = Describe("Change channels", func() {
 		ctx SpecContext,
 	) {
 		virtual := func(name string) channel.Channel {
-			return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+			return channel.Channel{
+				Handle:   name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
 		}
 		hidden, shown := virtual(
 			"reference_target_hidden",
@@ -707,7 +711,7 @@ var _ = Describe("Change channels", func() {
 		) {
 			virtual := func(name string) channel.Channel {
 				return channel.Channel{
-					Name:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -1185,8 +1189,8 @@ var _ = Describe("Change channels", func() {
 				Exec(ctx, db)).To(Succeed())
 			st := calculation.StatusFromError(
 				c.Key,
-				output.Name,
-				errors.New("undefined symbol: "+in.Name),
+				output.Handle,
+				errors.New("undefined symbol: "+in.Handle),
 			)
 			// The Core writes other statuses at any time, such as runtime reports, so
 			// the subject can retrieve only this status.
@@ -1262,7 +1266,7 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Channel.NewWriter(tx).
-						Rename(ctx, witness.Key(), UniqueChannelName(), false)
+						ChangeHandle(ctx, witness.Key(), UniqueChannelName(), false)
 				})).To(Succeed())
 			}
 			// through receives up to a rename of witness, and returns the batches
@@ -1278,7 +1282,7 @@ var _ = Describe("Change channels", func() {
 						Expect(json.Unmarshal(sample, &b)).To(Succeed())
 						if b.Key == witness.Key() && slices.ContainsFunc(
 							b.Actions,
-							func(a channel.Action) bool { return a.Rename != nil },
+							changesHandle,
 						) {
 							return out
 						}

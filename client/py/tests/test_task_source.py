@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -249,7 +249,7 @@ class TestChangeSource:
             assert (cmd.task, cmd.type) == (new, "start")
 
         d = Driver(driver)
-        with pytest.raises(ValidationError, match=f"{text.name} holds string"):
+        with pytest.raises(ValidationError, match=f"{text.handle} holds string"):
             client.tasks.change_source(rig.a, 4, device=rig.daq.name, deploy=True)
         client.tasks.execute_commands([sy.task.NewCommand(task=new, type="start")])
         d.join()

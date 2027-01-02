@@ -561,7 +561,7 @@ var _ = Describe("Units and tasks", func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: "abort",
 			Source: arc.Source{Variant: arc.TextSource{
-				Text: text.Text{Raw: in.Name + " -> " + out.Name},
+				Text: text.Text{Raw: in.Handle + " -> " + out.Handle},
 			}},
 		}}}
 		var tsk *task.Task

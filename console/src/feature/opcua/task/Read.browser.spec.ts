@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import {
   dragNode,
   ServerBrowser,
 } from "@/feature/opcua/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   createScale,
   expectRawChannel,
@@ -405,9 +406,9 @@ describe("Read", () => {
     const created = await client.channels.retrieve(
       config.channels.map(({ channel }) => channel),
     );
-    expect(created.map(({ name }) => name).sort()).toEqual([
-      `${motor}_Position_Y`,
+    expect(created.map(({ handle }) => handle).sort()).toEqual([
       `${motor}_motor_speed`,
+      handleOf(`${motor}_Position_Y`),
     ]);
   });
 
@@ -424,7 +425,7 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key });
     await pickChannel(
       await screen.findByRole("button", { name: "Channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,
@@ -460,7 +461,7 @@ describe("Read", () => {
     await rename(`plant.${name}`);
     await deployAndAwaitTask(client, container, draft.key);
     const [{ channel: key }] = await retrieveChannels(draft.key);
-    expect((await client.channels.retrieve(key)).name).toBe(name);
+    expect((await client.channels.retrieve(key)).handle).toBe(name);
   });
 
   it("should show the names of the channels it creates on deploy", async () => {
@@ -875,7 +876,7 @@ describe("Read", () => {
       ]),
     );
     for (const planned of [name, `${name}_2`, `${name}_3`])
-      expect(await screen.findAllByText(planned)).not.toHaveLength(0);
+      expect(await screen.findAllByText(handleOf(planned))).not.toHaveLength(0);
   });
 
   it("should browse the server of a device the task moves to", async () => {
