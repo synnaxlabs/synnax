@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,6 +75,7 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
     commandChannel: 6,
     stateChannel: 5,
     enumeration: KEY,
+    units: "psi",
     stalenessTimeout: 7_000_000_000,
     onClickDelay: 9,
     fillColor: RED,
@@ -187,7 +188,7 @@ describe("Cell.lossesOf", () => {
   it.each([
     ["text", "readout", ["text"]],
     ["readout", "text", ["channel", "enumeration", "units"]],
-    ["readout", "select", ["units"]],
+    ["readout", "select", []],
     ["button", "switch", ["label", "enumeration"]],
     ["button", "select", ["label"]],
     ["setpoint", "readout", ["command channel", "step"]],
