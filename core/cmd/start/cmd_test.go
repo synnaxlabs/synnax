@@ -72,51 +72,76 @@ var _ = Describe("AddFlags", func() {
 
 // The Core of these specs runs in this process, so their coverage counts.
 var _ = Describe("NewCmd", func() {
-	// execute runs the start command with flags until it returns. The Core reads input
-	// as its stdin, and never the stdin of the specs.
-	execute := func(ctx context.Context, input string, flags ...string) error {
-		GinkgoHelper()
-		configureCore()
-		in, out := MustSucceed2(os.Pipe())
+	// execute runs the start command with flags until it returns. The Core reads in as
+	// its stdin, and never the stdin of the specs. Only flags configure the Core, since
+	// a value of viper.Set would win over them.
+	execute := func(ctx context.Context, in *os.File, flags ...string) error {
+		isolateCore()
 		former := os.Stdin
 		os.Stdin = in
-		DeferCleanup(func() {
-			os.Stdin = former
-			Expect(in.Close()).To(Succeed())
-		})
-		MustSucceed(io.WriteString(out, input))
-		Expect(out.Close()).To(Succeed())
+		defer func() { os.Stdin = former }()
+		defer zap.ReplaceGlobals(zap.L())()
 		cmd := start.NewCmd(start.Options{WeakPasswordHashes: true})
 		cmd.SetErr(GinkgoWriter)
 		cmd.SetArgs(append([]string{
 			"--mem", "--insecure", "--no-driver", "--listen", "127.0.0.1:0",
-			"--password", "synnax-test-password",
+			"--password", "synnax-test-password", "--data", GinkgoT().TempDir(),
 		}, flags...))
 		return cmd.ExecuteContext(ctx)
 	}
 
-	It("Should end with no error after the stop keyword", func(ctx SpecContext) {
-		Expect(execute(ctx, "stop\n")).To(Succeed())
+	// endedInput returns a stdin that is at its end, which does not stop a Core.
+	endedInput := func() *os.File {
+		GinkgoHelper()
+		in, out := MustSucceed2(os.Pipe())
+		DeferCleanup(in.Close)
+		Expect(out.Close()).To(Succeed())
+		return in
+	}
+
+	It("Should stop a running Core with no error on the stop keyword", func(
+		ctx SpecContext,
+	) {
+		in, out := MustSucceed2(os.Pipe())
+		DeferCleanup(in.Close)
+		log := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		ended := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			ended <- execute(ctx, in, "--log-file-path", log)
+		}()
+		Eventually(func() (string, error) {
+			content, err := os.ReadFile(log)
+			return string(content), err
+		}).WithContext(ctx).Should(ContainSubstring("Synnax is running"))
+		Expect(ended).ToNot(Receive())
+		MustSucceed(io.WriteString(out, "stop\n"))
+		Expect(out.Close()).To(Succeed())
+		Eventually(ended).WithContext(ctx).Should(Receive(Succeed()))
+		Expect(os.ReadFile(log)).To(ContainSubstring("Synnax has shut down"))
 	}, SpecTimeout(startTimeout))
 
 	It("Should return the error of a Core that fails", func(ctx SpecContext) {
 		taken := MustSucceed(new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0"))
 		DeferCleanup(taken.Close)
-		Expect(execute(ctx, "", "--listen", taken.Addr().String())).
+		Expect(execute(ctx, endedInput(), "--listen", taken.Addr().String())).
 			To(MatchError(ContainSubstring("is in use by")))
 	}, SpecTimeout(startTimeout))
 
-	It("Should return the error of a flag that is not valid", func(ctx SpecContext) {
-		Expect(execute(ctx, "", "--idempotency-ttl", "-1s")).
-			To(MatchError(validate.ErrValidation))
-	})
+	It("Should return the error of a config that is not valid", func(ctx SpecContext) {
+		Expect(execute(ctx, endedInput(), "--idempotency-ttl", "-1000000000")).
+			To(MatchError(And(
+				ContainSubstring("idempotency_ttl"),
+				Not(ContainSubstring("invalid argument")),
+			)))
+	}, SpecTimeout(startTimeout))
 
 	It("Should return the error of a config that cannot be read", func(
 		ctx SpecContext,
 	) {
-		Expect(execute(ctx, "", "--license-file", GinkgoT().TempDir())).
-			To(MatchError(ContainSubstring("failed to read the --")))
-	})
+		Expect(execute(ctx, endedInput(), "--license-file", GinkgoT().TempDir())).
+			To(MatchError(ContainSubstring("failed to read the --license-file file")))
+	}, SpecTimeout(startTimeout))
 })
 
 var _ = Describe("GetCoreConfigFromViper", func() {
