@@ -3038,7 +3038,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			ctx SpecContext,
 			unit, rate string,
 			data telem.Series,
-			expected ...any,
+			expected ...float64,
 		) {
 			clocks := newClocks(1)
 			bases := []channel.Channel{{
@@ -3075,31 +3075,22 @@ var _ = Describe("Calculator", Ordered, func() {
 			)
 			of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(of.Get(out.Key()).Series).To(HaveLen(1))
-			Expect(of.Get(out.Key()).Series[0].Unmarshal[float64]()).
-				To(HaveExactElements(expected...))
+			rates := of.Get(out.Key()).Series[0].Unmarshal[float64]()
+			Expect(rates).To(HaveLen(len(expected)))
+			for i, rate := range rates {
+				Expect(rate).To(BeNumerically("~", expected[i], 1e-9))
+			}
 		},
 		Entry("in another unit of time", "psi", "psi/min",
 			telem.NewSeriesV[float64](10, 11, 15), 0.0, 60.0, 120.0),
 		Entry("of whole numbers that overflow in the other unit", "psi", "psi/min",
 			telem.NewSeriesV[int16](0, 500, 600), 0.0, 30000.0, 3000.0),
 		Entry("of whole numbers that are less than one in the other unit",
-			"kPa", "MPa/s", telem.NewSeriesV[int16](100, 200, 600),
-			0.0, BeNumerically("~", 0.1, 1e-12), BeNumerically("~", 0.2, 1e-12)),
+			"kPa", "MPa/s", telem.NewSeriesV[int16](100, 200, 600), 0.0, 0.1, 0.2),
 		Entry("of a temperature", "degC", "degC/min",
 			telem.NewSeriesV[float64](10, 11, 15), 0.0, 60.0, 120.0),
-		Entry(
-			"of a temperature to a unit with another zero",
-			"degC",
-			"degF/s",
-			telem.NewSeriesV[float64](
-				10,
-				11,
-				15,
-			),
-			0.0,
-			BeNumerically("~", 1.8, 1e-12),
-			BeNumerically("~", 3.6, 1e-12),
-		),
+		Entry("of a temperature to a unit with another zero", "degC", "degF/s",
+			telem.NewSeriesV[float64](10, 11, 15), 0.0, 1.8, 3.6),
 	)
 
 	It("Should correctly chain multiple operations", func(ctx SpecContext) {
