@@ -1186,7 +1186,7 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) (uint32, string, bool) {
-	n := parser.ExpressionName(expr)
+	n := parser.ExpressionName(parser.Unparen(expr))
 	if n.Head == "" {
 		return 0, "", false
 	}
