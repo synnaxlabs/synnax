@@ -134,12 +134,13 @@ func (r ReadoutConfig) Validate() error {
 	return v.Error()
 }
 
-// GaugeConfig is a channel shown along a range, on a ring or on a straight scale.
-type GaugeConfig struct {
+// BoundedTelemConfig is how a visualization reads a channel and shows its value within
+// a range.
+type BoundedTelemConfig struct {
 	NumericTelemConfig
 	StalenessConfig
-	// Bounds is the range of values along the gauge, in its unit. It can go from high
-	// to low.
+	// Bounds is the range of values that the visualization shows, in its unit. It can
+	// go from high to low.
 	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
 	// Units is the unit suffix shown with the number.
 	Units string `json:"units" msgpack:"units"`
@@ -148,6 +149,28 @@ type GaugeConfig struct {
 	// TargetChannel is the channel whose value the target marks, or 0 when there is no
 	// target.
 	TargetChannel channel.Key `json:"target_channel" msgpack:"target_channel"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *BoundedTelemConfig) SetDefaults() {
+	b.NumericTelemConfig.SetDefaults()
+	b.StalenessConfig.SetDefaults()
+	b.Bounds.Upper = 100
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BoundedTelemConfig) Validate() error {
+	v := validate.New()
+	v.Exec(b.NumericTelemConfig.Validate)
+	v.Exec(b.StalenessConfig.Validate)
+	v.Exec(func() error { return validate.PathedError(b.Bounds.Validate(), "bounds") })
+	return v.Error()
+}
+
+// GaugeConfig is a channel shown along a range, on a ring or on a straight scale.
+type GaugeConfig struct {
+	BoundedTelemConfig
 	// BarColor is the color of the bar that fills to the value, a named color or a
 	// fixed color. Absent draws gray, and a transparent color draws no bar.
 	BarColor *servicecolor.Ref `json:"bar_color,omitzero" msgpack:"bar_color,omitempty"`
@@ -160,9 +183,7 @@ type GaugeConfig struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (g *GaugeConfig) SetDefaults() {
-	g.NumericTelemConfig.SetDefaults()
-	g.StalenessConfig.SetDefaults()
-	g.Bounds.Upper = 100
+	g.BoundedTelemConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -175,9 +196,7 @@ func (g GaugeConfig) Validate() error {
 	if g.RedlineWidth != nil {
 		v.GreaterThanEq("redline_width", *g.RedlineWidth, 1)
 	}
-	v.Exec(g.NumericTelemConfig.Validate)
-	v.Exec(g.StalenessConfig.Validate)
-	v.Exec(func() error { return validate.PathedError(g.Bounds.Validate(), "bounds") })
+	v.Exec(g.BoundedTelemConfig.Validate)
 	if g.BarColor != nil {
 		v.Exec(func() error { return validate.PathedError(g.BarColor.Validate(), "bar_color") })
 	}

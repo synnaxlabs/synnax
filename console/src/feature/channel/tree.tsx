@@ -169,11 +169,15 @@ const End = ({ channel: key, points = [] }: EndProps): ReactElement | null => {
   );
 };
 
+interface MatchedPointProps extends Tree.MatchGroupProps {
+  channel: channel.Key;
+}
+
 /** Shows the device and port that a search found a channel by, or else its folder. */
-const MatchedPoint = ({ id }: Tree.MatchGroupProps): ReactElement => {
-  const { data: ch } = PChannel.useResult({ key: Number(id.key) });
+const MatchedPoint = ({ channel: key, itemKey }: MatchedPointProps): ReactElement => {
+  const { data: ch } = PChannel.useResult({ key });
   const term = Tree.useHighlight();
-  const folder = <Tree.MatchGroup id={id} />;
+  const folder = <Tree.MatchGroup itemKey={itemKey} />;
   if (ch == null) return folder;
   return (
     <PChannel.MatchedPoint
@@ -219,9 +223,9 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         highlight={highlight}
       />
       {inToolbar ? (
-        <MatchedPoint id={resource.id} />
+        <MatchedPoint channel={params.key} itemKey={resource.key} />
       ) : (
-        <Tree.MatchGroup id={resource.id} />
+        <Tree.MatchGroup itemKey={resource.key} />
       )}
       {place != null && Channel.isLongAddress(address) && <Place place={place} />}
       <Fault calculation={calculation} location="right" />

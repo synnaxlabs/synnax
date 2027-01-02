@@ -15,8 +15,8 @@ import { telem } from "@/telem/aether";
 import { renderHook } from "@/testutil";
 import { Gauge } from "@/vis/gauge";
 import { gauge } from "@/vis/gauge/aether";
-import { Scale } from "@/vis/scale";
-import { scale } from "@/vis/scale/aether";
+import { Level } from "@/vis/level";
+import { level } from "@/vis/level/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { StringValue } from "@/vis/stringValue";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -36,7 +36,7 @@ const GAUGE: Gauge.UseProps = {
 
 const REGISTRY = {
   ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
   ...stalenessTest.createRegistry(stringValue.StringValue.TYPE, stringValue.stateZ),
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
 };
@@ -44,7 +44,7 @@ const REGISTRY = {
 describe("staleness", () => {
   it.each([
     ["gauge", () => Gauge.use(GAUGE)],
-    ["scale", () => Scale.use({ ...PROPS, outline: "" })],
+    ["level", () => Level.use({ ...PROPS, outline: "" })],
     ["string value", () => StringValue.use(PROPS)],
     ["value", () => Value.use({ ...PROPS, telem: NUMBER })],
   ])("should be what the worker of a %s reports", async (_, useStale) => {

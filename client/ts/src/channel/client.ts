@@ -311,7 +311,7 @@ const LIST_ACTION_FIELDS = [...LIST_FIELDS, "calculated"];
 /** The window in which the path and use reads of single queries share one request. */
 const READ_WINDOW = TimeSpan.milliseconds(10);
 
-/** Names one channel, and asks for its path when `includePath` is true. */
+/** Names one channel, and asks for its path and its uses. */
 export type RetrieveSingleParams = {
   key: Key;
   includePath?: boolean;
