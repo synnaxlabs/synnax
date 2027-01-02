@@ -263,7 +263,8 @@ func (s Series) SetValueAt[T FixedSample](i int, v T) {
 	data[i] = v
 }
 
-// Last returns a one-sample series holding the last sample of s. Panics when empty.
+// Last returns a one-sample series holding the last sample of s. It panics when s is
+// empty, or when the index of the sample does not fit in a uint32.
 func (s Series) Last() Series {
 	data := s.At(-1)
 	if s.DataType.IsVariable() {
@@ -294,7 +295,8 @@ func CopyValue(dst, src Series, dstIdx, srcIdx int) {
 
 // AlignmentBounds returns the alignment bounds of the series. The lower bound is the
 // alignment of the first sample, and the upper bound is one alignment multiple past the
-// last sample. The lower bound is inclusive, while the upper bound is exclusive.
+// last sample. The lower bound is inclusive, while the upper bound is exclusive. It
+// panics when the number of samples does not fit in a uint32.
 func (s Series) AlignmentBounds() AlignmentBounds {
 	return AlignmentBounds{
 		Lower: s.Alignment,

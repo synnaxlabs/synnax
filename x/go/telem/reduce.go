@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,7 +67,8 @@ func GroupStart(a Alignment, groupSize uint32) Alignment {
 // between two series once.
 //
 // ReduceCut returns the series unchanged when groupSize is below 2 or when the data
-// type is not numeric. It panics if the series is already reduced.
+// type is not numeric. It panics if the series is already reduced, or if the index of
+// the first sample of a group does not fit in a uint32.
 func (s Series) ReduceCut(
 	agg Aggregation,
 	groupSize uint32,
