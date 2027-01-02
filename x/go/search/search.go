@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -487,13 +487,22 @@ func (s *scratch) addTree(t *trie, n uint32, w uint16) {
 	}
 }
 
+// addMatch adds a match for the entry at id and returns its slot. Inlined, its overflow
+// check slows the loops that call it, which mostly visit entries that have a slot.
+//
+//go:noinline
+func (s *scratch) addMatch(id uint32) uint32 {
+	s.matches = append(s.matches, match{id: id})
+	slot := xmath.MustNarrow[uint32](len(s.matches))
+	s.slots[id] = slot
+	return slot
+}
+
 func (s *scratch) add(t *trie, n uint32, weight int32, w uint16) {
 	for _, p := range t.node(n).postings {
 		slot := s.slots[p.id]
 		if slot == 0 {
-			s.matches = append(s.matches, match{id: p.id})
-			slot = xmath.MustNarrow[uint32](len(s.matches))
-			s.slots[p.id] = slot
+			slot = s.addMatch(p.id)
 		}
 		if m := &s.matches[slot-1]; m.word != w {
 			m.score, m.matched, m.word = m.score+weight, m.matched+1, w
@@ -557,9 +566,7 @@ func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint16, secondary b
 		}
 		slot := s.slots[p.id]
 		if slot == 0 {
-			s.matches = append(s.matches, match{id: p.id})
-			slot = xmath.MustNarrow[uint32](len(s.matches))
-			s.slots[p.id] = slot
+			slot = s.addMatch(p.id)
 		}
 		m := &s.matches[slot-1]
 		if m.word != w {
