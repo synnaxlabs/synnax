@@ -49,8 +49,8 @@ func (DiskFullError) Unwrap() error { return ErrDiskFull }
 
 // DiskLowError reports that the disk fills soon. It wraps ErrDiskLow.
 type DiskLowError struct {
-	// Days is the number of whole days until the disk is full at the current rate. It
-	// can be one day low, because a rise of one day keeps the last report.
+	// Days is the number of whole days until the disk is full at the rate of the last
+	// forecast. It can be one day low, because a rise of one day keeps the last report.
 	Days int
 }
 
@@ -112,9 +112,11 @@ const (
 	// a status that a person deletes comes back.
 	diskReportInterval = time.Minute
 	diskLowDays        = 7
-	// diskLowHold is how many times as long as the fall behind it a DiskLowError stays
-	// with no forecast, so that a pause at night does not end and repeat it.
-	diskLowHold = 2
+	// diskLowHold sets how long a DiskLowError stays after the last forecast: this many
+	// times the longest fall behind it, and at most maxDiskLowHold, so a pause at night
+	// does not end and repeat it.
+	diskLowHold    = 2
+	maxDiskLowHold = 24 * time.Hour
 )
 
 // disk watches the free space of the disk that holds the telemetry.
@@ -134,8 +136,8 @@ type disk struct {
 	forecast diskForecast
 	// lowDays is the DiskLowError.Days of the last report, or -1 for none.
 	lowDays int
-	// lowFree is the free space at the first report, and lowUntil the time until which
-	// it stays with no forecast.
+	// lowFree is the free space at the first report. With no forecast, the report stays
+	// until lowUntil, or until the free space is more than the reserve above lowFree.
 	lowFree  uint64
 	lowUntil time.Time
 }
@@ -269,25 +271,22 @@ func (d *disk) updateLow(r diskReading) {
 	}
 	left, over, ok := d.forecast.fullIn(d.reserve)
 	if !ok {
-		if r.free > d.lowFree || !r.at.Before(d.lowUntil) {
+		if r.free > d.lowFree+d.reserve || !r.at.Before(d.lowUntil) {
 			d.clearLow()
 		}
 		return
 	}
-	d.lowUntil = r.at.Add(diskLowHold * over)
+	d.lowUntil = r.at.Add(min(diskLowHold*over, maxDiskLowHold))
 	days := int(left / (24 * time.Hour))
-	switch {
-	case days > diskLowDays || (d.lowDays < 0 && days == diskLowDays):
-		d.clearLow()
 	// One day more is not news: an uneven rate moves the count back and forth.
-	case d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1):
-	default:
-		if d.lowDays < 0 {
-			d.lowFree = r.free
-		}
-		d.lowDays = days
-		d.onError(DiskLowError{Days: days})
+	if d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1) {
+		return
 	}
+	if d.lowDays < 0 {
+		d.lowFree = r.free
+	}
+	d.lowDays = days
+	d.onError(DiskLowError{Days: days})
 }
 
 func (d *disk) clearLow() {

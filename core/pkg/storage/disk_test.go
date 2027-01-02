@@ -406,21 +406,59 @@ var _ = Describe("Free space of the disk", func() {
 			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
 		})
 
-		It("Should warn of more days once the fall slows, and clear it at 8", func(
-			ctx SpecContext,
-		) {
+		It(
+			"Should warn of more days once the fall slows, and clear it after the hold",
+			func(
+				ctx SpecContext,
+			) {
+				open(ctx)
+				fill(12, 10*gb)
+				raised, _ := disk.events()
+				Expect(raised).To(HaveExactElements(storage.DiskLowError{Days: 1}))
+				fill(60, 3*gb)
+				raised, cleared := disk.events()
+				Expect(raised).To(ContainElement(storage.DiskLowError{Days: 3}))
+				Expect(cleared).To(BeEmpty())
+				// 180 GB last 30 days.
+				fill(40, gb/4)
+				_, cleared = disk.events()
+				Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+			},
+		)
+
+		It("Should warn once while a file comes and goes", func(ctx SpecContext) {
 			open(ctx)
-			fill(12, 10*gb)
-			raised, _ := disk.events()
-			Expect(raised).To(HaveExactElements(storage.DiskLowError{Days: 1}))
-			fill(60, 3*gb)
+			fillMinutes(34*time.Hour, func(minute int) telem.Size {
+				if minute%2 == 0 {
+					return gb/20 - gb/2
+				}
+				return gb/20 + gb/2
+			})
 			raised, cleared := disk.events()
-			Expect(raised).To(ContainElement(storage.DiskLowError{Days: 3}))
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
 			Expect(cleared).To(BeEmpty())
-			// 180 GB last 30 days.
-			fill(90, gb/4)
-			_, cleared = disk.events()
-			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+		})
+
+		It("Should go by the fast end of a fall that speeds up", func(ctx SpecContext) {
+			open(ctx)
+			fill(34, 3*gb)
+			fill(4, 20*gb)
+			raised, _ := disk.events()
+			Expect(raised).ToNot(BeEmpty())
+			Expect(raised[len(raised)-1]).To(Equal(storage.DiskLowError{Days: 0}))
+		})
+
+		It("Should not forecast from before the disk was full", func(ctx SpecContext) {
+			open(ctx)
+			fill(4, 100*gb)
+			disk.set(0, nil)
+			read(0)
+			disk.events()
+			disk.set(2*gb, nil)
+			read(time.Hour)
+			read(time.Minute)
+			raised, _ := disk.events()
+			Expect(raised).To(BeEmpty())
 		})
 
 		It("Should clear the warning once the disk has room", func(ctx SpecContext) {

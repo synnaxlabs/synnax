@@ -29,8 +29,8 @@ type diskReading struct {
 	free uint64
 }
 
-// diskForecast tells when a disk is full by how its free space fell. One large file, or
-// files that a cleanup deletes each hour, give no forecast.
+// diskForecast tells when a disk is full by how its free space fell. One sudden drop,
+// or files that a cleanup deletes each hour, give no forecast.
 type diskForecast struct {
 	// readings holds one reading a minute, the oldest first.
 	readings []diskReading
@@ -52,9 +52,8 @@ func (f *diskForecast) add(r diskReading) bool {
 }
 
 // fullIn returns the shortest time in which a fall until the last reading takes the
-// free space to reserve, which must be below it, and how long the longest of these
-// falls
-// took. It returns false when no fall tells.
+// free space to reserve, and how long the longest of these falls took. It returns false
+// when no fall tells. It needs a reading, and the last one above reserve.
 func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool) {
 	now := f.readings[len(f.readings)-1]
 	for i, r := range f.readings {
@@ -67,7 +66,7 @@ func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool
 		}
 		rate := float64(r.free-now.free) / float64(span)
 		until := float64(now.free-reserve) / rate
-		if until > float64(forecastReach*span) || !f.keepsFalling(i) {
+		if until >= float64(forecastReach*span) || !f.keepsFalling(i) {
 			continue
 		}
 		if !ok || time.Duration(until) < left {
