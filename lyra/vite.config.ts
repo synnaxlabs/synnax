@@ -16,10 +16,11 @@ import path from "path";
 import { defineConfig } from "vite";
 import { copyFileSync, mkdirSync } from "fs";
 
-// The specs of what Firefox does in its own way: drags, and keys in a name.
+// The specs of what Firefox does in its own way: drags, and keys in editable text.
 const FIREFOX_SPECS = [
   "src/haul/Haul.browser.spec.tsx",
   "src/select/rename.browser.spec.tsx",
+  "src/text/Editable.browser.spec.tsx",
 ];
 
 export default defineConfig({
