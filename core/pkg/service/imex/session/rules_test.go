@@ -728,35 +728,64 @@ var _ = Describe("Retention rules", func() {
 			Expect(kept(ctx, c)).To(BeEmpty())
 		})
 
-		It("Should apply the rule of a folder that lost its channels in the Core", func(
-			ctx SpecContext,
-		) {
-			createRule(ctx, new(site.ResourceID()), days(30))
-			unit := applied(ctx, &p.Key)
-			setSite(unit.Files, rule("60d"))
-			c.write(ctx, func(tx gorp.Tx) error {
-				w := c.Channel.NewWriter(tx)
-				return errors.Join(
-					w.Delete(
-						ctx,
-						bus.Key(),
-						false,
-					),
-					w.Delete(ctx, current.Key(), false),
-				)
+		Context("With a folder that lost its channels in the Core", func() {
+			var unit session.Unit
+			BeforeEach(func(ctx SpecContext) {
+				createRule(ctx, new(site.ResourceID()), days(30))
+				unit = applied(ctx, &p.Key)
+				c.write(ctx, func(tx gorp.Tx) error {
+					w := c.Channel.NewWriter(tx)
+					return errors.Join(
+						w.Delete(ctx, bus.Key(), false),
+						w.Delete(ctx, current.Key(), false),
+					)
+				})
 			})
-			MustSucceed(apply(
-				ctx, unit,
+			channels := []impact.UnitPick{
 				pick(busEntry, impact.UnitChoiceApply),
 				pick("channels/site/channels.json#bus_current", impact.UnitChoiceApply),
-				pick(siteRule, impact.UnitChoiceApply),
-			))
-			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
-				site.ResourceID(): "60d",
-			}))
-			Expect(
-				filesOf(ctx, c, &p.Key)[siteFile],
-			).To(MatchJSON(unit.Files[siteFile]))
+			}
+
+			It("Should change the rule of the folder", func(ctx SpecContext) {
+				setSite(unit.Files, rule("60d"))
+				res := MustSucceed(apply(ctx, unit, channels...))
+				l := line(res, siteRule)
+				Expect(l.Change).To(Equal(impact.UnitChangeUpdate))
+				Expect(l.Before).To(HaveValue(ContainSubstring(`"30d"`)))
+				Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+					site.ResourceID(): "60d",
+				}))
+				Expect(
+					filesOf(ctx, c, &p.Key)[siteFile],
+				).To(MatchJSON(unit.Files[siteFile]))
+			})
+
+			It("Should delete the rule of the folder", func(ctx SpecContext) {
+				setSite(unit.Files, nil)
+				res := MustSucceed(apply(ctx, unit, channels...))
+				Expect(line(res, siteRule).Change).To(Equal(impact.UnitChangeDelete))
+				Expect(kept(ctx, c)).To(BeEmpty())
+			})
+
+			It("Should have no line for an equal rule", func(ctx SpecContext) {
+				res := MustSucceed(apply(ctx, unit, channels...))
+				Expect(linePaths(res)).ToNot(ContainElement(siteRule))
+				Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+					site.ResourceID(): "30d",
+				}))
+			})
+
+			It("Should have no line for a folder that the files leave out", func(
+				ctx SpecContext,
+			) {
+				delete(unit.Files, siteFile)
+				delete(unit.Files, channelFile)
+				Expect(MustSucceed(plan(ctx, unit)).Lines).To(BeEmpty())
+			})
+
+			It("Should not export the folder", func(ctx SpecContext) {
+				Expect(filesOf(ctx, c, &p.Key)).ToNot(HaveKey(siteFile))
+			})
 		})
 
 		It("Should refuse a pick for a rule that no tree has", func(ctx SpecContext) {

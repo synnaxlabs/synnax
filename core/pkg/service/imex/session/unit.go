@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -370,9 +370,11 @@ func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
 }
 
 // readCore returns the records of the unit as the Core holds them, read from the files
-// that an export writes.
+// that an export writes, and from those of the folders with a retention rule and no
+// channel, since the tree to apply can give such a folder its channels again.
 func (w *unitApply) readCore() (unitRecords, error) {
 	w.stored = w.tree()
+	w.stored.ruled = true
 	header, err := w.stored.Header()
 	if err != nil {
 		return unitRecords{}, err

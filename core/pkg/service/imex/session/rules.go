@@ -406,7 +406,7 @@ func (w *unitApply) writeRule(l *unitLine) error {
 func (w *unitApply) putRule(l *unitLine) error {
 	write := w.cfg.Retention.NewWriter(w.tx)
 	if l.Change == impact.UnitChangeCreate {
-		err := w.createRule(&l.rule.now)
+		err := write.Create(w.ctx, &l.rule.now)
 		l.id = retention.ResourceID(l.rule.now.Key)
 		return err
 	}
@@ -425,22 +425,6 @@ func (w *unitApply) putRule(l *unitLine) error {
 			Path: []string{"keep_longer"}, Value: l.rule.now.KeepLonger,
 		},
 	))
-}
-
-// createRule stores r. When the target of r is a folder, r replaces the rule that the
-// folder has: a tree leaves out a folder with no channel, so the plan did not see it.
-func (w *unitApply) createRule(r *retention.Rule) error {
-	write := w.cfg.Retention.NewWriter(w.tx)
-	if r.Target != nil && r.Target.Type == resource.TypeGroup {
-		key, err := resource.ParseUUIDKey(*r.Target)
-		if err != nil {
-			return err
-		}
-		if err = write.DeleteGroups(w.ctx, key); err != nil {
-			return err
-		}
-	}
-	return write.Create(w.ctx, r)
 }
 
 // targetOf returns the target of the rule of l, or nil for the whole Core. ok is false
@@ -732,4 +716,29 @@ func (w *copyWriter) leaveOut(rule fileRecord, reason string) {
 		out.Path = append(slices.Clip(rule.entry), rule.in.Field)
 	}
 	w.out.LeftOut = append(w.out.LeftOut, out)
+}
+
+// openRuled adds to top, the folder of the channels, each folder of channels that has a
+// retention rule.
+func (t *Tree) openRuled(top *treeFolder) error {
+	if err := t.recs.listRules(); err != nil {
+		return err
+	}
+	for of := range t.recs.rules {
+		if of.Type != resource.TypeGroup {
+			continue
+		}
+		placed, err := t.recs.folder(of)
+		if err != nil {
+			return err
+		}
+		folder, err := t.recs.locate(placed)
+		if err != nil {
+			return err
+		}
+		if folder.project == t.recs.project {
+			top.open(append(folder.folders, folder.Resource))
+		}
+	}
+	return nil
 }
