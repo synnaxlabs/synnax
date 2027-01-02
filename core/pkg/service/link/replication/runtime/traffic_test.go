@@ -25,8 +25,7 @@ var _ = Describe("Traffic", func() {
 		ctx SpecContext,
 	) {
 		here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
-		// Each sample is 8 bytes, and so is its time. A rate covers 10 seconds. The
-		// commits of an idle writer do not count.
+		// Each sample is 8 bytes, and so is its time. A rate covers 10 seconds.
 		seconds := lo.RangeFrom(int64(1), 1000)
 		rate := And(BeNumerically(">=", 1600), BeNumerically("<", 1800))
 		expect := func(s *sender, to link.Key, sent, received OmegaMatcher) {
@@ -48,6 +47,26 @@ var _ = Describe("Traffic", func() {
 		rebuilt := here.rebuild(ctx, here.Backup(ctx), to)
 		rebuilt.readBack(ctx, to, new(telem.TimeStamp(0).Range(2000*telem.SecondTS)))
 		rebuilt.regain(ctx, keys, seconds...)
-		expect(rebuilt, to, BeNumerically("<", 100), rate)
+		expect(rebuilt, to, BeZero(), rate)
+	})
+
+	It("Should not count the messages of a writer that hold no samples", func(
+		ctx SpecContext,
+	) {
+		here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1)
+		var traffic []link.Traffic
+		Eventually(func() []link.Traffic {
+			traffic = here.Link.Traffic()
+			return traffic
+		}).WithTimeout(10 * time.Second).
+			Should(ConsistOf(HaveField("Sent", BeNumerically(">", 0))))
+		// The message that opens the writer alone is over 15 bytes a second. The first
+		// rate holds it, before it leaves the 10 seconds.
+		Expect(traffic[0].Sent).To(BeNumerically("<", 15))
 	})
 })

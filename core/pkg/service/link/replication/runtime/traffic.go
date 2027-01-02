@@ -20,8 +20,8 @@ import (
 )
 
 // countedCodec gives count the size of each message with samples that it encodes for a
-// writer on the other Core. That writer also gets a commit every few seconds when
-// nothing is copied.
+// writer on the other Core. It leaves out the other messages, since an idle writer
+// still commits every few seconds.
 type countedCodec struct {
 	http.Codec
 	count func(telem.Size)
