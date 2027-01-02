@@ -1031,13 +1031,13 @@ var _ = Describe("Service", func() {
 			"Should be safe to register and look up handlers from multiple goroutines",
 			func(ctx SpecContext) {
 				s := imex.NewService()
-				const N = 64
-				types := make([]string, N)
+				const n = 64
+				types := make([]string, n)
 				for i := range types {
 					types[i] = fmt.Sprintf("type-%d", i)
 				}
 				var wg sync.WaitGroup
-				wg.Add(N)
+				wg.Add(n)
 				for _, t := range types {
 					go func(t string) {
 						defer wg.Done()
@@ -1048,7 +1048,7 @@ var _ = Describe("Service", func() {
 					}(t)
 				}
 				wg.Wait()
-				wg.Add(N)
+				wg.Add(n)
 				for _, t := range types {
 					go func(t string) {
 						defer wg.Done()

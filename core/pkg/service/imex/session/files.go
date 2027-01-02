@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -94,6 +94,9 @@ type TreeFile struct {
 	// Records are the records that the file holds, in its order. The file of a folder
 	// holds the retention rule of the folder, or none.
 	Records []resource.ID
+	// Folders are the folders above the file that hold its records, from the top down.
+	// Only Applier.Export sets them.
+	Folders []resource.ID
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
 }
@@ -133,6 +136,9 @@ type Tree struct {
 	named set.Set[resource.ID]
 	// only are the records that Files writes. Nil means all of them.
 	only set.Set[resource.ID]
+	// ruled makes Files also write the file of a folder with a retention rule and no
+	// channel. An import refuses such a tree.
+	ruled bool
 }
 
 // NewTree returns a Tree for the records of project in snap, or for the global records
@@ -189,6 +195,11 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 			if rec.project == t.recs.project &&
 				(t.only == nil || t.only.Contains(rec.ID)) {
 				top.add(rec)
+			}
+		}
+		if t.ruled && typ == resource.TypeChannel {
+			if err = t.openRuled(top); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -333,7 +344,14 @@ type treeFolder struct {
 
 // add puts rec in the folder below f that holds it.
 func (f *treeFolder) add(rec record) {
-	for _, in := range rec.folders {
+	in := f.open(rec.folders)
+	in.records = append(in.records, rec.Resource)
+}
+
+// open returns the last of folders, each of which is in the one before it, with the
+// first in f. It adds those that f lacks.
+func (f *treeFolder) open(folders []resource.Resource) *treeFolder {
+	for _, in := range folders {
 		next, ok := f.below[in.ID]
 		if !ok {
 			if f.below == nil {
@@ -345,7 +363,7 @@ func (f *treeFolder) add(rec record) {
 		}
 		f = next
 	}
-	f.records = append(f.records, rec.Resource)
+	return f
 }
 
 // write returns the files of the records of the asked types in f and in each folder

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -61,6 +62,16 @@ func recode[RQ any](c *framer.Codec, req RQ) error {
 	}))
 	var decoded http.WSMessage[RQ]
 	return c.Decode(encoded, &decoded)
+}
+
+// keyUpdate returns the update of a streamer whose n-th request to name keys, all of
+// type int64, named keys.
+func keyUpdate(n int, keys channel.Keys) *distframer.StreamerKeyUpdate {
+	dataTypes := make([]telem.DataType, len(keys))
+	for i := range dataTypes {
+		dataTypes[i] = telem.Int64T
+	}
+	return &distframer.StreamerKeyUpdate{Named: n, Keys: keys, DataTypes: dataTypes}
 }
 
 var _ = Describe("FramerCodec", func() {
@@ -460,9 +471,38 @@ var _ = Describe("FramerCodec", func() {
 		)
 	})
 
+	Describe("Frame Stream Request", func() {
+		It(
+			"Should resolve the data types of the keys of each request after the open",
+			func(
+				ctx SpecContext,
+			) {
+				keys := createVirtualChannels(ctx, 2)
+				server := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+				decode := func(keys channel.Keys) framer.StreamerRequest {
+					GinkgoHelper()
+					encoded := MustSucceed(
+						server.Encode(http.WSMessage[framer.StreamerRequest]{
+							Type:    http.WSMessageTypeData,
+							Payload: framer.StreamerRequest{Keys: keys},
+						}),
+					)
+					var req http.WSMessage[framer.StreamerRequest]
+					Expect(server.Decode(encoded, &req)).To(Succeed())
+					return req.Payload
+				}
+				Expect(decode(keys).DataTypes).To(BeEmpty())
+				Expect(decode(keys).DataTypes).To(Equal(
+					[]telem.DataType{telem.Int64T, telem.Int64T},
+				))
+				Expect(decode(channel.Keys{}).DataTypes).To(BeEmpty())
+			},
+		)
+	})
+
 	Describe("Frame Stream Response", func() {
 		It(
-			"Should encode the frames after a later request's Applied under its keys",
+			"Should encode the frames after a later request's KeyUpdate under its keys",
 			func(
 				ctx SpecContext,
 			) {
@@ -507,7 +547,7 @@ var _ = Describe("FramerCodec", func() {
 						b,
 						[]telem.Series{telem.NewSeriesV[int64](2)},
 					),
-					Applied: 1,
+					KeyUpdate: keyUpdate(1, both),
 				})
 				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
 				Expect(
@@ -550,8 +590,8 @@ var _ = Describe("FramerCodec", func() {
 			}
 			ofB := func(v int64) framer.StreamerResponse {
 				return framer.StreamerResponse{
-					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
-					Applied: 1,
+					Frame:     frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					KeyUpdate: keyUpdate(1, both),
 				}
 			}
 			Expect(channel.Keys(roundTrip(ofB(2)).Frame.KeysSlice())).To(Equal(b))
@@ -565,7 +605,7 @@ var _ = Describe("FramerCodec", func() {
 		})
 
 		It(
-			"Should keep the keys of the frames at the Applied of an empty request",
+			"Should keep the keys of the frames at the KeyUpdate of an empty request",
 			func(ctx SpecContext) {
 				channels := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
@@ -609,7 +649,7 @@ var _ = Describe("FramerCodec", func() {
 						a,
 						[]telem.Series{telem.NewSeriesV[int64](1)},
 					),
-					Applied: 1,
+					KeyUpdate: &distframer.StreamerKeyUpdate{},
 				})
 				Expect(channel.Keys(first.Frame.KeysSlice())).To(Equal(a))
 				second := roundTrip(framer.StreamerResponse{
@@ -617,7 +657,7 @@ var _ = Describe("FramerCodec", func() {
 						b,
 						[]telem.Series{telem.NewSeriesV[int64](2)},
 					),
-					Applied: 2,
+					KeyUpdate: keyUpdate(1, b),
 				})
 				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
 				Expect(

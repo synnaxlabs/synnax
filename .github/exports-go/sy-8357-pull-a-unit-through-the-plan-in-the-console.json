@@ -1,9 +1,0 @@
-[
-  {
-    "module": "core",
-    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
-    "receiver": "Reader",
-    "name": "Files",
-    "caller": "sy-8357-pull-a-unit-through-the-plan-in-the-console"
-  }
-]
