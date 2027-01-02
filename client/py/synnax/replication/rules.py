@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from types import EllipsisType
 from typing import Any, Literal, TypeAlias, overload
 
 from pydantic import BaseModel
@@ -42,8 +41,6 @@ from x.lists import normalize
 Target: TypeAlias = project.Project | group.Group | channel.Channel | CrudeID
 """A project, a channel folder, or a channel whose samples a rule copies."""
 
-_NO_TARGET = "A replication rule needs a target. None is the whole Core."
-
 
 class _CreateRequest(BaseModel):
     rules: list[Rule]
@@ -64,41 +61,35 @@ def _target_id(target: Target) -> ID:
     return ID(target)
 
 
+def _target_ids(targets: Target | list[Target] | None) -> list[ID]:
+    if targets is None:
+        return []
+    if not isinstance(targets, list):
+        targets = [targets]
+    return [_target_id(t) for t in targets]
+
+
 def _link_key(to: link.Link | link.Key) -> link.Key:
     return to.key if isinstance(to, link.Link) else to
 
 
 def make_rule(
     to: link.Link | link.Key | None,
-    target: Target | EllipsisType | None,
+    targets: Target | list[Target] | None,
+    everything: bool,
     except_: list[Target] | None,
     samples: Samples | None,
 ) -> Rule:
     """Makes the rule that the arguments of a create describe."""
     if to is None:
         raise ValidationError("A replication rule needs a link.")
-    if isinstance(target, EllipsisType):
-        raise ValidationError(_NO_TARGET)
     return Rule(
         link=_link_key(to),
-        target=None if target is None else _target_id(target),
-        except_=[_target_id(e) for e in except_ or []],
+        everything=everything,
+        targets=_target_ids(targets),
+        except_=_target_ids(except_),
         samples=AllSamples() if samples is None else samples,
     )
-
-
-def check_target(rule: Rule) -> None:
-    """Raises a ValidationError when the rule does not say what it covers."""
-    if "target" not in rule.model_fields_set:
-        raise ValidationError(_NO_TARGET)
-
-
-def _saved(rules: list[Rule]) -> list[Rule]:
-    """Marks the target of each rule from the Core as set. The Core leaves it out for
-    the whole Core, and a rule that forgets its target must not look the same."""
-    for rule in rules:
-        rule.model_fields_set.add("target")
-    return rules
 
 
 class RuleClient:
@@ -115,7 +106,8 @@ class RuleClient:
         self,
         *,
         to: link.Link | link.Key,
-        target: Target | None,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
     ) -> Rule: ...
@@ -131,7 +123,8 @@ class RuleClient:
         rules: Rule | list[Rule] | None = None,
         *,
         to: link.Link | link.Key | None = None,
-        target: Target | EllipsisType | None = ...,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
     ) -> Rule | list[Rule]:
@@ -140,33 +133,31 @@ class RuleClient:
         :param rules: A single rule or a list of them. When omitted, a rule is created
             from the keyword arguments.
         :param to: The link to the Core that gets the copies when ``rules`` is omitted.
-        :param target: The project, channel folder, or channel whose samples the rule
-            copies when ``rules`` is omitted. None is the whole Core. The rule nearest
-            to a channel applies to it.
-        :param except_: The projects, channel folders, and channels inside the target
+        :param targets: The projects, channel folders, and channels whose samples the
+            rule copies when ``rules`` is omitted. The target nearest to a channel
+            applies to it.
+        :param everything: True to copy every channel that no nearer rule covers when
+            ``rules`` is omitted.
+        :param except_: The projects, channel folders, and channels inside the targets
             that the rule leaves out when ``rules`` is omitted.
         :param samples: In what detail the samples are copied when ``rules`` is
             omitted. None copies every sample.
         :returns: The created rule, or a list of rules when ``rules`` is a list.
-        :raises ValidationError: If a rule does not set its target, if its link has a
-            rule for the target, or if a target, a part that is left out, or the size
-            of a group of samples is not valid.
+        :raises ValidationError: If a rule names nothing to copy, if its link has
+            another rule for a target, or if a target, a part that is left out, or the
+            size of a group of samples is not valid.
         :raises AccessDeniedError: If the caller may not create rules, or may not read
             the link or the samples that a rule copies.
         """
         is_single = not isinstance(rules, list)
         if rules is None:
-            rules = make_rule(to, target, except_, samples)
-        records = normalize(rules)
-        for record in records:
-            check_target(record)
+            rules = make_rule(to, targets, everything, except_, samples)
         res = self._client.send(
             "/link/replication/rule/create",
-            _CreateRequest(rules=records),
+            _CreateRequest(rules=normalize(rules)),
             _CreateResponse,
         )
-        made = _saved(res.rules)
-        return made[0] if is_single else made
+        return res.rules[0] if is_single else res.rules
 
     @overload
     def retrieve(
@@ -175,7 +166,7 @@ class RuleClient:
         key: Key,
         links: link.Key | list[link.Key] = ...,
         targets: Target | list[Target] = ...,
-        has_target: bool = ...,
+        everything: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -190,7 +181,7 @@ class RuleClient:
         key: filter.SetInput[Key] = ...,
         links: link.Key | list[link.Key] = ...,
         targets: Target | list[Target] = ...,
-        has_target: bool = ...,
+        everything: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -206,7 +197,7 @@ class RuleClient:
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         links: link.Key | list[link.Key] = ...,
         targets: Target | list[Target] = ...,
-        has_target: bool = ...,
+        everything: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -237,8 +228,8 @@ class RuleClient:
         :param links: Keeps the rules of these links.
         :param targets: Keeps the rules of these projects, channel folders, and
             channels. A rule of a folder above a target does not match.
-        :param has_target: Keeps only the rules with a target when True, and only the
-            rules of the whole Core when False.
+        :param everything: Keeps only the rules that copy everything when True, and only
+            the others when False.
         :param and_: Keeps rules that match every filter in the list.
         :param or_: Keeps rules that match any filter in the list.
         :param not_: Keeps rules that do not match the filter.
@@ -256,11 +247,9 @@ class RuleClient:
             beside a limit or a cursor.
         """
         single = returns_one(fields, one, limit=limit, after=after)
-        if targets is not None and not isinstance(targets, list):
-            targets = [targets]
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=keys),
-            targets=None if targets is None else [_target_id(t) for t in targets],
+            targets=None if targets is None else _target_ids(targets),
         )
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
@@ -270,8 +259,7 @@ class RuleClient:
         res = self._client.send(
             "/link/replication/rule/retrieve", req, RetrieveResponse
         )
-        rules = _saved(res.rules)
-        return sole("replication rule", req, rules) if single else rules
+        return sole("replication rule", req, res.rules) if single else res.rules
 
     def dispatch(
         self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]

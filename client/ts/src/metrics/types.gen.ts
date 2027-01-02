@@ -27,11 +27,18 @@ const loadZSchema = z.object({
    */
   disk: framer.diskSpaceZ.optional(),
   /**
-   * filling is what the disk takes in 24 hours at the rate of the last hour, or since
-   * the Core started when that is less. Zero when the free space does not fall. Absent
-   * with no disk, and for the first 5 minutes of a Core.
+   * filling is what the disk takes in 24 hours at the rate of the last 6 hours, or
+   * since the Core started when that is less. Zero when the free space does not fall.
+   * Absent with no disk, and for the first hour of a Core.
    */
   filling: telem.sizeZ.optional(),
+  /**
+   * diskFullIn is how long until the free space reaches the reserve, by how it fell
+   * before. It is at most four times as long as that fall, and at most 7 days. Zero
+   * when the disk is full. Absent with no disk or with a reserve of zero, and while the
+   * free space does not fall steadily or fast enough to tell.
+   */
+  diskFullIn: telem.timeSpanZ.optional(),
   /**
    * recording is how many bytes of samples the Core stores in a second, by the last 10
    * seconds. It counts copies from other Cores, and the samples before compression.

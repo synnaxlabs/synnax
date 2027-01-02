@@ -15,6 +15,11 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+
+    .console-cluster-topology--narrow > & {
+        flex: none;
+        height: var(--console-cluster-narrow-height);
+    }
 }
 
 .console-cluster-picture__stage {
@@ -41,17 +46,18 @@
     justify-content: center;
     width: var(--console-cluster-size);
     height: var(--console-cluster-size);
-    padding: 0.5rem;
+    padding: 6rem;
     font-family: var(--pluto-font-family);
     font-size: max(
         var(--pluto-p-size) * var(--console-cluster-text),
         var(--console-cluster-least)
     );
+    font-variant-numeric: tabular-nums;
     color: var(--pluto-gray-l10);
     text-align: center;
     cursor: pointer;
     background: var(--pluto-gray-l0);
-    border: 1rem solid var(--pluto-gray-l3);
+    border: none;
     border-radius: 50%;
     transform: translate(var(--console-cluster-x), var(--console-cluster-y));
 
@@ -82,10 +88,17 @@
         var(--console-cluster-least)
     );
     color: var(--pluto-gray-l9);
+    text-wrap: balance;
+}
+
+.console-cluster-picture__note--warning {
+    color: var(--pluto-warning-text);
+    white-space: nowrap;
 }
 
 .console-cluster-picture__note--error {
     color: var(--pluto-error-text);
+    white-space: nowrap;
 }
 
 .console-cluster-picture__core--off {
@@ -99,7 +112,8 @@
 .console-cluster-picture__core--chosen,
 .console-cluster-picture__core--chosen:hover {
     background: var(--pluto-gray-l3);
-    border-color: var(--pluto-gray-l5);
+
+    --console-cluster-track: var(--pluto-gray-l5);
 }
 
 .console-cluster-picture__link {
@@ -118,10 +132,15 @@
             var(--pluto-small-size) * var(--console-cluster-text),
             var(--console-cluster-least)
         );
+        font-variant-numeric: tabular-nums;
         text-anchor: middle;
         dominant-baseline: central;
         pointer-events: none;
         fill: var(--pluto-error-text);
+    }
+
+    .console-cluster-picture__delay {
+        fill: var(--pluto-gray-l9);
     }
 
     &:hover,

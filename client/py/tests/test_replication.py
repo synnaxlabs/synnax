@@ -45,14 +45,15 @@ class TestReplication:
         self, client: sy.Synnax, to: link.Link, folder: group.Group
     ) -> None:
         """Should create a rule that copies every sample, and retrieve it."""
-        rule = client.replication.rules.create(to=to, target=folder)
+        rule = client.replication.rules.create(to=to, targets=folder)
         assert rule.link == to.key
-        assert rule.target == group.resource_id(folder.key)
+        assert rule.targets == [group.resource_id(folder.key)]
+        assert not rule.everything
         assert rule.except_ == []
         assert rule.samples == replication.AllSamples()
         assert client.replication.rules.retrieve(key=rule.key) == rule
         assert client.replication.rules.retrieve(links=to.key, targets=folder) == [rule]
-        assert client.replication.rules.retrieve(links=to.key, has_target=False) == []
+        assert client.replication.rules.retrieve(links=to.key, everything=True) == []
 
     def test_create_records(
         self, client: sy.Synnax, to: link.Link, folder: group.Group
@@ -60,36 +61,37 @@ class TestReplication:
         """Should create a list of rules, one of them for the whole Core."""
         made = client.replication.rules.create(
             [
-                replication.Rule(link=to.key, target=None),
-                replication.Rule(link=to.key, target=group.resource_id(folder.key)),
+                replication.Rule(link=to.key, everything=True),
+                replication.Rule(link=to.key, targets=[group.resource_id(folder.key)]),
             ]
         )
-        assert [r.target for r in made] == [None, group.resource_id(folder.key)]
+        assert [(r.everything, r.targets) for r in made] == [
+            (True, []),
+            (False, [group.resource_id(folder.key)]),
+        ]
 
-    def test_create_without_target(self, client: sy.Synnax, to: link.Link) -> None:
-        """Should refuse a rule that forgets its target or its link."""
-        with pytest.raises(sy.ValidationError, match="needs a target"):
-            untyped(client.replication.rules.create)(to=to)
-        with pytest.raises(sy.ValidationError, match="needs a target"):
-            client.replication.rules.create(replication.Rule(link=to.key))
-        with pytest.raises(sy.ValidationError, match="needs a target"):
-            client.replication.preview(replication.Rule(link=to.key))
+    def test_create_of_nothing(self, client: sy.Synnax, to: link.Link) -> None:
+        """Should refuse a rule that names nothing to copy, or no link."""
+        with pytest.raises(sy.ValidationError, match="something to copy"):
+            client.replication.rules.create(to=to)
+        with pytest.raises(sy.ValidationError, match="something to copy"):
+            client.replication.preview(to=to)
         with pytest.raises(sy.ValidationError, match="needs a link"):
-            untyped(client.replication.rules.create)(target=None)
+            untyped(client.replication.rules.create)(everything=True)
 
     def test_create_second_rule(
         self, client: sy.Synnax, to: link.Link, folder: group.Group
     ) -> None:
         """Should refuse a second rule of a link for a target."""
-        client.replication.rules.create(to=to, target=folder)
+        client.replication.rules.create(to=to, targets=folder)
         with pytest.raises(sy.ValidationError):
-            client.replication.rules.create(to=to, target=folder)
+            client.replication.rules.create(to=to, targets=folder)
 
     def test_dispatch(
         self, client: sy.Synnax, to: link.Link, folder: group.Group
     ) -> None:
         """Should change the samples of a rule."""
-        rule = client.replication.rules.create(to=to, target=folder)
+        rule = client.replication.rules.create(to=to, targets=folder)
         client.replication.rules.dispatch(
             rule.key,
             replication.set(
@@ -104,7 +106,7 @@ class TestReplication:
 
     def test_delete(self, client: sy.Synnax, to: link.Link) -> None:
         """Should delete a rule."""
-        rule = client.replication.rules.create(to=to, target=None)
+        rule = client.replication.rules.create(to=to, everything=True)
         client.replication.rules.delete(rule.key)
         with pytest.raises(sy.NotFoundError):
             client.replication.rules.retrieve(key=rule.key)
@@ -116,10 +118,11 @@ class TestReplication:
         ch = client.channels.create(
             name=random_name(), data_type="float32", group=folder.key
         )
-        preview = client.replication.preview(to=to, target=folder)
+        preview = client.replication.preview(to=to, targets=folder)
         assert preview.changes == [replication.Change(channels=1)]
         assert preview.stopped == 0
         assert preview.oldest is None
+        assert preview.last_hour == 0
 
         def outcome() -> replication.Outcome:
             return next(
@@ -127,7 +130,7 @@ class TestReplication:
             )
 
         assert outcome() == replication.UncoveredOutcome()
-        rule = client.replication.rules.create(to=to, target=folder, except_=[ch])
+        rule = client.replication.rules.create(to=to, targets=folder, except_=[ch])
         assert outcome() == replication.LeftOutOutcome(rule=rule.key)
 
     def test_destinations(self, client: sy.Synnax, to: link.Link) -> None:
@@ -157,10 +160,10 @@ class TestReplication:
     def test_missing_link_and_target(self, client: sy.Synnax, to: link.Link) -> None:
         """Should refuse to preview a missing link or target, as a save does."""
         for rule, path in (
-            (replication.Rule(link=uuid4(), target=None), "link"),
+            (replication.Rule(link=uuid4(), everything=True), "link"),
             (
-                replication.Rule(link=to.key, target=group.resource_id(uuid4())),
-                "target",
+                replication.Rule(link=to.key, targets=[group.resource_id(uuid4())]),
+                "targets",
             ),
         ):
             for call in (client.replication.preview, client.replication.rules.create):

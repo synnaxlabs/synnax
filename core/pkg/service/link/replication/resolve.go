@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -28,9 +29,11 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// placed is a rule with its Except as a set.
+// placed is a rule at one of its targets, with its Except as a set.
 type placed struct {
 	Rule
+	// target is the zero ID for everything.
+	target resource.ID
 	except set.Set[resource.ID]
 }
 
@@ -39,9 +42,17 @@ type placed struct {
 type byTarget map[resource.ID]placed
 
 func newByTarget(rules []Rule) byTarget {
-	return lo.SliceToMap(rules, func(r Rule) (resource.ID, placed) {
-		return lo.FromPtr(r.Target), placed{Rule: r, except: set.New(r.Except...)}
-	})
+	at := make(byTarget, len(rules))
+	for _, r := range rules {
+		p := placed{Rule: r, except: set.New(r.Except...)}
+		if r.Everything {
+			at[p.target] = p
+		}
+		for _, p.target = range r.Targets {
+			at[p.target] = p
+		}
+	}
+	return at
 }
 
 // holdersOf returns the project and the folders that hold the channel at path.
@@ -64,8 +75,8 @@ func (r placed) leavesOut(ch channel.Channel, path channel.Path) bool {
 		return false
 	}
 	below := append(holdersOf(path), ch.ResourceID())
-	if r.Target != nil {
-		below = below[slices.Index(below, *r.Target)+1:]
+	if !r.target.IsZero() {
+		below = below[slices.Index(below, r.target)+1:]
 	}
 	return slices.ContainsFunc(below, r.except.Contains)
 }
@@ -132,6 +143,8 @@ type Resolution struct {
 	Stored set.Set[channel.Key]
 	// HasRules is false when the link has no rule.
 	HasRules bool
+	// NamesNothing is true when the link has rules, but all their targets are deleted.
+	NamesNothing bool
 }
 
 // Resolve returns what the rules of the link with the given key copy, as seen by snap.
@@ -149,8 +162,9 @@ func (s *Service) Resolve(
 		return Resolution{}, err
 	}
 	res := Resolution{
-		Stored:   set.New(channel.KeysFromChannels(channels)...),
-		HasRules: len(stored) > 0,
+		Stored:       set.New(channel.KeysFromChannels(channels)...),
+		HasRules:     len(stored) > 0,
+		NamesNothing: len(stored) > 0 && lo.EveryBy(stored, copiesNothing),
 	}
 	rules := newByTarget(stored)
 	for i, ch := range channels {
@@ -270,9 +284,8 @@ func (s *Service) Covers(
 }
 
 // Draft returns what a save of r would change, as seen by snap, without the sizes, and
-// the channels that r would copy. It stores nothing. r takes the place of the rule that
-// its link has for its target. Draft returns the validation errors that a save of r
-// returns.
+// the channels that r would copy. It stores nothing. r takes the place of the stored
+// rule with its key. Draft returns the validation errors that a save of r returns.
 func (s *Service) Draft(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -282,9 +295,8 @@ func (s *Service) Draft(
 	if err != nil {
 		return Preview{}, nil, err
 	}
-	target := lo.FromPtr(r.Target)
 	others, own := lo.FilterReject(stored, func(o Rule, _ int) bool {
-		return lo.FromPtr(o.Target) != target
+		return o.Key != r.Key
 	})
 	if err = s.checkDraft(ctx, snap, r, own); err != nil {
 		return Preview{}, nil, err
@@ -332,7 +344,7 @@ func (s *Service) Draft(
 	slices.SortFunc(p.Changes, func(a, b Change) int {
 		return cmp.Compare(lo.FromPtr(a.Rule).String(), lo.FromPtr(b.Rule).String())
 	})
-	p.Nearer, err = nearer(ctx, snap, target, others)
+	p.Nearer, err = nearer(ctx, snap, r, others)
 	return p, keys, err
 }
 
@@ -349,8 +361,12 @@ func (s *Service) checkDraft(
 	if _, err := retrieve[link.Key, link.Link](ctx, snap, r.Link); err != nil {
 		return validate.PathedError(refused(err, link.ResourceID(r.Link)), "link")
 	}
-	_, err := targetName(ctx, snap, r.Target)
-	return validate.PathedError(refused(err, lo.FromPtr(r.Target)), "target")
+	for i, id := range r.Targets {
+		if _, err := targetName(ctx, snap, id); err != nil {
+			return validate.PathedError(refused(err, id), "targets", strconv.Itoa(i))
+		}
+	}
+	return nil
 }
 
 // refused returns err as the store returns it from a save when err says that the record
@@ -364,27 +380,25 @@ func refused(err error, id resource.ID) error {
 	)
 }
 
-// nearer returns the keys of those of rules whose target is inside target. The zero
-// target stands for the whole Core.
+// nearer returns the keys of those of rules with a target inside one of r.
 func nearer(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	target resource.ID,
+	r Rule,
 	rules []Rule,
 ) ([]Key, error) {
-	parts, err := partsOf(ctx, snap, lo.FilterMap(
-		rules,
-		func(r Rule, _ int) (resource.ID, bool) {
-			return lo.FromPtr(r.Target), r.Target != nil
-		},
+	parts, err := partsOf(ctx, snap, lo.FlatMap(
+		rules, func(o Rule, _ int) []resource.ID { return o.Targets },
 	)...)
 	if err != nil {
 		return nil, err
 	}
-	return lo.FilterMap(rules, func(r Rule, _ int) (Key, bool) {
-		inside := r.Target != nil &&
-			(target.IsZero() || slices.Contains(parts[*r.Target].holders, target))
-		return r.Key, inside
+	targets := set.New(r.Targets...)
+	return lo.FilterMap(rules, func(o Rule, _ int) (Key, bool) {
+		return o.Key, slices.ContainsFunc(o.Targets, func(id resource.ID) bool {
+			return r.Everything ||
+				slices.ContainsFunc(parts[id].holders, targets.Contains)
+		})
 	}), nil
 }
 

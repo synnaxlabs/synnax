@@ -185,13 +185,17 @@ type Rule struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Link is the key of the link to the Core that gets the copies.
 	Link link.Key `json:"link" msgpack:"link"`
-	// Target is the project, channel folder, or channel whose samples go to the other
-	// Core. Absent for the whole Core. The rule of a link nearest to a channel applies
-	// to it: its own, then that of its folder, of each folder above, of its project,
-	// and of the Core. A link has at most one rule for each target.
-	Target *resource.ID `json:"target,omitzero" msgpack:"target,omitempty"`
-	// Except are the projects, channel folders, and channels inside the target that do
-	// not go to the other Core. A nearer rule inside one of them still applies.
+	// Everything is true when the rule copies every channel of this Core that no nearer
+	// rule of the link covers. A link has at most one such rule.
+	Everything bool `json:"everything" msgpack:"everything"`
+	// Targets are the projects, channel folders, and channels whose samples go to the
+	// other Core. The entry of a link nearest to a channel applies to it: its own, then
+	// that of its folder, of each folder above, of its project, and of everything. At
+	// most one rule of a link holds a target. A deleted target leaves the list, and a
+	// rule with no target left copies nothing.
+	Targets []resource.ID `json:"targets" msgpack:"targets"`
+	// Except are the projects, channel folders, and channels inside the targets that do
+	// not go to the other Core. A nearer target inside one of them still applies.
 	Except []resource.ID `json:"except" msgpack:"except"`
 	// Samples is in what detail the samples go to the other Core.
 	Samples Samples `json:"samples" msgpack:"samples"`
@@ -225,8 +229,8 @@ func (r *Rule) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r Rule) Validate() error {
 	v := validate.New()
-	if r.Target != nil {
-		v.Exec(func() error { return validate.PathedError(r.Target.Validate(), "target") })
+	for i := range r.Targets {
+		v.Exec(func() error { return validate.PathedError(r.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
 	for i := range r.Except {
 		v.Exec(func() error { return validate.PathedError(r.Except[i].Validate(), "except", strconv.Itoa(i)) })

@@ -126,7 +126,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   links?: link.Key[];
   targets?: resource.ID[];
-  hasTarget?: boolean;
+  everything?: filter.Bool;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -136,11 +136,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     links: zod.nullToUndefined(link.keyZ.array()),
     /** targets matches the rules of the given projects, folders, and channels. */
     targets: zod.nullToUndefined(resource.idZ.array()),
-    /**
-     * hasTarget matches the rules that have a target, or those of the whole Core when
-     * false.
-     */
-    hasTarget: z.boolean().optional(),
+    /** everything selects by everything. */
+    everything: filter.boolZ.optional(),
   },
   () => whereZ,
 );
@@ -230,15 +227,21 @@ const ruleZSchema = z.object({
   /** link is the key of the link to the Core that gets the copies. */
   link: link.keyZ,
   /**
-   * target is the project, channel folder, or channel whose samples go to the other
-   * Core. Absent for the whole Core. The rule of a link nearest to a channel applies to
-   * it: its own, then that of its folder, of each folder above, of its project, and of
-   * the Core. A link has at most one rule for each target.
+   * everything is true when the rule copies every channel of this Core that no nearer
+   * rule of the link covers. A link has at most one such rule.
    */
-  target: resource.idZ.optional(),
+  everything: z.boolean().default(false),
   /**
-   * except are the projects, channel folders, and channels inside the target that do
-   * not go to the other Core. A nearer rule inside one of them still applies.
+   * targets are the projects, channel folders, and channels whose samples go to the
+   * other Core. The entry of a link nearest to a channel applies to it: its own, then
+   * that of its folder, of each folder above, of its project, and of everything. At
+   * most one rule of a link holds a target. A deleted target leaves the list, and a
+   * rule with no target left copies nothing.
+   */
+  targets: resource.idZ.array().default(() => []),
+  /**
+   * except are the projects, channel folders, and channels inside the targets that do
+   * not go to the other Core. A nearer target inside one of them still applies.
    */
   except: resource.idZ.array().default(() => []),
   /** samples is in what detail the samples go to the other Core. */
@@ -317,13 +320,18 @@ const previewZSchema = z.object({
    * samples on the other Core stay.
    */
   stopped: z.uint32(),
-  /** nearer are the rules inside the target that keep their own answer. */
+  /** nearer are the rules inside the targets that keep their own answer. */
   nearer: keyZ.array().default(() => []),
   /**
    * size is the disk space on this Core of the stored samples that the rule copies.
    * Fewer cross when the rule reduces them.
    */
   size: telem.sizeZ,
+  /**
+   * lastHour is the disk space on this Core of the samples of the last hour that the
+   * rule copies, before any reduction.
+   */
+  lastHour: telem.sizeZ,
   /**
    * oldest is the time of the oldest stored sample of the channels. Absent when they
    * have none.

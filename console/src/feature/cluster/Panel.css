@@ -18,7 +18,6 @@
 
     .console-cluster-topology--narrow > & {
         width: auto;
-        height: var(--console-cluster-panel-height);
         border-top: var(--pluto-border);
         border-left: none;
     }
@@ -40,6 +39,11 @@
     flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
+
+    .console-cluster-topology--narrow & {
+        flex: none;
+        overflow-y: visible;
+    }
 }
 
 /* Each part has room around it, so that what it says stands apart. */

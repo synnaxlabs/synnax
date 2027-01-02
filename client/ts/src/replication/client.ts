@@ -84,20 +84,17 @@ export class Client {
 
   /**
    * Returns what a rule would copy, and what it would change. The rule is a new or a
-   * saved one. It takes the place of the rule that its link has for its target, if any.
-   * Saves and copies nothing.
-   * @throws {ValidationError} if a rule without a key has no target.
-   * @throws {PathError} if the rule is not valid, or if its link or its target does not
-   * exist. A save fails with the same error.
+   * saved one, and takes the place of the saved rule with its key. Saves and copies
+   * nothing.
+   * @throws {PathError} if the rule is not valid, or if its link or one of its targets
+   * does not exist. A save fails with the same error.
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
   async preview(rule: CreateInput | Rule): Promise<Preview> {
-    // A saved rule has a key, and no target when it covers the whole Core.
-    const input = rule.key == null ? rule : { ...rule, target: rule.target ?? null };
     return await this.cfg.unary.send(
       "/link/replication/rule/preview",
-      { rule: parseInput(input) },
+      { rule: parseInput(rule) },
       previewReqZ,
       previewZ,
     );

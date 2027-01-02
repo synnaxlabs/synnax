@@ -97,25 +97,28 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Rule{
-				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-				Target:  new(resource.ID{Type: resource.Type("arc"), Key: "test_5"}),
-				Except:  []resource.ID{{Type: resource.Type("arc"), Key: "test_8"}},
-				Samples: v0.Samples{Variant: v0.AllSamples{}},
+				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Everything: true,
+				Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_6"}},
+				Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_9"}},
+				Samples:    v0.Samples{Variant: v0.AllSamples{}},
 			}),
 			Entry("zero values", v0.Rule{
-				Key:     uuid.Nil(),
-				Link:    uuid.Nil(),
-				Target:  nil,
-				Except:  []resource.ID{},
-				Samples: v0.Samples{Variant: v0.AllSamples{}},
+				Key:        uuid.Nil(),
+				Link:       uuid.Nil(),
+				Everything: false,
+				Targets:    []resource.ID{},
+				Except:     []resource.ID{},
+				Samples:    v0.Samples{Variant: v0.AllSamples{}},
 			}),
 			Entry("empty collections", v0.Rule{
-				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-				Target:  new(resource.ID{Type: resource.Type("arc"), Key: "test_5"}),
-				Except:  []resource.ID{},
-				Samples: v0.Samples{Variant: v0.AllSamples{}},
+				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Everything: true,
+				Targets:    []resource.ID{},
+				Except:     []resource.ID{},
+				Samples:    v0.Samples{Variant: v0.AllSamples{}},
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -192,11 +195,12 @@ func BenchmarkEncodeDecodeProjectPair(b *testing.B) {
 
 func BenchmarkEncodeDecodeRule(b *testing.B) {
 	seed := v0.Rule{
-		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-		Target:  new(resource.ID{Type: resource.Type("arc"), Key: "test_5"}),
-		Except:  []resource.ID{{Type: resource.Type("arc"), Key: "test_8"}},
-		Samples: v0.Samples{Variant: v0.AllSamples{}},
+		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Everything: true,
+		Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_6"}},
+		Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_9"}},
+		Samples:    v0.Samples{Variant: v0.AllSamples{}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -342,11 +346,12 @@ func FuzzDecodeProjectPair(f *testing.F) {
 func FuzzDecodeRule(f *testing.F) {
 	{
 		seed := v0.Rule{
-			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			Target:  new(resource.ID{Type: resource.Type("arc"), Key: "test_5"}),
-			Except:  []resource.ID{{Type: resource.Type("arc"), Key: "test_8"}},
-			Samples: v0.Samples{Variant: v0.AllSamples{}},
+			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Everything: true,
+			Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_6"}},
+			Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_9"}},
+			Samples:    v0.Samples{Variant: v0.AllSamples{}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -356,11 +361,12 @@ func FuzzDecodeRule(f *testing.F) {
 	}
 	{
 		seed := v0.Rule{
-			Key:     uuid.Nil(),
-			Link:    uuid.Nil(),
-			Target:  nil,
-			Except:  []resource.ID{},
-			Samples: v0.Samples{Variant: v0.AllSamples{}},
+			Key:        uuid.Nil(),
+			Link:       uuid.Nil(),
+			Everything: false,
+			Targets:    []resource.ID{},
+			Except:     []resource.ID{},
+			Samples:    v0.Samples{Variant: v0.AllSamples{}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -370,11 +376,12 @@ func FuzzDecodeRule(f *testing.F) {
 	}
 	{
 		seed := v0.Rule{
-			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			Target:  new(resource.ID{Type: resource.Type("arc"), Key: "test_5"}),
-			Except:  []resource.ID{},
-			Samples: v0.Samples{Variant: v0.AllSamples{}},
+			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Everything: true,
+			Targets:    []resource.ID{},
+			Except:     []resource.ID{},
+			Samples:    v0.Samples{Variant: v0.AllSamples{}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
