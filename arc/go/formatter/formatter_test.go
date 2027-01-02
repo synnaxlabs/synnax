@@ -1645,6 +1645,11 @@ var _ = Describe("Formatter", func() {
 			"func f(a i32) {x i32} i32 {\n    return x\n}\n",
 		),
 		Entry(
+			"trigger list before an output with a composed unit",
+			"func f(a i32){x i32}f64 N*m/s^2{return x}",
+			"func f(a i32) {x i32} f64 N*m/s^2 {\n    return x\n}\n",
+		),
+		Entry(
 			"trigger list before a named output",
 			"func f(){x i32}result i32{result = x}",
 			"func f() {x i32} result i32 {\n    result = x\n}\n",
