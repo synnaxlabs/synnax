@@ -330,7 +330,7 @@ var _ = Describe("AffectedPrograms", func() {
 				func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						_, err := channelSvc.NewWriter(tx).
-							ForDeploy(task.ResourceID(uuid.New())).
+							ForDeploy().
 							Apply(ctx, whole.Key(), channel.NewSetUnitAction(
 								channel.SetUnitPayload{Unit: "psi"},
 							))

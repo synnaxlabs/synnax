@@ -128,8 +128,8 @@ type ServiceConfig struct {
 		move UnitMove,
 		keep func(holder gorp.Target) bool,
 	) error
-	// CheckUnit runs in tx after Apply makes c. An error refuses the change. deploy is
-	// whether the deploy of a task makes it.
+	// CheckUnit runs in tx after Apply makes c, a change of units. An error refuses c.
+	// deploy is whether the deploy of a task makes it.
 	//
 	// [OPTIONAL] - Defaults to refusing nothing.
 	CheckUnit func(ctx context.Context, tx gorp.Tx, c Change, deploy bool) error

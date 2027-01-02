@@ -167,7 +167,7 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, key, t.Project, steps)
+	sets, err := w.makeChannels(ctx, t.Project, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -216,17 +216,16 @@ func (s *Service) retrieve(
 	return t, err
 }
 
-// makeChannels creates and changes the channels that steps, the plan of the task with
-// key, name. It returns the actions that put the key of each new channel in its slot.
-// The folders that a new channel needs go in the project unit, or in the Core-wide part
-// for nil.
+// makeChannels creates and changes the channels that steps, the plan of a task, name.
+// It returns the actions that put the key of each new channel in its slot. The folders
+// that
+// a new channel needs go in the project unit, or in the Core-wide part for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
-	key task.Key,
 	unit *project.Key,
 	steps []step,
 ) ([]task.Action, error) {
-	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy(task.ResourceID(key))
+	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy()
 	var (
 		created []channel.Channel
 		slots   []config.Slot

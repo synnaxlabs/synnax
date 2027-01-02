@@ -26,7 +26,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -346,7 +345,7 @@ var _ = Describe("Unit", func() {
 				open(ctx, ch)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := svc.NewWriter(tx).
-						ForDeploy(resource.ID{Type: resource.TypeTask, Key: "1"}).
+						ForDeploy().
 						Apply(ctx, ch.Key(), set("psi"))
 					return err
 				})).To(Succeed())
