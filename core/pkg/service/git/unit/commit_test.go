@@ -726,13 +726,26 @@ var _ = Describe("The changes of the Core", func() {
 				sensors group.Group
 				feed    channel.Channel
 			)
-			createRule := func(ctx SpecContext) {
+			createRule := func(ctx SpecContext) retention.Rule {
 				GinkgoHelper()
 				r := retention.Rule{
 					Target: new(sensors.ResourceID()), Keep: new(30 * telem.Day),
 				}
 				e.write(ctx, func(tx gorp.Tx) error {
 					return e.Retention.NewWriter(tx).Create(ctx, &r)
+				})
+				return r
+			}
+			deleteRule := func(ctx SpecContext, r retention.Rule) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Delete(ctx, r.Key)
+				})
+			}
+			deleteFeed := func(ctx SpecContext) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Channel.NewWriter(tx).Delete(ctx, feed.Key(), false)
 				})
 			}
 			BeforeEach(func(ctx SpecContext) {
@@ -780,11 +793,48 @@ var _ = Describe("The changes of the Core", func() {
 			It("Should go with the last channel of the folder", func(ctx SpecContext) {
 				createRule(ctx)
 				commit(ctx)
-				e.write(ctx, func(tx gorp.Tx) error {
-					return e.Channel.NewWriter(tx).Delete(ctx, feed.Key(), false)
-				})
+				deleteFeed(ctx)
 				Expect(inGit(ctx, commit(ctx, channels))).
 					ToNot(HaveKey(HavePrefix(folder + "/channels/")))
+			})
+
+			It("Should go with the last channel beside a README", func(
+				ctx SpecContext,
+			) {
+				readme := folder + "/channels/sensors/README.md"
+				createRule(ctx)
+				commit(ctx)
+				push(ctx)
+				theirs(ctx, func(on files) { on[readme] = "# Sensors" })
+				deleteFeed(ctx)
+				Expect(inGit(ctx, commit(ctx, channels))).
+					To(SatisfyAll(HaveKey(readme), Not(HaveKey(ofFolder))))
+			})
+
+			It("Should leave the name of the folder", func(ctx SpecContext) {
+				rule := createRule(ctx)
+				commit(ctx)
+				deleteRule(ctx, rule)
+				Expect(changes(ctx, all)).To(HaveExactElements(
+					changeOf(ofFolder, unit.ChangeKindChanged),
+				))
+				Expect(
+					inGit(ctx, commit(ctx)),
+				).To(HaveKeyWithValue(ofFolder, SatisfyAll(
+					ContainSubstring(`"Sensors"`), Not(ContainSubstring("retention")),
+				)))
+			})
+
+			It("Should go with a name that the directory has", func(ctx SpecContext) {
+				rule := createRule(ctx)
+				commit(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "sensors")
+				})
+				deleteRule(ctx, rule)
+				hash := commit(ctx, channels, ofFolder)
+				Expect(inGit(ctx, hash)).ToNot(HaveKey(ofFolder))
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
 			})
 		})
 

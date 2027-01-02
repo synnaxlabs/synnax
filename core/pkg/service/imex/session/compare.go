@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filename"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -76,6 +77,8 @@ func (a *Applier) Compare(
 		taken:     make(set.Set[string]),
 		given:     make(set.Set[string]),
 		named:     make(map[string]string),
+		current:   make(set.Set[string]),
+		dirs:      make(map[string]string),
 	}
 	records := make([]TreeFile, 0, len(files))
 	var owner resource.ID
@@ -113,6 +116,10 @@ type comparer struct {
 	// taken are the paths in the tree that belong to a file of the Core, and given
 	// those that a commit writes one to.
 	taken, given set.Set[string]
+	// current are the folders of the Core, by treeFolderKey, and dirs the folder that
+	// each directory of the tree holds, by its path folded to lowercase.
+	current set.Set[string]
+	dirs    map[string]string
 	// named are the names in the Core of the folders above the paths of given, by their
 	// paths in the tree.
 	named map[string]string
@@ -144,6 +151,16 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 	}
 	if err = c.theirs.nameDefaults(c.registry, c.stored); err != nil {
 		return nil, err
+	}
+	for p := range c.texts {
+		for _, key := range c.ours.foldersAbove(p) {
+			c.current.Add(key)
+		}
+	}
+	for p := range c.tree {
+		for dir, key := range c.theirs.foldersAbove(p) {
+			c.dirs[filename.Fold(dir)] = key
+		}
 	}
 	// Each file that has its records in the tree gets their place before a new file can
 	// take it.
@@ -344,16 +361,11 @@ func (c *comparer) pathOf(f TreeFile, held []*unitRecord) string {
 	}
 	_, rest := split(f.Path)
 	parts := strings.Split(rest, "/")
-	for n := len(names); n > 0; n-- {
-		if dir, ok := c.theirs.folders[treeFolderKey(parts[0], names[:n])]; ok {
-			at = path.Join(append([]string{dir}, parts[n+1:]...)...)
-			break
-		}
+	dir := path.Join(c.folder, parts[0])
+	for n := range names {
+		dir = c.dirOf(treeFolderKey(parts[0], names[:n+1]), path.Join(dir, parts[n+1]))
 	}
-	if path.Base(at) == imex.FolderFilename {
-		c.taken.Add(at)
-		return at
-	}
+	at = path.Join(append([]string{dir}, parts[len(names)+1:]...)...)
 	free := at
 	for i := 1; c.taken.Contains(free) && !slices.ContainsFunc(held, func(
 		r *unitRecord,
@@ -365,6 +377,26 @@ func (c *comparer) pathOf(f TreeFile, held []*unitRecord) string {
 		)
 	}
 	c.taken.Add(free)
+	return free
+}
+
+// dirOf returns the path in the tree of the folder key (treeFolderKey). One that the
+// tree does not have gets want, with a number when want holds another folder of the
+// Core.
+func (c *comparer) dirOf(key, want string) string {
+	if dir, ok := c.theirs.folders[key]; ok {
+		return dir
+	}
+	free := want
+	for i := 1; ; i++ {
+		other := c.dirs[filename.Fold(free)]
+		if other == key || !c.current.Contains(other) {
+			break
+		}
+		free = fmt.Sprintf("%s (%d)", want, i)
+	}
+	c.theirs.folders[key] = free
+	c.dirs[filename.Fold(free)] = key
 	return free
 }
 
@@ -420,6 +452,24 @@ func (s side) nameOf(dir string) string {
 		return name
 	}
 	return path.Base(dir)
+}
+
+// foldersAbove returns the treeFolderKey of each folder above the file at p, by the
+// path of its directory.
+func (s side) foldersAbove(p string) map[string]string {
+	folder, rest := split(p)
+	var (
+		parts = strings.Split(rest, "/")
+		dir   = path.Join(folder, parts[0])
+		keys  = make(map[string]string)
+		names []string
+	)
+	for _, part := range parts[1:max(1, len(parts)-1)] {
+		dir = path.Join(dir, part)
+		names = append(names, s.nameOf(dir))
+		keys[dir] = treeFolderKey(parts[0], names)
+	}
+	return keys
 }
 
 // readSide reads files, except the ones in skip. lift is that of readFiles. With one,

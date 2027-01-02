@@ -53,12 +53,13 @@ func (t tree) in(folder string) tree {
 	return lo.MapKeys(t, func(_, p string) string { return path.Join(folder, p) })
 }
 
-// inUse returns the folders that hold a file other than the one of a folder once t has
-// files and lacks removed.
+// inUse returns the folders that hold a file with records once t has files and lacks
+// removed.
 func (t tree) inUse(files tree, removed []string) set.Set[string] {
 	kept := make(set.Set[string])
 	keep := func(p string) {
-		if path.Base(p) == imex.FolderFilename {
+		name := path.Base(p)
+		if name == imex.FolderFilename || isNoRecord(name, false) {
 			return
 		}
 		for dir := path.Dir(p); dir != "." && !kept.Contains(dir); dir = path.Dir(dir) {

@@ -593,6 +593,40 @@ var _ = Describe("Applier.Compare", func() {
 			Expect(tree).To(Equal(texts(ctx)))
 		})
 
+		DescribeTable("Should stay with its folder when a new one wants its directory",
+			func(ctx SpecContext, dir, name, at string) {
+				createRule(ctx, new(lines.ResourceID()))
+				tree = texts(ctx)
+				if dir != "lines" {
+					move(channels, root+"channels/"+dir+"/channels.json")
+					move(ofFolder, root+"channels/"+dir+"/folder.json")
+				}
+				Expect(changed(ctx)).To(BeEmpty())
+				before := maps.Clone(tree)
+				other := c.createGroup(ctx, group.Group{
+					Name:   name,
+					Scope:  resource.TypeChannel,
+					Parent: new(stand.ResourceID()),
+				})
+				c.createChannel(
+					ctx, "spare_pt", telem.Float32T, other, &stand.Key, nil,
+				)
+				createRule(ctx, new(other.ResourceID()))
+				files := changed(ctx)
+				Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
+					root+"channels/"+at+"/channels.json",
+					root+"channels/"+at+"/folder.json",
+				))
+				commit(files)
+				Expect(changed(ctx)).To(BeEmpty())
+				for p, text := range before {
+					Expect(tree).To(HaveKeyWithValue(p, text))
+				}
+			},
+			Entry("that a person gave it", "spare", "Spare", "spare (1)"),
+			Entry("that both names give", "lines", "LINES", "lines (1)"),
+		)
+
 		It("Should stay in the directory that a person named", func(ctx SpecContext) {
 			rule := createRule(ctx, new(lines.ResourceID()))
 			tree = texts(ctx)

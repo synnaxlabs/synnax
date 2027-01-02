@@ -13,7 +13,6 @@ import (
 	"context"
 	"maps"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/samber/lo"
@@ -26,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -183,14 +181,17 @@ func checkConflicts(lines []line) error {
 // changeOf returns what a commit of lines, which are lines of c, writes and removes.
 func (c comparison) changeOf(r *repository, lines []line) (git.Change, error) {
 	files, removed := make(tree), []string(nil)
-	own := set.New(lo.Map(lines, func(l line, _ int) string { return l.Path })...)
 	for _, l := range lines {
-		// Two lines can change the file of one folder: its name and its rule.
-		others := func(p string) bool { return p != l.Path && own.Contains(p) }
-		maps.Copy(files, lo.OmitBy(l.Write, func(p, _ string) bool {
-			return others(p)
-		}))
-		removed = append(removed, slices.DeleteFunc(slices.Clone(l.Remove), others)...)
+		maps.Copy(files, l.Write)
+		removed = append(removed, l.Remove...)
+	}
+	// Two lines can change the file of one folder: its name and its rule.
+	for _, l := range lines {
+		if text, ok := l.Write[l.Path]; ok {
+			files[l.Path] = text
+		} else {
+			delete(files, l.Path)
+		}
 	}
 	if len(lines) > 0 {
 		if err := c.addHeaders(r, files); err != nil {
