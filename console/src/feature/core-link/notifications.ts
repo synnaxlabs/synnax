@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,10 @@ import type { Notifications } from "@/platform/notifications";
 /** Starts the key of the status of the copies over each link. */
 const REPLICATION_KEY_PREFIX = "replication:";
 
-/** A copy notifies only on a problem, and on a warning only if it lasts 5 s. */
+/** Starts the key of the status of the backups of each linked Core. */
+const BACKUP_KEY_PREFIX = "link_backup:";
+
+/** Copies and backups notify only on a problem, on a warning only if it lasts 5 s. */
 const COPY_RULE: Notifications.Rule = {
   kind: () => "state",
   warningsDelayed: true,
@@ -27,7 +30,8 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
   descriptionsSilent: true,
 };
 
-/** The notification rules of the copies over a link, which no thing owns. */
+/** The notification rules of copies and backups over a link, which no thing owns. */
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
   [REPLICATION_KEY_PREFIX]: COPY_RULE,
+  [BACKUP_KEY_PREFIX]: COPY_RULE,
 };

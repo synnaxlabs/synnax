@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -178,9 +178,6 @@ Integration enum {
     }
     labjack   = "labjack" {
         @doc value "reads and writes LabJack devices."
-    }
-    link      = "link" {
-        @doc value "copies channels to linked Cores and keeps their backups."
     }
     logix     = "logix" {
         @doc value "reads and writes Allen-Bradley Logix controllers."

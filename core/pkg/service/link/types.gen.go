@@ -73,6 +73,9 @@ const (
 	StateOtherRelease State = versions.StateOtherRelease
 )
 
+// Backups is how this Core keeps backups of a linked Core.
+type Backups = versions.Backups
+
 // Where is a filter that selects links.
 type Where struct {
 	// And matches when every child matches.

@@ -12,17 +12,16 @@
 package backup
 
 import (
+	"uuid"
+
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/backup/versions"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// TaskConfig configures a link backup task, which keeps the newest backups of a linked
-// Core on this one.
-type TaskConfig = versions.TaskConfig
-
-// StatusData is the status data of a link backup task.
-type StatusData struct {
+// StatusDetails is what the status of the backups of a linked Core holds.
+type StatusDetails struct {
+	// Link is the link whose other Core this Core keeps backups of.
+	Link link.Key `json:"link" msgpack:"link"`
 	// Last is when the newest backup that this Core holds was made. Absent when it
 	// holds none.
 	Last *telem.TimeStamp `json:"last,omitzero" msgpack:"last,omitempty"`
@@ -30,8 +29,8 @@ type StatusData struct {
 
 // Key names one backup of a linked Core.
 type Key struct {
-	// Link is the link to the Core that the backup is of.
-	Link link.Key `json:"link" msgpack:"link"`
+	// Core is the key of the cluster that the backup is of.
+	Core uuid.UUID `json:"core" msgpack:"core"`
 	// Time is when the download of the backup started, to the second.
 	Time telem.TimeStamp `json:"time" msgpack:"time"`
 }

@@ -614,6 +614,8 @@ func (w *worker) follow(ctx context.Context, there *there, to *target) bool {
 	if err != nil {
 		return true
 	}
+	// The Runtime can look at a change before the progress exists.
+	to.progress.cover(p)
 	if !p.isSame(to.placement) {
 		return true
 	}

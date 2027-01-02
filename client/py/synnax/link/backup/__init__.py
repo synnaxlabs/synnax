@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -8,14 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.link.backup.client import Client
-from synnax.link.backup.types import Task
-from synnax.link.backup.types_gen import Backup, Key, StatusData, TaskConfig
+from synnax.link.backup.types_gen import Backup, Key, StatusDetails
 
 __all__ = [
     "Backup",
     "Client",
     "Key",
-    "StatusData",
-    "Task",
-    "TaskConfig",
+    "StatusDetails",
 ]
