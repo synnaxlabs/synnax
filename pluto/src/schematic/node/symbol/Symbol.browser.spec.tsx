@@ -357,7 +357,7 @@ describe("Symbol node", () => {
     // With waiting, a first press sends a command that the device does not answer yet.
     const openMenu = async (
       config: Partial<Config> = {},
-      { zoom = 1, waiting = false } = {},
+      { zoom = 1, waiting = false, top = 200 } = {},
     ) => {
       const { factory } = TelemTest.createChannels(waiting ? { 5: 0, 7: 0 } : {});
       const Wrapper = createSynnaxWrapper({
@@ -373,7 +373,7 @@ describe("Symbol node", () => {
               style={{
                 position: "absolute",
                 left: 200,
-                top: 200,
+                top,
                 transform: `scale(${zoom})`,
                 transformOrigin: "0 0",
               }}
@@ -406,6 +406,8 @@ describe("Symbol node", () => {
       return {
         node: rect('[data-id="s1"]'),
         menu: box.construct(menu.element()),
+        // The button is the box of the drawing, a little wider than its lines.
+        body: box.construct(button),
         drawing: rect(".pluto-symbol__drawing"),
         readout: rect(".pluto-symbol__readout"),
         name: rect(".pluto-symbol__label"),
@@ -444,6 +446,16 @@ describe("Symbol node", () => {
         expect(gap).toBeLessThan(20 * zoom);
       },
     );
+
+    it("should open above the name and the readout with no room below", async () => {
+      const { menu, body, drawing, readout, name } = await openMenu(
+        {},
+        { top: window.innerHeight - 100 },
+      );
+      const highest = Math.min(...[drawing, readout, name].map((b) => box.top(b)));
+      expect(box.bottom(menu)).toBeLessThanOrEqual(highest);
+      expect(box.left(menu)).toBeCloseTo(box.left(body), 0);
+    });
 
     it("should open in the same place while the symbol waits for its device", async () => {
       const usual = await openMenu();
