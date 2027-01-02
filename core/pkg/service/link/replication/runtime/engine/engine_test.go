@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -178,6 +178,8 @@ var _ = Describe("Engine", func() {
 		// every and aggregation say what each copy holds.
 		every       uint32
 		aggregation telem.Aggregation
+		// replaced says that the copies can hold other samples than they get now.
+		replaced bool
 		// tick is the time that specs count samples in.
 		tick telem.TimeSpan
 	)
@@ -191,6 +193,7 @@ var _ = Describe("Engine", func() {
 		GinkgoHelper()
 		from, to = source, target
 		every, aggregation, tick = 1, telem.AggregationDecimate, telem.Second
+		replaced = false
 		keys, copies = from.CreateChannels(ctx, 2), to.CreateChannels(ctx, 2)
 		line = &remote{to: to}
 		fills, deletes = late.NewFills(0), engine.NewDeletes()
@@ -204,6 +207,8 @@ var _ = Describe("Engine", func() {
 			Channel: from.Channel,
 			Fills:   fills,
 			Deletes: deletes,
+			Adopted: engine.NewAdopted(),
+			Asked:   engine.NewAsked(),
 			Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 				attempts.Add(1)
 				held := make(map[channel.Key]engine.Copy, len(keys))
@@ -217,7 +222,7 @@ var _ = Describe("Engine", func() {
 					if ok {
 						held[key] = engine.Copy{
 							Key: copies[i], DataType: telem.Int64T, Every: every,
-							Aggregation: aggregation,
+							Aggregation: aggregation, Replaced: replaced,
 						}
 					}
 				}
@@ -603,6 +608,75 @@ var _ = Describe("Engine", func() {
 		line.set(func() { line.onLate = func(channel.Keys) { owed() } })
 		start(ctx)
 		arrive(ctx, values...)
+	})
+
+	// oweOld stores samples here and the same ones there, and makes one late span of
+	// them, as if the copies had got them long ago.
+	oweOld := func(ctx context.Context, values ...int64) {
+		GinkgoHelper()
+		store(ctx, svcframer.WriterModePersistOnly, values...)
+		storeThere(ctx, values...)
+		fills.Start(0)
+		replaced = true
+		for _, key := range keys {
+			cfg.Positions[key] = at(values[len(values)-1]) + 1
+			fills.Add(
+				late.Fill{Channel: key, TimeRange: at(0).Range(cfg.Positions[key])},
+			)
+		}
+	}
+
+	It("Should keep there what leaves this Core while it replaces a copy", func(
+		ctx SpecContext,
+	) {
+		values := lo.RangeFrom[int64](10, 41)
+		oweOld(ctx, values...)
+		cfg.Asked.Add(keys...)
+		expire := sync.OnceFunc(func() {
+			defer GinkgoRecover()
+			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(0).Range(at(20)))).
+				To(Succeed())
+		})
+		line.set(func() { line.onLate = func(channel.Keys) { expire() } })
+		start(ctx)
+		arrive(ctx, values...)
+	})
+
+	It("Should delete nothing between two late samples when nobody asked", func(
+		ctx SpecContext,
+	) {
+		By("Holding one late span for each channel, as with very many channels")
+		fills = late.NewFills(len(keys))
+		cfg.Fills = fills
+		fills.Track(keys)
+		var old []int64
+		for _, stretch := range [][]int64{
+			{10, 11}, lo.RangeFrom[int64](13, 35), {49, 50},
+		} {
+			store(ctx, svcframer.WriterModePersistOnly, stretch...)
+			storeThere(ctx, stretch...)
+			old = append(old, stretch...)
+		}
+		for _, key := range keys {
+			cfg.Positions[key] = at(50) + 1
+		}
+		fills.Start(0)
+		every, replaced = 4, true
+		By("Storing two late samples far apart, which become one span")
+		store(ctx, svcframer.WriterModePersistOnly, 12)
+		store(ctx, svcframer.WriterModePersistOnly, 48)
+		for _, key := range keys {
+			Expect(fills.All()).To(ContainElement(SatisfyAll(
+				HaveField("Channel", key),
+				HaveField("TimeRange.Start", BeNumerically("<=", at(12))),
+				HaveField("TimeRange.End", BeNumerically(">", at(48))),
+			)))
+		}
+		start(ctx)
+		Eventually(fills.All).WithTimeout(20 * time.Second).Should(BeEmpty())
+		for _, key := range copies {
+			Expect(to.Stored(ctx, key)).To(ContainElements(old))
+		}
 	})
 
 	It("Should owe nothing once a delete removes the end of a late span", func(
