@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -379,7 +379,7 @@ export const use = <
   const readFields: UseReturn["readFields"] = (source, r, fields, time) => {
     const path = pathOf(source).messages[r];
     const { value } = ctx.get(path);
-    const timed = time == null || time === value.time ? value : { ...value, time };
+    const timed = time == null || time === value.time ? value : withTime(value, time);
     const next = fields.reduce((m, key) => withRead(m, key, true), timed);
     if (next === value) return;
     const beside =

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -139,6 +140,16 @@ var _ = Describe("Projects", func() {
 			folder.SetPayload{Path: []string{"project"}, Value: *p},
 		)
 	}
+	It("Should not give the module of a project to StoredModules", func(
+		ctx SpecContext,
+	) {
+		createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+		tx := db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		Expect(svc.StoredModules(tx)(ctx, "limits")).Error().
+			To(MatchError(symbol.ErrModuleNotFound))
+	})
+
 	moveArc := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
 		return dispatch(ctx, a.Base().Key, "move", []arc.Action{setProject(p)})
 	}

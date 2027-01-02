@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -87,7 +87,13 @@ const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
 
 // A click on one of these chooses it: a menu item that opens no submenu, or an element
 // that closes the menu.
-const CHOOSABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
+const SELECTABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
+
+// A click on a disabled item chooses nothing, so the menu stays open.
+const DISABLED = '[role="menuitem"][aria-disabled="true"]';
+
+const disabled = (target: EventTarget): boolean =>
+  target instanceof Element && target.closest(DISABLED) != null;
 
 const findTarget = (target: HTMLElement): HTMLElement => {
   let candidate = target;
@@ -351,12 +357,16 @@ const Surface = ({
       // opens takes that element as its opener. The menu closes only after the item
       // acts, since React can render between the capture and bubble phases.
       onClickCapture={(e) => {
-        if (e.target instanceof Element && e.target.closest(CHOOSABLE) != null)
+        if (
+          e.target instanceof Element &&
+          e.target.closest(SELECTABLE) != null &&
+          !disabled(e.target)
+        )
           returnFocus();
         onClickCapture?.(e);
       }}
       onClick={(e) => {
-        close();
+        if (!disabled(e.target)) close();
         onClick?.(e);
       }}
       gap="tiny"

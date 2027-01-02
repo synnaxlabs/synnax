@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -518,9 +517,9 @@ var _ = Describe("Packed", func() {
 					got, off := make([]byte, 80), block*segment.BlockSize
 					Expect(rd.Unpack(h, s, got, off)).To(Succeed())
 					var err error
-					Expect(testing.AllocsPerRun(10, func() {
+					ExpectNoAllocs(func() {
 						err = errors.Join(err, rd.Unpack(h, s, got, off))
-					})).To(BeZero())
+					})
 					Expect(err).ToNot(HaveOccurred())
 				},
 				Entry("of runs", int64(0)),
