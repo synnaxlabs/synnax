@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,12 +10,16 @@
 package unit_test
 
 import (
+	"cmp"
 	"context"
 	"net"
+	"slices"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiunit "github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -28,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -134,11 +139,25 @@ var _ = Describe("Changes", func() {
 	It("Should list only what the subject can retrieve", func(ctx SpecContext) {
 		fetch(ctx, createRemote(ctx), map[string]string{"README.md": "The stands"})
 		u, p := CreateUser(ctx, db, svc), createProject(ctx)
+		// Every subject can retrieve the built-in text styles.
+		builtins := unit.Changes{Files: lo.Map(
+			text.Builtins(),
+			func(s text.Style, _ int) unit.FileChange {
+				return unit.FileChange{
+					Path:    "text-styles/" + strings.ToLower(s.Name) + ".json",
+					Kind:    unit.ChangeKindAdded,
+					Records: []resource.ID{text.ResourceID(s.Key)},
+				}
+			},
+		)}
+		slices.SortFunc(builtins.Files, func(a, b unit.FileChange) int {
+			return cmp.Compare(a.Path, b.Path)
+		})
 		Expect(changes(AuthedCtx(ctx, u), apiunit.ChangesRequest{})).
-			To(HaveField("Units", BeEmpty()))
+			To(HaveField("Units", Equal([]unit.Changes{builtins})))
 		GrantRetrieve(ctx, db, svc, u, p.ResourceID())
 		Expect(changes(AuthedCtx(ctx, u), apiunit.ChangesRequest{})).To(HaveField(
-			"Units", Equal([]unit.Changes{{
+			"Units", Equal([]unit.Changes{builtins, {
 				Project: &p.Key,
 				Files: []unit.FileChange{{
 					Path:    "projects/" + p.Name + "/project.json",

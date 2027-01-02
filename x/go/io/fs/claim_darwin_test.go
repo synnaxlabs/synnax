@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package fs_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,17 +70,19 @@ var _ = Describe("ClaimDir on macOS", func() {
 	})
 
 	Describe("A disk that ignores ownership", Ordered, func() {
-		disk := func(format string) string {
+		disk := func(ctx context.Context, format string) string {
 			GinkgoHelper()
 			dir := MustSucceed(filepath.EvalSymlinks(GinkgoT().TempDir()))
 			image := filepath.Join(dir, "disk.dmg")
 			mount := filepath.Join(dir, "mount")
-			run := func(args ...string) {
+			run := func(ctx context.Context, args ...string) {
 				GinkgoHelper()
-				out, err := exec.Command("hdiutil", args...).CombinedOutput()
+				out, err := exec.CommandContext(ctx, "hdiutil", args...).
+					CombinedOutput()
 				Expect(err).ToNot(HaveOccurred(), string(out))
 			}
 			run(
+				ctx,
 				"create",
 				"-quiet",
 				"-size",
@@ -90,14 +93,16 @@ var _ = Describe("ClaimDir on macOS", func() {
 				"T",
 				image,
 			)
-			run("attach", "-quiet", "-nobrowse", "-mountpoint", mount, image)
-			DeferCleanup(func() { run("detach", "-quiet", "-force", mount) })
+			run(ctx, "attach", "-quiet", "-nobrowse", "-mountpoint", mount, image)
+			DeferCleanup(func(ctx SpecContext) {
+				run(ctx, "detach", "-quiet", "-force", mount)
+			})
 			return mount
 		}
 		DescribeTable(
 			"Should refuse a folder on it, with the fix",
-			func(format, fix string) {
-				mount := disk(format)
+			func(ctx SpecContext, format, fix string) {
+				mount := disk(ctx, format)
 				Expect(xfs.ClaimDir(filepath.Join(mount, "data"))).Error().
 					To(beRefused("every user can open the files on "+mount, fix))
 				Expect(xfs.ClaimDir(mount)).Error().

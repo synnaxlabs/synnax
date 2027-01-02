@@ -404,7 +404,7 @@ func FuzzRuntime(f *testing.F) {
 		if err != nil {
 			return
 		}
-		defer h.Close(context.Background())
+		defer h.Close(t.Context())
 		for i := range fuzzCycles {
 			out := h.runCycle(t.Context(), i, source, resolver.digests)
 			if !h.checkCycle(t, i, source, out) {

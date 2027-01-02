@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -69,7 +69,7 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 			b.Error(err)
 		}
 	})
-	stop := xtestutil.GoRun(b.Context(), layer.Framer.Run)
+	stop := xtestutil.GoRun(b.Context(), layer.Run)
 	b.Cleanup(func() {
 		if err := stop(); err != nil {
 			b.Error(err)
@@ -201,13 +201,6 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 // reads the calculation.
 func BenchmarkCalculationChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
-	// The signals service writes the calculation change channels.
-	stop := xtestutil.GoRun(b.Context(), layer.Signals.Run)
-	b.Cleanup(func() {
-		if err := stop(); err != nil {
-			b.Error(err)
-		}
-	})
 	api := openService(layer, db, apiframer.ServiceConfig{
 		Records: layer.Signals.Records(),
 	})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package node_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/synnaxlabs/arc/graph"
@@ -23,7 +22,7 @@ import (
 
 func newProgramState(b *testing.B, g graph.Graph) *node.ProgramState {
 	b.Helper()
-	inter, diagnostics := graph.Analyze(context.Background(), g, nil)
+	inter, diagnostics := graph.Analyze(b.Context(), g, nil)
 	if !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}

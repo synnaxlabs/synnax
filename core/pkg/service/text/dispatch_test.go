@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,12 +11,14 @@ package text_test
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -62,6 +64,37 @@ var _ = Describe("Broadcasts", func() {
 			DispatchKey: "dk",
 			Seq:         frames[0].Seq,
 			ID:          frames[0].ID,
+			Actions: []text.Action{
+				text.NewCreateAction(text.CreatePayload{Style: s}),
+			},
+		}))
+	})
+
+	It("Should broadcast the text style of a file that replaces a stored one", func(
+		ctx SpecContext,
+	) {
+		s := text.Style{Name: "Banner", Size: 16, Weight: 600}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return createOne(ctx, svc.NewWriter(tx), &s)
+		})).To(Succeed())
+		var env imex.Envelope
+		Expect(json.Unmarshal([]byte(
+			`{"version":0,"type":"text_style","name":"Banner","size":24,"weight":600}`,
+		), &env)).To(Succeed())
+		write := MustSucceed(svc.Decode(ctx, env))
+		rec := record()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := write(ctx, tx, imex.ImportOptions{
+				Record: new(text.ResourceID(s.Key)),
+			})
+			return err
+		})).To(Succeed())
+		s.Size = 24
+		frames := rec.Snapshot()
+		Expect(frames).To(ConsistOf(frame{
+			Key: s.Key,
+			Seq: frames[0].Seq,
+			ID:  frames[0].ID,
 			Actions: []text.Action{
 				text.NewCreateAction(text.CreatePayload{Style: s}),
 			},

@@ -105,6 +105,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
+		StartRun(channelGraph.Run)
 		calc = MustOpen(calculation.OpenService(calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,

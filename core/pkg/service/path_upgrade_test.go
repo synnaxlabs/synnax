@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -263,6 +263,7 @@ var _ = Describe("Path upgrade", func() {
 					plant,
 				)
 				l = MustOpenContext(layer.Open(ctx, n))
+				StartRun(l.Run)
 			})
 
 			It("Should keep its bare name, add the channel to its reads, and fail its "+
@@ -279,8 +280,7 @@ var _ = Describe("Path upgrade", func() {
 					),
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
-				// The calculation graph writes this status after the open, on a
-				// goroutine of its own.
+				// The calculation graph writes this status after the open, in Run.
 				Eventually(statusDescriptions).WithArguments(ctx, n, failed).
 					WithTimeout(10 * time.Second).
 					Should(ConsistOf(SatisfyAll(

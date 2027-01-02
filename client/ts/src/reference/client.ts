@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type record, zod } from "@synnaxlabs/x";
+import { map, type record, zod } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { channel } from "@/channel";
@@ -77,12 +77,6 @@ interface Link {
 /** The keys of the records that items link to, by the type of the link. */
 type Links = Map<LinkType, Set<record.Key>>;
 
-const addTo = (links: Links, { type, key }: Link): void => {
-  const keys = links.get(type);
-  if (keys == null) links.set(type, new Set([key]));
-  else keys.add(key);
-};
-
 /** Carries the items of a document into another one, of any project and Core. */
 export class Client implements query.References {
   private readonly params: ClientParams;
@@ -127,7 +121,7 @@ export class Client implements query.References {
       ),
     ];
     for (const type of types)
-      this.types.set(type.schema, [...(this.types.get(type.schema) ?? []), type]);
+      map.getOrInsert(this.types, type.schema, () => []).push(type);
   }
 
   inlinesIn(value: unknown): query.Inlines {
@@ -188,7 +182,7 @@ export class Client implements query.References {
           const missing = target == null && sameCluster;
           if (missing && (!type.strong || denied.includes(key))) continue;
           if (target != null && (target.project ?? project) === project) continue;
-          addTo(refused, { type, key });
+          map.getOrInsert(refused, type, () => new Set()).add(key);
           if (missing) continue;
           const name = target == null ? names[key] : displayName(target);
           out.push({ noun: type.noun, name });
@@ -229,7 +223,8 @@ export class Client implements query.References {
     const links: Links = new Map();
     zod.mapValues(schema, value, (s, v) => {
       const link = this.linkOf(s, v);
-      if (link != null) addTo(links, link);
+      if (link != null)
+        map.getOrInsert(links, link.type, () => new Set()).add(link.key);
       return v;
     });
     return links;
