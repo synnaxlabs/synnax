@@ -27,6 +27,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -190,7 +191,7 @@ describe("useModal", () => {
     const [created] = await client.auth.apiKeys.retrieve([id]);
     expect(created.expires.equals(created.created.add(TimeSpan.days(90)))).toBe(true);
     fireEvent.click(findButton("Done"));
-    await screen.findByText("in 90 days");
+    await screen.findByText(Telem.Text.formatDate(created.expires));
   });
 
   it("should start a custom expiry from the clock that the dialog reads", async () => {
@@ -354,7 +355,9 @@ describe("useModal", () => {
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
     fireEvent.click(findButton("Done"));
-    await screen.findByText("in 30 days");
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    expect(created.expires.equals(created.created.add(TimeSpan.days(30)))).toBe(true);
+    await screen.findByText(Telem.Text.formatDate(created.expires));
   });
 
   it("should create a key that expires at a custom time", async () => {

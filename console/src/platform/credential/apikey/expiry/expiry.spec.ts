@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { describe, expect, it } from "vitest";
 
 import { Expiry } from "@/platform/credential/apikey/expiry";
@@ -30,9 +31,21 @@ describe("apikey/expiry", () => {
       type: "at",
       value: expires,
     });
-    expect(Expiry.relative(expires.date(), NOW.date())).toBe("in 12 days");
-    expect(Expiry.nextChange(expires.date(), NOW.date())).toEqual(
-      expires.sub(TimeSpan.days(11)),
+    expect(Expiry.describe(expires.date(), NOW.date())).toBe(
+      Telem.Text.formatDate(expires),
     );
+    expect(Expiry.nextChange(expires.date(), NOW.date())).toEqual(
+      expires.sub(TimeSpan.DAY),
+    );
+  });
+
+  it("should show the time left from a day before the expiry", () => {
+    const expires = NOW.add(TimeSpan.days(2));
+    const near = Expiry.nextChange(expires, NOW)!;
+    expect(Expiry.describe(expires, near.sub(TimeSpan.SECOND))).toBe(
+      Telem.Text.formatDate(expires),
+    );
+    expect(Expiry.describe(expires, near)).toBe("in 24 hours");
+    expect(Expiry.nextChange(expires, near)).toEqual(near.add(TimeSpan.HOUR));
   });
 });

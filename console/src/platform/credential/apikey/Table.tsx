@@ -13,6 +13,7 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential, User } from "@synnaxlabs/pluto";
 import pluralize from "pluralize";
@@ -26,8 +27,9 @@ import { Modals } from "@/platform/modals";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Created", width: "34rem" },
-  { name: "Expires", width: "24rem" },
+  { name: "Created", width: "18rem" },
+  { name: "Last used", width: "18rem" },
+  { name: "Expires", width: "18rem" },
   { name: "Live sessions", width: "14rem" },
   Collection.MENU_COLUMN,
 ];
@@ -35,21 +37,40 @@ const COLUMNS: List.Column[] = [
 const keyName = (k: auth.apiKey.APIKey): string =>
   k.name === "" ? "Unnamed key" : k.name;
 
+interface DateTextProps {
+  time: TimeStamp;
+  children?: string;
+}
+
+const DateText = ({
+  time,
+  children = Telem.Text.formatDate(time),
+}: DateTextProps): ReactElement => (
+  <Text.Text
+    color={9}
+    variant="numeric"
+    overflow="fade"
+    title={time.toString("dateTime", "local")}
+  >
+    {children}
+  </Text.Text>
+);
+
 const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement => {
   const now = useNow((now) => Expiry.nextChange(expires, now));
   if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
   if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
-  return (
-    <Text.Text
-      color={9}
-      variant="numeric"
-      overflow="fade"
-      title={expires.toString("dateTime", "local")}
-    >
-      {Expiry.relative(expires, now)}
-    </Text.Text>
-  );
+  return <DateText time={expires}>{Expiry.describe(expires, now)}</DateText>;
 };
+
+const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement =>
+  lastUsed == null ? (
+    <Text.Text color={9} square={false} title="No recorded use">
+      -
+    </Text.Text>
+  ) : (
+    <DateText time={lastUsed} />
+  );
 
 interface KeyItemProps extends List.ItemProps<auth.apiKey.Key> {
   sessions: number | null;
@@ -72,9 +93,10 @@ const KeyItem = ({ sessions, ...rest }: KeyItemProps): ReactElement | null => {
           <Text.Text overflow="fade">{keyName(k)}</Text.Text>
         </List.Cell>
         <List.Cell>
-          <Text.Text color={9} overflow="fade">
-            {new TimeStamp(k.created).toString("dateTime", "local")}
-          </Text.Text>
+          <DateText time={k.created} />
+        </List.Cell>
+        <List.Cell>
+          <LastUsed lastUsed={k.lastUsed} />
         </List.Cell>
         <List.Cell>
           <Expires expires={k.expires} />
