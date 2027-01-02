@@ -17,7 +17,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer as createHTTPServer } from "node:http";
+import { createServer as createHTTPServer, request } from "node:http";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -842,6 +842,50 @@ describe("connect", () => {
     await client.connect();
     await client.close();
     expect(client.connection.status.variant).toEqual("disabled");
+  });
+});
+
+describe("requestTimeout", () => {
+  it("should limit a request but not a login or a check", async () => {
+    const core = testCoreAddress();
+    // Forwards each request to the Core after a wait longer than the timeout, and never
+    // answers a channel retrieve.
+    const slow = createHTTPServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        if (req.url?.includes("/channel/retrieve")) return;
+        setTimeout(() => {
+          const forwarded = request(
+            {
+              host: core.host,
+              port: core.port,
+              path: req.url,
+              method: req.method,
+              headers: req.headers,
+            },
+            (coreRes) => {
+              res.writeHead(coreRes.statusCode ?? 500, coreRes.headers);
+              coreRes.pipe(res);
+            },
+          );
+          forwarded.end(Buffer.concat(chunks));
+        }, 200);
+      });
+    });
+    await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
+    onTestFinished(async () => {
+      slow.closeAllConnections();
+      await new Promise((resolve) => slow.close(resolve));
+    });
+    const client = createTestClient({
+      host: "127.0.0.1",
+      port: (slow.address() as AddressInfo).port,
+      requestTimeout: TimeSpan.milliseconds(50),
+      cache: false,
+    });
+    await client.connect();
+    await expect(client.channels.retrieve(["ch"])).rejects.toThrow("within 50ms");
   });
 });
 

@@ -353,9 +353,10 @@ export interface HTTPClientConfig {
   /**
    * The longest a send waits for its response, body included. Defaults to 60 seconds.
    * A timeout of zero, infinity, or more than 2^31 - 1 milliseconds (about 24.8 days)
-   * sets no limit. File transfers have no limit, since their bodies can take longer.
+   * sets no limit. File transfers have no limit, since their bodies can take longer. A
+   * function gives the timeout of each target, or undefined for the default.
    */
-  timeout?: CrudeTimeSpan;
+  timeout?: CrudeTimeSpan | ((target: string) => CrudeTimeSpan | undefined);
   /** Sends the requests. Defaults to {@link defaultConnector}. */
   connector?: Connector;
   /**
@@ -379,7 +380,7 @@ export class HTTPClient
 {
   endpoint: url.URL;
   encoder: binary.Codec;
-  private readonly timeout: TimeSpan | null;
+  private readonly timeout: (target: string) => TimeSpan | null;
   private readonly connector: Connector;
   private readonly sizeLimit: (target: string) => number;
   private readonly responseSizeLimit: number;
@@ -388,7 +389,7 @@ export class HTTPClient
     endpoint,
     codec,
     secure = false,
-    timeout = DEFAULT_TIMEOUT,
+    timeout,
     connector = defaultConnector(),
     sizeLimit = () => REQUEST_SIZE_LIMIT,
     responseSizeLimit = RESPONSE_SIZE_LIMIT,
@@ -397,7 +398,8 @@ export class HTTPClient
     registerErrors();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
     this.encoder = codec;
-    this.timeout = limitOf(timeout);
+    const timeoutOf = typeof timeout === "function" ? timeout : () => timeout;
+    this.timeout = (target) => limitOf(timeoutOf(target) ?? DEFAULT_TIMEOUT);
     this.connector = connector;
     this.sizeLimit = sizeLimit;
     this.responseSizeLimit = responseSizeLimit;
@@ -448,9 +450,12 @@ export class HTTPClient
         const outCtx: Context = { ...ctx, params: {} };
         // A connector with no setup adds no tick, so requests keep their order.
         if (this.connector.ready != null) await this.connector.ready();
-        const { timeout } = this;
+        const timeout = this.timeout(target);
+        // Node.js throws on a fraction of a millisecond.
         const signal =
-          timeout == null ? undefined : AbortSignal.timeout(timeout.milliseconds);
+          timeout == null
+            ? undefined
+            : AbortSignal.timeout(Math.ceil(timeout.milliseconds));
         let httpRes: FetchResponse;
         let data: ArrayBuffer;
         try {

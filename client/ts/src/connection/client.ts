@@ -424,6 +424,15 @@ export class Client implements Handle {
   readonly sizeLimit = (target: string): number =>
     this.replay.sizeLimits.get(target) ?? REQUEST_SIZE_LIMIT;
 
+  /**
+   * Reports whether the check loop can wait on a request to the target: the check
+   * itself, or a login or password change that the check waits for.
+   */
+  readonly holdsCheck = (target: string): boolean =>
+    [CHECK_ENDPOINT, ...auth.CHECK_WAITS_ON].some((endpoint) =>
+      target.endsWith(endpoint),
+    );
+
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
     this.dispatch(event);

@@ -11,7 +11,7 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 
-import { binary, type CrudeTimeSpan, sleep, TimeSpan, url, zod } from "@synnaxlabs/x";
+import { binary, sleep, TimeSpan, url, zod } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
@@ -20,6 +20,7 @@ import {
   defaultConnector,
   type FetchResponse,
   HTTPClient,
+  type HTTPClientConfig,
   HTTPStatusError,
   Interrupted,
   NoTLS,
@@ -972,7 +973,7 @@ describe("http", () => {
 
     const serve = async (
       handler: RequestListener,
-      timeout: CrudeTimeSpan = TimeSpan.milliseconds(50),
+      timeout: HTTPClientConfig["timeout"] = TimeSpan.milliseconds(50),
     ): Promise<HTTPClient> => {
       server = createServer(handler);
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -993,6 +994,31 @@ describe("http", () => {
       const c = await serve(() => {});
       await expect(c.send("/stall", {}, messageZ, messageZ)).rejects.toThrow(
         /^\[freighter\] no response from http:\/\/127\.0\.0\.1:\d+\/stall within 50ms$/,
+      );
+    });
+
+    test("rounds a fraction of a millisecond up", async () => {
+      const c = await serve(() => {}, TimeSpan.microseconds(1500));
+      const err = await c
+        .send("/stall", {}, messageZ, messageZ)
+        .catch((e: unknown) => e);
+      expect(Timeout.matches(err)).toBe(true);
+    });
+
+    test("uses the timeout of each target", async () => {
+      const c = await serve(
+        (req, res) => {
+          if (req.url === "/stall") return;
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ id: 1 }));
+          }, 100);
+        },
+        (target) => (target === "/stall" ? TimeSpan.milliseconds(20) : undefined),
+      );
+      expect(await c.send("/slow", {}, messageZ, messageZ)).toEqual({ id: 1 });
+      await expect(c.send("/stall", {}, messageZ, messageZ)).rejects.toThrow(
+        "within 20ms",
       );
     });
 

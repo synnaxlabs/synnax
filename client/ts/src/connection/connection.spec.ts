@@ -241,6 +241,26 @@ const untilStatus = async (
   await observe.until(client, () => client.status, predicate);
 
 describe("connection", () => {
+  describe("holdsCheck", () => {
+    it.each([
+      ["/connectivity/check", true],
+      ["/auth/session/create", true],
+      ["/auth/session/renew", true],
+      ["/auth/password/set", true],
+      ["/auth/session/delete", true],
+      ["/auth/session/retrieve", false],
+      ["/license/activate", false],
+      ["/channel/retrieve", false],
+    ])(
+      "should tell whether the check loop can wait on %s",
+      async (target, expected) => {
+        const client = createClient(failingUnary());
+        expect(client.holdsCheck(target)).toBe(expected);
+        await client.close();
+      },
+    );
+  });
+
   describe("version compatibility", () => {
     // A Core built without an injected version reports 0.0.0, which pairs with
     // anything, so the mismatch cases carry their own node version.

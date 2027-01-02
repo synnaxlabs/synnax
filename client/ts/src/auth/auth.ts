@@ -99,6 +99,17 @@ export const SESSION_ENDPOINTS = [
   session.DELETE_ENDPOINT,
 ] as const;
 
+/**
+ * The routes that a connection check can wait on: a login, and a password change, which
+ * can also end a session.
+ */
+export const CHECK_WAITS_ON = [
+  SESSION_CREATE_ENDPOINT,
+  SESSION_RENEW_ENDPOINT,
+  password.SET_ENDPOINT,
+  session.DELETE_ENDPOINT,
+] as const;
+
 // routes the Core serves without a token, so a request to one never logs in
 const TOKENLESS_ENDPOINTS = [
   METHODS_ENDPOINT,

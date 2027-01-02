@@ -1260,6 +1260,17 @@ A Node.js script does not exit until you close the client.
 </Field.Item>
 
 <Field.Item
+  name="requestTimeout"
+  id="typescript-request-timeout"
+  type="TimeSpan"
+  default="60 s"
+>
+  The longest a request waits for its response. A file transfer has no limit. Set it to
+  zero for no limit. A check of the connection, a login, a password change, and the end
+  of a session always have 60 s, because the connection can wait on them.
+</Field.Item>
+
+<Field.Item
   name="streamOpenTimeout"
   id="typescript-stream-open-timeout"
   type="TimeSpan"
