@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -143,10 +143,6 @@ export const shift = (wall: Wall, amount: Amount, sign: number): Wall => {
   const { years, months, days } = amount;
   return add(add(wall, "month", sign * (years * 12 + months)), "day", sign * days);
 };
-
-/** @returns the span, or its negative for a sign of -1. */
-export const signed = (span: TimeSpan, sign: number): TimeSpan =>
-  sign < 0 ? span.mult(-1) : span;
 
 /** An amount before now, with a sign of -1, or after now. */
 export interface Offset {
