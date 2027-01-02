@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package move puts the channels of tasks at other addresses, on the same device or on
 package move_test
 
 import (
@@ -326,21 +325,37 @@ var _ = Describe("Take", func() {
 		})
 	})
 
-	It("Should fail for a task that does not exist", func(ctx SpecContext) {
-		missing := uuid.New()
-		Expect(svc.Takes(ctx, db, []task.Key{missing}, nil)).
+	It("Should fail to find the takes of a task that does not exist", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.Takes(ctx, db, []task.Key{uuid.New()}, nil)).
 			Error().To(MatchError(query.ErrNotFound))
-		old := readOn(ctx, dev, input("a", "AIN0", keys[0]))
-		into := readOnCard(ctx, keys[0])
-		for _, t := range []struct {
-			key  task.Key
-			from []task.Key
-		}{{key: missing}, {key: into, from: []task.Key{old, missing}}} {
+	})
+
+	DescribeTable(
+		"Should fail to take channels for or from a task that does not exist",
+		func(ctx SpecContext, from func(old, missing task.Key) []task.Key, exists bool) {
+			missing := uuid.New()
+			old := readOn(ctx, dev, input("a", "AIN0", keys[0]))
+			into := missing
+			if exists {
+				into = readOnCard(ctx, keys[0])
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, _, err := svc.NewWriter(tx, nil).Take(ctx, t.key, t.from)
+				_, _, err := svc.NewWriter(tx, nil).Take(ctx, into, from(old, missing))
 				return err
 			})).To(MatchError(query.ErrNotFound))
-		}
-		Expect(entriesOf(ctx, old)).To(HaveLen(1))
-	})
+			Expect(entriesOf(ctx, old)).To(HaveLen(1))
+		},
+		Entry("the task that takes them", func(_, _ task.Key) []task.Key {
+			return nil
+		}, false),
+		Entry(
+			"one of the tasks that give them up",
+			func(old, missing task.Key) []task.Key {
+				return []task.Key{old, missing}
+			},
+			true,
+		),
+	)
 })
