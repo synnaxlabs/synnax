@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -65,6 +66,8 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		jobs    *gorp.Table[string, *chainJob]
 		// hooked holds "table:key" for each hook run, in order.
 		hooked []string
+		// hookErr is what each hook of the job table returns.
+		hookErr error
 		// formatWatched is true when the format table watches the enum table.
 		formatWatched bool
 	)
@@ -87,7 +90,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 			OnTargetSet: map[string]func(context.Context, gorp.Tx, *chainJob) error{
 				"enum": func(_ context.Context, _ gorp.Tx, j *chainJob) error {
 					hooked = append(hooked, "job:"+j.Key)
-					return nil
+					return hookErr
 				},
 			},
 		}))
@@ -112,7 +115,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		createEnum(ctx, "e1")
 		return hooked
 	}
-	BeforeEach(func() { formatWatched = false })
+	BeforeEach(func() { formatWatched, hookErr = false, nil })
 	JustBeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
@@ -207,6 +210,99 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		Expect(setEnum(ctx)).To(BeEmpty())
 		openJobs(ctx)
 		Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
+	})
+
+	Describe("HoldTargetHooks", func() {
+		// setEnums writes the enums with the given keys through tx.
+		setEnums := func(ctx SpecContext, tx gorp.Tx, keys ...string) {
+			GinkgoHelper()
+			for _, key := range keys {
+				Expect(enums.NewCreate().Entry(&chainEnum{Key: key}).Exec(ctx, tx)).
+					To(Succeed())
+			}
+		}
+		JustBeforeEach(func(ctx SpecContext) {
+			createEnum(ctx, "e2")
+			createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1", "e2"}})
+			createFormat(ctx, &chainFormat{Key: "f2", Enums: []string{"e2"}})
+			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
+			createJob(ctx, &chainJob{Key: "j2", Formats: []string{"f2"}})
+			hooked = nil
+		})
+
+		It("Should run the hook of each entry once, after the function", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.HoldTargetHooks(ctx, tx, func() error {
+				setEnums(ctx, tx, "e1", "e2", "e1")
+				Expect(hooked).To(BeEmpty())
+				return nil
+			})).To(Succeed())
+			Expect(hooked).To(Equal([]string{"job:j1", "job:j2"}))
+			setEnums(ctx, tx, "e1", "e1")
+			Expect(hooked).To(Equal([]string{"job:j1", "job:j2", "job:j1", "job:j1"}))
+		})
+
+		It("Should run the hooks of a call inside another after the outer one", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.HoldTargetHooks(ctx, tx, func() error {
+				Expect(gorp.HoldTargetHooks(ctx, tx, func() error {
+					setEnums(ctx, tx, "e1")
+					return nil
+				})).To(Succeed())
+				Expect(hooked).To(BeEmpty())
+				setEnums(ctx, tx, "e1")
+				return nil
+			})).To(Succeed())
+			Expect(hooked).To(Equal([]string{"job:j1"}))
+		})
+
+		It("Should run no hook of an entry that the function deletes", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.HoldTargetHooks(ctx, tx, func() error {
+				setEnums(ctx, tx, "e2")
+				return jobs.NewDelete().
+					Where(gorp.MatchKeys[string, *chainJob]("j1")).
+					Exec(ctx, tx)
+			})).To(Succeed())
+			Expect(hooked).To(Equal([]string{"job:j2"}))
+		})
+
+		It("Should run no hook when the function fails, and hold no later one", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			failed := errors.New("failed")
+			Expect(gorp.HoldTargetHooks(ctx, tx, func() error {
+				setEnums(ctx, tx, "e2")
+				return failed
+			})).To(MatchError(failed))
+			Expect(hooked).To(BeEmpty())
+			setEnums(ctx, tx, "e1")
+			Expect(hooked).To(Equal([]string{"job:j1"}))
+		})
+
+		It("Should return the error of a hook", func(ctx SpecContext) {
+			hookErr = errors.New("hook failed")
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.HoldTargetHooks(ctx, tx, func() error {
+				setEnums(ctx, tx, "e2")
+				return nil
+			})).To(MatchError(hookErr))
+			Expect(hooked).To(Equal([]string{"job:j1"}))
+		})
+
+		It("Should panic for a DB", func(ctx SpecContext) {
+			Expect(func() {
+				Expect(gorp.HoldTargetHooks(ctx, db, func() error { return nil })).
+					To(Succeed())
+			}).To(PanicWith(ContainSubstring("needs a transaction")))
+		})
 	})
 
 	Context("When the format table watches the enum table", func() {

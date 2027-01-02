@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -228,59 +228,35 @@ var _ = Describe("Collector", func() {
 	})
 
 	Describe("ForEach", func() {
-		It("Should iterate in path order", func() {
-			c := framework.NewCollector("go", req)
-
-			types := []resolution.Type{
-				{
+		DescribeTable(
+			"Should iterate the paths that are not removed, in order",
+			func(removed, want []string) {
+				c := framework.NewCollector("go", req)
+				Expect(c.Add(resolution.Type{
 					Name:    "TypeA",
 					Domains: goOutput("path/first"),
-				},
-				{
+				})).To(Succeed())
+				Expect(c.Add(resolution.Type{
 					Name:    "TypeB",
 					Domains: goOutput("path/second"),
-				},
-			}
-
-			for _, typ := range types {
-				Expect(c.Add(typ)).To(Succeed())
-			}
-
-			var paths []string
-			Expect(c.ForEach(func(path string, types []resolution.Type) error {
-				paths = append(paths, path)
-				return nil
-			})).To(Succeed())
-			Expect(paths).To(Equal([]string{"path/first", "path/second"}))
-		})
-
-		It("Should skip removed paths", func() {
-			c := framework.NewCollector("go", req)
-
-			types := []resolution.Type{
-				{
-					Name:    "TypeA",
-					Domains: goOutput("path/first"),
-				},
-				{
-					Name:    "TypeB",
-					Domains: goOutput("path/second"),
-				},
-			}
-
-			for _, typ := range types {
-				Expect(c.Add(typ)).To(Succeed())
-			}
-
-			c.Remove("path/first")
-
-			var paths []string
-			Expect(c.ForEach(func(path string, types []resolution.Type) error {
-				paths = append(paths, path)
-				return nil
-			})).To(Succeed())
-			Expect(paths).To(Equal([]string{"path/second"}))
-		})
+				})).To(Succeed())
+				for _, path := range removed {
+					c.Remove(path)
+				}
+				var paths []string
+				Expect(c.ForEach(func(path string, _ []resolution.Type) error {
+					paths = append(paths, path)
+					return nil
+				})).To(Succeed())
+				Expect(paths).To(Equal(want))
+			},
+			Entry("with no removed path", nil, []string{"path/first", "path/second"}),
+			Entry(
+				"with a removed path",
+				[]string{"path/first"},
+				[]string{"path/second"},
+			),
+		)
 	})
 
 	Describe("WithPathFunc", func() {

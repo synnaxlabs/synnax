@@ -9,6 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -215,13 +216,18 @@ describe("the re-read of a calculation create and delete", () => {
     "should cache every created calculation from the re-read alone",
     { retry: RECONCILE_RETRY },
     async () => {
-      const [a, b, other] = await cacheOutputs(3);
+      const outputs = await cacheOutputs(3);
+      const a = mustAt(outputs, 0);
+      const b = mustAt(outputs, 1);
+      const other = mustAt(outputs, 2);
       const count = await countRequests(client);
       frames.hold();
-      const [first, second] = await client.calculations.create([
+      const created = await client.calculations.create([
         { output: a, expression: INITIAL },
         { output: b, expression: "return i64(2)" },
       ]);
+      const first = mustAt(created, 0);
+      const second = mustAt(created, 1);
       expect(cached(a)).toEqual({
         calculated: true,
         dataType: "int32",
@@ -233,7 +239,7 @@ describe("the re-read of a calculation create and delete", () => {
         calculation: second.key,
       });
       expect(cached(other)).toMatchObject(NONE);
-      expect(retrievesOf(count, [a, b, other])).toHaveLength(1);
+      expect(retrievesOf(count, outputs)).toHaveLength(1);
     },
   );
 
@@ -241,12 +247,15 @@ describe("the re-read of a calculation create and delete", () => {
     "should read no output that the client does not cache",
     { retry: RECONCILE_RETRY },
     async () => {
-      const [uncached] = (
-        await root.channels.create([
-          { name: id.create(), dataType: DataType.FLOAT64, virtual: true },
-        ])
-      ).map(({ key }) => key);
-      const [other] = await cacheOutputs(1);
+      const uncached = mustAt(
+        (
+          await root.channels.create([
+            { name: id.create(), dataType: DataType.FLOAT64, virtual: true },
+          ])
+        ).map(({ key }) => key),
+        0,
+      );
+      const other = mustAt(await cacheOutputs(1), 0);
       const count = await countRequests(client);
       frames.hold();
       const made = await client.calculations.create([
@@ -254,15 +263,15 @@ describe("the re-read of a calculation create and delete", () => {
         { name: id.create(), expression: INITIAL },
       ]);
       await client.calculations.delete(made.map(({ key }) => key));
-      expect(retrievesOf(count, [uncached, other, made[1].output])).toEqual([]);
+      expect(retrievesOf(count, [uncached, other, mustAt(made, 1).output])).toEqual([]);
       expect(client.channels.store.has(uncached)).toBe(false);
-      expect(client.channels.store.has(made[1].output)).toBe(false);
+      expect(client.channels.store.has(mustAt(made, 1).output)).toBe(false);
     },
   );
 
   it("should cache the calculation when its echo comes mid-read", async () => {
     const { store } = client.channels;
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     frames.hold();
     retrieves.hold();
     const create = client.calculations.create({ output, expression: INITIAL });
@@ -285,12 +294,14 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should cache no calculation after a delete, from the re-read alone", async () => {
-    const [a, b] = await cacheOutputs(2);
+    const outputs = await cacheOutputs(2);
+    const a = mustAt(outputs, 0);
+    const b = mustAt(outputs, 1);
     const made = await client.calculations.create([
       { output: a, expression: INITIAL },
       { output: b, expression: INITIAL },
     ]);
-    expect(cached(a).calculation).toEqual(made[0].key);
+    expect(cached(a).calculation).toEqual(mustAt(made, 0).key);
     frames.hold();
     await client.calculations.delete(made.map(({ key }) => key));
     expect(cached(a)).toEqual({ ...NONE, dataType: "int32" });
@@ -299,7 +310,7 @@ describe("the re-read of a calculation create and delete", () => {
 
   it("should cache no calculation when the echo comes mid-read", async () => {
     const { store } = client.channels;
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     await expect.poll(() => cached(output).calculation).toEqual(key);
     frames.hold();
@@ -319,7 +330,7 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should cache the calculation that replaced the deleted one", async () => {
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     frames.hold();
     await root.calculations.delete(key);
@@ -334,7 +345,9 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should drop an output that went before its calculation", async () => {
-    const [output, kept] = await cacheOutputs(2);
+    const outputs = await cacheOutputs(2);
+    const output = mustAt(outputs, 0);
+    const kept = mustAt(outputs, 1);
     const made = await client.calculations.create([
       { output, expression: INITIAL },
       { output: kept, expression: INITIAL },
@@ -348,7 +361,7 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should bring the output up to date at a second delete", async () => {
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     frames.hold();
     retrieves.refuse();

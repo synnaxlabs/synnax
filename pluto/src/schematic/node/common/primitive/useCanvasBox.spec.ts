@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -175,6 +175,24 @@ describe("Primitive.useCanvasBox", () => {
     await waitFor(() => expect(result.current.box).toEqual(box.translate(CONTENT, by)));
   });
 
+  // A readout holds its number in a part of its box, and the box sits in a slot.
+  it("should measure again when a slot around the element's box grows", async () => {
+    const { el, slot, shift } = createSlotted();
+    const holder = document.createElement("div");
+    define(holder, { offsetWidth: WIDTH, offsetHeight: HEIGHT });
+    slot.replaceChildren(holder);
+    holder.appendChild(el);
+    const { result } = renderHook(() => Primitive.useCanvasBox());
+    act(() => {
+      result.current.ref(el);
+    });
+    await waitFor(() => expect(result.current.box).toEqual(CONTENT));
+    const by = xy.construct(0, 20);
+    shift(by);
+    slot.style.height = "90px";
+    await waitFor(() => expect(result.current.box).toEqual(box.translate(CONTENT, by)));
+  });
+
   it("should measure again when the layout changes and nothing resizes", async () => {
     const { el, shift } = createSlotted();
     const { result, rerender } = renderHook(
@@ -189,6 +207,33 @@ describe("Primitive.useCanvasBox", () => {
     shift(by);
     rerender({ layout: "0 0 6 0" });
     expect(result.current.box).toEqual(box.translate(CONTENT, by));
+  });
+
+  // The minimum size of a slot keeps it open, so an item in it grows alone.
+  it.each([
+    ["sits beside it", false],
+    ["joins its slot later", true],
+  ])("should measure again when an item that %s grows", async (_, later) => {
+    const { el, slot, shift } = createSlotted();
+    const item = document.createElement("div");
+    define(item, { offsetWidth: WIDTH, offsetHeight: HEIGHT });
+    if (!later) slot.prepend(item);
+    const { result, rerender } = renderHook(
+      ({ layout }) => Primitive.useCanvasBox(undefined, layout),
+      { initialProps: { layout: "readout" } },
+    );
+    act(() => {
+      result.current.ref(el);
+    });
+    await waitFor(() => expect(result.current.box).toEqual(CONTENT));
+    if (later) {
+      slot.prepend(item);
+      rerender({ layout: "label readout" });
+    }
+    const by = xy.construct(0, 20);
+    shift(by);
+    item.style.height = "90px";
+    await waitFor(() => expect(result.current.box).toEqual(box.translate(CONTENT, by)));
   });
 
   it("should leave the first layout to the browser on mount", () => {

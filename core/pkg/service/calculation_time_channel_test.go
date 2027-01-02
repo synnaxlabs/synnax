@@ -33,8 +33,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// expectStarted waits until tsk answers its start command, and fails with the reason
-// that a failed start gives.
+// expectStarted waits until tsk runs, and fails with the reason that a failed start
+// gives. It does not read the message, since an Arc whose stages wait for a trigger
+// replaces it with "Idle".
 func expectStarted(
 	ctx context.Context,
 	n testutil.Node,
@@ -51,8 +52,52 @@ func expectStarted(
 		if stat.Variant == status.VariantError {
 			StopTrying(stat.Message + ": " + stat.Description).Now()
 		}
-		g.Expect(stat.Message).To(Equal("Started task"))
+		g.Expect(stat.Details.Running).To(BeTrue())
 	}, 10*time.Second).Should(Succeed())
+}
+
+// startArc puts the Arc at key on the embedded rack of l and returns once its task has
+// started. The function that it returns stops the task.
+func startArc(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	key arc.Key,
+) (stop func()) {
+	GinkgoHelper()
+	core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
+		ctx,
+		fmt.Sprintf("Node %d", n.Identity.HostKey),
+	))
+	var tsk *task.Task
+	Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		tsk, err = l.Arc.NewWriter(tx).UpdateTask(
+			ctx,
+			key,
+			arc.TaskUpdate{Rack: new(core.Key)},
+		)
+		return err
+	})).To(Succeed())
+	command := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           channel.Keys{l.Task.CommandChannelKey()},
+		Start:          telem.Now(),
+		ControlSubject: control.Subject{Name: "person"},
+	})))
+	send := func(kind string) {
+		GinkgoHelper()
+		Expect(command.Write(frame.NewUnary(
+			l.Task.CommandChannelKey(),
+			MustSucceed(telem.NewJSONSeriesV(
+				task.Command{Task: tsk.Key, Type: kind, Key: kind},
+			)),
+		))).To(BeTrue())
+	}
+	send("start")
+	expectStarted(ctx, n, l, tsk)
+	return func() {
+		GinkgoHelper()
+		send("stop")
+	}
 }
 
 var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
@@ -77,45 +122,16 @@ var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
 			"func take() {t i64 ns} {\n\tseen = doubled\n}\ndoubled_time -> take()",
 		)
 		l := layer.Start(ctx, n)
-		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
-			ctx,
-			fmt.Sprintf("Node %d", n.Identity.HostKey),
-		))
 		Expect(expressionOf(ctx, n, chs[1].Key())).To(Equal("return time.of(doubled)"))
-		var tsk *task.Task
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			tsk, err = l.Arc.NewWriter(tx).UpdateTask(
-				ctx,
-				key,
-				arc.TaskUpdate{Rack: new(core.Key)},
-			)
-			return err
-		})).To(Succeed())
-
 		seen := chs[4].Key()
 		responses := svctestutil.OpenStreamer(ctx, l.Framer, seen)
 
-		open := func(keys ...channel.Key) *framer.Writer {
-			GinkgoHelper()
-			return MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keys,
-				Start:          telem.Now(),
-				ControlSubject: control.Subject{Name: "person"},
-			}))
-		}
-		command := DeferClose(open(l.Task.CommandChannelKey()))
-		send := func(kind string) {
-			GinkgoHelper()
-			Expect(command.Write(frame.NewUnary(
-				l.Task.CommandChannelKey(),
-				MustSucceed(telem.NewJSONSeriesV(
-					task.Command{Task: tsk.Key, Type: kind, Key: kind},
-				)),
-			))).To(BeTrue())
-		}
-		send("start")
-		expectStarted(ctx, n, l, tsk)
-		w := DeferClose(open(chs[3].Key()))
+		stop := startArc(ctx, n, l, key)
+		w := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{chs[3].Key()},
+			Start:          telem.Now(),
+			ControlSubject: control.Subject{Name: "person"},
+		})))
 		var value float32
 		for range 5 {
 			value++
@@ -132,6 +148,6 @@ var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
 			)))
 			Consistently(responses.Outlet(), 100*time.Millisecond).ShouldNot(Receive())
 		}
-		send("stop")
+		stop()
 	})
 })

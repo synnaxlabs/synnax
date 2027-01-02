@@ -14,6 +14,7 @@ import {
   RequestTooLarge,
 } from "@synnaxlabs/freighter";
 import { binary, errors, url } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { impact } from "@/impact";
@@ -106,7 +107,7 @@ describe("impact requests", () => {
     const planned = undefined as impact.Plan | undefined;
     const plan = await client.apply(change, { token: planned?.token });
     expect(plan.token).toEqual("0123456789abcdef");
-    expect(sent[0].body).toMatchObject({ token: "" });
+    expect(mustAt(sent, 0).body).toMatchObject({ token: "" });
   });
 
   it("should keep the plan of a plan-changed error through encode and decode", () => {
@@ -122,7 +123,9 @@ describe("impact requests", () => {
     const { client, sent } = fakeCore({ status: 200, body: CHANGED_PLAN });
     const record = { type: "ni_device", key: "01A2B3C4" } as const;
     await client.plan(change, { picks: [{ record, effect: "delete" }] });
-    expect(sent[0].body).toMatchObject({ picks: { "ni_device:01A2B3C4": "delete" } });
+    expect(mustAt(sent, 0).body).toMatchObject({
+      picks: { "ni_device:01A2B3C4": "delete" },
+    });
   });
 
   it("should throw a validation error for two picks on one record", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@ package segment_test
 import (
 	"encoding/binary"
 	"io"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -396,10 +395,10 @@ var _ = Describe("Reader", func() {
 		rd := segment.NewReader(nil)
 		p := make([]byte, 2*segment.BlockSize)
 		var err error
-		Expect(testing.AllocsPerRun(10, func() {
+		ExpectNoAllocs(func() {
 			err = errors.Join(err, rd.Read(h, com, p[:10], 100))
 			err = errors.Join(err, rd.Read(h, com, p, segment.BlockSize))
-		})).To(BeZero())
+		})
 		Expect(err).ToNot(HaveOccurred())
 	})
 })

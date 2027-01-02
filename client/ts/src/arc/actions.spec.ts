@@ -106,6 +106,24 @@ describe("arc reducer", () => {
     });
   });
 
+  describe("followUnit", () => {
+    const state = (): arc.Arc => ({
+      ...empty(),
+      units: [
+        { channel: 1, unit: 0 },
+        { channel: 2, unit: 0 },
+      ],
+    });
+    it("should drop the unit of the channel", () => {
+      const next = apply(state(), arc.followUnit({ channel: 1 }));
+      expect(next.units).toEqual([{ channel: 2, unit: 0 }]);
+    });
+    it("should change nothing for a channel with no unit", () => {
+      const next = apply(state(), arc.followUnit({ channel: 3 }));
+      expect(next.units).toEqual(state().units);
+    });
+  });
+
   describe("set and remove of the project", () => {
     it("should move the Arc into the project", () => {
       const project = uuid.create();
@@ -572,6 +590,10 @@ describe("arc reducer inverses", () => {
       const doc = new crdt.Text(3);
       doc.load(textOf(next).doc);
       expect(doc.toString()).toEqual("i");
+    });
+
+    it("is not undoable for a change of the unit that numbers are in", () => {
+      expect(arc.isUndoable(arc.followUnit({ channel: 1 }))).toBe(false);
     });
 
     it("is not undoable", () => {

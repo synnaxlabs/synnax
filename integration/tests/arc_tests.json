@@ -75,7 +75,19 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/upgraded_casts",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/series_units",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/runtime_errors",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/not_finite",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
@@ -83,7 +95,15 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/step_state",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/stage_routing",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/nested_sequence",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {

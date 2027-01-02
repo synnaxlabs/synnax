@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import {
   SessionEndedError,
   status as cstatus,
   type Synnax,
+  UnauthorizedError,
   ValidationError,
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
@@ -107,6 +108,13 @@ interface AuthorityChange {
    * those whose writer did not open, as a status already says so.
    */
   failures: [channel.Key[], Error][];
+}
+
+/** A request that a writer took. */
+interface Sent {
+  writer: framer.Writer;
+  /** Whether the writer before it had ended, so this one got the request again. */
+  isResent: boolean;
 }
 
 const CONTEXT_KEY = aether.createContextKey<Controller>("control-controller");
@@ -511,6 +519,7 @@ export class Controller
    * @throws ValidationError when the values do not convert to the unit of the writer,
    * when another writer keeps a channel that this controller has not taken yet, or when
    * control is released before they are sent.
+   * @throws UnauthorizedError when another writer takes control before they are resent.
    */
   async command(
     key: channel.Key,
@@ -519,7 +528,7 @@ export class Controller
   ): Promise<void> {
     const { tenure } = this;
     const command = this.claim(key, tenure).then(async () => {
-      await this.withRetry(
+      await this.send(
         [key],
         async (writer) =>
           await writer.write(key, await this.convert(key, values, units)),
@@ -609,12 +618,19 @@ export class Controller
     if (client == null || units === "") return values;
     const ch = await client.channels.retrieve(key);
     if (!unit.measures(ch.dataType)) return values;
-    const written = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    const named = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    const written = named === "" ? ch.unit : named;
     if (unit.show(written, units).mismatched)
       throw new ValidationError(
-        `${ch.name} takes ${written}, and ${units} does not convert to it.`,
+        `${ch.name} takes ${written}, and ${units} does not convert to it. ` +
+          "Pick another unit for the control.",
       );
     const { conversion } = unit.show(units, written);
+    // The writer opened while the channel had no unit, so each reader takes its numbers
+    // as they are. That is right only while the channel has had one unit.
+    const isOnlyUnit = Object.values(ch.units ?? {}).filter(Boolean).length === 1;
+    if (named !== written && (conversion != null || !isOnlyUnit))
+      throw new framer.WriterClosedError();
     if (conversion == null) return values;
     return values.map((value) => {
       const converted = conversion.value(Number(value));
@@ -902,7 +918,7 @@ export class Controller
    * It calls nothing when no writer opens and the open showed why.
    * @param keys - Channels that share one writer. Empty lets fn use any writer.
    * @param message - What the status says when no writer opens.
-   * @returns whether a call of fn ended with no error.
+   * @returns the writer that fn succeeded on, or null when there was none.
    * @throws {UnsentError} if no writer opens and there is no message.
    */
   private async withRetry(
@@ -910,31 +926,49 @@ export class Controller
     fn: (writer: framer.Writer) => Promise<void>,
     message?: string,
     tenure: symbol | null = this.tenure,
-  ): Promise<boolean> {
-    if (this.state.disabled) return false;
+  ): Promise<Sent | null> {
+    if (this.state.disabled) return null;
     await this.ensureWriter(keys, tenure, message);
     const writer = this.writerOf(keys);
-    if (writer == null) return false;
+    if (writer == null) return null;
     try {
       await fn(writer);
-      return true;
+      return { writer, isResent: false };
     } catch (e) {
       // The end of the writer showed this error, so a second status would repeat it.
-      if (e instanceof Error && this.lostErrs.has(e)) return false;
+      if (e instanceof Error && this.lostErrs.has(e)) return null;
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
       // Another command can have opened the next writer already.
       if (this.writerOf(keys) === writer) await this.closeWriter(writer);
       await this.ensureWriter(keys, tenure, message);
       const next = this.writerOf(keys);
-      if (next == null) return false;
+      if (next == null) return null;
       await fn(next);
-      return true;
+      return { writer: next, isResent: true };
     }
+  }
+
+  /** Sends a write, and fails when the Core drops one that a new writer sent again. */
+  private async send(
+    keys: channel.Key[],
+    fn: (writer: framer.Writer) => Promise<void>,
+    message?: string,
+    tenure?: symbol | null,
+  ): Promise<void> {
+    const sent = await this.withRetry(keys, fn, message, tenure);
+    if (sent == null || !sent.isResent) return;
+    // Control can move between writers, and only a commit reports a dropped write.
+    const { authorized } = await sent.writer.commitResult();
+    if (!authorized)
+      throw new UnauthorizedError(
+        "Control was lost before the command was sent. Take control, then send the command again.",
+      );
   }
 
   /**
    * Writes to channels that share one writer, as {@link framer.Writer.write} does.
    * @throws ValidationError when control is released before the write is sent.
+   * @throws UnauthorizedError when another writer takes control before it is resent.
    */
   async set(
     channelsOrData:
@@ -944,7 +978,7 @@ export class Controller
     series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
     const keys = typeof channelsOrData === "number" ? [channelsOrData] : [];
-    await this.withRetry(
+    await this.send(
       keys,
       async (writer) => await writer.write(channelsOrData, series),
       ACQUIRE_FAILED,
@@ -1042,7 +1076,7 @@ export class Controller
             message,
             tenure,
           );
-          if (sent) keys.forEach((key) => this.authorities.set(key, value));
+          if (sent != null) keys.forEach((key) => this.authorities.set(key, value));
           else change.complete = false;
         } catch (err) {
           change.complete = false;

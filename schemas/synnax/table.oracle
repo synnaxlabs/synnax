@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/synnax/vis"
 import "schemas/x/filter"
@@ -171,13 +172,12 @@ Table struct {
         @patch
         @search
     }
-    name          string        {
-        @doc value         "is a human-readable name for the table."
-        @index sibling     group project
+    name          resource.Name {
+        @doc value     "is a human-readable name for the table."
+        @index sibling group project
         @index sorted
         @patch
         @search
-        @validate required
     }
     gridlines     Gridlines = GridlinesAlways {
         @doc value "is when the table shows the thin lines between its cells."
@@ -387,7 +387,7 @@ Table struct {
         formatting options.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "table"

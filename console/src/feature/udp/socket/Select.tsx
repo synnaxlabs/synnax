@@ -13,7 +13,6 @@ import { udp } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -40,13 +39,12 @@ const ListItem = (props: List.ItemRenderProps<udp.socket.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("udp-socket-select", "item-text")}>
-        <Text.Text
-          el="span"
-          overflow="fade"
+        <LSelect.ItemName
+          itemKey={itemKey}
           className={CSS.BE("udp-socket-select", "item-name")}
         >
           {item.name}
-        </Text.Text>
+        </LSelect.ItemName>
         <Location.Location
           value={formatLocation(item)}
           format={NETWORK.location}
@@ -102,7 +100,11 @@ const retrieve: Device.SelectSource["retrieve"] = async (client, key) => {
   return { rack, configured: true };
 };
 
-const SOURCE: Device.SelectSource = { List: SelectList, retrieve };
+const SOURCE: Device.SelectSource = {
+  List: SelectList,
+  resourceID: udp.socket.resourceID,
+  retrieve,
+};
 
 const EMPTY_CONTENT = "No UDP devices connected";
 

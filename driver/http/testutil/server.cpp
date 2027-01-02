@@ -13,11 +13,13 @@
 #include <cctype>
 #include <charconv>
 #include <condition_variable>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -27,6 +29,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "openssl/ssl.h"
 
 #include "driver/http/testutil/server.h"
 // Disable GCC 13 false positive warning in <regex> header (included by httplib.h)
@@ -182,6 +186,7 @@ struct Server::Impl {
     std::string cert_path;
     std::string key_path;
     std::string client_ca_path;
+    x::telem::TimeSpan handshake_delay;
     int port = 0;
     mutable std::mutex mu;
     std::vector<ReceivedRequest> requests;
@@ -222,13 +227,36 @@ struct Server::Impl {
         });
     }
 
+    /// @brief waits for delay, or until the server stops, so tests never wait out a
+    /// long delay.
+    void wait(const x::telem::TimeSpan delay) {
+        std::unique_lock lock(this->stop_mu);
+        this->stop_cv.wait_for(lock, delay.chrono(), [this] {
+            return !this->running.load();
+        });
+    }
+
+    /// @brief OpenSSL callback on the first message of each TLS handshake.
+    static int client_hello_callback(SSL *, int *, void *data) {
+        auto *server = static_cast<Impl *>(data);
+        server->wait(server->handshake_delay);
+        return SSL_CLIENT_HELLO_SUCCESS;
+    }
+
     void create_server() {
         if (this->secure) {
-            this->svr = std::make_unique<httplib::SSLServer>(
+            auto ssl = std::make_unique<httplib::SSLServer>(
                 this->cert_path.c_str(),
                 this->key_path.c_str(),
                 this->client_ca_path.empty() ? nullptr : this->client_ca_path.c_str()
             );
+            if (ssl->is_valid() && this->handshake_delay > x::telem::TimeSpan::ZERO())
+                SSL_CTX_set_client_hello_cb(
+                    static_cast<SSL_CTX *>(ssl->tls_context()),
+                    client_hello_callback,
+                    this
+                );
+            this->svr = std::move(ssl);
         } else {
             this->svr = std::make_unique<httplib::Server>();
         }
@@ -253,13 +281,7 @@ struct Server::Impl {
                                   this->digest->accept(req, res);
             log_request(req, accepted);
             if (!accepted) return;
-            if (route.delay > x::telem::TimeSpan::ZERO()) {
-                // Wakes on stop so tests never wait out a long route.
-                std::unique_lock lock(this->stop_mu);
-                this->stop_cv.wait_for(lock, route.delay.chrono(), [this] {
-                    return !this->running.load();
-                });
-            }
+            if (route.delay > x::telem::TimeSpan::ZERO()) this->wait(route.delay);
             if (!route.redirect_to.empty()) {
                 res.status = route.status_code;
                 res.set_redirect(route.redirect_to, route.status_code);
@@ -270,10 +292,7 @@ struct Server::Impl {
                 res.set_chunked_content_provider(
                     route.content_type,
                     [this, route](size_t, httplib::DataSink &sink) {
-                        std::unique_lock lock(this->stop_mu);
-                        this->stop_cv.wait_for(lock, route.body_delay.chrono(), [this] {
-                            return !this->running.load();
-                        });
+                        this->wait(route.body_delay);
                         sink.write(
                             route.response_body.data(),
                             route.response_body.size()
@@ -327,6 +346,7 @@ Server::Server(const ServerConfig &config): impl(std::make_unique<Impl>()) {
     this->impl->cert_path = config.cert_path;
     this->impl->key_path = config.key_path;
     this->impl->client_ca_path = config.client_ca_path;
+    this->impl->handshake_delay = config.handshake_delay;
     this->impl->routes = config.routes;
     if (config.digest.has_value())
         this->impl->digest = std::make_unique<DigestGuard>(*config.digest);
@@ -402,8 +422,29 @@ std::size_t content_length(std::string head) {
     return std::stoul(head.substr(pos + key.size()));
 }
 
+/// @brief an accepted connection, over TLS when ssl is set.
+struct Connection {
+    socket_t socket;
+    std::unique_ptr<SSL, decltype(&SSL_free)> ssl{nullptr, &SSL_free};
+
+    /// @returns the number of bytes read into buf, or 0 or less at the end.
+    [[nodiscard]] int read(std::array<char, 4096> &buf) const {
+        const auto size = static_cast<int>(buf.size());
+        if (this->ssl) return SSL_read(this->ssl.get(), buf.data(), size);
+        return static_cast<int>(::recv(this->socket, buf.data(), size, 0));
+    }
+
+    void write(const std::string &data) const {
+        const auto size = static_cast<int>(data.size());
+        if (this->ssl)
+            SSL_write(this->ssl.get(), data.data(), size);
+        else
+            ::send(this->socket, data.data(), size, 0);
+    }
+};
+
 /// @brief reads one request from conn. @returns true if it read the whole request.
-bool read_request(const socket_t conn) {
+bool read_request(const Connection &conn) {
     std::string data;
     std::array<char, 4096> buf{};
     auto body_start = std::string::npos;
@@ -418,7 +459,7 @@ bool read_request(const socket_t conn) {
         }
         if (body_start != std::string::npos && data.size() >= body_start + length)
             return true;
-        const auto n = ::recv(conn, buf.data(), static_cast<int>(buf.size()), 0);
+        const auto n = conn.read(buf);
         if (n <= 0) return false;
         data.append(buf.data(), static_cast<std::size_t>(n));
     }
@@ -436,11 +477,38 @@ sockaddr_in loopback(const int port) {
 
 struct HangupServer::Impl {
     Hangup hangup = Hangup::CLOSE;
+    HangupConfig config;
+    std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> tls{nullptr, &SSL_CTX_free};
     socket_t listener = INVALID_SOCKET;
     int port = 0;
     std::atomic<bool> running = false;
     std::atomic<std::size_t> requests = 0;
     std::thread thread;
+
+    /// @brief reads requests from conn and answers them until the answers run out.
+    void answer(Connection &conn) {
+        if (this->config.tunnel) {
+            if (!read_request(conn)) return;
+            conn.write("HTTP/1.1 200 Connection established\r\n\r\n");
+        }
+        if (this->tls) {
+            conn.ssl.reset(SSL_new(this->tls.get()));
+            SSL_set_fd(conn.ssl.get(), static_cast<int>(conn.socket));
+            if (SSL_accept(conn.ssl.get()) != 1) return;
+        }
+        while (read_request(conn)) {
+            const auto i = this->requests++;
+            if (i >= this->config.answers.size()) {
+                if (const auto &cut = this->config.cut_answer; !cut.empty())
+                    conn.write(cut);
+                return;
+            }
+            const auto &[bytes, delay] = this->config.answers[i];
+            std::this_thread::sleep_for(delay.chrono());
+            if (bytes.empty()) return;
+            conn.write(bytes);
+        }
+    }
 
     void serve() {
         while (this->running) {
@@ -450,7 +518,11 @@ struct HangupServer::Impl {
                 httplib::detail::close_socket(conn);
                 break;
             }
-            if (read_request(conn)) ++this->requests;
+            {
+                Connection c{.socket = conn};
+                this->answer(c);
+                if (c.ssl && this->config.tls_close) SSL_shutdown(c.ssl.get());
+            }
             if (this->hangup == Hangup::RESET) {
                 linger l{};
                 l.l_onoff = 1;
@@ -468,8 +540,10 @@ struct HangupServer::Impl {
     }
 };
 
-HangupServer::HangupServer(const Hangup hangup): impl(std::make_unique<Impl>()) {
+HangupServer::HangupServer(const Hangup hangup, HangupConfig config):
+    impl(std::make_unique<Impl>()) {
     this->impl->hangup = hangup;
+    this->impl->config = std::move(config);
 }
 
 HangupServer::~HangupServer() {
@@ -478,6 +552,19 @@ HangupServer::~HangupServer() {
 
 x::errors::Error HangupServer::start() {
     if (this->impl->running) return x::errors::NIL;
+#ifndef _WIN32
+    // OpenSSL raises SIGPIPE when a client closes during the TLS handshake, which would
+    // end the test.
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
+    if (const auto &cfg = this->impl->config; !cfg.cert_path.empty()) {
+        this->impl->tls.reset(SSL_CTX_new(TLS_server_method()));
+        auto *ctx = this->impl->tls.get();
+        if (SSL_CTX_use_certificate_chain_file(ctx, cfg.cert_path.c_str()) != 1 ||
+            SSL_CTX_use_PrivateKey_file(ctx, cfg.key_path.c_str(), SSL_FILETYPE_PEM) !=
+                1)
+            return x::errors::Error("failed to load the hangup server certificate");
+    }
     this->impl->listener = ::socket(AF_INET, SOCK_STREAM, 0);
     if (this->impl->listener == INVALID_SOCKET)
         return x::errors::Error("failed to open the hangup server socket");
@@ -524,7 +611,8 @@ void HangupServer::stop() {
 }
 
 std::string HangupServer::base_url() const {
-    return "http://127.0.0.1:" + std::to_string(this->impl->port);
+    const std::string scheme = this->impl->tls ? "https" : "http";
+    return scheme + "://127.0.0.1:" + std::to_string(this->impl->port);
 }
 
 std::size_t HangupServer::requests() const {

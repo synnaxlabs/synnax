@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -511,25 +511,23 @@ class Writer:
         be placed in a 'finally' block. Samples that no commit stored are lost, with no
         error.
         """
-        if self._close_exc is not None:
-            if isinstance(self._close_exc, WriterClosed):
-                return
+        try:
+            if self._close_exc is None:
+                self._stream.close_send()
+            while self._close_exc is None:
+                try:
+                    res = self._stream.receive()
+                except EOF:
+                    self._close_exc = WriterClosed()
+                    continue
+                except Exception as recv_exc:
+                    self._close_exc = recv_exc
+                    continue
+                self._close_exc = self._registry.decode(res.err)
+        finally:
+            self._stream.close()
+        if not isinstance(self._close_exc, WriterClosed):
             raise self._close_exc
-        self._stream.close_send()
-        while True:
-            if self._close_exc is not None:
-                if isinstance(self._close_exc, WriterClosed):
-                    return
-                raise self._close_exc
-            try:
-                res = self._stream.receive()
-            except EOF:
-                self._close_exc = WriterClosed()
-                continue
-            except Exception as recv_exc:
-                self._close_exc = recv_exc
-                continue
-            self._close_exc = self._registry.decode(res.err)
 
     def _exec(self, req: WriterRequest, timeout: int | None = None) -> WriterResponse:
         try:

@@ -361,6 +361,15 @@ func (s *session) writeFitting(
 	if err != nil {
 		return out, false, err
 	}
+	// The newer half reads control again, so the older half commits with the control
+	// that let it write.
+	if *s.cfg.EnableAutoCommit && !out.Empty() {
+		commitRefused, err := s.commitWrite(ctx)
+		if err != nil {
+			return out, false, err
+		}
+		refused = refused || commitRefused
+	}
 	rest, restRefused, err := s.writeFitting(ctx, w, newer)
 	return out.Extend(rest), refused || restRefused, err
 }

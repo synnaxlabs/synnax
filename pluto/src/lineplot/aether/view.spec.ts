@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1007,6 +1007,13 @@ describe("the view of a live plot", () => {
         const y = { y1: held(2, 4) };
         const p = reopen({}, y);
         expect(p.plot.getPersistedView(box.DECIMAL).y).toEqual(y);
+      });
+
+      it("should keep the unit of the values until the axis has one", () => {
+        const p = reopen({}, { y1: held(2, 4, ["l0"], "psi") });
+        p.setYAxis(["x1", "y1"], { units: "bar" });
+        p.set({});
+        expectShown(p.shownY(), [0.138, 0.276]);
       });
 
       it("should show the stored values while the data loads", () => {

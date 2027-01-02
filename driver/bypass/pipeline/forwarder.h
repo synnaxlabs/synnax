@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,7 @@
 #include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
+#include "driver/spool/drainer.h"
 #include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
@@ -718,9 +719,11 @@ class Forwarder {
     /// @brief ends the first open, which opened() waits on. Null after it.
     std::shared_ptr<freighter::Canceler> open_canceler;
     // The members below are off the live path, so they sit after the ones it uses.
-    /// @brief the stored range of each time group that the Core refused in a split
-    /// frame. A replay drops the group from the later frames in its range.
+    /// @brief the last range that refuse_range recorded for each time group.
     std::vector<std::pair<std::uint32_t, x::telem::TimeRange>> refused_ranges;
+    /// @brief the read offset after the last frame that refuse_group counted, by
+    /// segment and group, so a frame that goes again counts each group once.
+    std::map<std::pair<std::uint64_t, std::uint32_t>, std::uint64_t> refused_ends;
     const ReadStored read_stored;
     const ReadTimes read_times;
     /// @brief orders the frames of an outage on each channel across the forwarders
@@ -1278,19 +1281,6 @@ class Forwarder {
         this->sync_failed_at = std::chrono::steady_clock::now();
     }
 
-    /// @returns the data type and the key of the unit of each channel of header, by
-    /// key. A header with no units is from before channels had them.
-    static std::map<std::uint32_t, std::pair<x::telem::DataType, std::uint16_t>>
-    formats_of(const spool::Header &header) {
-        std::map<std::uint32_t, std::pair<x::telem::DataType, std::uint16_t>> formats;
-        for (size_t i = 0; i < header.channels.size(); i++) {
-            const std::uint16_t unit = header.unit_keys.empty() ? 0
-                                                                : header.unit_keys[i];
-            formats.emplace(header.channels[i], std::pair{header.data_types[i], unit});
-        }
-        return formats;
-    }
-
     /// @brief holds the shared segments of the same task and channels, in the same data
     /// types and units, that no reader has open, such as those of a run before a Driver
     /// restart, and puts them first in outage. The backlog writer names one type and
@@ -1304,13 +1294,15 @@ class Forwarder {
         this->claimed = true;
         this->header = header;
         if (header.task.is_nil()) return false;
-        const auto formats = formats_of(header);
+        const auto types = spool::types_of(header);
+        const auto units = spool::units_of(header);
         auto keys = this->spool->claim(
             [&](const spool::Header &h) {
                 // A frame names a time group by its position, so the groups must
                 // keep their order.
                 return h.cluster == header.cluster && h.task == header.task &&
-                       formats_of(h) == formats && h.time_groups == header.time_groups;
+                       spool::types_of(h) == types && spool::units_of(h) == units &&
+                       h.time_groups == header.time_groups;
             },
             this->owner
         );
@@ -1770,9 +1762,9 @@ class Forwarder {
         return range;
     }
 
-    /// @brief records the stored range of group that holds the time of fr, a frame
-    /// whose group the Core refused, so the replay drops the group from the later
-    /// frames in it.
+    /// @brief records the stored range of group that holds the time of fr, a frame or a
+    /// part of one whose group the Core refused, so strip_refused drops the group from
+    /// the later frames in it.
     void refuse_range(
         const spool::Header &header,
         const x::telem::Frame &fr,
@@ -1789,25 +1781,51 @@ class Forwarder {
         this->refused_ranges.emplace_back(group, *range);
     }
 
-    /// @brief removes from fr the channels of each time group whose refused stored
-    /// range holds the time of that group in fr, as the Core refuses them too.
-    /// @returns the groups it removed.
-    size_t strip_refused(const spool::Header &header, x::telem::Frame &fr) const {
-        std::vector<std::uint32_t> refused;
-        for (const auto group: groups_of(header, fr))
-            for (const auto &[g, range]: this->refused_ranges) {
-                if (g != group) continue;
-                const auto time = spool::first_timestamp(
-                    group_frame(header, fr, group)
-                );
-                if (time && *time >= range.start && *time < range.end)
-                    refused.push_back(group);
-            }
-        if (refused.empty()) return 0;
-        fr = fr.keep([&](const std::uint32_t key) {
-            return std::ranges::find(refused, group_of(header, key)) == refused.end();
+    /// @returns true when a refused stored range of group holds time.
+    [[nodiscard]] bool
+    in_refused(const std::uint32_t group, const x::telem::Timestamp time) const {
+        return std::ranges::any_of(this->refused_ranges, [&](const auto &r) {
+            return r.first == group && time >= r.second.start && time < r.second.end;
         });
-        return refused.size();
+    }
+
+    /// @brief records err as the last refusal of a replay, and counts group of the
+    /// frame of the segment key that ends at end as refused, unless it already does.
+    void refuse_group(
+        const std::uint64_t key,
+        const std::uint64_t end,
+        const std::uint32_t group,
+        const x::errors::Error &err
+    ) {
+        const auto [it, added] = this->refused_ends.try_emplace({key, group}, end);
+        const bool counts = added || it->second < end;
+        if (counts) it->second = end;
+        this->note_refused(err, counts ? 1 : 0);
+    }
+
+    /// @brief removes from fr, the last frame that reader read, the channels of each
+    /// time group whose refused stored range holds the time of that group in fr, as
+    /// the Core refuses them too, and counts each group as refuse_group does.
+    void strip_refused(
+        const std::uint64_t key,
+        const spool::Reader &reader,
+        x::telem::Frame &fr
+    ) {
+        if (this->refused_ranges.empty()) return;
+        const auto &header = reader.header;
+        std::vector<std::uint32_t> refused;
+        for (const auto group: groups_of(header, fr)) {
+            const auto time = spool::first_timestamp(group_frame(header, fr, group));
+            if (time && this->in_refused(group, *time)) refused.push_back(group);
+        }
+        if (refused.empty()) return;
+        const auto last = this->refused_err;
+        for (const auto group: refused)
+            this->refuse_group(key, reader.offset(), group, last);
+        fr = fr.keep([&](const std::uint32_t channel) {
+            return std::ranges::find(refused, group_of(header, channel)) ==
+                   refused.end();
+        });
     }
 
     /// @brief skips the frames after fr, a frame of reader that the Core refused, that
@@ -1888,8 +1906,8 @@ class Forwarder {
     /// @brief sends fr, the frame of the split, one time group at a time with a
     /// commit after each, and moves the read offset of reader past fr once each group
     /// is done.
-    /// @returns SPILL_STORED once the Core refuses or holds a group, so the next writer
-    /// sends the rest, or the Core error that ends the replay.
+    /// @returns SPILL_STORED once the Core refuses a group, so the next writer or the
+    /// search of skip_held sends the rest, or the Core error that ends the replay.
     x::errors::Error send_split(
         ::driver::pipeline::Writer &writer,
         std::unique_ptr<spool::Reader> &reader,
@@ -1920,13 +1938,31 @@ class Forwarder {
                 this->dropped_total = this->drops.total();
                 continue;
             }
+            const bool overlap = err.matches(x::errors::OVERLAP);
+            if (overlap && this->read_times != nullptr) {
+                auto at = sent_of(fr, reader->offset());
+                if (!at.times.empty()) {
+                    // The Core can hold only a part of the group, so the search sends
+                    // what it lacks of each group that is not done.
+                    std::vector<Sent> sent;
+                    sent.push_back(std::move(at));
+                    return this->defer_held(
+                        std::move(reader),
+                        std::move(sent),
+                        true,
+                        key,
+                        err
+                    );
+                }
+            }
             const auto message = "segment " + std::to_string(key) + ": " +
                                  err.message();
-            if (refused(err) || err.matches(x::errors::OVERLAP)) {
-                // The Core holds a group that it refuses as an overlap.
+            if (refused(err) || overlap) {
+                // With no times to read, the Core holds a group that it refuses as an
+                // overlap.
                 done.insert(group);
                 if (refused(err)) {
-                    this->note_refused(err, 1);
+                    this->refuse_group(key, reader->offset(), group, err);
                     this->refuse_range(reader->header, fr, group);
                 }
                 reader.reset();
@@ -2307,18 +2343,16 @@ class Forwarder {
     }
 
     /// @returns what the Core stores at the times of sent, a replay of a segment with
-    /// header. None without read_times, or when a frame has no time to read.
+    /// header. None without read_times, or when the first frame has no time to read.
     /// SPILL_UNREAD past the drain deadline or when a read fails.
     std::pair<std::optional<spool::HeldTimes>, x::errors::Error>
     held_times(const spool::Header &header, const std::vector<Sent> &sent) {
-        if (this->read_times == nullptr || sent.empty())
+        if (this->read_times == nullptr || sent.empty() || sent.front().times.empty())
             return {std::nullopt, x::errors::NIL};
         std::vector<std::vector<spool::ChannelTime>> times;
         times.reserve(sent.size());
-        for (const auto &s: sent) {
-            if (s.times.empty()) return {std::nullopt, x::errors::NIL};
+        for (const auto &s: sent)
             times.push_back(s.times);
-        }
         auto [held, err] = spool::HeldTimes::read(
             times,
             [this, &header](const spool::ChannelBounds &bounds) {
@@ -2389,11 +2423,8 @@ class Forwarder {
         config.start = start;
         config.enable_auto_commit = false;
         if (!this->header) return config;
-        for (const auto &[channel, format]: formats_of(*this->header))
-            config.units.try_emplace(
-                channel,
-                synnax::channel::Unit{.key = format.second}
-            );
+        for (const auto &[channel, unit]: spool::units_of(*this->header))
+            config.units.try_emplace(channel, unit);
         return config;
     }
 
@@ -2435,7 +2466,9 @@ class Forwarder {
     /// @brief sends the samples that the Core lacks of the first frames of sent, a
     /// replay of the segment key, with one writer for the channels of a time group that
     /// lack the same ones, and drops and counts the frames with samples that the Core
-    /// refuses. Sends at most count frames, and stops after MAX_MISSING_BYTES of them.
+    /// refuses. Calls refuse_range for samples of one frame that the Core refuses alone
+    /// as not valid. Sends at most count frames, and stops after MAX_MISSING_BYTES of
+    /// them.
     /// @param ordered stops before a frame that another forwarder or the drainer has
     /// earlier spooled frames for. When that is the first one, the backlog waits for
     /// its turn.
@@ -2473,14 +2506,13 @@ class Forwarder {
                 this->wait_turn(key, *fr->channels, *at.start);
                 return {0, x::errors::Error(SPILL_STORED, refusal.message())};
             }
-            // The replay already counted the groups that the Core refused.
-            this->strip_refused(reader->header, *fr);
             if (this->split && this->split->key == key && this->split->end == at.end)
                 *fr = fr->keep([&](const std::uint32_t channel) {
                     return !this->split->done.contains(
                         group_of(reader->header, channel)
                     );
                 });
+            this->strip_refused(key, *reader, *fr);
             bytes += frame_bytes(*fr);
             frames.push_back(std::move(*fr));
         }
@@ -2494,6 +2526,9 @@ class Forwarder {
                 const spool::MissingRun &run,
                 const std::span<spool::MissingRun::Part> parts
             ) -> std::pair<bool, x::errors::Error> {
+                const auto group = group_of(reader->header, run.channels.front());
+                if (this->in_refused(group, parts.front().start))
+                    return {false, x::errors::NIL};
                 const auto w_err = this->write_run(run, parts);
                 if (!w_err) return {true, x::errors::NIL};
                 const bool is_held = w_err.matches(HELD);
@@ -2506,6 +2541,12 @@ class Forwarder {
                 }
                 if (refused(w_err) || w_err.matches(x::errors::OVERLAP)) {
                     cause = w_err;
+                    if (refused(w_err) && parts.size() == 1)
+                        this->refuse_range(
+                            reader->header,
+                            parts.front().samples,
+                            group
+                        );
                     return {false, x::errors::NIL};
                 }
                 return {false, w_err};
@@ -2581,11 +2622,11 @@ class Forwarder {
     /// Core stores, sends what it lacks of a refused first frame and of the frames
     /// after it that it stores in part, and moves the read offset past them. A failed
     /// read, or one past the drain deadline, changes nothing, so the next reopen reads
-    /// again after a backoff. Without read_times, or for a frame with no time to
-    /// read, the Core holds a prefix of them and of the marked frames after them, such
-    /// as after a lost writer or a Driver restart. A binary search over writer opens
-    /// finds the first frame that it does not hold, and the read offset moves before
-    /// it, so the next writer starts there. Without timestamps, past the drain
+    /// again after a backoff. Without read_times, or for a first frame with no time
+    /// to read, the Core holds a prefix of them and of the marked frames after them,
+    /// such as after a lost writer or a Driver restart. A binary search over writer
+    /// opens finds the first frame that it does not hold, and the read offset moves
+    /// before it, so the next writer starts there. Without timestamps, past the drain
     /// deadline, after an open error, or when the search finds no held frame, the
     /// next writer commits each marked frame alone.
     /// @param marked true when sent is one frame that an earlier writer sent.
@@ -2908,15 +2949,10 @@ class Forwarder {
                     sent.clear();
                     continue;
                 }
-                if (fr && !this->refused_ranges.empty())
-                    if (const auto stripped = this->strip_refused(
-                            reader->header,
-                            *fr
-                        )) {
-                        const auto refusal = this->refused_err;
-                        this->note_refused(refusal, stripped);
-                        if (fr->empty()) continue;
-                    }
+                if (fr && !fr->empty()) {
+                    this->strip_refused(key, *reader, *fr);
+                    if (fr->empty()) continue;
+                }
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
                         if (w_err.matches(HELD)) {
@@ -3212,6 +3248,9 @@ class Forwarder {
         this->backlog_map.clear();
         this->regroup = false;
         this->refused_ranges.clear();
+        std::erase_if(this->refused_ends, [this](const auto &r) {
+            return !this->spool->is_closed(r.first.first);
+        });
         this->end_hold();
         this->end_turn_wait();
         this->drainer_expired = false;

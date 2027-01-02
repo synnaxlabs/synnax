@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/handle"
@@ -130,7 +131,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Certificate](
 			"search",
 			func(e *Certificate) []string {
-				return []string{string(e.Base().Handle), e.Base().Name}
+				return []string{string(e.Base().Handle), string(e.Base().Name)}
 			},
 		),
 		sibling:       group.NewNameIndex(tableName, siblingOf),
@@ -234,7 +235,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Certificate] {
@@ -312,7 +313,7 @@ func MatchHandles(vals ...handle.Handle) Filter {
 // MatchNames returns a filter for
 // certificates whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Certificate] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {

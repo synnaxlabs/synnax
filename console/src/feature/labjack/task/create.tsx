@@ -43,7 +43,7 @@ const createFirstWriteChannel = (): WriteChannel => ({
   key: id.create(),
 });
 
-const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
+export const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
   deviceKey,
   config,
 }) => {
@@ -66,7 +66,7 @@ export const ReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateRead,
 };
 
-const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
+export const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
   deviceKey,
   config,
 }) => {
