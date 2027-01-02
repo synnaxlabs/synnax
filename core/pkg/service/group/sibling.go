@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -133,31 +133,27 @@ func clashText(clash gorp.UniqueError, s Sibling, where string) string {
 	return holderKind(clash) + what + s.Name + " already exists" + where
 }
 
-// NameProject returns err, an error of SiblingError for a global name that a project
-// holds, with the name of the project in its text. name returns that name, or false to
-// leave the text as it is. NameProject returns any other error unchanged, and calls
-// name for none.
+// NameProject returns err with the name of the project in the text of each error of
+// SiblingError in it for a global name that a project holds. It keeps the text around
+// each one. name returns that name, or false to leave the text as it is. NameProject
+// returns any other error unchanged, and calls name for none.
 func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
-	var (
-		clash gorp.UniqueError
-		path  validate.PathError
-	)
-	if !errors.As(err, &clash) || !errors.As(err, &path) {
-		return err
-	}
-	s, ok := clash.Value.(Sibling)
-	held, _ := clash.Held.(Sibling)
-	if !ok || s.Project != uuid.Nil() || held.Project == uuid.Nil() {
-		return err
-	}
-	project, ok := name(held.Project)
-	if !ok {
-		return err
-	}
-	// With err as the cause, an errors.Codec sends the path error in it in place of the
-	// new text.
-	path.Err = siblingText(path.Err, clash, s, " in the project "+project)
-	return path
+	return validate.Replace(err, func(err error) (error, bool) {
+		clash, ok := errors.AsType[gorp.UniqueError](err)
+		if !ok {
+			return nil, false
+		}
+		s, ok := clash.Value.(Sibling)
+		held, _ := clash.Held.(Sibling)
+		if !ok || s.Project != uuid.Nil() || held.Project == uuid.Nil() {
+			return nil, false
+		}
+		project, ok := name(held.Project)
+		if !ok {
+			return nil, false
+		}
+		return siblingText(err, clash, s, " in the project "+project), true
+	})
 }
 
 // vowelTypes holds the types whose words take "an".

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -145,29 +145,6 @@ var _ = Describe("Dashed name upgrade", func() {
 		Entry("in a folder", folder("plant")),
 	)
 
-	// importText imports a v0.62 file of the Arc type t named name that holds raw.
-	importText := func(
-		ctx context.Context,
-		n testutil.Node,
-		l *service.Layer,
-		t, name, raw string,
-	) arc.Key {
-		GinkgoHelper()
-		env := imex.Envelope{Version: 4, Type: t, Name: name}
-		Expect(env.Encode(map[string]any{
-			"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
-		})).To(Succeed())
-		var id resource.ID
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
-				Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
-				Allows: func(access.Action, resource.ID) bool { return true },
-			})
-			return err
-		})).To(Succeed())
-		return MustSucceed(uuid.Parse(id.Key))
-	}
-
 	It(
 		"Should write the new handle of a dashed name in an imported v0.62 Arc file",
 		func(
@@ -176,7 +153,7 @@ var _ = Describe("Dashed name upgrade", func() {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(ctx, n, []string{"pt-01"}, func([]channelv1.Channel) {})
 			l := open(ctx, n)
-			key := importText(ctx, n, l, "arc", "dashed", "x := pt-01 * 2")
+			key := importArcText(ctx, n, l, "arc", "dashed", "x := pt-01 * 2")
 			Expect(sourceOf(ctx, n, key)).To(Equal("x := 'pt_01' * 2"))
 			Expect(readsOf(ctx, l, key)).To(ConsistOf(stored[0].Key()))
 		},
@@ -186,11 +163,11 @@ var _ = Describe("Dashed name upgrade", func() {
 		"module file imported before it", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		l := open(ctx, n)
-		module := importText(
+		module := importArcText(
 			ctx, n, l, "arc-module", "lib",
 			"export func my-fn() f64 {\n    return 1.0\n}",
 		)
-		automation := importText(
+		automation := importArcText(
 			ctx, n, l, "arc", "uses lib", "import lib\nx := lib.my-fn()",
 		)
 		Expect(sourceOf(ctx, n, module)).
@@ -218,3 +195,26 @@ var _ = Describe("Dashed name upgrade", func() {
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 })
+
+// importArcText imports a v0.62 file of the Arc type t named name that holds raw.
+func importArcText(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	t, name, raw string,
+) arc.Key {
+	GinkgoHelper()
+	env := imex.Envelope{Version: 4, Type: t, Name: name}
+	Expect(env.Encode(map[string]any{
+		"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
+	})).To(Succeed())
+	var id resource.ID
+	Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
+			Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
+			Allows: func(access.Action, resource.ID) bool { return true },
+		})
+		return err
+	})).To(Succeed())
+	return MustSucceed(uuid.Parse(id.Key))
+}

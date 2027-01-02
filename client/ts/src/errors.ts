@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -100,24 +100,55 @@ export const sizeChecked = async <T>(
   }
 };
 
+/** What the Core sent around a {@link PathError}. */
+export interface PathErrorContext {
+  /** The text before the path, such as the name of a file. */
+  prefix?: string;
+  /** The other errors that the Core sent with this one. */
+  others?: Error[];
+}
+
 export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
   readonly error: Error;
+  /** The text before the path, such as the name of a file, or an empty string. */
+  readonly prefix: string;
+  /** The other errors that the Core sent with this one, each a line of the message. */
+  readonly others: Error[];
   static readonly encodedSchema = z.object({
     path: z.string().array(),
     error: errors.payloadZ,
+    prefix: z.string().optional(),
+    others: errors.payloadZ.array().optional(),
   });
 
-  constructor(path: string | string[], error: Error) {
+  constructor(
+    path: string | string[],
+    error: Error,
+    { prefix = "", others = [] }: PathErrorContext = {},
+  ) {
     const arrPath = array.toArray(path);
-    super(`${arrPath.join(".")}: ${error.message}`);
+    const message = `${arrPath.join(".")}: ${error.message}`;
+    super(
+      [
+        prefix.length > 0 ? `${prefix}: ${message}` : message,
+        ...others.map((e) => e.message),
+      ].join("\n"),
+    );
     this.path = arrPath.flatMap((p) => p.split("."));
     this.error = error;
+    this.prefix = prefix;
+    this.others = others;
   }
 
   static decode(payload: errors.Payload): PathError {
-    const decoded = PathError.encodedSchema.parse(JSON.parse(payload.data));
-    return new PathError(decoded.path, errors.decode(decoded.error) as Error);
+    const { path, error, prefix, others } = PathError.encodedSchema.parse(
+      JSON.parse(payload.data),
+    );
+    return new PathError(path, errors.decode(error) as Error, {
+      prefix,
+      others: others?.map((e) => errors.decode(e) as Error),
+    });
   }
 
   static override matchExact(e: unknown): e is PathError {
@@ -591,10 +622,15 @@ const decode = (payload: errors.Payload): Error | null => {
 const encode: errors.Encoder = (error) => {
   if (!error.type.startsWith(SynnaxError.TYPE)) return null;
   if (PathError.matchExact(error)) {
-    const { path, error: cause } = error;
+    const { path, error: cause, prefix, others } = error;
     return {
       type: PathError.TYPE,
-      data: JSON.stringify({ path, error: errors.encode(cause) }),
+      data: JSON.stringify({
+        path,
+        error: errors.encode(cause),
+        prefix: prefix.length > 0 ? prefix : undefined,
+        others: others.length > 0 ? others.map((e) => errors.encode(e)) : undefined,
+      }),
     };
   }
   if (error instanceof PlanChangedError)
