@@ -43,13 +43,14 @@ export const useEntry = ({
   loading,
   channel,
   enumeration,
-  units,
+  units = "",
   stalenessTimeout,
 }: UseEntryProps): UseEntryReturn => {
   const { states, loading: statesLoading } = Options.use(enumeration);
   const { key, unmatched, stale, received } = StateIndicator.use({
     aetherKey,
-    source: telem.streamChannelValue({ channel, units, shortest: true }),
+    // A float32 finds its entry as it is, so only a conversion has digits to drop.
+    source: telem.streamChannelValue({ channel, units, shortest: units !== "" }),
     options: states,
     stalenessTimeout,
   });

@@ -876,26 +876,24 @@ describe("Cell.Select", () => {
     await expect.poll(() => textOf("field")).toBe("Slow");
   });
 
-  it("should send and show an option in its own unit for a channel in another", async () => {
-    const [stateChannel, commandChannel] = await createChannels(2, "bar");
+  // 50 psi is 3.44737865 bar. A person can type more digits than a float32 keeps.
+  it.each([
+    ["in its own unit for a channel in another", "bar", "psi", 50, 3.44737865],
+    ["of ten digits for a channel with no unit", "", "", 3.141592654, 3.141592654],
+  ])("should send and show an option %s", async (_, unit, units, entry, sample) => {
+    const [stateChannel, commandChannel] = await createChannels(2, unit);
     const { key } = await createEnumeration(client, [
       createEntry("Low", 20),
-      createEntry("High", 50),
+      createEntry("High", entry),
     ]);
     const s = await setup(
-      {
-        variant: "select",
-        stateChannel,
-        commandChannel,
-        enumeration: key,
-        units: "psi",
-      },
-      { client, factory: TelemTest.createBarFactory(50) },
+      { variant: "select", stateChannel, commandChannel, enumeration: key, units },
+      { client, factory: TelemTest.createFloat32Factory(sample, unit) },
     );
     const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
     await expect.poll(() => textOf("control-state")).toBe("High");
     await expect.poll(() => textOf("field")).toBe("High");
-    expect(s.commandUnits()).toBe("psi");
+    expect(s.commandUnits()).toBe(units);
   });
 
   it.each([

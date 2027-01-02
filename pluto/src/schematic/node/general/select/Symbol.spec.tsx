@@ -141,7 +141,8 @@ describe("Select.Symbol with a live state", () => {
       core.advance(TimeSpan.SECOND);
       const [sample] = core.readLatest([key], 1).get(key).series;
       const { key: enumeration } = await createEnumeration(client, [
-        createEntry("Primed", Number(sample.asString(-1))),
+        // A person can type more digits than a float32 keeps.
+        createEntry("Primed", Number(Number(sample.at(-1)).toPrecision(10))),
       ]);
       const FeedWrapper = await createAsyncSynnaxWrapper({
         client,
@@ -190,7 +191,9 @@ describe("Select.Symbol with a live state", () => {
   it("should show the option of its own unit for channels in another", async () => {
     const { key: commandChannel } = await newVirtualChannel(client);
     const { key: stateChannel } = await newVirtualChannel(client);
-    const { getAllByText } = await renderPressure(TelemTest.createBarFactory(50), {
+    // The channels hold 50 psi in bar.
+    const factory = TelemTest.createFloat32Factory(3.44737865, "bar");
+    const { getAllByText } = await renderPressure(factory, {
       commandChannel,
       stateChannel,
       units: "psi",

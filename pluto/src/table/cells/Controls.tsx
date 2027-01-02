@@ -196,7 +196,7 @@ interface UseSettableProps extends UseCommandProps {
 
 // Registers the command of a cell that follows the value it sends.
 const useSettable = (variant: Variant, props: UseSettableProps): UseSettableReturn => {
-  const { cellKey, commandChannel, units } = props;
+  const { cellKey, commandChannel, units = "" } = props;
   const command = useCommand(variant, props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
@@ -204,7 +204,8 @@ const useSettable = (variant: Variant, props: UseSettableProps): UseSettableRetu
     source: telem.streamChannelValue({
       channel: commandChannel,
       units,
-      shortest: true,
+      // A setpoint shows the number, and a conversion adds digits that no entry has.
+      shortest: variant === "setpoint" || units !== "",
     }),
   });
   return { ...command, value, send: command.guard(set) };

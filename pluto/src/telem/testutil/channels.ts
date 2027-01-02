@@ -15,7 +15,6 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
-  unit,
 } from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
@@ -31,16 +30,15 @@ const CHANNEL_POINTS_TYPE = telem.channelPoints({
   aggregation: "average",
 }).type;
 
-/** @returns a factory that reads psi, recorded in bar as float32, on each channel. */
-export const createBarFactory = (psi: number): telem.Factory => {
+/** @returns a factory that reads value, recorded in unit as float32, on each channel. */
+export const createFloat32Factory = (value: number, unit: string): telem.Factory => {
   const now = TimeStamp.now();
   const start = now.sub(TimeSpan.SECOND);
   const core = new SyntheticCore({ rate: Rate.hz(10), start, now });
   const [{ key: channel }] = core.data;
-  core.setUnit(channel, "bar");
+  core.setUnit(channel, unit);
   const [newest] = core.readLatest([channel], 1).get(channel).series;
-  const bar = unit.Conversion.between("psi", "bar")?.value(psi) ?? NaN;
-  core.rewrite(channel, TimeRange.MAX, bar - Number(newest.at(-1)));
+  core.rewrite(channel, TimeRange.MAX, value - Number(newest.at(-1)));
   const remote = telemTest.createRemoteFactory(core);
   return {
     type: remote.type,

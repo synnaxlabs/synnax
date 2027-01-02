@@ -51,7 +51,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   const source = telem.streamChannelValue({
     channel: commandChannel,
     units: unit,
-    shortest: true,
+    shortest: unit !== "",
   });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const {
