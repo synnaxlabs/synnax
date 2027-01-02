@@ -66,7 +66,7 @@ var _ = Describe("Reporter", func() {
 		Eventually(raised).WithArguments(ctx, "storage_fault/other").Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Storage fault"),
-			HaveField("Description", "disk failed a write"),
+			HaveField("Description", "Disk failed a write."),
 		))
 	})
 
@@ -78,7 +78,7 @@ var _ = Describe("Reporter", func() {
 			reporter.Handle(errors.Wrapf(cesium.ErrDeletesDamaged, "try %d", i))
 		}
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
-			Should(HaveField("Description", ContainSubstring("try 99")))
+			Should(HaveField("Description", ContainSubstring("Try 99")))
 		var found []status.Status[any]
 		Expect(store.statuses.NewRetrieve[any]().
 			Entries(&found).
@@ -146,7 +146,7 @@ var _ = Describe("Reporter", func() {
 			To(HaveField("Message", "From an earlier run"))
 		reporter.Handle(errors.Wrap(cesium.ErrDeletesDamaged, "later in the run"))
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
-			Should(HaveField("Description", ContainSubstring("later in the run")))
+			Should(HaveField("Description", ContainSubstring("Later in the run")))
 		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
 		reporter.Clear(cesium.ErrCheckpointFailed)
 		Eventually(func() error {
@@ -260,7 +260,7 @@ var _ = Describe("Reporter", func() {
 		Eventually(raised).WithArguments(ctx, "storage_fault/checkpoint").
 			Should(HaveField("Message", "Checkpointing stopped"))
 		Expect(raised(ctx, "storage_fault/other")).
-			To(HaveField("Description", "disk failed a write"))
+			To(HaveField("Description", "Disk failed a write."))
 	})
 
 	It("Should delete a cleared status at a later pass when the delete failed", func(
@@ -328,7 +328,7 @@ var _ = Describe("Reporter", func() {
 			errors.Mark(errors.New("disk failed"), cesium.ErrRemoveFailed),
 			"storage_fault/remove",
 			"Failed to delete the data of deleted channels",
-			Equal("disk failed"),
+			Equal("Disk failed."),
 		),
 		Entry(
 			"a failed clean of files that hold no data",
@@ -420,7 +420,7 @@ var _ = Describe("Reporter", func() {
 			errors.New("disk failed a write"),
 			"storage_fault/other",
 			"Storage fault",
-			Equal("disk failed a write"),
+			Equal("Disk failed a write."),
 		),
 	)
 

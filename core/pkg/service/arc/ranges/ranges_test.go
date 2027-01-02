@@ -454,7 +454,7 @@ var _ = Describe("createNode.Next", func() {
 		Expect(calls).To(HaveLen(1))
 		Expect(calls[0].message).To(Equal("Failed to create range"))
 		Expect(calls[0].description).To(Equal(
-			"parent: range " + missing + " does not exist",
+			"Parent: range " + missing + " does not exist.",
 		))
 	})
 

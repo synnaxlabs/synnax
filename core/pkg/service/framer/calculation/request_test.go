@@ -550,7 +550,7 @@ var _ = Describe("Request", func() {
 				save(ctx, r.calc, "return %s * 3", r.base)
 				Eventually(storedStatus).WithArguments(ctx, r.calc).Should(SatisfyAll(
 					HaveField("Message", "Failed to request calculation"),
-					HaveField("Description", HaveSuffix("compile failed again")),
+					HaveField("Description", HaveSuffix("compile failed again.")),
 				))
 				r.svc.fail(nil)
 				save(ctx, r.calc, "return %s * 4", r.base)

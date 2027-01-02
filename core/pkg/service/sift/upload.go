@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -508,7 +509,7 @@ func (u *uploader) finish(
 	case err != nil:
 		s.Variant = status.VariantError
 		s.Message = "Failed to upload to Sift"
-		s.Description = task.ErrorText(err)
+		s.Description = stringer.Sentences(task.ErrorText(err))
 	default:
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"
@@ -548,7 +549,7 @@ func (u *uploader) open(
 	retrying := func(ctx context.Context, err error) {
 		s.Variant = status.VariantWarning
 		s.Message = "Retrying upload to Sift"
-		s.Description = err.Error()
+		s.Description = stringer.Sentences(err.Error())
 		u.write(ctx, s)
 	}
 	e, err := ingest.New(ctx, ingest.Config{

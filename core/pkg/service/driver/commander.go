@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -256,7 +257,8 @@ func (c *Commander) answer(ctx context.Context, res result) {
 		variant, message, description = status.VariantError, f.Message, f.Description
 	case err != nil:
 		variant = status.VariantError
-		message, description = failureMessage(cmd.Type), task.ErrorText(err)
+		message = failureMessage(cmd.Type)
+		description = stringer.Sentences(task.ErrorText(err))
 	}
 	if rErr := c.cfg.Status.Reply(
 		ctx, cmd.Key, variant, message, description, data,

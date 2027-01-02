@@ -475,8 +475,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 			expectStored(ctx, data, 1, 3)
 			node.data("", past(2))
 			expectWarning(ctx, t, Equal(
-				"rejected a historical value of tag plant/line1/temperature: "+
-					"its timestamp is not inside an outage",
+				"Rejected a historical value of tag plant/line1/temperature: "+
+					"its timestamp is not inside an outage.",
 			))
 			Expect(stored(ctx, data)).
 				To(MatchSeriesData(telem.NewSeriesV(1.0, 3.0)))
@@ -487,8 +487,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.birth()
 			node.data("", past(2))
 			expectWarning(ctx, t, Equal(
-				"rejected a historical value of tag plant/line1/temperature: "+
-					"its timestamp is not inside an outage",
+				"Rejected a historical value of tag plant/line1/temperature: "+
+					"its timestamp is not inside an outage.",
 			))
 			Expect(stored(ctx, data)).To(MatchSeriesData(telem.NewSeriesV(1.0)))
 		})
@@ -515,8 +515,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.data("", past(3), past(4))
 			expectStored(ctx, data, 1, 2, 3, 4, 5)
 			expectWarning(ctx, t, Equal(
-				"rejected a historical value of tag plant/line1/temperature: "+
-					"its timestamp is not inside an outage",
+				"Rejected a historical value of tag plant/line1/temperature: "+
+					"its timestamp is not inside an outage.",
 			))
 		})
 
@@ -705,7 +705,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Expect(stored(ctx, data[0]).Len()).To(BeEquivalentTo(1))
 				Eventually(func() task.Status { return taskStatus(ctx, t) }).
 					Should(HaveField("Description", ContainSubstring(
-						"dropped historical values",
+						"Dropped historical values",
 					)))
 			},
 		)
@@ -747,7 +747,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.data("", past(2))
 			expectWarning(ctx, t, And(
 				ContainSubstring(
-					"failed to write historical values of tag plant/line1/temperature",
+					"Failed to write historical values of tag plant/line1/temperature",
 				),
 				ContainSubstring("overlaps with existing data"),
 			))
@@ -891,7 +891,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 						HaveField("Message", Equal("Failed to read some data")),
 						HaveField(
 							"Description",
-							Equal("edge node plant/line1 is offline"),
+							Equal("Edge node plant/line1 is offline."),
 						),
 					))
 			},
@@ -913,7 +913,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				HaveField("Message", Equal("Failed to read some data")),
 				HaveField(
 					"Description",
-					ContainSubstring("edge node plant/line1 is offline"),
+					ContainSubstring("Edge node plant/line1 is offline"),
 				),
 			))
 			node.birth()
@@ -935,7 +935,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				HaveField("Message", Equal("Failed to read some data")),
 				HaveField(
 					"Description",
-					ContainSubstring("device plant/line1/pump is offline"),
+					ContainSubstring("Device plant/line1/pump is offline"),
 				),
 			))
 			node.birth()
@@ -959,7 +959,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					HaveField("Message", Equal("Failed to read some data")),
 					HaveField(
 						"Description",
-						ContainSubstring("edge node plant/line1 is offline"),
+						ContainSubstring("Edge node plant/line1 is offline"),
 					),
 				))
 		})
@@ -976,7 +976,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					HaveField("Message", Equal("Failed to read some data")),
 					HaveField(
 						"Description",
-						Equal("device plant/line1/pump is offline"),
+						Equal("Device plant/line1/pump is offline."),
 					),
 				))
 		})
@@ -1003,7 +1003,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 						HaveField("Message", Equal("Failed to read some data")),
 						HaveField(
 							"Description",
-							Equal("device plant/line1/pump is offline"),
+							Equal("Device plant/line1/pump is offline."),
 						),
 					))
 			},
@@ -1020,7 +1020,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", Equal("Failed to read some data")),
 					HaveField("Description", ContainSubstring(
-						"tag plant/line1/temperature is not in the birth of its edge "+
+						"Tag plant/line1/temperature is not in the birth of its edge "+
 							"node plant/line1",
 					)),
 				))
@@ -1097,7 +1097,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", Equal("Failed to read some data")),
 				HaveField("Description", ContainSubstring(
-					"rejected a raw reading of tag plant/line1/temperature",
+					"Rejected a raw reading of tag plant/line1/temperature",
 				)),
 			))
 			Expect(stored(ctx, chs[0]).Len()).To(BeZero())
@@ -1114,7 +1114,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", Equal("Failed to read some data")),
 					HaveField("Description", ContainSubstring(
-						"rejected a value of tag plant/line1/mode",
+						"Rejected a value of tag plant/line1/mode",
 					)),
 				))
 			},

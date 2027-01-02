@@ -59,6 +59,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero"
 	"go.uber.org/zap"
@@ -862,9 +863,12 @@ func (t *impl) exit(run int, e program.Exit) {
 	t.setStatus(ctx, variant, false, message, description)
 }
 
-// describe returns the text of err for a status, with the channels of err named.
+// describe returns err as one sentence per line for a status, with the channels of err
+// named.
 func (t *impl) describe(ctx context.Context, err error) string {
-	return task.ErrorText(t.factoryCfg.Channel.NameErrors(ctx, err, nil))
+	return stringer.Sentences(
+		task.ErrorText(t.factoryCfg.Channel.NameErrors(ctx, err, nil)),
+	)
 }
 
 func (t *impl) reporter() taskreporter.Reporter {

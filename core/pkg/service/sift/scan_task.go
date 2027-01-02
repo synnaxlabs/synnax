@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -106,7 +107,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, driver.Failure{
 				Message:     "Failed to upload to Sift",
-				Description: err.Error(),
+				Description: stringer.Sentences(err.Error()),
 			}
 		}
 		return msgpack.NewEncodedJSON(uploadResult{Status: key})

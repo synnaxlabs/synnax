@@ -13,6 +13,7 @@ package calculation
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -21,11 +22,13 @@ import (
 // named name, when its expression fails to compile.
 func StatusFromError(key Key, name string, err error) *Status {
 	return &Status{
-		Owner:       new(ResourceID(key)),
-		Name:        name,
-		Variant:     status.VariantError,
-		Message:     "Failed to compile calculation",
-		Description: errors.MessageWithout(err, validate.ErrValidation),
-		Time:        telem.Now(),
+		Owner:   new(ResourceID(key)),
+		Name:    name,
+		Variant: status.VariantError,
+		Message: "Failed to compile calculation",
+		Description: stringer.Sentences(
+			errors.MessageWithout(err, validate.ErrValidation),
+		),
+		Time: telem.Now(),
 	}
 }

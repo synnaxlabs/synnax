@@ -351,7 +351,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
-					g.Expect(stat.Description).To(Equal("broker is not connected"))
+					g.Expect(stat.Description).To(Equal("Broker is not connected."))
 				}, 5*time.Second).Should(Succeed())
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,

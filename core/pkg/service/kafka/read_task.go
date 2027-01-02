@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -583,8 +584,8 @@ func (t *readTask) consume(ctx context.Context) error {
 			t.disconnected = true
 			t.Report(ctx, "", driver.Warning{
 				Message: "Lost connection to cluster",
-				Description: transient.Error() +
-					". The task retries until the cluster is reachable.",
+				Description: stringer.Sentences(transient.Error()) +
+					" The task retries until the cluster is reachable.",
 			}.Degraded())
 		}
 		// The skip report of the batch replaces the connection warning.

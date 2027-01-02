@@ -36,7 +36,7 @@ var _ = Describe("Status", func() {
 			Expect(st.Name).To(Equal("my_channel"))
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Failed to compile calculation"))
-			Expect(st.Description).To(Equal("unexpected token"))
+			Expect(st.Description).To(Equal("Unexpected token."))
 			Expect(st.Time).To(BeNumerically(">=", before))
 			Expect(st.Time).To(BeNumerically("<=", telem.Now()))
 		})

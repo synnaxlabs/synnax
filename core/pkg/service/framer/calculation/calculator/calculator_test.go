@@ -1358,7 +1358,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(reported).To(ConsistOf(And(
 				HaveField("Message", "Failed to run calculation"),
 				HaveField(
-					"Description", "input 0 steps its alignment by 2, not 1",
+					"Description", "Input 0 steps its alignment by 2, not 1.",
 				),
 			)))
 		})

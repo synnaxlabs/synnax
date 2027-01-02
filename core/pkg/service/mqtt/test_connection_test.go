@@ -161,7 +161,7 @@ var _ = Describe("Connection test", func() {
 		key := createPassword(ctx, "valve-7")
 		stat := testWith(ctx, newDraft(broker.port, withPassword(key)))
 		Expect(stat.Variant).To(Equal(status.VariantError))
-		Expect(stat.Description).To(ContainSubstring("grant does not hold secret"))
+		Expect(stat.Description).To(ContainSubstring("Grant does not hold secret"))
 		Expect(broker.connectedIDs()).To(BeEmpty())
 	})
 
@@ -185,7 +185,7 @@ var _ = Describe("Connection test", func() {
 		}))
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Description).
-			To(ContainSubstring("grant does not hold client certificate"))
+			To(ContainSubstring("Grant does not hold client certificate"))
 	})
 
 	It("Should fail for a server that does not use TLS", func(ctx SpecContext) {

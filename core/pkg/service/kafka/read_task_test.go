@@ -743,7 +743,7 @@ var _ = Describe("Read task", func() {
 			stat := taskStatus(ctx, r.task)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to stop task"))
-			Expect(stat.Description).To(ContainSubstring("task panicked: logger broke"))
+			Expect(stat.Description).To(ContainSubstring("Task panicked: logger broke"))
 		})
 
 		It("Should scale the records that it streams and the ones it stores later",
@@ -1201,7 +1201,7 @@ var _ = Describe("Read task", func() {
 					"Message", "Failed to save records from the time of the full disk",
 				),
 				HaveField("Description", fmt.Sprintf(
-					"secret %q is a file, so rack %d reads it from its own secrets "+
+					"Secret %q is a file, so rack %d reads it from its own secrets "+
 						"folder. The task tries again.",
 					password.Base().Name,
 					rackSvc.EmbeddedKey,
@@ -1253,7 +1253,7 @@ var _ = Describe("Read task", func() {
 					"Message", "Failed to save records from the time of the full disk",
 				),
 				HaveField("Description", And(
-					ContainSubstring("listing the oldest record of "+r.topic+"/0"),
+					ContainSubstring("Listing the oldest record of "+r.topic+"/0"),
 					HaveSuffix(". The task tries again."),
 				)),
 				HaveField("Details.Running", true),
@@ -1975,7 +1975,7 @@ var _ = Describe("Read task", func() {
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
 				g.Expect(stat.Message).To(Equal("Failed to run task"))
-				g.Expect(stat.Description).To(Equal("consuming " + topic +
+				g.Expect(stat.Description).To(Equal("Consuming " + topic +
 					": unable to join group session: GROUP_AUTHORIZATION_FAILED: Not " +
 					"authorized to access group: Group authorization failed."))
 			}).WithTimeout(15 * time.Second).Should(Succeed())

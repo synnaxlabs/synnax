@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -404,7 +405,7 @@ func (t *resourceScan[K, R, P, D]) check(ctx context.Context, resources []R) []h
 				results[i] = health{
 					variant:     status.VariantWarning,
 					message:     t.cfg.UnreachableMessage,
-					description: task.ErrorText(err),
+					description: stringer.Sentences(task.ErrorText(err)),
 				}
 				return
 			}

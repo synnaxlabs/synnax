@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -491,12 +492,12 @@ func (r *Runner) ShowScaling(ctx context.Context, scaler *scale.Scaler) {
 }
 
 // describe returns the text of err for a status: the description of a Failure, or err
-// with its channels named.
+// as one sentence per line with its channels named.
 func (r *Runner) describe(ctx context.Context, err error) string {
 	if f, ok := errors.AsType[Failure](err); ok {
 		return f.Description
 	}
-	return task.ErrorText(r.cfg.Channel.NameErrors(ctx, err, nil))
+	return stringer.Sentences(task.ErrorText(r.cfg.Channel.NameErrors(ctx, err, nil)))
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays

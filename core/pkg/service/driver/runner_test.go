@@ -147,7 +147,7 @@ var _ = Describe("Runner", func() {
 			Eventually(func(g Gomega) {
 				stat := retrieve(ctx)
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
-				g.Expect(stat.Description).To(HavePrefix("task panicked"))
+				g.Expect(stat.Description).To(HavePrefix("Task panicked"))
 			}).Should(Succeed())
 		}
 
@@ -450,7 +450,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal("port is in use"))
+				Expect(stat.Description).To(Equal("Port is in use."))
 				Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
@@ -505,7 +505,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
 				g.Expect(stat.Message).To(Equal("Failed to run task"))
-				g.Expect(stat.Description).To(Equal("boom"))
+				g.Expect(stat.Description).To(Equal("Boom."))
 				g.Expect(stat.Details.Running).To(BeFalse())
 			}).Should(Succeed())
 		})
@@ -525,7 +525,8 @@ var _ = Describe("Runner", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
-					g.Expect(stat.Description).To(Equal("task panicked: decoder broke"))
+					g.Expect(stat.Description).
+						To(Equal("Task panicked: decoder broke."))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())
 				Expect(r.Start(ctx, "cmd-2")).To(Succeed())
@@ -648,7 +649,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Message).To(Equal("Failed to read data"))
-				Expect(stat.Description).To(Equal("flaky"))
+				Expect(stat.Description).To(Equal("Flaky."))
 				Expect(stat.Details.Running).To(BeTrue())
 				r.Report(ctx, "Failed to read data", nil)
 				stat = retrieve(ctx)
@@ -657,6 +658,17 @@ var _ = Describe("Runner", func() {
 				Expect(stat.Description).To(BeEmpty())
 			},
 		)
+
+		It("Should make a sentence of each joined error", func(ctx SpecContext) {
+			r := open(waitRun)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			r.Report(ctx, "Failed to read data", errors.Join(
+				errors.New("broker is down"), errors.New("disk is full"),
+			))
+			Expect(
+				retrieve(ctx).Description,
+			).To(Equal("Broker is down.\nDisk is full."))
+		})
 
 		It("Should warn with the text and data of a Warning, and restore the data",
 			func(ctx SpecContext) {
@@ -789,7 +801,7 @@ var _ = Describe("Runner", func() {
 				Err: errors.New("disk full"),
 			}
 		})
-		named := func() string { return fmt.Sprintf("channel %q: disk full", ch.Name) }
+		named := func() string { return fmt.Sprintf("Channel %q: disk full.", ch.Name) }
 
 		It("Should name the channel of an error that fails a start",
 			func(ctx SpecContext) {

@@ -659,7 +659,7 @@ var _ = Describe("Write task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
-					g.Expect(stat.Description).To(Equal("broker is not connected"))
+					g.Expect(stat.Description).To(Equal("Broker is not connected."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 5*time.Second).Should(Succeed())
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{

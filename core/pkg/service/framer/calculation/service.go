@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -272,11 +273,13 @@ func (s *Service) rejectDefinition(
 ) {
 	err = s.cfg.Channel.NameErrors(ctx, err, nil)
 	st := &Status{
-		Name:        ch.Name,
-		Variant:     status.VariantError,
-		Message:     message,
-		Description: errors.MessageWithout(err, validate.ErrValidation),
-		Time:        telem.Now(),
+		Name:    ch.Name,
+		Variant: status.VariantError,
+		Message: message,
+		Description: stringer.Sentences(
+			errors.MessageWithout(err, validate.ErrValidation),
+		),
+		Time: telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())
 	s.logStatusError(ch.Key(), s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st))

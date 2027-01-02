@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
@@ -191,7 +192,10 @@ func dispatchSet(
 ) status.Key {
 	key, multi, err := stat.SetByKeyOrName(ctx, keyOrName, message, variantStr)
 	if err != nil {
-		report(ctx, status.VariantWarning, setFailed, task.ErrorText(err))
+		report(
+			ctx, status.VariantWarning, setFailed,
+			stringer.Sentences(task.ErrorText(err)),
+		)
 		return ""
 	}
 	if multi {

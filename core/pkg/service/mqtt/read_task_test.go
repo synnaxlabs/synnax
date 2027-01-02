@@ -720,8 +720,8 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read some data"))
 					g.Expect(stat.Description).To(Equal(
-						"messages arrive faster than the task can write them, and " +
-							"the oldest are dropped",
+						"Messages arrive faster than the task can write them, and " +
+							"the oldest are dropped.",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
@@ -813,7 +813,7 @@ var _ = Describe("Read task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
-					g.Expect(stat.Description).To(Equal("broker is not connected"))
+					g.Expect(stat.Description).To(Equal("Broker is not connected."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 5*time.Second).Should(Succeed())
 				broker.refusing.Store(false)
@@ -853,7 +853,7 @@ var _ = Describe("Read task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
-					g.Expect(stat.Description).To(Equal("broker is not connected"))
+					g.Expect(stat.Description).To(Equal("Broker is not connected."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
 				broker.refusing.Store(false)
@@ -1063,11 +1063,11 @@ var _ = Describe("Read task", func() {
 			},
 			Entry(
 				"until the timeout",
-				200*time.Millisecond, time.Minute, "timed out waiting for the broker",
+				200*time.Millisecond, time.Minute, "Timed out waiting for the broker",
 			),
 			Entry(
 				"until the start is cancelled",
-				time.Minute, 200*time.Millisecond, "context deadline exceeded",
+				time.Minute, 200*time.Millisecond, "Context deadline exceeded",
 			),
 		)
 
@@ -1090,7 +1090,7 @@ var _ = Describe("Read task", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(ContainSubstring(
-					"the broker refused the subscription to plant/denied",
+					"The broker refused the subscription to plant/denied.",
 				))
 				Expect(stat.Details.Cmd).To(Equal("start"))
 			},
@@ -1109,7 +1109,7 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
 					g.Expect(stat.Description).To(Equal(
-						"the broker refused the subscription to plant/line9",
+						"The broker refused the subscription to plant/line9.",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 10*time.Second).Should(Succeed())

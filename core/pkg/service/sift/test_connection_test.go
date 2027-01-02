@@ -157,7 +157,7 @@ var _ = Describe("Connection test", func() {
 		key, other := createAPIKey(ctx, fakeKey), createAPIKey(ctx, fakeKey)
 		stat := testWith(ctx, newEnvironment(server.Address(), &key), other)
 		Expect(stat.Variant).To(Equal(status.VariantError))
-		Expect(stat.Description).To(ContainSubstring("grant does not hold secret"))
+		Expect(stat.Description).To(ContainSubstring("Grant does not hold secret"))
 	})
 
 	It("Should refuse an environment with no API key", func(ctx SpecContext) {
@@ -192,6 +192,6 @@ var _ = Describe("Connection test", func() {
 		stat := testWith(ctx, e, key)
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Description).
-			To(ContainSubstring("grant does not hold client certificate"))
+			To(ContainSubstring("Grant does not hold client certificate"))
 	})
 })

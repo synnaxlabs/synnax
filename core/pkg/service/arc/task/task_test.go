@@ -1506,8 +1506,8 @@ var _ = Describe("Task", func() {
 		// files of out returned, one line for each, which names out.
 		named := func(out channel.Channel) types.GomegaMatcher {
 			line := SatisfyAll(
-				HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
-				HaveSuffix(fstestutil.ErrFault.Error()),
+				HavePrefix(fmt.Sprintf("Channel %q: ", out.Name)),
+				HaveSuffix(fstestutil.ErrFault.Error()+"."),
 			)
 			return WithTransform(
 				func(d string) []string { return strings.Split(d, "\n") },
@@ -1587,8 +1587,8 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				stat, _ := stopWithFaults(ctx, logFaults)
 				Expect(stat.Description).To(SatisfyAll(
-					ContainSubstring("log append failed: %v", fstestutil.ErrFault),
-					Not(ContainSubstring("channel ")),
+					ContainSubstring("Log append failed: %v", fstestutil.ErrFault),
+					Not(MatchRegexp("(?i)channel ")),
 				))
 			},
 		)
@@ -1755,7 +1755,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(Equal(fmt.Sprintf(
-					"channel %q: %v",
+					"Channel %q: %v.",
 					out.Name,
 					cesium.ErrChannelNotFound,
 				)))
@@ -1830,7 +1830,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal(`unknown performance "unknown"`))
+				Expect(stat.Description).To(Equal(`Unknown performance "unknown".`))
 				Expect(stat.Details.Cmd).To(Equal("cmd-start"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
@@ -6254,7 +6254,7 @@ var _ = Describe("Task", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(HaveSuffix(
-					"needs a batch capacity of at least 16 bytes, but it is 8",
+					"needs a batch capacity of at least 16 bytes, but it is 8.",
 				))
 				Expect(stat.Details.Running).To(BeFalse())
 			},

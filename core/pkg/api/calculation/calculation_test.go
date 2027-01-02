@@ -138,7 +138,7 @@ var _ = Describe("Calculation", func() {
 			Expect(res.Calculations).To(ConsistOf(
 				SatisfyAll(
 					HaveField("Key", failed.Key),
-					HaveField("Status.Description", "bad expression"),
+					HaveField("Status.Description", "Bad expression."),
 				),
 				SatisfyAll(HaveField("Key", healthy.Key), HaveField("Status", BeNil())),
 			))

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -120,7 +121,8 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 	case err != nil && wait >= fillWarnAfter && !errors.Is(err, storage.ErrDiskFull):
 		err = f.live.factoryCfg.Channel.NameErrors(ctx, err, nil)
 		w.Message = "Failed to save records from the time of the full disk"
-		w.Description = task.ErrorText(err) + ". The task tries again."
+		w.Description = stringer.Sentences(task.ErrorText(err)) +
+			" The task tries again."
 	case f.deleted > 0 || f.late > 0:
 		w.Message = "Skipped records from the time of the full disk"
 		var causes []string

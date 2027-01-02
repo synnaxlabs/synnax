@@ -3798,7 +3798,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Task is not running"))
 					g.Expect(stat.Description).To(Equal(
-						"task type 'pagerduty_alert': task not handled by factory",
+						"Task type 'pagerduty_alert': task not handled by factory.",
 					))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())
@@ -3843,7 +3843,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-2"))
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Task is not running"))
-					g.Expect(stat.Description).To(Equal("device is not connected"))
+					g.Expect(stat.Description).To(Equal("Device is not connected."))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())
 			},
@@ -3956,7 +3956,7 @@ var _ = Describe("Driver", func() {
 				g.Expect(stat.Details.Cmd).To(Equal("cmd-fail"))
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
 				g.Expect(stat.Message).To(Equal("Failed to start task"))
-				g.Expect(stat.Description).To(Equal("execution failed"))
+				g.Expect(stat.Description).To(Equal("Execution failed."))
 				g.Expect(stat.Name).To(Equal(t.Name))
 				g.Expect(stat.Owner).To(HaveValue(Equal(t.ResourceID())))
 				g.Expect(stat.Details.Rack).To(Equal(t.Rack))
@@ -4087,11 +4087,11 @@ var _ = Describe("Driver", func() {
 					time.Second*2,
 				).Should(BeTrue())
 			},
-			Entry("with a string", "boom during exec", "boom during exec"),
+			Entry("with a string", "boom during exec", "Boom during exec."),
 			Entry(
 				"with an error",
 				errors.New("boom during exec"),
-				"task panicked: boom during exec",
+				"Task panicked: boom during exec.",
 			),
 		)
 

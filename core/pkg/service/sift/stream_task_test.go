@@ -874,7 +874,7 @@ var _ = Describe("Stream task", func() {
 				Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 					HaveField("Variant", status.VariantError),
 					HaveField("Message", "Failed to run task"),
-					HaveField("Description", "task panicked: clock broke"),
+					HaveField("Description", "Task panicked: clock broke."),
 					HaveField("Details.Running", false),
 				))
 			})
@@ -1081,7 +1081,7 @@ var _ = Describe("Stream task", func() {
 			To(MatchError(msg))
 		Expect(taskStatus(ctx, t)).To(SatisfyAll(
 			HaveField("Variant", status.VariantError),
-			HaveField("Description", msg),
+			HaveField("Description", msg+"."),
 		))
 		By("Leaving the start to the start command of a deploy")
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))

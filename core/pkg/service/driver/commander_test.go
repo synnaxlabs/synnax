@@ -214,8 +214,23 @@ var _ = Describe("Commander", func() {
 				stat := answer(ctx, run(ctx, c, "list"))
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to execute command"))
-				Expect(stat.Description).To(Equal("disk read failed"))
+				Expect(stat.Description).To(Equal("Disk read failed."))
 			})
+
+		It(
+			"Should answer joined errors with a sentence for each",
+			func(ctx SpecContext) {
+				c := open(
+					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+						return nil, errors.Join(
+							errors.New("topic is empty"), errors.New("broker is down"),
+						)
+					},
+				)
+				Expect(answer(ctx, run(ctx, c, "list")).Description).
+					To(Equal("Topic is empty.\nBroker is down."))
+			},
+		)
 
 		It("Should answer a command that exec does not support with an error",
 			func(ctx SpecContext) {
@@ -266,7 +281,7 @@ var _ = Describe("Commander", func() {
 					Expect(stat.Variant).To(Equal(status.VariantError))
 					Expect(stat.Message).To(Equal("Failed to execute command"))
 					Expect(stat.Description).
-						To(Equal("command panicked: decoder broke"))
+						To(Equal("Command panicked: decoder broke."))
 					Expect(exits.Codes()).To(BeEmpty())
 				})
 
@@ -280,7 +295,7 @@ var _ = Describe("Commander", func() {
 				func(ctx SpecContext) {
 					c := openGuarded(exits.Guard("linux"), panicExec(HardwareFault))
 					stat := answer(ctx, run(ctx, c, "panic"))
-					Expect(stat.Description).To(HavePrefix("command panicked"))
+					Expect(stat.Description).To(HavePrefix("Command panicked"))
 					Expect(exits.Codes()).To(BeEmpty())
 				})
 		})
@@ -390,7 +405,7 @@ var _ = Describe("Commander", func() {
 				defer cancel()
 				stat := answer(ctx, run(limited, c, "list"))
 				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Description).To(Equal("context deadline exceeded"))
+				Expect(stat.Description).To(Equal("Context deadline exceeded."))
 			})
 	})
 

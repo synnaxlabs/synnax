@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -219,7 +220,7 @@ func failure(addr string, err error) error {
 	default:
 		return driver.Failure{
 			Message:     "Sift rejected the request",
-			Description: st.Message() + ".",
+			Description: stringer.Sentence(st.Message()),
 		}
 	}
 }

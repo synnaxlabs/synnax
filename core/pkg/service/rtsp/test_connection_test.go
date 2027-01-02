@@ -176,7 +176,7 @@ var _ = Describe("Connection test", func() {
 			},
 		})
 		Expect(stat.Variant).To(Equal(status.VariantError))
-		Expect(stat.Description).To(ContainSubstring("grant does not hold secret"))
+		Expect(stat.Description).To(ContainSubstring("Grant does not hold secret"))
 	})
 
 	It("Should refuse a client certificate that no grant holds", func(
@@ -199,7 +199,7 @@ var _ = Describe("Connection test", func() {
 		}))
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Description).
-			To(ContainSubstring("grant does not hold client certificate"))
+			To(ContainSubstring("Grant does not hold client certificate"))
 	})
 
 	It("Should refuse a camera with no host", func(ctx SpecContext) {

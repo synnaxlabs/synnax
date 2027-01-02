@@ -369,7 +369,7 @@ func build(err error) status.Status[any] {
 		Key:         otherKey,
 		Variant:     status.VariantError,
 		Message:     "Storage fault",
-		Description: err.Error(),
+		Description: stringer.Sentences(err.Error()),
 		Time:        telem.Now(),
 	}
 	if repaired, ok := errors.AsType[storage.RepairedError](err); ok {

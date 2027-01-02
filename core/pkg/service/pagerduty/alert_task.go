@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -269,7 +270,9 @@ func (t *alertTask) sendEvent(
 			zap.Any("event", event),
 			zap.Error(err),
 		)
-		t.ReportError(ctx, "Failed to send PagerDuty event", err.Error())
+		t.ReportError(
+			ctx, "Failed to send PagerDuty event", stringer.Sentences(err.Error()),
+		)
 		return
 	}
 	t.factoryCfg.L.Debug(

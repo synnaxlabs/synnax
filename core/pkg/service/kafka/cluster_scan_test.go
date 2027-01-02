@@ -158,7 +158,7 @@ var _ = Describe("Cluster scan", func() {
 		// retries a refused dial for about as long as the ping timeout.
 		Expect(stat.Description).To(Or(
 			ContainSubstring("actively refused"),
-			ContainSubstring("context deadline exceeded"),
+			MatchRegexp("(?i)context deadline exceeded"),
 		))
 	})
 
@@ -480,7 +480,7 @@ var _ = Describe("Cluster scan", func() {
 			args := map[string]any{"cluster": c}
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
 			Expect(stat.Variant).To(Equal(status.VariantError))
-			Expect(stat.Description).To(ContainSubstring("grant does not hold"))
+			Expect(stat.Description).To(ContainSubstring("Grant does not hold"))
 		})
 
 		It("Should refuse a granted password that the Core cannot read", func(
@@ -554,7 +554,7 @@ var _ = Describe("Cluster scan", func() {
 				stat := command(ctx, start(ctx), "test_connection", args, nil)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Description).
-					To(ContainSubstring("grant does not hold client certificate"))
+					To(ContainSubstring("Grant does not hold client certificate"))
 			})
 
 			// clientOn returns a cluster on a TLS broker whose client certificate is
@@ -625,7 +625,7 @@ var _ = Describe("Cluster scan", func() {
 				)
 				// The Core cannot read a key file of another rack.
 				expectSettingsFailure(stat, "")
-				Expect(stat.Description).ToNot(ContainSubstring("grant does not hold"))
+				Expect(stat.Description).ToNot(ContainSubstring("Grant does not hold"))
 			})
 
 			It("Should refuse a file certificate with no grant", func(ctx SpecContext) {
@@ -633,7 +633,7 @@ var _ = Describe("Cluster scan", func() {
 				args := map[string]any{"cluster": c}
 				stat := command(ctx, start(ctx), "test_connection", args, nil)
 				Expect(stat.Description).
-					To(ContainSubstring("grant does not hold client certificate"))
+					To(ContainSubstring("Grant does not hold client certificate"))
 			})
 
 			It("Should accept a stored certificate with no private key", func(
@@ -650,7 +650,7 @@ var _ = Describe("Cluster scan", func() {
 				c := clientOn(ctx, cert.Base().Key)
 				args := map[string]any{"cluster": c}
 				stat := command(ctx, start(ctx), "test_connection", args, nil)
-				Expect(stat.Description).ToNot(ContainSubstring("grant does not hold"))
+				Expect(stat.Description).ToNot(ContainSubstring("Grant does not hold"))
 			})
 
 			It("Should refuse a client certificate that does not exist", func(
@@ -714,7 +714,7 @@ var _ = Describe("Cluster scan", func() {
 				stat := testCluster(ctx, c)
 				expectFailure(stat, "Failed to read cluster metadata")
 				Expect(stat.Description).To(MatchRegexp(
-					`^[A-Z].*[^.]\. Check that the TLS and SASL settings match the ` +
+					`^[A-Z].*[^.?][.?] Check that the TLS and SASL settings match the ` +
 						`listener of the broker\.$`,
 				))
 			},
@@ -785,7 +785,7 @@ var _ = Describe("Cluster scan", func() {
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
 			Expect(stat.Message).To(Equal("Invalid cluster settings"))
 			Expect(stat.Description).To(Equal(
-				"brokers: must be non-empty. Edit the cluster settings.",
+				"Brokers: must be non-empty. Edit the cluster settings.",
 			))
 		})
 

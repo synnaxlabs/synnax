@@ -314,7 +314,7 @@ var _ = Describe("ScanTask", func() {
 				stat := brokerStatus(ctx, down)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Message).To(Equal("Failed to reach broker"))
-				Expect(stat.Description).To(Equal("dial timeout"))
+				Expect(stat.Description).To(Equal("Dial timeout."))
 				Expect(scanner.checkCount(other.Key)).To(BeZero())
 			},
 		)
@@ -341,7 +341,7 @@ var _ = Describe("ScanTask", func() {
 				Eventually(func(g Gomega) {
 					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-					g.Expect(stat.Description).To(Equal("connection reset"))
+					g.Expect(stat.Description).To(Equal("Connection reset."))
 				}).Should(Succeed())
 			},
 		)
@@ -369,7 +369,7 @@ var _ = Describe("ScanTask", func() {
 				Eventually(func(g Gomega) {
 					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Message).To(Equal("Failed to reach broker"))
-					g.Expect(stat.Description).To(Equal("context deadline exceeded"))
+					g.Expect(stat.Description).To(Equal("Context deadline exceeded."))
 				}).Should(Succeed())
 			},
 		)
@@ -491,7 +491,7 @@ var _ = Describe("ScanTask", func() {
 				stat := taskStatus(ctx)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Message).To(Equal("Failed to scan for devices"))
-				g.Expect(stat.Description).To(Equal("commit failed"))
+				g.Expect(stat.Description).To(Equal("Commit failed."))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}).Should(Succeed())
 			Expect(brokerStatus(ctx, dev).Message).ToNot(Equal("Broker connected"))
@@ -542,7 +542,7 @@ var _ = Describe("ScanTask", func() {
 					stat := taskStatus(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Description).
-						To(Equal("broker refused the subscription"))
+						To(Equal("Broker refused the subscription."))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 				}).Should(Succeed())
 			},
@@ -644,7 +644,7 @@ var _ = Describe("ScanTask", func() {
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
-					g.Expect(stat.Description).To(Equal("context deadline exceeded"))
+					g.Expect(stat.Description).To(Equal("Context deadline exceeded."))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 				}).Should(Succeed())
 			},

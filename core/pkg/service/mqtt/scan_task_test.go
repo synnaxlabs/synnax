@@ -1106,7 +1106,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"the broker refused the subscription to plant/#",
+				"The broker refused the subscription to plant/#.",
 			))
 		})
 
@@ -1119,7 +1119,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + missing.String() + " does not exist",
+				"Broker: broker " + missing.String() + " does not exist.",
 			))
 		})
 
@@ -1132,7 +1132,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + other.Name + " is on another rack",
+				"Broker: broker " + other.Name + " is on another rack.",
 			))
 		})
 	})
@@ -1301,7 +1301,7 @@ var _ = Describe("Scan task", func() {
 			expectReply(
 				answered(ctx, t, "browse"),
 				"Failed to execute command",
-				Equal(context.DeadlineExceeded.Error()),
+				Equal("Context deadline exceeded."),
 			)
 		})
 	})
@@ -1497,7 +1497,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty"))
+			).To(Equal("Topics: must be non-empty."))
 		})
 
 		It("Should reject a sample that repeats a topic", func(ctx SpecContext) {
@@ -1512,7 +1512,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal(`topics: must not repeat "plant/temp"`))
+			).To(Equal(`Topics: must not repeat "plant/temp".`))
 		})
 	})
 

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -112,10 +113,12 @@ func (g Group) Next(
 		if err != nil {
 			m.Failed, m.missing, m.waited = true, nil, 0
 			m.save(ctx, report, Status{
-				Name:        m.Channel().Name,
-				Variant:     status.VariantError,
-				Message:     "Failed to run calculation",
-				Description: errors.MessageWithout(err, validate.ErrValidation),
+				Name:    m.Channel().Name,
+				Variant: status.VariantError,
+				Message: "Failed to run calculation",
+				Description: stringer.Sentences(
+					errors.MessageWithout(err, validate.ErrValidation),
+				),
 			})
 			continue
 		}
