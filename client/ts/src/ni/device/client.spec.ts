@@ -395,6 +395,53 @@ describe("NI device", async () => {
         )
         .toBe(next.resourceName);
     });
+
+    it("should move the channel of a port that another model does not have", async () => {
+      const createModel = async (model: string, ports: number) =>
+        await client.ni.devices.create({
+          rack: rack.key,
+          name: uniqueName("card"),
+          resourceName: id.create(),
+          model,
+          hardware: ni.device.hardwareZ.parse({
+            analogInputs: Array.from({ length: ports }, (_, port) => ({ port })),
+          }),
+        });
+      const old = await createModel("PXIe-6363", 32);
+      const next = await createModel("PXIe-6341", 16);
+      const ch = await client.channels.create({
+        name: uniqueName("c").replaceAll("-", "_"),
+        dataType: "float32",
+        virtual: true,
+      });
+      const { key } = await rack.createTask({
+        name: uniqueName("read"),
+        type: "ni_analog_read",
+        config: {
+          channels: [
+            {
+              key: "a",
+              type: "ai_voltage",
+              device: old.key,
+              port: 20,
+              channel: ch.key,
+            },
+          ],
+        },
+      });
+      const { unfit } = await client.ni.devices.replace(old.key, next.key, {
+        dryRun: true,
+      });
+      expect(unfit).toMatchObject([{ address: "ai20", noAddress: false }]);
+      await client.ni.devices.replace(old.key, next.key, {
+        ports: [{ channel: ch.key, port: "ai3" }],
+      });
+      const { config } = await client.tasks.retrieve({ key });
+      expect(config).toMatchObject({ channels: [{ port: 3, disabled: false }] });
+      expect((await client.ni.devices.retrieve({ key: old.key })).model).toBe(
+        "PXIe-6341",
+      );
+    });
   });
 
   describe("delete", () => {

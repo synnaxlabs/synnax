@@ -102,6 +102,7 @@ describe("UtilityButtons", () => {
       channels: object[],
       onStatuses?: (statuses: Status.NotificationSpec[]) => void,
       type: string = TYPE,
+      name: string = "My Task",
     ) => {
       const { container, store, form, panelKey } = await renderInTaskFormWithClient(
         <>
@@ -112,7 +113,7 @@ describe("UtilityButtons", () => {
           client,
           values: {
             key: "task_123",
-            name: "My Task",
+            name,
             type,
             config: { channels },
           },
@@ -146,6 +147,13 @@ describe("UtilityButtons", () => {
       const plot = await findPlot(proj.key);
       expect(plot.name).toBe("Plot for My Task");
       expect(plot.channels.y1).toEqual([key]);
+    });
+
+    it("should name the plot without the space that the user types", async () => {
+      const key = await createChannel("float32");
+      const channels = [{ channel: key, disabled: false }];
+      const { proj } = await renderPlot(channels, undefined, TYPE, "Hot ");
+      expect((await findPlot(proj.key)).name).toBe("Plot for Hot");
     });
 
     it("should leave out index channels and channels that are not numeric", async () => {
@@ -436,8 +444,8 @@ describe("UtilityButtons", () => {
     });
   });
 
-  it("should copy a link containing the active cluster and the task key", async () => {
-    const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  it("should copy a link to the task on the active Core", async () => {
+    const core = createCore("Alpha");
     const { container } = await renderInTaskForm(<Task.UtilityButtons />, {
       values: { key: "task_123", name: "My Task", config: {} },
       preloadedState: createCoreState([core], core.key),
@@ -445,7 +453,7 @@ describe("UtilityButtons", () => {
     clickIcon(container, "link");
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toBe(
-      Link.create("cluster-1", {
+      Link.create(core, {
         type: "task",
         key: "task_123",
       }),

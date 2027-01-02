@@ -17,17 +17,19 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestTable(t *testing.T) {
@@ -45,6 +47,7 @@ var (
 	groupSvc   *group.Service
 	proj       project.Project
 	projectSvc *project.Service
+	channelSvc *channel.Service
 	svc        *table.Service
 	imexSvc    *imex.Service
 	textSvc    *text.Service
@@ -52,9 +55,11 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	db = DeferClose(gorp.Wrap(memkv.New()))
-	StartRun(db.Run)
+	node := testutil.NewNode(ctx)
+	db = node.DB
 	groupSvc = channeltestutil.OpenGroups(ctx, db)
+	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -68,8 +73,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB: db,
 	}))
 	svc = MustOpen(table.OpenService(ctx, table.ServiceConfig{
-		DB:   db,
-		ImEx: imexSvc,
+		DB:    db,
+		ImEx:  imexSvc,
+		Units: channelSvc,
 	}))
 })
 

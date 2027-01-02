@@ -28,6 +28,17 @@ func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeRetentionRule, Key: k.String()}
 }
 
+// SamplesOf returns the resource ID of the samples that r can delete, which a subject
+// needs the right to delete before it creates, changes, or deletes r: those of its
+// channel, or every sample for a wider target, since any channel can join it later.
+func SamplesOf(r Rule) resource.ID {
+	id := resource.ID{Type: resource.TypeFramer}
+	if r.Target != nil && r.Target.Type == resource.TypeChannel {
+		id.Key = r.Target.Key
+	}
+	return id
+}
+
 // Resources returns the resource.Provider of rules. A rule takes the name of its
 // target. No search or list shows one, as its target is what a person looks for.
 func (s *Service) Resources() resource.Provider { return provider{table: s.table} }
@@ -53,6 +64,30 @@ func (provider) List(
 	func(resource.ID) bool,
 ) ([]resource.Resource, error) {
 	return nil, nil
+}
+
+// Placed implements resource.Provider. The place of a rule is its target, and the rule
+// of the whole Core has none.
+func (p provider) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]resource.Placed, error) {
+	var rules []Rule
+	if err := gorp.BindValues(p.table.NewRetrieve(), &rules).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return lo.MapErr(rules, func(r Rule, _ int) (resource.Placed, error) {
+		named, err := resourceOf(ctx, snap, r)
+		if err != nil {
+			return resource.Placed{}, err
+		}
+		placed := resource.Placed{Resource: named}
+		if r.Target != nil {
+			placed.Places = []resource.ID{*r.Target}
+		}
+		return placed, nil
+	})
 }
 
 // Retrieve implements resource.Provider.
@@ -83,12 +118,20 @@ func (p provider) Retrieve(
 		return nil, err
 	}
 	return lo.MapErr(rules, func(r Rule, _ int) (resource.Resource, error) {
-		name, err := targetName(ctx, snap, r.Target)
-		if err != nil {
-			return resource.Resource{}, err
-		}
-		return resource.Resource{ID: ResourceID(r.Key), Name: name}, nil
+		return resourceOf(ctx, snap, r)
 	})
+}
+
+func resourceOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+) (resource.Resource, error) {
+	name, err := targetName(ctx, snap, r.Target)
+	if err != nil {
+		return resource.Resource{}, err
+	}
+	return resource.Resource{ID: ResourceID(r.Key), Name: name}, nil
 }
 
 // targetName returns the name of the record that target identifies, as seen by snap.

@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
-	apiarcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
+	apiarcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
@@ -73,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
@@ -106,6 +107,10 @@ import (
 	grpcwebsocketserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/websocket/server"
 )
 
+// frameDecodeLimit is the most bytes that a frame of a client can decode to. It is the
+// default limit of the frame streams of the HTTP router.
+const frameDecodeLimit = 256 << 20
+
 // Bind constructs the gRPC transport for every API service, binds the API layer's
 // handlers and middleware to it, and returns the bindable transports for registration
 // with the server's gRPC branch. The framer codec resolves channel data types through
@@ -118,7 +123,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	)
 	transports := grpc.CompoundBindableTransport{
 		channel.New(&t, errs),
-		framer.New(&t, layer.Channel, errs),
+		framer.New(&t, layer.Channel, frameDecodeLimit, errs),
 		connectivity.New(&t, errs),
 		session.New(&t, errs),
 		apikey.New(&t, errs),
@@ -154,12 +159,19 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apitask.ProvisionRequest,
 		apitask.ProvisionResponse,
 	]{}
+	t.TaskChangeSource = noop.UnaryServer[
+		apitask.ChangeSourceRequest,
+		apitask.ChangeSourceResponse,
+	]{}
 
 	// DEVICE REPLACE
-	t.NIDeviceReplace = noop.UnaryServer[apinidevice.ReplaceRequest, struct{}]{}
+	t.NIDeviceReplace = noop.UnaryServer[
+		apinidevice.ReplaceRequest,
+		apinidevice.ReplaceResponse,
+	]{}
 	t.LabJackDeviceReplace = noop.UnaryServer[
 		apilabjackdevice.ReplaceRequest,
-		struct{},
+		apilabjackdevice.ReplaceResponse,
 	]{}
 	t.EtherCATSlaveReplace = noop.UnaryServer[
 		apiethercatslave.ReplaceRequest,
@@ -241,11 +253,26 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ImpactApply = noop.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]{}
 	t.ImpactImportPlan = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
+	t.ImpactTreeExport = noop.UnaryServer[
+		apiimpact.TreeExportRequest,
+		imex.ExportedFiles,
+	]{}
+	t.ImpactTreeSchema = noop.UnaryServer[struct{}, apiimpact.TreeSchemaResponse]{}
+	t.ImpactUnitFind = noop.UnaryServer[
+		apiimpact.UnitFindRequest,
+		apiimpact.UnitFindResponse,
+	]{}
+	t.ImpactUnitPlan = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
+	t.ImpactUnitApply = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[
 		apichannel.CountLimitedRequest,
 		apichannel.CountLimitedResponse,
+	]{}
+	t.ChannelCountWithin = noop.UnaryServer[
+		apichannel.CountWithinRequest,
+		apichannel.CountWithinResponse,
 	]{}
 	t.ChannelDispatch = noop.UnaryServer[
 		apichannel.DispatchRequest,
@@ -580,16 +607,17 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ArcDelete = noop.UnaryServer[apiarc.DeleteRequest, struct{}]{}
 	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, apiarc.DispatchResponse]{}
 	t.ArcUpdateTask = noop.UnaryServer[apiarc.UpdateTaskRequest, apiarc.UpdateTaskResponse]{}
-	t.ArcRetrieveDirectory = noop.UnaryServer[
-		apiarcdirectory.RetrieveRequest,
-		apiarcdirectory.RetrieveResponse,
+	t.ArcAffectedPrograms = noop.UnaryServer[apiarc.AffectedProgramsRequest, apiarc.AffectedProgramsResponse]{}
+	t.ArcRetrieveFolder = noop.UnaryServer[
+		apiarcfolder.RetrieveRequest,
+		apiarcfolder.RetrieveResponse,
 	]{}
-	t.ArcCreateDirectory = noop.UnaryServer[
-		apiarc.CreateDirectoryRequest,
-		apiarc.CreateDirectoryResponse,
+	t.ArcCreateFolder = noop.UnaryServer[
+		apiarc.CreateFolderRequest,
+		apiarc.CreateFolderResponse,
 	]{}
-	t.ArcDispatchDirectory = noop.UnaryServer[apiarc.DispatchDirectoryRequest, apiarc.DispatchDirectoryResponse]{}
-	t.ArcDeleteDirectory = noop.UnaryServer[apiarc.DeleteDirectoryRequest, struct{}]{}
+	t.ArcDispatchFolder = noop.UnaryServer[apiarc.DispatchFolderRequest, apiarc.DispatchFolderResponse]{}
+	t.ArcDeleteFolder = noop.UnaryServer[apiarc.DeleteFolderRequest, struct{}]{}
 	t.ArcLSP = noop.StreamServer[apiarc.LSPMessage, apiarc.LSPMessage]{}
 
 	layer.BindTo(t)

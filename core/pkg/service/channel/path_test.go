@@ -30,11 +30,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // The vectors pin the path that the TypeScript client builds to the path that the Core
@@ -136,13 +138,119 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(at).To(Equal(channel.Place{Name: held + "_3"}))
 		})
 
-		It("Should return false when a folder on the path does not exist", func(
+		DescribeTable("Should return false when a folder on the path does not exist",
+			func(ctx SpecContext, path string) {
+				at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, path))
+				Expect(ok).To(BeFalse())
+				Expect(at).To(BeZero())
+			},
+			Entry("with a valid name", "no_folder.clock"),
+			Entry("with a name that a new folder cannot have", "no\tfolder.clock"),
+			Entry("with no name", "no_folder..clock"),
+		)
+	})
+
+	Describe("PlaceAt", func() {
+		It("Should return the deepest folder and the names that are missing", func(
 			ctx SpecContext,
 		) {
-			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, "no_folder.clock"))
-			Expect(ok).To(BeFalse())
-			Expect(at).To(BeZero())
+			at := func(path string) channel.Place {
+				GinkgoHelper()
+				return MustSucceed(x.svc.PlaceAt(ctx, x.db, uuid.Nil(), path))
+			}
+			Expect(at("pt_1")).To(Equal(channel.Place{Name: "pt_1"}))
+			Expect(at(stand + ".pt_1")).
+				To(Equal(channel.Place{Group: standKey, Name: "pt_1"}))
+			Expect(at(stand + ".fuel.tank.pt_1")).To(Equal(channel.Place{
+				Group: standKey, Missing: []string{"fuel", "tank"}, Name: "pt_1",
+			}))
+			Expect(at("no_folder.pt_1")).To(Equal(channel.Place{
+				Missing: []string{"no_folder"}, Name: "pt_1",
+			}))
+			Expect(at(stand + ".")).To(Equal(channel.Place{Group: standKey}))
 		})
+
+		DescribeTable("Should refuse a folder that no channel can go in",
+			func(ctx SpecContext, path, message string) {
+				Expect(
+					x.svc.PlaceAt(ctx, x.db, uuid.Nil(), path),
+				).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+			},
+			Entry("no name", "a..pt_1", "a folder in 'a..pt_1' has no name"),
+			Entry("no name at the top", ".pt_1", "a folder in '.pt_1' has no name"),
+			Entry("tabs alone", "a.\t.pt_1", "must hold a visible character"),
+		)
+
+		It("Should find a Core-wide folder for a project", func(ctx SpecContext) {
+			Expect(x.svc.PlaceAt(ctx, x.db, uuid.New(), stand+".pt_1")).
+				To(Equal(channel.Place{Group: standKey, Name: "pt_1"}))
+		})
+	})
+
+	Describe("MakeFolders", func() {
+		It("Should return a folder that exists, and nil for no folder", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(x.db.OpenTx())
+			Expect(x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), stand+".pt_1")).
+				To(Equal(standKey))
+			Expect(x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), "pt_1")).To(BeNil())
+		})
+
+		It("Should make the folders that are missing once", func(ctx SpecContext) {
+			tx := DeferClose(x.db.OpenTx())
+			path := stand + "." + UniqueChannelName() + ".tank.pt_1"
+			made := MustSucceed(x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), path))
+			Expect(x.svc.PlaceAt(ctx, tx, uuid.Nil(), path)).
+				To(Equal(channel.Place{Group: made, Name: "pt_1"}))
+			Expect(
+				x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), path),
+			).To(Equal(made))
+		})
+
+		It("Should make the first folder at the top of the unit", func(
+			ctx SpecContext,
+		) {
+			projects := MustOpen(project.OpenService(
+				ctx, project.ServiceConfig{DB: x.db},
+			))
+			tx := DeferClose(x.db.OpenTx())
+			p := project.Project{Name: UniqueChannelName()}
+			Expect(projects.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			parentOf := func(unit uuid.UUID) *resource.ID {
+				GinkgoHelper()
+				made := MustSucceed(x.svc.NewWriter(tx).MakeFolders(
+					ctx, unit, UniqueChannelName()+".pt_1",
+				))
+				var g group.Group
+				Expect(x.groups.NewRetrieve().
+					Where(group.MatchKeys(*made)).
+					Entry(&g).
+					Exec(ctx, tx)).To(Succeed())
+				return g.Parent
+			}
+			Expect(parentOf(uuid.Nil())).To(BeNil())
+			Expect(parentOf(p.Key)).To(HaveValue(Equal(p.ResourceID())))
+		})
+
+		DescribeTable("Should refuse a folder that it cannot make",
+			func(ctx SpecContext, name func() string, message string) {
+				tx := DeferClose(x.db.OpenTx())
+				Expect(x.svc.NewWriter(tx).MakeFolders(
+					ctx, uuid.Nil(), stand+"."+name()+".pt_1",
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("with the name of a channel",
+				func() string { return top.Name }, "already exists in the same group"),
+			Entry("with no name", func() string { return "" }, "has no name"),
+		)
 	})
 
 	Describe("FreeName", func() {
@@ -178,6 +286,16 @@ var _ = Describe("Paths", Ordered, func() {
 				set.New(composed),
 			)).To(Equal(composed + "_2"))
 		})
+
+		It("Should step over only the promised names in a folder that is missing",
+			func(ctx SpecContext) {
+				at := channel.Place{Missing: []string{"fuel"}, Name: top.Name}
+				Expect(x.svc.FreeName(ctx, x.db, nil, at, nil)).To(Equal(top.Name))
+				Expect(x.svc.FreeName(
+					ctx, x.db, nil, at, set.New(top.Name, top.Name+"_2"),
+				)).To(Equal(top.Name + "_3"))
+			},
+		)
 
 		It("Should step over the promised names", func(ctx SpecContext) {
 			name := UniqueChannelName()
@@ -443,7 +561,7 @@ var _ = Describe("Paths", Ordered, func() {
 				To(SatisfyAll(
 					MatchError(query.ErrNotFound),
 					MatchError(fmt.Sprintf(
-						"%s does not exist. Did you mean %s?",
+						"channel %s does not exist. Did you mean %s?",
 						missing[0],
 						strings.Join(shown, ", "),
 					)),
@@ -467,7 +585,7 @@ var _ = Describe("Paths", Ordered, func() {
 				digits := atTop.Key().String()
 				paths := []string{digits}
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).Error().
-					To(MatchError(digits + " does not exist"))
+					To(MatchError("channel " + digits + " does not exist"))
 				named := x.createIn(ctx, UniqueChannelName(), nil)
 				storeName(ctx, x.db, x.svc, named.Key(), digits)
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).

@@ -5,7 +5,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A test sequence moves hardware through stages, such as pressurize, hold, and vent, and
@@ -76,7 +76,7 @@ how stages start and stop, see the
 If the press valve sticks closed, `pressurize` waits forever. Add a timer as the last
 transition of the stage:
 
-```arc channels="tank_pt" bodies="abort, hold"
+```arc channels="tank_pt" bodies="abort, hold" fragment
 stage pressurize {
     // ...
     tank_pt > 300 => hold
@@ -94,7 +94,7 @@ code wins, so the safety checks above it still come first.
 In `hold`, a falling pressure means a leak. Add the over-pressure check and a leak
 check:
 
-```arc channels="press_vlv_cmd, tank_pt, abort_cmd" bodies="abort, vent"
+```arc channels="press_vlv_cmd, tank_pt, abort_cmd" bodies="abort, vent" fragment
 stage hold {
     0 -> press_vlv_cmd
     tank_pt > 450 => abort
@@ -114,7 +114,7 @@ after it starts.
 A pressure that rises too fast can mean a failed regulator. Compute the rate of change
 in `pressurize`, and abort above a limit:
 
-```arc channels="tank_pt" bodies="abort, too_fast"
+```arc channels="tank_pt" bodies="abort, too_fast" fragment
 import math
 
 func too_fast() {rate f64} bool {
@@ -138,7 +138,7 @@ rate to a channel and plot it during a real run:
 Add a `done` stage that both `vent` and `abort` go to when the tank is empty, and that
 waits for the next start:
 
-```arc channels="tank_pt, start_cmd, press_vlv_cmd, vent_vlv_cmd" bodies="done, pressurize"
+```arc channels="tank_pt, start_cmd, press_vlv_cmd, vent_vlv_cmd" bodies="done, pressurize" fragment
 stage vent {
     1 -> vent_vlv_cmd
     tank_pt < 5 => done
@@ -165,7 +165,7 @@ button before `done`.
 A [range](/reference/ranges) marks the time of each run, so you can find its data later.
 Create the range when `pressurize` starts, and end it in `done`:
 
-```arc bodies="press, pressurize, done"
+```arc bodies="press, pressurize, done" fragment
 import ranges
 
 sequence press() {

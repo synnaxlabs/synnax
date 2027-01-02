@@ -130,7 +130,7 @@ var _ = Describe("Delete by keys and names", func() {
 				Keys:   channel.Keys{byKey.Key()},
 				Names:  []string{missing},
 				Bounds: telem.TimeRangeMax,
-			})).Error().To(MatchError(missing + " does not exist"))
+			})).Error().To(MatchError("channel " + missing + " does not exist"))
 			Expect(keyHasData()).To(BeTrue())
 		},
 	)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { location, xy } from "@synnaxlabs/x";
+import { box, location, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -26,12 +26,7 @@ const FRAMES: Places.Frame[] = location.OUTER_LOCATIONS.flatMap((orientation) =>
 const LABEL: Places.Placeable = { itemKey: "label", location: "top" };
 const READOUT: Places.Placeable = { itemKey: "readout", location: "bottom" };
 const CONTROL: Places.Placeable = { itemKey: "control", location: "bottom" };
-const DELETED: Places.Placeable = {
-  itemKey: "deleted",
-  location: "bottom",
-  fixed: true,
-};
-const ITEMS = [LABEL, READOUT, CONTROL, DELETED];
+const ITEMS = [LABEL, READOUT, CONTROL];
 
 const keysOn = (sides: Places.Sides, side: location.Location): string[] =>
   sides[side].items.map(({ item }) => item.itemKey);
@@ -39,13 +34,15 @@ const keysOn = (sides: Places.Sides, side: location.Location): string[] =>
 const arrange = (
   input: z.input<typeof schematic.placesZ>,
   frame: Places.Frame = Places.UPRIGHT,
-  allowCenter: boolean = false,
-): Places.Sides => Places.arrange(ITEMS, placesOf(input), frame, allowCenter);
+  inside: Places.Inside = [],
+): Places.Sides => Places.arrange(ITEMS, placesOf(input), frame, inside);
 
 /** Where a symbol in the frame draws a label that it stores on a side. */
 const drawnSide = (side: location.Location, frame: Places.Frame): location.Location => {
   const places = placesOf({ items: [{ item: "label", side }] });
-  return Places.sideOf({ variant: "symbol", places, ...frame }, "label", "top", true);
+  return Places.sideOf({ variant: "symbol", places, ...frame }, "label", "top", [
+    "label",
+  ]);
 };
 
 describe("Places", () => {
@@ -86,36 +83,51 @@ describe("Places", () => {
   });
 
   describe("isLabelInside", () => {
-    it.each<[location.Location | undefined, location.Location, boolean, boolean]>([
-      [undefined, "top", true, false],
-      [undefined, "center", false, true],
-      ["center", "top", true, true],
-      ["center", "top", false, false],
-      ["center", "center", false, true],
-      ["left", "center", true, false],
-    ])("should place %s from %s, center allowed %s: %s", (side, start, allow, want) => {
-      const items = side == null ? [] : [{ item: "label" as const, side }];
-      expect(Places.isLabelInside(placesOf({ items }), start, allow)).toBe(want);
+    it.each<[location.Location | undefined, location.Location, Places.Inside, boolean]>(
+      [
+        [undefined, "top", ["label"], false],
+        [undefined, "center", [], true],
+        ["center", "top", ["label"], true],
+        ["center", "top", ["readout"], false],
+        ["center", "top", [], false],
+        ["center", "center", [], true],
+        ["left", "center", ["label"], false],
+      ],
+    )(
+      "should place %s from %s in a body that holds %j: %s",
+      (side, start, inside, want) => {
+        const items = side == null ? [] : [{ item: "label" as const, side }];
+        expect(Places.isLabelInside(placesOf({ items }), start, inside)).toBe(want);
+      },
+    );
+  });
+
+  describe("canHold", () => {
+    it("should hold any item beside the body, and only listed items inside it", () => {
+      for (const side of location.OUTER_LOCATIONS)
+        expect(Places.canHold("control", side, [])).toBe(true);
+      expect(Places.canHold("label", "center", ["label"])).toBe(true);
+      expect(Places.canHold("readout", "center", ["label"])).toBe(false);
     });
   });
 
   describe("arrange", () => {
-    it("should put each item on its own side, a fixed one last", () => {
+    it("should put each item on its own side", () => {
       const sides = arrange({});
       expect(keysOn(sides, "top")).toEqual(["label"]);
-      expect(keysOn(sides, "bottom")).toEqual(["readout", "control", "deleted"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
       expect(sides.bottom).toMatchObject({ direction: "y", align: "center" });
       expect(sides.left).toMatchObject({ direction: "x", align: "center", items: [] });
     });
 
     it("should keep a floating item off the sides until the places list it", () => {
       const items = [LABEL, READOUT, { ...CONTROL, floating: true }];
-      const free = Places.arrange(items, EMPTY, Places.UPRIGHT, false);
+      const free = Places.arrange(items, EMPTY, Places.UPRIGHT, []);
       expect(keysOn(free, "bottom")).toEqual(["readout"]);
       expect(Places.holds(free, "readout")).toBe(true);
       expect(Places.holds(free, "control")).toBe(false);
       const places = placesOf({ items: [{ item: "control", side: "left" }] });
-      const placed = Places.arrange(items, places, Places.UPRIGHT, false);
+      const placed = Places.arrange(items, places, Places.UPRIGHT, []);
       expect(keysOn(placed, "left")).toEqual(["control"]);
       expect(Places.holds(placed, "control")).toBe(true);
     });
@@ -130,23 +142,17 @@ describe("Places", () => {
         "control",
         "label",
         "readout",
-        "deleted",
       ]);
     });
 
     it("should put an item with no place before the listed one that it comes before", () => {
       const sides = arrange({ items: [{ item: "control", side: "bottom" }] });
-      expect(keysOn(sides, "bottom")).toEqual(["readout", "control", "deleted"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
     });
 
     it("should put an item with no place after a listed one that comes before it", () => {
       const sides = arrange({ items: [{ item: "label", side: "bottom" }] });
-      expect(keysOn(sides, "bottom")).toEqual([
-        "label",
-        "readout",
-        "control",
-        "deleted",
-      ]);
+      expect(keysOn(sides, "bottom")).toEqual(["label", "readout", "control"]);
     });
 
     it("should hold a label inside a body that allows it, and no other item", () => {
@@ -154,9 +160,9 @@ describe("Places", () => {
         { item: "label", side: "center" },
         { item: "readout", side: "center" },
       ] as const;
-      const sides = arrange({ items: [...items] }, Places.UPRIGHT, true);
+      const sides = arrange({ items: [...items] }, Places.UPRIGHT, ["label"]);
       expect(keysOn(sides, "center")).toEqual(["label"]);
-      expect(keysOn(sides, "bottom")).toEqual(["readout", "control", "deleted"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
     });
 
     it("should put a label inside a body that cannot hold it on its own side", () => {
@@ -269,7 +275,7 @@ describe("Places", () => {
         for (const side of [...location.OUTER_LOCATIONS, "center"] as const) {
           const places = Places.move(EMPTY, frame, "label", side, "top");
           const config = { variant: "symbol", places, ...frame };
-          expect(Places.sideOf(config, "label", "top", true)).toBe(side);
+          expect(Places.sideOf(config, "label", "top", ["label"])).toBe(side);
         }
     });
 
@@ -314,7 +320,7 @@ describe("Places", () => {
       const places = placesOf({ items: [{ item: "label", side: "center" }] });
       const config = { variant: "tank", places };
       expect(Places.sideOf(config, "label", "top")).toBe("top");
-      expect(Places.sideOf(config, "label", "top", true)).toBe("center");
+      expect(Places.sideOf(config, "label", "top", ["label"])).toBe("center");
     });
   });
 
@@ -368,7 +374,7 @@ describe("Places", () => {
           { item: "control", side: "top" },
         ],
       });
-      const shown = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, false).top;
+      const shown = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, []).top;
       const { items } = Places.write(places, Places.UPRIGHT, [
         { ...shown, items: shown.items.toReversed() },
       ]);
@@ -383,7 +389,7 @@ describe("Places", () => {
           { item: "readout", side: "top" },
         ],
       });
-      const sides = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, false);
+      const sides = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, []);
       const to = { ...sides.left, items: [{ item: LABEL, nudge: xy.ZERO }] };
       const { items } = Places.drop(places, Places.UPRIGHT, sides, "label", to);
       expect(items.map((i) => `${i.item} ${i.side}`)).toEqual([
@@ -391,14 +397,6 @@ describe("Places", () => {
         "readout top",
         "label left",
       ]);
-    });
-
-    it("should store no item that is fixed", () => {
-      const side = {
-        ...arrange({}).bottom,
-        items: [{ item: DELETED, nudge: xy.ZERO }],
-      };
-      expect(Places.write(EMPTY, Places.UPRIGHT, [side]).items).toEqual([]);
     });
   });
 
@@ -433,7 +431,7 @@ describe("Places", () => {
     });
 
     it("should return the same places for an item that the sides do not show", () => {
-      const sides = Places.arrange([READOUT], EMPTY, Places.UPRIGHT, false);
+      const sides = Places.arrange([READOUT], EMPTY, Places.UPRIGHT, []);
       const to = { ...sides.left, items: [label] };
       expect(Places.drop(EMPTY, Places.UPRIGHT, sides, "label", to)).toBe(EMPTY);
     });
@@ -467,7 +465,7 @@ describe("Places", () => {
 
     // The key lists the sides in the order of the body, which its frame turns.
     const drawn = (p: schematic.Places, frame: Places.Frame): string[] =>
-      Places.layoutKey(Places.arrange(ITEMS, p, frame, false))
+      Places.layoutKey(Places.arrange(ITEMS, p, frame, []))
         .split("|")
         .sort();
 
@@ -482,6 +480,119 @@ describe("Places", () => {
     it("should return the same places for the same frame", () => {
       for (const frame of FRAMES)
         expect(Places.reframe(places, frame, { ...frame })).toBe(places);
+    });
+  });
+
+  describe("the center", () => {
+    const INSIDE: Places.Inside = ["label", "readout"];
+    const places: z.input<typeof schematic.placesZ> = {
+      items: [
+        { item: "label", side: "center" },
+        { item: "readout", side: "center" },
+      ],
+    };
+
+    it("should stack the items that the body holds", () => {
+      const sides = arrange(places, Places.UPRIGHT, INSIDE);
+      expect(keysOn(sides, "center")).toEqual(["label", "readout"]);
+      expect(sides.center).toMatchObject({ direction: "y", align: "center" });
+      expect(Places.isLaidOut(sides.center)).toBe(false);
+    });
+
+    it("should send an item that the body does not hold to its start side", () => {
+      const sides = arrange(places, Places.UPRIGHT, ["label"]);
+      expect(keysOn(sides, "center")).toEqual(["label"]);
+      expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
+    });
+  });
+
+  describe("a scale beside the body", () => {
+    const SIZE = { width: 20, height: 10 };
+    const SIZES: Places.Sizes = new Map(ITEMS.map((i) => [i.itemKey, SIZE]));
+    const SPACING: Places.Spacing = { offset: 8, gap: 4 };
+    const bodyOf = (side: location.X, foot = 0): Places.Body => ({
+      box: box.construct({ x: 0, y: 0 }, { width: 100, height: 200 }),
+      foot,
+      scale: { side, gap: 5, width: 36 },
+    });
+    const at = (
+      side: location.Outer,
+      layout: Pick<Places.Side, "direction" | "align">,
+      body: Places.Body,
+    ): xy.XY | undefined => {
+      const items = [{ item: READOUT, nudge: xy.ZERO }];
+      const located = Places.locate({ side, ...layout, items }, body, SIZES, SPACING);
+      const found = located.get("readout");
+      return found == null ? undefined : box.topLeft(found);
+    };
+
+    it.each<[string, location.X, Pick<Places.Side, "direction" | "align">, xy.XY]>([
+      [
+        "past a right scale",
+        "right",
+        { direction: "x", align: "center" },
+        xy.construct(149, 95),
+      ],
+      [
+        "past a left scale",
+        "left",
+        { direction: "x", align: "center" },
+        xy.construct(-69, 95),
+      ],
+      [
+        "past it for a centered stack",
+        "right",
+        { direction: "y", align: "center" },
+        xy.construct(149, 95),
+      ],
+      [
+        "over a right scale",
+        "right",
+        { direction: "y", align: "start" },
+        xy.construct(105, -19),
+      ],
+      [
+        "over a left scale",
+        "left",
+        { direction: "y", align: "start" },
+        xy.construct(-25, -19),
+      ],
+      [
+        "under a right scale",
+        "right",
+        { direction: "y", align: "end" },
+        xy.construct(105, 209),
+      ],
+      [
+        "under a left scale",
+        "left",
+        { direction: "y", align: "end" },
+        xy.construct(-25, 209),
+      ],
+    ])("should put an item %s", (_, side, layout, want) => {
+      expect(at(side, layout, bodyOf(side))).toEqual(want);
+    });
+
+    it("should put an item under the scale and not under the supports", () => {
+      const layout = { direction: "y", align: "end" } as const;
+      expect(at("right", layout, bodyOf("right", 30))).toEqual(xy.construct(105, 179));
+    });
+
+    it("should move no item on the other sides", () => {
+      const layout = { direction: "x", align: "center" } as const;
+      expect(at("left", layout, bodyOf("right"))).toEqual(xy.construct(-28, 95));
+    });
+
+    it("should offer the places over and under the scale on its side only", () => {
+      const sides = arrange({});
+      const spots = Places.spots(sides, "readout", bodyOf("right"), SIZES, SPACING, []);
+      const on = (side: location.Location): string[] =>
+        spots
+          .filter((s) => s.side.side === side)
+          .map((s) => `${s.side.direction} ${s.side.align}`);
+      expect(on("left")).toEqual(["x start", "x center", "x end"]);
+      expect(on("right")).toEqual(["x start", "x center", "x end", "y start", "y end"]);
+      expect(on("center")).toEqual([]);
     });
   });
 });

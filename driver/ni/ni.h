@@ -33,13 +33,13 @@
 #include "driver/task/task.h"
 
 namespace driver::ni {
-const std::vector UNREACHABLE_ERRORS = {
+inline const std::vector UNREACHABLE_ERRORS = {
     daqmx::DEVICE_DISCONNECTED,
     daqmx::RESOURCE_NOT_AVAILABLE,
     daqmx::DEVICE_DISCONNECTED_2,
     daqmx::ADC_CONVERSION_ERROR
 };
-const std::vector REQUIRES_RESTART_ERRORS = {
+inline const std::vector REQUIRES_RESTART_ERRORS = {
     daqmx::RESOURCE_RESERVED,
     daqmx::ROUTING_ERROR
 };

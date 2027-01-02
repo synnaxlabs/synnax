@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
   MissingCredentialsError,
   NotFoundError,
   SessionEndedError,
+  UserDisabledError,
 } from "@/index";
 import { query } from "@/query";
 
@@ -1999,6 +2000,7 @@ describe("delete rollback", () => {
     ["runs with an expired token", () => new ExpiredTokenError()],
     ["runs after its session ended", () => new SessionEndedError()],
     ["runs with rejected credentials", () => new InvalidCredentialsError()],
+    ["runs as a disabled user", () => new UserDisabledError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
@@ -3804,6 +3806,36 @@ describe("reset", () => {
     table.reset();
     table.set("k1", { key: "k1", name: "b" });
     expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+  });
+
+  it("should not restore the value of a set rolled back after a reset", () => {
+    const table = newTable();
+    table.set("k1", { key: "k1", name: "a" });
+    const rollback = table.set("k1", { key: "k1", name: "b" });
+    table.reset();
+    rollback();
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not restore the tombstone of a set rolled back after a reset", () => {
+    const table = newTable();
+    table.set("k1", { key: "k1", name: "a" });
+    table.delete("k1");
+    const rollback = table.set("k1", { key: "k1", name: "b" });
+    table.reset();
+    rollback();
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not restore an entry whose delete is rolled back after a reset", () => {
+    const fetch = vi.fn(async () => []);
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    table.set("k1", { key: "k1", name: "a" });
+    const rollback = table.delete("k1");
+    table.reset();
+    rollback();
+    expect(table.status("k1")).toBe("unknown");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

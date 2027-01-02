@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { opcua, rack, type task } from "@synnaxlabs/client";
+import { opcua, rack, task } from "@synnaxlabs/client";
 import { map, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -116,8 +116,16 @@ export const deployReadConfigZ = opcua.readConfigZ
         path: ["streamRate"],
         input: value,
       });
-    else Task.validateStreamRate(ctx);
+    else task.validateReadConfigStreamRate(ctx);
   });
+
+/** The rule of the two rates. Array sampling does not use the stream rate. */
+export const READ_RATES: Task.SaveRule<z.infer<typeof readConfigZ>> = {
+  paths: [...Task.READ_RATES.paths, "sampling"],
+  check: (ctx) => {
+    if (ctx.value.sampling.type !== "array") Task.READ_RATES.check(ctx);
+  },
+};
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

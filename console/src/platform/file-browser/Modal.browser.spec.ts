@@ -1183,7 +1183,8 @@ describe("FileBrowser.useModal", () => {
 
     it("should show code in the description of a failed folder as code", async () => {
       await openBrowser([TOP, ROOT], "/etc/client.crt", (p) => `Check \`${p}\`.`);
-      const code = await screen.findByText("/etc", { selector: "code" });
+      const code = await screen.findByRole("code");
+      expect(code.textContent).toBe("/etc");
       expect(code.parentElement?.textContent).toBe("Check /etc.");
     });
 

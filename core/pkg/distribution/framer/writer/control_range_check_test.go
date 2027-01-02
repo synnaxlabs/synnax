@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,15 +45,15 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 		))
 		StartRun(db.Run)
 		db.SetRecordedClocks(nil)
+		tdb := &testDB{DB: db}
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
+			Resolver:     tdb,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		tdb := &testDB{DB: db}
 		Expect(tdb.CreateChannel(ctx, storedChannel(key))).To(Succeed())
-		svc.SetChannelResolver(tdb)
 	})
 	config := func(name string, start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{

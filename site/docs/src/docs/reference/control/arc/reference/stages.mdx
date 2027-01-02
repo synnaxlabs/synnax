@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A stage runs all of its items at the same time, while it is active. Newlines or commas
@@ -17,7 +17,7 @@ separate the items. To learn what happens when a stage starts and stops, see
 stage = "stage" name? ("(" params? ")")? "{" item* "}"
 ```
 
-```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor"
+```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor" types="press_vlv_cmd bool, vent_vlv_cmd bool, tank_pt f32, tank_alarm bool"
 import time
 
 sequence press() {
@@ -94,7 +94,7 @@ it. A stage with no name at the top level runs for as long as the automation run
 named top-level stage can take
 [parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
 
-```arc channels="tank_pt, alarm_cmd" bodies="alarm"
+```arc channels="tank_pt, alarm_cmd" bodies="alarm" types="alarm_cmd bool"
 func alarm() {
     alarm_cmd = true
 }

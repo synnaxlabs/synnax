@@ -139,11 +139,16 @@ func ClocksOfDelete(
 	if len(maybe) == 0 {
 		return nil, nil
 	}
+	clocks, err := clocksOf(e, keys, tr, set.New(maybe...))
+	if err != nil {
+		e.ErrorHandler(errors.Wrap(
+			err, "failed to read the clocks of channels, so a delete keeps them",
+		))
+	}
 	// read.IsClock can read a part, so it runs only on the clocks that keys use.
-	clocks := lo.Filter(
-		clocksOf(e, keys, tr, set.New(maybe...)),
-		func(key channel.Key, _ int) bool { return read.IsClock(e, key) },
-	)
+	clocks = lo.Filter(clocks, func(key channel.Key, _ int) bool {
+		return read.IsClock(e, key)
+	})
 	if len(clocks) == 0 || !tr.IsZero() {
 		return clocks, nil
 	}
@@ -188,54 +193,62 @@ func unusedClocks(
 	return ended
 }
 
-// clocksOf returns, in rising order, the clocks of hidden that the segments of keys, in
-// memory or in parts, use in tr, or that they use at all when tr is zero. With a zero
-// tr, a record in a part that is not packed adds each clock of that part. It reads
-// parts only while a clock of hidden is not found, and for a non-zero tr only the
-// parts that reach tr. A part that it cannot read goes to the error handler, and the
-// clocks of that key in parts stay out.
+// clocksOf returns, in rising order, each of asked that the segments of another key of
+// keys name as their clock in tr, or at any time when tr is zero. A part that reaches
+// tr adds each clock that its records of keys name, also those outside tr. It loads
+// keys at once, because a switch can move a record to a part between two loads. It
+// reads parts only while a key of asked is not found. With the error of each part that
+// it cannot read, it returns the clocks of the others. The caller holds a registered
+// count.
 func clocksOf(
 	e *store.Engine,
 	keys []channel.Key,
 	tr telem.TimeRange,
-	hidden set.Set[channel.Key],
-) []channel.Key {
+	asked set.Set[channel.Key],
+) (_ []channel.Key, err error) {
+	keys = lo.Uniq(keys)
 	var (
 		clocks = set.New[channel.Key]()
-		times  = lo.Ternary(tr.IsZero(), nil, []telem.TimeRange{tr})
+		chs    = make([]*state.Channel, len(keys))
+		parts  []state.Part
 	)
-	add := func(clock channel.Key) {
-		if hidden.Contains(clock) {
-			clocks.Add(clock)
-		}
-	}
-	for _, key := range lo.Uniq(keys) {
-		// A published Channel holds the part range that a snapshot leaves out.
-		ch := e.LoadChannel(key)
+	// A published Channel holds the part range that a snapshot leaves out.
+	e.State.Load(keys, chs)
+	for i, ch := range chs {
 		if ch == nil {
 			continue
 		}
-		for clock := range read.MemoryClocks(ch, times...) {
-			add(clock)
+		for clock := range read.MemoryClocks(ch, tr) {
+			if clock != keys[i] && asked.Contains(clock) {
+				clocks.Add(clock)
+			}
 		}
-		if ch.Oldest == 0 || len(clocks) == len(hidden) {
-			continue
-		}
-		inParts, err := read.PartClocks(e, ch, times...)
-		if err != nil {
-			e.ErrorHandler(errors.Wrapf(
-				err,
-				"failed to read the clocks of channel %d in parts, so a delete keeps "+
-					"them",
-				key,
-			))
-			continue
-		}
-		for _, clock := range inParts {
-			add(clock)
+		if ch.Oldest != 0 {
+			parts = ch.Parts
 		}
 	}
-	return slices.Sorted(maps.Keys(clocks))
+	if tr.IsZero() {
+		tr = telem.TimeRangeMax
+	}
+	for _, p := range parts {
+		if len(clocks) == len(asked) {
+			break
+		}
+		inPart := lo.Filter(keys, func(_ channel.Key, i int) bool {
+			return chs[i].MayHold(p.ID)
+		})
+		if len(inPart) == 0 {
+			continue
+		}
+		named, partErr := e.Ckpt.Cache().ClocksOf(p, inPart, tr.Start, tr.End-1)
+		err = errors.Join(err, partErr)
+		for _, clock := range named {
+			if asked.Contains(clock) {
+				clocks.Add(clock)
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(clocks)), err
 }
 
 // readRangeDelete returns each key of keys once, the hidden clocks among clocks, and
@@ -264,62 +277,77 @@ func readRangeDelete(
 	return keys, hidden, drops, nil
 }
 
-// clocksLast returns the keys of the Ends of d with each key before the clocks of its
-// samples in its times. The state refuses the Tombstones of a clock ahead of those of a
-// key that it times. A key can be the clock of its old samples and have another clock
-// for its new ones, so the clocks come from every record in the times. No order serves
-// two keys that time each other there, and the state then refuses the delete. It
-// returns the error of a part that it cannot read. The caller holds a registered count.
-func clocksLast(e *store.Engine, d *state.Delete) ([]channel.Key, error) {
-	keys := lo.UniqMap(d.Ends, func(ends state.Ends, _ int) channel.Key {
+// clocksLast returns the keys of the Ends of d, a delete in tr, with each key before
+// the clocks of its samples. The state refuses the Tombstones of a clock ahead of those
+// of a key that it times. A key can be the clock of its old samples and have another
+// clock for its new ones, so the clocks come from every record that can reach tr. No
+// order serves keys that time each other in the times that d takes, and the state then
+// refuses the delete. It returns the error of a part that it cannot read. The caller
+// holds a registered count.
+func clocksLast(
+	e *store.Engine,
+	d *state.Delete,
+	tr telem.TimeRange,
+) ([]channel.Key, error) {
+	left := lo.UniqMap(d.Ends, func(ends state.Ends, _ int) channel.Key {
 		return ends.Key
 	})
-	if len(keys) < 2 {
-		return keys, nil
+	order := make([]channel.Key, 0, len(left))
+	for len(left) > 1 {
+		found, err := clocksOf(e, left, tr, set.New(left...))
+		if err == nil && len(found) == len(left) {
+			// clocksOf also finds the clocks of samples that d keeps.
+			found, err = clocksOfTaken(e, d, left)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(found) == len(left) {
+			break
+		}
+		clocks := set.New(found...)
+		free, timing := lo.FilterReject(left, func(key channel.Key, _ int) bool {
+			return !clocks.Contains(key)
+		})
+		order, left = append(order, free...), timing
 	}
-	clocks := make(map[channel.Key]set.Set[channel.Key], len(keys))
+	return append(order, left...), nil
+}
+
+// clocksOfTaken returns each of keys that is the clock of samples that d takes of
+// another one. Unlike clocksOf, it reads the parts once for each key and time. The
+// caller holds a registered count.
+func clocksOfTaken(
+	e *store.Engine,
+	d *state.Delete,
+	keys []channel.Key,
+) ([]channel.Key, error) {
+	clocks := set.New[channel.Key]()
 	for _, key := range keys {
-		clocks[key] = nil
 		ch := e.LoadChannel(key)
 		if ch == nil {
 			continue
 		}
-		times := lo.Reject(d.Times(key), func(tr telem.TimeRange, _ int) bool {
-			return tr.Start == tr.End
-		})
-		clocks[key] = read.MemoryClocks(ch, times...)
-		if ch.Oldest == 0 {
-			continue
-		}
-		inParts, err := read.PartClocks(e, ch, times...)
-		if err != nil {
-			return nil, err
-		}
-		clocks[key].Add(inParts...)
-	}
-	var (
-		sorted = make([]channel.Key, 0, len(keys))
-		placed = make(set.Set[channel.Key], len(keys))
-		place  func(key channel.Key)
-	)
-	// place adds the clocks of key and then key, so sorted ends up in reverse.
-	place = func(key channel.Key) {
-		if placed.Contains(key) {
-			return
-		}
-		placed.Add(key)
-		for _, clock := range slices.Sorted(maps.Keys(clocks[key])) {
-			if _, ok := clocks[clock]; ok {
-				place(clock)
+		for _, tr := range d.Times(key) {
+			if tr.Start == tr.End {
+				continue
+			}
+			found := read.MemoryClocks(ch, tr)
+			if ch.Oldest != 0 {
+				inParts, err := read.PartClocks(e, ch, tr)
+				if err != nil {
+					return nil, err
+				}
+				found.Add(inParts...)
+			}
+			for clock := range found.Remove(key) {
+				clocks.Add(clock)
 			}
 		}
-		sorted = append(sorted, key)
 	}
-	for _, key := range slices.Backward(keys) {
-		place(key)
-	}
-	slices.Reverse(sorted)
-	return sorted, nil
+	return lo.Filter(keys, func(key channel.Key, _ int) bool {
+		return clocks.Contains(key)
+	}), nil
 }
 
 // readRangeKeys returns the keys of clocks outside keys for which MayHideClock reports
@@ -387,7 +415,7 @@ func deleteTimes(
 	}
 	// The begin can wait for a cut that gives a key samples in times, so the order
 	// comes from the records that the claim holds in place.
-	order, err := clocksLast(e, d)
+	order, err := clocksLast(e, d, times[0].Union(times[len(times)-1]))
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
@@ -471,10 +499,11 @@ func (c *cutter) addKeys(
 				return nil, nil, err
 			}
 			if len(ts) > n {
-				deleted = append(
-					deleted,
-					store.HistoryChange{Key: key, TimeRange: ends.TimeRange},
-				)
+				deleted = append(deleted, store.HistoryChange{
+					Key:       key,
+					TimeRange: ends.TimeRange,
+					Kind:      store.HistoryDeleted,
+				})
 			}
 		}
 	}

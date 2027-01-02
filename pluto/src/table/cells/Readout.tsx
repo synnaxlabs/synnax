@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,11 +18,13 @@ import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
+import { Bar, BAR_HEIGHT, BAR_RADIUS, StateFill } from "@/table/cells/Bar";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
+import { useWatched } from "@/table/cells/watched";
 import { telem } from "@/telem/aether";
 import { Text as PText } from "@/text";
 import type { text } from "@/text/aether";
@@ -30,10 +32,7 @@ import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
 import { Readout as BaseReadout } from "@/vis/readout";
-import { staleness } from "@/vis/staleness/aether";
-import { StringValue } from "@/vis/stringValue";
-import { Value } from "@/vis/value";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 interface KindProps
   extends
@@ -47,11 +46,8 @@ interface KindProps
   faded: boolean;
 }
 
-const STATE = CSS.variable("table-state");
 const SHIFT = CSS.variable("table-shift");
 
-const BAR_HEIGHT = 3;
-const BAR_RADIUS = BAR_HEIGHT / 2;
 const BAR_BOTTOM = 4;
 const BAR_INSET = 16;
 
@@ -66,28 +62,15 @@ const barBox = (cell: box.Box, bottomInset: number): box.Box => {
   );
 };
 
-interface BarProps {
-  cell: box.Box;
-  bottomInset: number;
-  children: ReactNode;
-}
-
-// Bar is a slim track at the bottom of a cell. A redline fills it on the canvas, so the
-// track on the page takes the geometry of barBox.
-const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
+// A redline fills the bar on the canvas, so the bar on the page takes the geometry of
+// barBox.
+const barStyle = (cell: box.Box, bottomInset: number): CSSProperties => {
   const bar = barBox(cell, bottomInset);
-  const style: CSSProperties = {
+  return {
     left: box.left(bar),
     bottom: BAR_BOTTOM + bottomInset,
     width: box.width(bar),
-    height: BAR_HEIGHT,
-    borderRadius: BAR_RADIUS,
   };
-  return (
-    <div className={CSS.BE("table", "bar")} style={style}>
-      {children}
-    </div>
-  );
 };
 
 interface FrameProps
@@ -130,6 +113,7 @@ const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const t = Theming.use();
+  const watched = useWatched();
   const height = box.height(b);
   const middle = middleOf(t, {
     place,
@@ -149,20 +133,17 @@ const Frame = ({
       {deleted && <Channel.Deleted />}
       <Problems
         cellKey={cellKey}
+        watched={watched}
         channel={channel}
         stale={stale}
         received={received}
         unmatched={unmatched}
         unreadable={unreadable}
-        deleted={deleted}
+        deleted={deleted ? [channel] : []}
         side={isCovered ? "right" : "left"}
       />
       {children}
-      {bar != null && (
-        <Bar cell={b} bottomInset={bottomInset}>
-          {bar}
-        </Bar>
-      )}
+      {bar != null && <Bar style={barStyle(b, bottomInset)}>{bar}</Bar>}
     </Content>
   );
 };
@@ -207,17 +188,17 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     bottomInset = 0,
   } = props;
   const t = Theming.use();
-  const unitsProps = PText.usePageProps(value.unitsLook(look.size));
-  const source = telem.streamChannelValue({ channel, rollingAverage });
+  const unitsProps = PText.usePageProps(readout.unitsLook(look.size));
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit, mismatched } = BaseReadout.useUnit(channel, units);
   const hasRedline = redline.bands.length > 0;
-  // A number with a sparkline has no fixed place to put its units beside.
-  const showUnits = units !== "" && !sparkline.visible;
   const {
     stale,
     received,
     groupWidth,
     width: unitsLeft,
-  } = Value.use({
+    units: shown = unit,
+  } = BaseReadout.useNumeric({
     look,
     fill,
     aetherKey: cellKey,
@@ -228,17 +209,23 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     notation,
     location: place,
     side: sideOf(t, place),
-    group: showUnits ? { width: box.width(b), units } : undefined,
+    // A sparkline leaves little room, so the units show beside one only when a person
+    // could take the number for one in the unit of the channel.
+    group:
+      unit === ""
+        ? undefined
+        : { width: box.width(b), units: unit, optional: sparkline.visible },
     sparkline: sparkline.visible
       ? {
-          ...Value.sparklineSources({
+          ...BaseReadout.sparklineSources({
             channel,
             others: sparkline.channels,
             timeSpan: sparkline.timeSpan,
+            units: unit,
           }),
           overlaid: sparkline.overlaid,
           filled: sparkline.style === "area",
-          redline: sparkline.redlineVisible ? redline : undefined,
+          redline: sparkline.redlineVisible && !mismatched ? redline : undefined,
         }
       : undefined,
     clip: true,
@@ -267,14 +254,14 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
         ) : undefined
       }
     >
-      {showUnits && groupWidth != null && !loading && !deleted && (
+      {groupWidth != null && !loading && !deleted && (
         <Text.Text
           {...unitsProps}
           color={theme.mutedTextOn(t, fill)}
           className={CSS.BE("table", "units")}
           style={{ ...unitsProps.style, left: unitsLeft }}
         >
-          {units}
+          {shown}
         </Text.Text>
       )}
     </Frame>
@@ -299,7 +286,7 @@ const TextReadout = (props: KindProps): ReactElement => {
   const height = box.height(b);
   const middle = middleOf(t, { place, height, size: look.size });
   const half = Math.min(middle, height - middle);
-  const { stale, received } = StringValue.use({
+  const { stale, received } = BaseReadout.useText({
     look: { ...look, color },
     fill,
     aetherKey: cellKey,
@@ -317,8 +304,8 @@ const TextReadout = (props: KindProps): ReactElement => {
 };
 
 // Unnamed draws the number of a channel that names no entry where its name would show.
-const Unnamed = (props: Value.UseProps): null => {
-  Value.use(props);
+const Unnamed = (props: BaseReadout.UseNumericProps): null => {
+  BaseReadout.useNumeric(props);
   return null;
 };
 
@@ -346,26 +333,16 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     enumeration,
     stalenessTimeout,
   });
-  useShownText(
-    cellKey,
-    entry == null || deleted ? undefined : Options.optionName(entry),
-  );
-  const hasBar = states.some((s) => s.color != null);
-  const stateStyle = {
-    [STATE]: color.hex(entry?.color),
-    opacity: stale ? staleness.OPACITY : undefined,
-  };
+  const name = entry == null ? undefined : Options.optionName(entry);
+  useShownText(cellKey, deleted ? undefined : ready ? name : null);
+  const hasBar = Options.hasColors(states);
   return (
     <Frame
       {...props}
       stale={stale}
       received={received}
       unmatched={ready && received && entry == null}
-      bar={
-        hasBar ? (
-          <div className={CSS.BE("table", "state")} style={stateStyle} />
-        ) : undefined
-      }
+      bar={hasBar ? <StateFill value={entry?.color} /> : undefined}
     >
       {entry != null && !deleted && (
         <Text.Text

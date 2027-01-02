@@ -40,6 +40,23 @@ struct Digest {
     bool is_virtual = false;
     /// @brief the name of the channel, which errors about it show.
     std::string name;
+    /// @brief the unit that the program reads and writes the channel in, as its key in
+    /// units.
+    std::uint16_t unit = 0;
+    /// @brief the text of each unit that the channel has had. Key 0 is for samples
+    /// from before the channel had a unit, and has no text until a person labels them.
+    std::unordered_map<std::uint16_t, std::string> units;
+
+    /// @brief makes the program read and write the channel in the unit key. Whole
+    /// numbers in another unit than the channel has become float64, as the compiler
+    /// of the Core has them.
+    void use_unit(std::uint16_t key);
+    /// @brief converts series to the unit that the program reads, in a new buffer when
+    /// a number changes. Samples with no known unit count as in that unit.
+    /// @returns false when the samples do not convert, and series then stays as it is.
+    [[nodiscard]] bool convert_unit(x::telem::Series &series) const;
+    /// @brief returns the text of key, or empty text when the digest does not have it.
+    [[nodiscard]] std::string unit_text(std::uint16_t key) const;
 };
 
 /// @brief a set of outputs that share one time series, in ascending order of key.
@@ -118,6 +135,17 @@ struct Truncation {
     x::telem::DataType from;
     /// @brief the integer type that the program reads them as.
     x::telem::DataType to;
+};
+
+/// @brief a channel with samples that the program did not use, because their unit does
+/// not convert to the unit that the program reads.
+struct Mix {
+    /// @brief the name and key of the channel, as errors give them.
+    std::string channel;
+    /// @brief the unit of the samples, or empty when the channel got it after the load.
+    std::string from;
+    /// @brief the unit that the program reads.
+    std::string to;
 };
 
 /// @brief a channel with samples that the program did not use, because their times did
@@ -212,6 +240,8 @@ class State {
         /// @brief is true once clear_reads recorded a skip of the channel. A reset
         /// clears it.
         bool skipped = false;
+        /// @brief the units of which ingest recorded a mix. A reset clears them.
+        std::set<std::uint16_t> mixed;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -342,6 +372,8 @@ class State {
     std::vector<Skip> skips;
     /// @brief the truncations since the last take_truncations.
     std::vector<Truncation> truncations;
+    /// @brief the mixes since the last take_mixes.
+    std::vector<Mix> mixes;
 
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
@@ -427,12 +459,18 @@ public:
     /// time of a series is the one that frame holds for its clock, or for its time
     /// group when it has clock zero. With none for its clock, it is the one that an
     /// earlier or a later frame holds. It records a truncation for the first float
-    /// series of each channel that the program reads as an integer.
+    /// series of each channel that the program reads as an integer. It leaves out a
+    /// series in a unit that does not convert to the one the program reads, and records
+    /// a mix for the first one in each unit.
     void ingest(const x::telem::Frame &frame);
 
     /// @brief returns and clears the truncations that ingest recorded, at most one for
     /// each channel until a reset.
     [[nodiscard]] std::vector<Truncation> take_truncations();
+
+    /// @brief returns and clears the mixes that ingest recorded, at most one for each
+    /// unit of a channel until a reset.
+    [[nodiscard]] std::vector<Mix> take_mixes();
 
     /// @brief returns and clears the skips that clear_reads recorded, at most one for
     /// each channel until a reset.

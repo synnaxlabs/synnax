@@ -33,6 +33,90 @@ const DAY = Number(TimeSpan.DAY.valueOf());
 const HOUR = Number(TimeSpan.HOUR.valueOf());
 const ROUND = [1, 2, 3, 7, 14, 30, 60, 90, 180, 365, 730, 1095].map((n) => n * DAY);
 
+const isDimmed = (fate: Fate, active?: Fate): boolean =>
+  active != null && active !== fate;
+
+// Each of these is a hook of its own. In the timeline below, the compiler would keep
+// neither result, and each move of the pointer would look at every range again.
+const useFates = (
+  draft: Draft,
+  ranges: SavedData.LabeledRange[],
+  pieces: SavedData.Piece[],
+): ReadonlyMap<ranger.Key, Fate> =>
+  new Map(ranges.map((r) => [r.key, fateOf(draft, r, pieces)]));
+const useIsRangeDimmed =
+  (fates: ReadonlyMap<ranger.Key, Fate>, active?: Fate) =>
+  ({ key }: SavedData.DrawnRange): boolean =>
+    isDimmed(fates.get(key) ?? "newer", active);
+
+interface MarksProps extends Pick<SavedData.TimelineState, "layout"> {
+  colors: ReadonlyMap<Fate, string>;
+  /** The part of the rule that the others dim for. */
+  active?: Fate;
+}
+
+interface FillsProps extends MarksProps {
+  pieces: SavedData.Piece[];
+}
+
+/** Fills the time of each piece behind the bars. */
+const Fills = ({ layout, colors, active, pieces }: FillsProps): ReactElement => (
+  <>
+    {pieces
+      .filter(({ kind }) => kind !== "newer")
+      .map(({ start, end, kind }) => (
+        <SavedData.Fill
+          key={start}
+          layout={layout}
+          view={{ start, end }}
+          color={colors.get(kind)!}
+          dimmed={isDimmed(kind, active)}
+        />
+      ))}
+  </>
+);
+
+/** The data that goes lies on top of each bar, over the data that stays. */
+const orderOf = ({ exceptions }: Draft): Fate[] => [
+  "newer",
+  ...exceptions.map(({ id }) => id),
+  "goes",
+];
+
+const sizeOf = (bar: SavedData.Bar, fates: Fate[]): number =>
+  fates.reduce((sum, fate) => sum + (bar.parts.get(fate) ?? 0), 0);
+
+interface BarsProps extends MarksProps, Pick<SavedData.TimelineState, "bars" | "most"> {
+  draft: Draft;
+}
+
+const Bars = ({
+  layout,
+  bars,
+  most,
+  colors,
+  active,
+  draft,
+}: BarsProps): ReactElement => {
+  const order = orderOf(draft);
+  return (
+    <>
+      {order.map((fate, i) => (
+        <SavedData.Bars
+          key={fate}
+          timeline={{ layout, bars, most }}
+          color={colors.get(fate)!}
+          partOf={(bar) => [
+            sizeOf(bar, order.slice(0, i)),
+            sizeOf(bar, order.slice(0, i + 1)),
+          ]}
+          dimmed={isDimmed(fate, active)}
+        />
+      ))}
+    </>
+  );
+};
+
 /** Where on the timeline data gets too old for the rule or for an exception. */
 interface Limit {
   fate: Fate;
@@ -90,14 +174,16 @@ export const Timeline = ({
 }: TimelineProps): ReactElement => {
   const now = useNow(Telem.Text.nextMidnight);
   const [dragged, setDragged] = useState<Fate>();
-  const fates = new Map(ranges.map((r) => [r.key, fateOf(draft, r, pieces)]));
+  const fates = useFates(draft, ranges, pieces);
+  const colorOf = ({ key }: SavedData.DrawnRange): string | undefined =>
+    colors.get(fates.get(key) ?? "newer");
   const timeline = SavedData.useTimeline({
     channels,
     stored: all,
-    ranges: ranges.map((r) => ({ ...r, color: colors.get(fates.get(r.key)!) })),
+    ranges,
     pieces,
   });
-  const { layout, pointer, overRange, overBar, grab, release } = timeline;
+  const { layout, bars, most, pointer, overRange, overBar, grab, release } = timeline;
   const { view, left } = layout;
 
   const parts: { id: Fate; keep?: TimeSpan }[] = [
@@ -117,7 +203,7 @@ export const Timeline = ({
   const dragging = dragged != null;
   const overLimit = dragging || pointer == null ? undefined : limitAt(pointer);
   const active = dragged ?? overLimit?.fate ?? lit;
-  const isDimmed = (fate: Fate): boolean => active != null && active !== fate;
+  const isRangeDimmed = useIsRangeDimmed(fates, active);
   const chips = limits
     .filter(({ fate }) => fate === "newer" || fate === active)
     .map(({ fate, x, time }) => ({
@@ -127,11 +213,7 @@ export const Timeline = ({
       raised: fate === active,
     }));
 
-  // The data that goes lies on top of each bar, over the data that stays.
-  const order: Fate[] = [...parts.map(({ id }) => id), "goes"];
   const shown = new Set(pieces.map(({ kind }) => kind));
-  const sizeOf = (bar: SavedData.Bar, fates: Fate[]): number =>
-    fates.reduce((sum, fate) => sum + (bar.parts.get(fate) ?? 0), 0);
 
   const handlePointerDown: SavedData.PointerHandler = (point, e) => {
     const limit = limitAt(point);
@@ -158,30 +240,19 @@ export const Timeline = ({
       cursor={idle ? undefined : "resize"}
       over={idle ? overBar : undefined}
       hovered={hovered}
-      isDimmed={({ key }) => isDimmed(fates.get(key) ?? "newer")}
-      behind={pieces
-        .filter(({ kind }) => kind !== "newer")
-        .map(({ start, end, kind }) => (
-          <SavedData.Fill
-            key={start}
-            layout={layout}
-            view={{ start, end }}
-            color={colors.get(kind)!}
-            dimmed={isDimmed(kind)}
-          />
-        ))}
-      bars={order.map((fate, i) => (
-        <SavedData.Bars
-          key={fate}
-          timeline={timeline}
-          color={colors.get(fate)!}
-          partOf={(bar) => [
-            sizeOf(bar, order.slice(0, i)),
-            sizeOf(bar, order.slice(0, i + 1)),
-          ]}
-          dimmed={isDimmed(fate)}
+      colorOf={colorOf}
+      isDimmed={isRangeDimmed}
+      behind={<Fills layout={layout} colors={colors} active={active} pieces={pieces} />}
+      bars={
+        <Bars
+          layout={layout}
+          bars={bars}
+          most={most}
+          colors={colors}
+          active={active}
+          draft={draft}
         />
-      ))}
+      }
       handles={limits.map(({ fate, x }) => (
         <SavedData.Handle
           key={fate}
@@ -218,13 +289,16 @@ export const Timeline = ({
       onPointerCancel={endDrag}
     >
       {idle && overRange != null && (
-        <SavedData.RangeCard timeline={timeline} range={overRange}>
+        <SavedData.RangeCard
+          timeline={timeline}
+          range={{ ...overRange, color: colorOf(overRange) }}
+        >
           <span>{nameOf(fates.get(overRange.key) ?? "newer")}</span>
         </SavedData.RangeCard>
       )}
       {idle && overBar != null && (
         <SavedData.BarCard timeline={timeline} bar={overBar}>
-          {order.map((fate) => {
+          {orderOf(draft).map((fate) => {
             const size = overBar.parts.get(fate);
             if (size == null) return null;
             const text = new Size(size).toString("semantic");

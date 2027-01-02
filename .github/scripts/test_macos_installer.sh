@@ -328,6 +328,20 @@ same_version() {
     wait_core "$NEW_VERSION"
 }
 
+changes_stopped_core() {
+    sudo "$CORE" service stop --hold
+    ! output=$("$CORE" service start 2>&1) || fail "a user with no sudo ended the hold"
+    ! output=$(sudo "$CORE" service set port 6000 2>&1) \
+        || fail "the Core took a port that browsers block"
+    echo "$output"
+    [ -f "$DIR/state/hold.json" ] || fail "the refused change ended the hold"
+    sudo "$CORE" service set verbose on
+    wait_core "$NEW_VERSION"
+    [ ! -f "$DIR/state/hold.json" ] || fail "the hold is still there"
+    sudo "$CORE" service set verbose off
+    wait_core "$NEW_VERSION"
+}
+
 older_version() {
     local pid
     pid=$(core_pid)
@@ -490,13 +504,14 @@ uninstall_again() {
     wait_core "$NEW_VERSION"
 }
 
-# A person of the last stable release put the plain Core at $LINK and starts it by hand.
-by_hand() {
+# A person of the last stable release put the plain Core at $LINK and starts it in a
+# terminal.
+keeps_old_core() {
     local key pid
     uninstall_core
     sudo rm -rf "$DIR"
     sudo install -m 0755 "$STABLE" "$LINK"
-    "$LINK" start --insecure --no-driver --data "$WORK/by_hand" > "$WORK/by_hand.log" \
+    "$LINK" start --insecure --no-driver --data "$WORK/first" > "$WORK/first.log" \
         2>&1 &
     pid=$!
     wait_core "$(version_of "$STABLE")"
@@ -519,12 +534,52 @@ by_hand() {
 moves_data() {
     sudo "$CORE" service stop
     sudo mv "$DATA" "$DATA-empty"
-    sudo cp -R "$WORK/by_hand" "$DATA"
+    sudo cp -R "$WORK/first" "$DATA"
     sudo "$CORE" service start
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$(cat "$WORK/key")" ] || fail "the Core did not open the data"
     uninstall_core
     cmp "$STABLE" "$LINK" || fail "the uninstall changed $LINK"
+}
+
+# That Core has its settings in the file that it reads by default. The new Core goes on
+# with them and with a copy of the data.
+takes_over() {
+    local config=/usr/local/synnax/config.yaml data="$WORK/old" key pid address
+    sudo rm -rf "$DIR"
+    sudo mkdir -p "${config%/*}"
+    printf '%s\n' "data: $data" "insecure: true" "no-driver: true" \
+        "log-file-path: ./synnax-logs/synnax.log" | sudo tee "$config"
+    "$LINK" start > "$WORK/old.log" 2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
+    key=$(cluster)
+    install_fails "$NEW" "a Core uses the data"
+    wait_install_error "another Core uses the data in $data"
+    kill "$pid"
+    wait "$pid" || true
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the new Core has other data"
+    sudo test -s "$DIR/logs/synnax.log" || fail "the service has no log"
+    address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
+    curl --silent --max-time 5 "http://$address:$PORT" > /dev/null \
+        || fail "other computers cannot connect as before"
+    uninstall_core
+    # The old config file is still there, but the service has data of its own now.
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "a second install lost the data"
+    uninstall_core
+    sudo rm -rf "$DIR"
+    # The old data did not change, so the old Core still opens it.
+    "$LINK" start > "$WORK/old.log" 2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
+    [ "$(cluster)" = "$key" ] || fail "the old data is not there"
+    kill "$pid"
+    wait "$pid" || true
+    sudo rm -rf "${config%/*}"
 }
 
 if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
@@ -537,6 +592,7 @@ check "A new Core encrypts connections, and serves only this Mac" encrypted
 check "The first setup replaces the password" first_setup
 check "An install of a newer version updates the Core" update
 check "An install of the same version keeps or starts the Core" same_version
+check "New settings start a Core that is on hold" changes_stopped_core
 check "An older package changes nothing" older_version
 check "An administrator moves the data to another disk and back" moves_to_disk
 check "An install with a window opens the tool for the logged in user" opens_the_tool
@@ -544,8 +600,9 @@ check "An update that fails puts the old Core back" failed_update
 check "An install puts back a Core that an update lost" lost_binary
 check "An uninstall keeps the settings and the data" uninstall
 check "An uninstall that failed finishes later" uninstall_again
-check "An install keeps the Core that a person starts by hand" by_hand
+check "An install keeps the Core that a person starts in a terminal" keeps_old_core
 check "The service opens the data of that Core" moves_data
+check "An install takes over a Core with a config file" takes_over
 
 if [ ${#FAILED[@]} != 0 ]; then
     printf 'Failed check: %s\n' "${FAILED[@]}"

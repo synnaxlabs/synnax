@@ -16,10 +16,37 @@
 
 ## Carets
 
-- A caret at the start of an item opens the item's own content in place, such as a
-  range's children or an enumeration's entries.
-- A caret at the end of a bar opens or closes a group of items, such as a palette
-  (`Header.Group`). The History list of the docs releases page is the one exception.
+- A caret that opens or closes a part in place sits left of the title, before the icon:
+  folders, ranges, group headings, the boxes of a record page, and a line such as "Raw
+  payload". The caret of a select stays at the right end, because it opens a menu.
+- The Console and the Core management tool use one caret (`Caret.Disclosure`): bold, one
+  size, gray l9. It points right while closed and down while open. The sites keep their
+  own carets.
+
+## Items and headings that open
+
+- Ask what the user uses: the part that opens, or what is inside it.
+- The part itself, such as an enumeration, a range, or a folder in a toolbar: an item of
+  the list, with no fill and no border.
+- What is inside, such as the colors of a palette or the ranges in Recent: a group
+  heading, with a filled bar and no border.
+- A folder is an item in the Channels toolbar, and a heading where a list is grouped by
+  folder, as in the channel explorer.
+- A box on a page, such as Child ranges, has a border.
+
+## Tree items
+
+- A tree item is one line. More facts go in a hover card beside the item
+  (`Toolbar.Card`), which the arrow keys open too. Two-line items were rejected.
+
+## Guide lines
+
+- Items inside an item step in, with one line under the caret of each parent
+  (`Tree.Rules`): folders, ranges, layers, and the folders on the Disk space page.
+- The lines show only while the pointer is over the list, or while the keyboard focus
+  moves in it.
+- What is under a group heading does not step in and has no line. The bar already groups
+  it.
 
 ## Create button under a list
 
@@ -41,9 +68,11 @@
 - On an l1 panel, such as the lists of the symbol editor, the bar is l3: two steps above
   the panel, as l2 is on an l0 page.
 - The title is a plain string or a span at the button label weight. The count follows in
-  tiny l9 text, then an optional badge. The caret at the end points down when open.
-- Actions, such as a "+" that creates an item in the group, sit before the caret and do
-  not open or close it. Rename edits the title in place.
+  tiny l9 text, then an optional badge.
+- The caret starts the bar. In a list with checkboxes it sits over the checkboxes, an
+  icon over the icons, and the title over the names.
+- Actions, such as a "+" that creates an item in the group, sit at the end and do not
+  open or close it. Rename edits the title in place.
 
 ## Record tables
 
@@ -60,7 +89,8 @@
   shows where its value comes from and a "Used by" count that opens what uses it. A
   certificate shows when it is valid.
 - The lists of Settings and the Library share `Collection.Table`: search and a filled
-  create button above, headings, checkable items, and a right-click menu.
+  create button above, headings, checkable items, and a right-click menu. End each item
+  with a "More" button (`Collection.MenuButton`), so the keyboard reaches that menu.
 - Create in place when every field you set is a column, such as a label or a secret. The
   create item opens at the top with check and X buttons, and Enter and Esc. It stays
   open and empty after each create, and the new item fades in under it.

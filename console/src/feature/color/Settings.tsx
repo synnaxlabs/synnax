@@ -23,7 +23,6 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color, Flux, Group } from "@synnaxlabs/pluto";
 import {
   array,
@@ -275,12 +274,7 @@ const ItemContent = ({ named, ...props }: ItemContentProps): ReactElement => {
               overflow="fade"
             />
             {builtin != null && edited(named, builtin) && (
-              <Tooltip.Dialog location="bottom">
-                <Text.Text level="small">
-                  This built-in color differs from the values that Synnax ships.
-                </Text.Text>
-                <Badge.Badge status="warning">Edited</Badge.Badge>
-              </Tooltip.Dialog>
+              <Collection.EditedBadge kind="color" />
             )}
           </Flex.Box>
         </List.Cell>
@@ -324,7 +318,7 @@ const NewColorName = ({ onSave, ...rest }: NewColorNameProps): ReactElement => {
   const onKeyDown = Collection.useCreateKeyDown(onSave);
   return (
     <Input.Text
-      placeholder="Color name"
+      placeholder="Name"
       aria-label="Color name"
       autoFocus
       full="x"
@@ -343,7 +337,7 @@ const NewColorForm = ({
 }: NewColorFormProps): ReactElement => {
   const { form, save, variant } = Color.useCreateForm({
     query: null,
-    initialValues: { name: "", light, ...(group === "" ? {} : { group }) },
+    initialValues: { handle: "", name: "", light, ...(group === "" ? {} : { group }) },
     beforeValidate: ({ set }) => set(createPath.position, position()),
     afterSave: ({ value }) => {
       const { key } = value();
@@ -432,7 +426,7 @@ const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
           <Form.Field path={palettePath.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Palette name"
+                placeholder="Name"
                 aria-label="Palette name"
                 autoFocus
                 full="x"
@@ -518,13 +512,11 @@ const ColorsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         />
       )}
       {restorable.length > 0 && canUpdate && (
-        <Menu.Item
-          itemKey="restore"
-          onClick={() => restorable.forEach((s) => restore(s))}
-        >
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        <ContextMenu.RestoreItem
+          onClick={() => {
+            for (const s of restorable) restore(s);
+          }}
+        />
       )}
       <Menu.Divider />
       {deletable.length > 0 && canDelete && (

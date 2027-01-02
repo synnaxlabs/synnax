@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, zod } from "@synnaxlabs/x";
+import { array, binary, type destructor, zip, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -53,8 +53,11 @@ const retrieveMultiParamsZ = z.union([
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
+// The key has no default, so a project with no key does not take a random one.
+const keyedProjectZ = projectZ.extend({ key: keyZ });
+
 /** Zod schema for {@link Lookup}. */
-export const lookupZ = z.union([z.string(), projectZ]);
+export const lookupZ = z.union([z.string(), keyedProjectZ]);
 
 /**
  * A project as a caller names it: its key, its name, or the project. A string in the
@@ -107,6 +110,17 @@ export type ImportOptions = query.NameOptions &
         filename?: never;
       }
   );
+
+/** A project as a zip archive. */
+export interface Export {
+  /** The bytes of the archive. */
+  stream: ReadableStream<Uint8Array>;
+  /**
+   * The links that the files leave out, since no path names the record of each, such as
+   * a tab with a range. An import gets none of them.
+   */
+  unnamed: imex.UnnamedLink[];
+}
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -191,10 +205,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * @returns the key of the project that lookup names. A key returns as it is, with no
    * check that a project has it.
+   * @throws {ValidationError} if lookup is a project with no key.
    * @throws {NotFoundError} if no project has the name.
    */
   async lookUpKey(lookup: Lookup): Promise<Key> {
-    if (typeof lookup === "object") return zod.parse(projectZ, lookup).key;
+    if (typeof lookup === "object")
+      return zod.parse(keyZ, util.keyOf("project", lookup), { label: "project key" });
     if (keyZ.safeParse(lookup).success) return lookup;
     const found = await this.retrieve({ where: { name: { eq: lookup } } });
     if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);
@@ -236,38 +252,44 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   }
 
   /**
-   * Exports the project and its contents as a bundle: a zip archive holding one JSON
-   * file per document and panel, group children as directories, and a manifest.json
-   * naming the project. Two members of one directory that take the same filename keep
-   * distinct names through a numeric suffix. The caller pipes the stream wherever it
-   * likes without the client buffering the whole archive.
-   * @param options - the export options, including the serialization member files are
+   * Exports the project as a zip archive with one JSON file per record, in a folder per
+   * type. It also holds each global item that the project uses. Two exports of a
+   * project that did not change give the same bytes.
+   * @param options - the export options, including the serialization the files are
    * written in.
-   * @returns the bundle as a stream of zip bytes.
    */
-  async export(key: Key, options: imex.Options): Promise<ReadableStream<Uint8Array>> {
-    return await this.cfg.file.download(
+  async export(key: Key, options: imex.Options): Promise<Export> {
+    const body = await this.cfg.file.download(
       "/project/export",
       { key, encoding: options.encoding },
       exportReqZ,
-      { encoding: "ZIP" },
+      { encoding: "JSON" },
     );
+    const { files, unnamed } = binary.JSON_CODEC.decode(
+      await new Response(body).arrayBuffer(),
+      imex.exportedFilesZ,
+    );
+    const encoder = new TextEncoder();
+    const sources = Object.keys(files)
+      .toSorted()
+      .map((path) => ({ path, read: async () => encoder.encode(files[path]) }));
+    return { stream: zip.create(sources, { compressed: true }), unnamed };
   }
 
   /**
-   * Imports a project bundle: a zip archive holding one JSON envelope per document and
-   * panel, group children as directories, and a manifest.json naming the project. The
-   * Core creates a fresh project and imports every member in a single transaction, so a
-   * failure leaves nothing behind. Legacy project directories (a root LAYOUT.json with
-   * no manifest) import through the same call.
+   * Imports a zip archive that `export` or an older Console wrote. The Core creates a
+   * new project and imports every file in a single transaction, so a failure leaves
+   * nothing behind. The project uses each global item that the Core already has, and
+   * gets its own copy of the others. A status lists each link that the Core has no
+   * match for, such as a device.
    *
-   * @param data - the bundle as zip bytes.
+   * @param data - the archive as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.
    * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
    * because of its size.
-   * @throws {ValidationError} if the manifest is missing, malformed, or of another
-   * bundle kind, if two member names collide, or if a member cannot be imported.
+   * @throws {ValidationError} if the archive is no export of a project, if a file
+   * cannot be imported, or if a file names a channel that the Core does not have.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
     const res = await sizeChecked(

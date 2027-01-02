@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, text } from "@synnaxlabs/x";
+import { compare, math, text, type xy } from "@synnaxlabs/x";
 
 import type { ThemeSpec } from "@/theme/theme";
 
@@ -21,16 +21,9 @@ export const lineHeight = (
   { typography, sizes: { base } }: ThemeSpec,
   size: number,
 ): number => {
-  const levels = text.LEVELS.map((l) => typography[l]).sort(
-    compare.by((l) => l.size, compare.numbers),
-  );
-  const target = size / base;
-  const i = levels.findIndex((l) => l.size >= target);
-  if (i <= 0) {
-    const end = levels[i === 0 ? 0 : levels.length - 1];
-    return end.lineHeight * (target / end.size) * base;
-  }
-  const [below, above] = [levels[i - 1], levels[i]];
-  const slope = (above.lineHeight - below.lineHeight) / (above.size - below.size);
-  return (above.lineHeight - (above.size - target) * slope) * base;
+  const levels = text.LEVELS.map((l): xy.Couple => {
+    const { size, lineHeight } = typography[l];
+    return [size, lineHeight];
+  }).sort(compare.by(([size]) => size, compare.numbers));
+  return math.interpolate(levels, size / base) * base;
 };

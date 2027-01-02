@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel,
   DataType,
   PathError,
@@ -21,19 +22,30 @@ import {
   newCalculatedChannel,
 } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
+import { createIntegerCopier } from "@/platform/arc/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findButton, isModalDrawn } from "@/platform/modals/testutil";
+import { createScale } from "@/platform/scale/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
+  findIconButton,
   MONACO_TIMEOUT,
+  pickOption,
   queryIcon,
   resolveFocusedTab,
   uniqueToken,
@@ -74,8 +86,8 @@ const createChannelUser = async (
     actions,
   });
 
-/** Creates a LabJack read that reads the channel at AIN0. */
-const createLabJackRead = async (ch: channel.Channel, disabled = false) => {
+/** Creates a LabJack read that reads the channel at AIN0, with entry in its input. */
+const createLabJackRead = async (ch: channel.Channel, entry: object = {}) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   const device = await createLabJack(rack.key);
   const tsk = await rack.createTask({
@@ -83,7 +95,7 @@ const createLabJackRead = async (ch: channel.Channel, disabled = false) => {
     type: "labjack_read",
     config: {
       device: device.key,
-      channels: [{ type: "analog", key: "0", channel: ch.key, port: "AIN0", disabled }],
+      channels: [{ type: "analog", key: "0", channel: ch.key, port: "AIN0", ...entry }],
     },
   });
   return { device, tsk };
@@ -154,6 +166,22 @@ const pickType = async (from: string, to: string): Promise<void> => {
   fireEvent.click(await screen.findByText(to));
 };
 
+/** Clicks the button with the name once it is enabled. */
+const choose = async (name: string): Promise<void> => {
+  await userEvent.click(await screen.findByRole("button", { name }));
+};
+
+/** @returns a function that lets the next change of the client get its answer. */
+const holdAnswer = (as: Synnax): (() => void) => {
+  const send = as.channels.dispatch.bind(as.channels);
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
+    await send(...args);
+    await held;
+  });
+  return answer;
+};
+
 const RUNNING_NOTE =
   "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.";
 
@@ -171,7 +199,7 @@ describe("Channel.Overview", () => {
 
     it("should say that the channel is disabled in its task", async () => {
       const ch = await createChannel();
-      const { tsk } = await createLabJackRead(ch, true);
+      const { tsk } = await createLabJackRead(ch, { disabled: true });
       await renderOverview(ch.key, { items: ITEMS });
       const entry = await findEntry("Source", tsk.name);
       await waitFor(() => expect(entry.textContent).toContain("AIN0, disabled"));
@@ -282,6 +310,23 @@ describe("Channel.Overview", () => {
       expect(querySection("Source")).toBeNull();
     });
 
+    it("should offer to change the source, and the output of a command", async () => {
+      const [ch, cmd] = [await createChannel(), await createChannel()];
+      await createLabJackRead(ch);
+      await createWriteTask(cmd);
+      await renderOverview(ch.key, { items: ITEMS });
+      const source = within(await findSection("Source"));
+      expect(
+        await source.findByRole("button", { name: "Change source" }),
+      ).toBeVisible();
+      cleanup();
+      await renderOverview(cmd.key, { items: ITEMS });
+      const output = within(await findSection("Output"));
+      expect(
+        await output.findByRole("button", { name: "Change output" }),
+      ).toBeVisible();
+    });
+
     it("should show no source for a channel that nothing stored writes", async () => {
       const ch = await createChannel();
       await renderOverview(ch.key, { items: ITEMS });
@@ -293,7 +338,7 @@ describe("Channel.Overview", () => {
     });
 
     it(
-      "should show the expression of a calculated channel and open its editor",
+      "should show the expression of a calculated channel, and no source",
       { timeout: MONACO_TIMEOUT },
       async () => {
         const ch = await createTestCalculatedChannel(client);
@@ -301,14 +346,10 @@ describe("Channel.Overview", () => {
         const section = await findSection("Calculation");
         await waitFor(() => expect(section.textContent).toContain("return 1"));
         expect(querySection("Source")).toBeNull();
-        const edit = queryIcon(section, "edit")?.closest("button");
-        assertDefined(edit);
-        await act(async () => fireEvent.click(edit));
-        await waitFor(() => expect(isModalDrawn()).toBe(true));
-        // Monaco loads after the modal draws, and slows the input of the next spec.
+        // Monaco loads to color the text, and slows the input of the next spec.
         await waitFor(
           () =>
-            expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
+            expect(section.querySelector(".console-code-preview span")).not.toBeNull(),
           { timeout: MONACO_TIMEOUT },
         );
       },
@@ -579,7 +620,7 @@ describe("Channel.Overview", () => {
         await pickType("float32", label);
         await screen.findByText(note);
         expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
-        fireEvent.click(screen.getByRole("button", { name: "Change data type" }));
+        await choose("Change data type");
         await waitFor(async () => {
           const stored = await read(ch.key);
           expect(stored.dataType.equals(type)).toBe(true);
@@ -590,6 +631,15 @@ describe("Channel.Overview", () => {
       },
     );
 
+    it("should list the automations that a new type stops from starting", async () => {
+      const { arc: a, input } = await createIntegerCopier();
+      await renderOverview(input.key);
+      await within(await findSection("Used by")).findByText(a.name);
+      await pickType("int16", "float64");
+      await screen.findByText(/will not start again until you fix them:$/);
+      await within(await findSection("Details")).findByText(a.name);
+    });
+
     it("should keep the data type when the change is cancelled", async () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
@@ -598,6 +648,29 @@ describe("Channel.Overview", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(typeTrigger("float32")).toBeVisible());
       expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
+    });
+
+    it("should keep a type picked while the last change saves", async () => {
+      const ch = await createChannel();
+      const as = createTestClient();
+      const answer = holdAnswer(as);
+      await renderOverview(ch.key, { as });
+      await findSection("Details");
+      await pickType("float32", "float64");
+      await choose("Change data type");
+      await waitFor(() => expect(typeTrigger("float64")).toBeVisible());
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Change data type" })).toBeNull(),
+      );
+      await pickType("float64", "String");
+      const button = await screen.findByRole("button", { name: "Change data type" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(async () =>
+        expect((await read(ch.key)).dataType.equals(DataType.STRING)).toBe(true),
+      );
     });
 
     it("should keep the picked type when the change fails", async () => {
@@ -610,6 +683,7 @@ describe("Channel.Overview", () => {
       await findSection("Details");
       await pickType("float32", "float64");
       const change = await screen.findByRole("button", { name: "Change data type" });
+      await waitFor(() => expect(change).toBeEnabled());
       fireEvent.click(change);
       await waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
       await waitFor(() => expect(change).toBeEnabled());
@@ -631,9 +705,7 @@ describe("Channel.Overview", () => {
     it("should lock the data type of a calculated channel whose calculation the user cannot read", async () => {
       const { key } = await createTestCalculatedChannel(client);
       const as = await createChannelUser("retrieve", "update");
-      expect(
-        channel.isCalculationReadable((await as.channels.retrieve(key)).payload),
-      ).toBe(false);
+      expect((await as.channels.retrieve(key)).payload.calculation).toBeUndefined();
       await renderOverview(key, { as });
       await screen.findByText("The calculation sets the data type");
       expect(typeTrigger("int64")).toHaveAttribute("aria-disabled", "true");
@@ -642,6 +714,16 @@ describe("Channel.Overview", () => {
   });
 
   describe("unit", () => {
+    // The keys of psi, V, and widgets as the first unit of a channel.
+    const PSI = 7483;
+    const V = 13445;
+    const WIDGETS = 4944;
+    // The keys of bar, V, widgets, and no unit after a first one.
+    const LATER_BAR = 55294;
+    const LATER_V = 55973;
+    const LATER_WIDGETS = 43230;
+    const LATER_NONE = 41535;
+
     const createWithUnit = async (
       props: Partial<channel.New> = {},
     ): Promise<channel.Channel> =>
@@ -655,17 +737,29 @@ describe("Channel.Overview", () => {
     const findUnit = async (): Promise<HTMLInputElement> =>
       await screen.findByRole<HTMLInputElement>("textbox", { name: "Unit" });
 
-    const choose = async (name: string): Promise<void> => {
-      await userEvent.click(await screen.findByRole("button", { name }));
+    const queryUnit = (): HTMLElement | null =>
+      screen.queryByRole("textbox", { name: "Unit" });
+
+    const pick = async (label: string): Promise<void> => {
+      await userEvent.click(await screen.findByText(label));
     };
 
     it.each<
-      [string, { unit?: string; virtual: boolean }, string, string, string, object]
+      [
+        string,
+        { unit?: string; virtual: boolean },
+        string,
+        string | null,
+        string,
+        string,
+        object,
+      ]
     >([
       [
         "the first unit of a virtual channel",
         { virtual: true },
         "PSI",
+        null,
         "psi: Pounds per square inch. The numbers stay the same.",
         "Set unit",
         { unit: "psi", units: { 0: "psi" } },
@@ -674,48 +768,92 @@ describe("Channel.Overview", () => {
         "a first unit for every sample",
         { virtual: false },
         "psi",
-        "psi: Pounds per square inch. The numbers stay the same. Are the stored samples in psi too?",
-        "Stored samples too",
+        null,
+        "psi: Pounds per square inch. The stored samples are in psi too. The numbers stay the same.",
+        "Set unit",
         { unit: "psi", units: { 0: "psi" } },
       ],
       [
         "a first unit for new samples only",
         { virtual: false },
-        "psi",
-        "psi: Pounds per square inch. The numbers stay the same. Are the stored samples in psi too?",
-        "Only new samples",
-        { unit: "psi", units: { 1: "psi" } },
+        "widgets",
+        "New samples are in widgets",
+        "The stored samples stay as they are. Synnax does not know this unit, so it never converts it.",
+        "Set unit",
+        { unit: "widgets", units: { [WIDGETS]: "widgets" } },
+      ],
+      [
+        "another unit for new samples",
+        { unit: "psi", virtual: false },
+        "bar",
+        null,
+        "Stored samples stay in psi. Automations, calculations, and screens keep their numbers.",
+        "Change unit",
+        { unit: "bar", units: { 0: "psi", [LATER_BAR]: "bar" } },
+      ],
+      [
+        "a unit that the old one does not convert to",
+        { unit: "psi", virtual: true },
+        "v",
+        null,
+        "V: Volts. Synnax cannot convert V to psi.",
+        "Change unit",
+        { unit: "V", units: { 0: "psi", [LATER_V]: "V" } },
+      ],
+      [
+        "a unit that Synnax does not know",
+        { unit: "psi", virtual: false },
+        "widgets",
+        null,
+        "Stored samples stay in psi. Synnax cannot convert widgets to psi.",
+        "Change unit",
+        { unit: "widgets", units: { 0: "psi", [LATER_WIDGETS]: "widgets" } },
+      ],
+      [
+        "no unit for new samples",
+        { unit: "psi", virtual: false },
+        "",
+        null,
+        "Stored samples stay in psi. Automations, calculations, and screens keep their numbers.",
+        "Remove unit",
+        { unit: "", units: { 0: "psi", [LATER_NONE]: "" } },
       ],
       [
         "a correction",
         { unit: "psi", virtual: false },
-        "bar",
-        "This corrects a wrong unit. Samples in psi become bar, and their numbers stay the same.",
+        "widgets",
+        "It was always widgets",
+        "This corrects a wrong unit. Samples in psi become widgets, and their numbers stay the same. Synnax does not know this unit, so it never converts it.",
         "Correct unit",
-        { unit: "bar", units: { 0: "bar" } },
+        { unit: "widgets", units: { 0: "widgets" } },
       ],
       [
         "no unit in place of a wrong one",
         { unit: "psi", virtual: false },
         "",
-        "This removes a wrong unit. Samples in psi will have no unit, and their numbers stay the same.",
+        "It never had a unit",
+        "This corrects a wrong unit. Samples in psi will have no unit, and their numbers stay the same.",
         "Remove unit",
         { unit: "", units: { 0: "" } },
       ],
-    ])("should save %s on confirm", async (_, props, text, note, button, expected) => {
-      const ch = await createWithUnit(props);
-      await renderOverview(ch.key);
-      await fill(await findUnit(), text);
-      await screen.findByText(note);
-      expect((await read(ch.key)).unit).toEqual(ch.unit);
-      await choose(button);
-      await waitFor(async () => {
-        const { unit, units } = await read(ch.key);
-        expect({ unit, units }).toEqual(expected);
-      });
-      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
-      expect(await findUnit()).toHaveValue(text.toLowerCase());
-    });
+    ])(
+      "should save %s on confirm",
+      async (_, props, text, choice, note, button, expected) => {
+        const ch = await createWithUnit(props);
+        await renderOverview(ch.key);
+        await fill(await findUnit(), text);
+        if (choice != null) await pick(choice);
+        await screen.findByText(note);
+        expect((await read(ch.key)).unit).toEqual(ch.unit);
+        await choose(button);
+        await waitFor(async () => {
+          const { unit, units } = await read(ch.key);
+          expect({ unit, units }).toEqual(expected);
+        });
+        await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+        expect(await findUnit()).toHaveValue((await read(ch.key)).unit);
+      },
+    );
 
     it("should correct every sample in the unit, the labeled old ones too", async () => {
       const ch = await createWithUnit();
@@ -725,10 +863,236 @@ describe("Channel.Overview", () => {
       ]);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
+      await pick("It was always bar");
       await choose("Correct unit");
       await waitFor(async () =>
-        expect((await read(ch.key)).units).toEqual({ 0: "bar", 1: "bar" }),
+        expect((await read(ch.key)).units).toEqual({ 0: "bar", [PSI]: "bar" }),
       );
+    });
+
+    /** Creates an automation that compares the channel with 50psi. */
+    const createReader = async (ch: channel.Channel): Promise<arc.Arc> => {
+      const high = await client.channels.create({
+        name: uniqueName("high"),
+        dataType: DataType.BOOLEAN,
+        virtual: true,
+      });
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${high.name}` } },
+      });
+      // The Core stores the channels of an automation a moment after the create.
+      await expect
+        .poll(async () => (await client.arcs.retrieve(a.key)).reads)
+        .toEqual([ch.key]);
+      return a;
+    };
+
+    // The "Used by" section can name the same automation, so these look only beside the
+    // unit.
+    const findInDetails = async (text: string | RegExp): Promise<HTMLElement> =>
+      await within(await findSection("Details")).findByText(text);
+    const queryInDetails = async (text: string): Promise<HTMLElement | null> =>
+      within(await findSection("Details")).queryByText(text);
+
+    it("should name the scale that sets the unit, and open it", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const s = await createScale(client);
+      await createLabJackRead(ch, { scale: s.key });
+      const { store } = await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails("psi");
+      expect(queryUnit()).toBeNull();
+      const link = await findIconButton(await findSection("Details"), "scale");
+      expect(link).toHaveTextContent(s.name);
+      fireEvent.click(link);
+      await waitFor(async () => {
+        const tab = await resolveFocusedTab(store, client);
+        expect(tab).toMatchObject({ variant: "view", type: "library" });
+      });
+    });
+
+    it("should name the task whose input sets the unit, and open it", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      const { tsk } = await createLabJackRead(ch);
+      const { store } = await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails("V");
+      expect(queryUnit()).toBeNull();
+      const link = await findIconButton(await findSection("Details"), "logo-labjack");
+      expect(link).toHaveTextContent(tsk.name);
+      fireEvent.click(link);
+      await waitFor(async () => {
+        const tab = await resolveFocusedTab(store, client);
+        expect(tab).toMatchObject({
+          variant: "resource",
+          resource: task.resourceID(tsk.key),
+        });
+      });
+    });
+
+    it("should say which unit the next deploy sets", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      const s = await createScale(client);
+      const { tsk } = await createLabJackRead(ch);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      const path = ["config", "channels", "0", "scale"];
+      await client.tasks.dispatch(tsk.key, task.set({ path, value: s.key }));
+      await findInDetails("The next deploy sets psi, from");
+      await findInDetails(s.name);
+      await findInDetails("V");
+    });
+
+    it("should let a person edit the unit that a disabled input stated", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      const { tsk } = await createLabJackRead(ch);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      const path = ["config", "channels", "0", "disabled"];
+      await client.tasks.dispatch(tsk.key, task.set({ path, value: true }));
+      expect(await findUnit()).toHaveValue("V");
+      expect(await queryInDetails("Set by")).toBeNull();
+    });
+
+    it("should name the task that sets the unit when others skip it", async () => {
+      const ch = await createWithUnit({ unit: "V" });
+      await createLabJackRead(ch, { disabled: true });
+      const { tsk } = await createLabJackRead(ch);
+      await createLabJackRead(ch, { disabled: true });
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails(tsk.name);
+      expect(queryUnit()).toBeNull();
+    });
+
+    it("should name what sets the unit behind a task that states none", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const s = await createScale(client);
+      // The Core lists a LabJack task before a Modbus one.
+      await createLabJackRead(ch, { type: "digital", port: "DIO4" });
+      const entry = { type: "holding_register", address: 1, scale: s.key };
+      await createReadTask(client, [ch.key], entry);
+      await renderOverview(ch.key);
+      await findInDetails("Set by");
+      await findInDetails(s.name);
+      expect(queryUnit()).toBeNull();
+    });
+
+    it("should let a person edit a unit that the task does not state", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const tsk = await createReadTask(client, [ch.key]);
+      await renderOverview(ch.key);
+      await within(await findSection("Source")).findByText(tsk.name);
+      expect(await findUnit()).toBeEnabled();
+      expect(await queryInDetails("Set by")).toBeNull();
+    });
+
+    it("should list the automations that skip samples in the new unit", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const a = await createReader(ch);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "V");
+      await screen.findByText(
+        /These automations, calculations, and tasks need attention:$/,
+      );
+      await findInDetails(a.name);
+      await screen.findByText("skips each new sample, since V does not convert to psi");
+    });
+
+    it("should list what a correction changes, and ask again when it is typed again", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const a = await createReader(ch);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await screen.findByText(/^Automations, calculations, and screens keep/);
+      expect(await queryInDetails(a.name)).toBeNull();
+      await pick("It was always bar");
+      await screen.findByText(/These automations, calculations, and tasks change:$/);
+      await findInDetails(a.name);
+      await screen.findByText("Line 1: 50psi is 3.44738 bar");
+      await choose("Cancel");
+      await createReader(ch);
+      await fill(await findUnit(), "bar");
+      await pick("It was always bar");
+      await waitFor(() =>
+        expect(screen.getAllByText("Line 1: 50psi is 3.44738 bar")).toHaveLength(2),
+      );
+    });
+
+    it("should count the automations that the user cannot open", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const a = await createReader(ch);
+      const as = await createChannelUser("retrieve", "update");
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "bar");
+      await pick("It was always bar");
+      await screen.findByText("1 that you cannot open");
+      expect(await queryInDetails(a.name)).toBeNull();
+    });
+
+    it("should say that it did not find the automations, and still save", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const as = createTestClient();
+      vi.spyOn(as.arcs, "retrieveAffectedPrograms").mockRejectedValue(
+        new Error("no answer"),
+      );
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "bar");
+      await screen.findByText(
+        /could not find the automations, calculations, and tasks/,
+      );
+      await choose("Change unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
+    });
+
+    it("should list the output that does not take a first unit", async () => {
+      const ch = await createWithUnit();
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const { key: device } = await createLabJack(rack.key);
+      const output = await rack.createTask({
+        name: uniqueName("write"),
+        type: "labjack_write",
+        config: {
+          device,
+          channels: [{ key: "a", type: "analog", port: "DAC0", cmdChannel: ch.key }],
+        },
+      });
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "psi");
+      await findInDetails(output.name);
+      await findInDetails(
+        "takes commands in V, so its channel needs a unit that converts to V",
+      );
+      await screen.findByText(/Synnax refuses this change because of what is in red:$/);
+      expect(await screen.findByRole("button", { name: "Set unit" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await fill(await findUnit(), "mV");
+      await findInDetails("converts each command from mV to V");
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("mV"));
+    });
+
+    it("should only correct a unit that the results of a calculation do not convert to", async () => {
+      const { name } = await createWithUnit({ unit: "psi" });
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${name} * 2`,
+      });
+      await client.channels.dispatch(output, channel.setUnit({ unit: "psi" }));
+      await renderOverview(output);
+      await fill(await findUnit(), "V");
+      await findInDetails(/gives its results in psi, which does not convert to V/);
+      expect(screen.getByRole("button", { name: "Change unit" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await pick("It was always V");
+      await choose("Correct unit");
+      await waitFor(async () => expect((await read(output)).unit).toEqual("V"));
     });
 
     it("should leave samples in another unit out of a first unit", async () => {
@@ -736,26 +1100,17 @@ describe("Channel.Overview", () => {
       await client.channels.dispatch(ch.key, [
         channel.setUnit({ unit: "V" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
-        channel.labelUnit({ key: 1, unit: "" }),
+        channel.labelUnit({ key: V, unit: "" }),
       ]);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
       await screen.findByText(
-        "The numbers stay the same. Are the stored samples with no unit in bar too?",
+        "The stored samples with no unit are in bar too. The numbers stay the same.",
       );
-      await choose("Stored samples too");
-      await waitFor(async () =>
-        expect((await read(ch.key)).units).toEqual({ 0: "psi", 1: "bar" }),
-      );
-    });
-
-    it("should take a unit that Synnax does not know, and say so", async () => {
-      const ch = await createWithUnit();
-      await renderOverview(ch.key);
-      await fill(await findUnit(), "widgets");
-      await screen.findByText(/Synnax does not know this unit/);
       await choose("Set unit");
-      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("widgets"));
+      await waitFor(async () =>
+        expect((await read(ch.key)).units).toEqual({ 0: "psi", [V]: "bar" }),
+      );
     });
 
     it("should hide the unit while the channel holds text, and keep it", async () => {
@@ -783,15 +1138,10 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).unit).toEqual("psi");
     });
 
-    it("should ask nothing more once the channel has the unit", async () => {
+    it("should keep a unit typed while the last change saves", async () => {
       const ch = await createWithUnit();
       const as = createTestClient();
-      const send = as.channels.dispatch.bind(as.channels);
-      const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
-      vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
-        await send(...args);
-        await answered;
-      });
+      const answer = holdAnswer(as);
       await renderOverview(ch.key, { as });
       await fill(await findUnit(), "psi");
       await choose("Set unit");
@@ -799,7 +1149,13 @@ describe("Channel.Overview", () => {
         expect(screen.queryByText(/numbers stay the same/)).toBeNull(),
       );
       expect(await findUnit()).toHaveValue("psi");
+      await fill(await findUnit(), "bar");
+      const button = await screen.findByRole("button", { name: "Change unit" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
       answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      await choose("Change unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
 
     it("should keep the typed unit when the change fails", async () => {
@@ -835,22 +1191,21 @@ describe("Channel.Overview", () => {
       const ch = await createWithUnit({ dataType });
       await renderOverview(ch.key);
       await findSection("Details");
-      expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull();
+      expect(queryUnit()).toBeNull();
     });
 
     it("should show the unit to a user who may not edit it", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       await renderOverview(ch.key, { as: await createChannelUser("retrieve") });
-      const input = await findUnit();
-      expect(input).toBeDisabled();
-      expect(input).toHaveValue("psi");
+      await findInDetails("psi");
+      expect(queryUnit()).toBeNull();
     });
 
     it("should show no empty field to a user who may not edit it", async () => {
       const ch = await createWithUnit();
       await renderOverview(ch.key, { as: await createChannelUser("retrieve") });
       await findSection("Details");
-      expect(screen.queryByRole("textbox", { name: "Unit" })).toBeNull();
+      expect(queryUnit()).toBeNull();
     });
   });
 
@@ -883,12 +1238,7 @@ describe("Channel.Overview", () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
       fireEvent.click(await screen.findByRole("button", { name: /^Folder/ }));
-      // The list draws only the folders in view, and the Core can hold many.
-      await userEvent.fill(
-        await screen.findByPlaceholderText("Search folders..."),
-        folder.name,
-      );
-      fireEvent.click(await screen.findByText(folder.name));
+      await pickOption(folder.name, "Search folders...");
       await waitFor(async () => expect((await read(ch.key)).group).toBe(folder.key));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: /^Folder/ })).toHaveTextContent(
@@ -972,6 +1322,56 @@ describe("Channel.Overview", () => {
     const menu = await screen.findByRole("dialog", { name: "Channel actions" });
     await within(menu).findByText("Copy");
     expect(screen.queryByText("Open")).toBeNull();
+  });
+
+  it.each(["the button", "a right click"])(
+    "should select the name for Rename from %s",
+    async (from) => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      if (from === "the button")
+        fireEvent.click(await screen.findByRole("button", { name: "More" }));
+      else fireEvent.contextMenu(await findSection("Details"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+      const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+      expect(input).toHaveFocus();
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(ch.name.length);
+    },
+  );
+
+  it("should open the channel menu on a right click on the page", async () => {
+    const ch = await createChannel();
+    await renderOverview(ch.key);
+    fireEvent.contextMenu(await findSection("Details"));
+    await screen.findByRole("menuitem", { name: "Copy" });
+    expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
+  });
+
+  it("should not act on the channel from a right click on another record", async () => {
+    const [ch, output] = await Promise.all([createChannel(), createChannel()]);
+    const { tsk } = await createLabJackRead(ch);
+    const program = await client.arcs.create({
+      name: uniqueName("program"),
+      type: "automation",
+      source: { mode: "text", text: { raw: `${ch.name} * 2.0 -> ${output.name}` } },
+    });
+    await renderOverview(ch.key, { items: ITEMS });
+    const entry = await findEntry("Source", tsk.name);
+    const use = await within(await findSection("Used by")).findByText(program.name);
+    const details = await findSection("Details");
+    for (const record of [entry, use]) {
+      // The menu of the channel shows first, so the next one does not wait for a read.
+      fireEvent.contextMenu(details);
+      await screen.findByRole("menuitem", { name: "Copy" });
+      fireEvent.contextMenu(record);
+      await waitFor(() =>
+        expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+          "Reload Console",
+        ]),
+      );
+    }
   });
 
   it("should show the new channel when the tab changes to it", async () => {

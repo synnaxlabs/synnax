@@ -26,6 +26,13 @@
     margin-top: 1rem;
 }
 
+/* The caret sits over the icons of the entries, and the title over their names. */
+.console-used-by__heading {
+    --pluto-header-group-caret-width: 2rem;
+
+    padding: 0 1.5rem;
+}
+
 .console-used-by__count {
     font-variant-numeric: tabular-nums;
 }

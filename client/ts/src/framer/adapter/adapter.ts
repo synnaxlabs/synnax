@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import {
   type CrudeSeries,
   DataType,
   errors,
-  type MultiSeries,
+  MultiSeries,
   Series,
   TimeSpan,
   TimeStamp,
@@ -24,6 +24,7 @@ import { Codec } from "@/framer/codec";
 import { addTime, checkNoTime, type CrudeFrame, Frame, TIME } from "@/framer/frame";
 import type { UnitSelection } from "@/framer/types.gen";
 import type { project } from "@/project";
+import { util } from "@/util";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
@@ -156,14 +157,6 @@ export class ReadAdapter {
   }
 
   /**
-   * Asks the Core for each unit of the samples in frm that the adapter does not know.
-   * Call it before {@link adapt}.
-   */
-  async learnUnits(frm: Frame): Promise<void> {
-    await this.readUnits.learn(frm);
-  }
-
-  /**
    * Advances the codec to the keys, as the Core does for every request that names
    * channels. Call it once before each such request, or frames after it decode as
    * empty.
@@ -184,7 +177,8 @@ export class ReadAdapter {
    * key keys every column by key. A path keys each column by the text that names it,
    * and a key lookup by its channel's path.
    */
-  adapt(frm: Frame): Frame {
+  async adapt(frm: Frame): Promise<Frame> {
+    await this.readUnits.learn(frm);
     this.readUnits.label(frm);
     const out = this.keep(frm);
     frm.forEach((k, s) => {
@@ -235,6 +229,15 @@ const notInWriterError = (col: channel.Lookup): ValidationError =>
   new ValidationError(`
           Channel ${col} was not provided in the list of channels when opening the writer
         `);
+
+/** @returns the one unit in units, where empty text is no unit. */
+const oneUnit = (units: string[]): string => {
+  const [unit = "", ...others] = new Set(units.filter((u) => u !== ""));
+  if (others.length === 0) return unit;
+  throw new ValidationError(
+    `one channel of a write cannot hold samples in several units: ${[unit, ...others].join(", ")}`,
+  );
+};
 
 /**
  * @returns the channels that a writer opens on for one write of columns.
@@ -296,7 +299,10 @@ const seriesOf = (
         `cannot write ${isFrame ? "a Frame" : "an object"} as the samples of the ${dataType.toString()} channel ${name}`,
       );
   }
-  return new Series({ data: single ? [data] : (data as CrudeSeries | null), dataType });
+  const unit =
+    data instanceof MultiSeries ? oneUnit(data.series.map((s) => s.unit)) : "";
+  const samples = single ? [data] : (data as CrudeSeries | null);
+  return new Series({ data: samples, dataType, unit });
 };
 
 export class WriteAdapter {
@@ -307,6 +313,8 @@ export class WriteAdapter {
   private namedAsKey: Map<channel.Key, channel.Payload>;
   // The clock of each stored channel: the key that its time is under.
   private clocks: Map<channel.Key, channel.Key>;
+  // The unit of each channel that the writer names one for.
+  private units: Record<channel.Key, string> = {};
   private readonly retrieveChannels: ChannelRetriever;
   keys: channel.Key[];
   codec: Codec;
@@ -346,12 +354,13 @@ export class WriteAdapter {
    * if a unit is empty.
    */
   async adaptUnits(params: UnitParams): Promise<Record<channel.Key, string>> {
-    return await unitsOfWrite(
+    this.units = await unitsOfWrite(
       params,
       [...this.byLookup.keys()],
       [...this.byKey.values()],
       this.retrieveChannels,
     );
+    return this.units;
   }
 
   async update(channels: channel.Params): Promise<boolean> {
@@ -432,19 +441,34 @@ export class WriteAdapter {
 
   // The Core takes a series under the key of a clock as the time of the write, so only
   // expandTime may add one.
-  private checkKeys(cols: Column[]): void {
-    for (const col of cols)
-      if (col !== TIME && !this.byKey.has(col)) throw notInWriterError(col);
+  private checkColumns(cols: Column[], series: Series[]): void {
+    const units = new Map<channel.Payload, string>();
+    cols.forEach((col, i) => {
+      if (col === TIME) return;
+      const ch = this.byKey.get(col);
+      if (ch == null) throw notInWriterError(col);
+      const { unit } = series[i];
+      if (unit !== "") units.set(ch, oneUnit([units.get(ch) ?? "", unit]));
+    });
+    units.forEach((unit, ch) => {
+      if (ch.key in this.units || ch.unit === "" || ch.unit === unit) return;
+      // The name of a channel in a folder does not find it.
+      const [label] = [...this.byLookup].find(([, c]) => c.key === ch.key) ?? [ch.key];
+      const fix = JSON.stringify(this.keys.length === 1 ? unit : { [label]: unit });
+      throw new ValidationError(
+        `the samples are in ${unit} and channel ${ch.name} is in ${ch.unit}: pass unit: ${fix}`,
+      );
+    });
   }
 
   /**
    * @returns a frame of cols and series, with the time of the write under each clock of
    * its channels.
-   * @throws {ValidationError} if a column is no channel of the writer.
+   * @throws {ValidationError} if a column is not in the writer or is in another unit.
    * @throws {ValidationError} if the time is the time of no channel.
    */
   private expandTime(cols: Column[], series: Series[]): Frame {
-    this.checkKeys(cols);
+    this.checkColumns(cols, series);
     if (!cols.includes(TIME)) return new Frame(cols, series);
     const keys: channel.Key[] = [];
     const data: Series[] = [];
@@ -487,7 +511,7 @@ export class WriteAdapter {
     ch: channel.Key | channel.Name | channel.Payload,
   ): Promise<channel.Payload> {
     // The channel set is fixed between updates, so cached payloads cannot go stale.
-    const lookup = typeof ch === "object" ? ch.key : ch;
+    const lookup = typeof ch === "object" ? util.keyOf("channel", ch) : ch;
     const cached =
       typeof lookup === "number" ? this.byKey.get(lookup) : this.byLookup.get(lookup);
     if (cached != null) return cached;
@@ -578,7 +602,7 @@ export class WriteAdapter {
       const fr = new Frame(columnsOrData);
       if (columnsOrData instanceof Frame) this.checkFrameKeys(fr);
       if (fr.columns.every((col) => typeof col === "number")) {
-        this.checkKeys(fr.columns);
+        this.checkColumns(fr.columns, fr.series);
         return fr;
       }
       const cols = await Promise.all(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,14 +14,13 @@ import { mkdir } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 
-import { breaker, sleep, TimeSpan } from "@synnaxlabs/x";
+import { breaker, type CrudeTimeSpan, errors, sleep, TimeSpan } from "@synnaxlabs/x";
 
 export interface CoreOptions {
   /** Path to the synnax core binary. Defaults to $SYNNAX_CORE_BIN, then the
    * first `core/synnax` found walking up from this package. */
   binary?: string;
-  /** Port to listen on. The capture rig points the dev Console here via its
-   * dev-connection port override. */
+  /** Port to listen on. */
   port?: number;
   /** Directory to write core.log into. */
   outDir: string;
@@ -30,6 +29,8 @@ export interface CoreOptions {
   driver?: boolean;
   /** The integrations the Driver enables. Every one when left out. */
   integrations?: string[];
+  /** How long the Core has to start listening. Defaults to 30 seconds. */
+  readyTimeout?: CrudeTimeSpan;
 }
 
 export interface Core {
@@ -37,8 +38,8 @@ export interface Core {
   stop: () => Promise<void>;
 }
 
-const READY_TIMEOUT_MS = 30_000;
-const POLL_MS = 200;
+const READY_TIMEOUT = TimeSpan.seconds(30);
+const POLL = TimeSpan.milliseconds(200);
 
 const findBinary = (): string => {
   const fromEnv = process.env.SYNNAX_CORE_BIN;
@@ -53,7 +54,7 @@ const findBinary = (): string => {
   }
   throw new Error(
     "synnax core binary not found: set SYNNAX_CORE_BIN or build core/synnax " +
-      "(cd core && go build -o synnax .)",
+      "with the Console inside, as studio/README.md says",
   );
 };
 
@@ -68,17 +69,23 @@ export const portInUse = async (port: number): Promise<boolean> =>
     socket.once("error", () => resolve(false));
   });
 
-const waitReady = async (port: number, proc: ChildProcess): Promise<void> => {
+const waitReady = async (
+  port: number,
+  proc: ChildProcess,
+  timeout: TimeSpan,
+): Promise<void> => {
   const ready = new breaker.Breaker({
-    baseInterval: TimeSpan.milliseconds(POLL_MS),
-    maxRetries: READY_TIMEOUT_MS / POLL_MS,
+    baseInterval: POLL,
+    maxRetries: Math.ceil(timeout.milliseconds / POLL.milliseconds),
   });
   do {
     if (proc.exitCode != null)
       throw new Error(`core exited with code ${proc.exitCode} before ready`);
     if (await portInUse(port)) return;
   } while (await ready.wait());
-  throw new Error(`core did not become ready on port ${port} within 30s`);
+  throw new Error(
+    `core did not become ready on port ${port} within ${timeout.toString()}`,
+  );
 };
 
 /**
@@ -96,6 +103,7 @@ export const startCore = async ({
   outDir,
   driver = false,
   integrations,
+  readyTimeout = READY_TIMEOUT,
 }: CoreOptions): Promise<Core> => {
   if (await portInUse(port))
     throw new Error(
@@ -119,17 +127,17 @@ export const startCore = async ({
   const proc = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
   proc.stdout.pipe(log);
   proc.stderr.pipe(log);
-  await waitReady(port, proc);
-  return {
-    port,
-    stop: async () => {
-      if (proc.exitCode != null) return;
-      proc.kill("SIGTERM");
-      await Promise.race([
-        once(proc, "exit"),
-        sleep.sleep(TimeSpan.milliseconds(5000)),
-      ]);
-      if (proc.exitCode == null) proc.kill("SIGKILL");
-    },
+  const stop = async (): Promise<void> => {
+    if (proc.exitCode != null) return;
+    proc.kill("SIGTERM");
+    await Promise.race([once(proc, "exit"), sleep.sleep(TimeSpan.milliseconds(5000))]);
+    if (proc.exitCode == null) proc.kill("SIGKILL");
   };
+  try {
+    await waitReady(port, proc, new TimeSpan(readyTimeout));
+  } catch (err) {
+    await stop();
+    throw errors.fromUnknown(err);
+  }
+  return { port, stop };
 };

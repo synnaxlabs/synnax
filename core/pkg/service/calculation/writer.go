@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -74,7 +75,8 @@ func (w Writer) channelWriter() channel.Writer {
 // query.ErrNotFound when the output does not exist. It fails as compile does, and sets
 // the data type of the output to the type of the expression. The commit broadcasts a
 // create action that holds the stored calculation, and to every reader of the output a
-// set of its calculated flag to true.
+// set of its calculated flag to true. It keeps the units of c for the channels that the
+// expression reads, so the numbers of a copy mean what they meant.
 func (w Writer) Create(ctx context.Context, c *Calculation) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -158,32 +160,20 @@ func (w Writer) CreateOutput(
 		placed,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 	)
 	if err != nil {
 		return nil, validate.PathedError(err, "expression")
 	}
 	output.DataType = result.ChanDataType
 	if err = w.channelWriter().Create(ctx, &output); err != nil {
-		return nil, withoutPosition(err)
+		return nil, channel.WithoutPosition(err)
 	}
 	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
 	return []channel.Channel{output}, nil
-}
-
-// withoutPosition returns err, an error of a channel create of one output, without the
-// position 0 that starts its path.
-func withoutPosition(err error) error {
-	pe, ok := errors.AsType[validate.PathError](err)
-	if !ok || len(pe.Path) == 0 || pe.Path[0] != "0" {
-		return err
-	}
-	if len(pe.Path) == 1 {
-		return pe.Err
-	}
-	return validate.PathedError(pe.Err, pe.Path[1:]...)
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
@@ -256,6 +246,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err != nil {
 		return nil, err
 	}
+	next.Units = c.Units
+	for _, a := range acts {
+		if a.FollowUnit != nil {
+			next.Units = channel.DropUnit(next.Units, a.FollowUnit.Channel)
+		}
+	}
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
@@ -287,6 +283,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		computed = append(computed, NewSetAction(SetPayload{
 			Path:  []string{"reads"},
 			Value: next.Reads,
+		}))
+	}
+	if len(next.Units) != len(c.Units) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"units"},
+			Value: next.Units,
 		}))
 	}
 	if !samePrimary(next.Primary, reduced) {
@@ -356,6 +358,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	if err != nil {
@@ -384,6 +387,9 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
+	if err := checkWhole(output, c.Units); err != nil {
+		return validate.PathedError(err, "expression")
+	}
 	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
@@ -391,16 +397,63 @@ func (w Writer) compileAnalyzed(
 	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
 	}
+	// With no operations, only the result of the expression can fail, as when its unit
+	// does not convert to the one of output.
+	field := "expression"
+	if len(c.Operations) > 0 {
+		field = "operations"
+	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
 		Clocks:         clocks,
-	}), "operations"); err != nil {
+	}), field); err != nil {
 		return err
 	}
 	c.Reads = result.Deps
-	return nil
+	c.Units = channel.UsedUnits(c.Units, channelsOf(*c))
+	c.Units, err = w.settleUnits(ctx, output, *c)
+	return err
+}
+
+// settleUnits returns the units of c, which writes output. It leaves out the entries
+// that ignore the unit of a channel when c reads and writes the same numbers without
+// all of them.
+func (w Writer) settleUnits(
+	ctx context.Context,
+	output channel.Channel,
+	c Calculation,
+) ([]channel.UnitUse, error) {
+	ignoring, following := c, c
+	following.Units = channel.FollowUnits(c.Units)
+	if len(following.Units) == len(c.Units) {
+		return c.Units, nil
+	}
+	clocks, err := w.svc.Clocks(ctx, w.tx, c.Reads)
+	if err != nil {
+		return nil, err
+	}
+	var mods [2]compiler.Module
+	for i, calc := range [2]Calculation{ignoring, following} {
+		mods[i], err = compiler.CompileIn(ctx, w.tx, compiler.Config{
+			ChannelService: w.channels,
+			Channel:        output,
+			Calculation:    calc,
+			Clocks:         clocks,
+		})
+		switch {
+		case refusesCalculation(err):
+			return c.Units, nil
+		case err != nil:
+			return nil, err
+		}
+	}
+	if !mods[0].SameCode(mods[1]) ||
+		!maps.Equal(mods[0].Dependencies.Units, mods[1].Dependencies.Units) {
+		return c.Units, nil
+	}
+	return following.Units, nil
 }
 
 // rewrite compiles c, which a heal of a channel path or EditText rewrote in the
@@ -438,6 +491,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
@@ -470,16 +524,21 @@ var (
 // unnamed returns err, an error of recompile, as an error that names no channel. An
 // error that names none, such as one of storage or of the context, passes unchanged.
 func unnamed(err error) error {
-	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
 	case errors.Is(err, errCycle):
 		return errRewriteCycle
-	case diagnosed,
-		errors.Is(err, validate.ErrValidation),
-		errors.Is(err, query.ErrNotFound):
+	case refusesCalculation(err):
 		return errRewriteCompile
 	}
 	return err
+}
+
+// refusesCalculation reports whether err says that a calculation does not compile. It
+// is false for an error of storage or of the context.
+func refusesCalculation(err error) bool {
+	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
+	return diagnosed || errors.Is(err, validate.ErrValidation) ||
+		errors.Is(err, query.ErrNotFound)
 }
 
 // checkCycle returns the error of cycleError when a calculation among the channels with
@@ -566,9 +625,12 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 	if w.allowed == nil {
 		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	suggest := func(reader *project.Key) arc.SymbolResolver {
+	suggest := func(
+		reader *project.Key,
+		units ...channel.UnitUse,
+	) arc.SymbolResolver {
 		return suggesting{
-			SymbolResolver: symbols(reader),
+			SymbolResolver: symbols(reader, units...),
 			search: resolver.NewSubject(w.channels, w.tx, reader, func(
 				context.Context,
 			) (func(resource.ID) bool, error) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -61,6 +61,81 @@ var _ = Describe("Run", func() {
 				Eventually(out.Outlet()).Should(BeClosed())
 			},
 		)
+	})
+
+	Describe("BatchSwitch", func() {
+		var (
+			in            *Stream[[]int]
+			first, second *Stream[int]
+			sw            *BatchSwitch[[]int, int]
+		)
+		BeforeEach(func() {
+			in = NewStream[[]int](2)
+			first, second = NewStream[int](2), NewStream[int](2)
+			first.SetInletAddress("first")
+			second.SetInletAddress("second")
+			sw = &BatchSwitch[[]int, int]{Switch: func(
+				_ context.Context,
+				batch []int,
+				out map[string]int,
+			) error {
+				out["first"] = batch[0]
+				if len(batch) > 1 {
+					out["second"] = batch[1]
+				}
+				if len(batch) > 2 {
+					out["third"] = batch[2]
+				}
+				return nil
+			}}
+			sw.InFrom(in)
+			sw.OutTo(first, second)
+		})
+		It("Should route each batch and close its outputs when its input closes",
+			func(ctx SpecContext) {
+				in.Inlet() <- []int{1, 2}
+				in.Inlet() <- []int{3}
+				in.Close()
+				Expect(sw.Run(ctx)).To(Succeed())
+				Expect(first.Outlet()).To(Receive(Equal(1)))
+				Expect(first.Outlet()).To(Receive(Equal(3)))
+				Expect(first.Outlet()).To(BeClosed())
+				Expect(second.Outlet()).To(Receive(Equal(2)))
+				Expect(second.Outlet()).To(BeClosed())
+			})
+		It("Should return the error of Switch, and close its outputs",
+			func(ctx SpecContext) {
+				failed := errors.New("failed")
+				sw.Switch = func(
+					context.Context,
+					[]int,
+					map[string]int,
+				) error {
+					return failed
+				}
+				in.Inlet() <- []int{1}
+				Expect(sw.Run(ctx)).To(MatchError(failed))
+				Expect(first.Outlet()).To(BeClosed())
+				Expect(second.Outlet()).To(BeClosed())
+			})
+		It("Should return the cause of its context, and close its outputs",
+			func(ctx SpecContext) {
+				ended := errors.New("ended")
+				canceled, cancel := context.WithCancelCause(ctx)
+				cancel(ended)
+				Expect(sw.Run(canceled)).To(MatchError(ended))
+				Expect(first.Outlet()).To(BeClosed())
+				Expect(second.Outlet()).To(BeClosed())
+			})
+		It("Should fail on an address with no output, and close its outputs",
+			func(ctx SpecContext) {
+				in.Inlet() <- []int{1, 2, 3}
+				Expect(
+					sw.Run(ctx),
+				).To(MatchError(ContainSubstring("target third not found")))
+				Drain(first)
+				Drain(second)
+			})
 	})
 
 	Describe("UnarySink", func() {

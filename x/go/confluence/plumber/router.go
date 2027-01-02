@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -139,6 +139,10 @@ func (p *Pipeline) route[V cfs.Value](
 		p.sources[stream] = set.New[string]()
 	}
 	p.sources[stream].Add(sourceTarget)
+	if p.feeders[sinkTarget] == nil {
+		p.feeders[sinkTarget] = set.New[string]()
+	}
+	p.feeders[sinkTarget].Add(sourceTarget)
 	stream.SetOutletAddress(sourceTarget)
 	sink.InFrom(stream)
 	return nil

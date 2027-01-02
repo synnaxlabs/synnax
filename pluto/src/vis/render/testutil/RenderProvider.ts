@@ -80,21 +80,19 @@ export class RenderProvider extends aether.Composite<
     };
     const errors: unknown[] = [];
     const entries: render.Entry[] = [];
-    elements.forEach((el) => {
+    for (const el of elements)
       try {
         entries.push(render.entry(el, el.layout(ctx)));
       } catch (e) {
         errors.push(e);
       }
-    });
     errors.push(...render.drawPasses(passes, entries, CANVASES, context));
-    entries.forEach((en) => {
+    for (const en of entries)
       try {
         en.afterDraw();
       } catch (e) {
         errors.push(e);
       }
-    });
     if (errors.length === 0) return;
     const [err] = errors;
     throw err instanceof Error ? err : new Error(String(err), { cause: err });

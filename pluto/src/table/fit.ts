@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,12 +22,13 @@ import { type bounds, unique } from "@synnaxlabs/x";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Merge } from "@/table/merge";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useRead } from "@/table/queries";
 import { Text } from "@/text";
 import { text } from "@/text/aether";
 import { Options } from "@/vis/options";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 // The numbers that a readout leaves room for, as its next value can be wider than the
 // one it shows. A column cannot grow, so it is wider than what a schematic starts from.
@@ -155,16 +156,16 @@ const readoutWidth = (
   // The next text can have any length, so the column never gets narrower.
   if (textChannels.has(config.channel)) return current;
   // A readout keeps this room on both sides for the sign. It drops decimals to do so.
-  const edge = value.groupEdge({
+  const edge = readout.groupEdge({
     base: sizes.base,
     fontHeight: size,
     signWidth: measure("-", digits),
   });
-  const widest = value.widestOf(precision, notation, WIDE_RANGE);
+  const widest = readout.widestOf(precision, notation, WIDE_RANGE);
   const number = measure(widest, digits) + 2 * edge;
   if (sparkline.visible) return number + (sparkline.overlaid ? 0 : SPARKLINE_ROOM);
   if (units === "") return number;
-  return number + UNITS_GAP * sizes.base + measure(units, value.unitsLook(size));
+  return number + UNITS_GAP * sizes.base + measure(units, readout.unitsLook(size));
 };
 
 // contentWidth returns the width in px that shows all of a cell, or undefined for an
@@ -178,10 +179,10 @@ const contentWidth = (
   const { base } = context.theme.sizes;
   if (config.variant === "text")
     return config.value === "" ? undefined : textWidth(config, context);
-  const { minWidth } = Cell.REGISTRY[config.variant];
+  const minWidth = Cell.minWidthOf(config);
   if (config.variant !== "button") return minWidth;
   const label = measure(config.label, { size: theme.fontSize(context.theme, "small") });
-  return Math.max(minWidth ?? 0, label + BUTTON_ROOM * base);
+  return Math.max(minWidth, label + BUTTON_ROOM * base);
 };
 
 // cellsIn leaves out a cell that is merged over several columns, as no one of them has

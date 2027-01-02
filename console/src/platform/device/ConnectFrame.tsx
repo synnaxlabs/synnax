@@ -15,6 +15,11 @@ import type { ReactElement } from "react";
 import { CSS } from "@/platform/css";
 
 /**
+ * The full height of a connect form that grows to fill a window of 800 px, in pixels.
+ */
+export const CONNECT_FULL_HEIGHT = 762;
+
+/**
  * The frame of each step of the device connect flow. Every step has the same width, so
  * the modal keeps its size as the person moves between steps.
  */

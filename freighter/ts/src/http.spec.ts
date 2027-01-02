@@ -270,6 +270,23 @@ describe("http", () => {
         expect(encode).not.toHaveBeenCalled();
       });
 
+      test("takes the limit of the target", async () => {
+        const c = new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          sizeLimit: (target) => (target === "/large" ? 100 : 50),
+        });
+        const req = { id: 1, message: padded(100) };
+        expect(() => c.checkSize("/large", req, messageZ)).not.toThrow();
+        expect(() => c.checkSize("/echo", req, messageZ)).toThrow(RequestTooLarge);
+        await expect(c.send("/echo", req, messageZ, messageZ)).rejects.toMatchObject({
+          size: 100,
+          limit: 50,
+        });
+        const larger = { id: 1, message: padded(101) };
+        expect(() => c.checkSize("/large", larger, messageZ)).toThrow(RequestTooLarge);
+      });
+
       test("checks through the breaker", () => {
         const { c } = counting();
         const unary = unaryWithBreaker(c, { maxRetries: 0 });

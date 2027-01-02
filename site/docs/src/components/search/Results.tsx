@@ -16,12 +16,12 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Text as DocsText } from "@synnaxlabs/site-common/text";
 import { type ReactElement, useCallback, useMemo, useRef, useState } from "react";
 
 import { Nav } from "@/components/nav";
 import { APP_ID, ORIGIN } from "@/components/search/algolia";
 import { result } from "@/components/search/result";
-import { Text as DocsText } from "@/components/text";
 import { indexName } from "@/util/version";
 import { VERSION } from "@/version";
 
@@ -45,7 +45,6 @@ const ALGOLIA_HEADERS = {
 // Hardware.
 const ICONS: Record<string, Icon.ReactElement> = {
   ...Nav.SECTION_ICONS,
-  blog: <Icon.Guide />,
   releases: <Icon.Release />,
   "allen-bradley": <Icon.Logo.Rockwell />,
   ni: <Icon.Logo.NI />,

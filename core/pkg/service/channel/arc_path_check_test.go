@@ -61,6 +61,7 @@ var _ = Describe(
 					channel.Channel{Name: UniqueChannelName(), Virtual: true},
 					expression,
 					false,
+					nil,
 				)
 			return err
 		}

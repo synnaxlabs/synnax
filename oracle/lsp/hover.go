@@ -106,6 +106,8 @@ var hoverDocs = map[string]string{
 		"items [if|unless flag]*\n\nOne read holds floor(sample_rate / stream_rate) " +
 		"samples of each item that counts, and of one item when none does. The total " +
 		"must be at most max. An item counts if its bool flag is true, or unless it is.",
+	"lte": "**lte** *field*\n\nA save refuses a number field above the named field. A " +
+		"parse with only one of the two moves the default of the other to fit.",
 	"max_bytes": "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
 	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +
 		"a whole multiple of this positive step. A telem.TimeSpan step may be a " +

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,13 +38,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Range } from "@/feature/range";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
 import {
   createTabWrapper,
+  createTestView,
   expectNarrowToolbar,
   openFilterProperty,
   openSortMenu,
@@ -54,9 +54,13 @@ import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitTextEditing,
   awaitTextEditingElement,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   createTestStore,
+  getCaret,
+  guideLineOf,
+  guideLinesShown,
   isPlutoDisabled,
   openContextMenu,
   openSubmenu,
@@ -467,7 +471,7 @@ describe("range/explorer/Explorer", () => {
     it("should show the chip of a stored view that filters by one label", async () => {
       const { label, labeled, other } = await createLabeled(uniqueToken());
       // A 0.61 view stores a sole labels filter outside an and.
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [label.key] },
@@ -729,15 +733,6 @@ describe("range/explorer/Explorer", () => {
         const { timeRange } = await client.ranges.retrieve(running.key);
         expect(timeRange.end.equals(TimeStamp.MAX)).toBe(false);
       });
-    });
-
-    it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftEnvironment(client);
-      const rng = await createRange(uniqueName("sift"));
-      await renderExplorer();
-      await openMenuOf(rng);
-      fireEvent.click(await menuItem("Upload to Sift"));
-      expect(await screen.findByText(`Upload ${rng.name} to Sift`)).toBeTruthy();
     });
 
     it("should copy a link to the range on Copy > Link", async () => {
@@ -1084,6 +1079,8 @@ describe("range/explorer/Explorer", () => {
         await renderExplorer();
         await search(token);
         fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+        // The bar moves from under the pointer if the search lands after the hover.
+        await findSearchedItem(rng.name, token);
         const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
         const parsed = theme.themeZ.parse(spec);
         CSS.applyVars(bar, Theming.toCSSVars(parsed));
@@ -1197,6 +1194,25 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(screen.getByRole("button", { name: /List/ }));
       await waitFor(() => expect(listed()).toEqual(names));
     });
+
+    it.each(["Tree", "Timeline"])(
+      "should draw a guide line under the caret of an open range on hover in a %s",
+      async (layout) => {
+        const token = uniqueToken();
+        const parent = await createRange(`${token} parent`);
+        const child = await createRange(`${token} child`, { parent: parent.key });
+        await renderExplorer();
+        fireEvent.click(await screen.findByRole("button", { name: layout }));
+        // A search opens the ranges above its matches.
+        await search(token);
+        const childItem = await findSearchedItem(child.name, token);
+        const caret = centerOf(getCaret(itemOf(parent.name)));
+        expect(Math.abs(guideLineOf(childItem) - caret)).toBeLessThan(1);
+        expect(guideLinesShown(childItem)).toBe(false);
+        await userEvent.hover(childItem);
+        expect(guideLinesShown(childItem)).toBe(true);
+      },
+    );
   });
 
   describe("sort", () => {
@@ -1217,7 +1233,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
       });
@@ -1319,7 +1335,7 @@ describe("range/explorer/Explorer", () => {
 
     it("should show a stored view read-only to a subject who cannot update views", async () => {
       const { label: lbl, labeled } = await createLabeled(uniqueToken());
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [lbl.key] },

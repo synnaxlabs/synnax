@@ -592,17 +592,61 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # The Windows bots keep the tool cache on NVMe, which a stop wipes, and
+      # extracting the Go archive takes over three minutes there. The Driver needs Go for
+      # its name and icon.
+      - name: Key the Go toolchain cache
+        id: go-toolchain
+        if:
+          matrix.os == 'windows-build-bot' && ((inputs.core && env.CORE_REF_RUN_ID ==
+          '') || (inputs.driver && env.DRIVER_REF_RUN_ID == ''))
+        shell: bash
+        run: .github/scripts/go_toolchain_cache.sh core/go.mod >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Go toolchain
+        id: go-restore
+        if:
+          matrix.os == 'windows-build-bot' && ((inputs.core && env.CORE_REF_RUN_ID ==
+          '') || (inputs.driver && env.DRIVER_REF_RUN_ID == ''))
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-toolchain.outputs.path }}
+          key: ${{ steps.go-toolchain.outputs.key }}
+
+      - name: Set up Go
+        if:
+          (inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true') ||
+          (matrix.os == 'windows-build-bot' && inputs.driver && env.DRIVER_REF_RUN_ID ==
+          '')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          # Don't use GitHub cache. Local cache is faster.
+          cache: false
+
+      # Merge queue caches are unreachable from later runs, so the queue never saves.
+      - name: Save the Go toolchain
+        if:
+          steps.go-restore.outcome == 'success' && steps.go-restore.outputs.cache-hit !=
+          'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-toolchain.outputs.path }}
+          key: ${{ steps.go-toolchain.outputs.key }}
+
       - name: Set up artifact-signing-cli
         id: signer
         if: inputs.sign_binaries && matrix.os == 'windows-build-bot'
         uses: ./.github/actions/setup-artifact-signing-cli
 
-      - name: Remove read-only attribute from Driver for signing
-        if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
-        shell: powershell
+      - name: Set the name and the icon of the Driver (Windows)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'windows-build-bot'
+        shell: bash
         run:
-          Set-ItemProperty -Path bazel-bin/driver/driver.exe -Name IsReadOnly -Value
-          $false
+          .github/scripts/set_windows_resources.sh bazel-bin/driver/driver.exe
+          driver/winres.json "$VERSION"
 
       - name: Sign Driver (Windows)
         if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
@@ -852,40 +896,6 @@ jobs:
         run: |
           Copy-Item -Recurse -Force console/dist/* core/pkg/console/dist/
 
-      # The Windows bots keep the tool cache on NVMe, which a stop wipes, and
-      # extracting the Go archive takes over three minutes there.
-      - name: Key the Go toolchain cache
-        id: go-toolchain
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        shell: bash
-        run: .github/scripts/go_toolchain_cache.sh core/go.mod >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Go toolchain
-        id: go-restore
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.go-toolchain.outputs.path }}
-          key: ${{ steps.go-toolchain.outputs.key }}
-
-      - name: Set up Go
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: core/go.mod
-          # Don't use GitHub cache. Local cache is faster.
-          cache: false
-
-      # Merge queue caches are unreachable from later runs, so the queue never saves.
-      - name: Save the Go toolchain
-        if:
-          steps.go-restore.outcome == 'success' && steps.go-restore.outputs.cache-hit !=
-          'true' && github.event_name != 'merge_group'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.go-toolchain.outputs.path }}
-          key: ${{ steps.go-toolchain.outputs.key }}
-
       - name: Download the Go modules
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         shell: bash
@@ -931,6 +941,13 @@ jobs:
           inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
           startsWith(matrix.os, 'macos')
         run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
+
+      - name: Set the name and the icon of the Core (Windows)
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
+        shell: bash
+        run:
+          .github/scripts/set_windows_resources.sh "core/synnax-v$VERSION.exe"
+          core/winres.json "$VERSION"
 
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
@@ -1486,6 +1503,8 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          buildkitd-config: .github/buildkitd.toml
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''

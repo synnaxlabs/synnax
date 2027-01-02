@@ -10,14 +10,12 @@
 import "@/schematic/PipeIndicators.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { Badge } from "@synnaxlabs/lyra/badge";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer } from "@xyflow/react";
 import { memo, type ReactElement, useSyncExternalStore } from "react";
 
-import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Lens } from "@/schematic/lens";
@@ -80,14 +78,11 @@ const PipeIndicator = memo(
           )}
           style={{ left: x, top: y }}
         >
-          {lost.some(({ deleted }) => deleted) ? (
-            <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
-          ) : (
-            <Problem.Badges
-              stale={badges.some(({ stale }) => stale)}
-              unknown={badges.some(({ unknown }) => unknown)}
-            />
-          )}
+          <Problem.Badges
+            stale={badges.some(({ stale }) => stale)}
+            deleted={badges.some(({ deleted }) => deleted)}
+            unknown={badges.some(({ unknown }) => unknown)}
+          />
         </div>
       </Tooltip.Dialog>
     );
@@ -107,7 +102,7 @@ const Placed = ({ pipes, reports, explained }: PlacedProps): ReactElement => {
   // A symbol with no channel reports too, but its indicator speaks for no lost data.
   const isLost = (key: string): boolean => {
     const report = reports.get(key);
-    return report != null && (report.deleted || Problem.isShown(report));
+    return report != null && Problem.isShown(report);
   };
   return (
     <EdgeLabelRenderer>

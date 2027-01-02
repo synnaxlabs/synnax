@@ -10,6 +10,7 @@
 import re
 from collections.abc import Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import override
 from uuid import UUID, uuid4
 
@@ -22,6 +23,7 @@ import synnax as sy
 from synnax import color as color_, label, ranger
 from synnax.state import Latest, State
 from tests.channel import RetrieveCounter, create_stored
+from tests.rig import Rig
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
@@ -521,6 +523,16 @@ class TestRangeClient:
         assert [c.key for c in second.retrieve_children()] == [child.key]
         assert first.retrieve_children() == []
 
+    def test_refuses_parent_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a parent range that was not created."""
+        tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+        parent = sy.Range(name="parent", time_range=tr)
+        child = client.ranges.create(name=random_name(), time_range=tr)
+        with pytest.raises(sy.ValidationError, match="range 'parent' has no key"):
+            client.ranges.set_parent(child.key, parent)
+        with pytest.raises(sy.ValidationError, match="range 'parent' has no key"):
+            sy.Range(name="child", time_range=tr, parent=parent)
+
     def test_clear_parent(self, client: sy.Synnax) -> None:
         """Should make a range top-level when the parent is None."""
         tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
@@ -558,15 +570,22 @@ class TestRangeClient:
         assert res.name == "Dispatched"
         assert res.color is None
 
-    def test_attach_configuration_without_commit(self, client: sy.Synnax) -> None:
-        """Should refuse an attach when no unit of the Core has applied a commit."""
+    def test_attach_configuration(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should attach the commit of each unit, and warn of one with no commit."""
+        rig = Rig.create(client, tmp_path / "rig")
+        commit = rig.apply().commit
+        other = client.projects.create(name=f"Stand {random_name()}")
         rng = client.ranges.create(
             name=random_name(),
             time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
         )
-        with pytest.raises(sy.ValidationError, match="has applied a commit"):
-            rng.attach_configuration()
-        assert client.ranges.retrieve(key=rng.key).configuration is None
+        warning = ranger.NoCommitAttachWarning(project=other.key)
+        assert warning in rng.attach_configuration()
+        configuration = client.ranges.retrieve(key=rng.key).configuration
+        assert configuration is not None
+        commits = {c.project: c.hash for c in configuration.commits}
+        assert commits[rig.project.key] == commit
+        assert other.key not in commits
 
     def test_create_rejects_empty_name(self, client: sy.Synnax) -> None:
         """Should reject creation of a range with an empty name (Pydantic

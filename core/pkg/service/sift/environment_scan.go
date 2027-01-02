@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -29,13 +30,14 @@ import (
 const defaultPort = 443
 
 // environmentConnection returns the connection to the Sift API of e, with the API key
-// and certificates that the Core's rack reads in snap. It returns an error when e has
-// no API key.
+// from lookup and the certificates that the Core's rack reads in snap. It returns an
+// error when e has no API key.
 func environmentConnection(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg FactoryConfig,
 	e environment.Environment,
+	lookup secret.Lookup,
 ) (connection, error) {
 	c := connection{addr: address(e)}
 	switch t := e.Transport.Variant.(type) {
@@ -57,11 +59,11 @@ func environmentConnection(
 			e.Name,
 		)
 	}
-	values, err := cfg.Secret.Reveal(ctx, snap, *e.APIKey)
+	key, err := lookup(*e.APIKey)
 	if err != nil {
 		return connection{}, err
 	}
-	c.apiKey = string(values[*e.APIKey])
+	c.apiKey = string(key)
 	return c, nil
 }
 

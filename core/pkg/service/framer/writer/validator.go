@@ -23,7 +23,7 @@ import (
 )
 
 var validateCommand = validate.NewInclusiveBoundsChecker(
-	writer.CommandOpen,
+	writer.CommandWrite,
 	writer.CommandEndDomain,
 )
 

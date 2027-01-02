@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,6 +60,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		applyTypeSubstitutionsToSymbols(ctx, ctx.Scope)
 		substituteTypeMap(ctx)
 	}
+	expression.CheckSeriesNegations(ctx)
 	constant.Check(ctx)
 	checkFieldValues(ctx)
 	checkComputedReads(ctx)
@@ -147,7 +148,7 @@ func liftReassignedVarReads(ctx acontext.Context[parser.IProgramContext]) {
 
 func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 	for node, typ := range ctx.TypeMap {
-		ctx.TypeMap[node] = ctx.Constraints.ResolveExpression(typ)
+		ctx.TypeMap[node] = ctx.Constraints.ApplySubstitutions(typ)
 	}
 }
 

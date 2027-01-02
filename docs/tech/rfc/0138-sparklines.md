@@ -92,7 +92,7 @@ section, with a picker of nine places for the number.
   The cell shows the same redline in a bar under the number and the line, so its color
   never sits behind either.
 - The line ends at the newest sample, not at the clock, so a stopped signal keeps its
-  last picture and dims with the stale number.
+  last picture.
 - A stretch with no samples breaks the line when it is longer than three spans (§3.2).
   When most points of the channel lie further apart than a span, the limit is eight
   times their usual distance instead. A slow channel then draws one line, not a break at
@@ -233,8 +233,8 @@ beside the line streams every sample.
 
 - `pluto/src/vis/sparkline` draws on the Aether worker, on the 2D canvas the table
   already has. It opens no WebGL context. Browsers allow only a few.
-- `Value` (`pluto/src/vis/value/aether/value.ts`) owns the sparkline, as it owns its
-  fade. It knows the width of the number, so it can place the line beside it, and it
+- `Numeric` (`pluto/src/vis/readout/aether/numeric.ts`) owns the sparkline, as it owns
+  its fade. It knows the width of the number, so it can place the line beside it, and it
   draws the line, then the number. A separate Aether component was rejected: the main
   thread would then have to guess the size of the number.
 - The telemetry source is `ChannelPoints` in `pluto/src/telem/aether`, beside
@@ -260,8 +260,8 @@ beside the line streams every sample.
   pane has no table to draw it.
 - Labels name the ends of the line: "2 min ago" and "Now". The plot of a channel that
   stopped ends at its newest sample, so it shows clock times there, and the age of that
-  sample at the top right. Its number takes the warning color and its line dims, as in a
-  table. Hairlines name the highest and the lowest value on the line.
+  sample at the top right. Its number takes the warning color, and its line keeps its
+  own. Hairlines name the highest and the lowest value on the line.
 - The plot and its number take 44% of the pane between the name and the actions, at
   least 156 px, whatever the channel holds. A long calculation wraps and fades below
   them. In the pane under the list, they take the left half and the facts take the
@@ -361,7 +361,7 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   changes from `points` to `plot`, which `docs/agents/client.md` allows with no old form
   kept.
 
-| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                    | Depends on |
-| ----- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                              | -          |
-| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `console/src/platform/vis`, `console/src/platform/search`, `console/src/platform/palette`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`, `site/docs` | 1          |
+| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                      | Depends on |
+| ----- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/readout`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                              | -          |
+| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `pluto/src/vis/readout`, `console/src/platform/vis`, `console/src/platform/search`, `console/src/platform/palette`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`, `site/docs` | 1          |

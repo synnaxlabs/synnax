@@ -8,7 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  id,
+  observe,
+  scheduler,
+  Series,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -1065,10 +1074,7 @@ describe("Secret", () => {
 
     it("should run the command that a grant holds with its secrets", async () => {
       const client = createTestClient();
-      const [r] = await client.racks.retrieve({
-        embedded: true,
-        integrations: "kafka",
-      });
+      const r = await client.racks.retrieveEmbedded("kafka");
       const scan = await client.tasks.retrieve({
         type: "kafka_scan",
         rack: r.key,
@@ -1187,7 +1193,11 @@ describe("Secret", () => {
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await secrets.retrieve(q);
       // The fifth read trims once. The sixth trims again and drops the oldest uses.
-      for (const key of others) await secrets.retrieve({ key, includeUses: true });
+      // Each trim runs on the next task.
+      for (const key of others) {
+        await secrets.retrieve({ key, includeUses: true });
+        await scheduler.nextTask();
+      }
       push(
         new framer.Frame({
           [secret.ACTION_CHANNEL_NAME]: new Series([

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -320,6 +320,7 @@ func (t *impl) newDataRuntime(
 			snap,
 			t.factoryCfg.Channel,
 			*t.prog.Program,
+			t.prog.ProgramUnits...,
 		)
 		return err
 	}); err != nil {
@@ -340,11 +341,12 @@ func (t *impl) newDataRuntime(
 		warnMixed:     t.warnMixed,
 		mixed:         make(set.Set[framer.MixedUnitsError]),
 		writeKeys:     deps.Writes.Slice(),
+		writeUnits:    deps.WriteUnits,
 	}
 	var err error
 	if drt.units, err = t.factoryCfg.Framer.NewUnitReader(
 		ctx,
-		framer.UnitSelection{},
+		framer.UnitSelection{Keys: deps.Units},
 		deps.Reads.Slice(),
 	); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
@@ -520,6 +522,7 @@ func (t *impl) instantiate(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       drt.state.strings,
+		Series:        drt.state.series,
 		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
 		BatchCapacity: t.factoryCfg.BatchCapacity,
@@ -692,6 +695,7 @@ func (t *impl) connectWriter(
 				return drt.writeKeys.Contains(key)
 			},
 		),
+		UnitKeys:   drt.writeUnits,
 		TimeGroups: unclockedGroups(groups),
 		SkipsLate:  new(true),
 	}
@@ -1156,6 +1160,8 @@ type dataRuntime struct {
 	// code calls without a node Context, returns the same value as everything else.
 	timeMod   *time.Host
 	writeKeys channel.Keys
+	// writeUnits holds the key of the unit that the program writes each channel in.
+	writeUnits map[channel.Key]uint16
 	// blocked tracks the written channels that other writers control. It is nil when
 	// the program writes no channels.
 	blocked *blocked

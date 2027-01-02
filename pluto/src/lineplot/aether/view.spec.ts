@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -600,7 +600,7 @@ describe("the view of a live plot", () => {
       p.move(rolling(130));
       const persisted = p.plot.getPersistedView(stays);
       expectShown(secondsOf(persisted), [20, 40]);
-      expect(persisted.y).toEqual({ y1: { ...y, lines: ["l0"] } });
+      expect(persisted.y).toEqual({ y1: { ...y, lines: ["l0"], units: "" } });
     });
 
     it("should give ordered y bounds for a box drawn from its top", () => {
@@ -608,7 +608,7 @@ describe("the view of a live plot", () => {
       const drawn = view(0.2, 0.4, { lower: y.upper, upper: y.lower });
       p.set({ viewport: drawn });
       expect(p.plot.getPersistedView(drawn).y).toEqual({
-        y1: { ...y, lines: ["l0"] },
+        y1: { ...y, lines: ["l0"], units: "" },
       });
     });
 
@@ -826,11 +826,12 @@ describe("the view of a live plot", () => {
   describe("the values of the y axes", () => {
     const Y = { lower: 0, upper: 10 };
     const RISEN = { lower: 1000, upper: 1010 };
-    const held = (lower: number, upper: number, lines = ["l0"]): lineplot.HeldY => ({
-      lower,
-      upper,
-      lines,
-    });
+    const held = (
+      lower: number,
+      upper: number,
+      lines = ["l0"],
+      units = "",
+    ): lineplot.HeldY => ({ lower, upper, lines, units });
     const zoomed = (extra: Window[] = []) => {
       const p = mount({ x1: [{ ...rolling(100), y: Y }, ...extra] });
       p.set({ viewport: view(0.2, 0.4, { lower: 0.2, upper: 0.4 }) });
@@ -869,8 +870,8 @@ describe("the view of a live plot", () => {
       const { viewport } = p.plot.state;
       const { y } = p.plot.getPersistedView(viewport);
       expect(y).toEqual({
-        y1: { lower: expect.closeTo(2), upper: expect.closeTo(4), lines: ["l0"] },
-        y2: { lower: expect.closeTo(120), upper: expect.closeTo(140), lines: ["l1"] },
+        y1: held(expect.closeTo(2), expect.closeTo(4)),
+        y2: held(expect.closeTo(120), expect.closeTo(140), ["l1"]),
       });
     });
 
@@ -884,6 +885,52 @@ describe("the view of a live plot", () => {
       expectShown(p.shownY(), [2, 4]);
       p.set({ viewport: box.DECIMAL, resets: 1 });
       expectShown(p.shownY(), [-50, 50]);
+    });
+
+    describe("of an axis whose unit changes", () => {
+      const inBar = () => {
+        const p = zoomed();
+        p.setYAxis(["x1", "y1"], { units: "bar" });
+        p.set({});
+        return p;
+      };
+
+      it("should convert the values", () => {
+        const p = inBar();
+        expectShown(p.shownY(), [2, 4]);
+        p.setYAxis(["x1", "y1"], { units: "kPa" });
+        p.set({});
+        expectShown(p.shownY(), [200, 400]);
+        p.setYAxis(["x1", "y1"], { units: "bar" });
+        p.set({});
+        expectShown(p.shownY(), [2, 4]);
+      });
+
+      it("should store the values with their unit", () => {
+        const p = inBar();
+        const { y } = p.plot.getPersistedView(p.plot.state.viewport);
+        expect(y).toEqual({
+          y1: held(expect.closeTo(2), expect.closeTo(4), ["l0"], "bar"),
+        });
+      });
+
+      it("should fit the data when the new unit measures something else", () => {
+        const p = inBar();
+        p.setYAxis(["x1", "y1"], { units: "°C" });
+        p.set({});
+        expectShown(p.shownY(), [0, 10]);
+      });
+
+      it("should convert the values of a pause", () => {
+        const p = mount({ x1: [{ ...rolling(100), y: Y }] });
+        p.setYAxis(["x1", "y1"], { units: "bar" });
+        p.set({ hold: true });
+        p.move({ ...rolling(500), y: RISEN });
+        expectShown(p.shownY(), [0, 10]);
+        p.setYAxis(["x1", "y1"], { units: "kPa" });
+        p.set({});
+        expectShown(p.shownY(), [0, 1000]);
+      });
     });
 
     it("should show the normal bounds of an axis that joins", () => {
@@ -960,6 +1007,13 @@ describe("the view of a live plot", () => {
         const y = { y1: held(2, 4) };
         const p = reopen({}, y);
         expect(p.plot.getPersistedView(box.DECIMAL).y).toEqual(y);
+      });
+
+      it("should keep the unit of the values until the axis has one", () => {
+        const p = reopen({}, { y1: held(2, 4, ["l0"], "psi") });
+        p.setYAxis(["x1", "y1"], { units: "bar" });
+        p.set({});
+        expectShown(p.shownY(), [0.138, 0.276]);
       });
 
       it("should show the stored values while the data loads", () => {

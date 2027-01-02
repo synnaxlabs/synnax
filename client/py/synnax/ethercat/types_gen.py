@@ -26,7 +26,9 @@ class BaseReadChannel(BaseModel):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that samples are written to.
         device: Is the key of the slave the channel reads from, if any.
@@ -52,8 +54,12 @@ class BaseWriteChannel(BaseModel):
         disabled: Is true when the channel is excluded from the task.
         cmd_channel: Is the Synnax channel commands are read from.
         state_channel: Is the Synnax channel the output state is written to.
-        cmd_channel_name: Is the human-readable name of the command channel.
-        state_channel_name: Is the human-readable name of the state channel.
+        cmd_channel_name: Is the path of the command channel that a deploy creates, such
+            as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        state_channel_name: Is the path of the state channel that a deploy creates, such
+            as engine.fuel.valve_state: its folders, then its name. Empty, or a path
+            that ends in a dot, gives the channel its default name.
         device: Is the key of the slave the channel writes to, if any.
     """
 
@@ -158,12 +164,18 @@ class SlaveStartupParameters(BaseModel):
     """Holds the startup parameters that a read task writes to one slave.
 
     Attributes:
+        key: Uniquely identifies the entry within the task.
         device: Is the key of the slave the parameters are written to, if any.
         parameters: Are the parameters written to the slave, in order.
     """
 
+    key: str = Field(default_factory=lambda: str(uuid4()))
     device: slave.Key | None = None
     parameters: list[StartupParameter] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class WriteConfig(task.PersistConfig):

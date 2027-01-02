@@ -1,0 +1,189 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+import "schemas/telem"
+
+@cpp output "client/cpp/types"
+@pb output  "core/pkg/service/types/pb"
+
+Ident uuid
+
+Port uint16
+
+Hash uint8[32]
+
+Doc record
+
+Blob bytes
+
+Val any
+
+Mode enum {
+    off = 0
+    on  = 1
+}
+
+Parity enum {
+    none = "none"
+}
+
+Units enum {
+    volts = "Volts"
+    amps  = "Amps"
+}
+
+Tag enum {
+    alpha = "alpha"
+
+    @unknown drop
+}
+
+Pair struct {
+    value uint32
+}
+
+Wrapped Pair
+
+Pairs = Pair[]
+
+PairList Pair[]
+
+Words = string[]
+
+Samples uint8[]
+
+Handle string {
+    @cpp hand
+}
+
+Row string[]
+
+Grid Row[]
+
+Bytes = uint8[]
+
+InfoRef = common.Info
+
+Scalars struct extends Pair {
+    name   string
+    on     bool
+    small  int8
+    short  uint16
+    count  uint32
+    big    int64
+    ratio  float64
+    key    uuid
+    ident  Ident
+    port   Port
+    mode   Mode
+    units  Units
+    parity Parity
+    side   common.Side
+    level  common.Level
+    hash   Hash
+    data   bytes
+    meta   record
+    any    any
+    type   telem.DataType
+    stamp  telem.TimeStamp
+    span   telem.TimeSpan
+    range  telem.TimeRange
+    bound  telem.Bound
+    pair   Pair
+    wrap   Wrapped
+    info   common.Info
+    ref    InfoRef
+}
+
+Optional struct {
+    name     string?
+    short    uint16?
+    key      uuid?
+    ident    Ident?
+    mode     Mode?
+    units    Units?
+    side     common.Side?
+    hash     Hash?
+    data     bytes?
+    meta     record?
+    any      any?
+    type     telem.DataType?
+    stamp    telem.TimeStamp?
+    pair     Pair?
+    info     common.Info?
+    words    string[]?
+    payloads bytes[]?
+    infos    common.Info[]?
+    pairs    Pairs[]?
+    table    Words[]?
+    offsets  int16[]?
+}
+
+Lists struct {
+    names   string[]
+    counts  uint32[]
+    ports   Port[]
+    keys    uuid[]
+    modes   Mode[]
+    units   Units[]
+    tags    Tag[]
+    data    bytes[]
+    docs    Doc[]
+    blobs   Blob[]
+    vals    Val[]
+    metas   record[]
+    types   telem.DataType[]
+    stamps  telem.TimeStamp[]
+    pairs   Pair[]
+    list    PairList
+    samples Samples
+    handles Handle[]
+    wraps   Wrapped[]
+    infos   common.Info[]
+    grid    Grid
+    table   Words[]
+    rows    Bytes[]
+    matrix  Pairs[]
+    ranges  telem.TimeRanges[]
+}
+
+Node struct {
+    next     Node?
+    nodes    Node[]
+    children map<string, Node>?
+}
+
+Maps struct {
+    names   map<string, string>
+    counts  map<uint32, string>
+    shorts  map<string, uint16>
+    narrow  map<uint8, Pair>
+    keys    map<uuid, bytes>
+    idents  map<Ident, uuid>
+    by_key  map<uuid, Pair>
+    blobs   map<uint16, Blob>
+    signed  map<int16, uint32>
+    default map<string, string>
+    marks   map<string, string>      {
+        @cpp name "tags"
+    }
+    values  map<string, uuid>
+    units   map<Units, uint32>
+    modes   map<string, Mode>
+    labels  map<string, Units>
+    metas   map<string, record>
+    docs    map<string, Doc>
+    vals    map<string, Val>
+    pairs   map<string, Pair>
+    wraps   map<string, Wrapped>
+    infos   map<string, common.Info>
+    read    map<uint32, string>?
+    maybe   map<uint8, Pair>?
+}

@@ -39,21 +39,27 @@ type Chassis struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the chassis.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the chassis in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack the chassis is connected to.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the chassis.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// serial is the serial number of the chassis. Empty on simulated hardware.
-	Serial string `protobuf:"bytes,4,opt,name=serial,proto3" json:"serial,omitempty"`
+	Serial string `protobuf:"bytes,5,opt,name=serial,proto3" json:"serial,omitempty"`
 	// resource_name is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
-	ResourceName string `protobuf:"bytes,5,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	ResourceName string `protobuf:"bytes,6,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	// alias is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets it on
+	// every scan, so it follows a rename. Empty when NI MAX has none.
+	Alias string `protobuf:"bytes,7,opt,name=alias,proto3" json:"alias,omitempty"`
 	// model is the product name of the chassis.
-	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
 	// status is the current operational status of the chassis.
-	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the chassis sits in, if any.
-	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,10,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -95,6 +101,13 @@ func (x *Chassis) GetKey() string {
 	return ""
 }
 
+func (x *Chassis) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
+}
+
 func (x *Chassis) GetRack() uint32 {
 	if x != nil {
 		return x.Rack
@@ -119,6 +132,13 @@ func (x *Chassis) GetSerial() string {
 func (x *Chassis) GetResourceName() string {
 	if x != nil {
 		return x.ResourceName
+	}
+	return ""
+}
+
+func (x *Chassis) GetAlias() string {
+	if x != nil {
+		return x.Alias
 	}
 	return ""
 }
@@ -443,20 +463,24 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// serial selects by serial.
-	Serial *pb1.String `protobuf:"bytes,6,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
+	Serial *pb1.String `protobuf:"bytes,7,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// resource_name selects by resource_name.
-	ResourceName *pb1.String `protobuf:"bytes,7,opt,name=resource_name,json=resourceName,proto3,oneof" json:"resource_name,omitempty"`
+	ResourceName *pb1.String `protobuf:"bytes,8,opt,name=resource_name,json=resourceName,proto3,oneof" json:"resource_name,omitempty"`
+	// alias selects by alias.
+	Alias *pb1.String `protobuf:"bytes,9,opt,name=alias,proto3,oneof" json:"alias,omitempty"`
 	// model selects by model.
-	Model *pb1.String `protobuf:"bytes,8,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Model *pb1.String `protobuf:"bytes,10,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,9,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,11,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the chassis in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,10,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,12,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the chassis in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,11,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,13,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -519,6 +543,13 @@ func (x *Where) GetKey() *UuidSet {
 	return nil
 }
 
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
+	}
+	return nil
+}
+
 func (x *Where) GetName() *pb1.String {
 	if x != nil {
 		return x.Name
@@ -536,6 +567,13 @@ func (x *Where) GetSerial() *pb1.String {
 func (x *Where) GetResourceName() *pb1.String {
 	if x != nil {
 		return x.ResourceName
+	}
+	return nil
+}
+
+func (x *Where) GetAlias() *pb1.String {
+	if x != nil {
+		return x.Alias
 	}
 	return nil
 }
@@ -633,8 +671,10 @@ type Identity struct {
 	// resource_name is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
 	ResourceName string `protobuf:"bytes,3,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	// alias is the NI-MAX alias of the chassis, such as cDAQ1.
+	Alias string `protobuf:"bytes,4,opt,name=alias,proto3" json:"alias,omitempty"`
 	// model is the product name of the chassis.
-	Model         string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Model         string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -690,6 +730,13 @@ func (x *Identity) GetResourceName() string {
 	return ""
 }
 
+func (x *Identity) GetAlias() string {
+	if x != nil {
+		return x.Alias
+	}
+	return ""
+}
+
 func (x *Identity) GetModel() string {
 	if x != nil {
 		return x.Model
@@ -701,19 +748,21 @@ var File_core_pkg_service_ni_chassis_pb_ni_chassis_proto protoreflect.FileDescri
 
 const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\n" +
-	"/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x12\x15service.ni_chassis.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\x84\x02\n" +
+	"/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x12\x15service.ni_chassis.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xb2\x02\n" +
 	"\aChassis\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
-	"\x06serial\x18\x04 \x01(\tR\x06serial\x12#\n" +
-	"\rresource_name\x18\x05 \x01(\tR\fresourceName\x12\x14\n" +
-	"\x05model\x18\x06 \x01(\tR\x05model\x126\n" +
-	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x16\n" +
+	"\x06serial\x18\x05 \x01(\tR\x06serial\x12#\n" +
+	"\rresource_name\x18\x06 \x01(\tR\fresourceName\x12\x14\n" +
+	"\x05alias\x18\a \x01(\tR\x05alias\x12\x14\n" +
+	"\x05model\x18\b \x01(\tR\x05model\x126\n" +
+	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\n" +
+	" \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\t\x10\n" +
-	"\"A\n" +
+	"\x06_groupJ\x04\b\v\x10\f\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.ni_chassis.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -730,37 +779,42 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\".service.ni_chassis.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x9b\x05\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x92\x06\n" +
 	"\x05Where\x122\n" +
 	"\x03and\x18\x01 \x01(\v2 .service.ni_chassis.pb.WhereListR\x03and\x120\n" +
 	"\x02or\x18\x02 \x01(\v2 .service.ni_chassis.pb.WhereListR\x02or\x123\n" +
 	"\x03not\x18\x03 \x01(\v2\x1c.service.ni_chassis.pb.WhereH\x00R\x03not\x88\x01\x01\x125\n" +
-	"\x03key\x18\x04 \x01(\v2\x1e.service.ni_chassis.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x120\n" +
-	"\x06serial\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x06serial\x88\x01\x01\x12=\n" +
-	"\rresource_name\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\fresourceName\x88\x01\x01\x12.\n" +
-	"\x05model\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\x05model\x88\x01\x01\x12:\n" +
-	"\x04rack\x18\t \x01(\v2!.service.ni_chassis.pb.RackKeySetH\x06R\x04rack\x88\x01\x01\x12;\n" +
-	"\x06groups\x18\n" +
-	" \x01(\v2#.service.ni_chassis.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\v \x01(\bH\aR\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x1e.service.ni_chassis.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x120\n" +
+	"\x06serial\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\x06serial\x88\x01\x01\x12=\n" +
+	"\rresource_name\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\fresourceName\x88\x01\x01\x12.\n" +
+	"\x05alias\x18\t \x01(\v2\x13.x.filter.pb.StringH\x06R\x05alias\x88\x01\x01\x12.\n" +
+	"\x05model\x18\n" +
+	" \x01(\v2\x13.x.filter.pb.StringH\aR\x05model\x88\x01\x01\x12:\n" +
+	"\x04rack\x18\v \x01(\v2!.service.ni_chassis.pb.RackKeySetH\bR\x04rack\x88\x01\x01\x12;\n" +
+	"\x06groups\x18\f \x01(\v2#.service.ni_chassis.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\r \x01(\bH\tR\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_serialB\x10\n" +
 	"\x0e_resource_nameB\b\n" +
+	"\x06_aliasB\b\n" +
 	"\x06_modelB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\f\x10\r\"=\n" +
+	"\b_groupedJ\x04\b\x0e\x10\x0f\"=\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x18\n" +
-	"\achassis\x18\x02 \x01(\tR\achassis\"q\n" +
+	"\achassis\x18\x02 \x01(\tR\achassis\"\x87\x01\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06serial\x18\x02 \x01(\tR\x06serial\x12#\n" +
 	"\rresource_name\x18\x03 \x01(\tR\fresourceName\x12\x14\n" +
-	"\x05model\x18\x04 \x01(\tR\x05modelB\xd5\x01\n" +
+	"\x05alias\x18\x04 \x01(\tR\x05alias\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05modelB\xd5\x01\n" +
 	"\x19com.service.ni_chassis.pbB\x0eNiChassisProtoP\x01Z6github.com/synnaxlabs/synnax/pkg/service/ni/chassis/pb\xa2\x02\x03SNP\xaa\x02\x14Service.NiChassis.Pb\xca\x02\x14Service\\NiChassis\\Pb\xe2\x02 Service\\NiChassis\\Pb\\GPBMetadata\xea\x02\x16Service::NiChassis::Pbb\x06proto3"
 
 var (
@@ -799,17 +853,19 @@ var file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_depIdxs = []int32{
 	1,  // 5: service.ni_chassis.pb.Where.or:type_name -> service.ni_chassis.pb.WhereList
 	7,  // 6: service.ni_chassis.pb.Where.not:type_name -> service.ni_chassis.pb.Where
 	3,  // 7: service.ni_chassis.pb.Where.key:type_name -> service.ni_chassis.pb.UuidSet
-	11, // 8: service.ni_chassis.pb.Where.name:type_name -> x.filter.pb.String
-	11, // 9: service.ni_chassis.pb.Where.serial:type_name -> x.filter.pb.String
-	11, // 10: service.ni_chassis.pb.Where.resource_name:type_name -> x.filter.pb.String
-	11, // 11: service.ni_chassis.pb.Where.model:type_name -> x.filter.pb.String
-	5,  // 12: service.ni_chassis.pb.Where.rack:type_name -> service.ni_chassis.pb.RackKeySet
-	6,  // 13: service.ni_chassis.pb.Where.groups:type_name -> service.ni_chassis.pb.GroupKeyList
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	11, // 8: service.ni_chassis.pb.Where.handle:type_name -> x.filter.pb.String
+	11, // 9: service.ni_chassis.pb.Where.name:type_name -> x.filter.pb.String
+	11, // 10: service.ni_chassis.pb.Where.serial:type_name -> x.filter.pb.String
+	11, // 11: service.ni_chassis.pb.Where.resource_name:type_name -> x.filter.pb.String
+	11, // 12: service.ni_chassis.pb.Where.alias:type_name -> x.filter.pb.String
+	11, // 13: service.ni_chassis.pb.Where.model:type_name -> x.filter.pb.String
+	5,  // 14: service.ni_chassis.pb.Where.rack:type_name -> service.ni_chassis.pb.RackKeySet
+	6,  // 15: service.ni_chassis.pb.Where.groups:type_name -> service.ni_chassis.pb.GroupKeyList
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_init() }

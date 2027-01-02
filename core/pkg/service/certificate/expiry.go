@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -125,6 +125,20 @@ func addP256CA(s status.Status[any], now, distrust telem.TimeStamp) status.Statu
 	return s
 }
 
+// addReloadError adds to s, the validity status of the certificate that a listener
+// presents, the warning that the changed files of the certificate did not load. A
+// status that already is a warning or an error keeps its message.
+func addReloadError(s status.Status[any], err error) status.Status[any] {
+	if s.Variant == status.VariantSuccess {
+		s.Variant = status.VariantWarning
+		s.Message = "Failed to load new certificate"
+	}
+	s.Description += " The files of the certificate changed and do not load, so the " +
+		"listener keeps the certificate that it has. Fix the files before the Core " +
+		"restarts. Error: " + err.Error()
+	return s
+}
+
 // validityStatus returns the status named name that reports the validity at now of a
 // certificate with details.
 func validityStatus(
@@ -239,10 +253,13 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 		next:   make(map[status.Key]status.Status[any]),
 		unread: make(set.Set[status.Key]),
 	}
-	add := func(key, name string, details Details, p256CA bool) {
+	add := func(key, name string, details Details, p256CA bool, reloadErr error) {
 		st := validityStatus(name, details, now)
 		if p256CA {
 			st = addP256CA(st, now, p256Distrust)
+		}
+		if reloadErr != nil {
+			st = addReloadError(st, reloadErr)
 		}
 		st.Key = key
 		c.next[key] = st
@@ -260,6 +277,7 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 				"CA certificate "+details.Sha256[:8],
 				details,
 				isP256(ca),
+				nil,
 			)
 		}
 	}
@@ -275,11 +293,16 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 			)
 			continue
 		}
+		var reloadErr error
+		if r, ok := l.Source.(cert.Reloader); ok {
+			reloadErr = r.ReloadError()
+		}
 		add(
 			key,
 			"Certificate of "+l.Address,
 			newDetails(chain[0]),
 			hasP256CA(chain),
+			reloadErr,
 		)
 	}
 	return c

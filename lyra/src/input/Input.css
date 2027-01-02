@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -34,11 +34,13 @@
         padding: 0;
     }
 
+    /* The focus hides the status of an outlined input until it leaves. */
     &:focus-within:not(
             .lyra-btn--text,
-            .lyra--status-warning,
-            .lyra--status-error,
-            .lyra--flush
+            .lyra--flush,
+            :is(.lyra--status-warning, .lyra--status-error):where(
+                :not(.lyra-btn--outlined)
+            )
         ) {
         --pluto-btn-border-color: rgb(
             var(--pluto-btn-color, var(--pluto-primary-z-rgb))
@@ -65,6 +67,10 @@
         & input,
         & textarea {
             padding: 0 2rem;
+        }
+
+        & textarea {
+            padding-right: calc(2rem - var(--pluto-scrollbar-width, 0px));
         }
 
         & .lyra-input__placeholder {
@@ -120,9 +126,9 @@
            grows from the top, so it pads its own block edges. */
         padding-block: 1rem;
 
-        &::placeholder {
-            padding-left: 2px;
-        }
+        /* The scroll bar takes its room from the right padding. */
+        padding-right: calc(1.5rem - var(--pluto-scrollbar-width, 0px));
+        overflow-y: var(--pluto-scrollbar-overflow, auto);
     }
 
     .lyra-input__placeholder,

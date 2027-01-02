@@ -288,12 +288,14 @@ class TestCase(ABC):
         *,
         timeout: sy.CrudeTimeSpan = 10 * sy.TimeSpan.SECOND,
     ) -> None:
-        """Subscribe to channels.
+        """Subscribe to channels. Call it in setup: the stream opens before run.
 
         Can take either a single channel name or a list of channels.
 
         :param channels: Channel name(s) to subscribe to.
         :param timeout: Maximum time to wait for channels to be initialized.
+        :raises RuntimeError: If setup is over.
+        :raises TimeoutError: If the channels do not exist within timeout.
         """
         self.streamer.subscribe(channels, timeout=timeout)
 

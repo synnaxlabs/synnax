@@ -12,7 +12,7 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Modal as Base } from "@synnaxlabs/lyra/modal";
 import { Errors as PErrors } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useLayoutEffect, useState } from "react";
+import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Errors } from "@/platform/errors";
 import { useConfirm } from "@/platform/modals/useConfirm";
@@ -26,7 +26,8 @@ const [BusyContext, useSetBusy] = context.create<Session.Modals.Entry["setBusy"]
 /**
  * Keeps the modal open while busy is true: Escape, the close trigger, and a click
  * outside do nothing. Call it with the modal's save state, and disable its cancel
- * button with the same value. Does nothing outside a modal.
+ * button with the same value. The modal is busy while any of its callers is. Does
+ * nothing outside a modal.
  */
 export const useBusy = (busy: boolean): void => {
   const setBusy = useSetBusy();
@@ -106,6 +107,14 @@ const [DismissContext, useDismissContext] = context.create<() => Promise<boolean
 export const useDismiss = (): (() => Promise<boolean>) =>
   useDismissContext("Modals.useDismiss");
 
+const [InsideContext, useInsideContext] = context.create<boolean>({
+  displayName: "Modals.InsideContext",
+  defaultValue: false,
+});
+
+/** @returns whether the caller renders in a modal, which hides the tabs behind it. */
+export const useInside = (): boolean => useInsideContext();
+
 interface ModalProps extends Session.Modals.Entry {}
 
 export const Modal = ({
@@ -128,6 +137,11 @@ export const Modal = ({
       unsaved == null ? undefined : async () => !unsaved() || (await confirmDiscard()),
     );
   const handleDismiss = () => void dismiss();
+  const busyCallers = useRef(0);
+  const handleBusy = (busy: boolean) => {
+    busyCallers.current += busy ? 1 : -1;
+    setBusy(busyCallers.current > 0);
+  };
   const [pending, setPending] = useState(false);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
@@ -144,12 +158,14 @@ export const Modal = ({
       background={0}
     >
       <PendingContext value={{ setPending, drawn: !hidden }}>
-        <BusyContext value={setBusy}>
+        <BusyContext value={handleBusy}>
           <UnsavedContext value={setUnsaved}>
             <DismissContext value={dismiss}>
-              <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
-                {render()}
-              </PErrors.SuspenseBoundary>
+              <InsideContext value>
+                <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
+                  {render()}
+                </PErrors.SuspenseBoundary>
+              </InsideContext>
             </DismissContext>
           </UnsavedContext>
         </BusyContext>

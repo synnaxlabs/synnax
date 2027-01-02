@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -650,6 +650,17 @@ func (r *endlessReader) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	}
 	signal.GoRange(sCtx, r.In.Outlet(), send, o.Signal...)
 }
+
+var _ = Describe("NewService", func() {
+	It("Should refuse a config with no channel resolver", func(ctx SpecContext) {
+		Expect(iterator.NewService(iterator.ServiceConfig{
+			TS: testutil.NewNode(ctx).Storage.TS,
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("resolver: must be non-nil")),
+		))
+	})
+})
 
 var _ = Describe("New", func() {
 	// open returns an Iterator over a stream that answers each request with f.

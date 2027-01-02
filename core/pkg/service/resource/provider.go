@@ -42,6 +42,21 @@ type Provider interface {
 		limit int,
 		except func(ID) bool,
 	) ([]Resource, error)
+	// Placed returns every record that has a place in the tree of the configuration,
+	// with its places. That is each record that List can return, a calculation, which
+	// sits where its output does, and a retention rule, which sits in its target.
+	Placed(ctx context.Context, snap gorp.Snapshot) ([]Placed, error)
+}
+
+// Placed is a record with its places.
+type Placed struct {
+	Resource
+	// Places are the records that say where the record sits, such as its group and its
+	// project.
+	Places []ID
+	// Internal reports that the Core or the Driver keeps the record, such as a built-in
+	// role, so it is no part of the configuration that people keep in files.
+	Internal bool
 }
 
 // TableProviderConfig is the configuration for a TableProvider.
@@ -60,6 +75,9 @@ type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// records of the keys it returns, so Hidden holds only for an index with no
 	// secondary text. Nil hides nothing.
 	Hidden func(E) bool
+	// Internal returns the Placed.Internal of a record. Nil means that no record is
+	// internal.
+	Internal func(E) bool
 	// HiddenKey returns whether Search and List leave out the record with a key. Search
 	// leaves the key out before it ranks, so the key never shapes a result. Nil hides
 	// nothing.
@@ -166,9 +184,8 @@ func (p *TableProvider[K, E]) List(
 	q := p.cfg.Table.NewRetrieve().Limit(limit)
 	if except != nil || p.cfg.Hidden != nil || p.cfg.HiddenKey != nil {
 		q = q.Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
-			key := e.GorpKey()
-			hidden := p.hiddenKey(key) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
-			return !hidden && (except == nil || !except(p.cfg.ID(key))), nil
+			return !p.hidden(e) &&
+				(except == nil || !except(p.cfg.ID(e.GorpKey()))), nil
 		}))
 	}
 	var entries []E
@@ -176,6 +193,40 @@ func (p *TableProvider[K, E]) List(
 		return nil, err
 	}
 	return p.resources(entries), nil
+}
+
+// Placed implements Provider. It returns the records in the order of their keys.
+func (p *TableProvider[K, E]) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]Placed, error) {
+	var entries []E
+	if err := p.cfg.Table.NewRetrieve().Entries(&entries).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	placed := make([]Placed, 0, len(entries))
+	for _, e := range entries {
+		if p.hidden(e) {
+			continue
+		}
+		r := Placed{
+			ID:       p.cfg.ID(e.GorpKey()),
+			Name:     p.cfg.Name(e),
+			Internal: p.cfg.Internal != nil && p.cfg.Internal(e),
+		}
+		for _, l := range p.cfg.Table.LinksIn(e) {
+			if l.Kind == gorp.Place {
+				r.Places = append(r.Places, targetID(l.Target))
+			}
+		}
+		placed = append(placed, r)
+	}
+	return placed, nil
+}
+
+// hidden returns whether List leaves e out.
+func (p *TableProvider[K, E]) hidden(e E) bool {
+	return p.hiddenKey(e.GorpKey()) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
 }
 
 func (p *TableProvider[K, E]) hiddenKey(key K) bool {

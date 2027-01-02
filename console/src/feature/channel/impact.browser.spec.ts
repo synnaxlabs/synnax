@@ -56,6 +56,7 @@ import {
   openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
+import { centerOf, getBySelector, getCaret, textLeftOf } from "@/testutil";
 
 const client = createTestClient();
 
@@ -161,6 +162,17 @@ describe("impact dialog", () => {
       const group = await screen.findByRole("region", { name: "Deleted with it" });
       await within(group).findByText(output.name);
       await waitForDelete();
+    });
+
+    it("lines up a heading with the records below it", async () => {
+      const output = await createTestCalculatedChannel(client);
+      await openDelete(client, [output]);
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      const record = await within(group).findByText(output.name);
+      const title = within(group).getByText("Deleted with it");
+      const icon = getBySelector(record.parentElement!, "svg");
+      expect(Math.abs(centerOf(getCaret(title)) - centerOf(icon))).toBeLessThan(1);
+      expect(Math.abs(textLeftOf(title) - textLeftOf(record))).toBeLessThan(1);
     });
 
     it("counts a table that keeps a link to the channel", async () => {

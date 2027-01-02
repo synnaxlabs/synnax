@@ -9,8 +9,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 In the Console, you find a [channel](/reference/channels) to plot it or to add it to a
@@ -24,8 +24,9 @@ The [channels toolbar](/reference/channels#channels-in-the-console) lists the ch
 of the open project. Its **Global** section lists the
 [global channels](/reference/channels#channels-in-a-project), which every project can
 use. To open the toolbar, click <Icon.Channel /> or press **Alt+C** (**Option+C** on
-macOS). Drag a channel onto a line plot, a log, or a schematic. Double-click it to add
-it to the focused line plot or log.
+macOS). Drag a channel onto a line plot, a log, a schematic, or a table. Double-click it
+to add it to the focused line plot or log, if you can edit it and it can show the
+channel. Otherwise, the page of the channel opens.
 
 To search the open project and Global, click <Icon.Search /> in the toolbar header and
 type part of a name. Click <Icon.TreeView /> to show the results in their folders. Press
@@ -38,12 +39,11 @@ top of the left bar, or press **Ctrl+P** (**Cmd+P** on macOS), to open the
 [search palette](/reference/get-started/ui-overview#search-and-command-palette). Then
 type part of the name. For a channel that a line plot can show, the palette shows its
 newest value and a small plot of its last 2 minutes of data, with the highest and the
-lowest value. It also shows what writes and reads the channel. Select a result to open
-the channel. A video channel opens in a new [video view](/reference/visualize/video).
-For other channels, the Console uses the focused log if you can edit it or the focused
-line plot if it can show the channel. Otherwise, the Console opens a new line plot or
-[log](/reference/visualize/logs#create-a-log). A channel of another project opens in a
-new view of that project.
+lowest value. It also shows what writes and reads the channel. Press **Enter** to do the
+same as a double-click in the toolbar. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to
+open the channel in a new line plot, [log](/reference/visualize/logs), or
+[video view](/reference/visualize/video). A channel of another project opens in that
+project.
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
@@ -62,6 +62,8 @@ In the channel explorer, you can:
 - Search for a channel by its name, folder, task, device, or port.
 - Click **Filter** to filter the channels by folder, data type, or kind.
 - Group the channels by folder, device, or task.
+- Sort the channels by name, or put the largest first to see
+  [what fills the disk](#find-the-largest-channels).
 - Click a channel to open its page.
 - Hold **Shift** or **Ctrl** (**Cmd** on macOS) and click to select more than one
   channel. Press **Ctrl+A** (**Cmd+A** on macOS) to select all of them.
@@ -73,8 +75,25 @@ In the channel explorer, you can:
 To move channels to a folder, select them, right-click one of them, and select **Move to
 folder**. Pick a folder, or type a new name to create one.
 
-The explorer keeps its filters and its grouping in
+The explorer keeps its filters, its sort, and its grouping in
 [views](/reference/ranges/find#views), as the range explorer does.
+
+### Find the largest channels
+
+When the disk fills up, find the channels that hold the most data and delete what you do
+not need:
+
+1. In the channel explorer, click **Name** and select **Largest first**. Each channel
+   shows the size of its saved data in place of its newest value, and the heading of
+   each folder, device, or task shows the total.
+2. To compare all channels in one list, click the grouping and select **No grouping**.
+3. Select the channels. The explorer shows how much they hold together.
+4. Right-click one of them and select **Delete data**. Then pick
+   [the time to delete](/reference/client/delete-data).
+
+The sizes do not include timestamps. Channels that are written together share them, so
+the dialog can show a larger size than the explorer. Virtual and calculated channels
+save no data and show no size.
 
 <Divider.Divider x />
 

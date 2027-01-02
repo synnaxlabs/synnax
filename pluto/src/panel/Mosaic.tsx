@@ -75,12 +75,20 @@ export interface MosaicProps extends Omit<
   flashing?: MosaicFlash;
   /** Called when the flash ends. */
   onFlashEnd?: () => void;
+  /**
+   * The tab that shows the look of a flash, together with the leaf when the leaf shows
+   * it, until this changes. It never moves the layout or scrolls the tab into view.
+   */
+  marked?: panel.TabKey;
   /** Called in place of onSelect when a drop opens the tab that already has the
    * focus, so nothing else shows that the drop worked. */
   onReopen?: (tabKey: panel.TabKey) => void;
 }
 
-interface FlashContextValue extends Pick<MosaicProps, "flashing" | "onFlashEnd"> {}
+interface FlashContextValue extends Pick<
+  MosaicProps,
+  "flashing" | "onFlashEnd" | "marked"
+> {}
 
 const [FlashContext, useFlash] = context.create<FlashContextValue>({
   defaultValue: {},
@@ -99,21 +107,34 @@ interface FlashProps {
 /**
  * One half of a flash, laid over the tab or the leaf that renders it. Split from both
  * so that a flash re-renders neither. Both halves last the same time, so the tab alone
- * reports the end.
+ * reports the end. A marked tab holds the same look, and a flash shows over it.
  */
 const Flash = ({ tabKey, part }: FlashProps): ReactElement | null => {
-  const { flashing, onFlashEnd } = useFlash();
-  if (flashing == null || flashing.tabKey !== tabKey) return null;
+  const { flashing, onFlashEnd, marked } = useFlash();
+  if (tabKey == null) return null;
+  const held = marked === tabKey;
+  const flash = flashing != null && flashing.tabKey === tabKey;
+  if (!held && !flash) return null;
+  const className = CSS.cls(
+    CSS.BE("panel-mosaic", "flash"),
+    CSS.BEM("panel-mosaic", "flash", part),
+  );
   return (
-    <span
-      key={flashing.count}
-      ref={part === "tab" ? scrollIntoView : undefined}
-      className={CSS.cls(
-        CSS.BE("panel-mosaic", "flash"),
-        CSS.BEM("panel-mosaic", "flash", part),
+    <>
+      {held && (
+        <span
+          className={CSS.cls(className, CSS.BEM("panel-mosaic", "flash", "held"))}
+        />
       )}
-      onAnimationEnd={part === "tab" ? onFlashEnd : undefined}
-    />
+      {flash && (
+        <span
+          key={flashing.count}
+          ref={part === "tab" ? scrollIntoView : undefined}
+          className={className}
+          onAnimationEnd={part === "tab" ? onFlashEnd : undefined}
+        />
+      )}
+    </>
   );
 };
 Flash.displayName = "Panel.Mosaic.Flash";
@@ -408,6 +429,7 @@ export const Mosaic = ({
   onStopOverlay,
   flashing,
   onFlashEnd,
+  marked,
   onReopen,
   className,
   ...rest
@@ -509,7 +531,7 @@ export const Mosaic = ({
             )}
             {...rest}
           >
-            <FlashContext value={{ flashing, onFlashEnd }}>
+            <FlashContext value={{ flashing, onFlashEnd, marked }}>
               {overlaid == null ? (
                 <Node
                   nodeKey={panel.ROOT_NODE_KEY}

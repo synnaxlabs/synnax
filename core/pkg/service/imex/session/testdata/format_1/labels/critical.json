@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "type": "label",
+  "name": "Critical",
+  "color": {
+    "type": "named",
+    "key": "Alarms.Alarm red"
+  }
+}

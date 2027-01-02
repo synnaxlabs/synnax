@@ -593,7 +593,7 @@ describe("Points", () => {
       const [a, b, c] = core.data.map(({ key }) => h.subscribe(key));
       await Promise.all([succeed(a), succeed(c)]);
       await expect.poll(() => b.value().status.variant, POLL).toBe("error");
-      expect(b.value().status.description).toContain("no access");
+      expect(b.value().status.description).toContain("No access");
       expect(a.value().series.length).toBeGreaterThanOrEqual(COUNT);
     });
   });
@@ -634,7 +634,7 @@ describe("Points", () => {
       const points = h.subscribe(core.data[0].key);
       await expect.poll(() => points.value().status.variant, POLL).toBe("error");
       expect(points.value().status.description).toContain(
-        "cannot draw a string channel",
+        "Cannot draw a string channel",
       );
       expect(h.reads).toHaveLength(0);
     });

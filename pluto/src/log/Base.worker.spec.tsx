@@ -107,7 +107,9 @@ describe("Log.Base with its worker", () => {
     };
     const div = container.querySelector(".pluto-log");
     if (!(div instanceof HTMLElement)) throw new Error(".pluto-log not found");
-    act(() => resizes.forEach((resize) => resize()));
+    act(() => {
+      for (const resize of resizes) resize();
+    });
     await waitFor(() => {
       expect(box.area(leaf().state.region)).toBeGreaterThan(0);
       expect(leaf().state.empty).toBe(false);

@@ -14,8 +14,8 @@ import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Link } from "@/platform/link";
 
-const FIRST = ["synnax://cluster/c1"];
-const SECOND = ["synnax://cluster/c2"];
+const FIRST = ["synnax-desktop://link?state=1"];
+const SECOND = ["synnax-desktop://link?state=2"];
 
 type Handle = (urls: string[]) => void | Promise<void>;
 

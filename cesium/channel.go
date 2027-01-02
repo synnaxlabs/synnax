@@ -190,6 +190,15 @@ func (db *DB) LatestClockGroups(
 	return read.LatestClockGroups(ctx, db.engine, keys)
 }
 
+// End returns the time after the last sample of key, or zero for a key with no samples.
+// The DB reports a write of samples from before it as HistoryAdded, and one of samples
+// from it on as no change. It reads a file only when the last sample is in a part. A
+// part that it cannot read goes to the error handler, and the result can then be later.
+func (db *DB) End(key ChannelKey) telem.TimeStamp {
+	db.guard.Check()
+	return read.End(db.engine, key)
+}
+
 // TimesWithData returns the parts of tr that key holds samples for, in time order, with
 // none that overlap or touch. A new domain, a delete, or a commit that skipped key
 // starts a new time range. Time that passes inside a domain does not. It reads the
@@ -228,20 +237,16 @@ func (db *DB) Types(
 	return typesOf(db.engine, key, tr), nil
 }
 
-// UnitRange is a stretch of the samples of a channel that have one unit.
-type UnitRange = read.UnitRange
-
-// Units returns the units of the samples of key in tr as stretches in time order. Two
-// stretches that follow each other have different units, and a unit that comes back
-// later gets a stretch of its own. It reads the pointers of the segments and no
-// samples. A key with no samples in tr has no stretches. It returns the error of a part
-// that it cannot read, ErrDBClosed after Close, and the error of ctx when ctx ends
-// first.
+// Units returns the key of each unit of the samples of key in tr, by the time of its
+// first sample, with no repeats. A sample with no unit gives 0. It reads the pointers
+// of the segments and no samples. A key with no samples in tr has no units. It returns
+// the error of a part that it cannot read, ErrDBClosed after Close, and the error of
+// ctx when ctx ends first.
 func (db *DB) Units(
 	ctx context.Context,
 	key ChannelKey,
 	tr telem.TimeRange,
-) ([]UnitRange, error) {
+) ([]uint16, error) {
 	db.guard.Check()
 	return read.Units(ctx, db.engine, key, tr)
 }

@@ -17,9 +17,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/mochi-mqtt/server/v2/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -123,11 +126,11 @@ func replacePassword(ctx context.Context, key secret.Key, value string) {
 	})).To(Succeed())
 }
 
-// withPassword makes a broker log in as username with the password of the secret key.
-func withPassword(username string, key secret.Key) func(*mqttbroker.Broker) {
+// withPassword makes a broker log in as operator with the password of the secret key.
+func withPassword(key secret.Key) func(*mqttbroker.Broker) {
 	return func(b *mqttbroker.Broker) {
 		b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
-			Username: username, Password: &key,
+			Username: "operator", Password: &key,
 		}}
 	}
 }
@@ -415,7 +418,7 @@ var _ = Describe("Scan task", func() {
 				})
 				key := createPassword(ctx, "valve-7")
 				dev := createBroker(
-					ctx, rackKey, broker.port, withPassword("operator", key),
+					ctx, rackKey, broker.port, withPassword(key),
 				)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
@@ -1513,6 +1516,41 @@ var _ = Describe("Scan task", func() {
 		})
 	})
 
+	Describe("Messages after the end", func() {
+		// The payload has a timestamp and a label, which each message adds to a map.
+		DescribeTable("Should not read what a message after the disconnect changes",
+			func(ctx SpecContext, topic, command string, args msgpack.EncodedJSON) {
+				broker := startBroker()
+				broker.publish(topic, `{"time":1767225600000,"state":"open"}`, true)
+				late := &lateMessages{done: make(chan struct{})}
+				DeferCleanup(late.end)
+				cfg := factoryConfig(64)
+				cfg.NewClient = late.newClient
+				factory = runFactory(cfg)
+				args["broker"] = createBroker(ctx, rackKey, broker.port).Key
+				configured, t := scan(ctx)
+				stat := answer(ctx, configured, t, task.Command{
+					Type: command, Key: command, Args: args,
+				})
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				// The second delivery from here on starts after the answer.
+				answeredAt := late.delivered.Load()
+				Eventually(late.delivered.Load).
+					Should(BeNumerically(">", answeredAt+1))
+			},
+			Entry("in a browse", "plant/a", "browse",
+				msgpack.EncodedJSON{"duration": 200},
+			),
+			Entry("in a sample", "plant/a", "sample",
+				msgpack.EncodedJSON{"topics": []string{"plant/#"}, "duration": 200},
+			),
+			Entry("in a browse of Sparkplug B nodes",
+				"spBv1.0/plant/DDATA/edge/device", "browse_sparkplug",
+				msgpack.EncodedJSON{"duration": 200},
+			),
+		)
+	})
+
 	Describe("Exec", func() {
 		It("Should answer a command it does not support with an error",
 			func(ctx SpecContext) {
@@ -1531,3 +1569,49 @@ var _ = Describe("Scan task", func() {
 		)
 	})
 })
+
+// lateMessages builds clients that stay in the handler of their first message until
+// Disconnect returns, and then deliver the message again and again until end. A real
+// client can also deliver messages after Disconnect stops its wait.
+type lateMessages struct {
+	done chan struct{}
+	once sync.Once
+	// delivered counts the messages that a handler took after a disconnect.
+	delivered atomic.Int64
+}
+
+func (l *lateMessages) end() { l.once.Do(func() { close(l.done) }) }
+
+func (l *lateMessages) newClient(opts *paho.ClientOptions) paho.Client {
+	var (
+		disconnected = make(chan struct{})
+		handle       = opts.DefaultPublishHandler
+	)
+	if handle != nil {
+		opts.SetDefaultPublishHandler(func(c paho.Client, m paho.Message) {
+			handle(c, m)
+			<-disconnected
+			for {
+				select {
+				case <-l.done:
+					return
+				default:
+					handle(c, m)
+					l.delivered.Add(1)
+				}
+			}
+		})
+	}
+	return &lateClient{Client: paho.NewClient(opts), disconnected: disconnected}
+}
+
+// lateClient closes disconnected once its Disconnect returns.
+type lateClient struct {
+	paho.Client
+	disconnected chan struct{}
+}
+
+func (c *lateClient) Disconnect(quiesce uint) {
+	c.Client.Disconnect(quiesce)
+	close(c.disconnected)
+}

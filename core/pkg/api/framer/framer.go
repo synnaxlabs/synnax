@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -98,11 +98,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Records map[channel.Key]signals.Record
-	// Shipped names the records that every subject can retrieve, as in
-	// bind.ServiceConfig.Shipped. A streamer sends their samples to every subject.
-	//
-	// [OPTIONAL]
-	Shipped []resource.ID
 	// Errors encodes the errors that streams send to clients.
 	//
 	// [REQUIRED]
@@ -154,7 +149,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
-	c.Shipped = override.Slice(c.Shipped, other.Shipped)
 	c.Errors = override.Nil(c.Errors, other.Errors)
 	c.User = override.Nil(c.User, other.User)
 	c.APIKey = override.Nil(c.APIKey, other.APIKey)
@@ -315,16 +309,8 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	var channels []channel.Channel
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-			return err
-		}
-		return s.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Keys...)).
-			Exec(ctx, snap)
-	}); err != nil {
+	channels, err := s.readableChannels(ctx, subject, req.Keys)
+	if err != nil {
 		return ReadResponse{}, err
 	}
 	// The read opens many iterators, and a channel can get another unit between two.
@@ -378,6 +364,28 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
+}
+
+// readableChannels returns the channels of keys. It returns an error wrapping
+// access.ErrDenied when subject may not retrieve all of them.
+func (s *Service) readableChannels(
+	ctx context.Context,
+	subject resource.ID,
+	keys channel.Keys,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.enforceRetrieve(ctx, snap, subject, keys); err != nil {
+			return err
+		}
+		return s.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(keys...)).
+			Exec(ctx, snap)
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // untimedIn returns the distinct keys of untimed that keys holds.
@@ -777,7 +785,8 @@ type WriterConfig struct {
 	// that holds time.
 	ArrivalTimed bool `json:"arrival_timed"`
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
-	// key. A channel with no entry takes its data type at the open.
+	// key. A channel with no entry takes its data type at the open. A built-in channel
+	// takes only its own data type.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// Units names the unit of the samples that the writer writes to a channel of Keys,
 	// by key. A channel with no entry takes the unit that it has at the open. The units

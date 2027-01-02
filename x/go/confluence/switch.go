@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,15 @@ func (bsw *BatchSwitch[I, O]) Flow(ctx signal.Context, opts ...Option) {
 	fo.AttachClosables(InletMapToClosables(bsw.Out)...)
 	bsw.addrMap = make(map[string]O)
 	bsw.GoRange(ctx, bsw._switch, fo.Signal...)
+}
+
+// Run routes each batch of its input until the input closes, Switch fails, or ctx ends.
+// It closes its outputs on return. An address with no output fails with a target not
+// found error.
+func (bsw *BatchSwitch[I, O]) Run(ctx context.Context) error {
+	defer bsw.CloseInlets()
+	bsw.addrMap = make(map[string]O)
+	return rangeOutlet(ctx, bsw.In.Outlet(), bsw._switch)
 }
 
 func (bsw *BatchSwitch[I, O]) _switch(ctx context.Context, v I) error {

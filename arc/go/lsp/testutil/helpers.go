@@ -35,12 +35,12 @@ func defaultNewRoot() *symbol.Symbol { return symbol.NewRoot(nil, stl.NewSymbols
 // sources, keyed by import path.
 func NewModuleRoot(sources map[string]string) *symbol.Symbol {
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := sources[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}}, nil
 		},
 		Paths: func(context.Context) ([]string, error) {
 			return slices.Sorted(maps.Keys(sources)), nil

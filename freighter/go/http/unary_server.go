@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,6 +45,8 @@ type unaryServerOptions struct {
 	// compressed holds the content types whose bodies are worth gzipping. See
 	// WithStreamingResponse.
 	compressed set.Set[string]
+	// large takes the bodies over the limit of the router. Nil refuses them.
+	large *LargeRequests
 }
 
 // UnaryServerOption configures a unary HTTP server.
@@ -195,13 +197,37 @@ type unaryCall[RQ, RS freighter.Payload] struct {
 // Finalize implements middleware.Finalizer.
 func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, error) {
 	oCtx := freighter.Context{Protocol: ctx.Protocol, Params: make(freighter.Params)}
-	if limit := c.server.bodyLimit; c.r.ContentLength > limit {
+	limit := c.server.bodyLimit
+	large := c.server.large
+	isLarge := large != nil && c.r.ContentLength > limit
+	if isLarge {
+		limit = max(limit, large.sizeLimit)
+	}
+	if c.r.ContentLength > limit {
 		return oCtx, &nethttp.MaxBytesError{Limit: limit}
 	}
+	if isLarge {
+		drop, err := acquire(ctx, large.bodies)
+		if err != nil {
+			return oCtx, err
+		}
+		defer drop()
+		if err = large.extendRead(c.w); err != nil {
+			return oCtx, err
+		}
+	}
 	c.reading = true
-	body, err := readBody(c.w, c.r, c.server.bodyLimit)
+	body, err := readBody(c.w, c.r, limit)
 	if err != nil {
 		return oCtx, err
+	}
+	// The body is read first, so a slow client does not hold the turn of the others.
+	if isLarge {
+		end, err := acquire(ctx, large.turn)
+		if err != nil {
+			return oCtx, err
+		}
+		defer end()
 	}
 	var req RQ
 	if err = c.decoder.Decode(body, &req); err != nil {

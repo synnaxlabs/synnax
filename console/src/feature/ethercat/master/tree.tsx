@@ -11,9 +11,13 @@ import { ethercat } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/master/queries";
+import { Slave } from "@/feature/ethercat/slave";
 import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
+
+const useHeld = (masters: ethercat.master.Key[]) =>
+  Slave.useRetrieveMultiple({ where: { master: { in: masters } } });
 
 const TreeItem = Device.createParentTreeItem({
   typeName: "EtherCAT master",
@@ -22,6 +26,8 @@ const TreeItem = Device.createParentTreeItem({
   resourceID: ethercat.master.resourceID,
   useRetrieve,
   useDelete,
+  useHeld,
+  heldID: ethercat.slave.resourceID,
   useRename,
   children: ({ client, id }) => [
     Tree.createSource(

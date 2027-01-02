@@ -132,7 +132,7 @@ export class Client extends query.Retriever<
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/icd/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -291,7 +291,7 @@ export class Client extends query.Retriever<
    * @param opts - Whether a new ICD whose name is taken gets a free one.
    * @returns The ICD as the Core stored it.
    * @throws {ValidationError} if the format is unknown, the document is invalid, or the
-   * name is empty.
+   * name is empty or has whitespace at an end.
    */
   async import(
     target: Key | { name: string },

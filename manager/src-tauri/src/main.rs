@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,10 @@ mod copy;
 mod export;
 #[cfg(windows)]
 mod frame;
+#[cfg(target_os = "macos")]
+mod menu;
 mod network;
+#[cfg(windows)]
 mod panel;
 mod release;
 mod service;
@@ -32,11 +35,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(target_os = "macos")]
+use menu::Menu;
+#[cfg(windows)]
 use panel::Panel;
 use snapshot::{Change, Snapshot};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogBuilder, MessageDialogButtons, MessageDialogKind,
+};
 use watch::{Notices, Watcher};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 /// Starts the tool with its icon only, as the login entry does.
 const BACKGROUND: &str = "--background";
@@ -103,7 +113,15 @@ fn open(background: bool) {
             show_old_data,
             show_settings,
             open_window,
+            ask,
+            tell,
+            #[cfg(target_os = "macos")]
+            copy_text,
+            #[cfg(target_os = "macos")]
+            show_menu,
+            #[cfg(windows)]
             close_panel,
+            #[cfg(windows)]
             resize_panel,
             show_icon,
             hide_icon
@@ -115,11 +133,14 @@ fn open(background: bool) {
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
-            // Only a Windows computer can lack the part that draws the pages.
+            // A Windows computer can lack the part that draws the pages.
+            #[cfg(windows)]
             if tauri::webview_version().is_ok() {
                 app.manage(Panel::new(app)?);
             }
             tray::open(app)?;
+            #[cfg(target_os = "macos")]
+            app.manage(Menu::new(app)?);
             let dismissed = Notices {
                 update: read_dismissed(app, UPDATE_DISMISSED)?,
                 data_move: read_dismissed(app, MOVE_DISMISSED)?,
@@ -381,11 +402,72 @@ fn open_window(
     window::open(&app)
 }
 
+/// Returns a small dialog of the system. Windows shows its title only small, in the
+/// title bar, so the message goes above the detail there.
+fn dialog(app: &AppHandle, message: String, detail: String) -> MessageDialogBuilder<tauri::Wry> {
+    #[cfg(target_os = "macos")]
+    let (title, text) = (message, detail);
+    #[cfg(windows)]
+    let (title, text) = ("Synnax Core Manager", format!("{message}\n\n{detail}"));
+    app.dialog().message(text).title(title)
+}
+
+/// Asks the person a question, and returns whether the answer is `confirm`.
+#[tauri::command(async)]
+fn ask(app: AppHandle, message: String, detail: String, confirm: String) -> bool {
+    dialog(&app, message, detail)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            confirm,
+            "Cancel".into(),
+        ))
+        .blocking_show()
+}
+
+/// Returns whether the person works in the page now.
+#[cfg(target_os = "macos")]
+fn is_in_front(page: &WebviewWindow) -> bool {
+    page.is_focused().unwrap_or_default()
+}
+
+/// Returns whether the person works in the page now. On Windows the web view takes the
+/// focus from its window, so this looks at the window in front instead.
+#[cfg(windows)]
+fn is_in_front(page: &WebviewWindow) -> bool {
+    // SAFETY: The call takes nothing, and its answer is only compared.
+    let front = unsafe { GetForegroundWindow() };
+    page.hwnd().is_ok_and(|window| window.0 == front.0)
+}
+
+/// Tells the person what went wrong, unless a page of the tool is in front.
+#[tauri::command(async)]
+fn tell(app: AppHandle, message: String, detail: String) {
+    if !app.webview_windows().values().any(is_in_front) {
+        dialog(&app, message, detail)
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn copy_text(text: &str) {
+    menu::copy(text);
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn show_menu(menu: State<'_, Menu>, entries: Vec<menu::Entry>) {
+    menu.show(entries);
+}
+
+#[cfg(windows)]
 #[tauri::command]
 fn close_panel(panel: State<'_, Panel>) {
     panel.close();
 }
 
+#[cfg(windows)]
 #[tauri::command]
 fn resize_panel(panel: State<'_, Panel>, height: f64) {
     panel.resize(height);
@@ -402,14 +484,9 @@ fn show_icon(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn hide_icon(
-    app: AppHandle,
-    watcher: State<'_, Watcher>,
-    panel: State<'_, Panel>,
-) -> Result<(), String> {
+fn hide_icon(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
     let path = hidden_path(&app).map_err(|e| e.to_string())?;
     write_file(&path, "").map_err(|e| e.to_string())?;
-    panel.close();
     watcher.set_icon_hidden(true);
     Ok(())
 }

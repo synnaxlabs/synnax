@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -134,10 +134,10 @@ class TestArc:
         retrieved = client.arcs.retrieve(where=where, keys=keys)
         assert [arc.key for arc in retrieved] == [created[1].key]
 
-    def test_retrieve_by_directory(self, client: sy.Synnax) -> None:
-        """Should keep no Arcs for a directory that holds none."""
+    def test_retrieve_by_folder(self, client: sy.Synnax) -> None:
+        """Should keep no Arcs for a folder that holds none."""
         created = client.arcs.create(name=f"test-arc-{uuid4()}", mode="text")
-        assert client.arcs.retrieve(key=[created.key], directories=uuid4()) == []
+        assert client.arcs.retrieve(key=[created.key], folders=uuid4()) == []
 
     def test_retrieve_by_projects(self, client: sy.Synnax) -> None:
         """Should create one name in two projects and return the Arc of one project."""
@@ -297,12 +297,23 @@ class TestArc:
         assert text_of(got).raw == "x := 1"
 
     def test_rename_module(self, client: sy.Synnax) -> None:
-        """Should refuse a module name that is not an identifier."""
-        name = f"mod_{uuid4().hex}"
-        module = client.arcs.create(name=name, type="module")
-        with pytest.raises(sy.ValidationError, match="letters, digits"):
-            client.arcs.rename(module.key, "not an identifier")
-        assert client.arcs.retrieve(key=module.key).name == name
+        """Should keep the handle of a module that takes any new name."""
+        handle = f"mod_{uuid4().hex}"
+        module = client.arcs.create(name=handle, type="module")
+        name = f"Pump start {uuid4()}"
+        client.arcs.rename(module.key, name)
+        got = client.arcs.retrieve(handle=handle)
+        assert got.key == module.key
+        assert got.name == name
+
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create an Arc with a handle and refuse it for a second Arc."""
+        handle = f"Pump_{uuid4().hex}"
+        arc = client.arcs.create(name=f"test-arc-{uuid4()}", handle=handle)
+        assert arc.handle == handle
+        assert client.arcs.retrieve(handle=[handle]) == [arc]
+        with pytest.raises(sy.ValidationError, match=f'handle "{handle}" is already'):
+            client.arcs.create(name=f"test-arc-{uuid4()}", handle=handle.lower())
 
     def test_rename_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no Arc has the key."""
@@ -533,6 +544,178 @@ class TestArcTask:
         assert client.arcs.update_task(arc.key, unbind=True) is None
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
+
+    def test_update_task_uses_units(self, client: sy.Synnax) -> None:
+        """Should make an automation from before a unit read its channel in the unit."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}", data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-units-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 50psi -> {high.name}"),
+        )
+        rack = client.racks.create(name=f"test-arc-units-{uuid4()}")
+        client.arcs.update_task(arc.key, rack=rack.key)
+        client.channels.dispatch(
+            pressure.key,
+            [sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="bar"))],
+        )
+        assert len(client.arcs.retrieve(key=arc.key).units) == 1
+        changes = client.arcs.retrieve_affected_programs(arc=arc.key)
+        assert changes.hidden == 0
+        assert [(e.name, e.changes) for e in changes.programs] == [
+            (
+                arc.name,
+                [sy.channel.ProgramChange(line=1, message="50psi is 3.44738 bar")],
+            )
+        ]
+        client.arcs.update_task(arc.key, use_units=True)
+        assert client.arcs.retrieve(key=arc.key).units == []
+
+    def test_follow_unit(self, client: sy.Synnax) -> None:
+        """Should take the numbers of an automation to be in the new unit."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            unit="psi",
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-follow-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 50 -> {high.name}"),
+        )
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        client.channels.dispatch(
+            pressure.key,
+            [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))],
+        )
+        assert len(client.arcs.retrieve(key=arc.key).units) == 1
+        client.arcs.dispatch(
+            arc.key,
+            [sy.arc.follow_unit(sy.arc.FollowUnitPayload(channel=pressure.key))],
+        )
+        assert client.arcs.retrieve(key=arc.key).units == []
+
+    def test_retrieve_affected_programs_of_channel(self, client: sy.Synnax) -> None:
+        """Should name the automation whose numbers a corrected label changes."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            unit="psi",
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-label-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 60psi -> {high.name}"),
+        )
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        changes = client.arcs.retrieve_affected_programs(
+            channel=pressure.key,
+            actions=[
+                sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="bar"))
+            ],
+        )
+        assert [e.record.key for e in changes.programs] == [str(arc.key)]
+        assert changes.programs[0].changes[0].message == "60psi is 4.13685 bar"
+        changes = client.arcs.retrieve_affected_programs(
+            channel=pressure.key,
+            actions=[sy.channel.set_unit(sy.channel.SetUnitPayload(unit="V"))],
+        )
+        assert [e.changes[0].message for e in changes.programs] == [
+            "skips each new sample, since V does not convert to psi"
+        ]
+        assert client.channels.retrieve(pressure.key).unit == "psi"
+
+    def test_retrieve_affected_programs_of_data_type(self, client: sy.Synnax) -> None:
+        """Should name the automation that an edit or a deploy stops from starting."""
+        level, copy = (
+            client.channels.create(
+                name=f"{name}_{uuid4().hex}", data_type=sy.DataType.INT16, virtual=True
+            )
+            for name in ("level", "copy")
+        )
+        client.channels.dispatch(
+            level.key, [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="psi"))]
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-copy-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{level.name} -> {copy.name}"),
+        )
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        rack = client.racks.create(name=f"test-arc-copy-{uuid4()}")
+        device = client.labjack.devices.create(
+            sy.labjack.device.Device(
+                rack=rack.key,
+                name=f"T7 {uuid4()}",
+                serial=uuid4().int % (2**32 - 1) + 1,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T7,
+            )
+        )
+        task = client.tasks.create(
+            name=f"test-arc-copy-{uuid4()}",
+            type="labjack_read",
+            rack=rack.key,
+            config={
+                "device": str(device.key),
+                "channels": [
+                    {
+                        "key": "a",
+                        "type": "analog",
+                        "port": "AIN0",
+                        "range": 10,
+                        "channel": level.key,
+                    }
+                ],
+            },
+        )
+        edit = sy.channel.set(
+            sy.channel.SetPayload(path=["data_type"], value=sy.DataType.FLOAT64)
+        )
+        for programs, refused, moves in (
+            (
+                client.arcs.retrieve_affected_programs(
+                    channel=level.key, actions=[edit]
+                ),
+                [True],
+                [],
+            ),
+            # The new unit skips samples, and the new type stops the next start.
+            (
+                client.arcs.retrieve_affected_programs(tasks=[task.key]),
+                [False, True],
+                [(level.key, "psi", "V")],
+            ),
+        ):
+            assert [p.record.key for p in programs.programs] == [str(arc.key)]
+            assert [c.refused for c in programs.programs[0].changes] == refused
+            assert [(m.channel, m.old, m.new) for m in programs.unit_moves] == moves
+        corrected = client.arcs.retrieve_affected_programs(
+            tasks=[task.key], correct_units=True
+        )
+        assert corrected.unit_moves == []
+        assert client.channels.retrieve(level.key).data_type == sy.DataType.INT16
+
+    def test_retrieve_affected_programs_of_missing_arc(self, client: sy.Synnax) -> None:
+        """Should raise when the Arc does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.arcs.retrieve_affected_programs(arc=uuid4())
 
     def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
         """Should turn on auto start and keep the performance level."""

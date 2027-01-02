@@ -31,9 +31,9 @@ import (
 	"github.com/synnaxlabs/x/lifetime"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Listener is a single address the Server binds to. Every Listener serves the full set
@@ -109,10 +109,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to a secure server.
 	Security SecurityConfig
-	// Debug is a flag to enable debugging endpoints and utilities.
-	//
-	// [OPTIONAL] - Defaults to false.
-	Debug *bool
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
 	//
@@ -143,7 +139,6 @@ func (c Config) Report() alamos.Report {
 	}
 	base["listen_addresses"] = addrs
 	base["branches"] = branchKeys(c.Branches)
-	base["debug"] = *c.Debug
 	return base
 }
 
@@ -170,7 +165,6 @@ var (
 
 func defaultConfig() Config {
 	return Config{
-		Debug: new(false),
 		Security: SecurityConfig{
 			Insecure: new(false),
 		},
@@ -183,7 +177,6 @@ func (c Config) Override(other Config) Config {
 	c.Listeners = override.Slice(c.Listeners, other.Listeners)
 	c.Security.Insecure = override.Nil(c.Security.Insecure, other.Security.Insecure)
 	c.Branches = override.Slice(c.Branches, other.Branches)
-	c.Debug = override.Nil(c.Debug, other.Debug)
 	c.Listen = override.Nil(c.Listen, other.Listen)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
@@ -334,35 +327,38 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	defer s.guard.End()
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.Instrumentation),
-	)
-	defer cancel()
+	g, ctx := errgroup.WithContext(ctx)
 	for _, b := range s.bound {
-		s.serve(sCtx, b.Listener, b.lis)
+		s.serve(ctx, g, b.Listener, b.lis)
 	}
 	// Closing the sockets unblocks the multiplexers, which close each branch listener
 	// in turn.
-	sCtx.Go(func(ctx context.Context) error {
+	g.Go(func() error {
 		<-ctx.Done()
 		return s.closeListeners()
-	}, signal.WithKey("close_listeners"))
-	return sCtx.Wait()
+	})
+	return g.Wait()
 }
 
-func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
-	sCtx.Go(func(context.Context) error {
-		mux := newMux(l.limit(s.Instrumentation, lis))
-		if *s.Security.Insecure {
-			return s.serveInsecure(sCtx, l, mux)
-		}
-		return s.serveSecure(sCtx, l, mux)
-	},
-		signal.WithKey("server_"+lis.Addr().String()),
-		signal.RecoverWithErrOnPanic(),
-		signal.CancelOnFail(),
-	)
+// serve starts the multiplexers and the Branches of l on lis in g. They stop when lis
+// closes, and ctx is the parent of each request.
+func (s *Server) serve(
+	ctx context.Context,
+	g *errgroup.Group,
+	l Listener,
+	lis net.Listener,
+) {
+	mux := newMux(l.limit(s.Instrumentation, lis))
+	if *s.Security.Insecure {
+		s.startBranches(ctx, g, l, mux, connKindPlain)
+	} else {
+		s.serveSecure(ctx, g, l, mux)
+	}
+	serveMux(g, mux)
+}
+
+func serveMux(g *errgroup.Group, mux cmux.CMux) {
+	g.Go(func() error { return filterCloserError(mux.Serve()) })
 }
 
 // Addresses returns the address each Listener bound to, in configuration order. A
@@ -423,41 +419,24 @@ func (l *sharedListener) Close() error {
 	return l.err
 }
 
-func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
+func (s *Server) serveSecure(
+	ctx context.Context,
+	g *errgroup.Group,
+	l Listener,
+	root cmux.CMux,
+) {
 	if l.PlainLoopback {
 		// This multiplexer comes first, so no other one gets its connections.
-		s.servePlainLoopback(sCtx, l, root)
+		s.servePlainLoopback(ctx, g, l, root)
 	}
 	var (
 		insecure = newMux(root.Match(cmux.HTTP1Fast()))
 		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
-
-	s.startBranches(sCtx, l, secure, connKindTLS)
-	s.startBranches(sCtx, l, insecure, connKindPlain)
-
-	sCtx.Go(func(ctx context.Context) error {
-		return filterCloserError(secure.Serve())
-	},
-		signal.WithKey("secure_mux_"+xnet.HostPort(l.Address, 0)),
-		signal.RecoverWithErrOnPanic(),
-		signal.CancelOnFail(),
-	)
-
-	sCtx.Go(func(ctx context.Context) error {
-		return filterCloserError(insecure.Serve())
-	},
-		signal.WithKey("insecure_mux_"+xnet.HostPort(l.Address, 0)),
-		signal.RecoverWithErrOnPanic(),
-		signal.CancelOnFail(),
-	)
-
-	return filterCloserError(root.Serve())
-}
-
-func (s *Server) serveInsecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
-	s.startBranches(sCtx, l, root, connKindPlain)
-	return filterCloserError(root.Serve())
+	s.startBranches(ctx, g, l, secure, connKindTLS)
+	s.startBranches(ctx, g, l, insecure, connKindPlain)
+	serveMux(g, secure)
+	serveMux(g, insecure)
 }
 
 func (s *Server) initBranches() {
@@ -468,7 +447,8 @@ func (s *Server) initBranches() {
 }
 
 func (s *Server) startBranches(
-	sCtx signal.Context,
+	ctx context.Context,
+	g *errgroup.Group,
 	l Listener,
 	mux cmux.CMux,
 	kind connKind,
@@ -511,9 +491,7 @@ func (s *Server) startBranches(
 	for i, b := range branches {
 		bc := bc
 		bc.Lis = listeners[i]
-		sCtx.Go(func(ctx context.Context) error {
-			return filterCloserError(b.Serve(ctx, bc))
-		}, signal.WithKey(b.Key()+"_"+xnet.HostPort(l.Address, 0)), signal.CancelOnFail())
+		g.Go(func() error { return filterCloserError(b.Serve(ctx, bc)) })
 	}
 }
 
@@ -536,7 +514,6 @@ func (s *Server) closeOnError(m SettingsMatcher) cmux.MatchWriter {
 func (s *Server) baseBranchContext(l Listener) BranchContext {
 	return BranchContext{
 		Instrumentation: s.Instrumentation,
-		Debug:           *s.Debug,
 		Security:        s.Security,
 		ServerName:      l.Address.Host,
 		TLS:             l.TLS,

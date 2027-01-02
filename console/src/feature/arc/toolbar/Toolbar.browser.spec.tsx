@@ -17,7 +17,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Arc } from "@/feature/arc";
-import { retrieveRootDirectoryID } from "@/platform/arc/testutil";
+import { retrieveRootFolderID } from "@/platform/arc/testutil";
 import { Modals } from "@/platform/modals";
 import { createActiveState } from "@/platform/project/testutil";
 import { Tree } from "@/platform/tree";
@@ -60,14 +60,14 @@ const createModule = async () =>
     source: { mode: "text" },
   });
 
-const createDirectory = async (parent: resource.ID) =>
-  await client.arcs.directories.create({ parent: parent.key, name: uniqueName("dir") });
+const createFolder = async (parent: resource.ID) =>
+  await client.arcs.folders.create({ parent: parent.key, name: uniqueName("folder") });
 
-const ARC_TYPES = [clientArc.TYPE_RESOURCE_ID, clientArc.directory.TYPE_RESOURCE_ID];
+const ARC_TYPES = [clientArc.TYPE_RESOURCE_ID, clientArc.folder.TYPE_RESOURCE_ID];
 const TAB_TYPES = [project.TYPE_RESOURCE_ID, panel.TYPE_RESOURCE_ID];
 
-// The toolbar lists every Arc and directory that its user can read, and other specs
-// leave theirs in the Arcs directory. With shown, the user reads only those records, so
+// The toolbar lists every Arc and folder that its user can read, and other specs
+// leave theirs in the Arcs folder. With shown, the user reads only those records, so
 // the tree shows the same rows on any Core. A search for a unique token narrows the
 // rows by itself.
 const renderToolbar = async (
@@ -81,7 +81,7 @@ const renderToolbar = async (
     shown == null
       ? client
       : await createTestClientWithGrants(client, {
-          retrieve: [await retrieveRootDirectoryID(client), ...shown, ...TAB_TYPES],
+          retrieve: [await retrieveRootFolderID(client), ...shown, ...TAB_TYPES],
           create: [...ARC_TYPES, ...TAB_TYPES],
           update: [...ARC_TYPES, ...TAB_TYPES],
         });
@@ -114,42 +114,44 @@ const focusedResourceKey = async (store: TestStore): Promise<string> => {
 };
 
 describe("arc/Toolbar", () => {
-  it("shows an Arc in the Arcs directory as a tree row", async () => {
+  it("shows an Arc in the Arcs folder as a tree row", async () => {
     const arc = await createArc();
     await renderToolbar([clientArc.resourceID(arc.key)]);
     expect(await findTreeRow(arc.name)).toBeTruthy();
   });
 
-  it("shows an Arc inside a directory once the directory is expanded", async () => {
-    const arcsID = await retrieveRootDirectoryID(client);
-    const dir = await createDirectory(arcsID);
+  it("shows an Arc inside a folder once the folder is expanded", async () => {
+    const arcsID = await retrieveRootFolderID(client);
+    const folder = await createFolder(arcsID);
     const arc = await createArc();
-    await client.arcs.directories.move(
-      clientArc.directory.resourceID(dir.key),
+    await client.arcs.folders.move(
+      clientArc.folder.resourceID(folder.key),
       clientArc.resourceID(arc.key),
     );
     await renderToolbar([
-      clientArc.directory.resourceID(dir.key),
+      clientArc.folder.resourceID(folder.key),
       clientArc.resourceID(arc.key),
     ]);
-    await findTreeRow(dir.name);
-    expandTreeRow(dir.name);
+    await findTreeRow(folder.name);
+    expandTreeRow(folder.name);
     expect(await findTreeRow(arc.name)).toBeTruthy();
   });
 
   it("starts the reason of a refused move into a folder with a capital", async () => {
-    const dir = await createDirectory(await retrieveRootDirectoryID(client));
+    const folder = await createFolder(await retrieveRootFolderID(client));
     const loose = await createArc();
     const held = await createArc(uniqueName("arc"));
-    const dirID = clientArc.directory.resourceID(dir.key);
-    await client.arcs.directories.move(dirID, clientArc.resourceID(held.key));
+    const folderID = clientArc.folder.resourceID(folder.key);
+    await client.arcs.folders.move(folderID, clientArc.resourceID(held.key));
     await client.arcs.rename(held.key, loose.name);
     const onStatuses = vi.fn();
-    await renderToolbar([dirID, clientArc.resourceID(loose.key)], onStatuses);
+    await renderToolbar([folderID, clientArc.resourceID(loose.key)], onStatuses);
     fireEvent.dragStart(await findTreeRow(loose.name), {
       dataTransfer: new DataTransfer(),
     });
-    fireEvent.drop(await findTreeRow(dir.name), { dataTransfer: new DataTransfer() });
+    fireEvent.drop(await findTreeRow(folder.name), {
+      dataTransfer: new DataTransfer(),
+    });
     await waitFor(() =>
       expect(onStatuses).toHaveBeenLastCalledWith([
         expect.objectContaining({
@@ -213,41 +215,41 @@ describe("arc/Toolbar", () => {
 
     it("moves an Arc into a new folder from its menu", async () => {
       const arc = await createArc();
-      const arcsID = await retrieveRootDirectoryID(client);
+      const arcsID = await retrieveRootFolderID(client);
       await renderToolbar([clientArc.resourceID(arc.key)]);
       await openTreeRowContextMenu(arc.name);
       const item = await screen.findByText("Move to new folder");
       await act(async () => {
         fireEvent.click(item);
       });
-      const name = uniqueName("dir");
+      const name = uniqueName("folder");
       commitTextEdit(await awaitTextEditingElement(), name);
       await waitFor(async () => {
-        const children = await client.arcs.directories.retrieve({
+        const children = await client.arcs.folders.retrieve({
           parents: [arcsID.key],
         });
-        const dir = children.find((d) => d.name === name);
-        expect(dir).toBeDefined();
-        expect((await client.arcs.retrieve(arc.key)).directory).toBe(dir?.key);
+        const folder = children.find((d) => d.name === name);
+        expect(folder).toBeDefined();
+        expect((await client.arcs.retrieve(arc.key)).folder).toBe(folder?.key);
       });
     });
 
     it("moves Arcs in different folders into a new folder", async () => {
-      const arcsID = await retrieveRootDirectoryID(client);
-      const dir = await createDirectory(arcsID);
+      const arcsID = await retrieveRootFolderID(client);
+      const folder = await createFolder(arcsID);
       const loose = await createArc();
       const nested = await createArc();
-      await client.arcs.directories.move(
-        clientArc.directory.resourceID(dir.key),
+      await client.arcs.folders.move(
+        clientArc.folder.resourceID(folder.key),
         clientArc.resourceID(nested.key),
       );
       await renderToolbar([
-        clientArc.directory.resourceID(dir.key),
+        clientArc.folder.resourceID(folder.key),
         clientArc.resourceID(loose.key),
         clientArc.resourceID(nested.key),
       ]);
-      await findTreeRow(dir.name);
-      expandTreeRow(dir.name);
+      await findTreeRow(folder.name);
+      expandTreeRow(folder.name);
       const nestedRow = await findTreeRow(nested.name);
       fireEvent.click(await findTreeRow(loose.name));
       fireEvent.click(nestedRow, { ctrlKey: true });
@@ -256,21 +258,21 @@ describe("arc/Toolbar", () => {
       await act(async () => {
         fireEvent.click(item);
       });
-      const name = uniqueName("dir");
+      const name = uniqueName("folder");
       commitTextEdit(await awaitTextEditingElement(), name);
       await waitFor(async () => {
-        const children = await client.arcs.directories.retrieve({
+        const children = await client.arcs.folders.retrieve({
           parents: [arcsID.key],
         });
         const created = children.find((d) => d.name === name);
         expect(created).toBeDefined();
-        expect((await client.arcs.retrieve(loose.key)).directory).toBe(created?.key);
-        expect((await client.arcs.retrieve(nested.key)).directory).toBe(created?.key);
+        expect((await client.arcs.retrieve(loose.key)).folder).toBe(created?.key);
+        expect((await client.arcs.retrieve(nested.key)).folder).toBe(created?.key);
       });
     });
 
     it("starts the reason of a refused move to a new folder with a capital", async () => {
-      const taken = await createDirectory(await retrieveRootDirectoryID(client));
+      const taken = await createFolder(await retrieveRootFolderID(client));
       const arc = await createArc();
       const onStatuses = vi.fn();
       await renderToolbar([clientArc.resourceID(arc.key)], onStatuses);
@@ -292,7 +294,7 @@ describe("arc/Toolbar", () => {
 
     it("creates a folder from the menu on empty space", async () => {
       const arc = await createArc();
-      const arcsID = await retrieveRootDirectoryID(client);
+      const arcsID = await retrieveRootFolderID(client);
       await renderToolbar([clientArc.resourceID(arc.key)]);
       await findTreeRow(arc.name);
       await openTreeRootContextMenu();
@@ -300,10 +302,10 @@ describe("arc/Toolbar", () => {
       await act(async () => {
         fireEvent.click(item);
       });
-      const name = uniqueName("dir");
+      const name = uniqueName("folder");
       commitTextEdit(await awaitTextEditingElement(), name);
       await waitFor(async () => {
-        const children = await client.arcs.directories.retrieve({
+        const children = await client.arcs.folders.retrieve({
           parents: [arcsID.key],
         });
         expect(children.some((r) => r.name === name)).toBe(true);
@@ -311,9 +313,9 @@ describe("arc/Toolbar", () => {
     });
 
     it("creates a folder inside a folder from its menu", async () => {
-      const dir = await createDirectory(await retrieveRootDirectoryID(client));
-      await renderToolbar([clientArc.directory.resourceID(dir.key)]);
-      await openTreeRowContextMenu(dir.name);
+      const folder = await createFolder(await retrieveRootFolderID(client));
+      await renderToolbar([clientArc.folder.resourceID(folder.key)]);
+      await openTreeRowContextMenu(folder.name);
       const item = await screen.findByText("Create folder");
       await act(async () => {
         fireEvent.click(item);
@@ -321,8 +323,8 @@ describe("arc/Toolbar", () => {
       const name = uniqueName("sub");
       commitTextEdit(await awaitTextEditingElement(), name);
       await waitFor(async () => {
-        const children = await client.arcs.directories.retrieve({
-          parents: [dir.key],
+        const children = await client.arcs.folders.retrieve({
+          parents: [folder.key],
         });
         expect(children.some((r) => r.name === name)).toBe(true);
       });
@@ -334,9 +336,9 @@ describe("arc/Toolbar", () => {
       await findTreeRow(arc.name);
       await openTreeRootContextMenu();
       const createArcItem = await screen.findByText("Create Arc");
-      const newDirectoryItem = await screen.findByText("Create folder");
+      const newFolderItem = await screen.findByText("Create folder");
       expect(
-        createArcItem.compareDocumentPosition(newDirectoryItem) &
+        createArcItem.compareDocumentPosition(newFolderItem) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
       await act(async () => {
@@ -348,31 +350,31 @@ describe("arc/Toolbar", () => {
 });
 
 describe("arc/Toolbar search", () => {
-  it("finds an Arc by name and shows its directory", async () => {
+  it("finds an Arc by name and shows its folder", async () => {
     const tok = uniqueToken();
     const name = `${tok}_arc`;
-    const arcsID = await retrieveRootDirectoryID(client);
-    const dir = await createDirectory(arcsID);
+    const arcsID = await retrieveRootFolderID(client);
+    const folder = await createFolder(arcsID);
     const arc = await createArc(name);
-    await client.arcs.directories.move(
-      clientArc.directory.resourceID(dir.key),
+    await client.arcs.folders.move(
+      clientArc.folder.resourceID(folder.key),
       clientArc.resourceID(arc.key),
     );
     await renderToolbar();
     searchTree(tok);
-    // The mark and the directory can come after the row.
+    // The mark and the folder can come after the row.
     await waitFor(async () => {
       const row = await findTreeRow(itemName(name));
       expect(row.querySelector("mark")?.textContent).toBe(tok);
-      expect(row.textContent).toContain(dir.name);
+      expect(row.textContent).toContain(folder.name);
     });
   });
 
-  it("finds a directory by name", async () => {
+  it("finds a folder by name", async () => {
     const tok = uniqueToken();
     const name = `${tok}_dir`;
-    await client.arcs.directories.create({
-      parent: (await retrieveRootDirectoryID(client)).key,
+    await client.arcs.folders.create({
+      parent: (await retrieveRootFolderID(client)).key,
       name,
     });
     await renderToolbar();
@@ -380,11 +382,11 @@ describe("arc/Toolbar search", () => {
     expect(await findTreeRow(itemName(name))).toBeTruthy();
   });
 
-  it("never finds the Arcs directory itself", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
+  it("never finds the Arcs folder itself", async () => {
+    const root = await client.arcs.folders.retrieveRoot();
     const name = `${root.name}_${uniqueToken()}`;
-    const dir = await client.arcs.directories.create({ parent: root.key, name });
-    await renderToolbar([clientArc.directory.resourceID(dir.key)]);
+    const folder = await client.arcs.folders.create({ parent: root.key, name });
+    await renderToolbar([clientArc.folder.resourceID(folder.key)]);
     await findTreeRow(name);
     searchTree(root.name);
     await findTreeRow(itemName(name));

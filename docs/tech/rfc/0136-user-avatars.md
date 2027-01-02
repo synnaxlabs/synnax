@@ -171,8 +171,8 @@ the service deletes a `provider` avatar that came from the same link. A person w
 linked providers gets the picture of the last one they logged in through.
 
 A provider entry gains `pictures-disabled`, `false` by default, beside
-`user-creation-disabled` (`core/cmd/start/cmd.go:371`). It stops new copies and keeps
-the pictures already stored.
+`user-creation-enabled` (`core/cmd/start/cmd.go:371`). It stops new copies and keeps the
+pictures already stored.
 
 **Download rules.** `x/go/http/outbound` holds the rules in an HTTP client. A picture
 URL comes from outside, and other products had security holes here: CVE-2026-23603 in

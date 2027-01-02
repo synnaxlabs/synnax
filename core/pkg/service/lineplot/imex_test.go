@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // envelope unmarshals the wire-format envelope in raw.
@@ -58,6 +59,19 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
 	})
 
+	DescribeTable("Should name each channel as a link", func(path string) {
+		Expect(svc.Format("lineplot").Links).To(ContainElement(imex.Link{
+			Path: path, Type: resource.TypeChannel,
+		}))
+	},
+		Entry("of the x1 axis", "channels.x1"),
+		Entry("of the y1 axis", "channels.y1.*"),
+		Entry("of the y2 axis", "channels.y2.*"),
+		Entry("of the y3 axis", "channels.y3.*"),
+		Entry("of the y4 axis", "channels.y4.*"),
+		Entry("of a line", "lines.*.y_channel"),
+	)
+
 	Describe("Export", func() {
 		It("Should export a line plot as a versioned envelope", func(ctx SpecContext) {
 			lp := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "exported"})
@@ -74,6 +88,26 @@ var _ = Describe("ImEx", func() {
 				wire.Decode[lineplot.LinePlot](),
 			)
 			Expect(decoded.Name).To(Equal("exported"))
+		})
+
+		It("Should leave out the key of each line", func(ctx SpecContext) {
+			lp := defaults.Fill(lineplot.LinePlot{
+				Project:  &proj.Key,
+				Name:     "drawn",
+				Channels: lineplot.Channels{Y1: []channel.Key{ch4}},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &lp)
+			})).To(Succeed())
+			Expect(lp.Lines).To(ConsistOf(HaveField("Key", Not(BeEmpty()))))
+			env := MustSucceed(svc.Export(ctx, db, lineplot.ResourceID(lp.Key)))
+			var body struct {
+				Lines []map[string]any `json:"lines"`
+			}
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
+			Expect(body.Lines).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("y_axis", "y1"), Not(HaveKey("key")),
+			)))
 		})
 
 		It("Should leave out the ranges and where the plot sits", func(
@@ -285,6 +319,17 @@ var _ = Describe("ImEx", func() {
 				Path:    "versions/testdata/import_v5.json",
 				Parent:  proj.ResourceID(),
 			}
+		})
+
+		It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+			env := LoadEnvelope("versions/testdata/import_v5.json")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: must be a project")),
+			))
 		})
 
 		It(

@@ -49,17 +49,53 @@ func createGroup(
 	return g
 }
 
-var _ = Describe("CheckMember", func() {
-	It("Should accept a project", func() {
-		Expect(project.CheckMember(new(uuid.New()))).To(Succeed())
+var _ = Describe("SharedOwner", func() {
+	p := project.Project{Key: uuid.New()}
+
+	It("Should return the project of a file of a tree", func() {
+		Expect(project.SharedOwner(p.ResourceID(), true)).To(Equal(&p.Key))
 	})
 
-	It("Should reject no project", func() {
-		Expect(project.CheckMember(nil)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("project: must belong to a project")),
-		))
+	DescribeTable("Should return nil for a global item",
+		func(parent resource.ID, tree bool) {
+			Expect(project.SharedOwner(parent, tree)).To(BeNil())
+		},
+		Entry("of a tree with no parent", resource.ID{}, true),
+		Entry("of a file of no tree", p.ResourceID(), false),
+	)
+
+	It("Should refuse a parent that is not a project", func() {
+		label := resource.ID{Type: resource.TypeLabel, Key: "a"}
+		Expect(project.SharedOwner(label, true)).Error().
+			To(MatchError(ContainSubstring("parent")))
 	})
+})
+
+var _ = Describe("ViewOwner", func() {
+	p := project.Project{Key: uuid.New()}
+
+	DescribeTable("Should return the project of the import", func(tree bool) {
+		Expect(project.ViewOwner(p.ResourceID(), tree)).To(Equal(&p.Key))
+	},
+		Entry("for a file of a tree", true),
+		Entry("for a file of no tree", false),
+	)
+
+	It("Should return nil for a file of a tree with no parent", func() {
+		Expect(project.ViewOwner(resource.ID{}, true)).To(BeNil())
+	})
+
+	DescribeTable("Should refuse a parent",
+		func(parent resource.ID, tree bool) {
+			Expect(project.ViewOwner(parent, tree)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent")),
+			))
+		},
+		Entry("that a file of no tree leaves out", resource.ID{}, false),
+		Entry("that is not a project",
+			resource.ID{Type: resource.TypeLabel, Key: "a"}, true),
+	)
 })
 
 var _ = Describe("Follow", func() {
@@ -167,15 +203,10 @@ var _ = Describe("GroupProject", func() {
 		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeColor)).To(BeNil())
 	})
 
-	It("Should refuse a group under no project", func(ctx SpecContext) {
-		// The writer refuses such a group, so the spec stores it as a v0.62 Core did.
-		g := group.Group{Key: uuid.New(), Name: "Folder", Scope: resource.TypeProject}
-		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).
-			To(Succeed())
-		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeSchematic)).Error().
-			To(MatchError(ContainSubstring(
-				"group: a schematic sits only in a group under a project",
-			)))
+	It("Should return nil for a global folder of views", func(ctx SpecContext) {
+		g := createGroup(ctx, nil, resource.TypeProject)
+		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeSchematic)).
+			To(BeNil())
 	})
 
 	It("Should refuse a group whose scope cannot hold the type", func(ctx SpecContext) {
@@ -190,14 +221,14 @@ var _ = Describe("GroupProject", func() {
 var _ = Describe("ValidateGroup", func() {
 	It("Should accept a nil group", func(ctx SpecContext) {
 		p := createProject(ctx)
-		Expect(project.ValidateGroup(ctx, db, p.Key, nil, resource.TypeLineplot)).
+		Expect(project.ValidateGroup(ctx, db, &p.Key, nil, resource.TypeLineplot)).
 			To(Succeed())
 	})
 
 	It("Should accept a group in the project", func(ctx SpecContext) {
 		p := createProject(ctx)
 		g := createGroup(ctx, new(p.ResourceID()), resource.TypeProject)
-		Expect(project.ValidateGroup(ctx, db, p.Key, &g.Key, resource.TypeLineplot)).
+		Expect(project.ValidateGroup(ctx, db, &p.Key, &g.Key, resource.TypeLineplot)).
 			To(Succeed())
 	})
 
@@ -205,7 +236,7 @@ var _ = Describe("ValidateGroup", func() {
 		p := createProject(ctx)
 		other := createProject(ctx)
 		g := createGroup(ctx, new(other.ResourceID()), resource.TypeProject)
-		Expect(project.ValidateGroup(ctx, db, p.Key, &g.Key, resource.TypeLineplot)).
+		Expect(project.ValidateGroup(ctx, db, &p.Key, &g.Key, resource.TypeLineplot)).
 			To(MatchError(ContainSubstring(fmt.Sprintf(
 				"group: group %s is not in project %s",
 				g.Key,
@@ -213,10 +244,22 @@ var _ = Describe("ValidateGroup", func() {
 			))))
 	})
 
+	It("Should refuse a group in a project for a global record", func(
+		ctx SpecContext,
+	) {
+		g := createGroup(
+			ctx, new(createProject(ctx).ResourceID()), resource.TypeProject,
+		)
+		Expect(project.ValidateGroup(ctx, db, nil, &g.Key, resource.TypeLineplot)).
+			To(MatchError(ContainSubstring(fmt.Sprintf(
+				"group: group %s is in a project", g.Key,
+			))))
+	})
+
 	It("Should refuse a Core-wide palette", func(ctx SpecContext) {
 		p := createProject(ctx)
 		g := createGroup(ctx, nil, resource.TypeColor)
-		Expect(project.ValidateGroup(ctx, db, p.Key, &g.Key, resource.TypeColor)).
+		Expect(project.ValidateGroup(ctx, db, &p.Key, &g.Key, resource.TypeColor)).
 			To(MatchError(ContainSubstring(fmt.Sprintf(
 				"group: group %s is not in project %s",
 				g.Key,
@@ -234,28 +277,16 @@ var _ = Describe("TopParentProject", func() {
 		)).To(Equal(&k))
 	})
 
-	DescribeTable(
-		"Should refuse a top parent that is not a project",
-		func(top *resource.ID) {
-			Expect(project.TopParentProject(top, resource.TypeSchematic)).Error().
-				To(MatchError(ContainSubstring(
-					"group: a schematic sits only in a group under a project",
-				)))
-		},
-		Entry("no top parent", nil),
-		Entry("a range", new(ranger.ResourceID(uuid.New()))),
-	)
-
-	It("Should return nil for a color with no top parent", func() {
-		Expect(project.TopParentProject(nil, resource.TypeColor)).To(BeNil())
+	It("Should return nil for no top parent", func() {
+		Expect(project.TopParentProject(nil, resource.TypeSchematic)).To(BeNil())
 	})
 
-	It("Should refuse a color whose top parent is not a project", func() {
+	It("Should refuse a top parent that is not a project", func() {
 		Expect(project.TopParentProject(
 			new(ranger.ResourceID(uuid.New())),
-			resource.TypeColor,
+			resource.TypeSchematic,
 		)).Error().To(MatchError(ContainSubstring(
-			"group: a color sits only in a group under a project",
+			"group: a schematic sits only in a group with no parent or under a project",
 		)))
 	})
 

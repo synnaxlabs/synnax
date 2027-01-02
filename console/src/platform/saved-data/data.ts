@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,14 @@
 
 import type { channel, framer, Synnax } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { errors, Size, sleep, TimeRange, TimeSpan } from "@synnaxlabs/x";
+import {
+  errors,
+  Size,
+  sleep,
+  TimeRange,
+  TimeSpan,
+  type TimeStamp,
+} from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
 import {
@@ -30,9 +37,22 @@ export const storedIn = ({ channels }: framer.DiskUsage): TimeRange | undefined 
   return stored.reduce((all, r) => TimeRange.merge(all, r));
 };
 
+const LIVE = TimeSpan.seconds(15);
+
+/** Whether the newest sample is new enough that more are likely to come. */
+export const isLive = (stored: TimeRange, now: TimeStamp): boolean =>
+  stored.end.span(now).lessThan(LIVE);
+
 /** Names a size that comes from a sum or a rate, so it can hold a part of a byte. */
 export const nameSize = (size: number): string =>
   new Size(Math.round(size)).toString("semantic");
+
+/**
+ * Puts the largest first. Sizes that read the same are equal, so that channels that
+ * record together do not trade places with each sample.
+ */
+export const compareSizes = (a: number, b: number): number =>
+  nameSize(a) === nameSize(b) ? 0 : b - a;
 
 /** A stretch of time whose data the bars measure apart from the rest. */
 export interface Piece extends View {

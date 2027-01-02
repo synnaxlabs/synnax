@@ -11,6 +11,7 @@ package slave_test
 
 import (
 	"context"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -605,7 +606,7 @@ var _ = Describe("Service", func() {
 				Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
 			},
 			Entry("by the name of the task",
-				func(t task.Task) string { return t.Name },
+				func(t task.Task) string { return strconv.Quote(t.Name) },
 				access.ActionUpdate, access.ActionRetrieve,
 			),
 			Entry("with no name when the subject cannot retrieve the task",

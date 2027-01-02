@@ -119,11 +119,34 @@ func GetLiteralNode(node antlr.ParserRuleContext) ILiteralContext {
 	return nil
 }
 
+// GetMultiplicative returns the multiplicative expression that node reduces to after
+// removing parentheses and unary minus, or nil when node applies any other operator.
+func GetMultiplicative(node antlr.ParserRuleContext) IMultiplicativeExpressionContext {
+	for node != nil {
+		if product, ok := node.(IMultiplicativeExpressionContext); ok &&
+			len(product.AllUnaryExpression()) > 1 {
+			return product
+		}
+		switch ctx := node.(type) {
+		case IPrimaryExpressionContext:
+			if ctx.LPAREN() == nil || ctx.Expression() == nil {
+				return nil
+			}
+			node = ctx.Expression()
+		default:
+			node = literalOperand(node)
+		}
+	}
+	return nil
+}
+
 // literalOperand returns the operand of node that can hold its literal: the only
 // operand of a binary chain, the operand of a negation, or the wrapped expression.
 // Returns nil when node applies any other operator.
 func literalOperand(node antlr.ParserRuleContext) antlr.ParserRuleContext {
 	switch ctx := node.(type) {
+	case IExpressionContext:
+		return ctx.LogicalOrExpression()
 	case ILogicalOrExpressionContext:
 		return soleOperand(ctx.AllLogicalAndExpression())
 	case ILogicalAndExpressionContext:

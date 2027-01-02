@@ -18,8 +18,8 @@
 /* The text lines up with the header title. */
 .console-opc-details__body {
     min-height: 0;
-    overflow: auto;
-    padding: 1.5rem 1.5rem 2rem;
+    overflow: auto var(--pluto-scrollbar-overflow);
+    padding: 1.5rem calc(1.5rem - var(--pluto-scrollbar-width)) 2rem 1.5rem;
 }
 
 .console-opc-details__value {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,11 +38,10 @@ import { Readout } from "@/schematic/node/general/readout";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
 
@@ -83,8 +82,7 @@ const renderNode = async (
   const Wrapper = await createAsyncSynnaxWrapper({
     client: as,
     additionalRegistry: {
-      ...value.REGISTRY,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
       ...stateIndicator.REGISTRY,
     },
     telemFactories: [],
@@ -116,7 +114,7 @@ describe("Readout under the active lens", () => {
     const { factory, sources } = TelemTest.createChannels();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
+      additionalRegistry: { ...readout.REGISTRY, ...bandStrip.REGISTRY },
       telemFactories: [factory],
       renderContext: canvasTest.record(),
     });
@@ -194,8 +192,7 @@ describe("Readout under the controls lens", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {
-        ...value.REGISTRY,
-        ...stringValue.REGISTRY,
+        ...readout.REGISTRY,
         ...stateIndicator.REGISTRY,
       },
       telemFactories: [factory],
@@ -229,25 +226,23 @@ describe("Readout lost channel", () => {
       async () => ({ enumeration: await createEnumeration() }),
     ],
   ])(
-    "should show only the deleted badge, below the box, for %s",
+    "should show only the badge of a deleted channel for %s",
     async (_, dataType, createConfig) => {
       const ch = await createChannel(dataType);
       await client.channels.delete(ch.key);
-      const { findByText, queryByRole } = await renderNode({
+      const { findByRole, queryByText, queryByRole } = await renderNode({
         channel: ch.key,
         ...(await createConfig()),
       });
-      const text = await findByText("Deleted channel");
-      expect(text.closest(".lyra-badge")).not.toBeNull();
-      expect(text.closest(`.${CSS.BE("grid", "item")}`)).not.toBeNull();
-      expect(text.closest(`.${CSS.BE("readout", "content")}`)).toBeNull();
+      await findByRole("img", { name: "Deleted channel" });
+      expect(queryByText("Deleted channel")).toBeNull();
       expect(queryByRole("img", { name: "Unknown" })).toBeNull();
     },
   );
 
   it("should say nothing until the Core deletes its channel", async () => {
     const ch = await createChannel();
-    const { container, findByText, queryByText } = await renderNode({
+    const { container, findByRole, queryByRole } = await renderNode({
       channel: ch.key,
     });
     await waitFor(() =>
@@ -255,9 +250,9 @@ describe("Readout lost channel", () => {
         container.querySelector(`.${CSS.BE("readout", "content")}`),
       ).not.toBeNull(),
     );
-    expect(queryByText("Deleted channel")).toBeNull();
+    expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
     await client.channels.delete(ch.key);
-    expect(await findByText("Deleted channel")).toBeTruthy();
+    expect(await findByRole("img", { name: "Deleted channel" })).toBeTruthy();
   });
 
   it("should show only the unknown badge for a channel the user cannot read", async () => {
@@ -272,9 +267,9 @@ describe("Readout lost channel", () => {
       ],
       actions: ["retrieve"],
     });
-    const { findByRole, queryByText } = await renderNode({ channel: ch.key }, viewer);
+    const { findByRole, queryByRole } = await renderNode({ channel: ch.key }, viewer);
     expect(await findByRole("img", { name: "Unknown" })).toBeTruthy();
-    expect(queryByText("Deleted channel")).toBeNull();
+    expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
   });
 });
 
@@ -282,7 +277,7 @@ describe("Readout staleness", () => {
   const Wrapper = createSynnaxWrapper({
     client: null,
     additionalRegistry: {
-      ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+      ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
       ...stalenessTest.createRegistry(
         stateIndicator.StateIndicator.TYPE,
         stateIndicator.stateZ,

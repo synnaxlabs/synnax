@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -53,6 +54,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Units gives the units of channels. An export names the unit of each number with
+	// it, and an import and Service.AdoptUnits keep the numbers as they are.
+	//
+	// [OPTIONAL] - Defaults to no channel having a unit.
+	Units vis.Units
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -63,6 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Units = override.Nil(c.Units, other.Units)
 	return c
 }
 
@@ -76,6 +83,7 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying tables from Synnax.
 type Service struct {
+	cfg     ServiceConfig
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, *Table]
 	indexes indexes
@@ -91,6 +99,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
+		cfg:     cfg,
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}
@@ -156,6 +165,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		tbl:        s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -169,6 +179,11 @@ func (s *Service) NumberDuplicateNames(
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
+// FillHandles gives each stored table with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
+}
+
 // Idempotency returns the idempotency index of tables.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
@@ -180,9 +195,9 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// MoveGroups moves the tables in groups into the project top, in tx, after those groups
-// move under top. It returns a validation error when one of the groups holds a table
-// and top is not a project.
+// MoveGroups moves the tables in groups into the project top, or makes them global when
+// top is nil, in tx, after those groups move under top. It returns a validation error
+// when one of the groups holds a table and top is neither.
 func (s *Service) MoveGroups(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -201,5 +216,5 @@ func (s *Service) MoveGroups(
 		return err
 	}
 	keys := lo.Map(moved, func(e Table, _ int) Key { return e.Key })
-	return s.NewWriter(tx).setProject(ctx, *p, keys...)
+	return s.NewWriter(tx).setProject(ctx, p, keys...)
 }

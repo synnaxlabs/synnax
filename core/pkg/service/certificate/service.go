@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -254,7 +254,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		named:      s.indexes.named(s.table),
 		handled:    s.indexes.handled(s.table),
-		secrets:    s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
+		secrets:    s.cfg.Secret,
+		keys:       s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
 		statuses:   s.cfg.Status.NewWriter(tx),
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),

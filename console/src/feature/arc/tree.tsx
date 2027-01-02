@@ -17,7 +17,9 @@ import type { ReactElement } from "react";
 import { Arc as PlatformArc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
+import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
@@ -34,16 +36,16 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     selection: { ids },
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const canCreateDirectory = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
-  const createDirectory = PlatformArc.useCreateDirectoryFromSelection();
+  const canCreateFolder = Access.useCreateGranted(arc.folder.TYPE_RESOURCE_ID);
+  const createFolder = PlatformArc.useCreateFolderFromSelection();
   const rename = useRename();
   return (
     <PlatformArc.ContextMenu
       keys={ids.map(({ key }) => key)}
       primaryMenuItems={
-        canCreateDirectory &&
+        canCreateFolder &&
         hasUpdatePermission && (
-          <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
+          <Menu.Item itemKey="newFolder" onClick={() => createFolder(props)}>
             <Icon.Group />
             Move to new folder
           </Menu.Item>
@@ -93,52 +95,56 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-const useRenameDirectory = Tree.createUseRename({
-  useUpdate: Arc.Directory.useRename,
-  resourceID: arc.directory.resourceID,
+const useRenameFolder = Tree.createUseRename({
+  useUpdate: Arc.Folder.useRename,
+  resourceID: arc.folder.resourceID,
   convertKey: String,
 });
 
-const useDeleteDirectory = Tree.createUseDelete({
-  type: "Folder",
-  icon: "Group",
-  useUpdate: Arc.Directory.useDelete,
-  convertKey: String,
-});
+const useDeleteFolders = (folders: Tree.Resource[]): (() => void) => {
+  const confirm = Modals.useConfirmDelete({ type: "Folder", icon: "Group" });
+  const { update } = Arc.Folder.useDelete({
+    beforeUpdate: async () => await confirm(folders),
+  });
+  return () => update(folders.map(({ id }) => id.key));
+};
 
-const DirectoryContextMenu: Tree.ContextMenu = (props) => {
+const FolderContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids, rootID },
     state,
   } = props;
-  const hasCreatePermission = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
+  const hasCreatePermission = Access.useCreateGranted(arc.folder.TYPE_RESOURCE_ID);
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const hasDeletePermission = Access.useDeleteGranted(ids);
   const firstID = ids[0];
-  const createDirectory = PlatformArc.useCreateDirectory({
+  const createFolder = PlatformArc.useCreateFolder({
     parent: firstID,
     state,
     root: rootID,
   });
-  const rename = useRenameDirectory();
-  const handleDelete = useDeleteDirectory(props);
+  const rename = useRenameFolder();
   const handleLink = Core.useCopyLinkToClipboard();
   const resources = Tree.useResources(state, ids);
+  const handleDelete = useDeleteFolders(resources);
   const isSingle = ids.length === 1;
   return (
     <ContextMenu.Menu>
       {isSingle && hasCreatePermission && (
-        <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
+        <Menu.Item itemKey="newFolder" onClick={createFolder}>
           <Icon.Group />
           Create folder
         </Menu.Item>
       )}
       <Menu.Divider />
       {isSingle && hasUpdatePermission && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => rename(resources[0])}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+          <Handle.ChangeMenuItem id={firstID} />
+        </>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
@@ -163,9 +169,9 @@ export const RootContextMenu = ({
   state,
 }: Tree.RootContextMenuProps): ReactElement => {
   const createArc = PlatformArc.useCreate();
-  const createDirectory = PlatformArc.useCreateDirectory({ parent: root, state, root });
+  const createFolder = PlatformArc.useCreateFolder({ parent: root, state, root });
   const canCreateArc = Access.useCreateGranted(arc.TYPE_RESOURCE_ID);
-  const canCreateDirectory = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
+  const canCreateFolder = Access.useCreateGranted(arc.folder.TYPE_RESOURCE_ID);
   return (
     <ContextMenu.Menu>
       {canCreateArc && (
@@ -174,8 +180,8 @@ export const RootContextMenu = ({
           Create Arc
         </Menu.Item>
       )}
-      {canCreateDirectory && (
-        <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
+      {canCreateFolder && (
+        <Menu.Item itemKey="newFolder" onClick={createFolder}>
           <Icon.Group />
           Create folder
         </Menu.Item>
@@ -186,32 +192,32 @@ export const RootContextMenu = ({
   );
 };
 
-const ENTRY_TYPES = new Set<resource.Type>(["arc", "arc_directory"]);
+const ENTRY_TYPES = new Set<resource.Type>(["arc", "arc_folder"]);
 
-const DirectoryItem = Tree.createItem({
+const FolderItem = Tree.createItem({
   icon: <Icon.Group />,
   typeName: "Folder",
   folder: true,
   children: ({ client, id }) => [
     Tree.createSource(
-      client.arcs.directories,
+      client.arcs.folders,
       { parents: [id.key] },
-      Tree.toResource("arc_directory"),
+      Tree.toResource("arc_folder"),
     ),
-    Tree.createSource(client.arcs, { directories: [id.key] }, toResource),
+    Tree.createSource(client.arcs, { folders: [id.key] }, toResource),
   ],
   canDrop: ({ moved }) => moved.every(({ id }) => ENTRY_TYPES.has(id.type)),
   drop: async ({ client, destination, items }) => {
     await Arc.describeFailure(() =>
-      client.arcs.directories.move(destination.id, ...items.map(({ id }) => id)),
+      client.arcs.folders.move(destination.id, ...items.map(({ id }) => id)),
     );
   },
   haulItems: ({ id }) => [id],
-  useRename: useRenameDirectory,
-  ContextMenu: DirectoryContextMenu,
+  useRename: useRenameFolder,
+  ContextMenu: FolderContextMenu,
 });
 
 export const TREE_ITEMS = {
   arc: TreeItem,
-  arc_directory: DirectoryItem,
+  arc_folder: FolderItem,
 } satisfies Tree.Items;

@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -236,6 +236,19 @@ jobs:
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
           fi
 
+      # The merge queue reruns a failed install, but not a failed check, so the checks
+      # must download nothing. deptry is in its own group, because it has no free-threaded
+      # wheel to install.
+      - name: Install the dependencies
+        shell: bash
+        env:
+          DEPTRY:
+            ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.15' &&
+            !inputs.lowest && !inputs.newest }}
+        run: |
+          uv sync
+          if [ "$DEPTRY" = true ]; then uv sync --group deptry; fi
+
       # Ruff output depends on the Ruff version, so only the locked one checks it.
       - name: Lint
         if:
@@ -244,8 +257,7 @@ jobs:
         run: uv run ruff check .
 
       # Fails on an import that pyproject.toml does not list, a listed dependency that
-      # nothing imports, and a dev dependency that shipped code imports. deptry is in
-      # its own group, because it has no free-threaded wheel to install.
+      # nothing imports, and a dev dependency that shipped code imports.
       - name: Check dependencies
         if:
           matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
@@ -368,18 +380,16 @@ jobs:
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. A row with a
-      # Core takes almost 5 minutes, so each row gets 10. On an Intel Mac with a native
-      # Core it takes up to 10 minutes, so that row gets 20. Only Python 3.15 measures
-      # coverage. A newest run still tests after a type error, as a new type stub must
-      # not hide a runtime break.
+      # Core takes almost 5 minutes, so each row gets 10. With a native Core it takes up
+      # to 10 minutes, so that row gets 20. Only Python 3.15 measures coverage. A newest
+      # run still tests after a type error, as a new type stub must not hide a runtime
+      # break.
       - name: Test
         if:
           inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
           (success() || !cancelled() && inputs.newest && steps.types.outcome ==
           'failure')
-        timeout-minutes:
-          &timeout ${{ env.SERVICES == 'native' && matrix.os == 'macos-26-intel' && 20
-          || 10 }}
+        timeout-minutes: &timeout ${{ env.SERVICES == 'native' && 20 || 10 }}
         run: uv run pytest
 
       - name: Test with coverage
@@ -394,7 +404,7 @@ jobs:
       # only in full runs, so a Codecov outage there does not fail the run.
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && matrix.python == '3.15'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 10
         continue-on-error:
           ${{ github.event_name == 'merge_group' || matrix.os != 'ubuntu-latest' }}

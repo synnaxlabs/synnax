@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, rack, type task } from "@synnaxlabs/client";
+import { labjack, rack, task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
@@ -104,7 +104,7 @@ export const deployReadConfigZ = labjack.readConfigZ
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

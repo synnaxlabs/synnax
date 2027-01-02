@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -91,7 +91,7 @@ var _ = Describe("Stream", Ordered, func() {
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
 				req := MustSucceed(http.NewRequest(
-					http.MethodGet, "http://"+addr+"/", nil,
+					http.MethodGet, "http://"+addr+"/", http.NoBody,
 				))
 				req.Close = true
 				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
@@ -501,14 +501,14 @@ var _ = Describe("Stream", Ordered, func() {
 			},
 		)
 
-		It("Should keep the query token when the subprotocol holds no token",
+		It("Should ignore a token in the query",
 			func(ctx SpecContext) {
 				query := "?freighterctxAuthorization=Bearer%20sys_q"
 				res := dial(ctx, query, "synnax.v1")
 				Expect(res.Header.Get("Sec-WebSocket-Protocol")).
 					To(Equal("synnax.v1"))
 				Eventually(params).Should(Receive(
-					HaveKeyWithValue("Authorization", "Bearer sys_q"),
+					Not(HaveKey("Authorization")),
 				))
 			},
 		)

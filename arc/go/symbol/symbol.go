@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -385,6 +385,12 @@ type Symbol struct {
 	// channelNamesHidden makes the diagnostics of the root omit each channel, path, and
 	// folder that its programs do not write. Set on the root only.
 	channelNamesHidden bool
+	// conversionsReported makes the analysis of the root report each unit conversion.
+	// Set on the root only.
+	conversionsReported bool
+	// importedNames holds the result of importedName, by its argument. Set on the root
+	// only.
+	importedNames map[*Symbol]*Symbol
 }
 
 // RootOption configures a root built by NewRoot.
@@ -405,6 +411,16 @@ func WithChannelNamesHidden(hidden bool) RootOption {
 // ChannelNamesHidden reports whether the diagnostics of the root of s omit each
 // channel, path, and folder that its programs do not write (WithChannelNamesHidden).
 func (s *Symbol) ChannelNamesHidden() bool { return s.Root().channelNamesHidden }
+
+// WithConversionsReported makes the analysis of the root add a warning for each value
+// that converts between units.
+func WithConversionsReported() RootOption {
+	return func(root *Symbol) { root.conversionsReported = true }
+}
+
+// ConversionsReported reports whether the analysis of the root of s adds a warning for
+// each value that converts between units (WithConversionsReported).
+func (s *Symbol) ConversionsReported() bool { return s.Root().conversionsReported }
 
 // DefaultLocalChannelLimit is the default and the largest limit on the program-local
 // channels of a program. Local channel keys stay below it, so they never match the key
@@ -969,6 +985,9 @@ func (s *Symbol) resolvePath(
 		if module != nil && !opts.suppressUsage {
 			module.Used = true
 		}
+		if module != nil {
+			return s.importedName(ctx, member, opts)
+		}
 		return member, nil
 	case channel != nil:
 		return channel, nil
@@ -976,6 +995,67 @@ func (s *Symbol) resolvePath(
 		return nil, memberErr
 	}
 	return nil, s.undefinedPathError(ctx, n, module)
+}
+
+// importedName returns member, a member of an imported module. When member is a name
+// for a channel, it has the type that the resolver of s gives the channel, since a
+// module and a program that imports it can read one channel in two units.
+func (s *Symbol) importedName(
+	ctx context.Context,
+	member *Symbol,
+	opts resolveOpts,
+) (*Symbol, error) {
+	if !member.namesChannel() {
+		return member, nil
+	}
+	root := s.Root()
+	if name, ok := root.importedNames[member]; ok {
+		return name, nil
+	}
+	channel, err := s.findChannel(
+		ctx,
+		channelLookup{key: uint32(*member.SourceID), byKey: true},
+		resolveOpts{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	name := member
+	if channel != nil && !types.Equal(channel.Type, member.Type) {
+		own := *member
+		own.Type = channel.Type
+		own.Type.ChanDirection = member.Type.ChanDirection
+		name = &own
+	}
+	// Such a lookup comes from an editor request, and two of them can run at once.
+	if opts.suppressUsage {
+		return name, nil
+	}
+	if root.importedNames == nil {
+		root.importedNames = make(map[*Symbol]*Symbol)
+	}
+	root.importedNames[member] = name
+	return name, nil
+}
+
+// namesChannel reports whether s is a name that a declaration gives a channel, and no
+// field of a struct.
+func (s *Symbol) namesChannel() bool {
+	return s.Type.Kind == types.KindChan && s.SourceID != nil && !s.IsField()
+}
+
+// SameExports reports whether a program that imports a module reads each name that the
+// module exports in the same type from a and from b, the roots of two analyses of the
+// module. A name for a channel is the same in both, because the program reads the
+// channel in its own unit.
+func SameExports(a, b *Symbol) bool {
+	return !slices.ContainsFunc(a.Children(), func(s *Symbol) bool {
+		if !s.Exported || s.namesChannel() {
+			return false
+		}
+		other := b.FindChild(s.Name)
+		return other == nil || !types.Equal(s.Type, other.Type)
+	})
 }
 
 // undefinedPathError returns the error for the dotted name n, which names no symbol and
@@ -1269,8 +1349,8 @@ func (s *Symbol) ChannelText(path string) string {
 // does not read text there as a channel. A bare name is taken by a symbol that s or a
 // scope above it declares, by an ambient symbol, or by an import alias. A dotted name
 // is taken by a member of an imported module, by a member of the body that a variable
-// names, or by a parameter that takes a stage or a sequence. Captures consults no
-// channel resolver.
+// names, by a field of a struct that a variable holds, or by a parameter that takes a
+// stage or a sequence. Captures consults no channel resolver.
 func (s *Symbol) Captures(text string) bool {
 	head, tail, dotted := strings.Cut(text, ".")
 	if !dotted {
@@ -1283,6 +1363,9 @@ func (s *Symbol) Captures(text string) bool {
 	if variable := s.bodyCopy(head); variable != nil {
 		return variable.CopyOrigin().Target.BodyMember(tail) != nil
 	}
+	if variable := s.findDeclared(head, (*Symbol).HoldsStruct); variable != nil {
+		return variable.Field(tail) != nil
+	}
 	alias := s.findModule(head)
 	if alias == nil || alias.Target == nil {
 		return false
@@ -1291,6 +1374,10 @@ func (s *Symbol) Captures(text string) bool {
 	member, exported := alias.Target.member(name, resolveOpts{})
 	if member == nil || !exported {
 		return false
+	}
+	if nested && member.HoldsStruct() {
+		field, exported := alias.Target.member(FieldName(name, path), resolveOpts{})
+		return field != nil && exported
 	}
 	return !nested ||
 		(member.NamesBodyCopy() && member.CopyOrigin().Target.BodyMember(path) != nil)

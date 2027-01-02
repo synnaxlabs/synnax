@@ -27,6 +27,30 @@ import { Session } from "@/session";
 const nameOf = ({ label, account }: auth.oidc.Link): string =>
   label === "" ? account : label;
 
+interface UnlinkEffectParams {
+  /** The name of the provider. */
+  label: string;
+  /** Whether the user unlinks their own account. */
+  own: boolean;
+  /** Whether the current session logged in with the account. */
+  current: boolean;
+  /** Whether the user has no other way to log in. */
+  last: boolean;
+}
+
+const unlinkEffect = ({ label, own, current, last }: UnlinkEffectParams): string => {
+  if (last && !own)
+    return "This is the user's only way to log in. After you unlink it, they need an invite to log in again.";
+  if (last) {
+    const warning =
+      "This is your only way to log in. After you unlink it, you need an invite from an administrator to log in again.";
+    return current ? `${warning} Unlinking it also ends this session.` : warning;
+  }
+  if (current)
+    return `You logged in with this ${label} account, so unlinking it ends this session. You can no longer log in with it.`;
+  return `${own ? "You" : "This user"} can no longer log in with this ${label} account.`;
+};
+
 interface RowProps {
   link: auth.oidc.Link;
   /** The name of the provider whose issuer the link holds. */
@@ -152,9 +176,19 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
     client?.params,
     true,
   );
+  const { password: passwordAccepted } = Core.useAcceptedMethods(client?.params);
   const selectedCore = Session.Core.useSelectSelectedKey();
   const section = Session.Nav.useSelectSection("settings");
   const query = { subject };
+  const links = Credential.OIDC.useResult(query);
+  const passwords = Credential.Password.useResult(query);
+  // Only an account of a provider that the Core still offers can log in.
+  const usable = ({ issuer }: auth.oidc.Link): boolean =>
+    providers.some((p) => p.issuer === issuer);
+  const isLastLogin = (link: auth.oidc.Link): boolean =>
+    usable(link) &&
+    links.data?.some((l) => l.key !== link.key && usable(l)) === false &&
+    (!passwordAccepted || passwords.data?.length === 0);
   const invalidate = Credential.OIDC.useInvalidate();
   const refresh = Credential.OIDC.useRefresh();
   // This read has no live updates, so a change made here fetches it again.
@@ -209,9 +243,7 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
     handleError(async () => {
       const confirmed = await confirm({
         message: `Are you sure you want to unlink ${nameOf(link)}?`,
-        description: current
-          ? `You logged in with this ${label} account, so unlinking it ends this session. You can no longer log in with it.`
-          : `This user can no longer log in with this ${label} account.`,
+        description: unlinkEffect({ label, own, current, last: isLastLogin(link) }),
         confirm: { variant: "error", label: "Unlink" },
         cancel: { label: "Cancel" },
       });

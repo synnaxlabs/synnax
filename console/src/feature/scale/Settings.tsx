@@ -127,7 +127,7 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="Scale name"
+                  placeholder="Name"
                   aria-label="Scale name"
                   autoFocus
                   full="x"
@@ -208,10 +208,7 @@ export const Settings = ({ selected, onShowSelected }: SettingsProps): ReactElem
     (records.variant === "success" ? records.data : []).map((s) => [s.key, s]),
   );
   const sorted = list.data
-    .flatMap((k) => {
-      const s = byKey.get(k);
-      return s == null ? [] : [s];
-    })
+    .flatMap((k) => byKey.get(k) ?? [])
     .sort((a, b) => a.name.localeCompare(b.name));
   const setOpen = (key: scale.Key, open: boolean): void =>
     setOpened((prev) => {

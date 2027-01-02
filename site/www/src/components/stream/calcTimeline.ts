@@ -514,9 +514,9 @@ return (press_2 + press_3) / 2`,
     title: "FFT analysis",
     code: `window := series.last(accel_x, 1024)
 spectrum := math.fft(window)
-freqs := math.fft_freqs(n=1024, sample_rate=10000)
+hz := math.fft_freqs(n=1024, sample_rate=10000)
 peak_idx := series.argmax(spectrum[1:512]) + 1
-return freqs[peak_idx]`,
+return hz[peak_idx]`,
     diagram: FFT_DIAGRAM,
     steps: [
       {

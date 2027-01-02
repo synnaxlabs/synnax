@@ -11,7 +11,7 @@ import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError, PathError, ValidationError } from "@/index";
+import { NotFoundError, PathError, type Synnax, ValidationError } from "@/index";
 import { labjack } from "@/labjack";
 import { query } from "@/query";
 import {
@@ -381,16 +381,111 @@ describe("LabJack device", async () => {
       expect(keys()).toContain(old.key);
     });
 
-    it("should keep both devices when the models differ", async () => {
-      const old = await create();
-      const t4 = await client.labjack.devices.create({ ...createNew(), model: "t4" });
-      await expect(client.labjack.devices.replace(old.key, t4.key)).rejects.toThrow(
-        "is a T4, but",
-      );
-      expect((await client.labjack.devices.retrieve({ key: old.key })).serial).toBe(
-        old.serial,
-      );
-      expect((await client.labjack.devices.retrieve({ key: t4.key })).key).toBe(t4.key);
+    describe("with another model", () => {
+      const createRead = async (device: labjack.device.Key, ports: string[]) => {
+        const channels = await client.channels.create(
+          ports.map(() => ({
+            name: uniqueName("c").replaceAll("-", "_"),
+            dataType: "float32",
+            virtual: true,
+          })),
+        );
+        const { key } = await rack.createTask({
+          name: uniqueName("read"),
+          type: "labjack_read",
+          config: {
+            device,
+            channels: ports.map((port, i) => ({
+              key: port,
+              type: "analog",
+              port,
+              channel: channels[i].key,
+            })),
+          },
+        });
+        const stored = async (from: Synnax = client): Promise<string[]> => {
+          const { config } = await from.tasks.retrieve({ key });
+          const entries = config as { channels: { port: string; disabled: boolean }[] };
+          return entries.channels.map(({ port, disabled }) =>
+            disabled ? "off" : port,
+          );
+        };
+        return { key, channels, stored };
+      };
+      const createT4 = async (): Promise<labjack.device.Device> =>
+        await client.labjack.devices.create({ ...createNew(), model: "t4" });
+
+      it("should plan the change and make none on a dry run", async () => {
+        const [old, t4] = [await create(), await createT4()];
+        const { key, channels, stored } = await createRead(old.key, ["AIN0", "AIN12"]);
+        const plan = await client.labjack.devices.replace(old.key, t4.key, {
+          dryRun: true,
+        });
+        expect(plan.unfit).toEqual([
+          {
+            channels: [channels[1].key],
+            address: "AIN12",
+            task: key,
+            reason: "a T4 has no port AIN12",
+            noAddress: false,
+          },
+        ]);
+        expect(plan.adjusted).toEqual([
+          { channels: [channels[0].key], note: "coarser readings (12-bit)" },
+        ]);
+        expect(plan.allOff).toEqual([]);
+        expect(await stored()).toEqual(["AIN0", "AIN12"]);
+        expect((await client.labjack.devices.retrieve({ key: t4.key })).key).toBe(
+          t4.key,
+        );
+      });
+
+      it("should move and switch off the channels, and cache the task", async () => {
+        const [old, t4] = [await create(), await createT4()];
+        const { key, channels, stored } = await createRead(old.key, [
+          "AIN0",
+          "AIN12",
+          "AIN13",
+        ]);
+        await client.tasks.retrieve({ key });
+        const { moved } = await client.labjack.devices.replace(old.key, t4.key, {
+          ports: [{ channel: channels[1].name, port: 1 }, { channel: channels[2].key }],
+        });
+        expect(moved.map(({ to }) => to.address)).toEqual(["AIN1"]);
+        const cached = client.tasks.watch(key).getCached();
+        if (!query.isLive(cached)) throw new Error("the task is not cached");
+        expect(cached.payload.config).toMatchObject({
+          channels: [{ port: "AIN0" }, { port: "AIN1" }, { disabled: true }],
+        });
+        expect(await stored(other)).toEqual(["AIN0", "AIN1", "off"]);
+        const { model, serial } = await other.labjack.devices.retrieve({
+          key: old.key,
+        });
+        expect({ model, serial }).toEqual({ model: "t4", serial: t4.serial });
+      });
+
+      it("should name the task that has no channels on", async () => {
+        const [old, t4] = [await create(), await createT4()];
+        const { key, channels } = await createRead(old.key, ["AIN12"]);
+        const { allOff } = await client.labjack.devices.replace(old.key, t4.key, {
+          ports: [{ channel: channels[0].key }],
+        });
+        expect(allOff).toEqual([key]);
+      });
+
+      it("should keep both devices when a channel is left out", async () => {
+        const [old, t4] = [await create(), await createT4()];
+        const { stored } = await createRead(old.key, ["AIN12"]);
+        await expect(client.labjack.devices.replace(old.key, t4.key)).rejects.toThrow(
+          "do not fit the replacement",
+        );
+        expect(await stored()).toEqual(["AIN12"]);
+        const { serial } = await client.labjack.devices.retrieve({ key: old.key });
+        expect(serial).toBe(old.serial);
+        expect((await client.labjack.devices.retrieve({ key: t4.key })).key).toBe(
+          t4.key,
+        );
+      });
     });
   });
 

@@ -125,17 +125,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var devices []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "ethercat"), nil
-					})),
-				&devices,
-			).Exec(ctx, tx); err != nil {
+			devices, err := cfg.Legacy.RetrieveMake(ctx, tx, "ethercat")
+			if err != nil {
 				return err
 			}
 			var renames device.Renames
@@ -154,7 +145,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				rows = append(rows, r)
 				n := network{rack: d.Rack, name: r.props.Network}
 				if (master.Master{
-					Rack: n.rack, Name: n.name, Interface: n.name,
+					Rack: n.rack, Name: strings.TrimSpace(n.name), Interface: n.name,
 				}).Validate() != nil {
 					n.name = noNetwork
 				}
@@ -208,6 +199,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 	name := mst.Name
 	if err = m.svc.Masters.NewWriter(m.tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &mst); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
@@ -242,7 +234,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 }
 
 // newMaster returns the master of n, whose slaves are rows, with no group. It takes the
-// first network name that rows hold.
+// first network name with text that rows hold.
 func newMaster(n network, rows []legacyRow) master.Master {
 	mst := master.Master{
 		Key: xuuid.NewV5(
@@ -250,15 +242,16 @@ func newMaster(n network, rows []legacyRow) master.Master {
 			strconv.FormatUint(uint64(n.rack), 10)+"/"+n.name,
 		),
 		Rack:      n.rack,
-		Name:      n.name,
+		Name:      strings.TrimSpace(n.name),
 		Interface: n.name,
 	}
 	if n.name == noNetwork {
 		mst.Name = "No network"
 	}
 	for _, r := range rows {
-		if n.name != noNetwork && r.props.NetworkName != "" {
-			mst.Name, mst.NetworkName = r.props.NetworkName, r.props.NetworkName
+		name := strings.TrimSpace(r.props.NetworkName)
+		if n.name != noNetwork && name != "" {
+			mst.Name, mst.NetworkName = name, r.props.NetworkName
 			break
 		}
 	}
@@ -346,6 +339,7 @@ func (m move) slave(
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err

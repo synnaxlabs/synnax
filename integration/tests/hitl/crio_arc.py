@@ -95,7 +95,7 @@ class CRIOArcLoopOnCore(CRIOArcLoop):
     arc_name_prefix = "CRIOArcLoopOnCore"
 
     def arc_rack(self) -> sy.Rack:
-        return self.client.racks.retrieve_embedded_rack()
+        return self.client.racks.retrieve_embedded()
 
 
 def create_loop_tasks(

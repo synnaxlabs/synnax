@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,6 +46,15 @@ import (
 
 // Positions maps each channel to the time before which every sample of it was sent.
 type Positions map[channel.Key]telem.TimeStamp
+
+// lower moves each position in positions back to its own in p, if that is earlier.
+func (p Positions) lower(positions Positions) {
+	for key, ts := range p {
+		if pos, ok := positions[key]; ok {
+			positions[key] = min(pos, ts)
+		}
+	}
+}
 
 // Checkpoint reports what Sift confirmed.
 type Checkpoint struct {
@@ -105,7 +114,8 @@ type Config struct {
 	// [OPTIONAL] - Defaults to none.
 	Since Positions
 	// Fills holds the stored samples that Stream sends though they precede their
-	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
+	// position, and the positions that Stream moves back. Stream drops the ones Sift
+	// confirms before it calls OnCheckpoint.
 	//
 	// [OPTIONAL] - Defaults to none.
 	Fills *Fills
@@ -231,8 +241,10 @@ var errStopped = errors.Wrap(context.Canceled, "the engine stopped")
 // Upload or Stream.
 type Engine struct {
 	cfg Config
-	// units holds the unit that each channel had when New got it. Each read and each
-	// streamer opens in these units, and only Upload and Stream use it.
+	// pinned names the unit that each channel had when New got it, or its first one for
+	// a channel with none. Each read and each streamer opens in these units.
+	pinned framer.UnitSelection
+	// units converts to the units of pinned. Only Upload and Stream use it.
 	units   *framer.UnitReader
 	flows   []flow
 	dropped []error
@@ -275,7 +287,14 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 			since[f.Channel] = min(s, f.TimeRange.Start)
 		}
 	}
-	units, err := cfg.Framer.NewUnitReader(ctx, framer.UnitSelection{}, cfg.Keys)
+	pinned := framer.UnitSelection{Keys: make(map[channel.Key]uint16, len(cfg.Keys))}
+	for _, f := range flows {
+		for _, ch := range f.channels {
+			key, _ := channel.UnitOf(ch, nil)
+			pinned.Keys[ch.Key()] = uint16(key)
+		}
+	}
+	units, err := cfg.Framer.NewUnitReader(ctx, pinned, cfg.Keys)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +304,7 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	}
 	return &Engine{
 		cfg:     cfg,
+		pinned:  pinned,
 		units:   units,
 		flows:   flows,
 		dropped: dropped,
@@ -474,7 +494,7 @@ func (e *Engine) openRead(
 ) (*storedRead, error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{ch.Key()},
-		Units:     e.units.Selection(),
+		Units:     e.pinned,
 		Bounds:    tr,
 		ChunkSize: e.cfg.ChunkSize,
 	})
@@ -958,7 +978,7 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 		ctx,
 		framer.StreamerConfig{
 			Keys:        keys,
-			Units:       e.units.Selection(),
+			Units:       e.pinned,
 			SendOpenAck: true,
 		},
 	)

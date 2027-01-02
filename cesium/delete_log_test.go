@@ -79,14 +79,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		chs = withIndex(idx, data, telem.Int64T)
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		})
+		return secondsFrame(keys, seconds...)
 	}
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
