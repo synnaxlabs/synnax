@@ -139,6 +139,8 @@ var _ = Describe("Units of a calculation", func() {
 			"import math\nmath.abs(-2.5V) * i_a -> out", "W", 125.0),
 		Entry("the result of a generic function in a power",
 			"import math\nmath.abs(l_m) ^ 2 -> out", "cm²", 2.5e7),
+		Entry("the result of a generic function for a literal in a power",
+			"import math\nmath.abs(-2.5V) ^ 2 -> out", "V²", 6.25),
 		Entry("the result of a generic function in a stateful variable", `
 			import math
 			func f(l f64 cm) f64 m {
