@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -778,18 +778,21 @@ export class Client extends query.Retriever<
     const createReq = createReqZ(schemas);
     const createRes = createResZ(schemas);
     const keys = tasks.flatMap(({ key }) => (key == null ? [] : [key]));
-    const res = await this.dispatcher.create(
+    const sugared = await this.dispatcher.create(
       keys,
-      async (dispatchKey) =>
-        await this.cfg.unary.send(
+      async (dispatchKey) => {
+        const res = await this.cfg.unary.send(
           "/task/create",
           { tasks, dispatchKey, renameIfTaken },
           createReq,
           createRes,
-        ),
+        );
+        return this.sugar<S>(res.tasks as Payload<S>[], schemas);
+      },
+      (created) => created,
     );
-    const sugared = this.sugar<S>(res.tasks as Payload<S>[], schemas);
-    sugared.forEach((t) => this.writeThrough(t));
+    for (const { status } of sugared)
+      if (status != null) this.cfg.statuses.store.set(status);
     return isSingle ? sugared[0] : sugared;
   }
 
@@ -1374,11 +1377,6 @@ export class Client extends query.Retriever<
   private latestStatusOf(key: Key): Status | undefined {
     const parsed = defaultStatusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(key)));
     return parsed.success ? parsed.data : undefined;
-  }
-
-  private writeThrough(task: Task): void {
-    this.store.set(task);
-    if (task.status != null) this.cfg.statuses.store.set(task.status);
   }
 
   private hydrate(

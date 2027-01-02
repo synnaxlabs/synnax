@@ -197,8 +197,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
               createResZ,
             ),
         }),
+      ({ projects }) => projects,
     );
-    this.store.set(res.projects);
     return isMany ? res.projects : res.projects[0];
   }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -450,23 +450,22 @@ export class Client extends query.Retriever<
     const news = array.toArray(ranges);
     const keys = news.flatMap(({ key }) => (key == null ? [] : [key]));
     // A label change or a child streamed during the request is newer than the reply.
-    const res = this.sugarMany(
-      await this.dispatcher.create(
-        keys,
-        async (dispatchKey) => await this.writer.create(news, dispatchKey),
-      ),
-    ).map((r) => {
-      const cached = this.store.get(r.key);
-      return cached == null
-        ? r
-        : this.sugarOne({
-            ...r.payload,
-            labels: cached.labels,
-            hasChildren: r.hasChildren || cached.hasChildren,
-            configuration: cached.configuration,
-          });
-    });
-    this.store.set(res);
+    const res = await this.dispatcher.create(
+      keys,
+      async (dispatchKey) =>
+        this.sugarMany(await this.writer.create(news, dispatchKey)).map((r) => {
+          const cached = this.store.get(r.key);
+          return cached == null
+            ? r
+            : this.sugarOne({
+                ...r.payload,
+                labels: cached.labels,
+                hasChildren: r.hasChildren || cached.hasChildren,
+                configuration: cached.configuration,
+              });
+        }),
+      (created) => created,
+    );
     return single ? res[0] : res;
   }
 

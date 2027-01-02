@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -158,10 +158,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
               createReqZ,
               createResZ,
             ),
+          ({ panels }) => panels,
         );
       },
     });
-    this.store.set(res.panels);
     return isMany ? res.panels : res.panels[0];
   }
 
