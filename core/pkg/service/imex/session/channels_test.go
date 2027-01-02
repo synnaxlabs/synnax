@@ -288,8 +288,10 @@ var _ = Describe("Tree of channels", func() {
 			})
 
 		// A raw key is what an export writes for a channel that its person cannot see.
-		DescribeTable("Should list the reset channels that the files hold by key",
-			func(ctx SpecContext, isNew bool) {
+		It(
+			"Should list the reset channels that the files hold by key, and refuse them "+
+				"on a new Core",
+			func(ctx SpecContext) {
 				on := openCoreOn(ctx, testutil.NewUpgradedNode(ctx))
 				owner := on.createProject(ctx, "stand_4")
 				site := on.createGroup(ctx, group.Group{
@@ -329,23 +331,20 @@ var _ = Describe("Tree of channels", func() {
 					files[at] = strings.Replace(
 						files[at], byPath, fmt.Sprint(uint32(reset.Key())), 1,
 					)
-					link := session.KeyLink{
+					links = append(links, session.KeyLink{
 						File: at, Key: reset.Key(), Path: "Site." + name + "_reset",
-					}
-					if isNew {
-						link.Path, link.Dropped = "", true
-					}
-					links = append(links, link)
+					})
 				}
-				to := on
-				if isNew {
-					to = openCore(ctx)
-				}
-				Expect(MustSucceed(copyTo(ctx, to, files)).KeyLinks).
-					To(ConsistOf(links))
+				Expect(
+					MustSucceed(copyTo(ctx, on, files)).KeyLinks,
+				).To(ConsistOf(links))
+				Expect(copyTo(ctx, openCore(ctx), files)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"left/channels.json: channels.0.calculation.operations.0.reset",
+					)),
+				))
 			},
-			Entry("on the upgraded Core that issued them", false),
-			Entry("on a new Core, which leaves them out", true),
 		)
 
 		It("Should refuse a global channel that is not on the Core", func(
