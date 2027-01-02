@@ -29,7 +29,6 @@ from tests.driver.task import (
     WriteTaskCase,
     create_json_read,
     create_json_write,
-    delete_channels,
 )
 from x import net
 
@@ -244,22 +243,13 @@ class KafkaCase(SimulatorCase):
         return self.cluster.key
 
     def delete_cluster(self) -> None:
-        """Delete the cluster of the simulator and the channels that its reads hold.
-        The tasks that name the cluster must be gone."""
+        """Delete the cluster of the simulator. The tasks that name the cluster must be
+        gone."""
         if self.cluster is None:
             return
         key = self.cluster.key
-        try:
-            reads = self.client.kafka.clusters.retrieve(key).reads
-        except sy.NotFoundError:
-            reads = []
         self.client.kafka.clusters.delete(key)
         self.cluster = None
-        delete_channels(self.client, [r.channel for r in reads])
-
-    def release_channels(self) -> None:
-        """Delete the cluster before the task channels."""
-        self.delete_cluster()
 
     @override
     def delete_test_servers(self) -> None:

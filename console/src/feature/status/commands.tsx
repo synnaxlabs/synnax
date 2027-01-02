@@ -18,6 +18,7 @@ import { Status as PlatformStatus } from "@/platform/status";
 const CreateCommand = Command.create({
   key: "status_create",
   name: "Create status",
+  aliases: ["new"],
   icon: <Status.CreateIcon />,
   useOnSelect: PlatformStatus.useCreateModal,
   useVisible: () => Access.useCreateGranted(status.TYPE_RESOURCE_ID),
@@ -26,6 +27,7 @@ const CreateCommand = Command.create({
 const OpenExplorerCommand = Command.create({
   key: "status_explorer_open",
   name: "Open status explorer",
+  aliases: ["browse", "alarms", "alerts"],
   icon: <Status.ExplorerIcon />,
   useOnSelect: Explorer.useOpenTab,
   useVisible: () => Access.useRetrieveGranted(status.TYPE_RESOURCE_ID),

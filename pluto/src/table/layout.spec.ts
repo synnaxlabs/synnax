@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { table } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
@@ -161,5 +162,38 @@ describe("coverageOf", () => {
     ["every cell", ["a", "b", "c", "d", "e", "f"], { touched: ALL, whole: ALL }],
   ])("should give the rows and columns of %s", (_, cells, coverage) => {
     expect(Table.coverageOf(rows, cells)).toEqual(coverage);
+  });
+});
+
+describe("layoutOf", () => {
+  const cells = (row: string) =>
+    ["a", "b"].map((col) => ({ key: `${col}${row}`, config: { variant: "text" } }));
+  const before = table.tableZ.parse({
+    key: "00000000-0000-4000-8000-000000000001",
+    name: "t",
+    columns: [{ key: "a" }, { key: "b" }],
+    rows: ["1", "2"].map((key) => ({ key, size: 40, cells: cells(key) })),
+  });
+  const after = (action: table.Action) => table.reduceAll(before, [action]).next;
+
+  it("should give the keys and the size of each row", () => {
+    expect(Table.layoutOf(before)).toEqual([
+      { key: "1", size: 40, cells: ["a1", "b1"] },
+      { key: "2", size: 40, cells: ["a2", "b2"] },
+    ]);
+  });
+
+  it("should give the same rows again after a column changes its size", () => {
+    const [first, second] = Table.layoutOf(before);
+    const next = Table.layoutOf(after(table.resizeCol({ key: "a", size: 90 })));
+    expect(next[0]).toBe(first);
+    expect(next[1]).toBe(second);
+  });
+
+  it("should read only the row that changes", () => {
+    const [first, second] = Table.layoutOf(before);
+    const next = Table.layoutOf(after(table.resizeRow({ key: "2", size: 90 })));
+    expect(next[0]).toBe(first);
+    expect(next[1]).toEqual({ ...second, size: 90 });
   });
 });

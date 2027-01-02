@@ -41,7 +41,7 @@ const VARIANTS = schematic.nodeConfigTypeZ.options.filter((v) =>
 );
 
 const KINDS = {
-  label: ".pluto-symbol__label",
+  label: ".pluto-symbol__label-item",
   readout: ".pluto-symbol__readout",
   control: ".pluto-control-icon, .pluto-control-icon__room",
 };

@@ -15,12 +15,13 @@ import (
 	"context"
 	"uuid"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Calculation with no
-// key, output, or reads. An unknown version is a path-scoped validation error.
+// key, output, reads, or units. An unknown version is a path-scoped validation error.
 func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, error) {
 	body, err := env.Decode[msgpack.EncodedJSON]()
 	if err != nil {
@@ -31,10 +32,23 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, er
 	); err != nil {
 		return Calculation{}, err
 	}
+	// A stored calculation holds the key of each unit, and the file its text.
+	if env, err = env.WithoutFields(channel.UnitsField); err != nil {
+		return Calculation{}, err
+	}
 	c, err := autoDecodeEnvelope(ctx, env)
 	if err != nil {
 		return Calculation{}, err
 	}
 	c.Key, c.Output, c.Reads, c.Status = uuid.Nil(), 0, nil, nil
 	return c, nil
+}
+
+// DecodeUnits returns the units that the file env names, or nil when it has no list of
+// units.
+func DecodeUnits(env imex.Envelope) ([]channel.FileUnit, error) {
+	file, err := env.Decode[struct {
+		Units []channel.FileUnit `json:"units"`
+	}]()
+	return file.Units, err
 }

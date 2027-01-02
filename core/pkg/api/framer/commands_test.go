@@ -10,6 +10,8 @@
 package framer_test
 
 import (
+	"bytes"
+	"io"
 	"time"
 	"uuid"
 
@@ -22,15 +24,32 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// errTaskRead is the error of each read of a task in a store with unreadableTasks.
+var errTaskRead = errors.New("the store cannot read the task")
+
+// unreadableTasks is a store that fails each read of a task by its key.
+type unreadableTasks struct{ kv.DB }
+
+func (u unreadableTasks) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if bytes.Contains(key, []byte("gorp."+types.Name[task.Task]())) {
+		return nil, nil, errTaskRead
+	}
+	return u.DB.Get(key, opts...)
+}
 
 var _ = Describe("Task commands", func() {
 	var r rack.Rack
@@ -75,9 +94,14 @@ var _ = Describe("Task commands", func() {
 		}
 		return u.ResourceID()
 	}
-	// send writes the samples to the task command channel as subject, and returns the
-	// error that ends the writer.
-	send := func(ctx SpecContext, subject resource.ID, samples ...any) error {
+	// sendTo writes the samples to the task command channel of api as subject, and
+	// returns the error that ends the writer.
+	sendTo := func(
+		ctx SpecContext,
+		api *apiframer.Service,
+		subject resource.ID,
+		samples ...any,
+	) error {
 		GinkgoHelper()
 		key := svc.Task.CommandChannelKey()
 		client, server := freightertestutil.NewStreams[
@@ -85,7 +109,7 @@ var _ = Describe("Task commands", func() {
 			apiframer.WriterResponse,
 		](ctx)
 		done := make(chan error, 1)
-		go func() { done <- apiSvc.Write(subjectCtx(ctx, subject), server) }()
+		go func() { done <- api.Write(subjectCtx(ctx, subject), server) }()
 		Expect(client.Send(apiframer.WriterRequest{
 			Config: apiframer.WriterConfig{
 				Keys:           channel.Keys{key},
@@ -102,6 +126,10 @@ var _ = Describe("Task commands", func() {
 		var err error
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&err))
 		return err
+	}
+	send := func(ctx SpecContext, subject resource.ID, samples ...any) error {
+		GinkgoHelper()
+		return sendTo(ctx, apiSvc, subject, samples...)
 	}
 	command := func(t task.Task, cmdType string, args msgpack.EncodedJSON) task.Command {
 		return task.Command{Task: t.Key, Type: cmdType, Key: "cmd", Args: args}
@@ -188,6 +216,24 @@ var _ = Describe("Task commands", func() {
 			resource.TypeOPCUAServer,
 		),
 		Entry(
+			"MQTT",
+			"mqtt_scan",
+			resource.TypeMqttBroker,
+			resource.TypeKafkaCluster,
+		),
+		Entry(
+			"RTSP",
+			"rtsp_scan",
+			resource.TypeRTSPCamera,
+			resource.TypeMqttBroker,
+		),
+		Entry(
+			"Sift",
+			"sift_scan",
+			resource.TypeSiftEnvironment,
+			resource.TypeHTTPServer,
+		),
+		Entry(
 			"OPC UA",
 			"opc_scan",
 			resource.TypeOPCUAServer,
@@ -199,9 +245,24 @@ var _ = Describe("Task commands", func() {
 			resource.TypeHTTPServer,
 			resource.TypeModbusServer,
 		),
+		Entry("CAN", "can_scan", resource.TypeCANBus, resource.TypeModbusServer),
+		Entry(
+			"Serial",
+			"serial_scan",
+			resource.TypeSerialPort,
+			resource.TypeModbusServer,
+		),
+		Entry("TCP", "tcp_scan", resource.TypeTCPServer, resource.TypeUDPSocket),
+		Entry("UDP", "udp_scan", resource.TypeUDPSocket, resource.TypeTCPServer),
+		Entry(
+			"WebSocket",
+			"websocket_scan",
+			resource.TypeWebsocketServer,
+			resource.TypeHTTPServer,
+		),
 	)
 
-	DescribeTable("HTTP and EtherCAT commands",
+	DescribeTable("HTTP, WebSocket, and EtherCAT commands",
 		func(
 			ctx SpecContext,
 			taskType, cmdType string,
@@ -228,10 +289,150 @@ var _ = Describe("Task commands", func() {
 		Entry("HTTP command with a grant", "http_scan", "other",
 			resource.TypeHTTPServer,
 			msgpack.EncodedJSON{"grant": uuid.New().String()}),
+		Entry("WebSocket command with a grant", "websocket_scan", "other",
+			resource.TypeWebsocketServer,
+			msgpack.EncodedJSON{"grant": uuid.New().String()}),
 		Entry("EtherCAT test_interface", "ethercat_scan", "test_interface",
 			resource.TypeEtherCATMaster,
 			msgpack.EncodedJSON{"interface": "eth0"}),
 	)
+
+	DescribeTable("ActsOn",
+		func(taskType, cmdType string, args msgpack.EncodedJSON, expected resource.ID) {
+			id, ok := MustSucceed2(apiframer.ActsOn(
+				task.Task{Type: taskType, Rack: new(rack.Key(7))},
+				task.Command{Type: cmdType, Args: args},
+			))
+			Expect(id).To(Equal(expected))
+			Expect(ok).To(Equal(expected != resource.ID{}))
+		},
+		Entry("EtherCAT set_standalone", "ethercat_scan", "set_standalone",
+			msgpack.EncodedJSON{"device": "B1E5E9B0-54D5-4D31-9C1B-7C3A0A3C2F11"},
+			resource.ID{
+				Type: resource.TypeEtherCATSlave,
+				Key:  "b1e5e9b0-54d5-4d31-9c1b-7c3a0a3c2f11",
+			}),
+		Entry("EtherCAT disable_dewesoft_filter", "ethercat_scan",
+			"disable_dewesoft_filter", nil, rack.Key(7).ResourceID()),
+		Entry("OPC UA regenerate_certificate", "opc_scan", "regenerate_certificate",
+			nil, rack.Key(7).ResourceID()),
+		Entry("File browser list", "file_browser", "list", nil,
+			rack.Key(7).ResourceID()),
+		Entry("another command of the task type", "ethercat_scan", "test_interface",
+			nil, resource.ID{}),
+		Entry("the command name on another task type", "opc_scan", "list", nil,
+			resource.ID{}),
+		Entry("a task type with no such commands", "mqtt_scan", "list", nil,
+			resource.ID{}),
+		Entry("no task type", "", "list", nil, resource.ID{}),
+	)
+
+	It("Should need update access on all racks for a task on no rack", func() {
+		id, ok := MustSucceed2(apiframer.ActsOn(
+			task.Task{Type: "file_browser"},
+			task.Command{Type: "list"},
+		))
+		Expect(ok).To(BeTrue())
+		Expect(id).To(Equal(resource.ID{Type: resource.TypeRack}))
+	})
+
+	DescribeTable("Commands that act on a record",
+		func(
+			ctx SpecContext,
+			taskType, cmdType string,
+			target resource.Type,
+			other string,
+			onSlave bool,
+		) {
+			t := createTask(ctx, taskType)
+			var args msgpack.EncodedJSON
+			record, wrong := r.ResourceID(), slave.ResourceID(uuid.New())
+			if onSlave {
+				key := uuid.New()
+				args = msgpack.EncodedJSON{"device": key.String()}
+				record, wrong = slave.ResourceID(key), r.ResourceID()
+			}
+			cmd := command(t, cmdType, args)
+			By("Refusing a subject that may only retrieve records")
+			reader := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, reader, cmd)).To(MatchError(access.ErrDenied))
+			By("Refusing a subject that may create records of the target type")
+			creator := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, creator, cmd)).To(MatchError(access.ErrDenied))
+			By("Refusing a subject that may update only the task and another record")
+			tasks := operator(ctx, access.ActionUpdate, t.ResourceID(), wrong)
+			Expect(send(ctx, tasks, cmd)).To(MatchError(access.ErrDenied))
+			By("Allowing a subject that may update the record")
+			editor := operator(ctx, access.ActionUpdate, record)
+			Expect(send(ctx, editor, cmd)).To(Succeed())
+			By("Allowing another command of the task from a reader")
+			Expect(send(ctx, reader, command(t, other, nil))).To(Succeed())
+		},
+		Entry("EtherCAT set_standalone", "ethercat_scan", "set_standalone",
+			resource.TypeEtherCATMaster, "scan", true),
+		Entry("EtherCAT disable_dewesoft_filter", "ethercat_scan",
+			"disable_dewesoft_filter", resource.TypeEtherCATMaster, "scan", false),
+		Entry("OPC UA regenerate_certificate", "opc_scan", "regenerate_certificate",
+			resource.TypeOPCUAServer, "get_certificate", false),
+		Entry("File browser list", "file_browser", "list",
+			resource.TypeCertificate, "start", false),
+	)
+
+	DescribeTable("A set_standalone command that names no device",
+		func(ctx SpecContext, args msgpack.EncodedJSON) {
+			Expect(apiframer.ActsOn(
+				task.Task{Type: "ethercat_scan"},
+				task.Command{Type: "set_standalone", Args: args},
+			)).Error().To(MatchError(validate.ErrValidation))
+			t := createTask(ctx, "ethercat_scan")
+			subject := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, subject, command(t, "set_standalone", args))).
+				To(MatchError(validate.ErrValidation))
+		},
+		Entry("no arguments", nil),
+		Entry("a device that is not a key", msgpack.EncodedJSON{"device": "slave"}),
+	)
+
+	It("Should also check the grant of a command that acts on the rack", func(
+		ctx SpecContext,
+	) {
+		t := createTask(ctx, "opc_scan")
+		subject := operator(ctx, access.ActionUpdate, r.ResourceID())
+		Expect(send(ctx, subject, command(
+			t,
+			"regenerate_certificate",
+			msgpack.EncodedJSON{"grant": uuid.New().String()},
+		))).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should allow a command of another task type with the same name", func(
+		ctx SpecContext,
+	) {
+		t := createTask(ctx, "mqtt_scan")
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, command(t, "list", nil))).To(Succeed())
+	})
+
+	It("Should refuse a list command for a task that does not exist", func(
+		ctx SpecContext,
+	) {
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, task.Command{
+			Task: uuid.New(),
+			Type: "list",
+			Key:  "cmd",
+		})).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should return the error of a failed task read", func(ctx SpecContext) {
+		t := createTask(ctx, "kafka_scan")
+		api := openService(svc, db, apiframer.ServiceConfig{
+			DB: gorp.Wrap(unreadableTasks{DB: db.DB}),
+		})
+		subject := operator(ctx, access.ActionUpdate, t.ResourceID())
+		Expect(sendTo(ctx, api, subject, command(t, "test_connection", nil))).
+			To(MatchError(errTaskRead))
+	})
 
 	DescribeTable("Samples that only read a stored record",
 		func(ctx SpecContext, taskType string) {
@@ -243,9 +444,39 @@ var _ = Describe("Task commands", func() {
 		Entry("MQTT", "mqtt_scan"),
 	)
 
+	DescribeTable("Commands of the MQTT, RTSP, and Sift scan tasks",
+		func(ctx SpecContext, taskType, stored string, target resource.Type) {
+			t := createTask(ctx, taskType)
+			reader := operator(ctx, access.ActionRetrieve)
+			By("Allowing a command that names a stored record from a reader")
+			Expect(send(ctx, reader, command(t, stored, nil))).To(Succeed())
+			granted := command(
+				t, stored, msgpack.EncodedJSON{"grant": uuid.New().String()},
+			)
+			By("Refusing a command with a grant from a reader")
+			Expect(send(ctx, reader, granted)).To(MatchError(access.ErrDenied))
+			By("Allowing it from a subject that may create records of the target type")
+			creator := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, creator, granted)).To(Succeed())
+			By("Allowing a connection test from a subject that may update the task")
+			editor := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, editor, command(t, "test_connection", nil))).
+				To(Succeed())
+		},
+		Entry("MQTT browse", "mqtt_scan", "browse", resource.TypeMqttBroker),
+		Entry("MQTT browse_sparkplug", "mqtt_scan", "browse_sparkplug",
+			resource.TypeMqttBroker),
+		Entry("RTSP start", "rtsp_scan", "start", resource.TypeRTSPCamera),
+		Entry("Sift list_assets", "sift_scan", "list_assets",
+			resource.TypeSiftEnvironment),
+		Entry("Sift list_uploads", "sift_scan", "list_uploads",
+			resource.TypeSiftEnvironment),
+		Entry("Sift upload", "sift_scan", "upload", resource.TypeSiftEnvironment),
+	)
+
 	It("Should allow a connection test on a scan task that the check does not cover",
 		func(ctx SpecContext) {
-			t := createTask(ctx, "mqtt_scan")
+			t := createTask(ctx, "labjack_scan")
 			subject := operator(ctx, access.ActionRetrieve)
 			Expect(send(ctx, subject, command(t, "test_connection", nil))).
 				To(Succeed())

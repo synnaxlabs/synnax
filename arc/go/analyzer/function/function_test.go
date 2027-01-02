@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ func analyzeExpectSuccess(
 	resolver []symbol.Symbol,
 ) context.Context[parser.IProgramContext] {
 	ctx := analyzeProgram(bCtx, src, resolver)
-	ExpectWithOffset(1, *ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+	ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 
@@ -322,7 +322,7 @@ var _ = Describe("Function Analyzer", func() {
 			It("should collect multiple outputs in order", func(bCtx SpecContext) {
 				ctx := analyzeExpectSuccess(
 					bCtx,
-					`func foo() (a i32, b f64) { a = 0 b = 0.0 }`,
+					"func foo() (a i32, b f64) {\na = 0\nb = 0.0\n}",
 					nil,
 				)
 				fn := ctx.Scope.Children()[0]
@@ -356,7 +356,7 @@ var _ = Describe("Function Analyzer", func() {
 		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
-				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
+				ctx := analyzeProgram(bCtx, "func foo() {}\nfunc foo() {}", nil)
 				Expect(*ctx.Diagnostics).To(HaveLen(1))
 				Expect(
 					(*ctx.Diagnostics)[0].Message,
@@ -365,7 +365,7 @@ var _ = Describe("Function Analyzer", func() {
 			It("should add functions to root scope", func(bCtx SpecContext) {
 				ctx := analyzeExpectSuccess(
 					bCtx,
-					`func outer() { } func inner() { }`,
+					"func outer() { }\nfunc inner() { }",
 					nil,
 				)
 				Expect(ctx.Scope.Children()).To(HaveLen(2))
@@ -576,8 +576,7 @@ var _ = Describe("Function Analyzer", func() {
 			Entry(
 				"missing return in deeply nested branch",
 				`func dog() f64 {
-					if (5 > 3) { return 2.3 }
-					else {
+					if (5 > 3) { return 2.3 } else {
 						if (12 > 14) {
 							if (5 < 7) { return 7 }
 						} else { return 5 }
@@ -719,8 +718,7 @@ var _ = Describe("Function Analyzer", func() {
 				func(bCtx SpecContext) {
 					analyzeExpectSuccess(bCtx, `
 					func dog() f64 {
-						if (5 > 3) { return 2.3 }
-						else { return 1.0 }
+						if (5 > 3) { return 2.3 } else { return 1.0 }
 					}
 				`, nil)
 				},
@@ -731,9 +729,7 @@ var _ = Describe("Function Analyzer", func() {
 				func(bCtx SpecContext) {
 					analyzeExpectSuccess(bCtx, `
 					func dog() f64 {
-						if (5 > 3) { return 2.3 }
-						else if (12 > 14) { return 7.0 }
-						else { return 5.0 }
+						if (5 > 3) { return 2.3 } else if (12 > 14) { return 7.0 } else { return 5.0 }
 					}
 				`, nil)
 				},
@@ -1253,6 +1249,56 @@ var _ = Describe("Function Analyzer", func() {
 					),
 				),
 				Entry(
+					"integer for a series input",
+					`func foo(s series i64 = 5) i64 { return len(s) }`,
+					ContainSubstring("cannot assign integer to series i64"),
+				),
+				Entry(
+					"integer for a series parameter",
+					`func foo() {s series i64 = 5} i64 { return len(s) }`,
+					ContainSubstring("cannot assign integer to series i64"),
+				),
+				Entry(
+					"integer for a channel input",
+					`func foo(c chan i64 = 5) i64 { return c }`,
+					ContainSubstring("cannot assign integer to chan i64"),
+				),
+				Entry(
+					"integer for a string input",
+					`func foo(s str = 5) str { return s }`,
+					ContainSubstring("cannot assign integer to str"),
+				),
+				Entry(
+					"integer for a bool input",
+					`func foo(e bool = 1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"negated integer for a bool input",
+					`func foo(e bool = -1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"float for a bool input",
+					`func foo(e bool = 0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"negated float for a bool input",
+					`func foo(e bool = -0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"integer with a unit for a bool input",
+					`func foo(e bool = 5ms) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"integer for a bool parameter",
+					`func foo() {e bool = 1} bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
 					"format string with a placeholder",
 					`func foo(s str = f"{x}") str { return s }`,
 					ContainSubstring("is not a compile-time constant"),
@@ -1301,7 +1347,7 @@ var _ = Describe("Function Analyzer", func() {
 				`func f() i64 { if 1 > 0 { if 2 > 0 { return 1 } else { return 2 } } else { return 3 } }`,
 			),
 			Entry("return after non-returning statement",
-				`func f() i64 { x := 1 return x }`),
+				"func f() i64 {\nx := 1\nreturn x\n}"),
 		)
 		DescribeTable("should reject a function when some paths do not return",
 			func(bCtx SpecContext, src string) {
@@ -1587,6 +1633,10 @@ var _ = Describe("Input lists", func() {
 			},
 			Entry("a default of the wrong type", `limit f64 = "high"`,
 				"invalid default value for input parameter limit"),
+			Entry("a scalar default for a series", "limits series f64 = 5",
+				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
 			Entry(
 				"a required input after an optional one",
 				"limit f64 = 1.0, gain f64",
@@ -1651,8 +1701,126 @@ var _ = Describe("Input lists", func() {
 			},
 			Entry("a default of the wrong type", `limit f64 = "high"`,
 				"invalid default value for input parameter limit"),
+			Entry("a scalar default for a series", "limits series f64 = 5",
+				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
 			Entry("two inputs with one name", "limit f64, limit f64",
 				"name limit conflicts with existing input parameter"),
 		)
 	})
+})
+
+var _ = Describe("Struct return types", func() {
+	It("Should give one error for a function that returns a struct", func(
+		bCtx SpecContext,
+	) {
+		analyzeExpectError(
+			bCtx,
+			"struct tank {\n    pt chan f32,\n}\nfunc f() tank {\n    return 1\n}",
+			nil,
+			ContainSubstring("a function cannot return the struct 'tank'"),
+		)
+	})
+
+	It("Should give one error for a return type that is no struct", func(
+		bCtx SpecContext,
+	) {
+		analyzeExpectError(
+			bCtx,
+			"func f() float {\n    return 1\n}",
+			nil,
+			ContainSubstring("undefined symbol: float"),
+		)
+	})
+})
+
+var _ = Describe("Struct parameters", func() {
+	const tank = `
+struct tank {
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
+}
+`
+	DescribeTable("Should keep only the fields of a struct that a function uses",
+		func(bCtx SpecContext, src string, want []string) {
+			ctx := analyzeExpectSuccess(bCtx, tank+src, nil)
+			fn := MustSucceed(ctx.Scope.Resolve(bCtx, "f"))
+			fields := make([]string, 0, len(want))
+			for _, field := range MustBeOK(fn.Type.Inputs.Get("t")).Type.Inputs {
+				fields = append(fields, field.Name)
+			}
+			Expect(fields).To(Equal(want))
+			for _, field := range want {
+				Expect(fn.FindChild("t." + field)).NotTo(BeNil())
+			}
+		},
+		Entry(
+			"a field that the body reads",
+			"func f(t tank) f32 {\n    return t.limit\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"a field that the body writes",
+			"func f(t tank) {\n    t.out = i64(t.limit)\n}",
+			[]string{"out", "limit"},
+		),
+		Entry(
+			"a field in a format string",
+			"func f(t tank) str {\n    return f\"{t.limit}\"\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"the fields of the function that takes the struct",
+			"func g(t tank) f32 {\n    return t.pt + t.limit\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			[]string{"pt", "limit"},
+		),
+		Entry(
+			"the fields of a function two calls away",
+			"func h(t tank) f32 {\n    return t.limit\n}\n"+
+				"func g(t tank) f32 {\n    return h(t)\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"its own fields and the fields of the function that takes the struct",
+			"func g(t tank) f32 {\n    return t.pt\n}\n"+
+				"func f(t tank) f32 {\n    return g((t)) + t.limit\n}",
+			[]string{"pt", "limit"},
+		),
+		Entry(
+			"its own field beside a call with no argument",
+			"func g() f32 {\n    return 1\n}\n"+
+				"func f(t tank) f32 {\n    return g() + t.limit\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"no field",
+			"func f(t tank) f32 {\n    return 1\n}",
+			[]string{},
+		),
+	)
+
+	DescribeTable("Should give one error for",
+		func(bCtx SpecContext, src, message string) {
+			analyzeExpectError(bCtx, tank+src, nil, ContainSubstring(message))
+		},
+		Entry(
+			"a default for a struct parameter",
+			"func f(t tank = 1) {\n}",
+			"struct parameter 't' cannot have a default",
+		),
+		Entry(
+			"a parameter type that is no struct",
+			"func f(t pump) {\n}",
+			"undefined symbol: pump",
+		),
+		Entry(
+			"two struct parameters with one name",
+			"func f(t tank, t tank) {\n}",
+			"name t conflicts",
+		),
+	)
 })

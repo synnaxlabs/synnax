@@ -20,7 +20,7 @@ import {
   type Synnax,
   UnexpectedError,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan } from "@synnaxlabs/x";
+import { dynamicWindow, timer, TimeSpan } from "@synnaxlabs/x";
 
 const NAME = "Sample project";
 
@@ -207,13 +207,69 @@ const createLinePlot = (ch: Channels): lineplot.New => ({
   ranges: [{ variant: "window", window: dynamicWindow(TimeSpan.seconds(30)) }],
 });
 
-const deploy = async (client: Synnax, key: arc.Key): Promise<void> => {
-  const racks = await client.racks.retrieve({
-    integrations: rack.integrationZ.enum.arc,
-    embedded: true,
-  });
-  if (racks.length === 0) throw new NotFoundError("No Driver can run Arc programs");
-  const task = await client.arcs.updateTask(key, { rack: racks[0].key });
+/** How long an open waits for a Driver that is not ready. */
+const DRIVER_READY_LIMIT = TimeSpan.seconds(30);
+
+/**
+ * Returns the Driver to run the Arc programs, or undefined while one may still start. A
+ * Driver that runs with an error, such as an outbox that did not open, still takes
+ * commands.
+ * @throws when no Driver can run them, with the status that says why if there is one.
+ */
+const pickDriver = (racks: rack.Rack[]): rack.Key | undefined => {
+  let waiting = false;
+  let blocked: rack.Status | undefined;
+  for (const { key, integrations, status: stat } of racks)
+    if (stat?.variant === "disabled") blocked ??= stat;
+    else if (stat?.details.running !== true || stat.variant === "loading")
+      waiting = true;
+    else if (integrations.includes(rack.integrationZ.enum.arc)) return key;
+  if (waiting) return undefined;
+  if (blocked != null) throw status.toError(blocked);
+  throw new NotFoundError("No Driver can run Arc programs");
+};
+
+/**
+ * Waits for a Driver that can run the Arc programs, since a Driver loses a command sent
+ * before it reports that it runs.
+ */
+const waitForDriver = async (
+  client: Synnax,
+  { driver, startTimer = timer.start }: CreateOptions,
+): Promise<rack.Key> => {
+  // The stream opens before the first read, so no status is missed between them.
+  const statuses = await client.openStreamer(status.SET_CHANNEL_NAME);
+  const limit = startTimer(DRIVER_READY_LIMIT);
+  const wait = async (): Promise<rack.Key> => {
+    while (true) {
+      const racks = await client.racks.retrieve({
+        where: driver == null ? { embedded: { eq: true } } : { key: { eq: driver } },
+        includeStatus: true,
+      });
+      const picked = pickDriver(racks);
+      if (picked != null) return picked;
+      await statuses.read();
+    }
+  };
+  try {
+    return await Promise.race([
+      wait(),
+      limit.expired.then(() => {
+        throw new Error("The Driver is not ready. Try again in a moment.");
+      }),
+    ]);
+  } finally {
+    limit.cancel();
+    statuses.close();
+  }
+};
+
+const deploy = async (
+  client: Synnax,
+  key: arc.Key,
+  driver: rack.Key,
+): Promise<void> => {
+  const task = await client.arcs.updateTask(key, { rack: driver });
   if (task == null) throw new UnexpectedError(`Arc ${key} has no task`);
   // A start leaves a running Arc alone, so the stop resets its stage and state. The
   // Driver does not answer a stop for a new task, but it runs commands in order, so the
@@ -237,11 +293,25 @@ export interface Programs {
   sequence: string;
 }
 
+/** Options for {@link create}. */
+export interface CreateOptions {
+  /** The Driver that runs the Arc programs. Defaults to an embedded one. */
+  driver?: rack.Key;
+  /** Starts the limit on the wait for the Driver. Defaults to the system clock. */
+  startTimer?: timer.Start;
+}
+
 /**
  * Creates the sample project and starts its Arc programs, replacing any old sample. The
- * line plot shows the last 30 seconds.
+ * line plot shows the last 30 seconds. Waits up to 30 seconds for the Driver to run.
+ * @throws before it changes anything when no Driver runs in that time or can run them.
  */
-export const create = async (client: Synnax, programs: Programs): Promise<void> => {
+export const create = async (
+  client: Synnax,
+  programs: Programs,
+  options: CreateOptions = {},
+): Promise<void> => {
+  const driver = await waitForDriver(client, options);
   const ch = await createChannels(client);
   // A reset keeps the project, so the visualizations that the user added to it stay.
   // The project also keeps its name when another project holds the name of the sample.
@@ -279,8 +349,8 @@ export const create = async (client: Synnax, programs: Programs): Promise<void> 
       source: { mode: "text", text: { raw: programs.sequence } },
     },
   ]);
-  await deploy(client, KEYS.simulator);
-  await deploy(client, KEYS.sequence);
+  await deploy(client, KEYS.simulator, driver);
+  await deploy(client, KEYS.sequence, driver);
   await client.panels.create(
     {
       key: KEYS.panel,

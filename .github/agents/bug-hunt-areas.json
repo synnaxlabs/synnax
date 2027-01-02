@@ -26,11 +26,7 @@
     ":(exclude)driver/ni/daqmx/nidaqmx.h",
     ":(exclude)driver/ni/syscfg/nisyscfg*.h"
   ],
-  "cpp-driver-labjack": [
-    "driver/labjack",
-    ":(exclude)driver/labjack/ljm/LabJackM*.h",
-    ":(exclude)driver/labjack/ljm/LJM_*.h"
-  ],
+  "cpp-driver-labjack": ["driver/labjack", ":(exclude)driver/labjack/ljm/LabJackM.h"],
   "cpp-driver-io": ["driver/ethercat", "driver/opcua", "driver/modbus", "driver/http"],
   "cpp-driver": [
     "driver",

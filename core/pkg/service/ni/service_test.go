@@ -538,10 +538,10 @@ var _ = Describe("Service", func() {
 				store func() config.Store,
 				typ, unit, message string,
 			) {
-				set(ctx, unit, "input_unit")
+				set(ctx, unit, "raw_unit")
 				key := create(ctx, store(), port(typ, false))
 				Expect(store().Check(ctx, db, key)).To(Succeed())
-				set(ctx, "psi", "input_unit")
+				set(ctx, "psi", "raw_unit")
 				Expect(store().Check(ctx, db, key)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
@@ -549,31 +549,31 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a voltage",
 				func() config.Store { return svc.AnalogRead },
-				"ai_voltage", "V", "ai3 is in V, but its scale",
+				"ai_voltage", "V", "port ai3 is in V, but its scale",
 			),
 			Entry("a current",
 				func() config.Store { return svc.AnalogRead },
-				"ai_current", "A", "ai3 is in A, but its scale",
+				"ai_current", "A", "port ai3 is in A, but its scale",
 			),
 			Entry("a sound pressure",
 				func() config.Store { return svc.AnalogRead },
-				"ai_microphone", "Pa", "ai3 is in Pa, but its scale",
+				"ai_microphone", "Pa", "port ai3 is in Pa, but its scale",
 			),
 			Entry("the frequency of a voltage",
 				func() config.Store { return svc.AnalogRead },
-				"ai_freq_voltage", "Hz", "ai3 is in Hz, but its scale",
+				"ai_freq_voltage", "Hz", "port ai3 is in Hz, but its scale",
 			),
 			Entry("a frequency",
 				func() config.Store { return svc.CounterRead },
-				"ci_frequency", "Hz", "ctr3 is in Hz, but its scale",
+				"ci_frequency", "Hz", "port ctr3 is in Hz, but its scale",
 			),
 			Entry("a voltage output",
 				func() config.Store { return svc.AnalogWrite },
-				"ao_voltage", "V", "ao3 is in V, but its scale",
+				"ao_voltage", "V", "port ao3 is in V, but its scale",
 			),
 			Entry("a current output",
 				func() config.Store { return svc.AnalogWrite },
-				"ao_current", "A", "ao3 is in A, but its scale",
+				"ao_current", "A", "port ao3 is in A, but its scale",
 			),
 		)
 	})
@@ -771,6 +771,12 @@ var _ = Describe("Service", func() {
 			"sample_rate: must be greater than 0",
 		),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
+		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
 		Entry(
 			"negative stream rate",
 			10.0,

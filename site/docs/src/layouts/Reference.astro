@@ -8,21 +8,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import type { MarkdownHeading } from "astro";
 import type { CollectionEntry } from "astro:content";
 
 import type { choice } from "@/components/client/choice";
 
 import Article from "@/components/article/Article.astro";
+import Feedback from "@/components/feedback/Feedback.astro";
 import { COLLAPSE } from "@/inline";
-import OnThisPage from "@/components/nav/OnThisPage.astro";
-import OutlineBar from "@/components/nav/OutlineBar.astro";
+import OnThisPage from "@synnaxlabs/site-common/outline/OnThisPage.astro";
+import OutlineBar from "@synnaxlabs/site-common/outline/OutlineBar.astro";
 import PageNav from "@/components/nav/Page.astro";
+import Pickers from "@/components/nav/Pickers.astro";
 import { editionOf, groupOf, neighbors, type PageNavNode } from "@/components/nav/tree";
 import Main from "@/layouts/Root.astro";
 import { labelOf, REFERENCE_PAGES } from "@/pages/_nav";
-import { type Entry, outlined } from "@/util/outline";
-import { normalizeRoute } from "@/util/route";
+import { type Entry, outlined } from "@synnaxlabs/site-common/util/outline";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 
 interface Props {
     frontmatter: CollectionEntry<"reference">["data"] & {
@@ -79,12 +83,9 @@ const shown = outlined(headings);
     />
     <Fragment slot="subheader">
         {!onThisPageHidden && (
-            <OutlineBar
-                headings={shown}
-                outline={frontmatter.outline}
-                clients={clients}
-                platforms={platforms}
-            />
+            <OutlineBar headings={shown} outline={frontmatter.outline}>
+                <Pickers slot="pickers" clients={clients} platforms={platforms} />
+            </OutlineBar>
         )}
     </Fragment>
     <PageNav />
@@ -105,12 +106,15 @@ const shown = outlined(headings);
             <slot />
         </Article>
         {!onThisPageHidden && (
-            <OnThisPage
-                headings={shown}
-                outline={frontmatter.outline}
-                clients={clients}
-                platforms={platforms}
-            />
+            <OnThisPage headings={shown} outline={frontmatter.outline}>
+                <Pickers slot="pickers" clients={clients} platforms={platforms} />
+                <Flex.Box direction="y" gap={2}>
+                    {shown.length > 0 && <Divider.Divider direction="x" />}
+                    <Flex.Box direction="x" justify="end">
+                        <Feedback />
+                    </Flex.Box>
+                </Flex.Box>
+            </OnThisPage>
         )}
     </section>
 </Main>

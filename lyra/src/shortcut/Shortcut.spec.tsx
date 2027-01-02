@@ -13,6 +13,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
+  useEffect,
   useRef,
 } from "react";
 import {
@@ -753,6 +754,138 @@ describe("Shortcut", () => {
       expect(overlay).not.toHaveBeenCalled();
     });
 
+    describe("plain keys over an overlay", () => {
+      const KEYS = {
+        page: ["R", "G H", "Mod+K H"],
+        dialog: ["X"],
+        save: ["Mod+S"],
+      };
+
+      interface OverPageProps extends PropsWithChildren {
+        run: (command: string) => void;
+        open?: boolean;
+      }
+
+      const OverPage = ({ run, open = true, children }: OverPageProps) => (
+        <Shortcut.Provider bindings={KEYS} os="Windows">
+          <Provides command="page" handler={() => run("page")} />
+          <Provides command="save" handler={() => run("save")} />
+          {open && (
+            <Shortcut.Area active overlay>
+              <Provides command="dialog" handler={() => run("dialog")} />
+              {children}
+            </Shortcut.Area>
+          )}
+        </Shortcut.Provider>
+      );
+
+      it("should not run a command of the page behind the overlay", () => {
+        const run = vi.fn();
+        render(<OverPage run={run} />);
+        expect(press({ key: "r", code: "KeyR" })).toBe(true);
+        press({ key: "R", code: "KeyR", shiftKey: true });
+        expect(run).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { name: "G", init: { key: "g", code: "KeyG" } },
+        { name: "Mod+K", init: { key: "k", code: "KeyK", ctrlKey: true } },
+      ])("should not start a sequence of the page on $name", ({ init }) => {
+        const run = vi.fn();
+        render(<OverPage run={run} />);
+        expect(press(init)).toBe(true);
+        press({ key: "h", code: "KeyH" });
+        expect(run).not.toHaveBeenCalled();
+      });
+
+      it("should stop a held key of the page once the overlay opens", () => {
+        const run = vi.fn();
+        const Held = ({ open }: { open: boolean }): ReactElement => (
+          <Shortcut.Provider bindings={KEYS} os="Windows">
+            <Shortcut.Handler command="page" onRun={run} repeat />
+            {open && (
+              <Shortcut.Area active overlay>
+                {null}
+              </Shortcut.Area>
+            )}
+          </Shortcut.Provider>
+        );
+        const { rerender } = render(<Held open={false} />);
+        press({ key: "r", code: "KeyR" });
+        press({ key: "r", code: "KeyR", repeat: true });
+        expect(run).toHaveBeenCalledTimes(2);
+        rerender(<Held open />);
+        press({ key: "r", code: "KeyR", repeat: true });
+        expect(run).toHaveBeenCalledTimes(2);
+      });
+
+      it("should run a command of the overlay", () => {
+        const run = vi.fn();
+        render(<OverPage run={run} />);
+        press({ key: "x", code: "KeyX" });
+        expect(run).toHaveBeenCalledExactlyOnceWith("dialog");
+      });
+
+      it("should run a command of the page on a key with a modifier", () => {
+        const run = vi.fn();
+        render(<OverPage run={run} />);
+        press({ key: "s", code: "KeyS", ctrlKey: true });
+        expect(run).toHaveBeenCalledExactlyOnceWith("save");
+      });
+
+      it("should run a command of the page again once the overlay closes", () => {
+        const run = vi.fn();
+        const { rerender } = render(<OverPage run={run} />);
+        rerender(<OverPage run={run} open={false} />);
+        press({ key: "r", code: "KeyR" });
+        expect(run).toHaveBeenCalledExactlyOnceWith("page");
+      });
+
+      it("should not run a command of an overlay under the one on top", () => {
+        const run = vi.fn();
+        render(
+          <OverPage run={run}>
+            <Shortcut.Area active overlay>
+              {null}
+            </Shortcut.Area>
+          </OverPage>,
+        );
+        press({ key: "x", code: "KeyX" });
+        expect(run).not.toHaveBeenCalled();
+      });
+
+      it("should run a command of the page while the overlay is not active", () => {
+        const run = vi.fn();
+        render(
+          <Shortcut.Provider bindings={KEYS} os="Windows">
+            <Provides command="page" handler={() => run("page")} />
+            <Shortcut.Area active={false} overlay>
+              {null}
+            </Shortcut.Area>
+          </Shortcut.Provider>,
+        );
+        press({ key: "r", code: "KeyR" });
+        expect(run).toHaveBeenCalledExactlyOnceWith("page");
+      });
+
+      it("should still name the command of the page that a key is bound to", () => {
+        const names: (string | undefined)[] = [];
+        const Reader = (): null => {
+          const { commandOf } = Shortcut.useContext();
+          useEffect(() => {
+            names.push(commandOf(Shortcut.parse("R")));
+          });
+          return null;
+        };
+        render(
+          <OverPage run={vi.fn()}>
+            <Reader />
+          </OverPage>,
+        );
+        expect(names.at(-1)).toBe("page");
+      });
+    });
+
     it("should give a key to the next area while an area's keys are off", () => {
       const outer = vi.fn();
       const inner = vi.fn();
@@ -1165,42 +1298,6 @@ describe("Shortcut", () => {
       const { context } = setup(false);
       expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();
       expect(context.commandOf(Shortcut.parse("Mod+Q"))).toBeUndefined();
-    });
-
-    it("should name the nearest named area around the handler a key runs", () => {
-      const { result } = renderHook(Shortcut.useContext, {
-        wrapper: ({ children }) => (
-          <Shortcut.Provider
-            bindings={{
-              "window.close": ["Mod+W"],
-              "tab.close": ["Mod+W"],
-              "plot.zoom": ["Z"],
-            }}
-            os="Windows"
-          >
-            <Shortcut.Area active name="Window">
-              <Provides command="window.close" handler={vi.fn()} />
-              <Shortcut.Area active name="Schematic">
-                <Shortcut.Area active>
-                  <Provides command="tab.close" handler={vi.fn()} />
-                </Shortcut.Area>
-              </Shortcut.Area>
-            </Shortcut.Area>
-            <Shortcut.Area active>
-              <Provides command="plot.zoom" handler={vi.fn()} />
-            </Shortcut.Area>
-            {children}
-          </Shortcut.Provider>
-        ),
-      });
-      expect(result.current.areaOf("tab.close")).toBe("Schematic");
-      expect(result.current.areaOf("window.close")).toBe("Window");
-      expect(result.current.areaOf("plot.zoom")).toBeUndefined();
-    });
-
-    it("should name no area for a command that no active area provides", () => {
-      const { context } = setup(false);
-      expect(context.areaOf("palette.open")).toBeUndefined();
     });
   });
 

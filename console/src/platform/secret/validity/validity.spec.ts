@@ -20,6 +20,7 @@ const NOT_AFTER = new TimeStamp([2026, 6, 15]).add(NOON);
 
 const STORED: certificate.Certificate = {
   key: "8b0e6a6c-5c3e-4c58-9f3f-0d6f5a2a1b7e",
+  handle: "server",
   name: "Server",
   source: "stored",
   pem: "",
@@ -93,6 +94,7 @@ describe("secret/validity", () => {
     it("shows the path of a file certificate with no details", () => {
       const c: certificate.Certificate = {
         key: "1f4f2c1e-8a8d-4b5e-9d3c-2a7b6c5d4e3f",
+        handle: "client",
         name: "Client",
         source: "file",
         path: "/etc/ssl/client.pem",
@@ -106,6 +108,7 @@ describe("secret/validity", () => {
     it("shows the expiry of a file certificate with details", () => {
       const c: certificate.Certificate = {
         key: "2a5f3d2e-9b9e-4c6f-8e4d-3b8c7d6e5f40",
+        handle: "client",
         name: "Client",
         source: "file",
         path: "/etc/ssl/client.pem",
@@ -148,6 +151,7 @@ describe("secret/validity", () => {
     it("has nothing to say about a file certificate with no details", () => {
       const c: certificate.Certificate = {
         key: "4b6a5c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2e",
+        handle: "client",
         name: "Client",
         source: "file",
         path: "/etc/ssl/client.pem",
@@ -161,6 +165,7 @@ describe("secret/validity", () => {
     it("shows when the value of a stored secret was set", () => {
       const s: secret.Secret = {
         key: "3c2b1a0f-9e8d-4c7b-8a69-5f4e3d2c1b0a",
+        handle: "password",
         name: "Password",
         source: "stored",
         updated: new TimeStamp([2026, 5, 4]).add(NOON),
@@ -171,6 +176,7 @@ describe("secret/validity", () => {
     it("shows the filename of a file secret", () => {
       const s: secret.Secret = {
         key: "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+        handle: "token",
         name: "Token",
         source: "file",
         updated: NOT_BEFORE,

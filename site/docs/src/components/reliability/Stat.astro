@@ -24,7 +24,7 @@ const { label, value, status } = Astro.props;
     <Text.Text level="h2" variant="code" status={status} className="reliability-stat">
         {value}
     </Text.Text>
-    <Text.Text level="small" color={8}>
+    <Text.Text level="small" color="var(--site-muted-color)">
         {label}
     </Text.Text>
 </Flex.Box>

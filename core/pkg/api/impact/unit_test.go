@@ -70,12 +70,6 @@ var _ = Describe("Units", func() {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
-	createUser := func(ctx SpecContext) user.User {
-		GinkgoHelper()
-		return MustSucceed(rbactestutil.CreateUser(
-			ctx, db, layer.RBAC, layer.User, user.User{Name: uuid.New().String()},
-		))
-	}
 	grant := func(ctx SpecContext, u user.User, a access.Action, objects ...resource.ID) {
 		GinkgoHelper()
 		MustSucceed(rbactestutil.Grant(
@@ -88,6 +82,16 @@ var _ = Describe("Units", func() {
 			objects...,
 		))
 	}
+	// createUser makes a user who can read the text styles, as each built-in role can.
+	createUser := func(ctx SpecContext) user.User {
+		GinkgoHelper()
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx, db, layer.RBAC, layer.User, user.User{Name: uuid.New().String()},
+		))
+		grant(ctx, u, access.ActionRetrieve, resource.ID{Type: resource.TypeTextStyle})
+		return u
+	}
+
 	// files holds the project with one log.
 	files := func() apiimpact.UnitFiles {
 		return apiimpact.UnitFiles{

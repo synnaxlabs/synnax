@@ -13,18 +13,16 @@ import (
 	"context"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -68,275 +66,218 @@ func (f countFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.File.ReadAt(p, off)
 }
 
-// openCounted opens a database on the pointer log with read checks. It counts in reads
-// the reads of the segment files of counted.
-func openCounted(
-	ctx context.Context,
-	counted cesium.ChannelKey,
-	reads *atomic.Int64,
-) *cesium.DB {
-	GinkgoHelper()
-	dir := strconv.FormatUint(uint64(counted), 10)
-	fs := countFS{FS: xfs.NewMem(), counted: dir, reads: reads}
-	db := MustOpenContext(cesium.Open(
-		ctx,
-		"",
-		cesium.WithFS(fs),
-		cesium.WithLogFileSize(minLogFileSize),
-		cesium.WithReadsChecked(),
-	))
-	StartRun(db.Run)
-	return db
+// cacheIdx and cacheData are the clock and the data channel of a cacheCase.
+const cacheIdx, cacheData cesium.ChannelKey = 1, 2
+
+// samplesPerBlock is the number of samples of eight bytes in a block of a segment.
+const samplesPerBlock = segment.BlockSize / 8
+
+// cacheCase is a database with read checks, whose samples are one millisecond apart
+// from 1s. It counts the reads of the segment files of one channel.
+type cacheCase struct {
+	db    *cesium.DB
+	fs    xfs.FS
+	reads *atomic.Int64
 }
 
-// writeDomains writes domains of per samples each to idx and data, with stamps 1ms
-// apart from 1s, and returns the stamps.
-func writeDomains(
+func newCacheCase(
 	ctx context.Context,
-	db *cesium.DB,
-	idx, data cesium.ChannelKey,
-	domains, per int,
-) []telem.TimeStamp {
+	counted cesium.ChannelKey,
+	opts ...cesium.Option,
+) cacheCase {
 	GinkgoHelper()
-	stamps := make([]telem.TimeStamp, domains*per)
-	values := make([]int64, domains*per)
-	for i := range stamps {
-		stamps[i] = telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
-		values[i] = int64(i)
-	}
-	keys := []cesium.ChannelKey{idx, data}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+	reads := &atomic.Int64{}
+	fs := countFS{FS: xfs.NewMem(), counted: channelKeyToPath(counted), reads: reads}
+	opts = append(opts, cesium.WithReadsChecked())
+	return cacheCase{db: mustOpenDBOnFS(ctx, fs, opts...), fs: fs, reads: reads}
+}
+
+func (c cacheCase) stamp(sample int) telem.TimeStamp {
+	return telem.SecondTS + telem.TimeStamp(sample)*telem.MillisecondTS
+}
+
+// write writes the domains [from, to) of per samples each with one writer, which gives
+// each domain a pointer. They share one segment while it has room.
+func (c cacheCase) write(ctx context.Context, from, to, per int) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{cacheIdx, cacheData}
+	w := MustSucceed(c.db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
-		Clock:    idx,
-		Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-		Start:    stamps[0],
+		Clock:    cacheIdx,
+		Types:    testutil.Types(withIndex(cacheIdx, cacheData, telem.Int64T)...),
+		Start:    c.stamp(from * per),
 	}))
-	for d := range domains {
-		lo, hi := d*per, (d+1)*per
+	for d := from; d < to; d++ {
+		stamps, values := make([]telem.TimeStamp, per), make([]int64, per)
+		for i := range stamps {
+			stamps[i], values[i] = c.stamp(d*per+i), int64(d*per+i)
+		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps[lo:hi]),
-			telem.NewSeries(values[lo:hi]),
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
 		}), nil))
 		MustSucceed(w.EndDomain(ctx, nil))
 	}
 	Expect(w.Close(ctx)).To(Succeed())
-	return stamps
 }
 
-// pointRead reads the sample of data at stamp, and returns the reads of the counted
-// segment files that it made.
-func pointRead(
-	ctx context.Context,
-	db *cesium.DB,
-	data cesium.ChannelKey,
-	reads *atomic.Int64,
-	stamp telem.TimeStamp,
-) int64 {
+// readsOf returns the counted reads that a read of the samples [from, to) made.
+func (c cacheCase) readsOf(ctx context.Context, from, to int) int64 {
 	GinkgoHelper()
-	reads.Store(0)
-	fr := MustSucceed(db.Read(ctx, stamp.Range(stamp+1), data))
-	Expect(fr.Get(data).Len()).To(Equal(int64(1)))
-	return reads.Load()
+	c.reads.Store(0)
+	fr := MustSucceed(c.db.Read(ctx, c.stamp(from).Range(c.stamp(to)), cacheData))
+	Expect(fr.Get(cacheData).Len()).To(Equal(int64(to - from)))
+	return c.reads.Load()
+}
+
+// expectCached checks that the cache holds the blocks of the samples in, and not those
+// of the samples out. Each read adds the block of its sample, so no two samples of a
+// call may share a block.
+func (c cacheCase) expectCached(ctx context.Context, in, out []int) {
+	GinkgoHelper()
+	for _, i := range in {
+		Expect(c.readsOf(ctx, i, i+1)).To(BeZero(), "sample %d", i)
+	}
+	for _, i := range out {
+		Expect(c.readsOf(ctx, i, i+1)).To(BeNumerically(">", 0), "sample %d", i)
+	}
+}
+
+func (c cacheCase) iterate(chunkSize int64) *cesium.Iterator {
+	GinkgoHelper()
+	return MustOpen(c.db.OpenIterator(cesium.IteratorConfig{
+		Bounds:        telem.TimeRangeMax,
+		Channels:      []cesium.ChannelKey{cacheData},
+		AutoChunkSize: chunkSize,
+	}))
 }
 
 var _ = Describe("Block cache", func() {
 	It("Should look up the stamps of a second read in the blocks that the first "+
 		"checked", func(ctx SpecContext) {
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		reads := &atomic.Int64{}
-		db := openCounted(ctx, idx, reads)
-		// Twelve full blocks of stamps leave no unfinished last block, which a reader
-		// always reads from the file.
-		const count = 12 * 8_192
-		stamps := make([]telem.TimeStamp, count)
-		values := make([]int64, count)
-		for i := range count {
-			stamps[i] = telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
-			values[i] = int64(i)
-		}
-		keys := []cesium.ChannelKey{idx, data}
-		Expect(commitOn(
-			ctx,
-			db,
-			idx,
-			stamps[0],
-			testutil.Types(withIndex(idx, data, telem.Int64T)...),
-			telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				telem.NewSeries(values),
-			}),
-		)).To(Succeed())
-		tr := telem.TimeRange{Start: stamps[40_000], End: stamps[60_000]}
-		read := func() {
-			GinkgoHelper()
-			fr := MustSucceed(db.Read(ctx, tr, data))
-			Expect(fr.Get(data).Len()).To(Equal(int64(20_000)))
-		}
-		read()
-		Expect(reads.Load()).To(BeNumerically(">", 0))
-		reads.Store(0)
-		read()
-		Expect(reads.Load()).To(BeZero())
+		c := newCacheCase(ctx, cacheIdx)
+		// Full blocks of stamps leave no unfinished last block, which a reader always
+		// reads from the file.
+		c.write(ctx, 0, 1, 12*samplesPerBlock)
+		Expect(c.readsOf(ctx, 40_000, 60_000)).To(BeNumerically(">", 0))
+		Expect(c.readsOf(ctx, 40_000, 60_000)).To(BeZero())
 	})
 
 	It("Should keep the block of a point read, and add one block per scan, its first, "+
 		"for a scan over many pointers", func(ctx SpecContext) {
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		reads := &atomic.Int64{}
-		db := openCounted(ctx, data, reads)
-		// 400 domains of 100 samples give the data channel 400 pointers of 800 bytes in
-		// one segment: full blocks 0 to 3 and an unfinished block 4.
-		stamps := writeDomains(ctx, db, idx, data, 400, 100)
-		// readSample returns the reads of the data segment that the read of sample i
-		// made. Samples 0, 12_288, 18_000, and 28_672 lie in blocks 0, 1, 2, and 3.
-		readSample := func(i int) int64 {
-			GinkgoHelper()
-			return pointRead(ctx, db, data, reads, stamps[i])
-		}
-		Expect(readSample(28_672)).To(BeNumerically(">", 0))
-		reads.Store(0)
-		tr := telem.TimeRange{Start: stamps[0], End: stamps[20_000]}
-		fr := MustSucceed(db.Read(ctx, tr, data))
-		Expect(fr.Get(data).Len()).To(Equal(int64(20_000)))
-		Expect(reads.Load()).To(Equal(int64(3)), "one read for each of blocks 0 to 2")
-		Expect(readSample(28_672)).To(BeZero(), "the block of the point read stays")
-		Expect(readSample(0)).To(BeZero(), "the first read of the scan is a probe")
-		Expect(readSample(12_288)).To(BeNumerically(">", 0), "the scan did not add it")
-		Expect(readSample(18_000)).To(BeNumerically(">", 0), "the scan did not add it")
+		c := newCacheCase(ctx, cacheData)
+		// Full blocks 0 to 3 and an unfinished block 4.
+		c.write(ctx, 0, 400, 100)
+		// This point read adds block 3.
+		c.expectCached(ctx, nil, []int{28_672})
+		Expect(c.readsOf(ctx, 0, 20_000)).
+			To(Equal(int64(3)), "one read for each of blocks 0 to 2")
+		c.expectCached(ctx, []int{28_672, 0}, []int{12_288, 18_000})
 	})
 
-	It("Should add no block from the first read after a step", func(ctx SpecContext) {
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		reads := &atomic.Int64{}
-		db := openCounted(ctx, data, reads)
-		// Domains 0 and 1 lie in full block 0. The seek lands on domain 0, which ends
-		// before the read starts, so the read steps to domain 1 first.
-		stamps := writeDomains(ctx, db, idx, data, 400, 100)
-		it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{data},
-		}))
-		Expect(it.SeekLE(ctx, stamps[99]+500*telem.MicrosecondTS)).To(BeTrue())
-		Expect(it.Next(ctx, 50*telem.Millisecond)).To(BeTrue())
-		Expect(it.Value().Get(data).Len()).To(Equal(int64(50)))
-		Expect(pointRead(ctx, db, data, reads, stamps[120])).To(BeNumerically(">", 0))
-	})
-
-	It("Should add no block from a later read of the range that a seek found",
+	It("Should add no block but its first in a scan forward over many segments",
 		func(ctx SpecContext) {
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			reads := &atomic.Int64{}
-			db := openCounted(ctx, data, reads)
-			// One domain of twelve full blocks, which each Prev reads one block of.
-			const per = 8_192
-			stamps := writeDomains(ctx, db, idx, data, 1, 12*per)
-			it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:        telem.TimeRangeMax,
-				Channels:      []cesium.ChannelKey{data},
-				AutoChunkSize: per,
-			}))
-			Expect(it.SeekLast(ctx)).To(BeTrue())
-			Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(it.Value().Get(data).Len()).To(Equal(int64(per)))
-			Expect(pointRead(ctx, db, data, reads, stamps[10*per])).
-				To(BeNumerically(">", 0))
+			// Each write fills one segment.
+			c := newCacheCase(ctx, cacheData, cesium.WithFileSizeCap(80_000*telem.Byte))
+			c.write(ctx, 0, 100, 100)
+			c.write(ctx, 100, 200, 100)
+			c.write(ctx, 200, 300, 100)
+			Expect(segments(c.fs, cacheData)).To(HaveLen(3))
+			c.readsOf(ctx, 0, 30_000)
+			// Samples 10,000 and 20,000 are each the first of a later segment.
+			c.expectCached(ctx, []int{0}, []int{10_000, 20_000})
 		})
 
-	It("Should add no block from a backward read that steps back from where a seek "+
-		"landed", func(ctx SpecContext) {
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		reads := &atomic.Int64{}
-		db := openCounted(ctx, data, reads)
-		stamps := writeDomains(ctx, db, idx, data, 400, 100)
-		it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:        telem.TimeRangeMax,
-			Channels:      []cesium.ChannelKey{data},
-			AutoChunkSize: 100,
-		}))
-		// The seek finds domain 200, which starts at the stamp, so the read steps back
-		// to domain 199 before it reads.
-		Expect(it.SeekGE(ctx, stamps[200*100])).To(BeTrue())
-		Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(TimeRangeOf(it.Value().Get(data)).Start).To(Equal(stamps[199*100]))
-		Expect(pointRead(ctx, db, data, reads, stamps[199*100+50])).
-			To(BeNumerically(">", 0))
-	})
-
-	Describe("A seek", func() {
-		var (
-			db     *cesium.DB
-			data   cesium.ChannelKey
-			reads  *atomic.Int64
-			stamps []telem.TimeStamp
-			it     *cesium.Iterator
-		)
-		BeforeEach(func() { DeferCleanup(func() { db, it, reads = nil, nil, nil }) })
-		// open writes domains of per samples, and opens an iterator over them.
-		open := func(ctx SpecContext, domains, per int) {
-			GinkgoHelper()
-			var idx cesium.ChannelKey
-			idx, data = GenerateChannelKey(), GenerateChannelKey()
-			reads = &atomic.Int64{}
-			db = openCounted(ctx, data, reads)
-			stamps = writeDomains(ctx, db, idx, data, domains, per)
-			it = MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{data},
-			}))
-		}
-		// next reads span from the view of it, and expects n samples.
-		next := func(ctx context.Context, span telem.TimeSpan, n int64) {
-			GinkgoHelper()
-			Expect(it.Next(ctx, span)).To(BeTrue())
-			Expect(it.Value().Get(data).Len()).To(Equal(n))
-		}
-
-		It("Should add no block from the second step of a backward scan with a span",
-			func(ctx SpecContext) {
-				// One domain of twelve full blocks, which each Prev reads one block of.
-				const per = 8_192
-				open(ctx, 1, 12*per)
-				Expect(it.SeekLast(ctx)).To(BeTrue())
-				Expect(it.Prev(ctx, per*telem.Millisecond)).To(BeTrue())
-				Expect(it.Prev(ctx, per*telem.Millisecond)).To(BeTrue())
-				Expect(it.Value().Get(data).Len()).To(Equal(int64(per)))
-				Expect(pointRead(ctx, db, data, reads, stamps[10*per])).
-					To(BeNumerically(">", 0))
-			})
-
-		It("Should add the block of the first read after a seek to a range two or "+
-			"more positions away", func(ctx SpecContext) {
-			// 400 domains of 100 samples in full blocks 0 to 3. Domain 286 lies in
-			// block 3.
-			open(ctx, 400, 100)
-			Expect(it.SeekGE(ctx, stamps[0])).To(BeTrue())
-			next(ctx, 50*telem.Millisecond, 50)
-			Expect(it.SeekGE(ctx, stamps[28_600])).To(BeTrue())
-			next(ctx, 50*telem.Millisecond, 50)
-			Expect(pointRead(ctx, db, data, reads, stamps[28_672])).To(BeZero())
+	It("Should add no block but its first in a scan backward over many domains",
+		func(ctx SpecContext) {
+			c := newCacheCase(ctx, cacheData)
+			c.write(ctx, 0, 400, 100)
+			it := c.iterate(100)
+			var n int64
+			for ok := it.SeekLast(ctx); ok && it.Prev(ctx, cesium.AutoSpan); {
+				n += it.Value().Get(cacheData).Len()
+			}
+			Expect(n).To(Equal(int64(40_000)))
+			// The first read of the scan is in block 4. It is unfinished, so the cache
+			// never holds it.
+			c.expectCached(ctx, nil, []int{12_288, 18_000})
 		})
 
-		It("Should add the block of the first read after a seek from no range",
-			func(ctx SpecContext) {
-				open(ctx, 400, 100)
-				Expect(it.SeekLE(ctx, stamps[0]-1)).To(BeFalse())
-				Expect(it.SeekGE(ctx, stamps[0])).To(BeTrue())
-				next(ctx, 50*telem.Millisecond, 50)
-				Expect(pointRead(ctx, db, data, reads, stamps[60])).To(BeZero())
-			})
+	DescribeTable("Should add no block from a read that starts away from where the "+
+		"seek landed",
+		// move seeks and reads. Its last read gives the n samples from first, which lie
+		// in one block.
+		func(
+			ctx SpecContext,
+			domains, per int,
+			chunkSize int64,
+			move func(context.Context, cacheCase, *cesium.Iterator) bool,
+			first, n int,
+		) {
+			c := newCacheCase(ctx, cacheData)
+			c.write(ctx, 0, domains, per)
+			it := c.iterate(chunkSize)
+			Expect(move(ctx, c, it)).To(BeTrue())
+			values := int64s(it.Value(), cacheData)
+			Expect(values).To(HaveLen(n))
+			Expect(values[0]).To(Equal(int64(first)))
+			c.expectCached(ctx, nil, []int{first + n/2})
+		},
+		// The seek lands on domain 0, which ends before the read starts.
+		Entry("after a step to the next domain", 400, 100, int64(0),
+			func(ctx context.Context, c cacheCase, it *cesium.Iterator) bool {
+				return it.SeekLE(ctx, c.stamp(99)+500*telem.MicrosecondTS) &&
+					it.Next(ctx, 50*telem.Millisecond)
+			}, 100, 50),
+		// The seek finds domain 200, which starts at the stamp.
+		Entry("after a step to the domain before", 400, 100, int64(100),
+			func(ctx context.Context, c cacheCase, it *cesium.Iterator) bool {
+				return it.SeekGE(ctx, c.stamp(20_000)) && it.Prev(ctx, cesium.AutoSpan)
+			}, 19_900, 100),
+		Entry("at the second automatic span back in one domain",
+			1, 12*samplesPerBlock, int64(samplesPerBlock),
+			func(ctx context.Context, _ cacheCase, it *cesium.Iterator) bool {
+				return it.SeekLast(ctx) && it.Prev(ctx, cesium.AutoSpan) &&
+					it.Prev(ctx, cesium.AutoSpan)
+			}, 10*samplesPerBlock, samplesPerBlock),
+		Entry("at the second fixed span back in one domain",
+			1, 12*samplesPerBlock, int64(0),
+			func(ctx context.Context, _ cacheCase, it *cesium.Iterator) bool {
+				const span = samplesPerBlock * telem.Millisecond
+				return it.SeekLast(ctx) && it.Prev(ctx, span) && it.Prev(ctx, span)
+			}, 10*samplesPerBlock, samplesPerBlock),
+	)
 
-		It("Should add no block from a read after a seek to the range of the cursor",
-			func(ctx SpecContext) {
-				// One domain of twelve full blocks.
-				const per = 8_192
-				open(ctx, 1, 12*per)
-				Expect(it.SeekGE(ctx, stamps[0])).To(BeTrue())
-				next(ctx, per*telem.Millisecond, per)
-				Expect(it.SeekGE(ctx, stamps[5*per])).To(BeTrue())
-				next(ctx, per*telem.Millisecond, per)
-				Expect(pointRead(ctx, db, data, reads, stamps[5*per])).
-					To(BeNumerically(">", 0))
-			})
-	})
+	DescribeTable("Should add the block of the first read after a seek only from no "+
+		"range, or to a range more than one away",
+		// The iterator seeks to each of samples and reads it. A seek to a sample before
+		// the first fails.
+		func(ctx SpecContext, domains, per int, samples, in, out []int) {
+			c := newCacheCase(ctx, cacheData)
+			c.write(ctx, 0, domains, per)
+			it := c.iterate(0)
+			for _, i := range samples {
+				if i < 0 {
+					Expect(it.SeekLE(ctx, c.stamp(i))).To(BeFalse())
+					continue
+				}
+				Expect(it.SeekGE(ctx, c.stamp(i))).To(BeTrue())
+				Expect(it.Next(ctx, telem.Millisecond)).To(BeTrue())
+				Expect(it.Value().Get(cacheData).Len()).To(Equal(int64(1)))
+			}
+			c.expectCached(ctx, in, out)
+		},
+		Entry("from no range", 300, 100, []int{12_300}, []int{12_400}, []int{20_000}),
+		Entry("from no range after a failed seek",
+			300, 100, []int{-1, 0}, []int{60}, []int{20_000}),
+		Entry("to the range of the cursor", 1, 12*samplesPerBlock,
+			[]int{0, 5 * samplesPerBlock}, []int{60}, []int{5 * samplesPerBlock}),
+		// Domain 81 starts in block 0, and domain 82 starts in block 1.
+		Entry("to the range before",
+			300, 100, []int{8_200, 8_100}, []int{8_250}, []int{8_150}),
+		Entry("to the next range",
+			300, 100, []int{8_100, 8_200}, []int{8_150}, []int{8_250}),
+		Entry("two ranges away", 300, 100, []int{8_000, 8_200}, []int{8_250}, nil),
+		Entry("many ranges away", 300, 100, []int{1_000, 20_000}, []int{20_050}, nil),
+	)
 })

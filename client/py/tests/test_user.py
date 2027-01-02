@@ -81,10 +81,10 @@ class TestUserClient:
         """
         _, _, username, password = login_info
         admin = log_in(username, password)
-        user = create_user(admin, str(uuid()), "test", empty_role.key)
+        user = create_user(admin, str(uuid()), "synnax-password", empty_role.key)
         new_username = str(uuid())
         admin.users.change_username(user.key, new_username)
-        client = log_in(new_username, "test")
+        client = log_in(new_username, "synnax-password")
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
         admin.close()
@@ -98,7 +98,7 @@ class TestUserClient:
         admin = log_in(username, password)
         old_username = str(uuid())
         role = admin.access.roles.create(sy.Role(name=name))
-        user = create_user(admin, old_username, "test", role.key)
+        user = create_user(admin, old_username, "synnax-password", role.key)
         # a self-rename needs update on the user, as any rename does
         admin.access.policies.create(
             sy.Policy(
@@ -108,7 +108,7 @@ class TestUserClient:
                 role=role.key,
             )
         )
-        client = log_in(old_username, "test")
+        client = log_in(old_username, "synnax-password")
         new_username = str(uuid())
         client.users.change_username(user.key, new_username)
         [p] = client.auth.passwords.retrieve()
@@ -128,8 +128,8 @@ class TestUserClient:
     ) -> None:
         """Should refuse a username another user holds."""
         taken = str(uuid())
-        create_user(client, taken, "test", empty_role.key)
-        user = create_user(client, str(uuid()), "test", empty_role.key)
+        create_user(client, taken, "synnax-password", empty_role.key)
+        user = create_user(client, str(uuid()), "synnax-password", empty_role.key)
         with pytest.raises(sy.AuthError):
             client.users.change_username(user.key, taken)
 
@@ -146,6 +146,14 @@ class TestUserClient:
         client.users.rename(user.key, "Thomas Jefferson")
         retrieved = client.users.retrieve(key=user.key)
         assert retrieved.name == "Thomas Jefferson"
+
+    def test_set_disabled(self, client: sy.Synnax, new_user: sy.user.User) -> None:
+        """Should disable a user and enable them again."""
+        user = client.users.create(user=new_user)
+        client.users.set_disabled(user.key, True)
+        assert client.users.retrieve(key=user.key).disabled
+        client.users.set_disabled(user.key, False)
+        assert not client.users.retrieve(key=user.key).disabled
 
     def test_dispatch(self, client: sy.Synnax, new_user: sy.user.User) -> None:
         """Should apply actions to a user."""

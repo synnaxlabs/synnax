@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,28 +9,52 @@
 
 import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/ranger/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/color/v2"
 
 Key = v0.Key
 
-Base = v3.Base
+Base struct extends v3.Base {
+    name resource.Name {
+        @doc value           "is a human-readable name for the view."
+        @validate min_length 1
+    }
+}
 
 Type = v3.Type
 
 ChannelGrouping = v3.ChannelGrouping
+
+ChannelSort enum {
+    name    = "name" {
+        @doc value "puts the channels in order of name."
+    }
+    largest = "largest" {
+        @doc value "puts the channel with the most saved data first."
+    }
+
+    @doc value "is the order of the channels in a channel view."
+}
 
 RangeSort = v3.RangeSort
 
 RangeLayout = v3.RangeLayout
 
 StatusSort enum {
-    newest = "newest" {
+    severity = "severity" {
+        @doc value """
+            puts the most severe variant first: error, warning, loading, info, success,
+            then disabled. Statuses with the same variant are in order of name.
+        """
+    }
+    newest   = "newest" {
         @doc value "puts the status with the latest time first."
     }
-    oldest = "oldest" {
+    oldest   = "oldest" {
         @doc value "puts the status with the earliest time first."
     }
-    name   = "name" {
+    name     = "name" {
         @doc value "puts the statuses in order of name."
     }
 
@@ -39,8 +63,13 @@ StatusSort enum {
 
 View union on type Type extends v3.View {
     status {
-        sort StatusSort = newest {
+        sort StatusSort = severity {
             @doc value "is the order of the statuses."
+        }
+    }
+    channel {
+        sort ChannelSort = name {
+            @doc value "is the order of the channels, and of the groups that hold them."
         }
     }
 }

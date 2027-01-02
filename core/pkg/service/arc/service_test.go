@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -239,6 +239,7 @@ var _ = Describe("NewLSP", func() {
 		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 		client := &MockClient{}
 		server.SetClient(client)
+		StartRun(server.Run)
 
 		uri := uri.URI("file:///test.arc")
 		OpenArcDocument(server, ctx, uri, "func test() {\n\tx := test_lsp_channel\n}")
@@ -281,6 +282,7 @@ var _ = Describe("NewLSP", func() {
 		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 		client := &MockClient{}
 		server.SetClient(client)
+		StartRun(server.Run)
 		OpenArcDocument(
 			server,
 			ctx,
@@ -448,11 +450,11 @@ var _ = Describe("NewLSP", func() {
 				Name:   "lsp_automation_path",
 				Source: textSource("func f() {}"),
 			})
-			lib := directory.Directory{Name: "lsp_lib"}
+			lib := folder.Folder{Name: "lsp_lib"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
-				root := rootDirectory(ctx, tx).Key
-				if err := w.CreateDirectory(ctx, &lib, root); err != nil {
+				root := rootFolder(ctx, tx).Key
+				if err := w.CreateFolder(ctx, &lib, root); err != nil {
 					return err
 				}
 				for _, a := range []*arc.Arc{&listed, &hiddenModule, &graph, &automation} {
@@ -474,7 +476,7 @@ var _ = Describe("NewLSP", func() {
 					); err != nil {
 						return err
 					}
-					return w.DeleteDirectory(ctx, lib.Key)
+					return w.DeleteFolder(ctx, lib.Key)
 				})).To(Succeed())
 			})
 			server, _ := open(ctx, hide(hiddenModule.ResourceID()), "import lsp_")
@@ -805,7 +807,8 @@ var _ = Describe("Build", func() {
 			return tsk.Config["hash"]
 		}
 	}
-	// lockHeld reports whether a transaction holds the lock of the DB.
+	// lockHeld reports whether a transaction holds the lock of the DB. It waits for a
+	// snapshot, so a held lock makes it wait until ctx ends.
 	lockHeld := func(ctx context.Context) bool {
 		acquired := make(chan struct{})
 		go func() {
@@ -817,7 +820,7 @@ var _ = Describe("Build", func() {
 		select {
 		case <-acquired:
 			return false
-		case <-time.After(time.Second):
+		case <-ctx.Done():
 			return true
 		}
 	}
@@ -876,7 +879,7 @@ var _ = Describe("Build", func() {
 	) {
 		var locked, compiles atomic.Int32
 		s := openService(ctx, func(
-			ctx context.Context,
+			compileCtx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
 		) (arclang.Program, error) {
@@ -885,7 +888,7 @@ var _ = Describe("Build", func() {
 			}
 			// The count rises after the lock check, so locked is final once it does.
 			compiles.Add(1)
-			return compileText(ctx, a, root)
+			return compileText(compileCtx, a, root)
 		})
 		createTempChannel(ctx, "build_out")
 		a := createAutomation(ctx, s)
@@ -902,7 +905,7 @@ var _ = Describe("Build", func() {
 		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
 		Eventually(compiles.Load).Should(BeNumerically(">=", 2))
 		Expect(locked.Load()).To(BeZero())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should resync again when channels change during each compile", func(
 		ctx SpecContext,

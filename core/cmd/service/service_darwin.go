@@ -13,6 +13,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -22,12 +23,17 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
+	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
+	xos "github.com/synnaxlabs/x/os"
 )
 
 const (
@@ -35,14 +41,16 @@ const (
 	system = "macOS"
 )
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = ""
+// networksNote says what the setting networks does on Windows only.
+const networksNote = ""
 
 // firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
 // signed programs by default.
 func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
 	return nil
 }
+
+const moveExample = `synnax service move "/Volumes/Data/Synnax Core"`
 
 func core() macos.Host { return macos.System() }
 
@@ -60,7 +68,12 @@ func prepareConfig(_ io.Writer, path string) error {
 func tool() manager.Tool { return manager.System(core().Dir()) }
 
 // customize adds the commands that launchd runs.
-func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
+func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
+	installCmd.Flags().Bool(
+		flagCopyData,
+		false,
+		"Give the service a copy of the data folder. The old folder does not change",
+	)
 	group.AddCommand(&cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
@@ -69,13 +82,14 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
 			// launchd stops the Core with SIGTERM.
-			ctx, stop := signal.NotifyContext(
+			stopped, release := signal.NotifyContext(
 				c.Context(),
 				os.Interrupt,
 				syscall.SIGTERM,
 			)
-			defer stop()
-			return session.Run(ctx, session.Config{
+			defer release()
+			return session.Run(c.Context(), session.Config{
+				Stop:     stopped.Done(),
 				Path:     ConfigPath(),
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
@@ -105,15 +119,17 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 			if err != nil {
 				return err
 			}
-			return errors.Combine(core().Answer(conn, macos.Actions{
+			return errors.Combine(core().Answer(c.Context(), conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },
-				Set: func(setting, value string) error {
-					return changeSetting(c.Context(), io.Discard, setting, value)
+				Set: func(settings []string) error {
+					changes, err := setting.Parse(settings)
+					if err != nil {
+						return err
+					}
+					return changeSettings(c.Context(), io.Discard, changes)
 				},
-				Log:         recentLog,
-				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
@@ -154,6 +170,11 @@ func install(ctx context.Context, out io.Writer) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return errors.Wrap(err, "failed to resolve executable path")
 	}
+	if viper.GetBool(flagCopyData) {
+		if err = copyData(out); err != nil {
+			return err
+		}
+	}
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
@@ -170,8 +191,39 @@ func install(ctx context.Context, out io.Writer) error {
 	return installTool(ctx, out, tool())
 }
 
+// copyData copies the data folder in viper into the folder of the service, and gives
+// viper the copy. When the service has a config file, install keeps that file and its
+// data, and copyData only says so.
+func copyData(out io.Writer) error {
+	exists, err := xos.FileExists(ConfigPath())
+	if err != nil {
+		return err
+	}
+	if exists {
+		_, err = fmt.Fprintf(
+			out,
+			"Kept the settings and the data of the earlier install in %s.\n",
+			ConfigDir(),
+		)
+		return err
+	}
+	data, err := core().CopyData(viper.GetString(cmdstart.FlagData))
+	if err != nil {
+		return errors.Wrapf(
+			err,
+			"failed to use the settings in %s",
+			viper.ConfigFileUsed(),
+		)
+	}
+	viper.Set(cmdstart.FlagData, data)
+	return nil
+}
+
 func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
+		return err
+	}
+	if err := endMove(ctx); err != nil {
 		return err
 	}
 	return core().Uninstall(ctx, out, tool())
@@ -186,10 +238,20 @@ func start() error {
 	return core().Start()
 }
 
+// requestRestart makes the control job restart the Core, and waits until it serves
+// again.
+func requestRestart(context.Context, io.Writer) error { return core().RequestRestart() }
+
 // RequestResume makes the control job install the update that waits, unless something
 // records. It needs root, and it does not wait for the update, which goes on when this
 // process ends.
 func RequestResume() error { return core().RequestResume() }
+
+// startMove starts the process that does the move that waits.
+func startMove() error { return core().Detach(moveArgs...) }
+
+// resumeMove does the move that waits, in the process of startMove.
+func resumeMove(ctx context.Context) error { return move.Run(ctx, moveConfig()) }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.
@@ -216,7 +278,7 @@ func status() (StatusInfo, error) {
 	info := StatusInfo{
 		Installed:  installed,
 		State:      "Stopped",
-		configInfo: readConfigInfo(),
+		configInfo: readConfigInfo(ConfigPath()),
 	}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.
@@ -231,6 +293,9 @@ func status() (StatusInfo, error) {
 	case live:
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
+	}
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
+		return StatusInfo{}, err
 	}
 	if err = info.readState(core().StateDir()); err != nil {
 		return StatusInfo{}, err

@@ -20,10 +20,9 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aws_lc_rs::digest::{SHA256, digest};
+use openssl::hash::{MessageDigest, hash};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
@@ -32,6 +31,7 @@ use rustls::{
 use rustls_platform_verifier::Verifier;
 use tokio_rustls::TlsConnector;
 
+use crate::crypto::default_provider;
 use crate::tls_proxy;
 
 /// How long a Core has to send its certificate.
@@ -45,9 +45,10 @@ pub struct Fingerprint([u8; FINGERPRINT_LENGTH]);
 
 impl Fingerprint {
     fn of(certificate: &CertificateDer<'_>) -> Self {
-        let mut hash = [0; FINGERPRINT_LENGTH];
-        hash.copy_from_slice(digest(&SHA256, certificate).as_ref());
-        Self(hash)
+        let digest = hash(MessageDigest::sha256(), certificate).expect("OpenSSL has SHA-256");
+        let mut bytes = [0; FINGERPRINT_LENGTH];
+        bytes.copy_from_slice(&digest);
+        Self(bytes)
     }
 }
 
@@ -340,7 +341,7 @@ pub async fn inspect(host: &str, port: u16, accepted: Option<Fingerprint>) -> io
 pub(crate) mod testutil {
     use rcgen::{
         BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer,
-        KeyPair, date_time_ymd,
+        KeyPair, PKCS_ECDSA_P256_SHA256, SignatureAlgorithm, date_time_ymd,
     };
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
@@ -356,21 +357,41 @@ pub(crate) mod testutil {
     pub(crate) struct Authority {
         pub(crate) certificate: CertificateDer<'static>,
         issuer: Issuer<'static, KeyPair>,
+        algorithm: &'static SignatureAlgorithm,
     }
 
     impl Authority {
         pub(crate) fn new() -> Self {
-            let key = KeyPair::generate().unwrap();
-            let mut params = CertificateParams::default();
-            params.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
-            params
-                .distinguished_name
-                .push(DnType::CommonName, "Synnax spec CA");
+            Self::with(&PKCS_ECDSA_P256_SHA256)
+        }
+
+        /// Makes a CA that signs with the algorithm, for hosts with keys of the same one.
+        pub(crate) fn with(algorithm: &'static SignatureAlgorithm) -> Self {
+            let key = KeyPair::generate_for(algorithm).unwrap();
+            let params = Self::params();
             let certificate = params.self_signed(&key).unwrap().der().clone();
             Self {
                 certificate,
                 issuer: Issuer::new(params, key),
+                algorithm,
             }
+        }
+
+        fn params() -> CertificateParams {
+            let mut params = CertificateParams::default();
+            params.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
+            params.use_authority_key_identifier_extension = true;
+            params
+                .distinguished_name
+                .push(DnType::CommonName, "Synnax spec CA");
+            params
+        }
+
+        /// Signs the key of next, the CA that replaces this one.
+        pub(crate) fn cross_sign(&self, next: &Self) -> CertificateDer<'static> {
+            let params = Self::params();
+            let cross = params.signed_by(next.issuer.key(), &self.issuer).unwrap();
+            cross.der().clone()
         }
 
         pub(crate) fn fingerprint(&self) -> Fingerprint {
@@ -380,7 +401,7 @@ pub(crate) mod testutil {
         /// Signs a certificate for the hosts that is valid in the years between first
         /// and last. The identity sends the CA with it, as a Core does.
         pub(crate) fn sign_for(&self, hosts: &[&str], first: i32, last: i32) -> Identity {
-            let key = KeyPair::generate().unwrap();
+            let key = KeyPair::generate_for(self.algorithm).unwrap();
             let names: Vec<String> = hosts.iter().map(ToString::to_string).collect();
             let mut params = CertificateParams::new(names).unwrap();
             params.not_before = date_time_ymd(first, 1, 1);
@@ -406,9 +427,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use rustls::ServerConfig;
+    use rustls::crypto::aws_lc_rs;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio_rustls::TlsAcceptor;
+
+    use rcgen::{PKCS_ML_DSA_44, PKCS_ML_DSA_65, PKCS_ML_DSA_87};
 
     use super::testutil::{Authority, Identity};
     use super::*;
@@ -418,7 +442,7 @@ mod tests {
     /// Starts a server with the identity. Returns its port and the count of the
     /// handshakes that a client finished.
     async fn serve(Identity { chain, key }: Identity) -> (u16, Arc<AtomicUsize>) {
-        let config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        let config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
             .with_no_client_auth()
@@ -466,11 +490,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reads_the_ml_dsa_certificates_that_a_core_makes() {
+        for algorithm in [&PKCS_ML_DSA_44, &PKCS_ML_DSA_65, &PKCS_ML_DSA_87] {
+            let ca = Authority::with(algorithm);
+            let accepted = Some(ca.fingerprint());
+            assert_eq!(verdict(ca.sign(), accepted).await, Verdict::Trusted);
+        }
+    }
+
+    #[tokio::test]
     async fn says_that_the_ca_changed() {
         let accepted = Some(Authority::new().fingerprint());
         assert_eq!(
             verdict(Authority::new().sign(), accepted).await,
             Verdict::Changed
+        );
+    }
+
+    #[tokio::test]
+    async fn trusts_a_replaced_ca_that_the_accepted_one_signed() {
+        let (old, new) = (Authority::new(), Authority::new());
+        let identity = || {
+            let mut identity = new.sign();
+            identity.chain = vec![
+                identity.chain[0].clone(),
+                old.cross_sign(&new),
+                old.certificate.clone(),
+                new.certificate.clone(),
+            ];
+            identity
+        };
+        for accepted in [old.fingerprint(), new.fingerprint()] {
+            assert_eq!(verdict(identity(), Some(accepted)).await, Verdict::Trusted);
+        }
+        let ca = new.fingerprint().to_string();
+        assert_eq!(verdict(identity(), None).await, Verdict::Unknown { ca });
+    }
+
+    #[tokio::test]
+    async fn refuses_a_replaced_ca_that_the_accepted_one_did_not_sign() {
+        let (old, new) = (Authority::new(), Authority::new());
+        let mut identity = new.sign();
+        identity.chain.insert(1, old.certificate.clone());
+        let verdict = verdict(identity, Some(old.fingerprint())).await;
+        assert!(
+            matches!(verdict, Verdict::NoCa | Verdict::Invalid { .. }),
+            "{verdict:?}"
         );
     }
 

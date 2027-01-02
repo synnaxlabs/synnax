@@ -317,7 +317,7 @@ TEST(AcquisitionPipeline, ReopensWriterWithLastSetAuthorities) {
     ASSERT_TRUE(pipeline.stop());
     ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
     EXPECT_EQ(
-        factory->config.authorities,
+        factory->last_config().authorities,
         (std::vector<x::control::Authority>{100, 200})
     );
 }
@@ -339,7 +339,10 @@ TEST(AcquisitionPipeline, RestartOpensWriterWithConfiguredAuthorities) {
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
     ASSERT_TRUE(pipeline.stop());
-    EXPECT_EQ(factory->config.authorities, std::vector<x::control::Authority>{100});
+    EXPECT_EQ(
+        factory->last_config().authorities,
+        std::vector<x::control::Authority>{100}
+    );
 }
 
 /// @brief it should write a frame whose write failed to the reopened writer, so an
@@ -444,12 +447,12 @@ TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {
     ASSERT_EVENTUALLY_EQ(factory->writes->size(), 3);
     pipeline.stop();
     ASSERT_EQ(factory->writer_opens.load(), 2);
-    ASSERT_EQ(factory->config.channels, cfg.channels);
+    ASSERT_EQ(factory->last_config().channels, cfg.channels);
     const auto written = factory->writes->snapshot();
     ASSERT_EQ(written.size(), 3);
 
     synnax::framer::Codec codec(
-        factory->config.channels,
+        factory->last_config().channels,
         {x::telem::INT32_T,
          x::telem::TIMESTAMP_T,
          x::telem::INT32_T,
@@ -1342,7 +1345,7 @@ TEST(AcquisitionPipeline, ErrOnUnauthorizedDefaultsToTrue) {
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipe.stop());
-    ASSERT_TRUE(mock_factory->config.err_on_unauthorized);
+    ASSERT_TRUE(mock_factory->last_config().err_on_unauthorized);
 }
 
 /// @brief err_on_unauthorized should be set to false on the writer config when the
@@ -1364,7 +1367,7 @@ TEST(AcquisitionPipeline, ErrOnUnauthorizedCanBeDisabled) {
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipe.stop());
-    ASSERT_FALSE(mock_factory->config.err_on_unauthorized);
+    ASSERT_FALSE(mock_factory->last_config().err_on_unauthorized);
 }
 
 class NeverProducesSource final : public Source {
@@ -1398,7 +1401,7 @@ TEST(AcquisitionPipeline, OpensWriterBeforeFirstFrame) {
     ASSERT_EVENTUALLY_GE(source->reads().load(), 3);
     ASSERT_TRUE(pipe.stop());
     ASSERT_EQ(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
-    ASSERT_EQ(mock_factory->config.start, x::telem::Timestamp(0));
+    ASSERT_EQ(mock_factory->last_config().start, x::telem::Timestamp(0));
     ASSERT_EQ(writes->size(), 0);
 }
 
@@ -1856,7 +1859,13 @@ public:
     ) override {
         auto [writer, err] = this->client.open_writer(config, canceler);
         if (err) return {nullptr, err};
-        return {std::make_unique<SynnaxWriter>(std::move(writer)), x::errors::NIL};
+        return {
+            std::make_unique<SynnaxWriter>(
+                std::move(writer),
+                synnax::control::Client()
+            ),
+            x::errors::NIL
+        };
     }
 };
 

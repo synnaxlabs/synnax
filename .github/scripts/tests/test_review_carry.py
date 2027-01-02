@@ -9,9 +9,11 @@
 
 import json
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from review import Target, carry, render
 from review.__main__ import main
@@ -83,12 +85,16 @@ DISMISSAL = {
 }
 
 
+PASSED = check_run()["output"] | {"title": "Confidence Score: 5/5"}
+
+
 class FakeGH:
     """Serves pull request 7, whose bot reviewed OLD, and records each write. A write
     to check run 55 makes it the newest run of HEAD."""
 
     def __init__(self) -> None:
         self.edits = [summary_edit(OLD)]
+        self.body: str = self.edits[0]["diff"]
         self.threads: list[dict[str, Any]] = []
         self.runs = {OLD: [check_run()], HEAD: []}
         self.files = {OLD: [file()], HEAD: [file()]}
@@ -111,6 +117,8 @@ class FakeGH:
             if any("reviewThreads" in a for a in args):
                 return lines(self.threads)
             return lines(self.edits)
+        if path == f"repos/{REPO}/pulls/7":
+            return self.body + "\n"
         if path == f"repos/{REPO}/check-runs/55":
             return KEY + "\n"
         if path == f"repos/{REPO}/issues/7/comments":
@@ -162,12 +170,67 @@ class TestCarry:
         gh.runs[OLD] = [check_run(output=check_run()["output"] | {"text": listing})]
         gh.threads = [thread(DISMISSAL)]
         assert carry(TARGET, gh, key=KEY)
-        [carried, scored] = gh.writes
+        [carried, scored, edit] = gh.writes
         assert carried[2]["output"]["title"] == "Confidence Score: 4/5"
         assert scored[:2] == ("POST", f"repos/{REPO}/check-runs")
         assert scored[2]["head_sha"] == HEAD
         assert scored[2]["external_id"] == KEY
         assert scored[2]["output"]["title"] == "Confidence Score: 5/5"
+        assert f"<!-- sedosaur_passed:{HEAD} -->" in edit[2]["body"]
+
+    def test_should_edit_the_body_after_it_carries_a_5(self, gh: FakeGH) -> None:
+        gh.runs[OLD] = [check_run(output=PASSED)]
+        gh.body = gh.body.replace("Fixes A.", "Fixes B.")
+        assert carry(TARGET, gh, key=KEY)
+        [done, edit] = gh.writes
+        assert done[2]["output"]["title"] == "Confidence Score: 5/5"
+        assert edit[:2] == ("PATCH", f"repos/{REPO}/pulls/7")
+        assert edit[2]["body"] == (
+            f"Fixes B.\n<!-- sedosaur_comment -->\n[c](https://github.com/{REPO}/commit/"
+            f"{OLD})\n<!-- sedosaur_passed:{HEAD} -->\n<!-- /sedosaur_comment -->"
+        )
+
+    def test_should_let_the_workflow_edit_the_body(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        text = (root / "workflows" / "review.sedosaur.yaml").read_text()
+        steps = yaml.safe_load(text)["jobs"]["start"]["steps"]
+        [app] = [s for s in steps if s.get("id") == "app"]
+        assert app["with"]["permission-pull-requests"] == "write"
+
+    def test_should_replace_the_mark_of_an_older_head(self, gh: FakeGH) -> None:
+        gh.runs[OLD] = [check_run(output=PASSED)]
+        end = "<!-- /sedosaur_comment -->"
+        old = gh.body.replace(end, f"<!-- sedosaur_passed:{'c' * 40} -->\n{end}")
+        gh.body = gh.edits[0]["diff"] = old
+        assert carry(TARGET, gh, key=KEY)
+        body = gh.writes[-1][2]["body"]
+        assert body.count("sedosaur_passed") == 1
+        assert f"sedosaur_passed:{HEAD}" in body
+
+    def test_should_put_the_newest_summary_in_the_body(self, gh: FakeGH) -> None:
+        gh.runs[OLD] = [check_run(output=PASSED)]
+        gh.body = summary_edit("c" * 40)["diff"]
+        assert carry(TARGET, gh, key=KEY)
+        body = gh.writes[-1][2]["body"]
+        assert OLD in body
+        assert "c" * 40 not in body
+
+    def test_should_keep_the_review_when_the_body_cannot_be_edited(
+        self, gh: FakeGH, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        gh.runs[OLD] = [check_run(output=PASSED)]
+
+        def fail(*args: str, stdin: str | None = None) -> str:
+            if f"repos/{REPO}/pulls/7" in args:
+                raise subprocess.CalledProcessError(1, "gh")
+            return gh(*args, stdin=stdin)
+
+        assert carry(TARGET, fail, key=KEY)
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert err.startswith("::warning::Could not announce the score")
+        [done] = gh.writes
+        assert done[2]["output"]["title"] == "Confidence Score: 5/5"
 
     def test_should_keep_the_review_when_dismissals_cannot_be_read(
         self, gh: FakeGH, capsys: pytest.CaptureFixture[str]

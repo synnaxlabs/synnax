@@ -158,22 +158,6 @@ const serialProblem = (slave: Slave, onRack: Slave[]): string | null => {
   );
 };
 
-const toHolder = ({ key, name, identifier }: Slave): Device.Identifier.Holder => ({
-  key,
-  name,
-  identifier,
-  module: true,
-});
-
-/** @returns why the slave cannot start while another slave has its identifier. */
-const identifierProblem = (slave: Slave, onRack: Slave[]): string | null => {
-  const clash = Device.Identifier.findClash(slave, onRack.map(toHolder));
-  const other = onRack.find(({ key }) => key === clash?.key);
-  if (other == null) return null;
-  const [first, second] = inOrder(slave, other);
-  return Device.Identifier.clashProblem(toHolder(second), toHolder(first));
-};
-
 /** @returns why the slaves of the task cannot run on one bus, or null. */
 const mixedMastersProblem = (slaves: Slave[]): string | null =>
   unique.unique(slaves.map((s) => s.master)).length < 2
@@ -184,7 +168,7 @@ const mixedMastersProblem = (slaves: Slave[]): string | null =>
 const deviceProblem = (slave: Slave, onRack: Slave[]): string | null => {
   if (!Device.isConfigured(slave))
     return `${slave.name} is not configured. Configure it to start the task.`;
-  return serialProblem(slave, onRack) ?? identifierProblem(slave, onRack);
+  return serialProblem(slave, onRack);
 };
 
 /** The parts of the config of an EtherCAT task that its checks read. */
@@ -238,11 +222,11 @@ const problemsOf = (
 
 /**
  * Checks the channels of a task against their slaves as the user edits: one master for
- * every slave, no other slave with the serial number or identifier of a slave, a
- * configured slave for each channel, and for each enabled channel its entry and, on
- * inputs, the settings of the input it reads. A channel whose slave has not loaded is
- * not checked, so a deploy runs {@link checkSlaves} too. The deploy config schema
- * checks that each channel has a device and an entry.
+ * every slave, no other slave with the serial number of a slave, a configured slave for
+ * each channel, and for each enabled channel its entry and, on inputs, the settings of
+ * the input it reads. A channel whose slave has not loaded is not checked, so a deploy
+ * runs {@link checkSlaves} too. The deploy config schema checks that each channel has a
+ * device and an entry.
  * @param slaves - The slaves that the channels of the task use.
  * @param onRack - The slaves on the rack of the task.
  */

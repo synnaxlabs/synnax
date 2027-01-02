@@ -62,7 +62,7 @@
         margin-right: 0;
         border-right: none;
 
-        & ~ * {
+        & ~ :is(.console-view__strip, .console-view__create) {
             display: none;
         }
     }
@@ -113,6 +113,26 @@
     .console-view__chips {
         flex-basis: 100%;
         order: 1;
+    }
+}
+
+@container view-frame (width < 62rem) {
+    .console-view__sort {
+        min-width: 0;
+    }
+
+    .console-view__sort-trigger {
+        min-width: var(--pluto-height-medium);
+        padding: 0;
+
+        /* The label fills the trigger, so the icon centers itself in the label. */
+        & svg {
+            margin-inline: auto;
+        }
+    }
+
+    .console-view__sort-name {
+        display: none;
     }
 }
 

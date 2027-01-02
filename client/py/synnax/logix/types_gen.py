@@ -62,20 +62,23 @@ class BaseChannel(BaseModel):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from the task.
         tag: Is the name of the tag as Studio 5000 shows it: a controller tag, or
             Program:<name>.<tag> for a program tag. Members follow a dot, array indexes
             go in brackets, and a bit number comes last, as in Flags.4.
-        data_type: Is the data type of the channel that a deploy creates for the tag. A
-            channel that exists keeps its own.
+        data_type: Is the data type of the values of the entry. Absent takes the type of
+            the channel that the entry holds, or float32 for a new channel. With a
+            scale, a new channel is a float64.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
     tag: str = ""
-    data_type: DataType = "float32"
+    data_type: DataType | None = None
 
     @_override
     def __hash__(self) -> int:

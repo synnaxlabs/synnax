@@ -524,7 +524,7 @@ func (s *Service) retrieve(
 // of snap can see, in unit (channel.Retrieve.InUnit), or in every unit when unit is
 // nil.
 func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retrieve {
-	r := s.internal.NewRetrieve().AllowFolders(snap.Allowed)
+	r := s.internal.NewRetrieve().Allow(snap.Allowed)
 	if unit != nil {
 		r = r.InUnit(*unit)
 	}
@@ -693,7 +693,9 @@ func (s *Service) keysOf(
 			return nil, err
 		}
 		if !exists || !snap.Allowed(channel.ResourceID(l.key)) {
-			return nil, query.Newf(query.ErrNotFound, "%s does not exist", l.key)
+			return nil, query.Newf(
+				query.ErrNotFound, "channel %s does not exist", l.key,
+			)
 		}
 		keys = append(keys, l.key)
 	}
@@ -824,7 +826,8 @@ func matchesOther(w channel.Where) bool {
 	return len(w.And) > 0 || w.Not != nil || w.Leaseholder != nil ||
 		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
 		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
-		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0
+		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0 ||
+		len(w.Devices) > 0 || w.Global != nil
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in
@@ -897,6 +900,9 @@ func translateChannelsForward(
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+			Unit:        ch.UnitText(),
+			Units:       ch.Units,
+			UnitKey:     ch.Unit,
 		}
 	}
 	return translated
@@ -915,7 +921,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		if err = validateConcurrency(ch); err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
 		}
-		translated[i] = channel.Channel{
+		translated[i], err = channel.LabelUnit(channel.Channel{
 			RawKey:      key,
 			Name:        ch.Name,
 			DataType:    ch.DataType,
@@ -923,6 +929,9 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+		}, channel.UnlabeledUnit, ch.Unit)
+		if err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}
 	}
 	return translated, nil
@@ -974,6 +983,23 @@ func (s *Service) CountLimited(
 	CountLimitedRequest,
 ) (CountLimitedResponse, error) {
 	return CountLimitedResponse{Count: s.internal.CountLimited()}, nil
+}
+
+// CountWithin returns how many channels each group of the request holds, with the
+// channels of every group under it. It counts only what the subject can retrieve, so a
+// group that the subject cannot retrieve counts zero and the others still count.
+func (s *Service) CountWithin(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req CountWithinRequest,
+) (CountWithinResponse, error) {
+	counts, err := s.internal.CountWithin(
+		ctx,
+		snap.Snapshot,
+		snap.Allowed,
+		req.Within...,
+	)
+	return CountWithinResponse{Counts: counts}, err
 }
 
 type DeleteRequest struct {
@@ -1055,13 +1081,12 @@ func LookUpToAct(
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	subject := auth.GetSubject(ctx)
-	policies, err := rbacSvc.NewEnforcer(snap).Policies(ctx, subject)
+	rights, err := rbacSvc.NewEnforcer(snap).Rights(ctx, auth.GetSubject(ctx))
 	if err != nil {
 		return nil, err
 	}
-	retrieve := rbac.Allows(subject, policies, access.ActionRetrieve)
-	act := rbac.Allows(subject, policies, action)
+	retrieve := rights.Allowed(access.ActionRetrieve)
+	act := rights.Allowed(action)
 	allowed := func(id resource.ID) bool {
 		if retrieve(id) {
 			return true
@@ -1124,27 +1149,41 @@ func (s *Service) PrepareDispatch(
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionUpdate,
-			Objects: []resource.ID{channel.ResourceID(req.Key)},
-		})
+		return s.enforceUpdate(ctx, snap, req.Key)
 	}); err != nil {
 		return nil, err
 	}
 	return s.tree.PrepareDispatch(ctx, req.Key, req.Actions...)
 }
 
+// enforceUpdate returns an error that wraps access.ErrDenied when the policies in snap
+// do not let the subject update the channel with key.
+func (s *Service) enforceUpdate(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key channel.Key,
+) error {
+	return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: auth.GetSubject(ctx),
+		Action:  access.ActionUpdate,
+		Objects: []resource.ID{channel.ResourceID(key)},
+	})
+}
+
 // Dispatch applies the action sequence to the target channel atomically. When it
 // changes a channel's path, it edits the Arc and calculation text that names the old
 // path, and heals the tombstone at each new path with the defaults. Subscribers to the
 // channel action channel receive the sequence after the transaction commits. Only the
-// calculation API edits the expression and the operations of a calculation.
+// calculation API edits the expression and the operations of a calculation. Dispatch
+// returns the access error of PrepareDispatch before it reads the channel.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
+	if err := s.enforceUpdate(ctx, tx, req.Key); err != nil {
+		return DispatchResponse{}, err
+	}
 	return s.DispatchPrepared(ctx, tx, req, nil)
 }
 

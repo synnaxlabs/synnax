@@ -11,10 +11,13 @@ package http_test
 
 import (
 	"context"
+	"encoding/json/v2"
+	"os"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
@@ -70,19 +73,19 @@ func readMessage(m icd.Message, bindings ...map[string]any) map[string]any {
 	return map[string]any{"message": m.Key, "bindings": list}
 }
 
-// httpMessage returns a message of an ICD that sends an HTTP request of method to path
-// with no body, and names replies as its replies.
-func httpMessage(method xhttp.Method, path string, replies ...icd.Message) icd.Message {
+// httpMessage returns a message of an ICD that sends a GET request to path, and names
+// replies as its replies.
+func httpMessage(path string, replies ...icd.Message) icd.Message {
 	keys := make([]icd.MessageKey, len(replies))
 	for i, r := range replies {
 		keys[i] = r.Key
 	}
 	return icd.Message{
 		Key:     uuid.New(),
-		Name:    string(method) + " " + path,
+		Name:    "GET " + path,
 		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
 		Replies: keys,
-		HTTP:    &icd.HTTPRequest{Method: method, Path: path},
+		HTTP:    &icd.HTTPRequest{Method: xhttp.MethodGet, Path: path},
 	}
 }
 
@@ -146,6 +149,38 @@ func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
 	})).To(Succeed())
 }
 
+// requestVectorsPath holds the HTTP requests that the Driver and the Console also fill.
+const requestVectorsPath = "../../../testdata/httprequest/vectors.json"
+
+// requestCase is one request of requestVectorsPath: its path, its parameters, and the
+// path that it sends.
+type requestCase struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Parameters []struct {
+		Name     string                    `json:"name"`
+		Location icd.HTTPParameterLocation `json:"location"`
+		Value    *string                   `json:"value"`
+		Default  *string                   `json:"default"`
+	} `json:"parameters"`
+	Expected struct {
+		Path string `json:"path"`
+	} `json:"expected"`
+}
+
+// requestEntries returns an entry for each case of requestVectorsPath.
+func requestEntries() []TableEntry {
+	GinkgoHelper()
+	var vectors struct {
+		Cases []requestCase `json:"cases"`
+	}
+	Expect(json.Unmarshal(MustSucceed(os.ReadFile(requestVectorsPath)), &vectors)).
+		To(Succeed())
+	return lo.Map(vectors.Cases, func(c requestCase, _ int) TableEntry {
+		return Entry(c.Name, c)
+	})
+}
+
 var _ = Describe("Read config", func() {
 	var (
 		svc   *http.Service
@@ -154,9 +189,10 @@ var _ = Describe("Read config", func() {
 	BeforeEach(func(ctx SpecContext) {
 		svc = openService(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statusSvc,
-			Stores: svc.Stores(),
+			DB:      db,
+			Channel: channelSvc,
+			Status:  statusSvc,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -179,7 +215,7 @@ var _ = Describe("Read config", func() {
 		)
 		other := jsonMessage("Other", jsonField("v", "/v", icd.FloatJSONField{}))
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{
-			httpMessage(xhttp.MethodGet, path, m), m, other,
+			httpMessage(path, m), m, other,
 		}}
 		createICD(ctx, &ic)
 		idx := createChannel(ctx, telem.TimestampT)
@@ -297,7 +333,8 @@ var _ = Describe("Read config", func() {
 				readMessage(f.m, binding(f.m, 1, f.value)),
 			}
 		}, "endpoints.1.messages.0.bindings.0.channel",
-			"is also written by endpoints.0.messages.0.bindings.0.channel"),
+			"Two entries for field temp of message Status (endpoint GET /values) use "+
+				"channel "),
 	)
 
 	DescribeTable("Should reject an endpoint with a request or replies but no ICD",
@@ -513,7 +550,7 @@ var _ = Describe("Read config", func() {
 				Location: icd.HTTPParameterLocationPath,
 			}
 			m := jsonMessage("Reading", jsonField("v", "/v", icd.FloatJSONField{}))
-			request := httpMessage(xhttp.MethodGet, "/units/{unit}/readings", m)
+			request := httpMessage("/units/{unit}/readings", m)
 			request.HTTP.Parameters = []icd.HTTPParameter{unit}
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
 			createICD(ctx, &ic)
@@ -554,6 +591,60 @@ var _ = Describe("Read config", func() {
 			"endpoint GET /units/3/readings: the ICD Plant does not have the message"),
 		Entry("unit 7", 1, "endpoints.1.messages.0.message: "+
 			"endpoint GET /units/7/readings: the ICD Plant does not have the message"),
+	)
+
+	DescribeTable(
+		"Should fill the path that it names an endpoint by as the Driver and "+
+			"the Console fill it",
+		func(ctx SpecContext, c requestCase) {
+			m := jsonMessage("Reading", jsonField("v", "/v", icd.FloatJSONField{}))
+			request := httpMessage(c.Path, m)
+			var bindings []any
+			for _, p := range c.Parameters {
+				param := icd.HTTPParameter{
+					Key:      uuid.New(),
+					Name:     p.Name,
+					Location: p.Location,
+					Default:  p.Default,
+				}
+				request.HTTP.Parameters = append(request.HTTP.Parameters, param)
+				if p.Value != nil {
+					bindings = append(bindings, map[string]any{
+						"type":  "value",
+						"field": param.Key,
+						"value": map[string]any{"type": "string", "value": *p.Value},
+					})
+				}
+			}
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
+			createICD(ctx, &ic)
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ch := createChannel(ctx, telem.Float64T)
+			name := "endpoint GET " + c.Expected.Path
+			if c.Expected.Path == "" {
+				name = "new GET endpoint"
+			}
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{map[string]any{
+					"key": uuid.New().String(),
+					"icd": ic.Key,
+					"request": map[string]any{
+						"message": request.Key, "bindings": bindings,
+					},
+					"messages": []any{readMessage(lacked, binding(lacked, 0, ch))},
+				}}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"messages.0.message: "+name+": the ICD Plant does not have the message",
+				)),
+			))
+		},
+		requestEntries(),
 	)
 
 	Describe("A save after an ICD edit removes the message of an endpoint", func() {
@@ -631,7 +722,7 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should not change when the data type of a channel the task binds changes",
+		It("Should change when the data type of a channel the task binds changes",
 			func(ctx SpecContext) {
 				before := hash(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -645,7 +736,7 @@ var _ = Describe("Read config", func() {
 					)
 					return err
 				})).To(Succeed())
-				Expect(hash(ctx)).To(Equal(before))
+				Expect(hash(ctx)).ToNot(Equal(before))
 			},
 		)
 

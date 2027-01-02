@@ -105,8 +105,10 @@ protected:
 
     /// @brief expects a Pipeline of cfg to start past the start timeout of the engine
     /// while another Pipeline of cfg brings the slaves to OP.
-    template<typename Pipeline, typename Config>
-    void expect_start_behind_another_start(const x::json::json &cfg) {
+    /// @param args are passed to the constructor of each Pipeline after its config.
+    template<typename Pipeline, typename Config, typename... Args>
+    void
+    expect_start_behind_another_start(const x::json::json &cfg, const Args &...args) {
         engine::Config engine_cfg;
         engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
         this->engine = std::make_shared<engine::Engine>(
@@ -118,7 +120,11 @@ protected:
             auto parser = x::json::Parser(cfg);
             Config task_cfg(this->client, parser);
             EXPECT_NIL(parser.error());
-            return std::make_unique<Pipeline>(this->engine, std::move(task_cfg));
+            return std::make_unique<Pipeline>(
+                this->engine,
+                std::move(task_cfg),
+                args...
+            );
         };
         const auto first = create();
         const auto second = create();

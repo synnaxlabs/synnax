@@ -22,9 +22,11 @@ from synnax import (
     group as group_,
     project as project_,
     ranger,
+    resource,
+    text,
 )
 from synnax.resource import ID
-from x import filter, spatial, text
+from x import filter, handle as handle_, spatial
 from x.filter import shorthand
 
 Y_AXIS_KEY_Y1: Literal["y1"] = "y1"
@@ -91,11 +93,19 @@ class Title(BaseModel):
     """Is the plot title configuration.
 
     Attributes:
-        level: Is the typography level of the title text.
+        text_style: Is the size and weight of the title text.
+        text_color: Is the color of the title text, a named color or a fixed color.
+            Absent uses the color of the text style, or else the text color of the
+            theme.
         visible: Is whether the title is shown above the plot.
     """
 
-    level: text.Level = "h4"
+    text_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("d0db7361-03b0-458d-9949-a09db6eee12a")
+        )
+    )
+    text_color: color_.Ref | None = None
     visible: bool = False
 
 
@@ -194,7 +204,7 @@ class Line(BaseModel):
 
 
 class Rule(BaseModel):
-    """Is a horizontal or vertical annotation line drawn over the plot.
+    """Is a horizontal or vertical line drawn over the plot.
 
     Attributes:
         key: Is the unique rule identifier within the line plot.
@@ -262,6 +272,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         groups: Matches the line plots in any of the given groups.
         grouped: Matches the line plots in a group, or in no group when false.
         projects: Matches the line plots in any of the given projects.
@@ -273,6 +284,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
@@ -292,6 +304,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
@@ -310,7 +323,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class YAxis(BaseModel):
@@ -320,21 +333,32 @@ class YAxis(BaseModel):
         key: Identifies which of the four y-axes this configuration applies to.
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
-        label_level: Is the typography level of the label.
+        label_style: Is the size and weight of the label.
+        label_color: Is the color of the label, a named color or a fixed color. Absent
+            uses the color of the text style, or else the text color of the theme.
         bounds: Is the value-space window of the axis. Absent while both edges are auto.
             An edge whose matching entry in manual_bounds is false is overwritten
             locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
+        units: Is the unit that the axis draws in, such as psi. The bounds of the axis
+            and the positions of its rules are in it. Empty follows the first channel of
+            the axis.
     """
 
     key: YAxisKey
     label: str = ""
     label_direction: spatial.Direction = "y"
-    label_level: text.Level = "small"
+    label_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    label_color: color_.Ref | None = None
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
-    tick_spacing: float = 75
+    tick_spacing: float = Field(default=75, ge=15, allow_inf_nan=False)
+    units: str = ""
 
 
 class XAxis(BaseModel):
@@ -344,22 +368,33 @@ class XAxis(BaseModel):
         key: Identifies the x-axis.
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
-        label_level: Is the typography level of the label.
+        label_style: Is the size and weight of the label.
+        label_color: Is the color of the label, a named color or a fixed color. Absent
+            uses the color of the text style, or else the text color of the theme.
         bounds: Is the value-space window of the axis. Absent while both edges are auto.
             An edge whose matching entry in manual_bounds is false is overwritten
             locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
+        units: Is the unit that the axis draws in, such as psi. The bounds of the axis
+            and the positions of its rules are in it. Empty follows the first channel of
+            the axis.
         kind: Is what the axis plots against.
     """
 
     key: XAxisKey
     label: str = ""
     label_direction: spatial.Direction = "x"
-    label_level: text.Level = "small"
+    label_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    label_color: color_.Ref | None = None
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
-    tick_spacing: float = 75
+    tick_spacing: float = Field(default=75, ge=50, allow_inf_nan=False)
+    units: str = ""
     kind: XAxisKind = Field(default_factory=lambda: TimeXAxisKind(type="time"))
 
 
@@ -408,6 +443,8 @@ class LinePlot(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this line plot.
+        handle: Names the line plot in files, links, and scripts. It is unique in its
+            folder.
         name: Is a human-readable name for the line plot.
         title: Is the plot title configuration.
         legend: Is the plot legend configuration.
@@ -417,13 +454,16 @@ class LinePlot(BaseModel):
         axes: Bundles per-axis configuration.
         lines: Holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
-        rules: Holds annotation rules drawn over the plot.
+        rules: Holds the rules drawn over the plot.
         group: Is the group the line plot sits in, if any.
         project: Is the project that holds the line plot.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
     title: Title = Field(default_factory=lambda: Title())
     legend: Legend = Field(default_factory=lambda: Legend())
     channels: Channels = Field(default_factory=lambda: Channels())

@@ -18,12 +18,8 @@ import (
 )
 
 // Read returns the last 10 MB of the log file at path as text, one entry in each line,
-// oldest first. It returns an error when path is empty, because the Core then writes no
-// log file, and when the log holds no entry.
+// oldest first. It returns an error when the log holds no entry, or when path is empty.
 func Read(path string) ([]byte, error) {
-	if path == "" {
-		return nil, errors.New("the config file of the Core names no log file")
-	}
 	log, err := installation.ReadLog(path, installation.MaxLogCopy)
 	if err != nil {
 		return nil, err

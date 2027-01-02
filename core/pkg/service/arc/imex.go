@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,12 +18,15 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -46,20 +49,32 @@ func (*Service) Match(body map[string]any) bool {
 func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
-func (*Service) Format(string) imex.Format {
-	return imex.Format{
-		Type:    resource.TypeArc,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		Text:    textFile,
+func (*Service) Format(typ string) imex.Format {
+	f := imex.Format{
+		Type:       resource.TypeArc,
+		Version:    versions.Latest,
+		Definition: versions.DefinitionOf(typ),
+		Absent: []string{
+			"folder", "reads", "writes", channelversions.UnitsField,
+		},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
+		Text:  textFile,
 	}
+	if typ != versions.FileType(TypeModule) {
+		f.Added[taskField] = taskSchema()
+	}
+	return f
 }
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. The file
-// of an Arc with a task holds the settings of the task. Export returns
-// query.ErrNotFound if no Arc has id.Key.
+// names the unit that the Arc reads each of its channels in, and the file of an Arc
+// with a task holds the settings of the task. Export returns query.ErrNotFound if no
+// Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -76,11 +91,16 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	settings, err := s.settingsOf(ctx, snap, key)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return s.envelopeOf(a, settings)
+	return s.envelopeOf(a, units, settings)
 }
 
 // Lift implements imex.Importer. The text of a file at versions.Latest stays as it is.
@@ -100,16 +120,21 @@ func (s *Service) Lift(
 		b.Source.Variant = withDocument(src)
 	}
 	a.SetBase(b)
-	return s.envelopeOf(a, fields.Task)
+	s.prepareExport(&a)
+	return s.envelopeOf(a, fields.units, fields.Task)
 }
 
-// envelopeOf serializes a, whose task has settings, or nil for an Arc with no task.
-func (s *Service) envelopeOf(a Arc, settings *taskSettings) (imex.Envelope, error) {
-	s.prepareExport(&a)
+// envelopeOf serializes a, which prepareExport changed, and the units of its channels.
+// Its task has settings, or nil for an Arc with no task.
+func (s *Service) envelopeOf(
+	a Arc,
+	units []channelversions.FileUnit,
+	settings *taskSettings,
+) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err := env.Encode(a); err != nil {
+	if err := env.Encode(v5.File{Arc: a, Units: units}); err != nil {
 		return imex.Envelope{}, err
 	}
 	if settings != nil {
@@ -129,22 +154,26 @@ type RetiredIndexes struct {
 	Convert func(ctx context.Context, a *Arc) error
 }
 
-// Decode decodes env into an Arc that its Write persists. The key on the wire is
-// discarded so every import mints a new resource. Each channel input of a graph node
-// decodes with the envelope's decode options, so a path in the file reads as the key
-// of its channel. An unknown envelope version is a path-scoped validation error.
+// Decode decodes env into an Arc that its Write persists. The key and the handle on the
+// wire are discarded so every import mints a new resource. Each channel input of a
+// graph node decodes with the envelope's decode options, so a path in the file reads as
+// the key of its channel. An unknown envelope version is a path-scoped validation
+// error.
 //
 // The Write puts the Arc of a file of a tree in the project and the directory of opts,
 // or changes the Arc opts.Record, and gives the Arc the task of the file. A file older
 // than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
-// From any other file, it makes a new global Arc in the root directory, with no task.
+// From any other file, it makes a new global Arc in the root folder, with no task.
+//
+// An Arc reads a channel that the file names no unit for in its first unit. The Arc
+// opts.Record keeps the unit that it has.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
 		return nil, err
 	}
 	b := a.Base()
-	b.Project = nil
+	b.Handle, b.Project = "", nil
 	a.SetBase(b)
 	return func(
 		ctx context.Context,
@@ -166,28 +195,45 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		if opts.Tree {
-			id, err := s.writeOldTree(ctx, tx, a, opts)
-			if err != nil {
-				return resource.ID{}, err
-			}
-			b := a.Base()
-			if b.Key, err = resource.ParseUUIDKey(id); err != nil {
-				return resource.ID{}, err
-			}
-			a.SetBase(b)
-		} else if err := s.NewWriter(tx).Create(ctx, &a); err != nil {
+		key, err := s.writeAlone(ctx, tx, a, fields.units, opts)
+		if err != nil {
 			return resource.ID{}, err
 		}
 		if len(reads) > 0 || len(writes) > 0 {
-			if err := s.NewWriter(tx).storeKeys(
-				ctx, a.Base().Key, reads, writes,
-			); err != nil {
+			if err := s.NewWriter(tx).storeKeys(ctx, key, reads, writes); err != nil {
 				return resource.ID{}, err
 			}
 		}
-		return a.ResourceID(), nil
+		return ResourceID(key), nil
 	}, nil
+}
+
+// writeAlone writes a, the Arc of a file that is not a file of a tree at a version of
+// trees, and returns its key. units are the units of the file.
+func (s *Service) writeAlone(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	units []channelversions.FileUnit,
+	opts imex.ImportOptions,
+) (Key, error) {
+	if opts.Tree {
+		id, err := s.writeOldTree(ctx, tx, a, opts)
+		if err != nil {
+			return Key{}, err
+		}
+		return resource.ParseUUIDKey(id)
+	}
+	b := a.Base()
+	var err error
+	if b.Units, err = s.unitsOfFile(ctx, tx, a, units, nil); err != nil {
+		return Key{}, err
+	}
+	a.SetBase(b)
+	if err = s.NewWriter(tx).Create(ctx, &a); err != nil {
+		return Key{}, err
+	}
+	return a.Base().Key, nil
 }
 
 // convertOld changes a, the Arc of a file older than versions.PathVersion, so that its
@@ -233,7 +279,8 @@ func (s *Service) decodeFile(
 	if err = fields.validate(a.Type()); err != nil {
 		return Arc{}, treeFields{}, err
 	}
-	return a, fields, nil
+	fields.units, err = versions.DecodeUnits(env)
+	return a, fields, err
 }
 
 // writePaths writes, in each text of a, the path of each global channel of tx in a
@@ -258,7 +305,7 @@ func (s *Service) writePaths(
 		return c.Project == nil
 	})
 	channels := slices.Concat(live, retired)
-	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
+	if err = s.upgradeText(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err
 	}
 	renames, err := channel.ImportRename(ctx, tx, channels)
@@ -300,10 +347,10 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
-// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
-// second reading.
-func (s *Service) quoteDashes(
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
+// name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
+// status for each name that it kept or that has a second reading.
+func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
@@ -318,17 +365,12 @@ func (s *Service) quoteDashes(
 	if err != nil {
 		return err
 	}
-	b := a.Base()
-	ambient := standardSymbols()
-	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
-	if err != nil {
-		return err
-	}
-	note := func(src channelv1.Source, res channelv1.Result) error {
+	name, ambient := a.Base().Name, standardSymbols()
+	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
-			message, description := site.Report(b.Name)
+			message, description := site.Report(name)
 			st := status.Status[any]{
-				Name:        b.Name,
+				Name:        name,
 				Variant:     status.VariantWarning,
 				Message:     message,
 				Description: description,
@@ -339,7 +381,22 @@ func (s *Service) quoteDashes(
 		}
 		return nil
 	}
-	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, note); err != nil {
+	structName, err := channelv1.StructName(tx)
+	if err != nil {
+		return err
+	}
+	structs := channelv1.NewFileStructs(
+		renames, ambient, Texts(a.Type(), a.Base().Source), structName,
+	)
+	if _, err = NameStructs(ctx, structs, a, report); err != nil {
+		return err
+	}
+	b := a.Base()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
+	}
+	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
 		return err
 	}
 	a.SetBase(b)

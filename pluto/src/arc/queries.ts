@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type rack, status, task } from "@synnaxlabs/client";
+import { arc, type rack, resource, status, task } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { describeFailure } from "@/arc/describeFailure";
 import { Scope } from "@/arc/scope";
+import { Channel } from "@/channel";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Task } from "@/task";
@@ -98,38 +100,32 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 export const useType = Scope.bindHook(createSelector(({ type }) => type));
 
-export const useDirectory = Scope.bindHook(
-  createSelector(({ directory }) => directory),
-);
+/** Whether the Arc in scope ignores the unit of a channel. */
+export const useIgnoresUnits = Scope.bindHook(createSelector(arc.ignoresUnits));
+
+export const useUnits = Scope.bindHook(createSelector(({ units }) => units));
+
+export const useFolder = Scope.bindHook(createSelector(({ folder }) => folder));
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   name: PLURAL_RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
-    await client.arcs.delete(data, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
+    await describeFailure(() =>
+      client.arcs.delete(data, {
+        onOptimistic: async () => await onOptimisticComplete(data),
+      }),
+    );
     return data;
   },
 });
 
-export const formSchema = z
-  .object({
-    key: arc.keyZ.optional(),
-    name: z.string().min(1, "Name is required"),
-    mode: arc.modeZ,
-    type: arc.typeZ,
-  })
-  .superRefine(({ name, type }, ctx) => {
-    if (type !== "module" || name === "") return;
-    const res = arc.identifierZ.safeParse(name);
-    if (!res.success)
-      ctx.addIssue({
-        code: "custom",
-        path: ["name"],
-        message: res.error.issues[0].message,
-      });
-  });
+export const formSchema = z.object({
+  key: arc.keyZ.optional(),
+  name: resource.nameZ,
+  mode: arc.modeZ,
+  type: arc.typeZ,
+});
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -147,7 +143,9 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   initialValues: ZERO_FORM_VALUES,
   update: async ({ client, value, set }) => {
     const { mode, ...rest } = value();
-    const res = await client.arcs.create({ ...rest, source: { mode } });
+    const res = await describeFailure(() =>
+      client.arcs.create({ ...rest, source: { mode } }),
+    );
     set(formPath.key, res.key);
   },
 });
@@ -158,9 +156,11 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, arc.Arc>
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
-    await client.arcs.create(data, {
-      onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
-    }),
+    await describeFailure(() =>
+      client.arcs.create(data, {
+        onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
+      }),
+    ),
 });
 
 export interface RenameParams extends Pick<arc.Arc, "key" | "name"> {}
@@ -170,7 +170,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await client.arcs.rename(key, name);
+    await describeFailure(() => client.arcs.rename(key, name));
     return data;
   },
 });
@@ -275,6 +275,24 @@ const { useResult: useResultChanges } = Flux.createRetrieve<
  */
 export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
   useResultChanges(query).data ?? [];
+
+/** An Arc that starts to use the units of its channels, or an edit of a channel. */
+export type AffectedProgramsQuery = { arc: arc.Key } | { channel: Channel.EditParams };
+
+/** The programs that a change affects. Reads nothing while the query is null. */
+export const {
+  useResult: useResultAffectedPrograms,
+  /** Discards an answer, so that the next read of its query asks the Core again. */
+  useInvalidate: useInvalidateAffectedPrograms,
+} = Flux.createRetrieve<AffectedProgramsQuery, arc.AffectedPrograms>({
+  name: "Affected programs",
+  retrieve: async ({ client, query }) =>
+    await client.arcs.retrieveAffectedPrograms(
+      "arc" in query
+        ? query
+        : { channel: query.channel.key, actions: Channel.editActions(query.channel) },
+    ),
+});
 
 const notDeployed = (name: string) =>
   status.create({ name, variant: "disabled", message: "Task not deployed" });

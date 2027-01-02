@@ -11,18 +11,27 @@
 
 #pragma once
 
+#include <string>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <cmath>
 #include <cstdint>
-#include <string>
-#include <unordered_map>
 #include <vector>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ni/chassis/json.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/json.gen.h"
 #include "x/cpp/telem/rate.h"
@@ -32,8 +41,9 @@ namespace synnax::ni::device {
 inline Device Device::parse(x::json::Parser parser) {
     Device result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .serial = parser.field<std::optional<std::string>>("serial"),
         .resource_name = parser.required_field<std::string>("resource_name"),
         .alias = parser.field<std::string>("alias", ""),
@@ -41,32 +51,19 @@ inline Device Device::parse(x::json::Parser parser) {
         .chassis = parser.field<std::optional<::synnax::ni::chassis::Key>>("chassis"),
         .hardware = parser.field<std::optional<Hardware>>("hardware"),
         .identifier = parser.field<std::optional<std::string>>("identifier"),
-        .analog_input = parser.field<AnalogInputPorts>(
-            "analog_input",
-            AnalogInputPorts{}
-        ),
-        .analog_output = parser.field<
-            std::unordered_map<std::uint16_t, AnalogOutputChannels>>(
-            "analog_output",
-            std::unordered_map<std::uint16_t, AnalogOutputChannels>{}
-        ),
-        .counter_input = parser.field<
-            std::unordered_map<std::uint16_t, CounterInputChannels>>(
-            "counter_input",
-            std::unordered_map<std::uint16_t, CounterInputChannels>{}
-        ),
-        .digital_input = parser.field<
-            std::unordered_map<std::uint16_t, DigitalInputChannels>>(
-            "digital_input",
-            std::unordered_map<std::uint16_t, DigitalInputChannels>{}
-        ),
-        .digital_output = parser.field<
-            std::unordered_map<std::uint16_t, DigitalOutputChannels>>(
-            "digital_output",
-            std::unordered_map<std::uint16_t, DigitalOutputChannels>{}
-        ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     if (result.serial.has_value() && !parser.field_has_err("serial") &&
         result.serial->empty())
         parser.field_err("serial", "This field is required");
@@ -76,6 +73,7 @@ inline Device Device::parse(x::json::Parser parser) {
 inline x::json::json Device::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["rack"] = this->rack;
     j["name"] = this->name;
     if (this->serial.has_value()) j["serial"] = *this->serial;
@@ -85,31 +83,6 @@ inline x::json::json Device::to_json() const {
     if (this->chassis.has_value()) j["chassis"] = this->chassis->to_json();
     if (this->hardware.has_value()) j["hardware"] = this->hardware->to_json();
     if (this->identifier.has_value()) j["identifier"] = *this->identifier;
-    j["analog_input"] = this->analog_input.to_json();
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->analog_output)
-            obj[std::to_string(key)] = item.to_json();
-        j["analog_output"] = obj;
-    }
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->counter_input)
-            obj[std::to_string(key)] = item.to_json();
-        j["counter_input"] = obj;
-    }
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_input)
-            obj[std::to_string(key)] = item.to_json();
-        j["digital_input"] = obj;
-    }
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_output)
-            obj[std::to_string(key)] = item.to_json();
-        j["digital_output"] = obj;
-    }
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -120,6 +93,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .serial = parser.field<std::optional<::x::filter::String>>("serial"),
         .resource_name = parser.field<std::optional<::x::filter::String>>(
@@ -141,6 +115,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->serial.has_value()) j["serial"] = this->serial->to_json();
     if (this->resource_name.has_value())
@@ -149,98 +124,6 @@ inline x::json::json Where::to_json() const {
     if (this->model.has_value()) j["model"] = this->model->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     if (this->chassis.has_value()) j["chassis"] = this->chassis->to_json();
-    return j;
-}
-
-inline AnalogInputPorts AnalogInputPorts::parse(x::json::Parser parser) {
-    return AnalogInputPorts{
-        .temperature = parser.field<std::optional<::synnax::channel::Key>>(
-            "temperature"
-        ),
-        .channels = parser.field<
-            std::unordered_map<std::uint16_t, ::synnax::channel::Key>>(
-            "channels",
-            std::unordered_map<std::uint16_t, ::synnax::channel::Key>{}
-        ),
-    };
-}
-
-inline x::json::json AnalogInputPorts::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->temperature.has_value()) j["temperature"] = *this->temperature;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->channels)
-            obj[std::to_string(key)] = item;
-        j["channels"] = obj;
-    }
-    return j;
-}
-
-inline AnalogOutputChannels AnalogOutputChannels::parse(x::json::Parser parser) {
-    return AnalogOutputChannels{
-        .command = parser.field<std::optional<::synnax::channel::Key>>("command"),
-        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
-    };
-}
-
-inline x::json::json AnalogOutputChannels::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->command.has_value()) j["command"] = *this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
-    return j;
-}
-
-inline CounterInputChannels CounterInputChannels::parse(x::json::Parser parser) {
-    return CounterInputChannels{
-        .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
-    };
-}
-
-inline x::json::json CounterInputChannels::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->channel.has_value()) j["channel"] = *this->channel;
-    return j;
-}
-
-inline DigitalInputChannels DigitalInputChannels::parse(x::json::Parser parser) {
-    return DigitalInputChannels{
-        .lines = parser.field<std::unordered_map<std::uint8_t, ::synnax::channel::Key>>(
-            "lines",
-            std::unordered_map<std::uint8_t, ::synnax::channel::Key>{}
-        ),
-    };
-}
-
-inline x::json::json DigitalInputChannels::to_json() const {
-    x::json::json j = x::json::json::object();
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->lines)
-            obj[std::to_string(key)] = item;
-        j["lines"] = obj;
-    }
-    return j;
-}
-
-inline DigitalOutputChannels DigitalOutputChannels::parse(x::json::Parser parser) {
-    return DigitalOutputChannels{
-        .lines = parser.field<
-            std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>>(
-            "lines",
-            std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>{}
-        ),
-    };
-}
-
-inline x::json::json DigitalOutputChannels::to_json() const {
-    x::json::json j = x::json::json::object();
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->lines)
-            obj[std::to_string(key)] = item.to_json();
-        j["lines"] = obj;
-    }
     return j;
 }
 
@@ -292,30 +175,6 @@ inline Configuration Configuration::parse(x::json::Parser parser) {
     return Configuration{
         .name = parser.required_field<std::string>("name"),
         .identifier = parser.field<std::optional<std::string>>("identifier"),
-        .analog_input = parser.field<AnalogInputPorts>(
-            "analog_input",
-            AnalogInputPorts{}
-        ),
-        .analog_output = parser.field<
-            std::unordered_map<std::uint16_t, AnalogOutputChannels>>(
-            "analog_output",
-            std::unordered_map<std::uint16_t, AnalogOutputChannels>{}
-        ),
-        .counter_input = parser.field<
-            std::unordered_map<std::uint16_t, CounterInputChannels>>(
-            "counter_input",
-            std::unordered_map<std::uint16_t, CounterInputChannels>{}
-        ),
-        .digital_input = parser.field<
-            std::unordered_map<std::uint16_t, DigitalInputChannels>>(
-            "digital_input",
-            std::unordered_map<std::uint16_t, DigitalInputChannels>{}
-        ),
-        .digital_output = parser.field<
-            std::unordered_map<std::uint16_t, DigitalOutputChannels>>(
-            "digital_output",
-            std::unordered_map<std::uint16_t, DigitalOutputChannels>{}
-        ),
     };
 }
 
@@ -323,31 +182,6 @@ inline x::json::json Configuration::to_json() const {
     x::json::json j = x::json::json::object();
     j["name"] = this->name;
     if (this->identifier.has_value()) j["identifier"] = *this->identifier;
-    j["analog_input"] = this->analog_input.to_json();
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->analog_output)
-            obj[std::to_string(key)] = item.to_json();
-        j["analog_output"] = obj;
-    }
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->counter_input)
-            obj[std::to_string(key)] = item.to_json();
-        j["counter_input"] = obj;
-    }
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_input)
-            obj[std::to_string(key)] = item.to_json();
-        j["digital_input"] = obj;
-    }
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_output)
-            obj[std::to_string(key)] = item.to_json();
-        j["digital_output"] = obj;
-    }
     return j;
 }
 
@@ -546,7 +380,7 @@ inline x::json::json Hardware::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

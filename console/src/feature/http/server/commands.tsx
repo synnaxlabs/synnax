@@ -17,6 +17,7 @@ import { Command } from "@/platform/command";
 const ConnectCommand = Command.create({
   key: "http_connect_server",
   name: "Connect HTTP server",
+  aliases: ["REST", "API"],
   icon: <Icon.Logo.HTTP />,
   useOnSelect: useConnectModal,
   useVisible: () => Access.useCreateGranted(http.server.TYPE_RESOURCE_ID),

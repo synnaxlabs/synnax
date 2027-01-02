@@ -34,7 +34,6 @@ const createDevice = async (identifier = ""): Promise<labjack.device.Device> => 
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 2,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
     identifier,
   });
 };
@@ -47,7 +46,7 @@ const renderItems = async (identifier: string): Promise<void> => {
   await renderMenuItem(
     <>
       <ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
-      <ChangeIdentifierMenuItem selection={selection} handleError={() => {}} />
+      <ChangeIdentifierMenuItem selection={selection} />
     </>,
     { client },
   );
@@ -93,11 +92,11 @@ describe("ADAPTER", () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
       expect(got.name).toBe(name);
       expect(got.identifier).toBe("bench");
-      expect(got.ports).toEqual(dev.ports);
+      expect(got.connection).toBe(dev.connection);
     });
   });
 
-  it("should change the identifier and keep the name and ports", async () => {
+  it("should change the identifier and keep the name and connection", async () => {
     const dev = await createDevice("dev1");
     let change:
       ReturnType<typeof LabJack.Device.ADAPTER.useChangeIdentifier> | undefined;
@@ -113,7 +112,7 @@ describe("ADAPTER", () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
       expect(got.identifier).toBe("dev2");
       expect(got.name).toBe(dev.name);
-      expect(got.ports).toEqual(dev.ports);
+      expect(got.connection).toBe(dev.connection);
     });
   });
 });

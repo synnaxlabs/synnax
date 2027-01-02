@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, type RenderResult } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -61,11 +62,10 @@ describe("IconPicker", () => {
 
     it("should draw every icon in the given color", () => {
       const c = renderPicker({ color: "#dc136c" });
-      options(c).forEach((o) =>
+      for (const o of options(c))
         expect(o.querySelector("svg")?.getAttribute("class")).toContain(
           CSS.BM("symbol-colored", "icon"),
-        ),
-      );
+        );
     });
 
     it("should draw the icons in the inherited color without a color", () => {
@@ -122,7 +122,7 @@ describe("IconPicker", () => {
     it("should move from the search field to the first icon with ArrowDown", () => {
       const c = renderPicker();
       fireEvent.keyDown(search(c), { key: "ArrowDown" });
-      expect(focusedName()).toEqual(Icon.PICKABLE[0].name);
+      expect(focusedName()).toEqual(mustAt(Icon.PICKABLE, 0).name);
     });
 
     it("should move from the search field to the picked icon with ArrowDown", () => {
@@ -157,21 +157,21 @@ describe("IconPicker", () => {
       const c = renderPicker();
       fireEvent.keyDown(search(c), { key: "ArrowDown" });
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowRight" });
-      expect(focusedName()).toEqual(Icon.PICKABLE[1].name);
+      expect(focusedName()).toEqual(mustAt(Icon.PICKABLE, 1).name);
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowLeft" });
       fireEvent.keyDown(document.activeElement as Element, { key: "End" });
       expect(focusedName()).toEqual(Icon.PICKABLE.at(-1)?.name);
       fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
-      expect(focusedName()).toEqual(Icon.PICKABLE[0].name);
+      expect(focusedName()).toEqual(mustAt(Icon.PICKABLE, 0).name);
     });
 
     it("should move down and up by a line of ten", () => {
       const c = renderPicker();
       fireEvent.keyDown(search(c), { key: "ArrowDown" });
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
-      expect(focusedName()).toEqual(Icon.PICKABLE[10].name);
+      expect(focusedName()).toEqual(mustAt(Icon.PICKABLE, 10).name);
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
-      expect(focusedName()).toEqual(Icon.PICKABLE[0].name);
+      expect(focusedName()).toEqual(mustAt(Icon.PICKABLE, 0).name);
     });
 
     it("should return to the search field with ArrowUp from the first line", () => {
@@ -197,7 +197,7 @@ describe("IconPicker", () => {
     it("should offer the fallback first and mark it while the value is absent", () => {
       const c = renderPicker({ fallback: Icon.Panel });
       expect(names(c)[0]).toEqual("Default");
-      expect(options(c)[0].getAttribute("aria-selected")).toEqual("true");
+      expect(mustAt(options(c), 0).getAttribute("aria-selected")).toEqual("true");
     });
 
     it("should clear the value when the user picks the fallback", () => {
@@ -219,7 +219,7 @@ describe("IconPicker", () => {
       fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowRight" });
       expect(document.activeElement?.getAttribute("aria-label")).toEqual(
-        Icon.PICKABLE[0].name,
+        mustAt(Icon.PICKABLE, 0).name,
       );
     });
   });

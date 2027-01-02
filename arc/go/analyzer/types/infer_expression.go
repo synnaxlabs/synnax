@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"go.uber.org/zap"
 )
 
 // InferFromExpression determines the type of an Arc expression through recursive
@@ -285,6 +284,11 @@ func InferPostfix(
 			}
 			// Analysis freshens the call with the same key, so the types agree.
 			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
+			// The arguments can bind the output to a type that holds a unit.
+			bound := ctx.Constraints.ApplySubstitutions(t)
+			if bound.Kind != types.KindVariable {
+				t = bound
+			}
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem
@@ -348,7 +352,7 @@ func inferConstantType(
 	sym *symbol.Symbol,
 ) types.Type {
 	tv := types.Freshen(sym.Type, ctx.ScopedKey("const", ctx.AST))
-	ctx.Constraints.AddVariable(tv)
+	ctx.Constraints.AddLiteral(tv)
 	ctx.TypeMap[ctx.AST] = tv
 	return tv
 }
@@ -553,7 +557,7 @@ func constraintAccepts(constraint *types.Type, concreteType types.Type) bool {
 		types.KindI8, types.KindI16, types.KindI32, types.KindI64, types.KindF32,
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + constraint.Kind.String())
 	}
@@ -592,15 +596,7 @@ func inferNumericLiteralType(
 		}
 	}
 
-	if err := ctx.Constraints.AddEquality(
-		tv,
-		tv,
-		ctx.AST,
-		"literal type variable",
-	); err != nil {
-		zap.S().
-			DPanicf("unexpected error registering type variable with itself: %v", err)
-	}
+	ctx.Constraints.AddLiteral(tv)
 	ctx.TypeMap[ctx.AST] = tv
 	return tv
 }
@@ -654,7 +650,7 @@ func resolveLiteralConstraint(t types.Type) types.Type {
 		types.KindI8, types.KindI16, types.KindI32, types.KindI64, types.KindF32,
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Constraint.Kind.String())
 	}

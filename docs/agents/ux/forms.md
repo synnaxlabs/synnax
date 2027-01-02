@@ -10,17 +10,31 @@
 - A modal that creates a named object starts with a title field: a bare heading input
   with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
   (4 rem) above the other fields.
+- A description follows the title as plain body text (13 px), 6 px (1 rem) below it,
+  with no label and the placeholder "Add a description". The other fields start 24 px (4
+  rem) below it. An error of the title shows between the two and moves the description
+  down.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
-  that creates an item, a text button that imports the item instead (Import group in New
-  group, Import symbol in the editor of a new symbol). A dialog that deletes for good
-  says "This cannot be undone." there. Under a body, the footer lines up with the
+  that creates an item, a text button that imports the item instead (Import folder in
+  Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
+  good says "This cannot be undone." there. Under a body, the footer lines up with the
   content edge of the body: a leading summary starts on it, with its description under
   its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
   explains, and the footer's leading edge holds only the summary of the picks.
+- A modal is placed once, when it opens, by its full height: the tallest it gets in
+  normal use, with a section or two open. Its top then holds still while it changes
+  size. A modal that expands declares its full height by hand, and any other modal has
+  it when it opens. A full height of 60% of the window or less puts the top 15% down, or
+  10% in a window of 800 px or less. A taller modal sits 8% down, and never lower than
+  centered.
+- A modal changes size in one motion of 150 ms: the new fields, the fields below them,
+  and the bottom edge move together. A step that replaces the modal keeps its top, or
+  takes its own top when that is higher, and does not enter again. With reduced motion,
+  the size changes at once.
 - Esc closes the modal from any field. Validation never changes the status of the
   primary button; errors show at their fields.
 - Every step of the device connect flow is 930 px (155 rem) wide
@@ -30,8 +44,8 @@
 
 ## Dialogs of cards
 
-A large dialog whose parts work on each other, such as Delete data, Download data, and
-Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+A large dialog whose parts work on each other, such as Delete data, Retention rule,
+Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 
 - One card for each question or answer: the channels, the time, what the delete takes.
   The control of a value and the picture of it share a card, such as the time fields and
@@ -39,9 +53,15 @@ Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 - A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
   between the cards are equal, 12 px (2 rem), and the outer cards line up with the
   header and the footer.
-- The channels stand at the side, over the full height. The rest stacks beside them, and
-  the result comes last, above the button.
+- The channels, or the form, stand at the side, over the full height. The rest stacks
+  beside them, and the result comes last, above the button.
 - Below 900 px, the cards stack, and the body scrolls. The footer stays.
+- Delete data and Download data set the time in the same way: fields above a timeline of
+  the saved data. Red shows what a delete takes, and blue shows what a file holds.
+- Download data opens on the last hour that has saved data, with its real dates. From a
+  range, a plot, or a channel on a plot, it opens on that time.
+- Several ranges show by name, each with a button that leaves it out. The other ranges
+  on the timeline fade, and a Shift click adds one.
 
 ## Choosing many channels
 
@@ -74,7 +94,9 @@ keeps the select.
 - A checkbox in a form has its label above it or in the label column, like every other
   field. Its box starts at the edge of the label.
 - When flags pick one of a few kinds, show one button selector with an icon per kind,
-  never a checkbox per flag. The Create channel dialog uses Data and Virtual.
+  never a checkbox per flag and never one dialog per kind. The Create channel dialog has
+  Data, Virtual, and Calculated. One button opens it, a change of kind keeps what the
+  user typed, and each kind has its own search command that opens the dialog on it.
 - Flags that depend on each other, such as TLS and CNSA 2.0, are one select of the modes
   they make, never a checkbox that shows another. The Connect a Core dialog has
   Security: None, TLS, and TLS (CNSA 2.0). A select of a few modes hides its search, and
@@ -82,31 +104,74 @@ keeps the select.
 - A label is a noun phrase in sentence case. It is never a question, and it never
   changes with state: "Virtual channel", not "Is virtual".
 - An error message is a sentence about its field ("Name is required"), never a raw
-  schema message.
+  schema message. One sentence has no period at its end. In a message of two or more
+  sentences, each one ends with a period, the last too.
+- A field with an error under it also has a red border, and a warning has an amber one.
+  The value keeps its color, and a control with no border, such as a title, stays as it
+  is. While the field has the focus, it looks like any other focused field. When the
+  focus leaves, the red or amber border comes back.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
-  localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
-  their placeholders.
-- Fields that belong together share a row: host and port, username and password, the
-  timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
-  `Form.Sections`. Its first label stays in the label column, and its later fields line
-  up with the later fields of every other row.
+  localhost:9092"). A modal's title field and the description under it, a search, a
+  filter, and a select prompt keep their placeholders. A small name with no label, such
+  as a new row on a Library page, has the placeholder "Name" and an `aria-label` that
+  says which name.
+- The description of a status, such as a notification, keeps its period, also after one
+  sentence. See `../status.md`.
+- Fields that belong together share a row, such as a username and a password. A row is a
+  `Flex.Box x` of two or three fields in a stacked `Form.Sections`. Its first label
+  stays in the label column, and its later fields line up with the later fields of every
+  other row. A connect form follows the stricter rule below.
+- In a connect form, two fields share a line only when both are short and are parts of
+  one answer: timeout and retries, or parity and stop bits. Space alone is no reason.
+  The second starts right after the first, at the same place in every pair
+  (`Form.Pair`). A checkbox shares its line with the one field it reveals. A field that
+  a choice reveals beside it, such as the trust of an encryption, takes the second half
+  of the line (`Form.Halves`), so the choice moves nothing.
+- One kind of field has one name, one section, and one place in every connect form. The
+  sections are Connection, Security, and one for each other topic, named after what is
+  in it (Timing, Requests), never Advanced. "Connect from" comes first in Connection. In
+  Security, Authentication comes before Encryption, and None is the first choice of
+  both. A timeout is always under Timing. Use the shared fields: `TLS.EncryptionField`,
+  `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`, or
+  `TLS.AddressField` for a server that also takes TLS.
+- The host input takes a pasted URL, or a host with a port, and fills each field that it
+  names. A line under Host names the parts that no field took, such as the login. A URL
+  with another scheme, or an address that the form refuses, pastes as text.
+- A connect form shows a field when Connect might fail on a typical device if nobody
+  touches it: the address, the login, the encryption, and what the device dictates, such
+  as a baud rate. Every other field sits in a closed section (`Form.OptionalSection`),
+  so each form opens at 1280x800 with no scroll.
+- The header of a closed section shows the values of its fields and how many differ from
+  the defaults. The section opens when one of its fields has an error, or when a check
+  of the whole section fails, such as the health check of an HTTP server.
+- Only those sections open and close. Connection and Security have no caret, so a caret
+  always means "you can skip this". The caret hangs in the margin, so every title and
+  label starts on one edge.
+- Connect tries the connection before it saves. When that fails, the form stays open,
+  the footer shows what failed with the reason under it, as `Status.Summary` draws every
+  status, and **Save anyway** sits between Cancel and Connect until the connection
+  changes. Cancel and Back stop a test. A rename alone saves with no test, and the
+  button then says **Save**. The header of a stored device says "Edit connection" in
+  place of "Connect".
+- In a window too narrow for its lines, a connect form puts each field on its own line
+  and wraps its button groups. It never scrolls sideways.
 - A row never starts with a checkbox, except a checkbox that reveals the field beside
   it, such as Optional with Fill value. In a row of three, the later two fields are
   short: a number or a duration. Wide later fields squeeze the first control.
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
-- A port field is as wide as its top value, 65535, and the input padding
-  (`Address.PortInput`). It takes whole numbers from 1 to 65535. A port where 0 means
-  any port (`any`), such as the local port of a UDP socket, also takes 0 and shows it
-  empty.
+- A port field is as wide as "Port is required", its message when empty
+  (`Address.PortInput`), so that error moves nothing. A longer message wraps under the
+  input. It takes whole numbers from 1 to 65535. A port where 0 means any port (`any`),
+  such as the local port of a UDP socket, also takes 0 and shows it empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
-  short ("Channel lifetime", not "Secure channel lifetime").
+  short.
 - Two text fields on one line, such as a username and a password, are equally wide. The
-  second sits in the control of the first, not in the later field columns. An empty
-  field shows what empty means: "Anonymous" for the username, "None" for the password.
+  second sits in the control of the first, not in the later field columns
+  (`Form.Halves`).
 - Two number fields on one line, such as Scale and Offset, sit together at the start of
   the control of the first, each 144 px wide, with the form's gap between them. They
   never spread to the ends of the line.
@@ -115,15 +180,25 @@ keeps the select.
 - A dialog shows its settings in sections, not tabs, while they fit with no scroll. The
   Modbus connect dialog has no tabs.
 - A section holds a whole topic, so a short topic joins its neighbor: the OPC UA login
-  sits in Connection, and its certificates sit in Security. An action that fills a field
-  sits beside that field ("Find endpoints" beside Mode), not on a line of its own.
+  and its certificates sit in Security. An action that fills a field sits beside that
+  field ("Find endpoints" beside Message security), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
-- A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text.
+- A field shows its error as text under it, also in a row or beside another field. An
+  error is never only in a tooltip. The other controls of the row stay on the line of
+  the input, and the text widens no input. A long reason, such as why the TLS proxy did
+  not start, can go under the whole row. Some older rows still show the error on hover.
+  Do not copy them. This rule does not cover grid cells.
+- A control with a border gets a red border on an error, and the value typed in an input
+  with a border keeps its normal color. A control with no border, such as a text select
+  or a button group, gets red text.
+- Two fields that share one error, such as the start and the end of a range, show it
+  once, under the pair. A warning shows as text in the same places as an error.
+- The header row of a task form, with its rates and other numbers, grows by the lines of
+  a message. A message under one of these numbers leaves out the name that the label
+  shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
-  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.
 - An error about the whole form, such as a refused login, shows in an error note under
   the submit button. The note keeps its space while empty, so nothing moves when it
@@ -181,7 +256,8 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover.
+- A cell with an error has a red frame, and its message shows on hover. Its typed value
+  keeps its normal color.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves

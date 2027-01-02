@@ -115,6 +115,31 @@ var _ = Describe("Typed series literals", func() {
 		),
 		Entry("from a func", "y := pick()\nreturn y[0]", float32(1.5)),
 		Entry("into a func", "return head([1.5])", float32(1.5)),
+		Entry(
+			"declared as a series plus a float",
+			"y series f32 := [1] + 1.5\nreturn y[0]",
+			float32(2.5),
+		),
+		Entry(
+			"declared as an integer minus a series",
+			"y series f32 := 10 - [1.5]\nreturn y[0]",
+			float32(8.5),
+		),
+		Entry(
+			"declared as an integer series over an integer",
+			"y series f32 := [1] / 2\nreturn y[0]",
+			float32(0.5),
+		),
+		Entry(
+			"declared as nested expressions",
+			"y series f32 := ([1.5] + 1) * (2 + [0.5])\nreturn y[0]",
+			float32(6.25),
+		),
+		Entry(
+			"stateful as an expression",
+			"y series f32 $= [1] + 1.5\nreturn y[0]",
+			float32(2.5),
+		),
 		Entry("indexed after a call", "return pick()[1]", float32(2.5)),
 		Entry("declared from a call index", "y := pick()[1]\nreturn y", float32(2.5)),
 		Entry("sliced after a call", "return pick()[1:][0]", float32(2.5)),
@@ -161,7 +186,27 @@ var _ = Describe("Typed series literals", func() {
 		Entry("arithmetic", "y series i32 := [1 + 2]\nreturn y[0]", int32(3)),
 		Entry("with a variable", "y series i32 := [1 + v]\nreturn y[0]", int32(3)),
 		Entry("reassigned", "y series i32 := [3]\ny = [4]\nreturn y[0]", int32(4)),
+		Entry("series arithmetic", "y series i32 := [3] + 1\nreturn y[0]", int32(4)),
+		Entry("series modulo", "y series i32 := [7] % 4\nreturn y[0]", int32(3)),
+		Entry("negated series", "y series i32 := -[3]\nreturn y[0]", int32(-3)),
+		Entry(
+			"series arithmetic with units",
+			"y series i32 ms := [1s] + 1ms\nreturn i32(y[0])",
+			int32(1001),
+		),
 	)
+
+	It("Should read a series expression returned from a func", func(ctx SpecContext) {
+		h := newFlowHarness(ctx, `
+		func sum() series f32 { return [1, 2] + 1.5 }
+		func check() {v f32} f32 { return sum()[1] }
+		x -> check() -> out`, telem.Float32T, telem.Float32T)
+		defer h.Close(ctx)
+		h.Ingest(100, telem.NewSeriesFromAny(2, telem.Float32T))
+		h.Tick(ctx, telem.Millisecond)
+		out, _ := h.Flush()
+		Expect(out.Get(200).Series[0].Unmarshal[float32]()[0]).To(Equal(float32(3.5)))
+	})
 
 	It("Should keep an integer-only series as i64", func(ctx SpecContext) {
 		got := first(ctx, types.I64(), telem.Int64T, "s := [1, 2]\nreturn s[1]")

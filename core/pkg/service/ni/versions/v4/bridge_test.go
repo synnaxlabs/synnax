@@ -18,7 +18,8 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
-	"github.com/synnaxlabs/x/curve"
+	live "github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -54,11 +55,11 @@ var _ = Describe("Bridge calibrations", func() {
 		ElectricalUnits: v3.ElectricalUnitsMVoltsPerVolt,
 	}
 	tableCurve := curve.TableCurve{Breakpoints: []curve.Breakpoint{
-		{}, {PreScaled: 1, Scaled: 40}, {PreScaled: 2, Scaled: 100},
+		{}, {Raw: 1, Scaled: 40}, {Raw: 2, Scaled: 100},
 	}}
 	mapCurve := curve.MapCurve{
-		PreScaled: spatial.ClosedBounds{Upper: 2},
-		Scaled:    spatial.Endpoints{Upper: 100},
+		Raw:    spatial.ClosedBounds{Upper: 2},
+		Scaled: spatial.Endpoints{Upper: 100},
 	}
 	polynomialCurve := curve.PolynomialCurve{Coeffs: []float64{1, 40, 5}}
 	custom := func(variant v3.ScaleVariant) v3.CustomScale {
@@ -103,11 +104,11 @@ var _ = Describe("Bridge calibrations", func() {
 		Expect(s).To(Equal(scale.Inline{
 			Channel: "ai",
 			Curve: &curve.Curve{Variant: curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Upper: 2},
-				Scaled:    spatial.Endpoints{Upper: 100},
+				Raw:    spatial.ClosedBounds{Upper: 2},
+				Scaled: spatial.Endpoints{Upper: 100},
 			}},
-			InputUnit:  "mVoltsPerVolt",
-			OutputUnit: "Newtons",
+			RawUnit:    "mVoltsPerVolt",
+			ScaledUnit: "Newtons",
 		}))
 	})
 
@@ -141,9 +142,9 @@ var _ = Describe("Bridge calibrations", func() {
 	DescribeTable("Should give the value in the units of the input",
 		func(ctx SpecContext, ch v3.AIChannelVariant, unit string, perUnit float64) {
 			in, s := migrate(ctx, ch)
-			Expect(s.OutputUnit).To(Equal(unit))
+			Expect(s.ScaledUnit).To(Equal(unit))
 			readings := []float64{2}
-			curve.Evaluate(*s.Curve, readings)
+			live.Evaluate(*s.Curve, readings)
 			Expect(readings[0]).To(BeNumerically("~", 100*perUnit, 1e-9*perUnit))
 			Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 2}))
 		},
@@ -197,8 +198,8 @@ var _ = Describe("Bridge calibrations", func() {
 				PhysicalUnits: v3.ForceUnitsNewtons,
 			},
 			curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Upper: 2},
-				Scaled:    spatial.Endpoints{Lower: 10, Upper: 210},
+				Raw:    spatial.ClosedBounds{Upper: 2},
+				Scaled: spatial.Endpoints{Lower: 10, Upper: 210},
 			},
 			spatial.ClosedBounds{Upper: 2},
 		),
@@ -211,8 +212,8 @@ var _ = Describe("Bridge calibrations", func() {
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
 				{Scaled: 10},
-				{PreScaled: 1, Scaled: 90},
-				{PreScaled: 2, Scaled: 210},
+				{Raw: 1, Scaled: 90},
+				{Raw: 2, Scaled: 210},
 			}},
 			spatial.ClosedBounds{Upper: 1},
 		),
@@ -234,7 +235,7 @@ var _ = Describe("Bridge calibrations", func() {
 				PhysicalUnits: v3.ForceUnitsNewtons,
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{}, {PreScaled: 1, Scaled: 1}, {PreScaled: 2, Scaled: 4},
+				{}, {Raw: 1, Scaled: 1}, {Raw: 2, Scaled: 4},
 			}},
 			spatial.ClosedBounds{Lower: 1, Upper: 2},
 		),
@@ -246,7 +247,7 @@ var _ = Describe("Bridge calibrations", func() {
 				PhysicalUnits: v3.ForceUnitsNewtons,
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{Scaled: 4}, {PreScaled: 1, Scaled: 1}, {PreScaled: 2},
+				{Scaled: 4}, {Raw: 1, Scaled: 1}, {Raw: 2},
 			}},
 			spatial.ClosedBounds{Upper: 1},
 		),
@@ -258,7 +259,7 @@ var _ = Describe("Bridge calibrations", func() {
 				PhysicalUnits: v3.ForceUnitsNewtons,
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{}, {PreScaled: 1, Scaled: 1}, {PreScaled: 2, Scaled: 4},
+				{}, {Raw: 1, Scaled: 1}, {Raw: 2, Scaled: 4},
 			}},
 			spatial.ClosedBounds{Lower: 1, Upper: 2},
 		),
@@ -295,9 +296,9 @@ var _ = Describe("Bridge calibrations", func() {
 		points := joined.Breakpoints
 		Expect(points).To(HaveLen(1000))
 		Expect(points[0]).To(Equal(curve.Breakpoint{}))
-		Expect(points[999]).To(Equal(curve.Breakpoint{PreScaled: 2, Scaled: 4}))
+		Expect(points[999]).To(Equal(curve.Breakpoint{Raw: 2, Scaled: 4}))
 		readings := []float64{0.5, 1, 1.5}
-		curve.Evaluate(*s.Curve, readings)
+		live.Evaluate(*s.Curve, readings)
 		// 20, 40, and 70 N.
 		Expect(readings).To(HaveExactElements(
 			BeNumerically("~", 0.4, 1e-3),
@@ -320,7 +321,7 @@ var _ = Describe("Bridge calibrations", func() {
 		points := joined.Breakpoints
 		Expect(points).To(HaveLen(1000))
 		Expect(points[0]).To(Equal(curve.Breakpoint{}))
-		Expect(points[999].PreScaled).To(Equal(1.0))
+		Expect(points[999].Raw).To(Equal(1.0))
 		Expect(points[999].Scaled).To(BeNumerically("~", 0.9, 1e-12))
 	})
 
@@ -356,10 +357,10 @@ var _ = Describe("Bridge calibrations", func() {
 			}),
 		})
 		Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 2}))
-		Expect(s.InputUnit).To(Equal("mVoltsPerVolt"))
-		Expect(s.OutputUnit).To(Equal("bags"))
+		Expect(s.RawUnit).To(Equal("mVoltsPerVolt"))
+		Expect(s.ScaledUnit).To(Equal("bags"))
 		readings := []float64{2}
-		curve.Evaluate(*s.Curve, readings)
+		live.Evaluate(*s.Curve, readings)
 		Expect(readings[0]).To(BeNumerically("~", 224.808943099710, 1e-9))
 	})
 

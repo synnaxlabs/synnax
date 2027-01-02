@@ -136,7 +136,7 @@ func (c ObservablePublisherConfig) Override(
 }
 
 // declareObserved declares the set and delete channels of cfg that have a name, fills
-// them with the stored channels, and returns their keys.
+// them with the stored channels, makes Publishes report them, and returns their keys.
 func (p *Provider) declareObserved(
 	ctx context.Context,
 	cfg *ObservablePublisherConfig,
@@ -157,7 +157,11 @@ func (p *Provider) declareObserved(
 	for i, ch := range channels {
 		*ch = declared[i]
 	}
-	return channel.KeysFromChannels(declared), nil
+	keys := channel.KeysFromChannels(declared)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mu.observedKeys.Add(keys...)
+	return keys, nil
 }
 
 // PublishFromObservable declares the configured channels, subscribes to the

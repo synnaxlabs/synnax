@@ -12,7 +12,7 @@ import {
   NotFoundError,
   pagerduty,
   secret,
-  type Synnax as Client,
+  type Synnax,
   task,
 } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
@@ -29,6 +29,7 @@ import {
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { PagerDuty } from "@/feature/pagerduty";
 import { Secret } from "@/feature/secret";
@@ -113,7 +114,7 @@ const createAlertTask = async (routingKey: secret.Key, name = uniqueName("alerts
 
 const renderPage = async (
   page: ReactElement,
-  as: Client = client,
+  as: Synnax = client,
   items: Tree.Items = Secret.TREE_ITEMS,
 ) => {
   const { wrapper, store } = await createConsoleWrapper({ client: as });
@@ -130,13 +131,13 @@ const renderPage = async (
 };
 
 const renderSecrets = (
-  as?: Client,
+  as?: Synnax,
   items?: Tree.Items,
   onSelectCertificate = vi.fn(),
 ) =>
   renderPage(<Secret.Secrets onSelectCertificate={onSelectCertificate} />, as, items);
 
-const renderCertificates = (as?: Client) => renderPage(<Secret.Certificates />, as);
+const renderCertificates = (as?: Synnax) => renderPage(<Secret.Certificates />, as);
 
 const retrieveByName = async (name: string): Promise<secret.Secret[]> =>
   (await client.secrets.retrieve({})).filter((s) => s.name === name);
@@ -174,10 +175,85 @@ describe("Secret.Secrets", () => {
     await screen.findByText(name);
   });
 
+  it("shows a taken name under the name field until it changes", async () => {
+    const existing = await createSecret(client, createdSecrets);
+    await renderSecrets();
+    fireEvent.click(await screen.findByText("Create secret"));
+    const field = await screen.findByLabelText("Secret name");
+    fireEvent.change(field, { target: { value: existing.name } });
+    fireEvent.change(screen.getByPlaceholderText("Value"), {
+      target: { value: "hunter2" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const text = `A secret named ${existing.name} already exists`;
+    const help = await screen.findByText(text);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(help.closest("[aria-live=polite]")).not.toBeNull();
+    expect(await retrieveByName(existing.name)).toHaveLength(1);
+    await act(async () => await userEvent.hover(field));
+    expect(screen.getAllByText(text)).toEqual([help]);
+    fireEvent.change(field, { target: { value: uniqueName("secret") } });
+    expect(screen.queryByText(text)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("shows the errors of the name and the value on one line that moves no control", async () => {
+    await renderSecrets();
+    fireEvent.click(await screen.findByText("Create secret"));
+    const controls = [
+      await screen.findByLabelText("Secret name"),
+      screen.getByLabelText("Value"),
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const boxOf = (el: Element): DOMRect => el.getBoundingClientRect();
+    const centers = (): number[] =>
+      controls.map((el) => boxOf(el).top + boxOf(el).height / 2);
+    const before = centers();
+    for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+    fireEvent.click(controls[2]);
+    const name = await screen.findByText("Name is required");
+    const value = await screen.findByText("Value is required");
+    expect(centers()).toEqual(before);
+    expect(boxOf(name).top).toBe(boxOf(value).top);
+    expect(boxOf(name).top).toBeGreaterThanOrEqual(boxOf(controls[0]).bottom);
+  });
+
+  it("wraps a long error in the column of its field", async () => {
+    const existing = await client.secrets.create({
+      name: uniqueName("n".repeat(200)),
+      source: "stored",
+      value: "hunter2",
+    });
+    createdSecrets.push(existing.key);
+    await renderSecrets();
+    fireEvent.click(await screen.findByText("Create secret"));
+    const field = await screen.findByLabelText("Secret name");
+    const value = screen.getByLabelText("Value");
+    const width = field.getBoundingClientRect().width;
+    fireEvent.change(field, { target: { value: existing.name } });
+    fireEvent.change(value, { target: { value: "hunter2" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const help = await screen.findByText(
+      `A secret named ${existing.name} already exists`,
+    );
+    expect(help.scrollWidth).toBeLessThanOrEqual(help.clientWidth);
+    expect(help.getBoundingClientRect().right).toBeLessThanOrEqual(
+      value.getBoundingClientRect().left,
+    );
+    expect(field.getBoundingClientRect().width).toBe(width);
+  });
+
   it("renames a secret through the inline editor", async () => {
     const s = await createSecret(client, createdSecrets);
     await renderSecrets();
     await openContextMenu(s.name);
+    expect(screen.getByText("Change handle")).toBeTruthy();
     await clickAndSettle("Rename");
     const editor = await awaitTextEditing(`${s.key}-name`);
     const renamed = uniqueName("renamed");
@@ -271,7 +347,7 @@ describe("Secret.Secrets", () => {
     });
     expect(failed.message).toBe("Failed to delete secret");
     expect(failed.description).toBe(
-      `cannot delete secret ${privateKey.name} because certificate ${c.name} ` +
+      `Cannot delete secret ${privateKey.name} because certificate ${c.name} ` +
         "uses it as its private_key",
     );
     expect(await client.secrets.retrieve(privateKey.key)).toEqual(privateKey);
@@ -375,6 +451,7 @@ describe("Secret.Secrets", () => {
     }
     await openContextMenu(b.name);
     expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Change handle")).toBeNull();
     await clickAndSettle("Delete");
     fireEvent.click(findButton("Delete"));
     await waitFor(async () => {
@@ -420,6 +497,7 @@ describe("Secret.Certificates", () => {
     const { certificate: c } = await createCertificate();
     await renderCertificates();
     await openContextMenu(c.name);
+    expect(screen.getByText("Change handle")).toBeTruthy();
     await clickAndSettle("Rename");
     const editor = await awaitTextEditing(`${c.key}-name`);
     const renamed = uniqueName("renamed");
@@ -459,6 +537,7 @@ describe("Secret.Certificates", () => {
     }
     await openContextMenu(b.name);
     expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Change handle")).toBeNull();
     await clickAndSettle("Delete");
     fireEvent.click(findButton("Delete"));
     await waitFor(async () => {

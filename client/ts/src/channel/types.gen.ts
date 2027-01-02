@@ -28,6 +28,9 @@ export type Key = z.infer<typeof keyZ>;
 export const localKeyZ = zod.uint20;
 export type LocalKey = z.infer<typeof localKeyZ>;
 
+export const unitKeyZ = zod.uint16;
+export type UnitKey = z.infer<typeof unitKeyZ>;
+
 export const DIRECTIONS = ["read", "write"] as const;
 const directionZSchema = z.enum(DIRECTIONS);
 type DirectionZSchema = typeof directionZSchema;
@@ -41,17 +44,38 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-const commandStatePairZSchema = z.object({
-  /** command is the channel that commands the port. */
-  command: keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the port. */
-  state: zod.nullToUndefined(keyZ),
+const unitUseZSchema = z.object({
+  /** channel is the channel. */
+  channel: keyZ,
+  /** unit is the unit, as its key in the units of the channel. */
+  unit: unitKeyZ,
 });
-type CommandStatePairZSchema = typeof commandStatePairZSchema;
-export interface CommandStatePairZ extends CommandStatePairZSchema {}
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
+type UnitUseZSchema = typeof unitUseZSchema;
+export interface UnitUseZ extends UnitUseZSchema {}
+/** UnitUse is the unit that a program reads and writes a channel in. */
+export const unitUseZ: UnitUseZ = unitUseZSchema;
+export interface UnitUse extends z.infer<typeof unitUseZ> {}
+const programChangeZSchema = z.object({
+  /**
+   * line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+   * calculation, or the program as a whole.
+   */
+  line: z.uint32().default(0),
+  /** message is what changes, such as that 50psi is 3.44738 bar. */
+  message: z.string(),
+  /** refused is true when the program does not compile with the change. */
+  refused: z.boolean().default(false),
+  /** blocking is true when the Core refuses the change because of the program. */
+  blocking: z.boolean().default(false),
+});
+type ProgramChangeZSchema = typeof programChangeZSchema;
+export interface ProgramChangeZ extends ProgramChangeZSchema {}
+/**
+ * ProgramChange is one place where a program takes other numbers, loses samples, or
+ * does not compile, after a change of a channel.
+ */
+export const programChangeZ: ProgramChangeZ = programChangeZSchema;
+export interface ProgramChange extends z.infer<typeof programChangeZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot
@@ -71,6 +95,31 @@ export interface PointZ extends PointZSchema {}
 /** Point is a place where a task reads or writes a channel. */
 export const pointZ: PointZ = pointZSchema;
 export interface Point extends z.infer<typeof pointZ> {}
+const countWithinRequestZSchema = z.object({
+  /** within are the groups to count the channels of. */
+  within: group.keyZ.array().default(() => []),
+});
+type CountWithinRequestZSchema = typeof countWithinRequestZSchema;
+export interface CountWithinRequestZ extends CountWithinRequestZSchema {}
+/** CountWithinRequest asks how many channels each of some groups holds. */
+export const countWithinRequestZ: CountWithinRequestZ = countWithinRequestZSchema;
+export interface CountWithinRequest extends z.infer<typeof countWithinRequestZ> {}
+const countWithinResponseZSchema = z.object({
+  /**
+   * counts are how many channels each group of the request holds, in its order, with
+   * the channels of every group under it. Zero for a group that is missing or that the
+   * caller cannot retrieve.
+   */
+  counts: z
+    .uint32()
+    .array()
+    .default(() => []),
+});
+type CountWithinResponseZSchema = typeof countWithinResponseZSchema;
+export interface CountWithinResponseZ extends CountWithinResponseZSchema {}
+/** CountWithinResponse holds the count of the channels in each of some groups. */
+export const countWithinResponseZ: CountWithinResponseZ = countWithinResponseZSchema;
+export interface CountWithinResponse extends z.infer<typeof countWithinResponseZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),
@@ -102,6 +151,8 @@ export type Where = {
   calculated?: boolean;
   used?: filter.Bool;
   projects?: project.Key[];
+  devices?: resource.ID[];
+  global?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -146,6 +197,17 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     used: filter.boolZ.optional(),
     /** projects matches the channels in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
+    /**
+     * devices matches the channels that tasks read or write on any of the given
+     * devices. Tasks the caller cannot retrieve count. A device the caller cannot
+     * retrieve matches no channel.
+     */
+    devices: zod.nullToUndefined(resource.idZ.array()),
+    /**
+     * global matches the channels in no project, or the channels in a project when
+     * false.
+     */
+    global: z.boolean().optional(),
   },
   () => whereZ,
 );
@@ -158,6 +220,25 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
+const affectedProgramZSchema = z.object({
+  /**
+   * record is the Arc, the channel that the calculation writes, or the task that sends
+   * out commands.
+   */
+  record: resource.idZ,
+  /** name is the name of the record. */
+  name: z.string(),
+  /** changes is each change in the program of the record, in the order of its text. */
+  changes: programChangeZ.array().default(() => []),
+});
+type AffectedProgramZSchema = typeof affectedProgramZSchema;
+export interface AffectedProgramZ extends AffectedProgramZSchema {}
+/**
+ * AffectedProgram is a record that takes other numbers, loses samples or commands, or
+ * does not compile, after a change of a channel.
+ */
+export const affectedProgramZ: AffectedProgramZ = affectedProgramZSchema;
+export interface AffectedProgram extends z.infer<typeof affectedProgramZ> {}
 const useZSchema = z.object({
   /** id is the record that uses the channel. */
   id: resource.idZ,
@@ -248,6 +329,19 @@ const payloadZSchema = z.object({
   calculation: z.uuid().optional(),
   /** project is the project that holds the channel. Absent when global. */
   project: project.keyZ.optional(),
+  /** unit is the unit of new samples and of reads, such as psi. Empty means no unit. */
+  unit: z.string().default(""),
+  /**
+   * units is the text of each unit that the channel has had. Key 0 is for the samples
+   * from before the channel had a unit. Samples whose unit a repair lost have key
+   * 65535, which never has an entry.
+   */
+  units: zod.nullToUndefined(z.record(unitKeyZ, z.string())),
+  /**
+   * unitKey is the entry of units that new samples are in. Its text is unit. Two
+   * entries can have one text, so the text alone does not name the entry.
+   */
+  unitKey: unitKeyZ.default(0),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}

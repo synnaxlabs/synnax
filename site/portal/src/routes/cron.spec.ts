@@ -33,8 +33,52 @@ const ACME = "org_acme";
 const ADMIN = "user_admin";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const store = useMemory();
+
+describe("the cron secret", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = createHarness(store);
+  });
+
+  describe.each([
+    ["audience", audienceRoute],
+    ["digest", digestRoute],
+    ["expiry", GET],
+    ["sessions", sessionsRoute],
+  ])("GET /api/cron/%s", (_, route) => {
+    const status = async (authorization?: string): Promise<number> => {
+      const headers = authorization == null ? undefined : { authorization };
+      return (await h.call(route, { method: "GET", headers })).status;
+    };
+
+    it("should accept the secret", async () => {
+      expect(await status(`Bearer ${CRON_SECRET}`)).toBe(200);
+    });
+
+    it.each([
+      ["no header", undefined],
+      ["an empty header", ""],
+      ["another secret of the same length", `Bearer ${"x".repeat(CRON_SECRET.length)}`],
+      ["the start of the secret", `Bearer ${CRON_SECRET.slice(0, -1)}`],
+      ["a longer secret", `Bearer ${CRON_SECRET}x`],
+      ["the secret without its scheme", CRON_SECRET],
+    ])("should refuse %s", async (_, authorization) => {
+      expect(await status(authorization)).toBe(401);
+    });
+
+    it.each([undefined, "", "Bearer", "Bearer ", "Bearer undefined"])(
+      "should refuse %j when the configured secret is empty",
+      async (authorization) => {
+        h.portal.cronSecret = "";
+        expect(await status(authorization)).toBe(401);
+      },
+    );
+  });
+});
+
 describe("GET /api/cron/expiry", () => {
-  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
   let lic: schema.License;
@@ -129,7 +173,6 @@ describe("GET /api/cron/expiry", () => {
 });
 
 describe("GET /api/cron/digest", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(async () => {
@@ -179,7 +222,6 @@ describe("GET /api/cron/digest", () => {
 });
 
 describe("GET /api/cron/sessions", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(async () => {
@@ -283,7 +325,6 @@ describe("GET /api/cron/sessions", () => {
 });
 
 describe("GET /api/cron/audience", () => {
-  const store = useMemory();
   let h: Harness;
 
   beforeEach(() => {

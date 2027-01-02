@@ -18,6 +18,7 @@ import (
 var _ = Describe("Config", func() {
 	full := func() bundle.Config {
 		return bundle.Config{
+			Retention:   retentionSvc,
 			Resource:    resourceSvc,
 			Project:     projectSvc,
 			Group:       groupSvc,
@@ -64,6 +65,11 @@ var _ = Describe("Config", func() {
 			"panel: must be non-nil",
 		),
 		Entry("imex", func(c *bundle.Config) { c.ImEx = nil }, "imex: must be non-nil"),
+		Entry(
+			"retention",
+			func(c *bundle.Config) { c.Retention = nil },
+			"retention: must be non-nil",
+		),
 		Entry(
 			"channel",
 			func(c *bundle.Config) { c.Channel = nil },

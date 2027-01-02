@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -17,7 +16,6 @@ import { secret } from "@/secret";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/sift/environment/actions.gen";
 import { type Environment, transportZ } from "@/sift/environment/types.gen";
@@ -25,6 +23,7 @@ import { type Environment, transportZ } from "@/sift/environment/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: transportZ,
   apiKey: zod.nullToUndefined(secret.keyZ),
@@ -32,12 +31,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Environment>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { environment }) => actions.replace(state, environment),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

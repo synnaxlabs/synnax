@@ -56,7 +56,7 @@ x::errors::Error resolve(x::json::json &setting, const coe::Read &read) {
             return x::errors::Error(
                 INVALID_OPTION_COUNT,
                 std::format(
-                    "{} counts {} options. The count must be from 1 to {}",
+                    "{} counts {} options. The count must be from 1 to {}.",
                     telem::format_index_sub_index(index, count_sub),
                     count,
                     256 - first

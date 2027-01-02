@@ -7,29 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix, type task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { logix } from "@synnaxlabs/client";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
 import { createController } from "@/feature/logix/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
+import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
-const TEST_CONNECTION = { type: "test_connection" };
+const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 
 /** Creates a running rack with a Logix scan task. */
 const createScanRack = async () => {
   const rack = await createRunningRack(client, "logix");
-  const scan = await rack.createTask({
-    name: uniqueName("logix_scan"),
+  const scan = await createScanTask(client, {
     type: Logix.Controller.SCANNER.scanType,
-    config: {},
+    rack: rack.key,
   });
   return { rack, scan };
 };
@@ -38,13 +38,6 @@ const createStored = async () => {
   const { rack, scan } = await createScanRack();
   const controller = await createController(client, { rack: rack.key, path: "1,2" });
   return { controller, scan };
-};
-
-/** Passes the next connection test on the scan task, then submits the form. */
-const testAndSubmit = async (scan: task.Task): Promise<task.Command> => {
-  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-  pressSubmit();
-  return await answered;
 };
 
 const fill = async (name: string, host: string): Promise<void> => {
@@ -65,7 +58,7 @@ describe("Logix.Controller.useConnectModal", () => {
     const name = uniqueName("controller");
     await fill(name, " plc.local\n");
     fireEvent.change(screen.getByDisplayValue("1,0"), { target: { value: "1, 3" } });
-    const { args } = await testAndSubmit(scan);
+    const { args } = await submitAndPassTest(client, scan);
     expect(args).toEqual({ address: { host: "plc.local" }, path: "1,3" });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a controller");
@@ -74,8 +67,6 @@ describe("Logix.Controller.useConnectModal", () => {
       rack: rack.key,
       address: { host: "plc.local" },
       path: "1,3",
-      reads: [],
-      writes: [],
     });
   });
 
@@ -115,7 +106,7 @@ describe("Logix.Controller.useConnectModal", () => {
       logix.controller.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     expect(await result()).toBe(controller.key);
     expect(
       await client.logix.controllers.retrieve({ key: controller.key }),
@@ -136,7 +127,7 @@ describe("Logix.Controller.useConnectModal", () => {
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("44818"), "");
     // An empty port shows the port that the Driver takes.
     expect(await screen.findByPlaceholderText("44818")).toBeTruthy();
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     expect(await result()).toBe(controller.key);
     const { address } = await client.logix.controllers.retrieve({
       key: controller.key,

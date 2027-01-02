@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,8 +21,13 @@ const send = (command: string, args?: InvokeArgs): void => {
 /**
  * Calls onValue with the value that the command returns now, and with each one that the
  * event of the same name carries.
+ * @param current - False for an event that has no such command.
  */
-const watch = (name: string, onValue: (value: unknown) => void): (() => void) => {
+const watch = (
+  name: string,
+  onValue: (value: unknown) => void,
+  current: boolean = true,
+): (() => void) => {
   let ended = false;
   let unlisten: (() => void) | undefined;
   const handle: EventCallback<unknown> = ({ payload }) => {
@@ -32,6 +37,7 @@ const watch = (name: string, onValue: (value: unknown) => void): (() => void) =>
     const stop = await listen(name, handle);
     if (ended) return stop();
     unlisten = stop;
+    if (!current) return;
     // Listening first misses no value between the two.
     const value = await invoke(name);
     if (!ended) onValue(value);
@@ -59,10 +65,23 @@ export const tauri = (): Bridge => ({
   check: () => send("check"),
   checkRelease: () => send("check_release"),
   chooseFile: () => send("choose_file"),
+  chooseFolder: () => send("choose_folder"),
   dismissUpdate: () => send("dismiss_update"),
+  dismissMove: () => send("dismiss_move"),
   saveCertificate: () => send("save_certificate"),
+  readNetworks: async () => Core.networkZ.array().parse(await invoke("networks")),
+  showData: () => send("show_data"),
+  showOldData: () => send("show_old_data"),
+  showSettings: () => send("show_settings"),
   openConsole: () => send("open_console"),
   openWindow: (question) => send("open_window", { question }),
+  ask: async ({ message, detail }, confirm) =>
+    await invoke("ask", { message, detail, confirm }),
+  tell: ({ message, detail }) => send("tell", { message, detail }),
+  copy: (text) => send("copy_text", { text }),
+  showMenu: (entries) => send("show_menu", { entries }),
+  watchMenu: (onPick) =>
+    watch("pick", (value) => onPick(Core.actionKeyZ.parse(value)), false),
   closePanel: () => send("close_panel"),
   resizePanel: (height) => send("resize_panel", { height }),
   showIcon: () => send("show_icon"),

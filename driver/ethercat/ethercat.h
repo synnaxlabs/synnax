@@ -17,23 +17,26 @@
 #include "x/cpp/thread/rt/rt.h"
 
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/ethercat/engine/pool.h"
 #include "driver/task/task.h"
 
 namespace driver::ethercat {
 
 /// @brief integration name for EtherCAT.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ETHERCAT;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ETHERCAT;
 
 /// @brief task type for read tasks.
-const std::string READ_TASK_TYPE = "ethercat_read";
+inline const std::string READ_TASK_TYPE = "ethercat_read";
 /// @brief task type for write tasks.
-const std::string WRITE_TASK_TYPE = "ethercat_write";
+inline const std::string WRITE_TASK_TYPE = "ethercat_write";
 /// @brief task type for scan tasks.
-const std::string SCAN_TASK_TYPE = "ethercat_scan";
+inline const std::string SCAN_TASK_TYPE = "ethercat_scan";
 
 class Factory final : public task::Factory {
     std::shared_ptr<engine::Pool> pool;
+    /// @brief the claims of the write tasks on their outputs.
+    common::OutputClaims outputs;
 
     [[nodiscard]] std::pair<common::ConfigureResult, x::errors::Error> configure_read(
         const std::shared_ptr<task::Context> &ctx,

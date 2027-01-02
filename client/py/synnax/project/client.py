@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,12 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
+import zipfile
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
-from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
+from freighter import Empty, HTTPClient, RequestTooLarge, UnaryClient
 from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.project import actions_gen
@@ -28,7 +30,7 @@ from synnax.project.types_gen import (
 )
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
-from x.fs import FilePath
+from x.fs import FilePath, stream_to_file
 from x.lists import normalize
 
 
@@ -59,18 +61,24 @@ class Client:
     """
 
     _client: UnaryClient
-    _file_transport: FileTransport
+    _files: HTTPClient
     instrumentation: Instrumentation = NOOP
 
     def __init__(
         self,
         *,
         client: UnaryClient,
-        file_transport: FileTransport,
+        files: HTTPClient,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
+        """
+        :param client: Sends each request that moves no files.
+        :param files: Moves the files of a project. The Core can need long for a large
+            project, so it must have no read timeout.
+        :param instrumentation: Traces the calls.
+        """
         self._client = client
-        self._file_transport = file_transport
+        self._files = files
         self.instrumentation = instrumentation
 
     @overload
@@ -113,15 +121,15 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created project, or a list of created projects when ``projects``
-            is a list.
+            is a list. Each project passed in names the created one from then on.
         """
         is_single = not isinstance(projects, list)
-        if projects is None:
-            projects = [Project(name=name)]
-        req = _CreateRequest(
-            projects=normalize(projects), rename_if_taken=rename_if_taken
-        )
+        records = normalize(Project(name=name) if projects is None else projects)
+        req = _CreateRequest(projects=records, rename_if_taken=rename_if_taken)
         res = self._client.send("/project/create", req, _CreateResponse)
+        # The Core keeps the key that each project made for itself.
+        for p in records:
+            p.model_fields_set.add("key")
         return res.projects[0] if is_single else res.projects
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -159,21 +167,37 @@ class Client:
 
     def export(
         self, key: Key, dest: FilePath, *, encoding: imex.Encoding = "JSON"
-    ) -> None:
-        """Exports a project as a zip archive, streaming it into dest.
+    ) -> list[imex.UnnamedLink]:
+        """Exports a project to dest as a zip archive.
 
         The archive has one file per record, in a folder per type. It also holds each
-        global item that the project uses.
+        global item that the project uses. Two exports of a project that did not change
+        give the same bytes.
 
         :param key: The key of the project to export.
-        :param dest: The path to write the archive to. It must have a ``.zip``
-            extension. The write is atomic: a failure leaves an existing dest as it was.
+        :param dest: The path to write the archive to. ``import_`` takes it only with a
+            ``.zip`` extension. The write is atomic: a failure leaves an existing dest
+            as it was.
         :param encoding: The serialization of the files.
+        :returns: The links that the files leave out, since no path names the record of
+            each, such as a tab with a range. An import gets none of them.
         :raises NotFoundError: If no project exists for key.
         """
-        self._file_transport.download(
-            "/project/export", _ExportRequest(key=key, encoding=encoding), dest=dest
+        res = self._files.send(
+            "/project/export",
+            _ExportRequest(key=key, encoding=encoding),
+            imex.ExportedFiles,
         )
+        body = io.BytesIO()
+        with zipfile.ZipFile(body, "w") as archive:
+            for path, text in sorted(res.files.items()):
+                # An entry made from a path alone holds the time of the call, and only
+                # its owner can read the file that it unpacks to.
+                entry = zipfile.ZipInfo(path)
+                entry.external_attr = 0o644 << 16
+                archive.writestr(entry, text, zipfile.ZIP_DEFLATED)
+        stream_to_file([body.getvalue()], dest)
+        return res.unnamed
 
     def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
         """Imports a zip archive that ``export`` or an older Console wrote, streamed
@@ -196,7 +220,7 @@ class Client:
             have.
         """
         try:
-            return self._file_transport.upload(
+            return self._files.upload(
                 "/project/import",
                 source,
                 _ImportResponse,
@@ -210,6 +234,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -224,6 +249,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -238,6 +264,22 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Project: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -253,6 +295,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -281,9 +324,11 @@ class Client:
         """Retrieves projects. With no arguments, retrieves every project.
 
         Each filter field takes a value, a list of values, or an operator, and a project
-        must match every field. A plain ``key`` or ``name`` returns one project.
+        must match every field. A plain ``key``, ``handle``, or ``name`` returns one
+        project.
 
         :param key: Keeps projects with this key.
+        :param handle: Keeps projects with this handle.
         :param name: Keeps projects with this name.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
@@ -296,8 +341,9 @@ class Client:
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.
-        :returns: One project for a plain ``key`` or ``name``, or when ``one`` is set,
-            otherwise a list of projects. The list leaves out keys that do not exist.
+        :returns: One project for a plain ``key``, ``handle``, or ``name``, or when
+            ``one`` is set, otherwise a list of projects. The list leaves out keys that
+            do not exist.
         :raises NotFoundError: If one project is wanted and none matches.
         :raises MultipleFoundError: If one project is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one project is wanted

@@ -19,9 +19,8 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/ir",
+        "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/node",
-        "//arc/cpp/runtime/state",
-        "//arc/cpp/stl/time",
         "//x/cpp/errors",
         "//x/cpp/strings",
         "@abseil-cpp//absl/log",

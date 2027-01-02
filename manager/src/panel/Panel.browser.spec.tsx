@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,29 +16,16 @@ import { Native } from "@/native";
 import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Panel } from "@/panel";
 
-const renderPanel = async (
-  snapshot: Core.Snapshot,
-  overrides?: Partial<Native.Bridge>,
-) => {
+const renderPanel = async (snapshot: Core.Snapshot) => {
   await page.viewport(280, 600);
   return await renderThemed(
-    <Native.Provider bridge={pretend(snapshot, overrides)}>
+    <Native.Provider bridge={pretend(snapshot, { platform: "windows" })}>
       <Panel />
     </Native.Provider>,
   );
 };
 
 describe("Panel", () => {
-  it.each([
-    ["draw its border and corners on macOS", "macos", true],
-    ["leave its border and corners to Windows", "windows", false],
-  ] as const)("should %s", async (_, platform, draws) => {
-    const { getByRole } = await renderPanel(pretendSnapshot(), { platform });
-    const style = getComputedStyle(getByRole("menu").element());
-    expect(parseFloat(style.borderTopWidth) > 0).toBe(draws);
-    expect(parseFloat(style.borderTopLeftRadius) > 0).toBe(draws);
-  });
-
   it("should cut a long error at one line", async () => {
     const failWith = (message: string): Core.Snapshot =>
       pretendSnapshot("failed", { state: { cause: { type: "other", message } } });
@@ -52,22 +39,49 @@ describe("Panel", () => {
     expect(line.right).toBeLessThan(window.innerWidth);
   });
 
-  it("should keep the lock of an update that waits inside the panel", async () => {
-    const { getByRole, getByText } = await renderPanel(
+  it.each([
+    ["an update that waits", /^Cancel update/, "Waiting"],
+    ["a stop", /^Stop Core/, "Interrupts 3 recordings"],
+  ])("should put the note of %s under its name", async (_, name, note) => {
+    const { getByRole } = await renderPanel(
       pretendSnapshot("running", {
         snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
       }),
     );
-    // The words at the end of another item end where this lock must end.
-    const { right } = getByText("Core keeps running").element().getBoundingClientRect();
-    const lock = getByRole("menuitem", { name: /^Cancel update/ })
+    const item = getByRole("menuitem", { name });
+    const box = item.element().getBoundingClientRect();
+    const label = item.getByText(name).element();
+    const text = item.getByText(note).element();
+    const line = text.getBoundingClientRect();
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(line.left).toBe(label.getBoundingClientRect().left);
+    expect(line.bottom).toBeLessThan(box.bottom);
+    const shield = item
       .getByLabelText("Needs an administrator")
       .element()
       .getBoundingClientRect();
-    expect(lock.right).toBeCloseTo(right, 0);
-    expect(lock.width).toBeCloseTo(lock.height, 0);
-    const waiting = getByText("Waiting").element().getBoundingClientRect();
-    expect(lock.left).toBeGreaterThan(waiting.right);
+    expect(shield.left).toBeGreaterThan(line.right);
+    expect(shield.right).toBeLessThan(box.right);
+    expect(shield.width).toBeCloseTo(shield.height, 0);
+  });
+
+  it("should give each shield one place and the color of the text", async () => {
+    const { container } = await renderPanel(
+      pretendSnapshot("running", {
+        snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
+      }),
+    );
+    const shields = [
+      ...container.querySelectorAll("[aria-label='Needs an administrator']"),
+    ];
+    expect(shields.length).toBeGreaterThan(1);
+    const ends = shields.map((shield) => shield.getBoundingClientRect().right);
+    expect(new Set(ends).size).toBe(1);
+    for (const shield of shields) {
+      const item = shield.closest("[role=menuitem]");
+      if (item == null) throw new Error("the shield is in no item");
+      expect(getComputedStyle(shield).color).toBe(getComputedStyle(item).color);
+    }
   });
 
   it("should show all of what to do about a full disk", async () => {
@@ -79,6 +93,19 @@ describe("Panel", () => {
     expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
     const panel = getByRole("menu").element();
     expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+  });
+
+  it("should show the copy button of the address under the pointer", async () => {
+    const { getByText, container } = await renderPanel(pretendSnapshot());
+    const tools = container.querySelector(".manager-reveal__tools");
+    if (tools == null) throw new Error("the address has no copy button");
+    await getByText(/^Synnax Core/).hover();
+    await expect.poll(() => getComputedStyle(tools).opacity).toBe("0");
+    const address = getByText("test-cell-2:9090");
+    const { left } = address.element().getBoundingClientRect();
+    await address.hover();
+    await expect.poll(() => getComputedStyle(tools).opacity).toBe("1");
+    expect(address.element().getBoundingClientRect().left).toBe(left);
   });
 
   it("should line up the recordings with its items", async () => {

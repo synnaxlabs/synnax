@@ -28,8 +28,83 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v11.Version
 
+// Definition names the generated JSON Schema of LinePlot.
+const Definition = "lineplot.LinePlot"
+
 // Links are the fields of an exported LinePlot that name other records.
 var Links = []imex.Link{
+	{
+		Path:     "title.text_style.key",
+		Type:     "text_style",
+		Union:    "title.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "title.text_color.key",
+		Type:     "color",
+		Union:    "title.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.x1.label_style.key",
+		Type:     "text_style",
+		Union:    "axes.x1.label_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.x1.label_color.key",
+		Type:     "color",
+		Union:    "axes.x1.label_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y1.label_style.key",
+		Type:     "text_style",
+		Union:    "axes.y1.label_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y1.label_color.key",
+		Type:     "color",
+		Union:    "axes.y1.label_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y2.label_style.key",
+		Type:     "text_style",
+		Union:    "axes.y2.label_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y2.label_color.key",
+		Type:     "color",
+		Union:    "axes.y2.label_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y3.label_style.key",
+		Type:     "text_style",
+		Union:    "axes.y3.label_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y3.label_color.key",
+		Type:     "color",
+		Union:    "axes.y3.label_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y4.label_style.key",
+		Type:     "text_style",
+		Union:    "axes.y4.label_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "axes.y4.label_color.key",
+		Type:     "color",
+		Union:    "axes.y4.label_color.type",
+		Variants: []string{"named"},
+	},
 	{
 		Path:     "lines.*.color.key",
 		Type:     "color",

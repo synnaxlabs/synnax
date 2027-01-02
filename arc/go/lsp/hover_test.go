@@ -839,6 +839,30 @@ func add() {a i32, b i32} i32 {
 				).ToNot(ContainSubstring("Upper bound"))
 			},
 		)
+
+		DescribeTable(
+			"should not include the doc comment above a symbol that code comes before",
+			func(ctx SpecContext, content string, line, char uint32, title string) {
+				OpenArcDocument(server, ctx, uri, content)
+				hover := Hover(server, ctx, uri, line, char)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(SatisfyAll(
+					ContainSubstring(title),
+					Not(ContainSubstring("Adds two numbers")),
+				))
+			},
+			Entry(
+				"a parameter of a function",
+				"// Adds two numbers\nfunc add() {x i32, y i32} i32 {\n"+
+					"    return x + y\n}",
+				uint32(1), uint32(13), "#### x",
+			),
+			Entry(
+				"a variable on the line of its function",
+				"// Adds two numbers\nfunc add() i64 { x := 1\n    return x\n}",
+				uint32(1), uint32(17), "#### x",
+			),
+		)
 	})
 
 	DescribeTable("kind label hover",
@@ -995,6 +1019,68 @@ func add() {a i32, b i32} i32 {
 			OpenArcDocument(server, ctx, uri, "\n\nfunc test() {}")
 			Expect(Hover(server, ctx, uri, 0, 0)).To(BeNil())
 		})
+
+		DescribeTable(
+			"should return nil in a comment or the text of a string",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(Hover(server, ctx, uri, line, char)).To(BeNil())
+			},
+			Entry(
+				"a keyword in a comment",
+				"// func\nfunc f() {}",
+				uint32(0),
+				uint32(4),
+			),
+			Entry(
+				"a keyword at the end of a comment",
+				"// func\nfunc f() {}",
+				uint32(0),
+				uint32(7),
+			),
+			Entry(
+				"a keyword in a comment over lines",
+				"/* a\n   if */\nfunc f() {}",
+				uint32(1), uint32(4),
+			),
+			Entry(
+				"a variable in a string",
+				"func f() {\n    x := 1\n    s := \"x\"\n}",
+				uint32(2), uint32(10),
+			),
+			Entry(
+				"an operator in a string",
+				"func f() {\n    s := \"a >= b\"\n}",
+				uint32(1), uint32(13),
+			),
+			Entry(
+				"a variable in the text of a format string",
+				"func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				uint32(2), uint32(15),
+			),
+		)
+
+		It("should hover a variable in a placeholder of a format string",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				)
+				hover := Hover(server, ctx, uri, 2, 12)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("#### x"))
+			},
+		)
+
+		It("should hover a variable just after its name in a placeholder",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				)
+				hover := Hover(server, ctx, uri, 2, 13)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("#### x"))
+			},
+		)
 	})
 
 	Describe("GlobalResolver", func() {
@@ -1021,6 +1107,29 @@ func add() {a i32, b i32} i32 {
 				Expect(HoverContents(hover)).To(ContainSubstring("i32"))
 			},
 		)
+
+		It("Should show an output in the unit of its input", func(ctx SpecContext) {
+			constraint := types.NumericConstraint()
+			input := types.Variable("T", &constraint)
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
+				return NewRoot(nil, symbol.Symbol{
+					Name: "smooth",
+					Kind: symbol.KindFunction,
+					Exec: symbol.ExecFlow,
+					Type: types.Function(types.FunctionProperties{
+						Inputs: types.Params{{Name: "input", Type: input}},
+						Outputs: types.Params{{
+							Name: "output", Type: types.WithUnitOf(types.F64(), input),
+						}},
+					}),
+					Trigger: symbol.TriggerInput("input"),
+				})
+			}})
+			OpenArcDocument(server, ctx, uri, "sensor -> smooth() -> output")
+			Expect(HoverContents(Hover(server, ctx, uri, 0, 12))).To(ContainSubstring(
+				"func smooth() {input numeric} f64 in the unit of the input",
+			))
+		})
 
 		Describe("Dashed names", func() {
 			newServer := func() *lsp.Server {

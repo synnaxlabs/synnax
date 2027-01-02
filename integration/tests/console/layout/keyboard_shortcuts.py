@@ -25,13 +25,13 @@ class KeyboardShortcuts(ConsoleCase):
     )
 
     TOOLBAR_SHORTCUTS = [
-        ("a", "arc", "Arc"),
-        ("c", "channel", "Channels"),
-        ("d", "device", "Devices"),
-        ("r", "range", "Ranges"),
-        ("s", "status", "Statuses"),
-        ("t", "task", "Tasks"),
-        ("w", "visualization", "Visualizations"),
+        ("Alt+KeyA", "arc", "Arc"),
+        ("Alt+KeyC", "channel", "Channels"),
+        ("Alt+KeyD", "device", "Devices"),
+        ("Alt+KeyR", "range", "Ranges"),
+        ("Alt+KeyS", "status", "Statuses"),
+        ("Alt+KeyT", "task", "Tasks"),
+        ("Alt+KeyW", "visualization", "Visualizations"),
     ]
 
     def run(self) -> None:
@@ -107,7 +107,7 @@ class KeyboardShortcuts(ConsoleCase):
         nav_drawer = self.page.locator(self.NAV_DRAWER_SELECTOR)
 
         for key, icon, label in self.TOOLBAR_SHORTCUTS:
-            self.log(f"test_toolbar_toggle: {label} toolbar with '{key.upper()}'")
+            self.log(f"test_toolbar_toggle: {label} toolbar with '{key}'")
 
             btn = self.page.locator(
                 f"button.console-main-nav__item:has(svg.lyra-icon--{icon})"

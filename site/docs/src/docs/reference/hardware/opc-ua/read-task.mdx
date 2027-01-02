@@ -8,9 +8,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An OPC UA read task reads the values of nodes on a server at a fixed rate and records
@@ -58,7 +58,7 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 4. Drag the variables to read into **Channels**. You can select more than one.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each node, named from the browse name of the node. To
+The Core creates a channel for each node, named from the browse name of the node. To
 choose a name, edit the name of the channel before you start.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
@@ -66,7 +66,8 @@ choose a name, edit the name of the channel before you start.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create a channel for each node first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -91,7 +92,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create a channel for each node first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
@@ -102,7 +104,7 @@ const pressure = await client.channels.create({
   dataType: "float64",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Line 1 PLC read",
   rack: server.rack,
   type: "opc_read",
@@ -123,6 +125,9 @@ await task.start();
 
 ## Find nodes
 
+<Client.Tabs>
+  <Fragment slot="console">
+
 The **Browser** loads the children of a node when you expand it. It stops at 10,000
 children, or after 7 seconds on a slow server, and the Console warns you when it stops
 early. To find a node:
@@ -138,7 +143,53 @@ again**) to read the value again. You can drag a node by its name in the details
 **Channels**. A node that fails to browse shows <Icon.Warning />, with the reason when
 you hover over it. The rest of the tree stays.
 
+  </Fragment>
+  <Fragment slot="python">
+
+`browse` lists the children of a node. With no node ID, it lists the Objects folder of
+the server. The scan task on the rack of the server must run.
+
+```python
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
+root = client.opcua.servers.browse(server)
+for node in root.nodes:
+    print(node.name, node.node_id, node.node_class)
+
+tank = client.opcua.servers.browse(server, node_id="ns=2;s=Tank1")
+for node in tank.nodes:
+    print(node.name, node.data_type)
+if tank.truncated:
+    print("The Driver stopped before it found every child.")
+```
+
+`data_type` is `None` for a node whose values no Synnax type holds, such as a folder.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+`browse` lists the children of a node. With no node ID, it lists the Objects folder of
+the server. The scan task on the rack of the server must run.
+
+```typescript
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
+const root = await client.opcua.servers.browse(server);
+for (const node of root.nodes) console.log(node.name, node.nodeID, node.nodeClass);
+
+const tank = await client.opcua.servers.browse(server, { nodeID: "ns=2;s=Tank1" });
+for (const node of tank.nodes) console.log(node.name, node.dataType?.toString());
+if (tank.truncated) console.log("The Driver stopped before it found every child.");
+```
+
+`dataType` is `undefined` for a node whose values no Synnax type holds, such as a
+folder.
+
+  </Fragment>
+</Client.Tabs>
+
 ### Add a folder
+
+<Client.Tabs>
+  <Fragment slot="console">
 
 Drag a folder or an object into **Channels** to add the variables under it, at any
 depth. The Console asks you to confirm the count before it adds them. It names each
@@ -152,6 +203,47 @@ when it stopped early.
   id="hardware/opc-ua/add-folder"
   label="Drag an OPC UA folder into the channels of a read task"
 />
+
+  </Fragment>
+  <Fragment slot="python">
+
+`browse_variables` lists the variables under a node, at any depth. Each variable has a
+`path`: the browse names from the node down to the variable. The Driver looks under
+objects, but not under variables. It stops after 1,000 variables, 10,000 objects, or 20
+seconds, and sets `truncated`.
+
+```python
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
+found = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
+for variable in found.variables:
+    print("_".join(["Line1", *variable.path]), variable.node_id, variable.data_type)
+if found.truncated:
+    print("The Driver stopped before it found every variable.")
+for reason in found.skipped:
+    print("Some variables are missing:", reason)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+`browseVariables` lists the variables under a node, at any depth. Each variable has a
+`path`: the browse names from the node down to the variable. The Driver looks under
+objects, but not under variables. It stops after 1,000 variables, 10,000 objects, or 20
+seconds, and sets `truncated`.
+
+```typescript
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
+const found = await client.opcua.servers.browseVariables(server, {
+  nodeID: "ns=2;s=Line1",
+});
+for (const variable of found.variables)
+  console.log(["Line1", ...variable.path].join("_"), variable.nodeID);
+if (found.truncated) console.log("The Driver stopped before it found every variable.");
+for (const reason of found.skipped) console.log("Some variables are missing:", reason);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 ### Import and export channels
 
@@ -278,6 +370,9 @@ be running.
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -301,21 +396,21 @@ server accepts in one request, the Driver splits each read into smaller requests
 
 ## Channel reference
 
-| Field       | Default     | Notes                                                                                                 |
-| ----------- | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `name`      | `""`        | The name of the channel that the Console creates.                                                     |
-| `channel`   |             | The key of the channel that records the values.                                                       |
-| `node_id`   |             | See [node IDs](#node-ids).                                                                            |
-| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields).                        |
-| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.                        |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates.                                                |
-| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
-| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
-| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                                           |
+| Field       | Default | Notes                                                                                                 |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `name`      | `""`    | The name of the channel that the Core creates.                                                        |
+| `channel`   |         | The key of the channel that records the values.                                                       |
+| `node_id`   |         | See [node IDs](#node-ids).                                                                            |
+| `field`     | `""`    | The field of a structure node. See [structure fields](#read-structure-fields).                        |
+| `node_name` | `""`    | The browse name, or the folder path. Names the channel when the name is empty.                        |
+| `data_type` |         | The [data type](#data-types) of the node.                                                             |
+| `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
+| `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
+| `disabled`  | `false` | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types
 
-The Console creates each channel with the data type of its node:
+The Core creates each channel with the data type of its node:
 
 | OPC UA type | Synnax data type |
 | ----------- | ---------------- |
@@ -338,7 +433,12 @@ The Console creates each channel with the data type of its node:
 
 A channel can have a different data type than its node. The Driver converts each value
 to the data type of the channel, and a value that does not fit is a
-[bad value](#bad-values).
+[bad value](#bad-values). A `Float` or `Double` node needs a `float32` or `float64`
+channel. When you deploy the task, the Core changes an integer channel of such a node to
+the data type of the entry.
+
+A script can leave out `data_type`. The entry then takes the type of the channel that it
+holds, or `float32` for a new channel. With a scale, a new channel is a `float64`.
 
 <Divider.Divider x />
 
@@ -392,6 +492,22 @@ Check the device that the server reads the node from.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Values lose their fraction"}>
+<Problem.Cause>
+
+A `Float` or `Double` node goes to an integer channel, so the task drops the fraction of
+each value. This happens when an entry has no `data_type`, or one that is not the type
+of its node.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `data_type` to the type of the node, and deploy the task again. The Core then
+changes the channel to that type.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Timestamps not increasing"}>
 <Problem.Cause>
 
@@ -420,20 +536,6 @@ The task lost the connection to the server. It tries again until the server answ
 
 Check the
 [server connection](/reference/hardware/opc-ua/connect-server#troubleshooting).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"A channel that you cannot see reads ..."}>
-<Problem.Cause>
-
-The server reads the node into a channel that your account cannot see, such as a channel
-of another task. The deploy does not take the node from that channel.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Ask a user who can see the channel to unbind it from the node or to deploy the task.
 
 </Problem.Fix>
 </Problem.Item>

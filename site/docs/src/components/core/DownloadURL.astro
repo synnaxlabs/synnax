@@ -14,7 +14,7 @@ const { os } = Astro.props;
 
 const version = await Astro.locals.releases.documented("core");
 const url = assetURL("core", version, `synnax-v${version}-${os.toLowerCase()}`);
-let code = `curl -LO ${url}`;
+let code = `curl -fLO ${url}`;
 let lang: "bash" | "powershell" = "bash";
 if (os === "windows") {
     lang = "powershell";

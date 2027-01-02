@@ -186,6 +186,8 @@ void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.cluster, expected.cluster);
     EXPECT_EQ(actual.channels, expected.channels);
     EXPECT_EQ(actual.data_types, expected.data_types);
+    EXPECT_EQ(actual.unit_keys, expected.unit_keys);
+    EXPECT_EQ(actual.unit_texts, expected.unit_texts);
     EXPECT_EQ(actual.subject.name, expected.subject.name);
     EXPECT_EQ(actual.subject.group, expected.subject.group);
     EXPECT_EQ(actual.task, expected.task);
@@ -255,6 +257,15 @@ protected:
             ASSERT_NIL(writer->write(frame_of(static_cast<float>(i))));
     }
 
+    /// @brief sets size to the bytes of a segment of one frame, and leaves dir with no
+    /// segment.
+    void measure_one_frame(std::uint64_t &size) const {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 1);
+        size = std::filesystem::file_size(this->dir / "0.seg");
+        ASSERT_NIL(spool->remove(0));
+    }
+
     /// @brief opens a spool, and expects it to set aside the segment file name with an
     /// error that matches cause.
     void
@@ -314,6 +325,33 @@ TEST_F(SpoolTest, WritesV1Segment) {
     ASSERT_TRUE(actual_frame.ParseFromString(actual[1].payload));
     EXPECT_EQ(actual[1].type, expected[1].type);
     EXPECT_EQ(actual_frame.SerializeAsString(), expected_frame.SerializeAsString());
+}
+
+/// @brief it should read back the unit of each channel after a reopen.
+TEST_F(SpoolTest, ReadsBackTheUnits) {
+    auto header = grouped_header();
+    header.unit_keys = {2, 0, 65535};
+    header.unit_texts = {{2, "psi"}};
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header));
+        x::telem::Frame fr(1, x::telem::Series(1.0f));
+        fr.emplace_time(0, stamps({10}));
+        ASSERT_NIL(writer->write(fr));
+    }
+    const auto spool = this->open_spool();
+    expect_header_eq(ASSERT_NIL_P(spool->open_reader(0))->header, header);
+}
+
+/// @brief it should keep the unit of each channel that stays.
+TEST(SubsetTest, KeepsTheUnitOfEachChannel) {
+    auto header = grouped_header();
+    header.unit_keys = {2, 0, 3};
+    header.unit_texts = {{2, "psi"}, {3, "bar"}};
+    const auto kept = subset(header, [](const std::uint32_t ch) { return ch == 2; });
+    EXPECT_EQ(kept.channels, (std::vector<std::uint32_t>{1, 3}));
+    EXPECT_EQ(kept.unit_keys, (std::vector<std::uint16_t>{2, 3}));
+    EXPECT_EQ(kept.unit_texts, (std::map<std::uint32_t, std::string>{{3, "bar"}}));
 }
 
 /// @brief it should read back every header field and the frames after a reopen.
@@ -436,6 +474,9 @@ TEST_F(SpoolTest, RefusesHeadersThatAreNotValid) {
     });
     expect_refused("header has unknown data type complex128", [](Header &h) {
         h.data_types[0] = x::telem::DataType("complex128");
+    });
+    expect_refused("header has 2 units for 3 channels", [](Header &h) {
+        h.unit_keys = {1, 0};
     });
     expect_refused("header has a duplicate channel", [](Header &h) {
         h.channels[1] = 1;
@@ -762,12 +803,7 @@ TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
 /// segment_bytes, and keep the frames in order across segments.
 TEST_F(SpoolTest, StartsNewSegmentAtSegmentBytes) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     const auto header = header_of(1);
     {
         const auto spool = ASSERT_NIL_P(
@@ -795,12 +831,7 @@ TEST_F(SpoolTest, StartsNewSegmentAtSegmentBytes) {
 /// segment, so the segment of the writer stays open.
 TEST_F(SpoolTest, RefusesTooLargeFrameBeforeNewSegment) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     const auto spool = ASSERT_NIL_P(
         Spool::open(Config{.dir = this->dir, .segment_bytes = one, .max_payload = 1024})
     );
@@ -817,12 +848,7 @@ TEST_F(SpoolTest, RefusesTooLargeFrameBeforeNewSegment) {
 /// writing.
 TEST_F(SpoolTest, FreesSpaceOfDrainedSegments) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     const auto spool = ASSERT_NIL_P(
         Spool::open(Config{.dir = this->dir, .cap = 2 * one, .segment_bytes = one})
     );
@@ -1272,6 +1298,30 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     EXPECT_GT(written, 1);
+    EXPECT_EQ(spool->refused(), written);
+    EXPECT_EQ(writer->lost(), written - 1);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_NIL(writer->close());
+    EXPECT_TRUE(spool->segments().empty());
+}
+#endif
+
+#ifndef _WIN32
+/// @brief it should refuse the frame whose write of the buffer fails, also when the
+/// record of the frame is as long as the file start that the failed write leaves.
+TEST_F(SpoolTest, RefusesTheFrameOfAFailedWriteOfTheFileStartSize) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(4, 1.5f))};
+    int written = 0;
+    x::errors::Error err;
+    {
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
+        for (; written < 100000 && !err; written++)
+            err = writer->write(frame);
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_FALSE(writer->kept_last());
     EXPECT_EQ(spool->refused(), written);
     EXPECT_EQ(writer->lost(), written - 1);
     EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
@@ -1861,6 +1911,20 @@ INSTANTIATE_TEST_SUITE_P(
             {CORRUPT, "header has unknown data type complex128"}
         },
         BadRecord{
+            "MissingUnit",
+            {.type = 1,
+             .payload = header_payload([](pb::Header &h) { h.add_unit_keys(1); })},
+            {CORRUPT, "header has 1 units for 2 channels"}
+        },
+        BadRecord{
+            "UnitThatIsTooLarge",
+            {.type = 1, .payload = header_payload([](pb::Header &h) {
+                            h.add_unit_keys(0);
+                            h.add_unit_keys(65536);
+                        })},
+            {CORRUPT, "65536 is out of range"}
+        },
+        BadRecord{
             "ChannelInTwoTimeGroups",
             {.type = 1, .payload = header_payload([](pb::Header &h) {
                             h.add_time_groups()->add_keys(1);
@@ -2169,12 +2233,7 @@ TEST_F(SpoolTest, KeepsTheErrorOfAFailedSync) {
 /// from close.
 TEST_F(SpoolTest, ReturnsSyncErrorOfNewSegmentFromClose) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     auto failing = std::make_shared<bool>(false);
     const auto sync_err = x::errors::Error(journal::BASE_ERROR, "disk failed");
     const auto spool = ASSERT_NIL_P(

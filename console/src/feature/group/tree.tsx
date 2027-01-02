@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,13 +11,16 @@ import { group, impact, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Flux, Group } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Framer } from "@/platform/framer";
 import { Group as PlatformGroup } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
+import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 const useRenameInPlace = Tree.createUseRename({
@@ -68,7 +71,7 @@ const useDrop = (): Tree.Drop => {
 
 const parentOf = ({ parentID }: Tree.ContextMenuProps["selection"]): resource.ID => {
   if (parentID == null)
-    throw new Error("Cannot ungroup groups that sit under more than one parent");
+    throw new Error("Cannot delete folders that sit under more than one parent");
   return parentID;
 };
 
@@ -104,11 +107,11 @@ export const createTreeItems = (
   // Channel folders plan through the Core instead, which also moves their deleted
   // channels.
   const ungroup = Flux.createUpdate<Tree.ContextMenuProps>({
-    name: "resources",
+    name: "folders",
     verbs: {
-      present: "ungroup",
-      past: "ungrouped",
-      participle: "ungrouping",
+      present: "delete",
+      past: "deleted",
+      participle: "deleting",
     },
     update: async ({ client, data }) => {
       const { selection } = data;
@@ -141,7 +144,7 @@ export const createTreeItems = (
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
-      selection: { ids, rootID, parentID },
+      selection: { ids, top, rootID, parentID },
       state,
     } = props;
     const { getChildren } = state;
@@ -156,11 +159,12 @@ export const createTreeItems = (
     });
     const handleLink = Core.useCopyLinkToClipboard();
     const firstID = ids[0];
+    const keys = ids.map(({ key }) => key);
     const resources = Tree.useResources(state, ids);
     const first = resources[0];
     const rename = useRenameUnder();
     const isSingle = ids.length === 1;
-    // A closed group has unknown children, so it shows "Ungroup".
+    // A closed group has unknown children, so it shows "Delete folder only".
     const isDelete = ids.every(
       (id) => getChildren(resource.idToString(id))?.length === 0,
     );
@@ -170,7 +174,6 @@ export const createTreeItems = (
         ungroupInBatch(props);
         return;
       }
-      const keys = ids.map(({ key }) => key);
       void openPlan({
         change: isDelete ? impact.deleteGroups(keys) : impact.ungroupGroups(keys),
         names: resources.map(({ name }) => name),
@@ -180,16 +183,19 @@ export const createTreeItems = (
     return (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && (
-          <ContextMenu.RenameItem
-            onClick={() => rename(first, rootID)}
-            shortcut={ContextMenu.RENAME_COMMAND}
-          />
+          <>
+            <ContextMenu.RenameItem
+              onClick={() => rename(first, rootID)}
+              shortcut={ContextMenu.RENAME_COMMAND}
+            />
+            <Handle.ChangeMenuItem id={firstID} />
+          </>
         )}
         <Menu.Divider />
         {isSingle && hasUpdatePermission && (
           <Menu.Item itemKey="newGroup" onClick={createEmptyGroup}>
             <Icon.Group />
-            New group
+            Create folder
           </Menu.Item>
         )}
         {creators.map(
@@ -197,6 +203,7 @@ export const createTreeItems = (
             CreateItems != null && <CreateItems key={type} group={firstID.key} />,
         )}
         {hasUpdatePermission && <PlatformGroup.CreateFromSelectionItem {...props} />}
+        <Impact.MoveToTierItem ids={top} />
         <Menu.Divider />
         <Tree.CopyContextMenuItem resources={resources} />
         {isSingle && (
@@ -208,13 +215,21 @@ export const createTreeItems = (
           </>
         )}
         {rootID.type === "channel" && (
-          <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
+          <>
+            <Framer.DownloadDataMenuItem
+              folders={keys}
+              name={isSingle ? first.name : `${ids.length} folders`}
+              icon={<Icon.Group />}
+            />
+            {isSingle && <Retention.RuleMenuItem id={firstID} name={first.name} />}
+            <Framer.DeleteDataMenuItem folders={keys} />
+          </>
         )}
         <Menu.Divider />
-        {hasDeletePermission && parentID != null && (
+        {hasDeletePermission && (parentID != null || rootID.type === "channel") && (
           <Menu.Item itemKey="ungroup" onClick={handleUngroup}>
             {ungroupIcon}
-            {isDelete ? "Delete" : "Ungroup"}
+            {isDelete ? "Delete" : `Delete ${isSingle ? "folder" : "folders"} only`}
           </Menu.Item>
         )}
         <Menu.Divider />
@@ -223,10 +238,23 @@ export const createTreeItems = (
     );
   };
 
+  const Content = (props: Tree.ContentProps): ReactElement => {
+    const root = Tree.useRoot();
+    const { key } = props.resource.id;
+    return (
+      <Tree.DefaultContent {...props}>
+        {membersOf(root).map(
+          ({ type, Summary }) => Summary != null && <Summary key={type} group={key} />,
+        )}
+      </Tree.DefaultContent>
+    );
+  };
+
   const TreeItem = Tree.createItem({
     useRename,
+    Content,
     icon: <Icon.Group />,
-    typeName: "Group",
+    typeName: "Folder",
     children,
     folder: true,
     canDrop: (props) => {

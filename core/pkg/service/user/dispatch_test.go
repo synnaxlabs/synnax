@@ -27,7 +27,7 @@ var _ = Describe("Dispatch", func() {
 	type frame = actions.Scoped[user.Key, user.Action]
 	var u user.User
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx, uuid.New().String(), "p", false)
+		u = createUser(ctx, uuid.New().String(), false)
 	})
 	dispatch := func(ctx context.Context, key user.Key, acts ...user.Action) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -97,7 +97,7 @@ var _ = Describe("Dispatch", func() {
 	)
 
 	It("Should refuse to change the role of a root user", func(ctx SpecContext) {
-		r := createUser(ctx, uuid.New().String(), "p", true)
+		r := createUser(ctx, uuid.New().String(), true)
 		Expect(dispatch(ctx, r.Key, set("role", member))).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot change the role of root user")),
@@ -105,8 +105,24 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx, r.Key).Role).To(Equal(owner))
 	})
 
+	It("Should store the disabled flag", func(ctx SpecContext) {
+		Expect(dispatch(ctx, u.Key, set("disabled", true))).To(Succeed())
+		Expect(retrieve(ctx, u.Key).Disabled).To(BeTrue())
+		Expect(dispatch(ctx, u.Key, set("disabled", false))).To(Succeed())
+		Expect(retrieve(ctx, u.Key)).To(Equal(u))
+	})
+
+	It("Should refuse to disable a root user", func(ctx SpecContext) {
+		r := createUser(ctx, uuid.New().String(), true)
+		Expect(dispatch(ctx, r.Key, set("disabled", true))).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("cannot disable root user")),
+		))
+		Expect(retrieve(ctx, r.Key).Disabled).To(BeFalse())
+	})
+
 	It("Should let a root user change its name", func(ctx SpecContext) {
-		r := createUser(ctx, uuid.New().String(), "p", true)
+		r := createUser(ctx, uuid.New().String(), true)
 		Expect(dispatch(ctx, r.Key, set("name", "renamed root"))).To(Succeed())
 		Expect(retrieve(ctx, r.Key).Name).To(Equal("renamed root"))
 	})

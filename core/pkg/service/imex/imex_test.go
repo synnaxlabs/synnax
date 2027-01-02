@@ -556,20 +556,22 @@ var _ = Describe("ImEx", func() {
 				Expect(round["shape"]).To(Equal("portable"))
 			})
 
-			It("Should drop a top-level key field from the encoded body", func() {
+			It("Should drop the key and the handle from the encoded body", func() {
 				type keyed struct {
-					Key  string `json:"key"`
-					Name string `json:"name"`
-					Foo  int    `json:"foo"`
+					Key    string `json:"key"`
+					Handle string `json:"handle"`
+					Name   string `json:"name"`
+					Foo    int    `json:"foo"`
 				}
 				env := imex.Envelope{Version: 1, Type: "log"}
 				Expect(
-					env.Encode(keyed{Key: "should-be-dropped", Name: "n", Foo: 1}),
+					env.Encode(keyed{Key: "dropped", Handle: "n", Name: "n", Foo: 1}),
 				).To(Succeed())
 				b := MustSucceed(json.Marshal(env))
 				var round map[string]any
 				Expect(json.Unmarshal(b, &round)).To(Succeed())
 				Expect(round).ToNot(HaveKey("key"))
+				Expect(round).ToNot(HaveKey("handle"))
 				Expect(round["name"]).To(Equal("n"))
 				Expect(round["foo"]).To(BeEquivalentTo(1))
 			})
@@ -791,6 +793,16 @@ var _ = Describe("ImEx", func() {
 					MatchError(ContainSubstring("name")),
 					MatchError(ContainSubstring("validation error")),
 				))
+			})
+
+			It("Should write a record with no name when the name is left out", func() {
+				type payload struct {
+					Keep string `json:"keep"`
+				}
+				env := imex.Envelope{Version: 1, Type: "retention_rule"}
+				Expect(env.Encode(payload{Keep: "30d"}, "name")).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).
+					To(Equal(`{"version":1,"type":"retention_rule","keep":"30d"}`))
 			})
 
 			It(
@@ -1135,9 +1147,11 @@ var _ = Describe("ImEx", func() {
 			"Should produce a message naming the resource type, given, and supported versions",
 			func() {
 				Expect(imex.NewErrUnsupportedVersion("log", 5, 1)).To(And(
-					MatchError(ContainSubstring("log version 5")),
-					MatchError(ContainSubstring("newer than this Core supports")),
-					MatchError(ContainSubstring("latest: 1")),
+					MatchError(
+						ContainSubstring(`this Core supports "log" up to version`),
+					),
+					MatchError(ContainSubstring("the file has version 5")),
+					MatchError(ContainSubstring("up to version 1,")),
 				))
 			},
 		)
@@ -1145,7 +1159,7 @@ var _ = Describe("ImEx", func() {
 		It("Should name an older version that no export wrote", func() {
 			Expect(imex.NewErrUnsupportedVersion("color", 0, 1)).To(MatchError(
 				ContainSubstring(
-					"color version 0 is not one that an export wrote (latest: 1)",
+					`no export wrote "color" at version 0, which the file has`,
 				),
 			))
 		})
@@ -1163,8 +1177,10 @@ var _ = Describe("ImEx", func() {
 		It("Should reflect the resource type passed in", func() {
 			Expect(imex.NewErrUnsupportedVersion("schematic", 99, 4)).
 				To(And(
-					MatchError(ContainSubstring("schematic version 99")),
-					MatchError(ContainSubstring("latest: 4")),
+					MatchError(ContainSubstring(
+						`this Core supports "schematic" up to version 4, ` +
+							"and the file has version 99",
+					)),
 				))
 		})
 	})

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import pickle
 import zipfile
 from pathlib import Path
 from uuid import uuid4
@@ -19,8 +20,9 @@ import freighter
 import synnax as sy
 from freighter import http as freighter_http
 from synnax import project
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import NotFoundError, ValidationError
 from x import filter
+from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
 
@@ -150,6 +152,32 @@ class TestProject:
         with pytest.raises(pydantic.ValidationError, match="author"):
             retrieve(author=uuid4())
 
+    def test_look_up_key_of_project(self, client: sy.Synnax) -> None:
+        """Should return the key of the project."""
+        p = client.projects.create(name=f"Lookup {uuid4()}")
+        assert project.look_up_key(client._transport.unary, p) == p.key
+
+    def test_look_up_key_of_project_passed_to_create(self, client: sy.Synnax) -> None:
+        """Should accept a project that the caller made and create saved, and a copy."""
+        p = project.Project(name=f"Lookup {uuid4()}")
+        created = client.projects.create(p)
+        ch = client.channels.create(
+            name=random_name(), data_type="float32", virtual=True, project=created.key
+        )
+        for same in (
+            p,
+            p.model_copy(),
+            pickle.loads(pickle.dumps(p)),
+            project.Project.model_validate(p.model_dump()),
+        ):
+            assert client.channels.retrieve(ch.name, project=same).key == ch.key
+
+    def test_look_up_key_refuses_project_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a project with no key."""
+        p = client.projects.create(name=f"Lookup {uuid4()}")
+        with pytest.raises(ValidationError, match=r"project .* has no key"):
+            project.look_up_key(client._transport.unary, project.Project(name=p.name))
+
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a project."""
         p = client.projects.create(name=f"To Delete {uuid4()}")
@@ -205,7 +233,7 @@ class TestProjectExportImport:
         for log_name in log_names:
             _create_log(client, tmp_path, src, log_name)
         bundle = tmp_path / "bundle.zip"
-        client.projects.export(src.key, bundle)
+        assert client.projects.export(src.key, bundle) == []
         assert _log_names(bundle) == log_names
         imported = client.projects.import_(bundle, rename_if_taken=True)
         assert imported.key != src.key
@@ -214,6 +242,21 @@ class TestProjectExportImport:
         reexported = tmp_path / "reexported.zip"
         client.projects.export(imported.key, reexported)
         assert _log_names(reexported) == log_names
+
+    def test_export_same_bytes(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should give the same bytes for a project that did not change, with no time in
+        them, and files that each person can read."""
+        proj = client.projects.create(name=f"Same Bytes {uuid4()}")
+        for i in range(8):
+            _create_log(client, tmp_path, proj, f"Log {i}")
+        first, second = tmp_path / "first.zip", tmp_path / "second.zip"
+        client.projects.export(proj.key, first)
+        client.projects.export(proj.key, second)
+        assert first.read_bytes() == second.read_bytes()
+        with zipfile.ZipFile(first) as archive:
+            entries = archive.infolist()
+        assert {entry.date_time for entry in entries} == {(1980, 1, 1, 0, 0, 0)}
+        assert {entry.external_attr >> 16 for entry in entries} == {0o644}
 
     def test_import_names_from_file(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should name the project after the file when an export of an older Core has

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/http_auth/v0"
-import "schemas/synnax/versions/icd/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/http/v0"
 import "schemas/x/versions/net/v0"
 import "schemas/x/versions/payload/v0"
@@ -90,74 +90,6 @@ HealthCheck struct {
     @go marshal
 }
 
-Request struct {
-    method http.Method = post {
-        @doc value "is the method of the request."
-    }
-    path   http.Path = "" {
-        @doc value "is the path appended to the base URL. Empty requests the base URL."
-    }
-    query  http.QueryParam[] = [] {
-        @doc value "are the query parameters of the request, in sorted order."
-    }
-
-    @doc value  "identifies the request that a write task sends."
-    @go marshal
-}
-
-ReadRequest struct {
-    method http.Method = get {
-        @doc value "is the method of the request."
-    }
-    path   http.Path = "" {
-        @doc value "is the path appended to the base URL. Empty requests the base URL."
-    }
-    query  http.QueryParam[] = [] {
-        @doc value "are the query parameters of the request, in sorted order."
-    }
-
-    @doc value  "identifies the request that a read task polls."
-    @go marshal
-}
-
-Read struct {
-    key     string = create {
-        @doc value "uniquely identifies the binding within the server."
-    }
-    request ReadRequest     {
-        @doc value "is the request whose responses hold the value."
-    }
-    pointer payload.Pointer = "" {
-        @doc value "is the JSON Pointer to the value in the response body."
-    }
-    channel channel.Key     {
-        @doc value "is the channel that holds the samples of the value."
-    }
-
-    @doc value  "binds a value in the responses of a request to a channel."
-    @go marshal
-}
-
-Write struct {
-    key     string = create {
-        @doc value "uniquely identifies the binding within the server."
-    }
-    request Request       {
-        @doc value "is the request that commands send."
-    }
-    channel channel.Key   {
-        @doc value "is the channel whose commands send the request."
-    }
-    field   icd.FieldKey? {
-        @doc value """
-            is the ICD field whose values the commands of the channel set, if any.
-        """
-    }
-
-    @doc value  "binds a request to the channel whose commands send it."
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the server belongs to."
@@ -181,11 +113,18 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
+    handle                  handle.Handle = "" {
+        @doc value """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
     rack                    rack.Key       {
         @doc value "is the key of the rack whose Driver connects to the server."
     }
-    name                    string         {
-        @doc value "is a human-readable name for the server."
+    name                    resource.Name  {
+        @doc value           "is a human-readable name for the server."
+        @validate min_length 1
     }
     transport               tls.Transport = tls {
         @doc value """
@@ -213,16 +152,6 @@ Server struct {
     health_check            HealthCheck = {} {
         @doc value "is the request that the Driver checks the server with."
     }
-    reads                   Read[] = [] {
-        @doc value       "bind the values that read tasks poll to channels."
-        @validate unique channel
-        @validate unique key
-    }
-    writes                  Write[] = [] {
-        @doc value       "bind the requests that write tasks send to channels."
-        @validate unique channel
-        @validate unique key
-    }
     status                  Status?        {
         @doc value  "is the current connection status of the server."
         @go marshal omit
@@ -238,6 +167,7 @@ Server struct {
 
     @doc value     "is an HTTP server that a rack's Driver connects to."
     @go entry      "http_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "http_server"

@@ -23,20 +23,6 @@ describe("controllerZ", () => {
     const controller = logix.controller.controllerZ.parse(CONTROLLER);
     expect(controller.path).toBe("1,0");
     expect(controller.address.port).toBeUndefined();
-    expect(controller.reads).toEqual([]);
-    expect(controller.writes).toEqual([]);
-  });
-
-  it("should parse the bindings", () => {
-    const reads = [{ key: "4", tag: "Program:Main.Speed", channel: 4 }];
-    const writes = [{ key: "7", tag: "Valves[2].Open", channel: 7 }];
-    const controller = logix.controller.controllerZ.parse({
-      ...CONTROLLER,
-      reads,
-      writes,
-    });
-    expect(controller.reads).toEqual(reads);
-    expect(controller.writes).toEqual(writes);
   });
 
   const INVALID: [string, Record<string, unknown>][] = [
@@ -45,17 +31,6 @@ describe("controllerZ", () => {
     ["port 0", { address: { host: "plc", port: 0 } }],
     ["a path of one number", { path: "1" }],
     ["a path with a space", { path: "1, 0" }],
-    ["a read with no tag", { reads: [{ key: "2", tag: "", channel: 2 }] }],
-    ["a write with no channel", { writes: [{ key: "0", tag: "Speed", channel: 0 }] }],
-    [
-      "two writes on one channel",
-      {
-        writes: [
-          { key: "2", tag: "Start", channel: 2 },
-          { key: "3", tag: "Stop", channel: 2 },
-        ],
-      },
-    ],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(

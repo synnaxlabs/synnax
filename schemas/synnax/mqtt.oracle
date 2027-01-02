@@ -178,8 +178,12 @@ ReadEntry union on type extends BaseReadEntry {
         name      string = "" {
             @doc value "is the human-readable name of the channel."
         }
-        data_type telem.DataType = "float64" {
-            @doc value "is the data type of the channel."
+        data_type telem.DataType?    {
+            @doc value """
+                is the data type of the values of the tag. Absent takes the type of the
+                channel that the entry holds, or float64 for a new channel. With a
+                scale, a new channel is a float64.
+            """
             @ts type   "string"
         }
         scale     scale.Key?         {
@@ -251,8 +255,8 @@ BaseWriteTarget struct {
 WriteCommand union on type {
     none {
         @doc value """
-            has no command channel. The Console creates one with a default name at
-            configure. The Core sends no command for the target.
+            has no command channel. A deploy creates one with a default name and stores
+            its key in a channel command.
         """
     }
     channel {
@@ -267,13 +271,16 @@ WriteCommand union on type {
     }
     create {
         name string {
-            @doc value "is the name of the command channel to create."
+            @doc value """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
         }
 
         @doc value """
-            names a command channel that does not exist yet. The Console creates it at
-            configure and stores its key in a channel command. The Core refuses to
-            configure a target that still holds this command.
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
         """
     }
 
@@ -395,13 +402,16 @@ EdgeCommand union on type {
     }
     create {
         name string {
-            @doc value "is the name of the command channel to create."
+            @doc value """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
         }
 
         @doc value """
-            names a command channel that does not exist yet. The Console creates it at
-            configure and stores its key in a channel command. The Core refuses to
-            configure a tag that still holds this command.
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
         """
     }
 

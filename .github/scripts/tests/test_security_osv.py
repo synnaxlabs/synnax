@@ -11,6 +11,7 @@ import json
 import subprocess
 import threading
 from collections.abc import Iterator
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,8 @@ from typing import Any
 import pytest
 
 from security_osv import (
+    ACCEPTED,
+    CONSOLE_OPENSSL,
     FIPS,
     OPEN62541,
     affecting,
@@ -41,11 +44,19 @@ bazel_dep(name = "rules_cc", version = "0.2.26")
 WASMTIME_VERSION = "50.0.3"
 """
 
-BUILD_FIPS = "OPENSSL_FIPS_VERSION=3.5.9\nOPENSSL_FIPS_SHA256=aaaa\n"
+FIPS_BZL = """load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+VERSION = "3.5.9"
+"""
+
+CONSOLE = 'const VERSION: &str = "3.5.10";'
 
 GITLINKS = """100644 aaaa 0\tMODULE.bazel
 160000 b1e4008bc4611a422a86704a60c29d390fa486a5 0\tvendor/open62541/open62541
 """
+
+
+TODAY = date(2027, 1, 1)
 
 
 class OSV:
@@ -99,7 +110,7 @@ class TestQueries:
 
     def test_should_check_known_modules_and_submodules(self) -> None:
         """Should skip Bazel modules OSV has no Git data for, and plain files."""
-        found = queries(MODULE, BUILD_FIPS, GITLINKS)
+        found = queries(MODULE, FIPS_BZL, CONSOLE, GITLINKS)
         assert [dependency for _, dependency, _ in found] == [
             "cpp-httplib 0.46.0",
             "curl 8.22.0",
@@ -107,6 +118,7 @@ class TestQueries:
             "openssl 3.5.10.bcr.1",
             "wasmtime 50.0.3",
             "openssl-fips 3.5.9",
+            "openssl 3.5.10",
             "vendor/open62541/open62541 b1e4008bc461",
         ]
         curl = {"name": "https://github.com/curl/curl.git", "ecosystem": "GIT"}
@@ -117,27 +129,61 @@ class TestQueries:
         assert found[4][2] == {"package": crate, "version": "50.0.3"}
         assert found[5][0] == FIPS
         assert found[5][2] == {"package": openssl, "version": "openssl-3.5.9"}
-        assert found[6][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
+        assert found[6][0] == CONSOLE_OPENSSL
+        assert found[6][2] == {"package": openssl, "version": "openssl-3.5.10"}
+        assert found[7][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
 
     def test_should_reject_a_module_it_cannot_find(self) -> None:
         """Should fail when a checked Bazel module has no readable version."""
         with pytest.raises(ValueError, match="no version for grpc"):
-            queries(MODULE.replace('"grpc"', '"grpc_old"'), BUILD_FIPS, GITLINKS)
+            queries(MODULE.replace('"grpc"', '"grpc_old"'), FIPS_BZL, CONSOLE, GITLINKS)
 
     def test_should_reject_a_module_without_openssl(self) -> None:
         """Should fail when MODULE.bazel does not name the OpenSSL version."""
         with pytest.raises(ValueError, match="no version for openssl"):
-            queries(MODULE.replace('"openssl"', '"openssl_old"'), BUILD_FIPS, GITLINKS)
+            queries(
+                MODULE.replace('"openssl"', '"openssl_old"'),
+                FIPS_BZL,
+                CONSOLE,
+                GITLINKS,
+            )
 
     def test_should_reject_a_module_without_a_wasmtime_version(self) -> None:
         """Should fail when MODULE.bazel does not pin the prebuilt wasmtime."""
         with pytest.raises(ValueError, match="no WASMTIME_VERSION"):
-            queries(MODULE.replace("WASMTIME_VERSION", "VERSION"), BUILD_FIPS, GITLINKS)
+            queries(
+                MODULE.replace("WASMTIME_VERSION", "VERSION"),
+                FIPS_BZL,
+                CONSOLE,
+                GITLINKS,
+            )
 
-    def test_should_reject_a_build_script_without_a_fips_version(self) -> None:
-        """Should fail when the build script does not pin the FIPS module."""
-        with pytest.raises(ValueError, match="no OPENSSL_FIPS_VERSION"):
-            queries(MODULE, "OPENSSL_VERSION=3.5.9", GITLINKS)
+    def test_should_reject_a_pin_without_a_fips_version(self) -> None:
+        """Should fail when the pin of the FIPS module names no version."""
+        with pytest.raises(ValueError, match="no VERSION"):
+            queries(MODULE, 'OPENSSL_VERSION = "3.5.9"', CONSOLE, GITLINKS)
+
+    def test_should_read_the_pinned_fips_version_of_the_repository(self) -> None:
+        """Should check the version that the Synnax programs hold."""
+        pin = (Path(__file__).parents[3] / FIPS).read_text()
+        found = queries(MODULE, pin, CONSOLE, GITLINKS)[5]
+        version = found[1].removeprefix("openssl-fips ")
+        assert found[2]["version"] == f"openssl-{version}"
+        assert f'VERSION = "{version}"' in pin
+
+    def test_should_reject_a_console_without_an_openssl_version(self) -> None:
+        """Should fail when the Console's OpenSSL crate names no version."""
+        with pytest.raises(ValueError, match=r"openssl-src/src/lib\.rs has no VERSION"):
+            queries(MODULE, FIPS_BZL, "", GITLINKS)
+
+    def test_should_read_the_openssl_version_of_the_console(self) -> None:
+        """Should check the version that the Console builds, by its real pin."""
+        pin = (Path(__file__).parents[3] / CONSOLE_OPENSSL).read_text()
+        found = queries(MODULE, FIPS_BZL, pin, GITLINKS)[6]
+        version = found[1].removeprefix("openssl ")
+        assert found[2]["version"] == f"openssl-{version}"
+        cargo = (Path(__file__).parents[3] / CONSOLE_OPENSSL).parents[1] / "Cargo.toml"
+        assert f'+{version}"' in cargo.read_text()
 
 
 class TestAffecting:
@@ -146,24 +192,42 @@ class TestAffecting:
     def test_should_leave_out_only_the_listed_ones(self) -> None:
         """Should keep one that nobody has checked yet."""
         kept = [{"id": "X-1"}]
-        assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept]) == kept
+        assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept], TODAY) == kept
 
     def test_should_keep_them_for_other_dependencies(self) -> None:
         """Should report a listed one for the OpenSSL that the Driver links."""
         vulns = [{"id": "CVE-2026-124709"}]
-        assert affecting("MODULE.bazel", vulns) == vulns
+        assert affecting("MODULE.bazel", vulns, TODAY) == vulns
 
     def test_should_leave_out_the_listed_ones_of_a_submodule(self) -> None:
         """Should match the path that the submodule query reports."""
-        path = queries(MODULE, BUILD_FIPS, GITLINKS)[-1][0]
+        path = queries(MODULE, FIPS_BZL, CONSOLE, GITLINKS)[-1][0]
         assert path == OPEN62541
         kept = [{"id": "X-1"}]
-        assert affecting(path, [{"id": "CVE-2026-155822"}, *kept]) == kept
+        assert affecting(path, [{"id": "CVE-2026-155822"}, *kept], TODAY) == kept
 
     def test_should_not_share_a_list_between_dependencies(self) -> None:
         """Should report an OpenSSL one that is listed for the FIPS module only."""
         vulns = [{"id": "CVE-2026-124709"}]
-        assert affecting(OPEN62541, vulns) == vulns
+        assert affecting(OPEN62541, vulns, TODAY) == vulns
+
+    @pytest.mark.parametrize(
+        ("path", "vuln"), [(p, v) for p, vulns in ACCEPTED.items() for v in vulns]
+    )
+    def test_should_report_an_accepted_one_after_its_date(
+        self, path: str, vuln: str
+    ) -> None:
+        """Should leave it out up to the last day, and only for its dependency."""
+        until = ACCEPTED[path][vuln].until
+        vulns = [{"id": vuln}]
+        assert affecting(path, vulns, until) == []
+        assert affecting(path, vulns, until + timedelta(days=1)) == vulns
+        assert affecting(OPEN62541, vulns, until) == vulns
+
+    def test_should_accept_only_what_the_scan_checks(self) -> None:
+        """Should fail on an entry whose location no query reports."""
+        checked = {path for path, _, _ in queries(MODULE, FIPS_BZL, CONSOLE, GITLINKS)}
+        assert ACCEPTED.keys() <= checked
 
 
 class TestSarif:
@@ -212,7 +276,9 @@ class TestMain:
         """Should check each Bazel module in MODULE.bazel."""
         (tmp_path / "MODULE.bazel").write_text(MODULE)
         (tmp_path / FIPS).parent.mkdir(parents=True)
-        (tmp_path / FIPS).write_text(BUILD_FIPS)
+        (tmp_path / FIPS).write_text(FIPS_BZL)
+        (tmp_path / CONSOLE_OPENSSL).parent.mkdir(parents=True)
+        (tmp_path / CONSOLE_OPENSSL).write_text(CONSOLE)
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
         subprocess.run(["git", "add", "MODULE.bazel"], cwd=tmp_path, check=True)
         monkeypatch.chdir(tmp_path)
@@ -225,4 +291,5 @@ class TestMain:
             "openssl 3.5.10.bcr.1: Bad",
             "wasmtime 50.0.3: Bad",
             "openssl-fips 3.5.9: Bad",
+            "openssl 3.5.10: Bad",
         ]

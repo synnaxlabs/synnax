@@ -14,6 +14,7 @@
 
     .lyra-list__scroll {
         padding: 0;
+        overflow-y: auto;
     }
 
     .lyra-list__item {

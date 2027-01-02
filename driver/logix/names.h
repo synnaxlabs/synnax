@@ -14,8 +14,8 @@
 #include "client/cpp/rack/types.gen.h"
 
 namespace driver::logix {
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_LOGIX;
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
-const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
-const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_LOGIX;
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
+inline const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 }

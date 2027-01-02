@@ -1,0 +1,42 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* One line per ancestor, under its caret. The box starts where the indent does, or at
+   --pluto-tree-rules-left. The caret of an ancestor sits --pluto-tree-rules-center into
+   each step. */
+.lyra-tree-rules {
+    --pluto-tree-rule-start: round(
+        down,
+        calc(var(--pluto-tree-rules-center) - 0.5px),
+        1px
+    );
+
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--pluto-tree-rules-left, auto);
+    width: calc(var(--pluto-tree-rules-depth) * var(--pluto-tree-rules-step));
+    background: repeating-linear-gradient(
+        to right,
+        transparent 0 var(--pluto-tree-rule-start),
+        var(--pluto-gray-l6) var(--pluto-tree-rule-start)
+            calc(var(--pluto-tree-rule-start) + 1px),
+        transparent calc(var(--pluto-tree-rule-start) + 1px)
+            var(--pluto-tree-rules-step)
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease-in-out;
+}
+
+.lyra-tree-ruled:is(:hover, :focus-visible, :has(:focus-visible)) .lyra-tree-rules {
+    opacity: 1;
+}

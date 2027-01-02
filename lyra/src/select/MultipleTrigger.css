@@ -20,6 +20,13 @@
     padding: 0 1rem;
 }
 
+/* The trigger fills its frame. It still asks for the width of all its tags, so a frame
+   that fits its content keeps its size when the tags fold. Three classes outrank the
+   min-width of .lyra-flex.lyra--grow. */
+.lyra-dialog__frame > .lyra-btn.lyra-tags {
+    min-width: 100%;
+}
+
 /* The frame gives way with its tags. Around a stepped group, it fills the container
    that sets the step. */
 .lyra-dialog__frame:has(> .lyra-tags) {
@@ -30,8 +37,10 @@
     flex: 1 1 0;
 }
 
-/* A status colors the trigger, and the placeholder takes that color. */
-:is(.lyra--status-warning, .lyra--status-error)
+/* A status colors a trigger with no border, and the placeholder takes that color. */
+:is(.lyra--status-warning, .lyra--status-error):not(
+        .lyra-btn--outlined:not(.lyra-btn--preview)
+    )
     > .lyra-text.lyra-select-multiple-trigger-placeholder {
     color: inherit;
 }

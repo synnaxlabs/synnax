@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -25,6 +25,7 @@ from synnax.channel.types_gen import (
     Order,
     Payload,
     RetrieveRequest,
+    UnitKey,
     Use,
     Where,
     WhereInput,
@@ -71,6 +72,9 @@ class Channel(Payload):
         path: str | None = None,
         description: str = "",
         project: project_.Key | None = None,
+        unit: str = "",
+        units: dict[UnitKey, str] | None = None,
+        unit_key: UnitKey = 0,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -94,6 +98,11 @@ class Channel(Payload):
         :param description: Free text that says what the channel holds, at most 1,024
             characters.
         :param project: The project that holds the channel, or None when global.
+        :param unit: The unit of new samples and of reads, such as `"psi"`. Empty means
+            no unit.
+        :param units: The text of each unit that the channel has had, by its key. The
+            Core sets it.
+        :param unit_key: The key in `units` that new samples are in. The Core sets it.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -112,6 +121,9 @@ class Channel(Payload):
             path=path,
             description=description,
             project=project,
+            unit=unit,
+            units=units,
+            unit_key=unit_key,
         )
         self._cached_frame_client = _frame_client
         self._client = _client
@@ -155,6 +167,7 @@ class Channel(Payload):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
@@ -165,10 +178,14 @@ class Channel(Payload):
         :param time: The time of each sample in data.
         :param arrival_timed: When True, the Core stamps the samples when they arrive,
         so the write holds no time.
+        :param unit: The unit of the samples, such as "psi", or a mapping of channel to
+        unit. It wins over the unit of a series. A channel that it does not name takes
+        samples in its own unit, and a write of a series in another unit fails. The unit
+        of a channel stays as it is.
         :returns: None.
         """
         self._frame_client.write(
-            start, self.key, data, time=time, arrival_timed=arrival_timed
+            start, self.key, data, time=time, arrival_timed=arrival_timed, unit=unit
         )
 
     def rename(self, name: str) -> None:
@@ -266,6 +283,7 @@ class Client:
         group: group_.Key | None = None,
         description: str = "",
         project: project_.Key | None = None,
+        unit: str = "",
         retrieve_if_name_exists: bool = False,
     ) -> Channel: ...
 
@@ -290,6 +308,7 @@ class Client:
         group: group_.Key | None = None,
         description: str = "",
         project: project_.Key | None = None,
+        unit: str = "",
         retrieve_if_name_exists: bool = False,
     ) -> Channel | list[Channel]:
         """Creates new channel(s) in the Synnax cluster.
@@ -308,6 +327,8 @@ class Client:
         :param project: The project to create the channel at the top of. With neither a
             project nor a group, the channel is global. A channel in a group is in the
             project of the group.
+        :param unit: The unit of the samples, such as `"psi"`. It has no effect while
+            the channel holds no numbers.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
         channel with the same name at the same place, if one exists.
         :returns: The created channel.
@@ -341,6 +362,7 @@ class Client:
                     group=group,
                     description=description,
                     project=project,
+                    unit=unit,
                 )
             ]
         elif isinstance(channels, Channel):
@@ -367,6 +389,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -398,6 +421,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -426,6 +450,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -459,6 +484,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -495,6 +521,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -563,6 +590,8 @@ class Client:
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
         :param projects: Keeps channels in any of these projects.
+        :param global_: Keeps only channels in no project when True, and only channels
+            in a project when False.
         :param and_: Keeps channels that match every filter in the list.
         :param or_: Keeps channels that match any filter in the list.
         :param not_: Keeps channels that do not match the filter.

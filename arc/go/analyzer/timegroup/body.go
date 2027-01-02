@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,11 +129,20 @@ func (b *body) assignment(
 	}
 	key := uint32(target.ID)
 	plain := assign.CompoundOp() == nil && assign.IndexOrSlice() == nil
-	if !plain || !types.Equal(b.typeMap[assign.Expression()], target.Type.Unwrap()) {
+	if !plain || !storesAsIs(b.typeMap[assign.Expression()], target.Type.Unwrap()) {
 		b.dirty.Add(key)
 		return 0, false
 	}
 	return key, true
+}
+
+// storesAsIs reports whether a channel of type stored takes value with no conversion. A
+// number with no unit is written as it is, in the unit of the channel.
+func storesAsIs(value, stored types.Type) bool {
+	if value.Unwrap().Unit == nil {
+		value = types.WithUnit(value, stored.Unwrap().Unit)
+	}
+	return types.Equal(value, stored)
 }
 
 // visit walks the blocks of tree, and fails the body on a call to a function that

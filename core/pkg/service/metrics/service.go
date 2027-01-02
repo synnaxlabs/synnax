@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -235,7 +236,7 @@ func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
 			Description: "The Core could not create its metrics channels, because it " +
 				"holds as many channels as its license allows. Delete channels, or " +
 				"activate a license that allows more, then restart the Core. " +
-				limitErr.Error(),
+				stringer.Sentence(limitErr.Error()),
 			Time: telem.Now(),
 		})
 	})

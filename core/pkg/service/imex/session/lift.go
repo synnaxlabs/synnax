@@ -58,7 +58,9 @@ var firstVersions = map[string]imex.Version{
 	"mqtt_write":          3,
 	"ni_analog_read":      4,
 	"ni_analog_write":     4,
+	"ni_chassis":          1,
 	"ni_counter_read":     4,
+	"ni_device":           2,
 	"ni_digital_read":     4,
 	"ni_digital_write":    4,
 	"opc_read":            3,
@@ -138,16 +140,14 @@ func newLifter(ctx context.Context, registry *imex.Service) *lifter {
 // lift returns the file env of a tree as an export writes it today, or as it is when it
 // is from before trees. text is the text of the file, and beside is the text of the
 // file beside it (imex.Format.Text), or nil. A field that the file leaves out gets its
-// default, but a link that it leaves out stays out. lift does not look for the records
-// that the links name.
+// default. A link that it leaves out gets the key of a built-in record (isDefault), or
+// stays out when it has no default. lift does not look for the records that the links
+// name.
 func (l *lifter) lift(
 	env imex.Envelope,
 	text string,
 	beside *string,
 ) (liftedFile, error) {
-	if env.Name == "" {
-		return liftedFile{}, validate.PathedError(validate.ErrRequired, "name")
-	}
 	// The name of such a file can come from its path, so its texts do not identify it.
 	if beforeTrees(env) {
 		return liftedFile{env: env, text: text, beside: beside}, nil

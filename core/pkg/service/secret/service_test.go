@@ -218,7 +218,7 @@ var _ = Describe("Service", func() {
 				e.svc = MustOpen(openService(ctx, e, secret.NewEncryptionKey()))
 				Expect(e.retrieve(ctx, base.Key)).To(Equal(secret.Secret{
 					Variant: secret.FileSecret{
-						Base:     base,
+						Base:     secret.Base{Key: base.Key, Name: "Key"},
 						Filename: "k",
 						Rack:     coreRack,
 					},

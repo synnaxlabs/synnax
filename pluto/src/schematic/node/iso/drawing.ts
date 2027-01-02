@@ -105,7 +105,7 @@ const restyle = (svg: string, shows: boolean): string =>
 
 /**
  * @returns the looks that fill part while active is value, in the symbol's color. A
- * symbol with no color fills in the theme's ink, as its strokes draw.
+ * symbol with no color fills in the default color, as its strokes draw.
  */
 export const createFills = (
   value: number,
@@ -114,7 +114,7 @@ export const createFills = (
   const when = Custom.whenActive(value);
   // Node paint sets nothing on a symbol with no color, so the ink under it shows.
   return [
-    { key: `${part}_ink`, part, when, fill: { type: "theme", role: "key" } },
+    { key: `${part}_ink`, part, when, fill: { type: "theme", role: "text" } },
     { key: part, part, when, fill: Custom.NODE },
   ];
 };

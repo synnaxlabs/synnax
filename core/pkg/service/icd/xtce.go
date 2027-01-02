@@ -214,7 +214,7 @@ func (c *xtceSeq) resolve() error {
 		base, ok := lookup(c.scope, b.ContainerRef, containersOf)
 		if !ok {
 			return dataErrorf(
-				"%s: base container %q does not exist", c.path, b.ContainerRef,
+				"%q: base container %q does not exist", c.path, b.ContainerRef,
 			)
 		}
 		c.base = base
@@ -226,7 +226,7 @@ func (c *xtceSeq) resolve() error {
 			p, ok := lookup(c.scope, e.ParameterRef, parametersOf)
 			if !ok {
 				return dataErrorf(
-					"%s: parameter %q does not exist", c.path, e.ParameterRef,
+					"%q: parameter %q does not exist", c.path, e.ParameterRef,
 				)
 			}
 			c.refs[i].param = p
@@ -234,7 +234,7 @@ func (c *xtceSeq) resolve() error {
 			included, ok := lookup(c.scope, e.ContainerRef, containersOf)
 			if !ok {
 				return dataErrorf(
-					"%s: container %q does not exist", c.path, e.ContainerRef,
+					"%q: container %q does not exist", c.path, e.ContainerRef,
 				)
 			}
 			c.refs[i].container = included
@@ -305,7 +305,7 @@ func newXTCEScope(
 		}
 		if _, ok := scope.containers[c.Name]; ok {
 			return nil, dataErrorf(
-				"%s has more than one container named %s", path, c.Name,
+				"%q has more than one container named %s", path, c.Name,
 			)
 		}
 		seq := &xtceSeq{def: c, scope: scope, path: path + "/" + c.Name}
@@ -319,7 +319,7 @@ func newXTCEScope(
 		}
 		if _, ok := scope.children[child.name]; ok {
 			return nil, dataErrorf(
-				"%s has more than one SpaceSystem named %s", path, child.name,
+				"%q has more than one SpaceSystem named %s", path, child.name,
 			)
 		}
 		scope.children[child.name] = child
@@ -335,7 +335,7 @@ func (s *xtceScope) index(path string, md *xtceMetaData) error {
 			return err
 		}
 		if _, ok := s.types[t.Name]; ok {
-			return dataErrorf("%s has more than one type named %s", path, t.Name)
+			return dataErrorf("%q has more than one type named %s", path, t.Name)
 		}
 		s.types[t.Name] = t
 	}
@@ -344,7 +344,7 @@ func (s *xtceScope) index(path string, md *xtceMetaData) error {
 			return err
 		}
 		if _, ok := s.parameters[p.Name]; ok {
-			return dataErrorf("%s has more than one parameter named %s", path, p.Name)
+			return dataErrorf("%q has more than one parameter named %s", path, p.Name)
 		}
 		s.parameters[p.Name] = &xtceParam{name: p.Name, typeRef: p.TypeRef, scope: s}
 	}
@@ -355,7 +355,7 @@ func (s *xtceScope) index(path string, md *xtceMetaData) error {
 // has no name.
 func xtceNamed(path, kind, name string) error {
 	if strings.TrimSpace(name) == "" {
-		return dataErrorf("%s has a %s with no name", path, kind)
+		return dataErrorf("%q has a %s with no name", path, kind)
 	}
 	return nil
 }
@@ -491,7 +491,7 @@ func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
 		}
 		if m.bits != matches[first].bits {
 			return dataErrorf(
-				"%s and %s are matched by different bits (parameters %s and %s) while "+
+				"%q and %q are matched by different bits (parameters %s and %s) while "+
 					"a base container restriction is left out, so a packet could match "+
 					"both: an ICD message matches one field",
 				seqs[first].path,
@@ -502,7 +502,7 @@ func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
 		}
 		if j, ok := values[m.raw]; ok {
 			return dataErrorf(
-				"%s and %s both match %s on the same value, and only a base container "+
+				"%q and %q both match %s on the same value, and only a base container "+
 					"restriction that the ICD leaves out tells them apart",
 				seqs[j].path,
 				seqs[i].path,
@@ -556,7 +556,7 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, xtceMatch, erro
 		p.Identifier = &Identifier{Variant: match.id}
 		if match.bits, match.raw, err = IdentifierBits(match.id, p); err != nil {
 			return Message{}, xtceMatch{}, dataErrorf(
-				"%s: the restriction on parameter %s: %s",
+				"%q: the restriction on parameter %s: %s",
 				l.path,
 				match.param.name,
 				err.Error(),
@@ -574,7 +574,7 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, xtceMatch, erro
 func (l *xtceLayout) spend() error {
 	if *l.budget--; *l.budget < 0 {
 		return dataErrorf(
-			"%s: the document lays out more than %d entries and containers",
+			"%q: the document lays out more than %d entries and containers",
 			l.path,
 			xtceMaxEntries,
 		)
@@ -583,14 +583,14 @@ func (l *xtceLayout) spend() error {
 }
 
 func (l *xtceLayout) unsupported(format string, args ...any) error {
-	return dataErrorf("%s: %s is not supported", l.path, fmt.Sprintf(format, args...))
+	return dataErrorf("%q: %s is not supported", l.path, fmt.Sprintf(format, args...))
 }
 
 // addContainer lays out the entries of c, after those of its base containers, with
 // its first bit at start.
 func (l *xtceLayout) addContainer(c *xtceSeq, start int) error {
 	if l.visiting.Contains(c) {
-		return dataErrorf("%s extends or includes itself", c.path)
+		return dataErrorf("%q extends or includes itself", c.path)
 	}
 	if err := l.spend(); err != nil {
 		return err
@@ -651,7 +651,7 @@ func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
 	v, err := strconv.ParseInt(strings.TrimSpace(*loc.Fixed), 10, 32)
 	if err != nil {
 		return 0, dataErrorf(
-			"%s: invalid LocationInContainerInBits %q", c.path, *loc.Fixed,
+			"%q: invalid LocationInContainerInBits %q", c.path, *loc.Fixed,
 		)
 	}
 	var pos int
@@ -664,7 +664,7 @@ func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
 		return 0, l.unsupported("a referenceLocation of %s in %s", ref, c.path)
 	}
 	if pos < 0 {
-		return 0, dataErrorf("%s: an entry starts before its container", c.path)
+		return 0, dataErrorf("%q: an entry starts before its container", c.path)
 	}
 	return pos, nil
 }
@@ -672,13 +672,13 @@ func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
 // addParameter adds the field of p with its first bit at pos.
 func (l *xtceLayout) addParameter(p *xtceParam, pos int) error {
 	if l.names.Contains(p.name) {
-		return dataErrorf("%s holds more than one parameter named %s", l.path, p.name)
+		return dataErrorf("%q holds more than one parameter named %s", l.path, p.name)
 	}
 	if p.typ == nil {
 		t, ok := lookup(p.scope, p.typeRef, typesOf)
 		if !ok {
 			return dataErrorf(
-				"%s: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
+				"%q: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
 			)
 		}
 		p.typ = t
@@ -691,7 +691,7 @@ func (l *xtceLayout) addParameter(p *xtceParam, pos int) error {
 	size := int(base.BitLength)
 	if pos+size > xtceMaxBits {
 		return dataErrorf(
-			"%s: parameter %s ends past the %d bits that a message can hold",
+			"%q: parameter %s ends past the %d bits that a message can hold",
 			l.path,
 			p.name,
 			xtceMaxBits,
@@ -801,7 +801,7 @@ func (l *xtceLayout) baseField(
 		base.Offset,
 	); err != nil {
 		return BinaryBaseField{}, false, dataErrorf(
-			"%s: parameter %s: %s", l.path, p.name, err.Error(),
+			"%q: parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
 	return base, little, nil
@@ -826,7 +826,7 @@ func (l *xtceLayout) encodingOf(p *xtceParam, t *xtceType) (*xtceEncoding, error
 		return nil, unsupported("the baseType of type %s", t.Name)
 	case t.Integer != nil && t.Float != nil:
 		return nil, dataErrorf(
-			"%s: parameter %s: type %s has more than one data encoding",
+			"%q: parameter %s: type %s has more than one data encoding",
 			l.path,
 			p.name,
 			t.Name,
@@ -841,7 +841,7 @@ func (l *xtceLayout) encodingOf(p *xtceParam, t *xtceType) (*xtceEncoding, error
 		return nil, unsupported("StringDataEncoding")
 	}
 	return nil, dataErrorf(
-		"%s: parameter %s: type %s has no data encoding", l.path, p.name, t.Name,
+		"%q: parameter %s: type %s has no data encoding", l.path, p.name, t.Name,
 	)
 }
 
@@ -1044,7 +1044,7 @@ func (l *xtceLayout) comparison(s *xtceSeq, r *xtceCriteria) (xtceComparison, er
 		)
 	default:
 		return xtceComparison{}, dataErrorf(
-			"%s: the restriction of %s is empty",
+			"%q: the restriction of %s is empty",
 			l.path,
 			s.path,
 		)
@@ -1068,13 +1068,13 @@ func (l *xtceLayout) match(
 	p, ok := lookup(s.scope, cmp.ParameterRef, parametersOf)
 	if !ok {
 		return xtceMatch{}, dataErrorf(
-			"%s: parameter %q does not exist", s.path, cmp.ParameterRef,
+			"%q: parameter %q does not exist", s.path, cmp.ParameterRef,
 		)
 	}
 	placed, ok := l.byParam[p]
 	if !ok {
 		return xtceMatch{}, dataErrorf(
-			"%s: the restriction compares parameter %s, which the message does not "+
+			"%q: the restriction compares parameter %s, which the message does not "+
 				"hold",
 			l.path,
 			p.name,
@@ -1083,7 +1083,7 @@ func (l *xtceLayout) match(
 	value, err := xtceRawValue(placed, cmp)
 	if err != nil {
 		return xtceMatch{}, dataErrorf(
-			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
+			"%q: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
 	return xtceMatch{

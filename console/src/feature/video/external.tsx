@@ -9,7 +9,7 @@
 
 import { query, video } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video as Base } from "@synnaxlabs/pluto";
+import { Video } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/video/Selectable";
 import { Panel } from "@/platform/panel";
@@ -34,7 +34,7 @@ const TAB = {
   iconKey: "video",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
+    { useEnsure: Video.useEnsure, useName: Video.useName, useRename: Video.useRename },
     <Icon.Video />,
   ),
   restore: async ({ client, resource }) => {
@@ -48,7 +48,7 @@ const TAB = {
   retrieveProject: async ({ client, key }) =>
     (await client.videos.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: Video.useTombstone }),
 } satisfies Panel.Tab;
 
 export const TABS = {

@@ -73,6 +73,11 @@ interface ObservableUpdateParams<
   afterOptimistic?: (params: AfterOptimisticParams<Output>) => Promise<void> | void;
   afterSuccess?: (params: AfterSuccessParams<Output>) => Promise<void> | void;
   afterFailure?: (params: AfterFailureParams<Input>) => Promise<void> | void;
+  /**
+   * Shows the error of a failed update in place, such as at the field that it is
+   * about. Return true for an error it shows, so no notification repeats it.
+   */
+  showError?: (error: unknown) => boolean;
 }
 
 export interface BeforeUpdateParams<Data extends query.Data> {
@@ -161,6 +166,7 @@ const run = async <
     afterOptimistic,
     afterSuccess,
     afterFailure,
+    showError,
   }: RunParams<Input, Output, StatusDetails>,
   data: Input,
   { signal }: query.FetchOptions = {},
@@ -240,7 +246,7 @@ const run = async <
     const result = errorResult(`${present} ${name}`, error);
     const { status } = result;
     onChange(result);
-    addStatus(status);
+    if (showError?.(error) !== true) addStatus(status);
     await afterFailure?.({ client, status, data });
     return false;
   }
@@ -264,6 +270,7 @@ const useObservable = <
     afterOptimistic,
     afterSuccess,
     afterFailure,
+    showError,
   } = params;
   const client = Synnax.use();
   const addStatus = Status.useAdder();
@@ -280,6 +287,7 @@ const useObservable = <
         afterOptimistic,
         afterSuccess,
         afterFailure,
+        showError,
       },
       data,
       opts,

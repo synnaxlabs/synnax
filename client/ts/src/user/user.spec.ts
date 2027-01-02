@@ -17,6 +17,7 @@ import {
   AccessDeniedError,
   NotFoundError,
   RepeatedUsernameError,
+  UserDisabledError,
   ValidationError,
 } from "@/index";
 import { query } from "@/query";
@@ -481,6 +482,45 @@ describe("cached reads", () => {
     } finally {
       off();
     }
+  });
+
+  test("should disable a user and enable them again", async () => {
+    const role = await createEmptyRole(client);
+    const u = await createTestUser(client, { role: role.key });
+    const { username, password } = u;
+    const theirs = createTestClient({ username, password });
+    await theirs.users.current.retrieve();
+    await client.users.setDisabled(u.user.key, true);
+    expect((await client.users.retrieve(u.user.key)).disabled).toBe(true);
+    await expect(theirs.auth.sessions.retrieve()).rejects.toThrow(UserDisabledError);
+    await client.users.setDisabled(u.user.key, false);
+    const again = createTestClient({ username, password });
+    expect((await again.users.current.retrieve()).disabled).toBe(false);
+  });
+
+  test("should deliver a remote disable to a held list of users", async () => {
+    const u = await createUser();
+    const list = client.users.watch({ where: { key: { in: [u.key] } } });
+    const off = list.onChange(vi.fn());
+    try {
+      await list.retrieve();
+      await waitForStreamLive(client.connection);
+      for (const disabled of [true, false]) {
+        await remote.users.setDisabled(u.key, disabled);
+        await expect
+          .poll(() => list.getCached()?.records.map((held) => held.disabled))
+          .toEqual([disabled]);
+      }
+    } finally {
+      off();
+    }
+  });
+
+  test("should refuse to disable the root user", async () => {
+    const root = await retrieveRoot();
+    await expect(client.users.setDisabled(root.key, true)).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   test("should reduce a root_user set locally before the Core rejects it", async () => {

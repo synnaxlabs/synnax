@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import channel, ranger, status
+from synnax import channel, ranger, resource, status
 from synnax.resource import ID
 from x import color as color_, filter
 
@@ -63,6 +63,8 @@ CHANNEL_GROUPING_NONE: Literal["none"] = "none"
 
 ChannelGrouping = Literal["folder", "device", "task", "none"]
 
+STATUS_SORT_SEVERITY: Literal["severity"] = "severity"
+
 STATUS_SORT_NEWEST: Literal["newest"] = "newest"
 
 STATUS_SORT_OLDEST: Literal["oldest"] = "oldest"
@@ -70,7 +72,14 @@ STATUS_SORT_OLDEST: Literal["oldest"] = "oldest"
 STATUS_SORT_NAME: Literal["name"] = "name"
 
 
-StatusSort = Literal["newest", "oldest", "name"]
+StatusSort = Literal["severity", "newest", "oldest", "name"]
+
+CHANNEL_SORT_NAME: Literal["name"] = "name"
+
+CHANNEL_SORT_LARGEST: Literal["largest"] = "largest"
+
+
+ChannelSort = Literal["name", "largest"]
 
 Key: TypeAlias = UUID
 
@@ -99,7 +108,7 @@ class Base(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     icon: str | None = None
     color: color_.Color | None = None
 
@@ -155,7 +164,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RangeView(Base):
@@ -172,7 +181,7 @@ class StatusView(Base):
 
     type: Literal["status"] = "status"
     where: status.Where | None = None
-    sort: StatusSort = "newest"
+    sort: StatusSort = "severity"
 
 
 class ChannelView(Base):
@@ -181,6 +190,7 @@ class ChannelView(Base):
     type: Literal["channel"] = "channel"
     where: channel.Where | None = None
     grouping: ChannelGrouping = "folder"
+    sort: ChannelSort = "name"
 
 
 # Is a saved, named filter over a list of resources. The type selects the resource

@@ -43,7 +43,7 @@ describe("useLogOut", () => {
     });
 
     const before = store.getState();
-    expect(Core.selectSelectedKey(before)).toBe("LOCAL");
+    expect(Core.selectSelected(before)?.key).toBe("LOCAL");
     expect(Project.selectOptionalSelected(before)).toBe(PROJECT_KEY);
     expect(before[Panel.SLICE_NAME].windows[MAIN_WINDOW].selected).toBe(PANEL_KEY);
     expect(
@@ -59,7 +59,7 @@ describe("useLogOut", () => {
     });
 
     const after = store.getState();
-    expect(Core.selectSelectedKey(after)).toBeUndefined();
+    expect(after.core.selected).toBeUndefined();
     expect(Project.selectOptionalSelected(after)).toBeUndefined();
     expect(after[Panel.SLICE_NAME]).toEqual(Panel.ZERO_SLICE_STATE);
     expect(after[Nav.SLICE_NAME].windows[MAIN_WINDOW]?.left.selected).toBeUndefined();
@@ -94,7 +94,7 @@ describe("useLogOut", () => {
 
     act(() => result.current());
     await settle();
-    expect(Core.selectSelectedKey(store.getState())).toBeUndefined();
+    expect(store.getState().core.selected).toBeUndefined();
     expect(Project.selectOptionalSelected(store.getState())).toBeUndefined();
 
     // Re-entering the Core hydrates its persistence partition, which must

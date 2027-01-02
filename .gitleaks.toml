@@ -94,5 +94,16 @@ paths = [
 ]
 
 [[allowlists]]
-description = "Base64 of the Go zone database, which matches token patterns by chance."
+description = """
+Removed base64 of the Go zone database, which matches token patterns by chance. The \
+security scan reads the whole Git history, which still holds the file."""
 paths = ['''^x/go/tz/zoneinfo\.gen\.go$''']
+
+[[allowlists]]
+description = """
+Release statements that throwaway keys signed over a test file. Their public keys are \
+next to them, and only the Driver update specs trust those."""
+targetRules = ["jwt"]
+paths = [
+    '''^driver/update/testdata/synnax-driver-v0\.63\.0-linux\.(ed25519|mldsa)$''',
+]

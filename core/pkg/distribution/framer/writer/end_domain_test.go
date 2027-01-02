@@ -50,6 +50,14 @@ var _ = Describe("End domain", func() {
 			commitStep("w", after(12), true).holds("A 10 | 12", "B 10 12"),
 		),
 		Entry(
+			"it names one of two groups and only persists",
+			openStep(persistOnly(groupsConfig("w", 5, groupA, groupB))),
+			writeStep("w", 10, keyA, keyB),
+			endStep("w", true, keyA).holds("A 10"),
+			writeStep("w", 12, keyA, keyB),
+			commitStep("w", after(12), true).holds("A 10 | 12", "B 10 12"),
+		),
+		Entry(
 			"it took the channel, and samples not committed, before its first write",
 			openStep(groupsConfig("a", 5, groupA)),
 			writeStep("a", 10, keyA),

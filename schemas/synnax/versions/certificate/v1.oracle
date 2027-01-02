@@ -10,13 +10,25 @@
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/secret/v1"
+import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
 
 Details = v0.Details
 
 Base struct extends v0.Base {
-    uses resource.ID[]? {
+    key
+    handle handle.Handle = "" {
+        @doc value """
+            names the certificate in files, links, and scripts. It is unique in the
+            Core.
+        """
+    }
+    name   resource.Name  {
+        @doc value           "is a human-readable name for the certificate."
+        @validate min_length 1
+    }
+    uses   resource.ID[]? {
         @doc value  """
             are the resources that use the certificate and that the caller can read,
             filled only when a retrieve request asks for them.

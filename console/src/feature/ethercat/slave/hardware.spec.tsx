@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
+  createBusSlave,
   createIdentifier,
   createMaster,
   createSlave,
@@ -62,7 +63,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
     await renderMenuItem(
       <>
         <ConfigureMenuItem onConfigure={vi.fn()} selection={selection} />
-        <ChangeIdentifierMenuItem selection={selection} handleError={() => {}} />
+        <ChangeIdentifierMenuItem selection={selection} />
       </>,
       { client },
     );
@@ -204,5 +205,51 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
         (await client.ethercat.slaves.retrieve({ key: slave.key })).identifier,
       ).toBe("");
     });
+  });
+});
+
+describe("EtherCAT.Slave.ADAPTER.useFound", async () => {
+  const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
+
+  const renderFound = async (): Promise<() => Device.Found[]> => {
+    let found: Device.Found[] | undefined;
+    const Found = () => {
+      found = EtherCAT.Slave.ADAPTER.useFound();
+      return null;
+    };
+    await renderMenuItem(<Found />, { client });
+    return () => {
+      assertDefined(found);
+      return found;
+    };
+  };
+
+  it("should give one fit to the slaves of one product on one bus", async () => {
+    const master = await createMaster(client, rack.key);
+    const a = await createSlave(client, master);
+    const b = await createSlave(client, master);
+    const otherBus = await createSlave(client, await createMaster(client, rack.key));
+    const otherProduct = await createBusSlave(client, master, { productCode: 7 });
+    const getFound = await renderFound();
+    await waitFor(() => {
+      const fits = [a, b, otherBus, otherProduct].map(
+        ({ key }) => getFound().find((d) => d.key === key)?.fit,
+      );
+      expect(fits[0]).toBeDefined();
+      expect(fits[1]).toBe(fits[0]);
+      expect(new Set(fits).size).toBe(3);
+    });
+  });
+
+  it("should tell which slaves the user turned off", async () => {
+    const master = await createMaster(client, rack.key);
+    const on = await createBusSlave(client, master);
+    const off = await createBusSlave(client, master, { disabled: true });
+    const getFound = await renderFound();
+    await waitFor(() =>
+      expect(
+        [on, off].map(({ key }) => getFound().find((d) => d.key === key)?.disabled),
+      ).toEqual([false, true]),
+    );
   });
 });

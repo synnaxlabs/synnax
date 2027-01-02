@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ package device
 
 import (
 	"context"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -97,6 +98,25 @@ func (s *Service) NewRetrieve() gorp.Retrieve[Key, *Device] {
 	return s.table.NewRetrieve()
 }
 
+// RetrieveMake returns the devices whose make is mk in any case, read through tx.
+func (s *Service) RetrieveMake(
+	ctx context.Context,
+	tx gorp.Tx,
+	mk string,
+) ([]Device, error) {
+	var devices []Device
+	err := gorp.BindValues(
+		s.NewRetrieve().Where(gorp.Match[Key, *Device](func(
+			_ gorp.Context,
+			d *Device,
+		) (bool, error) {
+			return strings.EqualFold(d.Make, mk), nil
+		})),
+		&devices,
+	).Exec(ctx, tx)
+	return devices, err
+}
+
 // Delete deletes the devices with keys from tx, with every device they hold and the
 // statuses of all of them.
 func (s *Service) Delete(ctx context.Context, tx gorp.Tx, keys ...Key) error {
@@ -136,4 +156,26 @@ func (s *Service) held(ctx context.Context, tx gorp.Tx, keys []Key) ([]Key, erro
 		}
 	}
 	return out.Slice(), nil
+}
+
+// Move calls move on each device of rows and then deletes the device from s. It then
+// reports the renames that the moves add to statuses.
+func (s *Service) Move(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	statuses *status.Service,
+	rows []Device,
+	move func(d Device, renames *Renames) error,
+) error {
+	var renames Renames
+	for _, d := range rows {
+		if err := move(d, &renames); err != nil {
+			return err
+		}
+		if err := s.Delete(ctx, tx, d.Key); err != nil {
+			return err
+		}
+	}
+	return renames.Report(ctx, tx, ins, statuses)
 }

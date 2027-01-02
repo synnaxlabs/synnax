@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -234,35 +234,6 @@ var _ = Describe("Module", func() {
 			// Output(0) hasn't been written yet; truthiness reads the empty cache.
 			Expect(n.IsOutputTruthy(0)).To(BeFalse())
 		})
-
-		// Missing input returns an error instead of panicking on unchecked assertion.
-		It(
-			"Should return a clean error when set inputs are missing key_or_name",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{Type: "set", Inputs: types.Params{
-						{Name: "message", Type: types.String(), Value: "x"},
-						{Name: "variant", Type: types.String(), Value: "info"},
-					}},
-				}
-				Expect(mod.Create(cfg)).Error().
-					To(MatchError(ContainSubstring("status.set inputs")))
-			},
-		)
-
-		It(
-			"Should return a clean error when set inputs are missing variant",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{Type: "set", Inputs: types.Params{
-						{Name: "key_or_name", Type: types.String(), Value: "x"},
-						{Name: "message", Type: types.String(), Value: "y"},
-					}},
-				}
-				Expect(mod.Create(cfg)).Error().
-					To(MatchError(ContainSubstring("status.set inputs")))
-			},
-		)
 	})
 })
 
@@ -506,7 +477,7 @@ var _ = Describe("setNode.Next", func() {
 			Expect(calls).To(HaveLen(1))
 			Expect(calls[0].variant).To(Equal(status.VariantWarning))
 			Expect(calls[0].message).To(Equal("Failed to set status"))
-			Expect(calls[0].description).ToNot(BeEmpty())
+			Expect(calls[0].description).To(Equal("key_or_name is required"))
 
 			Expect(
 				state.Output(0).Unmarshal[string](),

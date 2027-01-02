@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -148,13 +148,13 @@ var _ = Describe("CheckWritable", func() {
 			SourceID: new(0),
 		}
 		Expect(atypes.CheckWritable(aCtx, sym)).To(BeTrue())
-		Expect(*aCtx.Diagnostics).To(BeEmpty())
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 	})
 
 	It("Should accept any other channel", func(ctx SpecContext) {
 		ok, aCtx := check(ctx, types.Chan(types.TimeStamp()), false)
 		Expect(ok).To(BeTrue())
-		Expect(*aCtx.Diagnostics).To(BeEmpty())
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 	})
 })
 

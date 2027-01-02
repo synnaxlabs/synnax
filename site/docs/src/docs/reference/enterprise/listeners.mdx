@@ -5,9 +5,9 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core can serve several addresses, called listeners. Each listener has its own
@@ -68,7 +68,9 @@ Set `cert.source` on each listener. Listeners can use different sources.
 <Field.Item name="file" id="source-file">
   A PEM certificate and key from the `cert` and `key` paths. Without both paths, the
   listener serves the node certificate. When the files change, the listener uses the new
-  files with no restart.
+  files with no restart. While the new files do not load, it keeps the certificate that
+  it has, logs a warning, and shows "Failed to load new certificate" as the [status of
+  the certificate](/reference/enterprise/tls#watch-certificate-expiry).
 </Field.Item>
 
 <Field.Item name="auto" id="source-auto">
@@ -131,6 +133,34 @@ listen:
 The Core looks at the address that a connection comes from. A reverse proxy or a tunnel
 on the computer of the Core therefore connects without TLS too, and so does each of its
 clients. Leave the field out when you use one.
+
+<Divider.Divider x />
+
+## Limit a listener to some networks
+
+A listener accepts connections through every network of the computer, whatever host its
+`address` names. To accept only the ones that come in through some networks, such as the
+network of the test stand and not the one of the office, list them in `networks`:
+
+```yaml
+listen:
+  - address: core01.example.com:9090
+    cert:
+      source: auto
+    networks:
+      - 192.168.1.0/24
+```
+
+The Core closes each other connection before it reads from it. Programs on the computer
+of the Core can always connect, on any of its addresses. The Core still starts while the
+cable of a network is out, and needs no restart when the computer gets a new address in
+one of the networks.
+
+A client behind a router is not on a network of the computer. The Core then accepts it
+when it connects to an address in one of the networks. To decide which of these clients
+can connect, use the firewall of the router or of the computer.
+
+A Core before version 0.63 ignores `networks`, and lets in every network.
 
 <Divider.Divider x />
 

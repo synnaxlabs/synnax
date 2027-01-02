@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/ethercat_master"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -160,44 +161,6 @@ PDOs struct {
     @go marshal
 }
 
-Samples enum {
-    raw               = "raw" {
-        @doc value "are the samples that the slave sends."
-    }
-    calibrated        = "calibrated" {
-        @doc value "are the raw samples after the gain and offset of the slave."
-    }
-    scaled            = "scaled" {
-        @doc value "are the raw samples after the scale of the task."
-    }
-    calibrated_scaled = "calibrated_scaled" {
-        @doc value "are the calibrated samples after the scale of the task."
-    }
-
-    @doc value "is which samples of an input entry a channel holds."
-}
-
-ReadBinding struct {
-    index     uint16      {
-        @doc value "is the CoE object dictionary index of the input entry."
-    }
-    sub_index uint8       {
-        @doc value "is the CoE object dictionary sub-index of the input entry."
-    }
-    samples   Samples = raw {
-        @doc value "is which samples of the entry the channel holds."
-    }
-    channel   channel.Key {
-        @doc value     "is the channel that holds the samples of the entry."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value  "is the channel that a slave maps for one input entry."
-    @go marshal
-}
-
 StartupParameterBase struct {
     index     uint16 {
         @doc value "is the CoE object dictionary index of the object."
@@ -292,30 +255,6 @@ StartupParameter union on data_type extends StartupParameterBase {
         moves to SAFE-OP. Its data type sets the size of the write and the type of its
         value.
     """
-    @go marshal
-}
-
-WriteBinding struct {
-    index     uint16       {
-        @doc value "is the CoE object dictionary index of the output entry."
-    }
-    sub_index uint8        {
-        @doc value "is the CoE object dictionary sub-index of the output entry."
-    }
-    command   channel.Key  {
-        @doc value     "is the channel that commands the entry."
-        @ref direction read
-        @ref kind      use
-        @ref on_delete detach
-    }
-    state     channel.Key? {
-        @doc value     "is the channel that holds the state of the entry."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value  "is the pair of channels that a slave maps for one output entry."
     @go marshal
 }
 
@@ -511,13 +450,23 @@ Slave struct {
         @doc value "uniquely identifies the slave."
         @key
     }
+    handle             handle.Handle = "" {
+        @doc value     """
+            names the slave in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack               rack.Key            {
         @doc value     "is the key of the rack the slave is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name               string              {
+    name               resource.Name       {
         @doc value     "is a human-readable name for the slave."
         @filter
         @index sibling project
@@ -532,6 +481,7 @@ Slave struct {
             2^53 - 1, so that TypeScript reads it exactly.
         """
         @filter
+        @go imex      omit
         @index lookup
         @patch
         @ts type      "number"
@@ -539,15 +489,18 @@ Slave struct {
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
         @filter
+        @go imex   omit
         @patch
     }
     product_code       uint32              {
         @doc value "is the product code of the slave."
         @filter
+        @go imex   omit
         @patch
     }
     revision           uint32              {
         @doc value "is the revision number of the slave."
+        @go imex   omit
         @patch
     }
     master             ethercat_master.Key {
@@ -558,10 +511,12 @@ Slave struct {
     }
     pdos               PDOs = {} {
         @doc value "are the PDO entries that the scan found on the slave."
+        @go imex   omit
         @patch
     }
     op_modes           OpMode[] = [] {
         @doc value "are the synchronization modes that the slave lists in its SII."
+        @go imex   omit
         @patch
     }
     switched_at        telem.TimeStamp?    {
@@ -569,10 +524,12 @@ Slave struct {
             is when the Driver last switched the slave to Synnax only. Absent when it
             never has.
         """
+        @go imex   omit
         @patch
     }
     settings           Settings?           {
         @doc value "are the settings that the catalog describes, read at the last scan."
+        @go imex   omit
         @patch
     }
     identifier         string = "" {
@@ -596,14 +553,6 @@ Slave struct {
     }
     startup_parameters StartupParameter[] = [] {
         @doc value "are the CoE objects the Driver writes to the slave in PRE-OP."
-        @patch
-    }
-    read_bindings      ReadBinding[] = [] {
-        @doc value "are the channels of the input entries."
-        @patch
-    }
-    write_bindings     WriteBinding[] = [] {
-        @doc value "are the channels of the output entries."
         @patch
     }
     status             Status?             {
@@ -644,6 +593,7 @@ Slave struct {
     @create
     @doc value     "is an EtherCAT slave: one module on the bus of a master."
     @go entry      "ethercat_slave"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ethercat_slave"
@@ -652,6 +602,7 @@ Slave struct {
 
 Where filter Slave {
     key
+    handle
     name
     serial
     vendor_id

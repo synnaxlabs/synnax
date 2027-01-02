@@ -9,14 +9,16 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { scheduler } from "@synnaxlabs/x";
+import { act, fireEvent, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { Channel } from "@/channel";
 import { Grid } from "@/schematic/node/common/grid";
 import { Shell } from "@/schematic/node/common/shell";
 import { render } from "@/testutil";
+import { Problem } from "@/vis/problem";
 
 const CONFIG = schematic.labeledConfigZ.parse({
   places: { items: [{ item: "control", side: "top" }] },
@@ -66,16 +68,13 @@ describe("Shell", () => {
     expect(isBefore(getByText("icon"), getByText("XV-1"))).toBe(true);
   });
 
-  it("should note a deleted channel", () => {
-    const { queryByText, rerender } = render(<Shelled />);
-    expect(queryByText(Channel.DELETED_TEXT)).toBeNull();
-    rerender(<Shelled deleted />);
-    expect(queryByText(Channel.DELETED_TEXT)).not.toBeNull();
-  });
-
   it.each([
-    ["Stale", { stale: true }],
-    ["Unknown", { unknown: true }],
+    ["Stale", { stale: [1] }],
+    ["Unknown", { missing: [1] }],
+    ["Unknown", { unmatched: [1] }],
+    ["Unknown", { unreadable: [1] }],
+    ["Deleted channel", { deleted: [1] }],
+    ["Not applied", { unapplied: true }],
   ])("should show the %s badge only while it applies", (name, props) => {
     const { queryByRole, rerender } = render(<Shelled />);
     expect(queryByRole("img", { name })).toBeNull();
@@ -83,11 +82,149 @@ describe("Shell", () => {
     expect(queryByRole("img", { name })).not.toBeNull();
   });
 
-  // A drag gives the symbols that draw on the canvas a new position on each frame.
+  it.each([
+    ["alone for one channel", [1], ["Deleted channel"]],
+    ["beside the problems of another", [1, 2], ["Deleted channel", "Stale", "Unknown"]],
+  ])("should show the badge of a deleted channel %s", (_, lost, shown) => {
+    const { getAllByRole } = render(
+      <Shelled stale={lost} missing={lost} unreadable={lost} deleted={[1]} />,
+    );
+    expect(getAllByRole("img").map((img) => img.getAttribute("aria-label"))).toEqual(
+      shown,
+    );
+  });
+
+  it("should keep a rename in progress when a badge comes and goes", () => {
+    const onNameChange = vi.fn();
+    const { getByText, getByRole, rerender } = render(
+      <Shelled onNameChange={onNameChange} />,
+    );
+    const field = getByText("XV-1");
+    fireEvent.doubleClick(field);
+    field.innerText = "XV-2";
+    rerender(<Shelled onNameChange={onNameChange} stale={[1]} />);
+    expect(field.contains(getByRole("img", { name: "Stale" }))).toBe(false);
+    rerender(<Shelled onNameChange={onNameChange} />);
+    expect(getByText("XV-2")).toBe(field);
+    expect(field.getAttribute("contenteditable")).toBe("true");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onNameChange).toHaveBeenCalledExactlyOnceWith("XV-2");
+  });
+
+  it("should give the first sample a second to arrive", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { queryByRole } = render(
+      <Problem.Provider visible editable={false}>
+        <Shelled missing={[1]} />
+      </Problem.Provider>,
+    );
+    const wait = (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    wait(900);
+    expect(queryByRole("img", { name: "Unknown" })).toBeNull();
+    wait(200);
+    expect(queryByRole("img", { name: "Unknown" })).not.toBeNull();
+  });
+
+  describe("badge of a symbol with no name", () => {
+    interface PairProps {
+      /** The named symbol, or none. */
+      named?: Partial<Shell.ShellProps>;
+      unnamed: Partial<Shell.ShellProps>;
+    }
+
+    const Pair = ({ named, unnamed }: PairProps): ReactElement => (
+      <Problem.Provider visible editable={false}>
+        {named != null && <Shelled nodeKey="named" {...named} />}
+        <div data-testid="unnamed">
+          <Shelled nodeKey="unnamed" name="" {...unnamed} />
+        </div>
+      </Problem.Provider>
+    );
+
+    const shownOn = (el: HTMLElement): Array<string | null> =>
+      within(el)
+        .queryAllByRole("img")
+        .map((img) => img.getAttribute("aria-label"));
+
+    type Case = [
+      string,
+      Partial<Shell.ShellProps>,
+      Partial<Shell.ShellProps>,
+      string[],
+    ];
+
+    it.each<Case>([
+      ["the same problem of the channel", { stale: [1] }, { stale: [1] }, []],
+      ["another problem of the channel", { unmatched: [1] }, { stale: [1] }, ["Stale"]],
+      ["the problem of another channel", { stale: [2] }, { stale: [1] }, ["Stale"]],
+      ["one of its two channels", { stale: [1] }, { stale: [1, 2] }, ["Stale"]],
+      [
+        "one of its two problems",
+        { stale: [1] },
+        { stale: [1], unmatched: [1] },
+        ["Unknown"],
+      ],
+      [
+        "a local value like its own",
+        { unmatched: [0] },
+        { unmatched: [0] },
+        ["Unknown"],
+      ],
+      ["the same deleted channel", { deleted: [1] }, { deleted: [1], stale: [1] }, []],
+      [
+        "another deleted channel",
+        { deleted: [2] },
+        { deleted: [1] },
+        ["Deleted channel"],
+      ],
+      ["nothing", {}, { stale: [1] }, ["Stale"]],
+    ])("should count on a named symbol that shows %s", (_, named, unnamed, shown) => {
+      const { getByTestId } = render(<Pair named={named} unnamed={unnamed} />);
+      expect(shownOn(getByTestId("unnamed"))).toEqual(shown);
+    });
+
+    it("should come back when the named symbol stops showing the problem", async () => {
+      const problem = { stale: [1] };
+      const { getByTestId, rerender } = render(
+        <Pair named={problem} unnamed={problem} />,
+      );
+      const expectShown = async (shown: string[]): Promise<void> => {
+        await act(async () => await scheduler.nextFrame());
+        expect(shownOn(getByTestId("unnamed"))).toEqual(shown);
+      };
+      await expectShown([]);
+      rerender(<Pair named={{}} unnamed={problem} />);
+      await expectShown(["Stale"]);
+      rerender(<Pair named={problem} unnamed={problem} />);
+      await expectShown([]);
+      rerender(<Pair named={{ ...problem, name: "" }} unnamed={problem} />);
+      await expectShown(["Stale"]);
+      rerender(<Pair named={problem} unnamed={problem} />);
+      await expectShown([]);
+      rerender(<Pair unnamed={problem} />);
+      await expectShown(["Stale"]);
+    });
+
+    it("should show on each of two symbols with no name", () => {
+      const { getAllByRole } = render(
+        <Pair named={{ name: "", stale: [1] }} unnamed={{ stale: [1] }} />,
+      );
+      expect(getAllByRole("img", { name: "Stale" })).toHaveLength(2);
+    });
+  });
+
+  // A drag gives the symbols that draw on the canvas a new position on each frame, and
+  // each draw of a symbol lists its problems again.
   it("should not draw its grid again for a new position alone", () => {
     const place = vi.fn(() => null);
     const props = { grid: { place }, onConfigChange: vi.fn(), onNameChange: vi.fn() };
-    const moved = (x: number) => ({ ...props, position: { x, y: 0 } });
+    const moved = (x: number) => ({ ...props, stale: [1], position: { x, y: 0 } });
     const { rerender } = render(<Shelled {...moved(0)} />);
     const before = place.mock.calls.length;
     expect(before).toBeGreaterThan(0);

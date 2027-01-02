@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -122,7 +124,8 @@ var _ = Describe("ImEx", func() {
 				)
 				Expect(res.Name).To(Equal("Console Typed"))
 				Expect(res.Rows).To(HaveLen(1))
-				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
+				Expect(asText(configOf(res, "c1")).TextStyle).
+					To(Equal(texttestutil.Fixed(14, 700)))
 			},
 		)
 
@@ -146,7 +149,8 @@ var _ = Describe("ImEx", func() {
 				}))
 				Expect(configOf(res, "c2").Variant).
 					To(BeAssignableToTypeOf(table.ReadoutCellConfig{}))
-				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
+				Expect(asText(configOf(res, "c1")).TextStyle).
+					To(Equal(texttestutil.Fixed(14, 700)))
 			},
 		)
 
@@ -286,6 +290,57 @@ var _ = Describe("ImEx", func() {
 			},
 			Entry("held", true),
 			Entry("missing", false),
+		)
+
+		It(
+			"Should give text whose style is missing the default of its cell",
+			func(ctx SpecContext) {
+				style := texttestutil.Create(ctx, db, textSvc, text.Style{
+					Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+				})
+				ref := texttestutil.Ref(style)
+				original := defaults.Fill(table.Table{
+					Project: &proj.Key,
+					Name:    "styled",
+					Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{
+						cell("text", defaults.Fill(table.CellConfig{
+							Variant: table.TextCellConfig{TextStyle: ref},
+						})),
+						cell("readout", defaults.Fill(table.CellConfig{
+							Variant: table.ReadoutCellConfig{TextStyle: ref},
+						})),
+					}}},
+					Columns: []table.Column{
+						{Key: "c0", Size: 80},
+						{Key: "c1", Size: 80},
+					},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, table.ResourceID(original.Key)))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return textSvc.NewWriter(tx).Delete(ctx, style.Key)
+				})).To(Succeed())
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
+					return err
+				})).To(Succeed())
+				var res table.Table
+				Expect(svc.NewRetrieve().
+					Where(table.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(asText(configOf(res, "text")).TextStyle).
+					To(Equal(texttestutil.Builtin("Label")))
+				Expect(configOf(res, "readout").Variant).
+					To(HaveField("TextStyle", Equal(texttestutil.Builtin("Readout"))))
+			},
 		)
 	})
 })

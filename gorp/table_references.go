@@ -456,6 +456,10 @@ func (t *Table[K, E]) targetSet(
 	table string,
 ) error {
 	_, e, err := t.entry(ctx, tx, k)
+	if errors.Is(err, query.ErrNotFound) {
+		// The function of HoldTargetHooks deleted the entry after the set.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -498,6 +502,26 @@ func (t *Table[K, E]) Uses(ctx context.Context, snap Snapshot, k K) ([]Target, e
 	if err != nil {
 		return nil, err
 	}
+	return usersIn(deps), nil
+}
+
+// Uses returns the entries that use target as seen by snap, as Table.Uses does, for a
+// target whose table the caller does not hold. It returns none for a table that no
+// reference points at.
+func (db *DB) Uses(
+	ctx context.Context,
+	snap Snapshot,
+	target Target,
+) ([]Target, error) {
+	deps, err := db.registry.dependents(ctx, snap, target.Table, []Target{target}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return usersIn(deps[0]), nil
+}
+
+// usersIn returns the holder of each Use reference in deps, once each.
+func usersIn(deps []Dependent) []Target {
 	var (
 		out  []Target
 		seen = make(set.Set[Target], len(deps))
@@ -508,7 +532,7 @@ func (t *Table[K, E]) Uses(ctx context.Context, snap Snapshot, k K) ([]Target, e
 			out = append(out, d.Holder)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // PlacedIn returns the records that hold a Place link to target, as seen by tx. It

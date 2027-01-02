@@ -203,7 +203,7 @@ var _ = Describe("Projects", func() {
 				missing := UniqueChannelName()
 				Expect(retrieve(ctx, u, nil, true, path, missing)).Error().To(And(
 					MatchError(query.ErrNotFound),
-					MatchError(missing+" does not exist"),
+					MatchError("channel "+missing+" does not exist"),
 				))
 			})
 

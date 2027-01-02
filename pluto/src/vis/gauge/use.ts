@@ -7,31 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { color } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
+import { bands } from "@/vis/bands/aether";
 import { gauge } from "@/vis/gauge/aether";
 
-export const colorFallback = gauge.colorFallback;
+export const dimensionsOf = gauge.dimensionsOf;
+export const takesNumbers = gauge.takesNumbers;
 
-type State = z.input<typeof gauge.Gauge.z>;
-
-export interface UseProps
-  extends Omit<State, "color" | "stale" | "received">, Partial<Pick<State, "color">> {
+export interface UseProps extends Omit<
+  z.input<typeof gauge.Gauge.z>,
+  "clock" | "offNominal" | "scale" | "stale" | "received"
+> {
   aetherKey: string;
+  scale: color.Scale;
 }
 
 export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
+  /** Whether the latest value is in a band that has a color and is not normal. */
+  offNominal: boolean;
 }
 
-export const use = ({ aetherKey, level = "small", ...rest }: UseProps): UseReturn =>
+/** Draws a gauge on the canvas, and reports what the page shows of its value. */
+export const use = ({ aetherKey, ...rest }: UseProps): UseReturn =>
   Aether.useControlled({
     aetherKey,
     type: gauge.Gauge.TYPE,
     schema: gauge.Gauge.z,
-    props: { level, ...rest },
-    select: ({ stale, received }) => ({ stale, received }),
+    props: { ...rest, clock: bands.clockSource(rest.scale) },
+    select: ({ stale, received, offNominal }) => ({ stale, received, offNominal }),
   }).reported;

@@ -11,16 +11,19 @@ package framer
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/deleter"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -34,6 +37,8 @@ type (
 	DiskUsage = cesium.DiskUsage
 	// Usage is the disk space of samples.
 	Usage = cesium.Usage
+	// DiskSpace is the space of the disk that holds the samples.
+	DiskSpace = storage.DiskSpace
 )
 
 // Service is the distribution layer interface for reading, writing, and streaming
@@ -47,8 +52,14 @@ type Service struct {
 	relay    *relay.Relay
 	writer   *writer.Service
 	iterator *iterator.Service
-	deleter  *deleter.Service
-	cfg      ServiceConfig
+	// resolver looks up the records of the channels of a delete and of a unit reader.
+	// Set once at startup via SetChannelResolver; a delete of a channel that is not
+	// free, and a unit reader, fail until it is set.
+	resolver atomic.Pointer[channel.Resolver]
+	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
+	// delete of samples that a clock times fails until it is set.
+	clocks atomic.Pointer[Clocks]
+	cfg    ServiceConfig
 }
 
 // ServiceConfig is the configuration for the Service.
@@ -62,6 +73,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to a disk that is never full.
 	DiskFull func() bool
+	// DiskSpace returns the space of the disk that holds the samples, or false when it
+	// is not known. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a disk that is not known.
+	DiskSpace func() (DiskSpace, bool)
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -82,6 +98,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
 	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
+	c.DiskSpace = override.Nil(c.DiskSpace, other.DiskSpace)
 	return c
 }
 
@@ -94,7 +111,9 @@ const writePipelineBuffer = 4000
 // Returns the Service and a nil error if opened successfully, and a nil Service and
 // non-nil error if the configuration is invalid or another error occurs.
 func OpenService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{
+		DiskSpace: func() (DiskSpace, bool) { return DiskSpace{}, false },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,11 +137,6 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
 		DiskFull:        cfg.DiskFull,
-	}); err != nil {
-		return nil, err
-	}
-	if s.deleter, err = deleter.NewService(deleter.ServiceConfig{
-		TS: cfg.TS,
 	}); err != nil {
 		return nil, err
 	}
@@ -220,18 +234,35 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the iterator, writer, and deleter
-// services use to look up the records of channels. It must be called before opening
-// iterators or writers, or deleting time ranges of channels that are not free.
+// NewUnitReader returns a reader that converts the samples of keys, each into the unit
+// that s names, or the unit that the channel has now. A unit in s for another channel
+// has no effect. It returns an error wrapping validate.ErrValidation when s is not
+// valid, or names a unit that a channel does not have.
+func (s *Service) NewUnitReader(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (*UnitReader, error) {
+	resolver := s.resolver.Load()
+	if resolver == nil {
+		return nil, errors.New("cannot convert units: no channel resolver configured")
+	}
+	r := units.NewReader(*resolver)
+	if err := r.Update(ctx, selection, keys); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// SetChannelResolver injects the resolver that iterators, streamers, writers, unit
+// readers, and deletes use to look up the records of channels. It must be called before
+// opening one of them, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
-	s.deleter.SetChannelResolver(resolver)
+	s.relay.SetChannelResolver(resolver)
+	s.resolver.Store(&resolver)
 }
-
-// SetClocks injects what tells which clocks a delete of a time range can cut. It must
-// be called before deleting time ranges of samples that a clock times.
-func (s *Service) SetClocks(clocks deleter.Clocks) { s.deleter.SetClocks(clocks) }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
 // returns the function that releases the claim, which the caller calls once. While the
@@ -239,6 +270,15 @@ func (s *Service) SetClocks(clocks deleter.Clocks) { s.deleter.SetClocks(clocks)
 // wraps cesium.ErrOpen when a writer holds one of keys.
 func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 	return s.writer.ClaimDelete(keys)
+}
+
+// ClaimUnit claims key, a stored or leased virtual channel, for a change of its unit
+// and returns the function that releases the claim, which the caller calls once. While
+// the claim holds, a writer open on key waits. ClaimUnit fails with an error that wraps
+// validate.ErrValidation when a writer has key open and names no unit for it. The error
+// names that writer.
+func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
+	return s.writer.ClaimUnit(key)
 }
 
 // ControlStates returns the state of control over each channel that a writer controls.
@@ -253,31 +293,6 @@ func (s *Service) OnControlUpdate(
 	return s.writer.OnControlUpdate(handler)
 }
 
-// DeleteTimeRange deletes timeRanges in the specified channels, as
-// cesium.DB.DeleteTimeRange does. It keeps the newest saved sample of a channel that a
-// writer records, and the writer goes on. It fails with control.ErrUnauthorized, naming
-// the writer, when a persist only writer holds part of a time range, and with
-// validate.ErrValidation, naming the channel, when a time range holds both samples that
-// a writer records and stored samples that are newer than them.
-func (s *Service) DeleteTimeRange(
-	ctx context.Context,
-	keys channel.Keys,
-	timeRanges ...telem.TimeRange,
-) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, timeRanges...))
-}
-
-// PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
-// and frees, and how much of it lies in each of inside. It reads no sample, so the
-// sizes are estimates. It deletes nothing and never makes a write wait.
-func (s *Service) PreviewDelete(
-	ctx context.Context,
-	keys channel.Keys,
-	timeRanges, inside []telem.TimeRange,
-) (DeletePreview, error) {
-	return s.deleter.PreviewDelete(ctx, keys, timeRanges, inside)
-}
-
 // DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
 // when there is none, by the estimate of cesium.DB.DiskUsage. A channel with no stored
 // data uses nothing.
@@ -288,6 +303,10 @@ func (s *Service) DiskUsage(
 ) (DiskUsage, error) {
 	return s.cfg.TS.DiskUsage(ctx, keys.Uint32(), timeRanges...)
 }
+
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (DiskSpace, bool) { return s.cfg.DiskSpace() }
 
 // StreamerBufferSize returns the most frames that the relay holds for each streamer
 // before it drops them.

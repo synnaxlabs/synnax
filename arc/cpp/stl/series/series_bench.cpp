@@ -21,6 +21,7 @@
 
 #include "arc/cpp/stl/series/series.h"
 #include "arc/cpp/stl/series/state.h"
+#include "arc/cpp/stl/strings/state.h"
 
 namespace arc::stl::series { namespace {
 
@@ -33,6 +34,8 @@ const std::string_view LOGICAL_WAT = R"wat(
   (import "series" "and_scalar" (func $and_scalar (param i32 i32) (result i32)))
   (import "series" "or_scalar" (func $or_scalar (param i32 i32) (result i32)))
   (import "series" "not" (func $not (param i32) (result i32)))
+  (import "series" "element_mul_i64" (func $mul (param i32 i64) (result i32)))
+  (import "series" "scale_i64" (func $scale (param i32 f64) (result i32)))
   (func (export "and") (param i32 i32) (result i32)
     (call $and (local.get 0) (local.get 1)))
   (func (export "or") (param i32 i32) (result i32)
@@ -43,6 +46,10 @@ const std::string_view LOGICAL_WAT = R"wat(
     (call $or_scalar (local.get 0) (local.get 1)))
   (func (export "not") (param i32) (result i32)
     (call $not (local.get 0)))
+  (func (export "mul") (param i32 i64) (result i32)
+    (call $mul (local.get 0) (local.get 1)))
+  (func (export "scale") (param i32 f64) (result i32)
+    (call $scale (local.get 0) (local.get 1)))
 )
 )wat";
 
@@ -58,7 +65,7 @@ struct Fixture {
 
     Fixture():
         state(std::make_shared<State>()),
-        mod(state),
+        mod(state, std::make_shared<strings::State>()),
         store(engine),
         linker(engine),
         instance(setup()) {}
@@ -145,5 +152,32 @@ void BM_Not(benchmark::State &state) {
     });
 }
 BENCHMARK(BM_Not)->Arg(1)->Arg(1024);
+
+/// @brief measures a unit conversion of an i64 series by the function fn_name.
+void run_conversion(
+    benchmark::State &bstate,
+    const std::string &fn_name,
+    const wasmtime::Val &factor
+) {
+    Fixture f;
+    const auto samples = x::telem::Series(
+        std::vector<int64_t>(static_cast<size_t>(bstate.range(0)), 1500)
+    );
+    auto fn = f.get(fn_name);
+    run_with_alloc_tracking(bstate, [&] {
+        f.state->clear();
+        (void) fn.call(f.store, {wasmtime::Val(store(f, samples)), factor}).unwrap();
+    });
+}
+
+void BM_ConvertWhole(benchmark::State &state) {
+    run_conversion(state, "mul", wasmtime::Val(int64_t{1000}));
+}
+BENCHMARK(BM_ConvertWhole)->Arg(1)->Arg(1024)->Arg(1000000);
+
+void BM_ConvertNotWhole(benchmark::State &state) {
+    run_conversion(state, "scale", wasmtime::Val(6894.757293168));
+}
+BENCHMARK(BM_ConvertNotWhole)->Arg(1)->Arg(1024)->Arg(1000000);
 
 }}

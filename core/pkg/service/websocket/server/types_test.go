@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/server"
@@ -39,10 +38,6 @@ var _ = Describe("Server", func() {
 		Auth:           auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}},
 		Headers:        []http.Header{{Name: "Sec-WebSocket-Protocol", Value: "v1"}},
 		MaxMessageSize: 16777216,
-		Reads: map[string]server.ReadChannels{
-			"a#m": {Channels: map[string]channel.Key{"/x": 2}},
-		},
-		Writes: map[string]server.WriteChannel{"t#f": {Channel: 3}},
 	}
 	with := func(change func(*server.Server)) server.Server {
 		s := valid
@@ -88,7 +83,7 @@ var _ = Describe("Server", func() {
 		Entry("with no name", with(func(s *server.Server) { s.Name = "" }), "name"),
 		Entry("with a blank name", with(func(s *server.Server) {
 			s.Name = "  "
-		}), "Name must contain a character that is not a space"),
+		}), "Name must contain text"),
 		Entry("with no host", with(func(s *server.Server) {
 			s.Address.Host = ""
 		}), "host"),

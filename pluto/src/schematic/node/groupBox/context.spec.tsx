@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,28 @@ describe("GroupBox.useDepth", () => {
   ])("should count the group boxes that hold %s", (key, depth) => {
     const { result } = renderHook(() => GroupBox.useDepth(key), { wrapper: Wrapper });
     expect(result.current).toBe(depth);
+  });
+});
+
+describe("GroupBox.seenIn", () => {
+  const seen = (group: string, ...unseen: string[]): string[] =>
+    GroupBox.seenIn(group, PARENTS, new Map(unseen.map((k) => [k, false])));
+
+  it("should give the nodes that the group holds itself", () => {
+    expect(seen("outer")).toEqual(["middle", "valve"]);
+  });
+
+  it("should give the parts of a group that draws nothing in its place", () => {
+    expect(seen("outer", "middle")).toEqual(["valve", "inner"]);
+  });
+
+  it("should give none for a node that is no group", () => {
+    expect(seen("valve", "middle")).toEqual([]);
+  });
+
+  it("should give a group that draws something itself", () => {
+    const drawn = new Map([["middle", true]]);
+    expect(GroupBox.seenIn("outer", PARENTS, drawn)).toEqual(["middle", "valve"]);
   });
 });
 

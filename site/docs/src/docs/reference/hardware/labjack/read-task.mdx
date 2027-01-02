@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A LabJack read task reads the inputs of one LabJack device into channels. For example,
@@ -38,6 +38,10 @@ time, on its own clock. See [timing](/reference/hardware/tasks#timing).
 When a T7 restarts during a polling task, the Driver sends the channel settings to it
 again. The Driver writes no value for the samples that it read without those settings.
 This needs T7 firmware 1.0071 or later.
+
+On a T4, `AIN0` to `AIN3` read -10 to 10 V, and `AIN4` to `AIN11` read only 0 to 2.5 V.
+`AIN4` to `AIN11` are on the same terminals as `DIO4` to `DIO11`, so use each terminal
+for one of the two.
 
 A T8 task with thermocouple channels samples at 250 Hz or less. It needs T8 firmware
 1.0038 or later and LJM 1.2304 or later.
@@ -67,24 +71,22 @@ Mux80 holds a group of them: `X3` holds `AIN48` to `AIN71`, `X4` holds `AIN72` t
    **Port** grid.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `lj1`, the channel
-for `AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before
-you start the task.
+The Core creates the channels. For a device with the identifier `lj1`, the channel for
+`AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before you
+start the task.
 
 <Video id="hardware/labjack/read-task" label="Create and start a LabJack read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
 
 ```python
-import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-pressure = client.channels.create(name="lj1_AIN0", data_type=sy.DataType.FLOAT32)
-switch = client.channels.create(name="lj1_DIO4", data_type=sy.DataType.UINT8)
 
 task = labjack.ReadTask(
     name="Test stand inputs",
@@ -92,8 +94,8 @@ task = labjack.ReadTask(
     sample_rate=1000,
     stream_rate=25,
     channels=[
-        labjack.AnalogReadChannel(port="AIN0", channel=pressure.key),
-        labjack.DigitalReadChannel(port="DIO4", channel=switch.key),
+        labjack.AnalogReadChannel(port="AIN0", name="tank_pressure"),
+        labjack.DigitalReadChannel(port="DIO4"),
     ],
 )
 client.tasks.configure(task)
@@ -101,23 +103,19 @@ task.start()
 ```
 
 For a thermocouple on a T7 or a T8, use
-`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C", channel=...)`.
+`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C")`.
 
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
 
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
 const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
-const pressure = await client.channels.create({
-  name: "lj1_AIN0",
-  dataType: "float32",
-});
-
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Test stand inputs",
   rack: dev.rack,
   type: "labjack_read",
@@ -125,7 +123,7 @@ const task = await client.tasks.create({
     device: dev.key,
     sampleRate: 1000,
     streamRate: 25,
-    channels: [{ type: "analog", port: "AIN0", channel: pressure.key }],
+    channels: [{ type: "analog", port: "AIN0", name: "tank_pressure" }],
   }),
 });
 await task.start();
@@ -143,6 +141,9 @@ Tare sets the current value of an analog channel to zero. The task must be runni
 1. In the channel list, click **Tare** on an analog channel. To tare several channels,
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 

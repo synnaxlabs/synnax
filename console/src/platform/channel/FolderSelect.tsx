@@ -9,7 +9,6 @@
 
 import { group, type project as clientProject } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Group } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
@@ -55,7 +54,6 @@ export const FolderSelect = ({
       triggerProps={triggerProps}
       footer={
         <>
-          <Menu.Divider />
           {canCreate && (
             <Select.CreateItem<group.Key, group.Group>
               resourceName="folder"

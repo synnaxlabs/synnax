@@ -13,6 +13,7 @@ package listener
 
 import (
 	"fmt"
+	"net/netip"
 
 	"github.com/spf13/viper"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
@@ -48,6 +49,9 @@ type Config struct {
 	Loopback bool
 	// PlainLoopback also serves a client on this computer without TLS.
 	PlainLoopback bool
+	// Networks limits the listener to the clients on some networks, and on this
+	// computer. When nil, every client can connect.
+	Networks []netip.Prefix
 }
 
 // isLoopbackHost reports whether a Loopback listener accepts the host.
@@ -56,9 +60,10 @@ func isLoopbackHost(host string) bool {
 }
 
 // Validate implements config.Config with the per-listener rules: a host and a port, a
-// loopback host on a loopback listener, and PEM paths only on the file source.
-// Setting a cert or key path on any other source is a silent misconfiguration;
-// remaining per-source rules are enforced at build time.
+// loopback host on a loopback listener, no networks on such a listener and no empty
+// list of them, and PEM paths only on the file source. Setting a cert or key path on
+// any other source is a silent misconfiguration; remaining per-source rules are
+// enforced at build time.
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("address.host", c.Address.Host)
@@ -68,6 +73,16 @@ func (c Config) Validate() error {
 		c.Loopback && !isLoopbackHost(c.Address.Host),
 		"a loopback listener must use the host localhost or 127.0.0.1, not %q",
 		c.Address.Host,
+	)
+	v.Ternary(
+		"networks",
+		c.Networks != nil && len(c.Networks) == 0,
+		"the list has no network",
+	)
+	v.Ternary(
+		"networks",
+		c.Loopback && c.Networks != nil,
+		"a loopback listener serves no network",
 	)
 	v.Ternaryf(
 		"cert",
@@ -95,7 +110,7 @@ func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 			certPath, keyPath = ca.Config().AbsoluteNodeCertPath(),
 				ca.Config().AbsoluteNodeKeyPath()
 		}
-		return file.NewSource(fs, certPath, keyPath)
+		return file.NewSource(ca.Config().Instrumentation, fs, certPath, keyPath)
 	case auto.SourceType:
 		return auto.NewSource(auto.Config{
 			Instrumentation: ca.Config().Instrumentation,
@@ -272,7 +287,11 @@ func (cs Configs) Resolve(
 	out := make([]Listener, len(cs))
 	if insecure {
 		for i, c := range cs {
-			out[i] = Listener{Address: c.Address, Loopback: c.Loopback}
+			out[i] = Listener{
+				Address:  c.Address,
+				Loopback: c.Loopback,
+				Networks: c.Networks,
+			}
 		}
 		return out, nil
 	}
@@ -314,6 +333,7 @@ func (cs Configs) Resolve(
 			TLS:           p.TLSConfigFor(src),
 			Loopback:      c.Loopback,
 			PlainLoopback: c.PlainLoopback,
+			Networks:      c.Networks,
 			Source:        src,
 		}
 	}
@@ -363,6 +383,10 @@ func parseList(v *viper.Viper, items []any) (Configs, error) {
 		if err != nil {
 			return nil, errors.Wrapf(err, "invalid listen[%d].address", i)
 		}
+		networks, err := parseNetworks(m)
+		if err != nil {
+			return nil, errors.Wrapf(err, "invalid listen[%d].networks", i)
+		}
 		c := asMap(m, "cert")
 		configs[i] = Config{
 			Address: addr,
@@ -375,9 +399,45 @@ func parseList(v *viper.Viper, items []any) (Configs, error) {
 			Name:          asString(m, "name"),
 			Loopback:      asBool(m, "loopback"),
 			PlainLoopback: asBool(m, "plain-loopback"),
+			Networks:      networks,
 		}
 	}
 	return configs, nil
+}
+
+// parseNetworks returns the networks in the listener m, and nil when it has no such
+// key. A value that it cannot read is an error, because without it every client could
+// connect.
+func parseNetworks(m map[string]any) ([]netip.Prefix, error) {
+	value, ok := m["networks"]
+	if !ok {
+		return nil, nil
+	}
+	items, ok := value.([]any)
+	if !ok && value != nil {
+		return nil, errors.New("the value is not a list")
+	}
+	networks := make([]netip.Prefix, len(items))
+	for i, item := range items {
+		var err error
+		if networks[i], err = ParseNetwork(fmt.Sprint(item)); err != nil {
+			return nil, err
+		}
+	}
+	return networks, nil
+}
+
+// ParseNetwork returns the network in s, such as 192.168.1.0/24. An address in the
+// network, such as 192.168.1.20/24, stands for the network too.
+func ParseNetwork(s string) (netip.Prefix, error) {
+	network, err := netip.ParsePrefix(s)
+	if err != nil || network.Addr().Is4In6() {
+		return netip.Prefix{}, errors.Newf(
+			"%q is not a network such as 192.168.1.0/24",
+			s,
+		)
+	}
+	return network.Masked(), nil
 }
 
 // rejectGlobalCertFlags enforces that a listen list is not combined with a global flag

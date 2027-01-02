@@ -16,8 +16,10 @@ const { px } = Sketch;
 /** meter returns how a flowmeter of kind draws inside the box it had before flowmeters
  * drew from code, width by 36 in the units of built-in drawings. A new meter keeps the
  * box of the general meter. */
-const meter = (kind: KindName, width: number = 71): Custom.Sized =>
-  sized(kind, { width: px(width), height: px(36) });
+const meter = (kind: KindName, width: number = 71) => ({
+  ...sized(kind, { width: px(width), height: px(36) }),
+  inline: true,
+});
 
 /** DEFINITIONS holds each flowmeter by its name. */
 export const DEFINITIONS: Record<string, Custom.Definition> = {

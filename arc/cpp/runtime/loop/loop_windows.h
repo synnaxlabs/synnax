@@ -75,6 +75,9 @@ public:
     ):
         config(config), rt_handle(std::move(rt_handle)), api(std::move(api)) {}
 
+    Windows(const Windows &) = delete;
+    Windows &operator=(const Windows &) = delete;
+
     ~Windows() override { this->close_handles(); }
 
     WakeReason wait(

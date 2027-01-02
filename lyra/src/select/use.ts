@@ -21,7 +21,7 @@ import { Dialog } from "@/dialog";
 import { useSyncedRef } from "@/hooks";
 import { List } from "@/list";
 import { openContextMenu } from "@/menu/keyboard";
-import { useRegistryContext, useSearching } from "@/select/registry";
+import { useRegistryContext, useSearching, useTerm } from "@/select/registry";
 import {
   type Cursor,
   type SelectionOrder,
@@ -67,8 +67,15 @@ export interface UseSingleRequiredProps<K extends record.Key> {
 
 type CursorProps<K extends record.Key> = Pick<
   UseCursorProps<K>,
-  "initialHover" | "keysActive" | "moveX"
-> & { cursor?: Cursor };
+  "initialHover" | "searchVariant" | "keysActive" | "moveX"
+> & {
+  cursor?: Cursor;
+  /**
+   * The text of a search field other than `Select.Search`. A change puts the hover back
+   * on `initialHover`, as a change in a `Select.Search` does.
+   */
+  searchText?: string;
+};
 
 type UseSingleInternalProps<K extends record.Key> =
   UseSingleAllowNoneProps<K> | UseSingleRequiredProps<K>;
@@ -196,6 +203,8 @@ export const useSingle = <K extends record.Key>({
   value,
   closeDialogOnSelect = false,
   initialHover,
+  searchText,
+  searchVariant,
   cursor,
   keysActive,
   moveX,
@@ -207,12 +216,15 @@ export const useSingle = <K extends record.Key>({
   const order = useOrder<K>();
   const { getOrder, subscribe } = order;
   const setSelected = (keys: K[]): void => onChange(keys[0], { clicked: null });
+  const term = useTerm();
   const selected = useCursorStart(value == null ? [] : [value], cursor);
   const { setCursor, target, ...rest } = useCursor({
     order,
     selected,
     select: (key) => setSelected([key]),
     initialHover,
+    searchText: searchText ?? term,
+    searchVariant,
     cursor,
     keysActive,
     moveX,
@@ -255,6 +267,8 @@ export const useMultiple = <K extends record.Key>({
   replaceOnSingle = false,
   onChange,
   initialHover,
+  searchText,
+  searchVariant,
   cursor,
   keysActive,
   moveX,
@@ -273,12 +287,15 @@ export const useMultiple = <K extends record.Key>({
     shiftValueRef.current = key;
     onChange([key], { clicked: null });
   };
+  const term = useTerm();
   const selected = useCursorStart(value, cursor);
   const { setCursor, target, ...rest } = useCursor({
     order,
     selected,
     select,
     initialHover,
+    searchText: searchText ?? term,
+    searchVariant,
     cursor,
     keysActive,
     moveX,

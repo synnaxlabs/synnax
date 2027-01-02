@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,11 @@ describe("Input.Symbol", () => {
     expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
     expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
   });
+
+  it("should show dashes while no command is known", () => {
+    const { getByRole } = renderNode(Wrapper, createNode());
+    expect(getByRole("textbox")).toHaveProperty("placeholder", "--");
+  });
 });
 
 const StaleWrapper = createSynnaxWrapper({
@@ -68,11 +73,11 @@ const StaleWrapper = createSynnaxWrapper({
 });
 
 describe("Input.Symbol staleness", () => {
-  it("should show the stale indicator on the corner of the body", async () => {
+  it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(
-      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
     ).not.toBeNull();
   });
 });

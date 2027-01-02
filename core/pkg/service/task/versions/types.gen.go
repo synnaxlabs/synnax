@@ -23,6 +23,13 @@ type StatusDetails = v5.StatusDetails
 // task-specific data.
 type Status = v5.Status
 
+// Tare is an offset that a task subtracts from each value of a channel, so that the
+// value at one time reads zero.
+type Tare = v5.Tare
+
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+type ChannelSlot = v5.ChannelSlot
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.

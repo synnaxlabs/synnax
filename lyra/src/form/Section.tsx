@@ -9,9 +9,15 @@
 
 import "@/form/Section.css";
 
-import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
+import type {
+  ComponentPropsWithoutRef,
+  PropsWithChildren,
+  ReactElement,
+  ReactNode,
+} from "react";
 
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useWheelScrollX } from "@/hooks";
 import { Text } from "@/text";
@@ -23,9 +29,12 @@ export interface SectionsProps extends Flex.BoxProps {}
  * column sized to the widest label and every control fills the rest. A `Flex.Box x` of
  * up to three fields is a row: it stays on one line, and its later fields line up with
  * the later fields of every other row. `--pluto-form-label-column` sets the label
- * column's track size. Side by side (`x`), each section is as wide as its content:
- * fields fill three rows, then continue in a further label and control column pair.
- * The side-by-side strip scrolls horizontally under a vertical mouse wheel.
+ * column's track size, and `--pluto-form-row-label-gap` the space between the label of
+ * a later field and its control. In a narrow container named `form`, a {@link Pair} and
+ * {@link Halves} put each field on its own line. Side by side (`x`), each section is as
+ * wide as its content: fields fill three rows, then continue in a further label and
+ * control column pair. The side-by-side strip scrolls horizontally under a vertical
+ * mouse wheel.
  */
 export const Sections = ({
   className,
@@ -40,7 +49,7 @@ export const Sections = ({
   const combinedRef = useCombinedRefs(ref, wheelRef);
   return (
     <Flex.Box
-      className={CSS.cls(CSS.B("form-sections"), className)}
+      className={CSS.cls(CSS.B("form-sections"), Dialog.STACK_CLASS, className)}
       direction={dir}
       ref={dir === "x" ? combinedRef : ref}
       empty
@@ -103,4 +112,25 @@ export const Aligned = ({ className, ...rest }: AlignedProps): ReactElement => (
     empty
     {...rest}
   />
+);
+
+export interface PairProps extends PropsWithChildren {}
+
+/**
+ * Up to two short fields on one line of stacked sections. The second starts at the
+ * same place in every pair.
+ */
+export const Pair = ({ children }: PairProps): ReactElement => (
+  <div className={CSS.BE("form-section", "pair")}>{children}</div>
+);
+
+export interface HalvesProps extends PropsWithChildren {}
+
+/**
+ * The control of a field in stacked sections, with room for a second field beside it.
+ * Each control takes half the width, so a second field that comes or goes moves
+ * nothing.
+ */
+export const Halves = ({ children }: HalvesProps): ReactElement => (
+  <div className={CSS.BE("form-section", "halves")}>{children}</div>
 );

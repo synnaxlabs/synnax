@@ -96,7 +96,7 @@ describe("Label.Settings", () => {
     await renderLabels();
     await clickAndSettle("Create label");
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: name },
     });
     await act(async () => {
@@ -111,7 +111,7 @@ describe("Label.Settings", () => {
     await renderLabels();
     await clickAndSettle("Create label");
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: name },
     });
     await act(async () => {
@@ -120,8 +120,46 @@ describe("Label.Settings", () => {
     await screen.findByText(name);
     // The list can show the label before the create resolves and remounts the item.
     await waitFor(() =>
-      expect(screen.getByPlaceholderText("Label name")).toHaveProperty("value", ""),
+      expect(screen.getByLabelText("Label name")).toHaveProperty("value", ""),
     );
+  });
+
+  it("should show the Core's refusal of a taken name under the name field", async () => {
+    const existing = await createLabel();
+    await renderLabels();
+    await clickAndSettle("Create label");
+    const field = await screen.findByLabelText("Label name");
+    const controls = [
+      field,
+      screen.getByLabelText("Label color"),
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const centers = (): number[] =>
+      controls.map((el) => {
+        const { top, height } = el.getBoundingClientRect();
+        return top + height / 2;
+      });
+    const before = centers();
+    for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+    fireEvent.change(field, { target: { value: existing.name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const help = await screen.findByText(
+      `A label named ${existing.name} already exists`,
+    );
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(centers()).toEqual(before);
+    const name = createTestLabelName(client);
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await screen.findByText(name);
+    const labels = await client.labels.retrieve({ name: [existing.name] });
+    expect(labels.map(({ key }) => key)).toEqual([existing.key]);
   });
 
   it("should list a new label first until the page closes", async () => {
@@ -131,7 +169,7 @@ describe("Label.Settings", () => {
     await search(prefix);
     await clickAndSettle("Create label");
     const created = createTestLabelName(client, `${prefix}-z`);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: created },
     });
     await act(async () => {
@@ -149,7 +187,7 @@ describe("Label.Settings", () => {
     const release = holdLabelCreates();
     await clickAndSettle("Create label");
     const created = createTestLabelName(client, `${prefix}-z`);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: created },
     });
     await act(async () => {
@@ -158,7 +196,7 @@ describe("Label.Settings", () => {
     await waitFor(() => expect(optionNames()).toEqual([created, `${prefix}-a`]));
     release();
     await waitFor(() =>
-      expect(screen.getByPlaceholderText("Label name")).toHaveProperty("value", ""),
+      expect(screen.getByLabelText("Label name")).toHaveProperty("value", ""),
     );
     expect(optionNames()).toEqual([created, `${prefix}-a`]);
   });
@@ -216,15 +254,30 @@ describe("Label.Settings", () => {
       .toEqual({ type: "named", key: named.key });
   });
 
+  it("should offer a label no color of a project", async () => {
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const [shared, owned] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: project.key },
+    ]);
+    const l = await createLabel();
+    await renderLabels();
+    await search(l.name);
+    const line = screen.getByRole("option", { name: l.name });
+    fireEvent.click(within(line).getByRole("button", { name: "Color" }));
+    fireEvent.click(await screen.findByText("Library"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
+  });
+
   it("should delete every selected label at once after confirming", async () => {
     const prefix = uniqueName("bulk");
     const a = await createLabel(`${prefix}-a`);
     const b = await createLabel(`${prefix}-b`);
     await renderLabels();
     await search(prefix, 2);
-    screen
-      .getAllByRole("checkbox", { name: "Select" })
-      .forEach((box) => fireEvent.click(box));
+    for (const box of screen.getAllByRole("checkbox", { name: "Select" }))
+      fireEvent.click(box);
     await openContextMenu(a.name);
     expect(screen.queryByText("Rename")).toBeNull();
     await clickAndSettle("Delete");
@@ -262,7 +315,7 @@ describe("Label.Settings", () => {
     await search(prefix);
     await clickAndSettle("Create label");
     const created = createTestLabelName(client, `${prefix}-z`);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: created },
     });
     const create = screen.getByRole("button", { name: "Create" });

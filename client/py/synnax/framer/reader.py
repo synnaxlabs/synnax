@@ -20,6 +20,7 @@ from synnax.channel.retrieve import Retriever
 from synnax.exceptions import UnexpectedError
 from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.frame import Frame
+from synnax.framer.unit import UnitParams
 from synnax.telem import Reduction, StrideReduction, TimeRange
 from x.exceptions import ExceptionPayload, Registry
 from x.fs import FilePath
@@ -28,6 +29,8 @@ _ENDPOINT = "/frame/read"
 _FRAME_CONTENT_TYPE = "application/vnd.synnax.frame"
 _HEADER_SIZE = 5
 _TERMINATOR_KIND = 1
+_UNITS_KIND = 2
+_MAX_LATEST = 2**32 - 1
 _TRUNCATED = "The Core cut the read short before it finished."
 
 
@@ -37,6 +40,9 @@ class _Request(BaseModel):
     time_ranges: list[TimeRange]
     reduction: Reduction | None = None
     contiguous: bool = False
+    latest: int = 0
+    units: channel.UnitSelection | None = None
+    units_requested: bool = False
 
 
 class Reader:
@@ -60,7 +66,9 @@ class Reader:
         *,
         reduction: Reduction | None = None,
         untimed: bool = False,
+        latest: int = 0,
         project: project_.Lookup | None = None,
+        unit: UnitParams | None = None,
     ) -> Frame:
         """Reads every sample the given channels hold within tr.
 
@@ -72,25 +80,35 @@ class Reader:
             keeping every sample.
         :param untimed: reads the samples with no time, as a caller that returns one
             bare series needs them.
+        :param latest: reads only the newest samples of each channel, up to this many.
+            Defaults to 0, for every sample.
         :param project: the project to read each channel name in, by key or by name.
             Without it, a name that several projects hold fails.
+        :param unit: the unit to get the samples in, as in the framer Client read.
         :returns: the samples as a frame.
         """
         adapter = ReadFrameAdapter(
             self._retriever.in_project(project),
             reduction=reduction,
         )
-        adapter.update(channels)
+        adapter.open(channels, unit)
+        units = adapter.take_units()
         req = _Request(
             keys=adapter.keys,
             untimed_keys=adapter.keys if untimed else [],
             time_ranges=_time_ranges(tr),
             reduction=reduction,
             contiguous=True,
+            latest=min(latest, _MAX_LATEST),
+            units=units,
+            units_requested=units is not None,
         )
         frame = Frame()
         with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
-            for record in _records(body, self._registry):
+            for kind, record in _records(body, self._registry):
+                if kind == _UNITS_KIND:
+                    adapter.fix_units(channel.UnitSelection.model_validate_json(record))
+                    continue
                 pld = adapter.codec.decode(record)
                 scope_alignments(pld.series)
                 frame.append(Frame(channels=pld.keys, series=pld.series))
@@ -104,6 +122,7 @@ class Reader:
         dest: FilePath,
         reduction: StrideReduction | None = None,
         project: project_.Lookup | None = None,
+        unit: UnitParams | None = None,
     ) -> None:
         """Reads every sample the given channels hold within tr into a CSV file.
 
@@ -123,8 +142,9 @@ class Reader:
             keeping every sample.
         :param project: the project to read each channel name in, by key or by name.
             Without it, a name that several projects hold fails.
+        :param unit: the unit to get the samples in, as in the framer Client read_csv.
         """
-        self._read_file(tr, channels, dest, reduction, project)
+        self._read_file(tr, channels, dest, reduction, project, unit)
 
     def read_tdms(
         self,
@@ -134,6 +154,7 @@ class Reader:
         dest: FilePath,
         reduction: StrideReduction | None = None,
         project: project_.Lookup | None = None,
+        unit: UnitParams | None = None,
     ) -> None:
         """Reads every sample the given channels hold within tr into an NI TDMS file.
 
@@ -151,8 +172,9 @@ class Reader:
             keeping every sample.
         :param project: the project to read each channel name in, by key or by name.
             Without it, a name that several projects hold fails.
+        :param unit: the unit to get the samples in, as in the framer Client read_csv.
         """
-        self._read_file(tr, channels, dest, reduction, project)
+        self._read_file(tr, channels, dest, reduction, project, unit)
 
     def _read_file(
         self,
@@ -161,13 +183,15 @@ class Reader:
         dest: FilePath,
         reduction: StrideReduction | None,
         project: project_.Lookup | None,
+        unit: UnitParams | None,
     ) -> None:
         adapter = ReadFrameAdapter(self._retriever.in_project(project))
-        adapter.update(channels)
+        adapter.open(channels, unit)
         req = _Request(
             keys=adapter.keys,
             time_ranges=_time_ranges(tr),
             reduction=reduction,
+            units=adapter.take_units(),
         )
         self._file.download(_ENDPOINT, req, dest=dest)
 
@@ -176,8 +200,8 @@ def _time_ranges(tr: TimeRange | Sequence[TimeRange]) -> list[TimeRange]:
     return [tr] if isinstance(tr, TimeRange) else list(tr)
 
 
-def _records(body: Iterator[bytes], registry: Registry) -> Iterator[bytes]:
-    """Yields the payload of every data record in a frame-encoded read body.
+def _records(body: Iterator[bytes], registry: Registry) -> Iterator[tuple[int, bytes]]:
+    """Yields the kind and the payload of every record in a frame-encoded read body.
 
     The terminator ends the iteration, raising the error it carries when the read failed
     partway. A body that ends without one was cut short in transit.
@@ -203,7 +227,7 @@ def _records(body: Iterator[bytes], registry: Registry) -> Iterator[bytes]:
             payload = bytes(view[_HEADER_SIZE : _HEADER_SIZE + size])
         del buf[: _HEADER_SIZE + size]
         if kind != _TERMINATOR_KIND:
-            yield payload
+            yield kind, payload
             continue
         if size == 0:
             return

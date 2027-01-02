@@ -29,6 +29,7 @@ import (
 
 const (
 	validateImportPath = "github.com/synnaxlabs/x/validate"
+	defaultsImportPath = "github.com/synnaxlabs/x/defaults"
 	strconvImportPath  = "strconv"
 	regexpImportPath   = "regexp"
 	msgpackImportPath  = "github.com/vmihailenco/msgpack/v5"
@@ -124,6 +125,17 @@ func structDefaultFills(
 			continue
 		}
 		selector := prefix + "." + naming.GetFieldName(f)
+		if f.Optional && !typemap.Nilable(f.Type, data.table) {
+			if fill, ok := optionalComponentFill(
+				selector,
+				f.Type,
+				comp.Value,
+				data,
+			); ok {
+				fills = append(fills, fill)
+			}
+			continue
+		}
 		if comp.Value.Kind == resolution.ValueKindStruct {
 			if fill, ok := unionLiteralFill(selector, f.Type, comp.Value, data); ok {
 				fills = append(fills, fill)
@@ -144,6 +156,28 @@ func structDefaultFills(
 		}
 	}
 	return fills
+}
+
+// optionalComponentFill returns the fill that points the optional component selector
+// of a struct-literal default at a new value built from val. It returns ok=false when
+// val has no Go rendering.
+func optionalComponentFill(
+	selector string,
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	data *templateData,
+) (defaultFillData, bool) {
+	goType := stripPointer(data.resolver.ResolveTypeRef(typeRef, data.ctx))
+	next := 1
+	lines, ok := literalAssignments("v0", typeRef, true, false, val, data, &next)
+	if !ok {
+		return defaultFillData{}, false
+	}
+	return defaultFillData{
+		GoName: selector,
+		Expr:   "v0",
+		Setup:  append([]string{"var v0 *" + goType}, lines...),
+	}, true
 }
 
 // overrideFills returns the fills of a field that restates an inherited field's
@@ -391,6 +425,9 @@ func literalAssignments(
 		if !ok {
 			return nil, false
 		}
+		if optional && !typemap.Nilable(typeRef, data.table) {
+			expr = "&" + expr
+		}
 		return append(setup, selector+" = "+expr), true
 	case resolution.ValueKindIdent:
 		if lines, ok := emptyVariantAssignments(
@@ -632,7 +669,7 @@ func goLiteral(
 ) (string, bool) {
 	switch v.Kind {
 	case resolution.ValueKindString:
-		return strconv.Quote(v.StringValue), true
+		return stringLiteral(typeRef, v.StringValue, data), true
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10), true
 	case resolution.ValueKindFloat:
@@ -652,6 +689,26 @@ func goLiteral(
 	return "", false
 }
 
+// stringLiteral renders the string default v of a field of type typeRef: a parsed UUID
+// for a uuid, and a quoted string for any other type.
+func stringLiteral(
+	typeRef resolution.TypeRef,
+	v string,
+	data *templateData,
+) string {
+	lit := strconv.Quote(v)
+	if resolution.PrimitiveBase(typeRef, data.table) != "uuid" {
+		return lit
+	}
+	data.AddExternal(uuidImportPath)
+	parsed := "uuid.MustParse(" + lit + ")"
+	goType := stripPointer(data.resolver.ResolveTypeRef(typeRef, data.ctx))
+	if goType == "uuid.UUID" {
+		return parsed
+	}
+	return goType + "(" + parsed + ")"
+}
+
 // scalarFill returns the fill assigning the scalar or enum default d to the Go selector
 // goName of type typeRef. It returns ok=false when d equals the type's zero value, so
 // there is nothing to fill.
@@ -668,7 +725,7 @@ func scalarFill(
 		}
 		return defaultFillData{
 			GoName: goName,
-			Expr:   strconv.Quote(d.StringValue),
+			Expr:   stringLiteral(typeRef, d.StringValue, data),
 		}, true
 	case resolution.ValueKindInt:
 		if d.IntValue == 0 {

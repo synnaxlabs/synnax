@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import { Dialog } from "@/dialog";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
 
 const HINT = "Try 2h 30min, 1:30:00, 90, or an hour and a half";
 
@@ -59,7 +58,11 @@ describe("Input.TimeSpan", () => {
     return screen.getByRole<HTMLInputElement>("textbox");
   };
 
-  preloadTimeLanguage();
+  it("should name its dialog", () => {
+    const { container } = render(<Input.TimeSpan value={HOUR} onChange={vi.fn()} />);
+    const field = open(container);
+    expect(screen.getByRole("dialog", { name: "Edit time" })).toContainElement(field);
+  });
 
   it("should not commit an unedited value finer than a microsecond", () => {
     const onChange = vi.fn();
@@ -122,6 +125,26 @@ describe("Input.TimeSpan", () => {
   });
 
   describe("inline", () => {
+    it("should select the whole value at each click that focuses the field", async () => {
+      const { getByText } = await renderThemed(
+        <>
+          <button>Elsewhere</button>
+          <Input.TimeSpan inline value={HOUR} onChange={vi.fn()} />
+        </>,
+      );
+      const field = page.getByRole("textbox");
+      const input = field.element() as HTMLInputElement;
+      for (let i = 0; i < 3; i++) {
+        await userEvent.click(field);
+        expect([input.selectionStart, input.selectionEnd]).toEqual([
+          0,
+          input.value.length,
+        ]);
+        await userEvent.click(getByText("Elsewhere"));
+        act(() => input.blur());
+      }
+    });
+
     const field = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("textbox");
 
     it("should show the hint under the readings of the value", () => {
@@ -347,6 +370,13 @@ describe("Input.TimeSpan", () => {
         ["half an hour", TimeSpan.minutes(30)],
         ["2 hours and 30 minutes", TimeSpan.minutes(150)],
         ["five minutes", TimeSpan.minutes(5)],
+        ["twenty-five minutes", TimeSpan.minutes(25)],
+        ["three quarters of an hour", TimeSpan.minutes(45)],
+        ["1 week, 2 days, and 3 hours", TimeSpan.days(9).add(TimeSpan.hours(3))],
+        ["for a hundred seconds", TimeSpan.seconds(100)],
+        ["a couple of months", TimeSpan.days(60)],
+        ["a year and a half", TimeSpan.days(545)],
+        ["-1h -30min", TimeSpan.minutes(-90)],
       ];
       for (const [text, span] of phrases)
         expect(edit(text).committed, text).toBe(ns(span));

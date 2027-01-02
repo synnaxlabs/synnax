@@ -20,6 +20,7 @@ pb::Series Series::to_proto() const {
     pb.set_alignment(this->alignment.uint64());
     pb.set_alignment_multiple(this->alignment_multiple);
     pb.set_clock(this->clock);
+    pb.set_unit_key(this->unit_key);
     return pb;
 }
 

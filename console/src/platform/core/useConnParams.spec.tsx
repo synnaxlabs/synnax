@@ -246,7 +246,10 @@ describe("Core.useConnParams", () => {
   it("should reach a CNSA 2.0 Core through the TLS proxy", async () => {
     mocks.tlsProxy = TLS_PROXY;
     const { result } = await renderParams({ ...CORE, password: "pw", cnsa2: true });
-    expect(result.current).toMatchObject({ host: "example.com", tlsProxy: TLS_PROXY });
+    expect(result.current).toMatchObject({
+      host: "example.com",
+      tlsProxy: `${TLS_PROXY}/cnsa2`,
+    });
   });
 
   it("should log in to a CNSA 2.0 Core with a code through the TLS proxy", async () => {
@@ -258,7 +261,7 @@ describe("Core.useConnParams", () => {
       redirectUri: "https://example.com:9095/",
     };
     const { result } = await renderParams({ ...CORE, oidc, cnsa2: true });
-    expect(result.current).toMatchObject({ oidc, tlsProxy: TLS_PROXY });
+    expect(result.current).toMatchObject({ oidc, tlsProxy: `${TLS_PROXY}/cnsa2` });
   });
 
   it("should give new parameters when the user turns CNSA 2.0 off", async () => {
@@ -341,9 +344,9 @@ describe("Core.useConnParams", () => {
       const { user: u } = await createTestUser(admin, {
         role,
         username,
-        password: "old",
+        password: "the-old-password",
       });
-      const core = createCore("Local", { username, password: "old" });
+      const core = createCore("Local", { username, password: "the-old-password" });
       const { wrapper, store } = await createConsoleWrapper({
         client: null,
         preloadedState: createCoreState([core], core.key),
@@ -368,9 +371,12 @@ describe("Core.useConnParams", () => {
     it("should keep the client when the user sets their own password", async () => {
       const { client, core, seen, store } = await renderSession();
       const { epoch } = client.connection.status.details;
-      await client.auth.passwords.set({ password: "new", currentPassword: "old" });
-      store.dispatch(Session.Core.set({ ...core, password: "new" }));
-      await waitFor(() => expect(seen.core?.password).toBe("new"));
+      await client.auth.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
+      store.dispatch(Session.Core.set({ ...core, password: "the-new-password" }));
+      await waitFor(() => expect(seen.core?.password).toBe("the-new-password"));
       await expectAlways(() => {
         expect([...seen.clients]).toEqual([client]);
         expect(seen.status?.details.epoch).toBe(epoch);

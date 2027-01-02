@@ -14,7 +14,6 @@
 #include <functional>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -23,6 +22,7 @@
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -34,7 +34,7 @@
 namespace driver::ni {
 /// @brief the largest difference between the configured and the actual sample rate
 /// that a read task accepts, as a fraction of the configured rate.
-const double MAX_RATE_ERROR = 1e-3;
+inline constexpr double MAX_RATE_ERROR = 1e-3;
 
 /// @returns the shortest span of samples that the input buffer of a continuous DAQmx
 /// task at rate keeps. DAQmx sizes the buffer to samples_per_chan or to the default
@@ -105,18 +105,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         counter(task_type == "ni_counter_read"),
         channels(cfg.map<std::unique_ptr<channel::Input>>(
             "channels",
-            [&task_type, keys = std::set<synnax::channel::Key>()](
-                x::json::Parser &ch_cfg
-            ) mutable -> std::pair<std::unique_ptr<channel::Input>, bool> {
+            [&task_type](x::json::Parser &ch_cfg)
+                -> std::pair<std::unique_ptr<channel::Input>, bool> {
                 auto ch = channel::parse_input(ch_cfg, task_type);
                 if (ch == nullptr) return {nullptr, false};
-                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
-                    ch_cfg.field_err(
-                        "channel",
-                        "another channel in the task reads into it"
-                    );
-                    return {nullptr, false};
-                }
                 return {std::move(ch), ch->enabled};
             }
         )),
@@ -127,13 +119,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         )) {
         if (this->channels.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
-            return;
-        }
-        if (this->sample_rate < this->stream_rate) {
-            cfg.field_err(
-                "sample_rate",
-                "sample rate must be greater than or equal to stream rate"
-            );
             return;
         }
         check_read_size(cfg, this->samples_per_chan, this->channels.size());
@@ -157,15 +142,23 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             dev_keys.push_back(ch->dev_key);
         const auto aliases = retrieve_aliases(client, cfg, dev_keys);
         if (aliases.empty()) return;
+        common::ChannelClaims claims;
         this->inputs.reserve(this->channels.size());
         for (std::size_t i = 0; i < this->channels.size(); i++) {
             auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            ch->bind_remote_info(remote_ch, aliases[i]);
-            this->inputs.push_back(
-                {.ch = remote_ch, .scale = ch->scale, .raw = ch->raw}
+            ch->dev_loc = aliases[i];
+            claims.claim(
+                client->channels,
+                cfg,
+                ch->path + ".channel",
+                ch->synnax_key,
+                ch->location()
             );
+            this->inputs.push_back(ch->input);
+            this->inputs.back().ch = remote_ch;
         }
+        if (!cfg.ok()) return;
         if (const auto scale_err = common::bind_inputs(
                 client->channels,
                 client->scales,

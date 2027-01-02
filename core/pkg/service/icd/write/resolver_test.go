@@ -217,6 +217,24 @@ func requestOf(key icd.Key, wm icd.WriteMessage) write.Write {
 	}
 }
 
+var _ = Describe("ToTopic", func() {
+	message := icd.WriteMessage{Message: uuid.New()}
+
+	It("Should return the write of a target at its place in the config", func() {
+		key := uuid.New()
+		Expect(write.ToTopic(2, "plant/x", key, message)).To(Equal(write.Write{
+			Path:    []string{"targets", "2", "message"},
+			Name:    "target plant/x",
+			ICD:     key,
+			Message: message,
+		}))
+	})
+
+	It("Should give no name to the write of a target with no topic", func() {
+		Expect(write.ToTopic(0, "", uuid.New(), message).Name).To(BeEmpty())
+	})
+})
+
 var _ = Describe("Resolver", func() {
 	var (
 		resolver write.Resolver
@@ -680,6 +698,20 @@ var _ = Describe("Resolver", func() {
 			f.SetBase(b)
 			return f
 		}
+
+		It("Should refuse a field that is enabled and disabled at its path", func(
+			ctx SpecContext,
+		) {
+			wm := writeOf(setpoint, bind(temp))
+			wm.DisabledBindings = []icd.WriteBinding{bind(temp)}
+			Expect(check(ctx, writeAt(0, given.Key, wm))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"targets.0.message.disabled_bindings.0.field: field temp is "+
+						"enabled and disabled at the same time",
+				),
+			))
+		})
 
 		DescribeTable("Should give a binding whose channel the lookup does not find "+
 			"its own data type, or else one from its field",
@@ -1270,7 +1302,7 @@ var _ = Describe("Resolver", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := stored
-			other.Key, other.Name = uuid.New(), "Framed plant"
+			other.Key, other.Handle, other.Name = uuid.New(), "", "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)
@@ -1429,36 +1461,5 @@ var _ = Describe("Resolver", func() {
 			Expect(resolver.Hash(ctx, db, &h, []write.Write{missing})).
 				To(MatchError(query.ErrNotFound))
 		})
-	})
-
-	Describe("HashChannels", func() {
-		sum := func(ctx context.Context, writes ...write.Write) string {
-			GinkgoHelper()
-			h := content.NewHash()
-			Expect(resolver.HashChannels(ctx, db, &h, writes)).To(Succeed())
-			return h.Sum()
-		}
-
-		It("Should change when the data type of a command channel changes", func(
-			ctx SpecContext,
-		) {
-			w := writeAt(0, plant.Key, writeOf(setpoint, bind(temp)))
-			before := sum(ctx, w)
-			Expect(asked).To(Equal([][]channel.Key{{valueKey}}))
-			held[valueKey] = icdv0.Channel{Name: "value", DataType: telem.Float32T}
-			Expect(sum(ctx, w)).ToNot(Equal(before))
-		})
-
-		It("Should skip a fixed value and a channel that a client has yet to create",
-			func(ctx SpecContext) {
-				w := writeAt(0, plant.Key, writeOf(
-					setpoint,
-					fixed(temp, icd.FloatWriteValue{Value: 5}),
-					channelOf(temp.Base().Key, 0, nil),
-				))
-				Expect(sum(ctx, w)).To(Equal(sum(ctx)))
-				Expect(asked).To(BeEmpty())
-			},
-		)
 	})
 })

@@ -28,7 +28,6 @@ describe("typed LabJack device queries", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7", mux80Attached: true },
     });
 
   it("should retrieve the device with its status", async () => {
@@ -53,7 +52,7 @@ describe("typed LabJack device queries", async () => {
     });
     const got = await client.labjack.devices.retrieve({ key: dev.key });
     expect(got.name).toBe(name);
-    expect(got.ports).toEqual(dev.ports);
+    expect(got.connection).toBe(dev.connection);
     expect(got.serial).toBe(dev.serial);
   });
 

@@ -10,7 +10,7 @@
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -148,32 +148,23 @@ describe("Core List", () => {
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
 
-  // The link names the cluster, not the record, so it opens on a machine whose own
-  // record for that cluster carries a different key.
-  it("should copy a link to the Core's cluster from the context menu", async () => {
+  it("should copy a link to the Core from the context menu", async () => {
     const writeText = stubClipboardWriteText();
     await renderList([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-alpha"));
+    expect(writeText.mock.calls[0][0]).toBe(Link.create(ALPHA));
   });
 
-  it("should copy no link and report it for a Core that has never connected", async () => {
+  it("should copy a link to a Core that has never connected", async () => {
     const writeText = stubClipboardWriteText();
-    const statuses = await renderListWithStatuses([BRAVO], BRAVO);
+    await renderList([BRAVO], BRAVO);
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() =>
-      expect(statuses()).toContainEqual(
-        expect.objectContaining({
-          variant: "error",
-          name: "Bravo",
-          message: "Failed to copy link",
-        }),
-      ),
+      expect(writeText).toHaveBeenCalledWith(`http://${BRAVO.host}:9099/`),
     );
-    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("should put the host of an IPv6 Core in brackets", async () => {
@@ -195,9 +186,24 @@ describe("Core List", () => {
     const { store } = await renderList([ALPHA, BRAVO], ALPHA, onChange);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Remove"));
-    expect(onChange).toHaveBeenCalledWith(BRAVO.key);
+    await screen.findByText(/^This Console forgets the address of the Core/);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(BRAVO.key));
     expect(Session.Core.selectState(store.getState(), ALPHA.key)).toBeUndefined();
     expect(Session.Core.selectState(store.getState(), BRAVO.key)).toBeDefined();
+  });
+
+  it("should keep a Core when the user cancels its removal", async () => {
+    const onChange = vi.fn();
+    const { store } = await renderList([ALPHA, BRAVO], ALPHA, onChange);
+    fireEvent.contextMenu(await screen.findByText("Alpha"));
+    fireEvent.click(await screen.findByText("Remove"));
+    await screen.findByText("Are you sure you want to remove Alpha?");
+    fireEvent.click(findButton("Cancel"));
+    await waitFor(() => expect(screen.queryByText(/^Are you sure/)).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(Session.Core.selectState(store.getState(), ALPHA.key)).toBeDefined();
   });
 
   it("should list a Core added through the connect modal", async () => {
@@ -311,7 +317,7 @@ describe("Core List", () => {
     expect(
       within(tooltip).getByText(
         `Cannot reach Core at ${BRAVO.host}:${BRAVO.port}. The server may be down, ` +
-          "or it may use TLS",
+          "or it may use TLS.",
       ),
     ).toBeTruthy();
   });
@@ -325,7 +331,7 @@ describe("Core List with a CNSA 2.0 Core", () => {
     });
     const urls = captureFetchURLs();
     const core = { ...BRAVO, insecure: false, cnsa2: true };
-    const check = `${TLS_PROXY}/${core.host}/${core.port}/api/v1/connectivity/check`;
+    const check = `${TLS_PROXY}/cnsa2/${core.host}/${core.port}/api/v1/connectivity/check`;
     const checks = (): number => urls().filter((url) => url === check).length;
     await renderList([core], core);
     await waitFor(() => expect(checks()).toBeGreaterThan(0));
@@ -377,7 +383,11 @@ describe("Core List with a CNSA 2.0 Core", () => {
     beforeEach(() => {
       mockIPC((cmd) => (cmd === "core_certificate" ? { state: "changed" } : undefined));
     });
-    afterEach(() => clearMocks());
+    // Unmount first, so that a late effect does not call the cleared mock.
+    afterEach(() => {
+      cleanup();
+      clearMocks();
+    });
 
     it("should label the Core and explain it in the status tooltip", async () => {
       await renderList([core], core);

@@ -25,6 +25,7 @@ cc_library(
     deps = [
         "//client/cpp/certificate",
         "//client/cpp/channel",
+        "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/rack:key",
         "//client/cpp/resource",
@@ -35,6 +36,7 @@ cc_library(
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",
+        "//x/cpp/handle",
         "//x/cpp/json",
         "//x/cpp/mem",
         "//x/cpp/patch",

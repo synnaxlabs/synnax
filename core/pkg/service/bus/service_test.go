@@ -188,6 +188,13 @@ func newTestConfig(chs channels) testConfig {
 		ReadDevice:  func(c *tcp.ReadConfig) *uuid.UUID { return c.Device },
 		WriteDevice: func(c *tcp.WriteConfig) *uuid.UUID { return c.Device },
 		DeviceID:    server.ResourceID,
+		DeviceName: func(
+			context.Context,
+			gorp.Snapshot,
+			uuid.UUID,
+		) (string, error) {
+			return "Main PLC", nil
+		},
 		HashDevice: func(
 			context.Context,
 			gorp.Snapshot,
@@ -256,6 +263,9 @@ var _ = Describe("ServiceConfig", func() {
 		Entry("hash device", func(c *testConfig) {
 			c.HashDevice = nil
 		}, "hash_device: must be non-nil"),
+		Entry("device name", func(c *testConfig) {
+			c.DeviceName = nil
+		}, "device_name: must be non-nil"),
 		Entry("device tables", func(c *testConfig) {
 			c.DeviceTables = nil
 		}, "device_tables: must be non-empty"),
@@ -396,6 +406,28 @@ var _ = Describe("Service", func() {
 		request := func(wm map[string]any, rate any) map[string]any {
 			return map[string]any{"key": "query", "message": wm, "rate": rate}
 		}
+
+		It("Should name a new channel after the device, the entry, and the field", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": plc,
+				"entries": []any{
+					map[string]any{"icd": ic.Key},
+					map[string]any{"icd": ic.Key, "messages": []any{
+						map[string]any{
+							"message": reading.Key,
+							"bindings": []any{
+								map[string]any{"field": levelField.Base().Key},
+							},
+						},
+					}},
+				},
+			}))
+			Expect(svc.Read.Slots(ctx, db, key)).To(
+				HaveExactElements(HaveField("Default", "Main_PLC_2_level")),
+			)
+		})
 
 		It("Should save an entry that sends a request of a message of its ICD", func(
 			ctx SpecContext,
@@ -689,8 +721,10 @@ var _ = Describe("Service", func() {
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(fmt.Sprintf(
-						"entries.1.messages.0.bindings.0.channel: channel %d is also "+
-							"written by entries.0.messages.0.bindings.0.channel",
+						"entries.1.messages.0.bindings.0.channel: a field of a message "+
+							"that the ICD Pump does not have and field valve of message "+
+							"Command both use channel channel_%d. Give each its own "+
+							"channel.",
 						level,
 					)),
 				))
@@ -730,8 +764,9 @@ var _ = Describe("Service", func() {
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"entries.1.messages.0.bindings.0.channel: channel %d is also written "+
-						"by entries.0.messages.0.bindings.0.channel",
+					"entries.1.messages.0.bindings.0.channel: field level of message "+
+						"Reading and field valve of message Command both use channel "+
+						"channel_%d. Give each its own channel.",
 					level,
 				)),
 			))
@@ -897,6 +932,21 @@ var _ = Describe("Service", func() {
 			}
 			return t
 		}
+
+		It(
+			"Should name a new channel after the device, the target, and the field",
+			func(
+				ctx SpecContext,
+			) {
+				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"device": plc, "targets": []any{target(nil), target(nil)},
+				}))
+				Expect(svc.Write.Slots(ctx, db, key)).To(HaveExactElements(
+					HaveField("Default", "Main_PLC_1_valve_cmd"),
+					HaveField("Default", "Main_PLC_2_valve_cmd"),
+				))
+			},
+		)
 
 		It("Should save a target of a message with no fields and report it on the "+
 			"task status", func(ctx SpecContext) {

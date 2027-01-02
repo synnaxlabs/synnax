@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -32,7 +32,6 @@ from synnax import (
     can as can_,
     certificate,
     channel,
-    cleanup,
     color,
     connection,
     control as control_,
@@ -62,6 +61,7 @@ from synnax import (
     rack,
     ranger,
     resource,
+    retention,
     rtsp as rtsp_,
     scale,
     schematic,
@@ -73,6 +73,7 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    text,
     tree as tree_,
     udp as udp_,
     user,
@@ -206,7 +207,7 @@ class Synnax(framer.Client):
             host="synnax.example.com",
             port=9090,
             username="synnax",
-            password="seldon",
+            password="your-password",
             ca_cert="/path/to/ca.crt",
         )
 
@@ -261,7 +262,7 @@ class Synnax(framer.Client):
         this computer, comes before the default. The credentials and the TLS options
         (insecure, ca_cert) each come whole from the first source that sets one of them.
 
-        :param host: Hostname of a Core in the Synnax cluster.
+        :param host: Hostname of the Core.
         :param port: Port of the Core.
         :param username: Username to authenticate with.
         :param password: Password to authenticate with.
@@ -275,15 +276,16 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-            An export, a plan, and an apply of a tree have no limit, and neither has a
-            request that can wait for the Git host.
+            An export, a plan, and an apply of a tree have no limit. Neither do an
+            export and an import of a project, nor a request that can wait for the Git
+            host.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A keep-alive waits behind the data sent before it,
-            so a slow link that carries large frames needs a longer timeout. A bare
+            and zero sets no limit. The timeout must cover one message part (1 MiB by
+            default), and the data that the link buffers, on the slowest link. A bare
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
@@ -509,7 +511,9 @@ class Synnax(framer.Client):
     @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
-        return ni_.Client(client=self._transport.unary)
+        return ni_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def tasks(self) -> task.Client:
@@ -517,6 +521,8 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self._frames,
             rack_client=self.racks,
+            channel_retriever=self._channel_retriever,
+            status_client=self.statuses,
         )
 
     @_Lazy
@@ -548,8 +554,8 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
-    def cleanup_rules(self) -> cleanup.Client:
-        return cleanup.Client(self._transport.unary)
+    def retention_rules(self) -> retention.Client:
+        return retention.Client(self._transport.unary)
 
     @_Lazy
     def colors(self) -> color.Client:
@@ -562,6 +568,10 @@ class Synnax(framer.Client):
     @_Lazy
     def scales(self) -> scale.Client:
         return scale.Client(self._transport.unary)
+
+    @_Lazy
+    def text_styles(self) -> text.Client:
+        return text.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:
@@ -581,7 +591,9 @@ class Synnax(framer.Client):
 
     @_Lazy
     def labjack(self) -> labjack_.Client:
-        return labjack_.Client(client=self._transport.unary)
+        return labjack_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def logix(self) -> logix_.Client:
@@ -596,7 +608,7 @@ class Synnax(framer.Client):
     @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
-        return opcua_.Client(client=self._transport.unary)
+        return opcua_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def can(self) -> can_.Client:
@@ -640,7 +652,7 @@ class Synnax(framer.Client):
     def projects(self) -> project.Client:
         return project.Client(
             client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            files=self._transport.no_read_timeout,
         )
 
     @_Lazy

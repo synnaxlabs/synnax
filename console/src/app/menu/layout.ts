@@ -14,6 +14,7 @@ import { Settings } from "@/app/settings";
 import { Toolbars } from "@/app/toolbars";
 import { Command } from "@/feature/command";
 import { Panel } from "@/feature/panel";
+import { Session } from "@/session";
 
 /** An item that macOS runs, such as Copy, which acts on the focused text field. */
 interface Native {
@@ -38,10 +39,10 @@ export const isCommand = (item: Item): item is string => typeof item === "string
 
 const SEPARATOR: Native = { native: "Separator" };
 
-/** The menus of the menu bar. macOS names the first one after the Console. */
+/** The menus of the menu bar. The first one has the name of the program. */
 export const LAYOUT: Submenu[] = [
   {
-    name: "Synnax",
+    name: Session.Runtime.PROGRAM_NAME,
     items: [
       { native: { About: null } },
       SEPARATOR,

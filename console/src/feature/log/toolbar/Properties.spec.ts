@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { Toolbar } from "@/feature/log/toolbar";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
+import { getBySelector, getInputItem } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -57,10 +58,22 @@ describe("Log toolbar properties tab", () => {
   it("disables the timestamp precision while timestamps are hidden", async () => {
     const { showTimestamps } = await renderProperties({ timestampsHidden: true });
     await waitFor(() => expect(showTimestamps().disabled).toBe(false));
-    const precision = screen.getByRole<HTMLInputElement>("textbox");
+    const precision = screen.getByLabelText<HTMLInputElement>("Timestamp precision");
     expect(precision.disabled).toBe(true);
     fireEvent.click(showTimestamps());
     await waitFor(() => expect(precision.disabled).toBe(false));
+  });
+
+  it("restores milliseconds on a double click of the precision handle", async () => {
+    const { key } = await renderProperties({ timestampPrecision: 6 });
+    const precision = screen.getByLabelText<HTMLInputElement>("Timestamp precision");
+    await waitFor(() => expect(precision.disabled).toBe(false));
+    fireEvent.doubleClick(
+      getBySelector(getInputItem("Timestamp precision"), ".lyra-input__drag-btn"),
+    );
+    await waitFor(async () =>
+      expect((await client.logs.retrieve(key)).timestampPrecision).toBe(3),
+    );
   });
 
   it("toggles showChannelNames through the server", async () => {

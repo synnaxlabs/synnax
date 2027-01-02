@@ -134,7 +134,7 @@ describe("queries", () => {
       });
       const created = `newFormLabel ${id.create()}`;
       act(() => {
-        result.current.form.set(path.name, created);
+        result.current.form.set(path.name, ` ${created} `);
         result.current.form.set(path.color, {
           type: "fixed",
           value: color.construct("#FF00FF"),
@@ -150,6 +150,37 @@ describe("queries", () => {
         type: "fixed",
         value: color.construct("#FF00FF"),
       });
+    });
+
+    it("should create nothing for a name that another label has", async () => {
+      const existing = await client.labels.create({
+        name: `label-${id.create()}`,
+        color: { type: "fixed", value: "#FF00FF" },
+      });
+      const { result } = renderHook(() => Label.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(path.name, existing.name);
+      });
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(false);
+      });
+      const labels = await client.labels.retrieve({ name: [existing.name] });
+      expect(labels.map(({ key }) => key)).toEqual([existing.key]);
+    });
+
+    it("should refuse a name of only spaces", async () => {
+      const { result } = renderHook(() => Label.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(path.name, "  ");
+      });
+      expect(result.current.form.validate()).toBe(false);
+      expect(result.current.form.get(path.name).status.message).toBe(
+        "Name is required",
+      );
     });
 
     it("should start from a blank name and a color that reads on both themes", () => {
@@ -232,7 +263,7 @@ describe("queries", () => {
       });
       expect(result.current.variant).toEqual("error");
       expect(result.current.status.description).toContain(
-        "cannot label a resource of type label",
+        "Cannot label a resource of type label",
       );
     });
   });

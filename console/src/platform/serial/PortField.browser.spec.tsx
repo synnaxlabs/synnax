@@ -10,6 +10,7 @@
 import { rack, type serial } from "@synnaxlabs/client";
 import {
   createListPortsReply,
+  createRunningRack,
   createSerialScanDriver,
   createTestClient,
   type DriverReply,
@@ -28,7 +29,6 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import { Serial } from "@/platform/serial";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -61,7 +61,7 @@ const TTY_S0: serial.ListedPort = { path: "/dev/ttyS0" };
 const renderField = async (rack: rack.Key): Promise<HTMLInputElement> => {
   const { wrapper } = await createConsoleWrapper({ client });
   render(<Fixture rack={rack} />, { wrapper });
-  return await screen.findByPlaceholderText<HTMLInputElement>("/dev/ttyUSB0");
+  return await screen.findByLabelText<HTMLInputElement>("Port");
 };
 
 interface AnsweredField {

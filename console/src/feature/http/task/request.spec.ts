@@ -40,18 +40,16 @@ const createMessage = (
 
 describe("HTTP.Task.Request", () => {
   describe("names", () => {
-    it("should name a request, its reply, and its endpoint as the Core does", () => {
+    it("should name a request and its reply", () => {
       const line = { method: "GET", path: "/a" } as const;
       expect(Request.messageName(line)).toBe("GET /a");
       expect(Request.replyName(line)).toBe("GET /a response");
-      expect(Request.endpointName(line)).toBe("endpoint GET /a");
     });
 
     it("should name a request with an empty path after its method", () => {
       const line = { method: "POST", path: "" } as const;
       expect(Request.messageName(line)).toBe("POST");
       expect(Request.replyName(line)).toBe("POST response");
-      expect(Request.endpointName(line)).toBe("new POST endpoint");
     });
   });
 

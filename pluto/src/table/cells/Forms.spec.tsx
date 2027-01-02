@@ -14,35 +14,19 @@ import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { CreatePromptStub } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
+import { readoutFormMethods, ReadoutFormWrapper } from "@/table/cells/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
 const path = deep.path<table.ReadoutCellConfig>();
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
-let methods: Form.ContextValue<typeof table.readoutCellConfigZ>;
-
-const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  methods = Form.use<typeof table.readoutCellConfigZ>({
-    values: table.readoutCellConfigZ.parse({ variant: "readout" }),
-    schema: table.readoutCellConfigZ,
-  });
-  return (
-    <SynnaxWrapper>
-      <CreatePromptStub>
-        <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
-      </CreatePromptStub>
-    </SynnaxWrapper>
-  );
-};
-
 const renderTab = (tab: string) => {
   const result = render(
-    <FormWrapper>
+    <ReadoutFormWrapper>
       <Cell.ReadoutForm />
-    </FormWrapper>,
+    </ReadoutFormWrapper>,
   );
   fireEvent.click(result.getByText(tab));
   return result;
@@ -53,9 +37,9 @@ const renderTelemetryTab = () => renderTab("Telemetry");
 describe("ReadoutForm", () => {
   it("should open on the telemetry tab", () => {
     const { getByRole } = render(
-      <FormWrapper>
+      <ReadoutFormWrapper>
         <Cell.ReadoutForm />
-      </FormWrapper>,
+      </ReadoutFormWrapper>,
     );
     expect(getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");
   });
@@ -77,7 +61,7 @@ describe("ReadoutForm", () => {
       expect(input).not.toBeNull();
       fireEvent.change(input!, { target: { value: "7" } });
       fireEvent.blur(input!);
-      expect(methods.get(path.rollingAverage).value).toBe(7);
+      expect(readoutFormMethods().get(path.rollingAverage).value).toBe(7);
     });
 
     const typePrecision = (getByText: (text: string) => HTMLElement, value: string) => {
@@ -92,13 +76,13 @@ describe("ReadoutForm", () => {
     it("should round a typed fractional precision to a whole number", () => {
       const { getByText } = renderTelemetryTab();
       typePrecision(getByText, "4.6");
-      expect(methods.get(path.precision).value).toBe(5);
+      expect(readoutFormMethods().get(path.precision).value).toBe(5);
     });
 
     it("should clamp a typed precision to 17", () => {
       const { getByText } = renderTelemetryTab();
       typePrecision(getByText, "40");
-      expect(methods.get(path.precision).value).toBe(17);
+      expect(readoutFormMethods().get(path.precision).value).toBe(17);
     });
   });
 
@@ -117,41 +101,24 @@ describe("ReadoutForm", () => {
 
     it("should show the sparkline and its settings", () => {
       const { getByText } = show();
-      expect(methods.get(path.sparkline.visible).value).toBe(true);
-      ["Overlay", "Redline", "Time span", "Extra channels", "Position"].forEach(
-        (label) =>
-          expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
-      );
+      expect(readoutFormMethods().get(path.sparkline.visible).value).toBe(true);
+      for (const label of ["Overlay", "Redline", "Time span", "Extra channels"])
+        expect(getByText(label, { selector: "label *, label" })).toBeDefined();
     });
 
     it("should write the style", () => {
       const { getByText } = show();
       fireEvent.click(getByText("Line and fill"));
-      expect(methods.get(path.sparkline.style).value).toBe("area");
+      expect(readoutFormMethods().get(path.sparkline.style).value).toBe("area");
     });
 
     it("should say when it holds all the extra channels a sparkline draws", () => {
       const { queryByText } = show();
       const help = "A sparkline draws up to four extra channels";
-      act(() => methods.set(path.sparkline.channels, [1, 2, 3]));
+      act(() => readoutFormMethods().set(path.sparkline.channels, [1, 2, 3]));
       expect(queryByText(help)).toBeNull();
-      act(() => methods.set(path.sparkline.channels, [1, 2, 3, 4]));
+      act(() => readoutFormMethods().set(path.sparkline.channels, [1, 2, 3, 4]));
       expect(queryByText(help)).not.toBeNull();
-    });
-
-    it("should write each place of the value", () => {
-      const { getByLabelText } = show();
-      expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
-      fireEvent.click(getByLabelText("Bottom right"));
-      expect(methods.get(path.location).value).toEqual({
-        x: "right",
-        y: "bottom",
-      });
-      fireEvent.click(getByLabelText("Center"));
-      expect(methods.get(path.location).value).toEqual({
-        x: "center",
-        y: "center",
-      });
     });
   });
 
@@ -163,37 +130,33 @@ describe("ReadoutForm", () => {
       const { getByText } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByText("Add band"));
-      expect(methods.value().redline.bands.map(({ threshold }) => threshold)).toEqual([
-        0, 1,
-      ]);
+      expect(
+        readoutFormMethods()
+          .value()
+          .redline.bands.map(({ threshold }) => threshold),
+      ).toEqual([0, 1]);
     });
 
     it("should remove a band", () => {
       const { getByText, getByLabelText } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByLabelText("Remove band"));
-      expect(methods.value().redline.bands).toEqual([]);
+      expect(readoutFormMethods().value().redline.bands).toEqual([]);
     });
 
     it("should toggle whether a band flashes", () => {
-      const { getByText, container } = renderTab("Redline");
+      const { getByText, getByRole } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const toggle = container.querySelector(
-        ".pluto-redline-form__bands [aria-pressed]",
-      );
-      expect(toggle).not.toBeNull();
-      fireEvent.click(toggle!);
-      expect(methods.value().redline.bands[0].flashing).toBe(true);
+      fireEvent.click(getByRole("button", { name: "Flash" }));
+      expect(readoutFormMethods().value().redline.bands[0].flashing).toBe(true);
     });
 
     it("should flash the bar of a flashing band", () => {
-      const { getByText, container } = renderTab("Redline");
+      const { getByText, getByRole, container } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
       const [bar] = bars(container);
       expect(bar.classList).not.toContain("pluto--flashing");
-      fireEvent.click(
-        container.querySelector(".pluto-redline-form__bands [aria-pressed]")!,
-      );
+      fireEvent.click(getByRole("button", { name: "Flash" }));
       expect(bar.classList).toContain("pluto--flashing");
       const on = bar.style.getPropertyValue("--pluto-redline-on");
       const off = bar.style.getPropertyValue("--pluto-redline-off");
@@ -208,7 +171,7 @@ describe("ReadoutForm", () => {
         bars(container)[0].style.getPropertyValue("--pluto-redline-on"),
       ).not.toContain("gradient");
       fireEvent.click(getByText("Smooth"));
-      expect(methods.value().redline.smooth).toBe(true);
+      expect(readoutFormMethods().value().redline.smooth).toBe(true);
       expect(bars(container)[0].style.getPropertyValue("--pluto-redline-on")).toContain(
         "linear-gradient",
       );
@@ -223,7 +186,7 @@ describe("ReadoutForm", () => {
       expect(input).not.toBeNull();
       fireEvent.change(input!, { target: { value: "850" } });
       fireEvent.blur(input!);
-      expect(methods.value().redline.bands[0].threshold).toBe(850);
+      expect(readoutFormMethods().value().redline.bands[0].threshold).toBe(850);
     });
 
     it("should sort the rows again when a threshold commits", () => {
@@ -264,10 +227,11 @@ describe("ReadoutForm", () => {
       expect(flagged()).toEqual([true, true, false]);
     });
 
-    it("should not offer to mark a band as normal, which nothing in a table reads", () => {
-      const { getByText, queryByLabelText } = renderTab("Redline");
+    it("should mark a band as normal", () => {
+      const { getByText, getByRole } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      expect(queryByLabelText("Normal")).toBeNull();
+      fireEvent.click(getByRole("button", { name: "Normal" }));
+      expect(readoutFormMethods().value().redline.bands[0].normal).toBe(true);
     });
   });
 });

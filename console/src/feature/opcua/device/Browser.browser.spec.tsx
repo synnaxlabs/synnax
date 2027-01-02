@@ -12,11 +12,15 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { scheduler, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCServer, createScannedDevice } from "@/feature/opcua/testutil";
+import {
+  createOPCServer,
+  createScannedDevice,
+  ServerBrowser,
+} from "@/feature/opcua/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -28,6 +32,7 @@ import {
   getIconButton,
   getIconButtons,
   HaulProvider,
+  renderSuspended,
 } from "@/testutil";
 
 describe("Browser", () => {
@@ -36,11 +41,9 @@ describe("Browser", () => {
     const dev = await createOPCServer(client);
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
-    const { container } = render(
+    const { container } = await renderSuspended(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -83,17 +86,12 @@ describe("Browser structures", () => {
     const { scan, device: dev } = await createScannedDevice(client);
     const browse = async (channels: OPCUA.Device.ScannedNode[]) =>
       await answerNextCommand(client, scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels },
       });
     const { wrapper } = await createConsoleWrapper({ client });
     const root = await browse([MOTOR]);
-    render(
-      <OPCUA.Device.Browser
-        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-      />,
-      { wrapper },
-    );
+    await renderSuspended(<ServerBrowser server={dev.key} />, { wrapper });
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
     expect(rootArgs).toEqual({ device: dev.key, nodeId: "", field: "" });
@@ -122,15 +120,10 @@ describe("Browser structures", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     // A server lists a node once for each hierarchical reference to it.
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [MOTOR, MOTOR] },
     });
-    render(
-      <OPCUA.Device.Browser
-        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-      />,
-      { wrapper },
-    );
+    await renderSuspended(<ServerBrowser server={dev.key} />, { wrapper });
     await root.answered;
     expect(await screen.findAllByText("TestMotor")).toHaveLength(1);
   });
@@ -169,15 +162,13 @@ const renderBrowser = async () => {
   const client = createTestClient();
   const { scan, device: dev } = await createScannedDevice(client);
   const root = await answerNextCommand(client, scan, {
-    type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+    type: "browse",
     data: { channels: [TANK, PUMP] },
   });
   const { wrapper } = await createConsoleWrapper({ client });
-  const { container } = render(
+  const { container } = await renderSuspended(
     <HaulProvider>
-      <OPCUA.Device.Browser
-        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-      />
+      <ServerBrowser server={dev.key} />
     </HaulProvider>,
     { wrapper },
   );
@@ -200,7 +191,7 @@ describe("Browser search", () => {
     const { client, scan } = await renderBrowser();
     const valve = variable("Valve");
     const opened = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [valve] },
     });
     fireEvent.click(screen.getByText("TankPressure"));
@@ -212,7 +203,7 @@ describe("Browser search", () => {
       target: { value: "valve" },
     });
     const children = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [variable("Position")] },
     });
     fireEvent.click(await screen.findByText("Valve"));
@@ -488,7 +479,7 @@ describe("Browser details", () => {
   it("should mark a node whose browse fails and keep the rest of the tree", async () => {
     const { client, scan } = await renderBrowser();
     const browse = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       variant: "error",
       message: "Failed to browse nodes",
       description: "The server returned BadUserAccessDenied.",
@@ -502,7 +493,7 @@ describe("Browser details", () => {
   it("should show the children of a node whose members do not list, and mark it", async () => {
     const { client, scan } = await renderBrowser();
     const browse = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       variant: "warning",
       message: "Failed to list structure members",
       description:
@@ -517,20 +508,53 @@ describe("Browser details", () => {
 });
 
 describe("Browser limits", () => {
+  it("should warn when the server lists a root node that has no usable ID", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const description =
+      "Nodes left out because their identifiers are not valid UTF-8: 1.";
+    const root = await answerNextCommand(client, scan, {
+      type: "browse",
+      variant: "warning",
+      message: "Failed to list all nodes",
+      description,
+      data: { channels: [TANK] },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    let statuses: Status.NotificationSpec[] = [];
+    await renderSuspended(
+      <>
+        <ServerBrowser server={dev.key} />
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await root.answered;
+    await screen.findByText("TankPressure");
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({
+          variant: "warning",
+          name: dev.name,
+          message: "Some nodes are missing",
+          description,
+        }),
+      ]),
+    );
+  });
+
   it("should warn only when the server lists more nodes than the Driver loads", async () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [TANK, PUMP], truncated: true },
     });
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
-    render(
+    await renderSuspended(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -548,7 +572,7 @@ describe("Browser limits", () => {
       ]),
     );
     const child = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [variable("TankLevel")], truncated: false },
     });
     fireEvent.click(screen.getByText("TankPressure"));
@@ -561,16 +585,14 @@ describe("Browser limits", () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [TANK, TANK, PUMP], truncated: true },
     });
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
-    render(
+    await renderSuspended(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -589,7 +611,7 @@ describe("Browser shared nodes", () => {
     const { client, scan, container } = await renderBrowser();
     const expand = async (name: string, index: number, channels: string[]) => {
       const browse = await answerNextCommand(client, scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels: channels.map(variable) },
       });
       await waitFor(() =>

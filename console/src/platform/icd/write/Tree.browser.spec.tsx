@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
+import { moveToFolder } from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
 import { renderTaskFormTab } from "@/platform/task/testutil";
 
@@ -31,15 +32,12 @@ const schemas = {
 
 const path = deep.path<Task.Values<typeof schemas>>();
 
-const NO_PLANS: ReadonlyMap<string, Task.CommandChannelPlan> = new Map();
-
 const messageOf = (target: mqtt.WriteTarget): ICD.Write.TargetMessage | null =>
   target.type === "plain"
     ? {
         icd: target.icd,
         message: target.message.message,
         path: deep.variant(path.config.targets[target.key], "type", "plain").message,
-        naming: { address: "t", name: ({ name }) => `${name}_cmd` },
       }
     : null;
 
@@ -55,6 +53,11 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => (
   <Task.Views.TreeGroupItem {...props} label={`Target ${props.itemKey}`} />
 );
 
+const duplicate = (target: mqtt.WriteTarget): mqtt.WriteTarget => ({
+  ...target,
+  key: `${target.key}_copy`,
+});
+
 const Targets: FC = () => {
   const targets = PForm.useFieldValue(path.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
@@ -63,7 +66,6 @@ const Targets: FC = () => {
     ICD.Write.useTree<mqtt.WriteTarget>({
       path: path.config.targets,
       messageOf,
-      plans: NO_PLANS,
       groups,
       TargetItem,
       targetPane: (target) => ({
@@ -71,6 +73,7 @@ const Targets: FC = () => {
         title: null,
         details: null,
       }),
+      duplicate,
       selected,
       onSelect: setSelected,
       expanded,
@@ -129,12 +132,13 @@ describe("ICD.Write.useTree", () => {
     icd.jsonFieldZ.parse({ name: "setpoint", pointer: "/setpoint", type: "float" });
 
   // Creates a draft with a target for each topic. Each sends one message of fields, on
-  // channels unless bindingsOf says otherwise.
+  // channels unless bindingsOf says otherwise, with disabledBindings switched off.
   const renderTargets = async (
     topics: string[],
     fields: icd.JSONField[] = [createSetpoint()],
     bindingsOf: (i: number, message: icd.Message) => icd.WriteBinding[] = (_, m) =>
       ICD.Write.create(m).bindings,
+    disabledBindings: icd.WriteBinding[] = [],
   ) => {
     const message: icd.Message = {
       key: uuid.create(),
@@ -152,7 +156,11 @@ describe("ICD.Write.useTree", () => {
         key: `t${i}`,
         topic,
         icd: ic.key,
-        message: { message: message.key, bindings: bindingsOf(i, message) },
+        message: {
+          message: message.key,
+          bindings: bindingsOf(i, message),
+          disabledBindings,
+        },
       }),
     );
     const draft = await client.tasks.create(
@@ -330,7 +338,7 @@ describe("ICD.Write.useTree", () => {
       ["a"],
       [setpoint, ramp],
       () => [
-        { type: "channel", field: setpoint.key, channel: ch.key },
+        { type: "channel", field: setpoint.key, channel: ch.key, name: "" },
         { type: "value", field: ramp.key, value: { type: "float", value: 5 } },
       ],
     );
@@ -410,6 +418,160 @@ describe("ICD.Write.useTree", () => {
           ["Field 2", 0],
         ],
       ]);
+    });
+  });
+
+  describe("folders", () => {
+    const setpoint = createSetpoint();
+    const ramp = createRamp();
+    // The Core needs a default for a field that is off.
+    const offRamp = icd.jsonFieldZ.parse({ ...ramp, default: 0 });
+
+    const createFolder = async () =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    // Renders a target for each topic, with names[i] for the channels of its fields.
+    const renderNames = async (topics: string[], names: [string, string][]) => {
+      const { retrieveTargets } = await renderTargets(topics, [setpoint, ramp], (i) =>
+        [setpoint, ramp].map(({ key }, j) => ({
+          type: "channel",
+          field: key,
+          channel: 0,
+          name: names[i][j],
+        })),
+      );
+      /** Waits until the names in each target are the given ones. */
+      return async (...expected: string[][]): Promise<void> =>
+        await waitFor(async () =>
+          expect(
+            (await retrieveTargets()).map((t) =>
+              t.type === "plain"
+                ? t.message.bindings.map((b) => (b.type === "channel" ? b.name : null))
+                : [],
+            ),
+          ).toEqual(expected),
+        );
+    };
+
+    const findItem = async (name: string): Promise<HTMLElement> =>
+      (await screen.findAllByRole("treeitem", { name: new RegExp(`^${name}`) }))[0];
+
+    it("should put the new channel of a field in the picked folder", async () => {
+      const { name } = await createFolder();
+      const awaitNames = await renderNames(["a"], [["tank.set", "ramp"]]);
+      await moveToFolder(await findItem("setpoint"), name);
+      await awaitNames([`${name}.set`, "ramp"]);
+    });
+
+    it("should put each new channel of a group in the picked folder", async () => {
+      const { name } = await createFolder();
+      const awaitNames = await renderNames(
+        ["a", "a", "b"],
+        [
+          ["tank.set", "ramp"],
+          ["", "ramp_2"],
+          ["set_3", "ramp_3"],
+        ],
+      );
+      await moveToFolder(await findItem("Topic a"), name);
+      await awaitNames(
+        [`${name}.set`, `${name}.ramp`],
+        [`${name}.`, `${name}.ramp_2`],
+        ["set_3", "ramp_3"],
+      );
+    });
+
+    it("should keep only the folder in the name of a copied field", async () => {
+      const awaitNames = await renderNames(["a"], [["tank.set", "ramp"]]);
+      fireEvent.contextMenu(await findItem("setpoint"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.set", "ramp", "tank."]);
+    });
+
+    it("should keep only the folders in the names of a copied target", async () => {
+      const awaitNames = await renderNames(["a"], [["tank.set", "ramp"]]);
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.set", "ramp"], ["tank.", ""]);
+    });
+
+    it("should give a copied target new channels, on or off, and keep its fixed values", async () => {
+      const mode = icd.jsonFieldZ.parse({
+        name: "mode",
+        pointer: "/mode",
+        type: "string",
+      });
+      const auto: icd.WriteBinding = {
+        type: "value",
+        field: mode.key,
+        value: { type: "string", value: "auto" },
+      };
+      const { key: channel } = await client.channels.create({
+        name: uniqueName("cmd"),
+        dataType: "float64",
+        virtual: true,
+      });
+      const { retrieveTargets } = await renderTargets(
+        ["a"],
+        [setpoint, offRamp, mode],
+        () => [{ type: "channel", field: setpoint.key, channel, name: "" }, auto],
+        [{ type: "channel", field: ramp.key, channel: 0, name: "tank.ramp" }],
+      );
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await waitFor(async () =>
+        expect((await retrieveTargets())[1]).toMatchObject({
+          key: "t0_copy",
+          message: {
+            bindings: [{ field: setpoint.key, channel: 0, name: "" }, auto],
+            disabledBindings: [{ field: ramp.key, channel: 0, name: "tank." }],
+          },
+        }),
+      );
+    });
+
+    it("should add a field in the folder of a selected field that is off", async () => {
+      const { retrieveTargets } = await renderTargets(
+        ["a"],
+        [setpoint, offRamp],
+        () => [{ type: "channel", field: setpoint.key, channel: 0, name: "set" }],
+        [{ type: "channel", field: ramp.key, channel: 0, name: "tank.ramp" }],
+      );
+      fireEvent.click(await findItem("ramp"));
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await waitFor(async () =>
+        expect(await retrieveTargets()).toMatchObject([
+          { message: { bindings: [{ name: "set" }, { name: "tank." }] } },
+        ]),
+      );
+    });
+
+    it("should add a field to each target in the folder of its last field", async () => {
+      const awaitNames = await renderNames(
+        ["a", "b"],
+        [
+          ["set", "tank.ramp"],
+          ["valve.set", "ramp"],
+        ],
+      );
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["set", "tank.ramp", "tank."], ["valve.set", "ramp", ""]);
+    });
+
+    it("should add a field to each target in the folder of the selected field", async () => {
+      const awaitNames = await renderNames(
+        ["a", "b"],
+        [
+          ["tank.set", "ramp"],
+          ["valve.set", "ramp"],
+        ],
+      );
+      fireEvent.click(await findItem("setpoint"));
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["tank.set", "ramp", "tank."], ["valve.set", "ramp", "valve."]);
     });
   });
 

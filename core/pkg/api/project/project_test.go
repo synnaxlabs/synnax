@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package project_test
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -27,7 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -81,16 +84,71 @@ var _ = Describe("Export", func() {
 				project.ResourceID(proj.Key),
 				log.ResourceID(l.Key),
 			)
-			Expect(MustSucceed(export(
+			res := MustSucceed(export(
 				AuthedCtx(ctx, author),
 				apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
-			))).To(SatisfyAll(
+			))
+			Expect(res.Unnamed).To(BeEmpty())
+			Expect(res.Files).To(SatisfyAll(
 				HaveKey("synnax.json"),
 				HaveKey("projects/exported/project.json"),
 				HaveKey("projects/exported/logs/metrics.json"),
 			))
 		},
 	)
+	It("Should list each left-out link with a name that the subject can read", func(
+		ctx SpecContext,
+	) {
+		proj := createProject(ctx, "left-out")
+		fills := make([]ranger.Range, 2)
+		view := panel.Panel{Name: "Operations", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			tabs := make([]panel.Tab, len(fills))
+			for i := range fills {
+				fills[i] = ranger.Range{
+					Name:      fmt.Sprintf("Fill %d", i+1),
+					TimeRange: telem.NewRangeSeconds(1, 2),
+				}
+				if err := rangerSvc.NewWriter(tx).Create(ctx, &fills[i]); err != nil {
+					return err
+				}
+				tabs[i] = panel.Tab{Variant: panel.ResourceTab{
+					Key: uuid.New(), Resource: fills[i].ResourceID(),
+				}}
+			}
+			view.Root = panel.Node{Variant: panel.LeafNode{Tabs: tabs}}
+			return panelSvc.NewWriter(tx).Create(ctx, &view)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grantRetrieveOn(
+			ctx,
+			u.ResourceID(),
+			proj.ResourceID(),
+			panel.ResourceID(view.Key),
+			fills[0].ResourceID(),
+		)
+		const at = "projects/left-out/panels/operations.json"
+		res := MustSucceed(export(
+			AuthedCtx(ctx, u),
+			apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
+		))
+		Expect(res.Files).To(HaveKey(at))
+		Expect(res.Unnamed).To(ConsistOf(
+			apiimex.UnnamedLink{
+				Path:   at,
+				Record: panel.ResourceID(view.Key),
+				Field:  "root.tabs.0.resource",
+				Target: fills[0].ResourceID(),
+				Name:   new("Fill 1"),
+			},
+			apiimex.UnnamedLink{
+				Path:   at,
+				Record: panel.ResourceID(view.Key),
+				Field:  "root.tabs.1.resource",
+				Target: fills[1].ResourceID(),
+			},
+		))
+	})
 	It("Should reject an unsupported encoding", func(ctx SpecContext) {
 		proj := createProject(ctx, "bad-encoding")
 		grantRetrieveOn(ctx, author.ResourceID(), project.ResourceID(proj.Key))
@@ -302,7 +360,7 @@ var _ = Describe("Import", func() {
 		Expect(writing.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring("and the file has version")),
 		)))
 	})
 	It("Should not resolve a path to a channel the importer cannot retrieve", func(

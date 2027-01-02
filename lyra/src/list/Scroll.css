@@ -25,8 +25,12 @@
         transition: height 0.1s ease;
     }
 
+    /* The scroll bar takes its room from the right padding. */
     &:not(.lyra--direction-x) {
-        padding: 1rem;
+        --pluto-status-inset: 0rem;
+
+        padding: 1rem calc(1rem - var(--pluto-scrollbar-width, 0px)) 1rem 1rem;
+        overflow-y: var(--pluto-scrollbar-overflow, auto);
     }
 
     &.lyra-list__scroll--empty {

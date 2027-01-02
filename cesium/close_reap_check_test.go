@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,18 +26,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// reapSegs returns the names of the segment files of key in fs.
-func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
-	GinkgoHelper()
-	var out []string
-	for _, info := range MustSucceed(listDir(fs, strconv.Itoa(int(key)))) {
-		if strings.HasSuffix(info.Name(), ".seg") {
-			out = append(out, info.Name())
-		}
-	}
-	return out
-}
 
 // reapEnv is a DB whose writer faulted has one new segment of idx and one of data,
 // which discard makes dead.
@@ -204,8 +192,8 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				text += got.Error()
 			}
 			e.faults.segmentRemoves.Store(false)
-			Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
-			Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
+			Expect(segmentNames(e.mem, e.idx)).To(HaveLen(1))
+			Expect(segmentNames(e.mem, e.data)).To(HaveLen(1))
 			Expect(e.clean.Close(ctx)).To(Succeed())
 			shut(ctx, e)
 		})
@@ -224,8 +212,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Expect(e.clean.Close(ctx)).To(Succeed())
 				var got error
 				Eventually(handled).Should(Receive(&got))
-				Eventually(func() []string { return reapSegs(e.mem, e.idx) }).
-					Should(BeEmpty())
+				Eventually(segmentNames).WithArguments(e.mem, e.idx).Should(BeEmpty())
 				fault.Stop()
 				Expect(got).To(SatisfyAll(
 					beMarked(cesium.ErrCleanFailed),
@@ -235,7 +222,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 						fmt.Sprintf("of channel %d", e.idx),
 					))),
 				))
-				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
+				Expect(segmentNames(e.mem, e.data)).To(HaveLen(1))
 				Expect(e.faulted.Close(ctx)).To(MatchError(errSyncFault))
 				shut(ctx, e)
 				reopened := make(chan error, 8)
@@ -248,8 +235,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				))
 				runCtx, cancel := context.WithCancel(ctx)
 				stop := GoRun(runCtx, db.Run)
-				Eventually(func() []string { return reapSegs(e.mem, e.data) }).
-					Should(BeEmpty())
+				Eventually(segmentNames).WithArguments(e.mem, e.data).Should(BeEmpty())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, e.other))
 				Expect(fr.Get(e.other).Len()).To(Equal(int64(3)))
 				Consistently(reopened).ShouldNot(Receive())
@@ -267,7 +253,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Expect(e.faulted.Close(ctx)).To(MatchError(errSyncFault))
 				shut(ctx, e)
 				e.faults.segmentRemoves.Store(false)
-				Expect(reapSegs(e.mem, e.idx)).To(HaveLen(1))
-				Expect(reapSegs(e.mem, e.data)).To(HaveLen(1))
+				Expect(segmentNames(e.mem, e.idx)).To(HaveLen(1))
+				Expect(segmentNames(e.mem, e.data)).To(HaveLen(1))
 			})
 	})

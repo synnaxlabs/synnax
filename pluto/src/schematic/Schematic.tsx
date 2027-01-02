@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,7 +17,6 @@ import { type PropsWithChildren, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Commands } from "@/schematic/Commands";
-import { Control } from "@/schematic/control";
 import { Convert } from "@/schematic/Convert";
 import { Copy } from "@/schematic/copy";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
@@ -32,6 +31,7 @@ import { LinesProvider, type LinesProviderProps } from "@/schematic/LinesProvide
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
+import { PipeIndicators } from "@/schematic/PipeIndicators";
 import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
 import {
@@ -45,10 +45,13 @@ import {
   useRead,
   useReadConfig,
   useRedo,
+  useSeen,
   useSingleDispatch,
   useUndo,
   useUngroup,
+  useWholeGroup,
 } from "@/schematic/queries";
+import { Relayout } from "@/schematic/Relayout";
 import {
   EDGE_TYPES,
   FocusContext,
@@ -56,12 +59,14 @@ import {
   NODE_TYPES,
 } from "@/schematic/renderers";
 import { Select } from "@/schematic/select";
+import { Spacing } from "@/schematic/spacing";
 import { Tooltip } from "@/schematic/tooltip";
 import { useDrag } from "@/schematic/useDrag";
 import { useDrop } from "@/schematic/useDrop";
 import { useHits } from "@/schematic/useHits";
 import { useMeasured } from "@/schematic/useMeasured";
 import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 /** SelectionOptions tell how a selection came about. */
 export interface SelectionOptions {
@@ -143,7 +148,7 @@ const Canvas = ({
   const { redo } = useRedo();
   const ref = useRef<HTMLDivElement>(null);
   const hits = useHits();
-  const { portsOf, sizeOf, besideOf } = useMeasured();
+  const { portsOf, sizeOf, boxOf, besideOf } = useMeasured();
   const selection = Select.useSelection({ selected, onChange: onSelectionChange });
   const { style, filter } = Lens.useFilter();
 
@@ -153,7 +158,13 @@ const Canvas = ({
     if (el == null || el.contains(document.activeElement)) return;
     el.focus({ preventScroll: true });
   };
-  const dropProps = useDrop({ editable, hits, onSelectionChange, onDrop: focusCanvas });
+  const dropProps = useDrop({
+    editable,
+    hits,
+    boxOf,
+    onSelectionChange,
+    onDrop: focusCanvas,
+  });
   const handlePlace = (key: string): void => {
     const parentOf = Group.buildParentOf(read()?.nodes ?? []);
     onSelectionChange?.(Group.withMembers([key], parentOf), { placed: true });
@@ -182,12 +193,14 @@ const Canvas = ({
     selected: selection.ref,
     onSelect,
     sizeOf,
+    boxOf,
     container: ref,
   });
-  const { duplicate, ...dragProps } = useDrag({
+  const { duplicate, held, ...dragProps } = useDrag({
     selection,
     onSelect,
     sizeOf,
+    boxOf,
     besideOf,
   });
 
@@ -227,97 +240,121 @@ const Canvas = ({
   };
 
   const multi = editable && selection.several;
+  const wholeGroup = useWholeGroup({ keys: selection.keys }) != null;
   return (
     <FocusContext value={selection.focus ?? undefined}>
       <MultiContext value={multi}>
-        <Diagram.Diagram
-          ref={ref}
-          nodeTypes={NODE_TYPES}
-          edgeTypes={EDGE_TYPES}
-          className={CSS.cls(
-            CSS.B("schematic"),
-            CSS.BE("symbol", "container"),
-            multi && CSS.BM("schematic", "multi"),
-            className,
-          )}
-          style={style}
-          dragHandle={DRAG_HANDLE}
-          onConnect={handleConnect}
-          onSelectionChange={selection.press}
-          elevateNodesOnSelect={false}
-          isValidConnection={isValidConnection}
-          onDelete={handleDelete}
-          editable={editable}
-          onNodeDoubleClick={handleNodeDoubleClick}
-          onContextMenu={onContextMenu}
-          pointedNode={(client, hit) => (editable ? hits.pointedAt(client, hit) : null)}
-          isJunction={(key) => Node.isJunction(readConfig(key))}
-          onCopy={onCopy}
-          onCut={onCut}
-          onPaste={onPaste}
-          nodes={editable ? Group.pinNodes(nodes, pinned) : nodes}
-          edges={editable ? Group.pinLines(edges, pinned) : edges}
-          selected={selection.keys}
-          {...dragProps}
-          {...dropProps}
-          {...props}
-        >
-          <Placement.Placer onLand={handlePlace} />
-          <Commands
-            onSelectAll={selection.all}
-            onDuplicate={duplicate}
-            onSelectKind={selection.kind}
-            onClearSelection={selection.keys.length > 0 ? selection.leave : undefined}
-            onUndo={undo}
-            onRedo={redo}
-            onGroup={group}
-            onUngroup={ungroup}
-            onToggleLock={() => lock.toggle(selection.ref.current)}
+        <Node.GroupBox.Held.Context value={held}>
+          <Diagram.Diagram
+            ref={ref}
+            nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            className={CSS.cls(
+              CSS.B("schematic"),
+              CSS.BE("symbol", "container"),
+              multi && CSS.BM("schematic", "multi"),
+              wholeGroup && CSS.BM("schematic", "whole-group"),
+              className,
+            )}
+            style={style}
+            dragHandle={DRAG_HANDLE}
+            onConnect={handleConnect}
+            onSelectionChange={selection.press}
+            elevateNodesOnSelect={false}
+            isValidConnection={isValidConnection}
+            onDelete={handleDelete}
             editable={editable}
-            menuKeys={editable ? selection.keys : []}
-            onOpenMenu={items == null ? undefined : (keys, at) => open({ keys, at })}
-          />
-          {editable && <DimensionGrips selected={selection.keys} />}
-          {editable && <Select.Clicks selection={selection} />}
-          <SelectContext value={selection.select}>
-            <Menu.OpenContext value={open}>{children}</Menu.OpenContext>
-          </SelectContext>
-          {editable && <Convert />}
-          {filter}
-          {!editable && lens !== "all" && <LineHover />}
-          {!editable && !tooltipsDisabled && <HoverTooltip />}
-          {nodes.length === 0 && emptyContent != null && (
-            <Flex.Box center className={CSS.BE("schematic", "empty")}>
-              {emptyContent}
-            </Flex.Box>
-          )}
-          {menu}
-        </Diagram.Diagram>
+            onNodeDoubleClick={handleNodeDoubleClick}
+            onContextMenu={onContextMenu}
+            pointedNode={(client, hit) =>
+              editable ? hits.pointedAt(client, hit) : null
+            }
+            isJunction={(key) => Node.isJunction(readConfig(key))}
+            onCopy={onCopy}
+            onCut={onCut}
+            onPaste={onPaste}
+            nodes={editable ? Group.pinNodes(nodes, pinned) : nodes}
+            edges={editable ? Group.pinLines(edges, pinned) : edges}
+            selected={selection.keys}
+            {...dragProps}
+            {...dropProps}
+            {...props}
+          >
+            <Placement.Placer onLand={handlePlace} boxOf={boxOf} />
+            {editable && <Relayout />}
+            <Commands
+              onSelectAll={selection.all}
+              onDuplicate={duplicate}
+              onSelectKind={selection.kind}
+              onClearSelection={selection.keys.length > 0 ? selection.leave : undefined}
+              onUndo={undo}
+              onRedo={redo}
+              onGroup={group}
+              onUngroup={ungroup}
+              onToggleLock={() => lock.toggle(selection.ref.current)}
+              editable={editable}
+              menuKeys={editable ? selection.keys : []}
+              onOpenMenu={items == null ? undefined : (keys, at) => open({ keys, at })}
+            />
+            {editable && <DimensionGrips selected={selection.keys} />}
+            {editable && <Spacing.SpacingBars selected={selection.keys} />}
+            {editable && <Select.Clicks selection={selection} />}
+            <SelectContext value={selection.select}>
+              <Menu.OpenContext value={open}>{children}</Menu.OpenContext>
+            </SelectContext>
+            {editable && <Convert />}
+            {filter}
+            {!editable && lens !== "all" && <LineHover />}
+            <PipeIndicators explained={!editable && !tooltipsDisabled} />
+            {!editable && !tooltipsDisabled && <HoverTooltip />}
+            {nodes.length === 0 && emptyContent != null && (
+              <Flex.Box center className={CSS.BE("schematic", "empty")}>
+                {emptyContent}
+              </Flex.Box>
+            )}
+            {menu}
+          </Diagram.Diagram>
+        </Node.GroupBox.Held.Context>
       </MultiContext>
     </FocusContext>
   );
 };
 
-interface ProviderProps extends PropsWithChildren, Pick<LinesProviderProps, "snap"> {}
+interface ProviderProps
+  extends
+    PropsWithChildren,
+    Pick<LinesProviderProps, "snap">,
+    Pick<Problem.ProviderProps, "visible" | "editable"> {}
 
 /** Provider holds what the symbols and the lines of the schematic read. */
-const Provider = ({ snap, children }: ProviderProps): ReactElement => {
+const Provider = ({
+  snap,
+  visible,
+  editable,
+  children,
+}: ProviderProps): ReactElement => {
   const parentOf = useParentOf();
   const locked = useLocked();
   const lock = useLock();
+  const seen = useSeen();
   return (
     <Node.GroupBox.Parents.Context value={parentOf}>
       <Node.GroupBox.Locked.Context
         value={[...locked]}
         onItem={(key) => lock.set([String(key)], !locked.has(String(key)))}
       >
-        <HighlightProvider>
-          <DragScope>
-            <LinesProvider snap={snap}>
-              <Tooltip.Provider>{children}</Tooltip.Provider>
-            </LinesProvider>
-          </DragScope>
-        </HighlightProvider>
+        <Node.GroupBox.Seen.Context value={seen}>
+          <HighlightProvider>
+            <DragScope>
+              <Problem.Provider visible={visible} editable={editable}>
+                <Lens.Focus />
+                <LinesProvider snap={snap}>
+                  <Tooltip.Provider>{children}</Tooltip.Provider>
+                </LinesProvider>
+              </Problem.Provider>
+            </DragScope>
+          </HighlightProvider>
+        </Node.GroupBox.Seen.Context>
       </Node.GroupBox.Locked.Context>
     </Node.GroupBox.Parents.Context>
   );
@@ -325,12 +362,11 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
 
 /** Schematic draws the schematic in scope, for a person to operate or to edit. */
 export const Schematic = (props: SchematicProps): ReactElement => {
-  const { editable, lens = "all", snap } = props;
+  const { editable, visible, lens = "all", snap } = props;
   return (
     <Lens.Provider lens={editable ? "all" : lens}>
-      <Control.Focus />
       <Diagram.Provider>
-        <Provider snap={snap}>
+        <Provider snap={snap} visible={visible} editable={editable}>
           <Canvas {...props} />
         </Provider>
       </Diagram.Provider>

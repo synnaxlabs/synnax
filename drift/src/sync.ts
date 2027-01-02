@@ -64,23 +64,23 @@ export const syncInitial = async (
   log(debug, "non-main windows in state", nonMain.sort());
   groupEnd(debug);
   const allLabels = unique.unique([...runtimeLabels, ...nonMain]);
-  for (const label of allLabels)
-    if (!runtimeLabels.includes(label) && runtime.isMain()) {
-      log(debug, "state window not in runtime, creating", label);
-      await createRuntimeWindow(runtime, dispatch, label, state.windows[label], debug);
-    } else if (!nonMain.includes(label)) {
+  for (const label of allLabels) {
+    const window = state.windows[label];
+    if (window == null) {
       log(debug, "runtime window not in state, closing", label);
       // A window missing from state holds nothing to keep, so any runtime closes it.
       await closeRuntimeWindow(runtime, label, debug);
+    } else if (!runtimeLabels.includes(label) && runtime.isMain()) {
+      log(debug, "state window not in runtime, creating", label);
+      await createRuntimeWindow(runtime, dispatch, label, window, debug);
     }
+  }
   const label = runtime.label();
   const next = state.windows[label];
   if (next == null) return;
   const initial: WindowState = { ...INITIAL_WINDOW_STATE, key: label };
   await syncCurrent(initial, next, runtime, debug);
-  dispatch(
-    runtimeSetWindowProps({ label: runtime.label(), ...(await runtime.getProps()) }),
-  );
+  dispatch(runtimeSetWindowProps({ label, ...(await runtime.getProps()) }));
 };
 
 export const sync = async (
@@ -261,24 +261,23 @@ const syncMain = async (
   debug: boolean,
 ): Promise<void> => {
   const removed = Object.keys(prev.windows).filter((label) => !(label in next.windows));
-  const added = Object.keys(next.windows).filter((label) => !(label in prev.windows));
-  const isMain = runtime.isMain();
-  if (isMain && removed.length > 0)
-    for (const label of removed) {
-      log(debug, "syncMain", "closing", label);
-      // Close all other windows. This does not remove them from state, as old window
-      // state may persist when the main window restarts.
-      if (label === MAIN_WINDOW)
-        await Promise.all(
-          Object.keys(next.windows)
-            .filter((l) => l !== MAIN_WINDOW)
-            .map(async (l) => await closeRuntimeWindow(runtime, l, debug)),
-        );
-      await closeRuntimeWindow(runtime, label, debug);
-    }
-  if (isMain && added.length > 0)
-    for (const label of added)
-      await createRuntimeWindow(runtime, dispatch, label, next.windows[label], debug);
+  const added = Object.entries(next.windows).filter(
+    ([label]) => !(label in prev.windows),
+  );
+  for (const label of removed) {
+    log(debug, "syncMain", "closing", label);
+    // Close all other windows. This does not remove them from state, as old window
+    // state may persist when the main window restarts.
+    if (label === MAIN_WINDOW)
+      await Promise.all(
+        Object.keys(next.windows)
+          .filter((l) => l !== MAIN_WINDOW)
+          .map(async (l) => await closeRuntimeWindow(runtime, l, debug)),
+      );
+    await closeRuntimeWindow(runtime, label, debug);
+  }
+  for (const [label, window] of added)
+    await createRuntimeWindow(runtime, dispatch, label, window, debug);
 };
 
 // A window that fails to create is logged and removed from state, so a later create

@@ -15,68 +15,27 @@ import (
 	"regexp"
 	"strconv"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern2 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
-
-// AnalogInputPorts holds the channels that a device reads analog input into.
-type AnalogInputPorts struct {
-	// Temperature is the channel that holds the built-in temperature of the device.
-	Temperature *channel.Key `json:"temperature,omitzero" msgpack:"temperature,omitempty"`
-	// Channels maps a port number to the channel that holds its samples.
-	Channels map[uint16]channel.Key `json:"channels" msgpack:"channels"`
-}
-
-// AnalogOutputChannels holds the channels of one analog output port.
-type AnalogOutputChannels struct {
-	// Command is the channel that commands the port.
-	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
-	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
-}
-
-// CounterInputChannels holds the channels of one counter input.
-type CounterInputChannels struct {
-	// Channel is the channel that holds the samples of the counter.
-	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
-}
-
-// DigitalInputChannels holds the channels of one digital input port.
-type DigitalInputChannels struct {
-	// Lines maps a line number to the channel that holds its samples.
-	Lines map[uint8]channel.Key `json:"lines" msgpack:"lines"`
-}
-
-// DigitalOutputChannels holds the channels of one digital output port.
-type DigitalOutputChannels struct {
-	// Lines maps a line number to the channels that write to it.
-	Lines map[uint8]channel.CommandStatePair `json:"lines" msgpack:"lines"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (d DigitalOutputChannels) Validate() error {
-	v := validate.New()
-	for key, value := range d.Lines {
-		v.Exec(func() error {
-			return validate.PathedError(value.Validate(), "lines", strconv.FormatUint(uint64(key), 10))
-		})
-	}
-	return v.Error()
-}
 
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
@@ -363,10 +322,13 @@ func (h Hardware) Validate() error {
 type Device struct {
 	// Key uniquely identifies the device.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the device in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack the device is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Serial is the serial number of the device. Absent on simulated hardware.
 	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
@@ -385,16 +347,6 @@ type Device struct {
 	// Identifier is the prefix of the device's channel names. Absent while the device
 	// is unconfigured.
 	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
-	// AnalogInput are the channels of the analog input ports.
-	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
-	// AnalogOutput maps an analog output port number to its channels.
-	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output" msgpack:"analog_output"`
-	// CounterInput maps a counter number to its channels.
-	CounterInput map[uint16]CounterInputChannels `json:"counter_input" msgpack:"counter_input"`
-	// DigitalInput maps a digital port number to its input channels.
-	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input" msgpack:"digital_input"`
-	// DigitalOutput maps a digital port number to its output channels.
-	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the device sits in, if any.
@@ -408,22 +360,22 @@ type Device struct {
 // schema constraints.
 func (d Device) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", d.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(d.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", d.Name)
+	if d.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(d.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if d.Serial != nil {
 		v.NotEmptyString("serial", *d.Serial)
 	}
 	v.NotEmptyString("resource_name", d.ResourceName)
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {
-		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+		v.Ternary("identifier", !validatePattern2.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })
-	}
-	for key, value := range d.DigitalOutput {
-		v.Exec(func() error {
-			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
-		})
 	}
 	return v.Error()
 }

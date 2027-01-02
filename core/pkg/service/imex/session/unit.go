@@ -11,6 +11,7 @@ package session
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"maps"
 	"path"
 	"slices"
@@ -51,7 +52,7 @@ type Unit struct {
 // ReadUnit is a Unit whose files Applier.Read read.
 type ReadUnit struct {
 	Unit
-	files []*unitRecord
+	files unitRecords
 	base  []unitRecords
 }
 
@@ -60,6 +61,9 @@ type ReadUnit struct {
 type unitRecords struct {
 	folder  string
 	records []*unitRecord
+	// rules are the retention rules that no record of records holds: those of the
+	// folders of channels, and that of the whole Core, which has no folders.
+	rules []*unitRecord
 }
 
 // Read reads the files of unit for Plan and Apply, and prepares the edit of the texts
@@ -129,6 +133,8 @@ func readUnits(
 				return nil, err
 			}
 			u.records = slices.Insert(u.records, 0, rec)
+		} else if u.rule != nil {
+			u.folderRules = append(u.folderRules, *u.rule)
 		}
 		for _, rec := range u.records {
 			r, err := newUnitRecord(u, rec)
@@ -136,6 +142,13 @@ func readUnits(
 				return nil, err
 			}
 			out[i].records = append(out[i].records, r)
+		}
+		for _, rule := range u.folderRules {
+			r, err := newFolderRule(u, rule)
+			if err != nil {
+				return nil, err
+			}
+			out[i].rules = append(out[i].rules, r)
 		}
 	}
 	return out, errors.Join(wrong...)
@@ -153,12 +166,13 @@ func projectRecord(unit unitFiles) (fileRecord, error) {
 		file: path.Join(unit.folder, projectFilename),
 		typ:  resource.TypeProject,
 		env:  env,
+		rule: unit.rule,
 	}, err
 }
 
-// recordsOf returns a copy of each record of the unit of units at folder. It returns a
-// validation error when another unit holds a record too.
-func recordsOf(units []unitRecords, folder string) ([]*unitRecord, error) {
+// recordsOf returns a copy of each record and rule of the unit of units at folder. It
+// returns a validation error when another unit holds one too.
+func recordsOf(units []unitRecords, folder string) (unitRecords, error) {
 	where := errors.Wrapf(
 		validate.ErrValidation, "is outside the folder %s of the unit", folder,
 	)
@@ -169,18 +183,23 @@ func recordsOf(units []unitRecords, folder string) ([]*unitRecord, error) {
 		)
 	}
 	var (
-		out   []*unitRecord
+		out   = unitRecords{folder: folder}
 		wrong []error
 		found bool
 	)
 	for _, u := range units {
-		found = found || u.folder == folder
-		for _, r := range u.records {
-			if u.folder != folder {
+		if u.folder != folder {
+			for _, r := range slices.Concat(u.records, u.rules) {
 				wrong = append(wrong, r.at(where))
-				continue
 			}
-			out = append(out, new(*r))
+			continue
+		}
+		found = true
+		for _, r := range u.records {
+			out.records = append(out.records, new(*r))
+		}
+		for _, r := range u.rules {
+			out.rules = append(out.rules, new(*r))
 		}
 	}
 	if !found {
@@ -212,7 +231,8 @@ type UnitOptions struct {
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those that the apply makes. Nil means every record.
 	Retrievable func(resource.ID) bool
-	// Allows reports whether the subject can do action to the record with id.
+	// Allows reports whether the subject can do action to the record with id. Nil
+	// accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
 }
 
@@ -254,9 +274,10 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 			), "project")
 		}
 	} else if owner == nil {
-		p := project.Project{Name: w.unit.files[0].env.Name}
+		file := w.unit.files.records[0]
+		p := project.Project{Name: file.env.Name}
 		if err := w.services.Project.NewWriter(tx).Create(ctx, &p); err != nil {
-			return w.unit.files[0].at(err)
+			return file.at(err)
 		}
 		owner = &p.Key
 	}
@@ -273,43 +294,110 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 func (w *unitApply) readBase(
 	ctx context.Context,
 	snap gorp.Snapshot,
-) ([]*unitRecord, error) {
+) (unitRecords, error) {
 	if w.unit.Path != "" && w.unit.Project == nil {
 		if w.unit.Base == nil {
-			return nil, nil
+			return unitRecords{}, nil
 		}
-		return nil, errors.Wrap(
+		return unitRecords{}, errors.Wrap(
 			validate.ErrValidation, "a new project has no commit that it applied last",
 		)
 	}
 	last, err := lastCommit(ctx, snap, w.services.Commit, w.unit.Project)
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	if last != nil {
 		w.last = last.Hash
 	}
 	if w.unit.Base == nil {
-		return nil, nil
+		return unitRecords{}, nil
 	}
 	if last == nil || last.Hash != *w.unit.Base {
-		return nil, impact.PlanChangedError{}
+		return unitRecords{}, impact.PlanChangedError{}
 	}
 	recs, err := recordsOf(w.unit.base, last.Path)
 	return recs, errors.Wrap(err, "the files that the unit applied last")
 }
 
-// readCore returns the records of the unit as the Core holds them, read from the files
-// that an export writes.
-func (w *unitApply) readCore() ([]*unitRecord, error) {
-	w.stored = w.tree()
-	header, err := w.stored.Header()
+// nameDefaults puts in each of sets, records of files, the text of each link that holds
+// its default as an export writes it now. The env of a record keeps the default, so a
+// write needs no path for it.
+func (w *unitApply) nameDefaults(sets ...*[]*unitRecord) error {
+	for _, set := range sets {
+		named := slices.Clone(*set)
+		for i, r := range named {
+			var err error
+			if named[i], err = nameDefaults(w.cfg.ImEx, w.stored.recs, r); err != nil {
+				return r.at(err)
+			}
+		}
+		*set = named
+	}
+	return nil
+}
+
+// nameDefaults returns a copy of r whose text names each default by its path in recs,
+// or r when it holds none.
+func nameDefaults(
+	registry *imex.Service,
+	recs *records,
+	r *unitRecord,
+) (*unitRecord, error) {
+	if r.typ == resource.TypeProject || !holdsDefault(r.text) {
+		return r, nil
+	}
+	format, err := registry.Format(r.env)
 	if err != nil {
 		return nil, err
 	}
-	files, err := w.stored.Files(w.types...)
+	env, err := decodeText(File{Text: r.text})
 	if err != nil {
 		return nil, err
+	}
+	if env, err = env.MapLinks(recordLinks(format), func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		if !isDefault(l, name) {
+			return name, true, nil
+		}
+		name, err := recs.nameOf(l, name.Text)
+		return name, name != imex.Name{}, err
+	}); err != nil {
+		return nil, err
+	}
+	body, err := env.Decode[jsontext.Value]()
+	if err != nil {
+		return nil, err
+	}
+	named := *r
+	if named.text, err = indent(string(body)); err != nil {
+		return nil, err
+	}
+	named.content, err = contentOf(named.typ, named.text, named.beside)
+	return &named, err
+}
+
+// readCore returns the records of the unit as the Core holds them, read from the files
+// that an export writes.
+func (w *unitApply) readCore() (unitRecords, error) {
+	w.stored = w.tree()
+	header, err := w.stored.Header()
+	if err != nil {
+		return unitRecords{}, err
+	}
+	files, err := w.stored.Files(w.types...)
+	if err != nil {
+		return unitRecords{}, err
+	}
+	if w.unit.Path == "" {
+		rule, err := w.stored.coreRule()
+		if err != nil {
+			return unitRecords{}, err
+		}
+		files = append(files, rule...)
 	}
 	var (
 		texts   = make(map[string]string, len(files)+1)
@@ -322,13 +410,13 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 			continue
 		}
 		if texts[f.Path], err = encode(f.Envelope); err != nil {
-			return nil, err
+			return unitRecords{}, err
 		}
 		holding[f.Path] = f.Records
 		for _, id := range f.Records {
 			rec, _, err := w.stored.recs.get(id)
 			if err != nil {
-				return nil, err
+				return unitRecords{}, err
 			}
 			shown.Add(id)
 			for _, folder := range rec.folders {
@@ -338,37 +426,43 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 	}
 	root, err := w.stored.root()
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	units, err := readUnits(w.cfg.ImEx, texts, nil)
 	if err != nil {
-		return nil, errors.Wrap(err, "the files of the records in the Core")
+		return unitRecords{}, errors.Wrap(err, "the files of the records in the Core")
 	}
 	recs, err := recordsOf(units, root)
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	setIDs(recs, holding)
 	if w.unit.Path != "" && w.unit.Project == nil {
 		// The apply made the project, so the plan shows it as a new one.
-		return nil, nil
+		return unitRecords{}, nil
 	}
 	return recs, w.refuse(slices.SortedFunc(maps.Keys(shown), resource.ID.Compare))
 }
 
 // setIDs gives each of recs the ID of its record. holding maps the path of a file to
 // the records that it holds, in their order in the file.
-func setIDs(recs []*unitRecord, holding map[string][]resource.ID) {
+func setIDs(recs unitRecords, holding map[string][]resource.ID) {
 	next := make(map[string]int, len(holding))
 	take := func(file string) resource.ID {
 		next[file]++
 		return holding[file][next[file]-1]
 	}
-	for _, r := range recs {
+	for _, r := range recs.records {
 		r.id = take(r.file)
 		if r.part != nil {
 			r.partID = take(r.file)
 		}
+		if r.rule != nil {
+			r.rule.id = take(r.file)
+		}
+	}
+	for _, r := range recs.rules {
+		r.id = take(r.file)
 	}
 }
 

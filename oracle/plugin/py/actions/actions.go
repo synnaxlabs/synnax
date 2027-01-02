@@ -14,13 +14,13 @@
 package actions
 
 import (
-	"bytes"
 	"strings"
 	"text/template"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/common"
@@ -79,29 +79,19 @@ func (p *Plugin) generateFile(
 	fp.AddTyping("Literal")
 	fp.AddPydantic("BaseModel")
 	fp.AddPydantic("Field")
-	data := &templateData{TargetName: typ.Name}
-	for _, action := range actions {
-		snake := casing.TypeSnake(action.Name)
-		a := actionData{
-			Payload:  casing.TypePascal(action.Name) + "Payload",
-			Envelope: casing.VariantTypeName("Action", snake),
-			Type:     snake,
-			Field:    keywords.EscapeField(snake),
-			Doc:      doc.Get(action.Domains),
-		}
-		a.Config = envelopeConfig(a.Field, snake)
-		fp.Reserve(a.Payload)
-		fp.Reserve(a.Envelope)
-		fp.Reserve(a.Field)
-		for _, field := range action.Fields {
-			fp.ReserveField(field)
-		}
-		data.Actions = append(data.Actions, a)
+	data := &templateData{
+		TargetName: typ.Name,
+		Actions:    reserveActions(fp, actions),
 	}
 	fp.Reserve("Action")
 	hasConfig := false
 	for i, action := range actions {
 		a := &data.Actions[i]
+		a.Base = "BaseModel"
+		if sensitive.InFields(action.Fields, req.Resolutions) ||
+			sensitive.InRef(action.Alias, req.Resolutions) {
+			a.Base = fp.AddSensitiveModel()
+		}
 		if action.IsAlias() {
 			a.Target = fp.ProcessField(resolution.Field{Type: action.Alias}).PyType
 		}
@@ -120,11 +110,35 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 	data.Imports = imports
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
+	return plugin.Render(fileTemplate, data)
+}
+
+// reserveActions reserves the names that actions and their fields use in the module of
+// fp. It returns the names of each action.
+func reserveActions(
+	fp *pytypes.FieldProcessor,
+	actions []resolution.Action,
+) []actionData {
+	data := make([]actionData, 0, len(actions))
+	for _, action := range actions {
+		snake := casing.TypeSnake(action.Name)
+		a := actionData{
+			Payload:  casing.TypePascal(action.Name) + "Payload",
+			Envelope: casing.VariantTypeName("Action", snake),
+			Type:     snake,
+			Field:    keywords.EscapeField(snake),
+			Doc:      doc.Get(action.Domains),
+		}
+		a.Config = envelopeConfig(a.Field, snake)
+		fp.Reserve(a.Payload)
+		fp.Reserve(a.Envelope)
+		fp.Reserve(a.Field)
+		for _, field := range action.Fields {
+			fp.ReserveField(field)
+		}
+		data = append(data, a)
 	}
-	return buf.Bytes(), nil
+	return data
 }
 
 // templateData's fields are read by fileTemplate, so they must stay exported.
@@ -172,7 +186,9 @@ type actionData struct {
 	// Field is the envelope attribute that holds the payload. It is also the name of
 	// the builder function.
 	Field string
-	Doc   string
+	// Base is the base class of the payload model and of the envelope.
+	Base string
+	Doc  string
 	// Target is the Python type of the struct that an action alias uses as its payload.
 	Target string
 	// Config is the options of the envelope's model_config, or empty for none.
@@ -214,7 +230,7 @@ from __future__ import annotations{{ .Imports }}
 {{- else }}
 
 
-class {{ .Payload }}(BaseModel):
+class {{ .Payload }}({{ .Base }}):
 {{- with payloadDocstring . }}
 {{ . }}
 {{- end }}
@@ -232,7 +248,7 @@ class {{ .Payload }}(BaseModel):
 {{- range .Actions }}
 
 
-class {{ .Envelope }}(BaseModel):
+class {{ .Envelope }}({{ .Base }}):
 {{- with .Config }}
     model_config = ConfigDict({{ . }})
 {{ end }}

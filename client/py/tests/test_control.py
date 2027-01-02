@@ -13,6 +13,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -853,6 +854,23 @@ class TestControllerChannelResolution:
             counter.count = 0
             assert not hasattr(ctrl, "__array__")
             assert counter.count == 0
+
+
+@pytest.mark.control
+class TestControllerChannelWithNoKey:
+    def test_refuses_channel_with_no_key(self) -> None:
+        """Should refuse the authority of a channel that was not created."""
+        auto = Controller(
+            name="auto",
+            write=None,
+            read=None,
+            frame_client=Mock(),
+            retriever=Mock(),
+            write_authorities=1,
+        )
+        ch = sy.Channel(name="new", data_type="float32")
+        with pytest.raises(sy.ValidationError, match="channel 'new' has no key"):
+            auto.set_authority({ch: 200})
 
 
 @pytest.mark.control

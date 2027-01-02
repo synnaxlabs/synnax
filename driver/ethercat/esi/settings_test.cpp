@@ -501,7 +501,7 @@ TEST(ReadSettings, RejectsAnOptionCountPastTheObject) {
     ASSERT_MATCHES(err, errors::SDO_READ_ERROR);
     EXPECT_EQ(
         err.data(),
-        "0x8050:03 counts 4294967295 options. The count must be from 1 to 252"
+        "0x8050:03 counts 4294967295 options. The count must be from 1 to 252."
     );
 }
 
@@ -533,7 +533,7 @@ TEST(ReadSettings, RejectsAnOptionCountOfZero) {
     ASSERT_MATCHES(err, errors::SDO_READ_ERROR);
     EXPECT_EQ(
         err.data(),
-        "0x8050:03 counts 0 options. The count must be from 1 to 252"
+        "0x8050:03 counts 0 options. The count must be from 1 to 252."
     );
 }
 }

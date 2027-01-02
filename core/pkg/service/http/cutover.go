@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -70,15 +69,14 @@ type legacyHealthCheck struct {
 // legacyProperties is a frozen copy of the properties of an HTTP device in the legacy
 // device table, in both the v0 and the v1 shapes that the Console writes.
 type legacyProperties struct {
-	Secure                *bool                  `json:"secure"`
-	VerifySSL             *bool                  `json:"verify_ssl"`
-	TimeoutMs             *float64               `json:"timeout_ms"`
-	Auth                  legacyAuth             `json:"auth"`
-	MaxConcurrentRequests *float64               `json:"max_concurrent_requests"`
-	HealthCheck           *legacyHealthCheck     `json:"health_check"`
-	QueryParams           map[string]string      `json:"query_params"`
-	Write                 map[string]channel.Key `json:"write"`
-	Version               int                    `json:"version"`
+	Secure                *bool              `json:"secure"`
+	VerifySSL             *bool              `json:"verify_ssl"`
+	TimeoutMs             *float64           `json:"timeout_ms"`
+	Auth                  legacyAuth         `json:"auth"`
+	MaxConcurrentRequests *float64           `json:"max_concurrent_requests"`
+	HealthCheck           *legacyHealthCheck `json:"health_check"`
+	QueryParams           map[string]string  `json:"query_params"`
+	Version               int                `json:"version"`
 }
 
 const (
@@ -90,53 +88,29 @@ const (
 )
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
-// server table, under device.TypedKey of its key. Its credentials become secrets, the
-// read fields and write endpoints of its tasks become bindings, and it keeps its
-// status. The query of its location becomes its API key, or goes to its health check
-// and to each request of its tasks. It must run after the ICD migrations, as it reads
-// read fields from ICDs and writes requests to them. A device whose properties do not
-// decode, whose location does not parse, or whose server is invalid is dropped. A
-// device that already has a server is skipped. Every HTTP device leaves legacy, and a
-// task config whose server did not move loses its server.
+// server table, under device.TypedKey of its key. Its credentials become secrets, and
+// it keeps its status. The query of its location becomes its API key, or goes to its
+// health check and to each request of its tasks. It must run after the ICD migrations,
+// which read the channels that the device stores, and since it writes requests to ICDs.
+// A device whose properties do not decode, whose location does not parse, or whose
+// server is invalid is dropped. A device that already has a server is skipped. Every
+// HTTP device leaves legacy, and a task config whose server did not move loses its
+// server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "http"), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
-				return err
-			}
-			bindings, err := s.taskBindings(ctx, tx)
+			devices, err := legacy.RetrieveMake(ctx, tx, "http")
 			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				m := move{
-					svc:      s,
-					tx:       tx,
-					ins:      ins,
-					d:        d,
-					bindings: bindings,
-					renames:  &renames,
-				}
-				if err = m.run(ctx); err != nil {
-					return err
-				}
-				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			if err = renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+			if err = legacy.Move(
+				ctx, tx, ins, s.cfg.Status, devices,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{svc: s, tx: tx, ins: ins, d: d, renames: renames}
+					return m.run(ctx)
+				},
+			); err != nil {
 				return err
 			}
 			if err = clearMissingServers(
@@ -156,13 +130,12 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 }
 
 type move struct {
-	svc      *Service
-	tx       gorp.Tx
-	ins      alamos.Instrumentation
-	d        device.Device
-	bindings map[server.Key][]binding
-	secrets  []secret.Key
-	renames  *device.Renames
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	d       device.Device
+	secrets []secret.Key
+	renames *device.Renames
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -216,7 +189,7 @@ func (m *move) run(ctx context.Context) error {
 	if err != nil || !created {
 		return err
 	}
-	return m.moveUses(ctx, next, p, icds, loc.query, notes)
+	return m.moveUses(ctx, next, icds, loc.query, notes)
 }
 
 // moveUses moves the query, the status, and the tasks of the device to next, the server
@@ -224,7 +197,6 @@ func (m *move) run(ctx context.Context) error {
 func (m *move) moveUses(
 	ctx context.Context,
 	next server.Server,
-	p legacyProperties,
 	icds map[icd.Key]icd.ICD,
 	query []xhttp.QueryParam,
 	notes []string,
@@ -241,20 +213,9 @@ func (m *move) moveUses(
 			return err
 		}
 	}
-	if err := device.CarryStatus[server.StatusDetails](
+	return device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
-	); err != nil {
-		return err
-	}
-	m.bindings[next.Key] = append(
-		m.bindings[next.Key],
-		m.legacyWrites(p, m.bindings[next.Key], query)...,
 	)
-	m.bindings[next.Key] = append(
-		m.bindings[next.Key],
-		m.storedReads(icds, m.bindings[next.Key])...,
-	)
-	return m.bind(ctx, next.Key)
 }
 
 // create creates next with auth, and gives the device the name that next gets. When
@@ -267,7 +228,10 @@ func (m *move) create(
 ) (bool, error) {
 	var err error
 	if next.Auth, err = m.auth(ctx, auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).WithRenameIfTaken(true).Create(ctx, next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			WithHandlesLater().
+			Create(ctx, next)
 	}
 	if err == nil {
 		m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
@@ -336,7 +300,7 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 func (m *move) warn(msg string) {

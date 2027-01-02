@@ -28,9 +28,9 @@
 
 namespace driver::arc {
 /// @brief integration name for arc runtime.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ARC;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ARC;
 /// @brief task type for arc runtime tasks.
-const std::string TASK_TYPE = "arc";
+inline const std::string TASK_TYPE = "arc";
 
 /// @brief the Driver settings of the Arc integration.
 struct Config {

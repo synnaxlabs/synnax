@@ -165,4 +165,33 @@ var _ = Describe("Channel", func() {
 			false,
 		),
 	)
+
+	DescribeTable("FirstUnit",
+		func(units map[uint16]string, want uint16) {
+			Expect(channel.FirstUnit(units)).To(Equal(want))
+		},
+		Entry("the unit of samples from before a label",
+			map[uint16]string{0: "psi", 1: "bar"}, uint16(0)),
+		Entry("the first one with text",
+			map[uint16]string{0: "", 2: "psi", 3: "bar"}, uint16(2)),
+		Entry("none for units with no text", map[uint16]string{1: ""}, uint16(0)),
+		Entry("none for a channel that never had one", nil, uint16(0)),
+	)
+
+	DescribeTable("FindUnit",
+		func(unit uint16, text string, key uint16, found bool) {
+			c := channel.Channel{
+				Unit:  unit,
+				Units: map[uint16]string{0: "bar", 1: "psi", 2: "bar", 3: "V", 4: ""},
+			}
+			got, ok := c.FindUnit(text)
+			Expect(ok).To(Equal(found))
+			Expect(got).To(Equal(key))
+		},
+		Entry("the unit of new samples", uint16(0), "bar", uint16(0), true),
+		Entry("the highest key of an older unit", uint16(3), "bar", uint16(2), true),
+		Entry("another way to write the unit", uint16(3), " PSI ", uint16(1), true),
+		Entry("a unit that it never had", uint16(3), "kPa", uint16(0), false),
+		Entry("no text", uint16(4), " ", uint16(0), false),
+	)
 })

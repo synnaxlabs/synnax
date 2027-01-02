@@ -9,7 +9,9 @@
 
 import {
   type auth,
+  InvalidCredentialsError,
   rack,
+  type resource,
   type Synnax,
   TimeSpan,
   TimeStamp,
@@ -21,11 +23,14 @@ import {
   createTestClientAs,
   createTestClientWithRole,
   createTestUser,
+  TEST_USER_PASSWORD,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { answerMethods } from "@/platform/core/testutil";
@@ -34,6 +39,7 @@ import {
   findButton,
   findDismissButton,
   openModal,
+  pressEnterIn,
   pressEscape,
   pressSubmit,
   renderModalOpener,
@@ -41,9 +47,10 @@ import {
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
+  CaptureStatuses,
   clickAndSettle,
   createTestClientWithGrants,
-  getIconButton,
+  getIconButtons,
   openContextMenu,
 } from "@/testutil";
 
@@ -268,9 +275,7 @@ describe("useModal", () => {
 
     it("should preselect the longest key when no preset fits", async () => {
       const { client } = await openCreate(TimeSpan.days(7));
-      await screen.findByText(
-        "The key works for 7d, the longest that the Core allows.",
-      );
+      await screen.findByText("The key works for 7d, the longest that the Core allows");
       expect(screen.queryByText("30 days")).toBeNull();
       expect(await create(client)).toEqual({ type: "longest" });
     });
@@ -478,7 +483,26 @@ describe("useModal", () => {
     expect(screen.queryByLabelText(/^Key name/)).not.toBeNull();
     release();
     await screen.findByText(`Copy the key for ${name}`);
+  });
+
+  it("should keep a new key on screen until the user is done", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const name = uniqueName("key");
+    await createKey(name);
+    await screen.findByText(`Copy the key for ${name}`);
+    // the sign-in dialog under it keeps its own close button
+    expect(screen.getAllByRole("button", { name: "Close", hidden: true })).toHaveLength(
+      1,
+    );
     await pressEscape();
+    await pressEscape();
+    expect(screen.getByText(/^syk_/)).toBeTruthy();
+    fireEvent.click(findButton("Done"));
     await waitFor(() => expect(screen.queryByText(/^syk_/)).toBeNull());
   });
 
@@ -592,7 +616,20 @@ describe("useModal", () => {
     expect(screen.queryByText("Delete")).toBeNull();
   });
 
-  it("should offer a rack key to a caller who may change the rack", async () => {
+  it("should offer a rack key to a caller who may create and update racks", async () => {
+    const owner = createTestClient();
+    const r = await owner.racks.create({ name: uniqueName("rack") });
+    const id = rack.resourceID(r.key);
+    const changer = await createTestClientWithGrants(owner, {
+      retrieve: [rack.TYPE_RESOURCE_ID],
+      create: [rack.TYPE_RESOURCE_ID],
+      update: [rack.TYPE_RESOURCE_ID],
+    });
+    await openModal(Credential.useModal, { client: changer, params: { subject: id } });
+    expect(await screen.findByText("Create key")).toBeTruthy();
+  });
+
+  it("should offer no rack key to a caller who may only update racks", async () => {
     const owner = createTestClient();
     const r = await owner.racks.create({ name: uniqueName("rack") });
     const id = rack.resourceID(r.key);
@@ -601,7 +638,8 @@ describe("useModal", () => {
       update: [rack.TYPE_RESOURCE_ID],
     });
     await openModal(Credential.useModal, { client: changer, params: { subject: id } });
-    expect(await screen.findByText("Create key")).toBeTruthy();
+    await screen.findByText("No API keys");
+    await expectAlways(() => expect(screen.queryByText("Create key")).toBeNull());
   });
 
   it("should set the caller's own password given the current one", async () => {
@@ -611,10 +649,10 @@ describe("useModal", () => {
     const { subject } = self.auth;
     if (subject == null || username == null) throw new Error("not logged in");
     await openModal(Credential.useModal, { client: self, params: { subject } });
-    await type("Current password", "test");
-    await type("New password", "changed123");
+    await type("Current password", TEST_USER_PASSWORD);
+    await type("New password", "changed-password");
     fireEvent.click(findButton("Set password"));
-    await expectPassword(username, "changed123");
+    await expectPassword(username, "changed-password");
   });
 
   it("should stay open while a password saves", async () => {
@@ -632,7 +670,7 @@ describe("useModal", () => {
       await pressed;
       return await save(props);
     });
-    await type("New password", "changed123");
+    await type("New password", "changed-password");
     fireEvent.click(findButton("Set password"));
     await pressEscape();
     expect(screen.queryByLabelText(/^New password/)).not.toBeNull();
@@ -652,12 +690,161 @@ describe("useModal", () => {
       params: { subject: user.resourceID(subject.key) },
     });
     expect(screen.queryByLabelText(/^Current password/)).toBeNull();
-    await type("New password", "changed123");
+    await type("New password", "changed-password");
     fireEvent.click(findButton("Set password"));
     expect(await screen.findByText("Successfully changed password")).toBeTruthy();
     await type("New password", "again");
     expect(screen.queryByText("Successfully changed password")).toBeNull();
-    await expectPassword(username, "changed123");
+    await expectPassword(username, "changed-password");
+  });
+
+  it("should hold a new password outside the limits", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    const disabled = () => findButton("Set password").getAttribute("aria-disabled");
+    await screen.findByText("Use 15 to 256 characters");
+    await type("New password", "a".repeat(14));
+    expect(
+      await screen.findByText("Password must be at least 15 characters long"),
+    ).toBeTruthy();
+    expect(disabled()).toBe("true");
+    await type("New password", "a".repeat(257));
+    expect(
+      await screen.findByText("Password must be at most 256 characters long"),
+    ).toBeTruthy();
+    expect(disabled()).toBe("true");
+    await type("New password", "a".repeat(15));
+    await vi.waitFor(() => expect(disabled()).not.toBe("true"));
+    expect(screen.queryByText(/^Password must be/)).toBeNull();
+  });
+
+  it("should notify when a login fails while an owner sets a password", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    let statuses: Status.NotificationSpec[] = [];
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+      extra: createElement(CaptureStatuses, {
+        onStatuses: (next) => (statuses = next),
+      }),
+    });
+    vi.spyOn(client.auth.passwords, "set").mockRejectedValue(
+      new InvalidCredentialsError("invalid credentials"),
+    );
+    await type("New password", "changed-password");
+    fireEvent.click(findButton("Set password"));
+    await waitFor(() =>
+      expect(statuses.map(({ message }) => message)).toEqual([
+        "Failed to set password",
+      ]),
+    );
+  });
+
+  it("should create, then set a password when Enter is pressed in its field", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    const create = vi.spyOn(client.auth.passwords, "create");
+    const set = vi.spyOn(client.auth.passwords, "set");
+    const username = uniqueName("user");
+    await type("Username", username);
+    await type("Password", "short");
+    await pressEnterIn(screen.getByLabelText(/^Password/));
+    expect(create).not.toHaveBeenCalled();
+    await type("Password", "created-password");
+    await pressEnterIn(screen.getByLabelText(/^Password/));
+    const field = await screen.findByLabelText(/^New password/);
+    await expectPassword(username, "created-password");
+    await type("New password", "short");
+    await pressEnterIn(field);
+    expect(set).not.toHaveBeenCalled();
+    await type("New password", "changed-password");
+    await pressEnterIn(field);
+    await screen.findByText("Successfully changed password");
+    await expectPassword(username, "changed-password");
+  });
+
+  describe("password managers", () => {
+    // The username and password fields of the form that holds the labeled field.
+    const formFields = async (label: string): Promise<string[][]> => {
+      const field = await screen.findByLabelText<HTMLInputElement>(
+        new RegExp(`^${label}`),
+      );
+      if (field.form == null) throw new Error(`${label} is in no form`);
+      return [...field.form.querySelectorAll("input")].map((i) => [
+        i.name,
+        i.autocomplete,
+      ]);
+    };
+
+    const accountOf = (): string => {
+      const field = screen.getByLabelText<HTMLInputElement>(/^New password/);
+      const account = field.form?.elements.namedItem("username");
+      if (!(account instanceof HTMLInputElement)) throw new Error("no account");
+      return account.value;
+    };
+
+    it("should save an own password under the caller's username", async () => {
+      const self = await createTestClientWithRole(createTestClient(), "Viewer");
+      await self.auth.sessions.retrieve();
+      const { subject } = self.auth;
+      if (subject == null) throw new Error("not logged in");
+      await openModal(Credential.useModal, { client: self, params: { subject } });
+      expect(await formFields("New password")).toEqual([
+        ["username", "username"],
+        ["current-password", "current-password"],
+        ["new-password", "new-password"],
+      ]);
+      expect(accountOf()).toBe(self.params.username);
+    });
+
+    it("should save a reset under the other user's username", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const { user: subject, username } = await createTestUser(client, {
+        role,
+        username: uniqueName("user"),
+      });
+      await openModal(Credential.useModal, {
+        client,
+        params: { subject: user.resourceID(subject.key) },
+      });
+      expect(await formFields("New password")).toEqual([
+        ["username", "username"],
+        ["new-password", "new-password"],
+      ]);
+      expect(accountOf()).toBe(username);
+      const renamed = uniqueName("renamed");
+      await type("Username", renamed);
+      fireEvent.click(findButton("Set username"));
+      await waitFor(() => expect(accountOf()).toBe(renamed));
+    });
+
+    it("should not fill the first password of another user", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const subject = await client.users.create({ name: uniqueName("user"), role });
+      await openModal(Credential.useModal, {
+        client,
+        params: { subject: user.resourceID(subject.key) },
+      });
+      await screen.findByText("Create password");
+      expect(await formFields("Password")).toEqual([
+        ["username", "username"],
+        ["password", "new-password"],
+      ]);
+    });
   });
 
   it("should keep a typed password when the username changes", async () => {
@@ -671,13 +858,13 @@ describe("useModal", () => {
       client,
       params: { subject: user.resourceID(subject.key) },
     });
-    await type("New password", "changed123");
+    await type("New password", "changed-password");
     await type("Username", uniqueName("renamed"));
     fireEvent.click(findButton("Set username"));
     await screen.findByText("Successfully changed username");
     expect(screen.getByLabelText(/^New password/)).toHaveProperty(
       "value",
-      "changed123",
+      "changed-password",
     );
   });
 
@@ -698,6 +885,33 @@ describe("useModal", () => {
     await expectPassword(username, password);
   });
 
+  it.each([
+    ["rename", "Set username"],
+    ["create", "Create password"],
+  ])("should show a taken username at its field on a %s", async (change, action) => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { username: taken } = await createTestUser(client, {
+      role,
+      username: uniqueName("user"),
+    });
+    const { key } =
+      change === "create"
+        ? await client.users.create({ name: uniqueName("user"), role })
+        : (await createTestUser(client, { role, username: uniqueName("user") })).user;
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(key) },
+    });
+    await screen.findByText(action);
+    await type("Username", taken);
+    if (change === "create") await type("Password", "created-password");
+    fireEvent.click(findButton(action));
+    expect(await screen.findByText("Username is already taken")).toBeTruthy();
+    await type("Username", uniqueName("free"));
+    expect(screen.queryByText("Username is already taken")).toBeNull();
+  });
+
   it("should create a password for a user who has none", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
@@ -706,14 +920,20 @@ describe("useModal", () => {
     await openModal(Credential.useModal, { client, params: { subject: id } });
     const username = uniqueName("user");
     await type("Username", username);
-    await type("Password", "created123");
+    await screen.findByText("Use 15 to 256 characters");
+    await type("Password", "short");
+    expect(
+      await screen.findByText("Password must be at least 15 characters long"),
+    ).toBeTruthy();
+    expect(findButton("Create password").getAttribute("aria-disabled")).toBe("true");
+    await type("Password", "created-password");
     fireEvent.click(findButton("Create password"));
     await screen.findByLabelText(/^New password/);
     expect(screen.queryByText("Create password")).toBeNull();
     expect(await screen.findByText("Successfully created password")).toBeTruthy();
     const [created] = await client.auth.passwords.retrieve({ subjects: [id] });
     expect(created.username).toEqual(username);
-    await expectPassword(username, "created123");
+    await expectPassword(username, "created-password");
   });
 
   it("should hide the password when the Core rejects passwords", async () => {
@@ -763,6 +983,128 @@ describe("useModal", () => {
     await expectAlways(() => expect(screen.queryByText("Create invite")).toBeNull());
   });
 
+  describe("live invites", () => {
+    const REPLACE = "Are you sure you want to replace this invite?";
+    const REVOKE = "Are you sure you want to revoke this invite?";
+
+    const openWithInvite = async () => {
+      answerMethods(["password", "api_key"]);
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const subject = await client.users.create({ name: uniqueName("user"), role });
+      const id = user.resourceID(subject.key);
+      const { invite } = await client.auth.oidc.invites.create(subject.key);
+      const stored = async () => await client.auth.oidc.invites.retrieve([id]);
+      await openModal(Credential.useModal, { client, params: { subject: id } });
+      await screen.findByText(/^Invite expires/);
+      return { client, invite, stored };
+    };
+
+    const answer = async (message: string, button: string): Promise<void> => {
+      const dialog = await screen.findByRole("dialog", { name: message });
+      fireEvent.click(within(dialog).getByRole("button", { name: button }));
+      await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    };
+
+    it("should revoke the invite and hide its code once the user confirms", async () => {
+      const { stored } = await openWithInvite();
+      fireEvent.click(await screen.findByText("Replace invite"));
+      await answer(REPLACE, "Replace");
+      await screen.findByText(/^syi_/);
+      fireEvent.click(await screen.findByText("Revoke"));
+      await screen.findByText(/Its link and its code stop working/);
+      await answer(REVOKE, "Revoke");
+      await screen.findByText("Successfully revoked invite");
+      expect(screen.queryByText(/^syi_/)).toBeNull();
+      expect(await stored()).toEqual([]);
+    });
+
+    it("should replace the invite once the user confirms", async () => {
+      const { invite, stored } = await openWithInvite();
+      expect(screen.queryByText("Create invite")).toBeNull();
+      fireEvent.click(await screen.findByText("Replace invite"));
+      await screen.findByText(/code of the current invite stop working/);
+      expect(await stored()).toEqual([invite]);
+      await answer(REPLACE, "Replace");
+      await screen.findByText(/^syi_/);
+      const [replaced, ...rest] = await stored();
+      expect(rest).toEqual([]);
+      expect(replaced.expiry.after(invite.expiry)).toBe(true);
+    });
+
+    it.each([
+      ["Replace invite", REPLACE],
+      ["Revoke", REVOKE],
+    ])("should keep the invite when the user cancels %s", async (button, message) => {
+      const { invite, stored } = await openWithInvite();
+      fireEvent.click(await screen.findByText(button));
+      await answer(message, "Cancel");
+      expect(await stored()).toEqual([invite]);
+    });
+
+    it.each([
+      ["Revoke", REVOKE, "Revoke", "Replace invite", "delete"],
+      ["Replace invite", REPLACE, "Replace", "Revoke", "create"],
+    ] as const)(
+      "should keep %s from running with another change",
+      async (first, message, confirm, second, method) => {
+        const { invites } = (await openWithInvite()).client.auth.oidc;
+        const released = Promise.withResolvers<void>();
+        const real = invites[method].bind(invites) as (key: string) => Promise<never>;
+        vi.spyOn(invites, method).mockImplementation(async (key: string) => {
+          await released.promise;
+          return await real(key);
+        });
+        fireEvent.click(await screen.findByText(first));
+        await answer(message, confirm);
+        await waitFor(() =>
+          expect(findButton(second).getAttribute("aria-disabled")).toBe("true"),
+        );
+        released.resolve();
+        await screen.findByText(/^Successfully (created|revoked) invite$/);
+      },
+    );
+  });
+
+  it("should say how many live sessions end with a deleted key", async () => {
+    const client = createTestClient();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const id = rack.resourceID(r.key);
+    const [used, idle] = [uniqueName("used"), uniqueName("idle")];
+    const { token } = await client.auth.apiKeys.create({ subject: id, name: used });
+    await client.auth.apiKeys.create({ subject: id, name: idle });
+    const program = createTestClient({
+      username: undefined,
+      password: undefined,
+      apiKey: token,
+    });
+    await program.auth.sessions.retrieve();
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await within(await screen.findByLabelText(used)).findByText("1");
+    await openContextMenu(used);
+    await clickAndSettle("Delete");
+    await screen.findByText(/^This ends 1 live session\. A program that uses the key/);
+    fireEvent.click(findButton("Cancel"));
+    await waitFor(() => expect(screen.queryByText(/^This ends/)).toBeNull());
+    await openContextMenu(idle);
+    await clickAndSettle("Delete");
+    await screen.findByText(/^A program that uses the key can no longer log in/);
+  });
+
+  it("should not guess the session count when the sessions fail to load", async () => {
+    const client = createTestClient();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const id = rack.resourceID(r.key);
+    const name = uniqueName("key");
+    await client.auth.apiKeys.create({ subject: id, name });
+    vi.spyOn(client.auth.sessions, "retrieve").mockRejectedValue(new Error("offline"));
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await within(await screen.findByLabelText(name)).findByText("Unknown");
+    await openContextMenu(name);
+    await clickAndSettle("Delete");
+    await screen.findByText(/^This ends every session of the key\./);
+  });
+
   it("should stay open while an invite is being created", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
@@ -776,6 +1118,27 @@ describe("useModal", () => {
     expect(screen.queryByText("Create invite")).not.toBeNull();
     release();
     await screen.findByText(/^syi_/);
+  });
+
+  it("should keep a new invite code on screen until the user is done", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const { release } = holdInviteCreate(subject.key);
+    release();
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    fireEvent.click(await screen.findByText("Create invite"));
+    await screen.findByText(/^syi_/);
+    // a password that saves meanwhile leaves the dialog open too
+    await type("New password", "changed-password");
+    fireEvent.click(findButton("Set password"));
+    await screen.findByText("Successfully changed password");
+    await pressEscape();
+    expect(screen.getByText(/^syi_/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.click(findButton("Done"));
+    await waitFor(() => expect(screen.queryByText(/^syi_/)).toBeNull());
   });
 
   it("should hide provider accounts for a rack", async () => {
@@ -824,7 +1187,7 @@ describe("useModal", () => {
     const { subject } = self.auth;
     const { username } = self.params;
     if (subject == null || username == null) throw new Error("not logged in");
-    const core = createCore("Local", { username, password: "test" });
+    const core = createCore("Local", { username, password: TEST_USER_PASSWORD });
     const { store } = await renderModalOpener(Credential.useModal, [{ subject }], {
       client: self,
       preloadedState: createCoreState([core], core.key),
@@ -836,7 +1199,7 @@ describe("useModal", () => {
     await waitFor(() =>
       expect(store.getState()[Session.Core.SLICE_NAME].cores[core.key]).toMatchObject({
         username: renamed,
-        password: "test",
+        password: TEST_USER_PASSWORD,
       }),
     );
   });
@@ -847,39 +1210,72 @@ describe("useModal", () => {
     await self.auth.sessions.retrieve();
     const { subject } = self.auth;
     if (subject == null || username == null) throw new Error("not logged in");
-    const core = createCore("Local", { username, password: "test" });
+    const core = createCore("Local", { username, password: TEST_USER_PASSWORD });
     const { store } = await renderModalOpener(Credential.useModal, [{ subject }], {
       client: self,
       preloadedState: createCoreState([core], core.key),
     });
-    await type("Current password", "test");
-    await type("New password", "changed123");
+    await type("Current password", TEST_USER_PASSWORD);
+    await type("New password", "changed-password");
     fireEvent.click(findButton("Set password"));
     await screen.findByText("Successfully changed password");
     const stored = store.getState()[Session.Core.SLICE_NAME].cores[core.key];
-    expect(stored.password).toEqual("changed123");
+    expect(stored.password).toEqual("changed-password");
   });
 
   describe("provider accounts", () => {
     // No IdP backs the test Core, so the client reads and unlinks a stand-in link.
-    const openWithLink = async (current = false) => {
-      answerMethods(["password", "api_key", "oidc"]);
+    const PROVIDER: auth.OIDCLogin = {
+      provider: "company-sso",
+      issuer: "https://sso.example.com",
+      authorizationEndpoint: "https://sso.example.com/authorize",
+      clientId: "synnax",
+    };
+
+    interface OpenWithLinkParams {
+      /** Whether the session logged in with the account. */
+      current?: boolean;
+      methods?: string[];
+      /** The user with the account. Defaults to the caller. */
+      other?: resource.ID;
+      /** The issuer of the account. Defaults to that of the offered provider. */
+      issuer?: string;
+      /** The issuer of a second account of the user. */
+      second?: string;
+    }
+
+    const openWithLink = async ({
+      current = false,
+      methods = ["password", "api_key", "oidc"],
+      other,
+      issuer = PROVIDER.issuer,
+      second,
+    }: OpenWithLinkParams = {}) => {
+      answerMethods(methods, [PROVIDER]);
       const client = createTestClient();
       await client.auth.sessions.retrieve();
-      const { subject, session } = client.auth;
+      const { session } = client.auth;
+      const subject = other ?? client.auth.subject;
       if (subject == null || session == null) throw new Error("not logged in");
       const link: auth.oidc.Link = {
         key: current ? session.credential : uuid.create(),
         user: subject.key,
-        issuer: "https://sso.example.com",
+        issuer,
         account: "1234567890",
         label: "ada@example.com",
       };
-      vi.spyOn(client.auth.oidc, "retrieve").mockResolvedValue([link]);
+      const links = [link];
+      if (second != null)
+        links.push({ ...link, key: uuid.create(), issuer: second, label: "second" });
+      vi.spyOn(client.auth.oidc, "retrieve").mockResolvedValue(links);
       const unlink = vi.spyOn(client.auth.oidc, "unlink").mockResolvedValue();
       await openModal(Credential.useModal, { client, params: { subject } });
       await screen.findByText("ada@example.com");
-      fireEvent.click(getIconButton(document.body, "delete"));
+      // the providers name an account, or offer to link one, once they load
+      await screen.findAllByText(
+        issuer === PROVIDER.issuer ? PROVIDER.provider : `Link ${PROVIDER.provider}`,
+      );
+      fireEvent.click(getIconButtons(document.body, "delete")[0]);
       await screen.findByText("Are you sure you want to unlink ada@example.com?");
       return { link, unlink };
     };
@@ -903,8 +1299,45 @@ describe("useModal", () => {
     });
 
     it("should say that unlinking the session's own account ends it", async () => {
-      await openWithLink(true);
+      await openWithLink({ current: true });
       expect(screen.getByText(/so unlinking it ends this session/)).toBeTruthy();
+    });
+
+    it("should warn before a user with no password loses the last login", async () => {
+      const owner = createTestClient();
+      const { key: role } = await createEmptyRole(owner);
+      const { key } = await owner.users.create({ name: uniqueName("user"), role });
+      await openWithLink({ other: user.resourceID(key) });
+      expect(
+        await screen.findByText(/^This is the user's only way to log/),
+      ).toBeTruthy();
+    });
+
+    const WARNING = /^This is your only way to log in/;
+    const OIDC_ONLY = ["api_key", "oidc"];
+    const DROPPED = "https://dropped.example.com";
+
+    it("should not count an account of a provider the Core dropped", async () => {
+      await openWithLink({ methods: OIDC_ONLY, second: DROPPED });
+      expect(await screen.findByText(WARNING)).toBeTruthy();
+    });
+
+    it("should not warn when the user has another account that logs in", async () => {
+      await openWithLink({ methods: OIDC_ONLY, second: PROVIDER.issuer });
+      expect(screen.getByText(/can no longer log in with this/)).toBeTruthy();
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
+    it("should not warn about an account that could not log in", async () => {
+      await openWithLink({ methods: OIDC_ONLY, issuer: DROPPED });
+      expect(screen.getByText(/can no longer log in with this/)).toBeTruthy();
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
+    it("should warn the caller when the Core accepts no passwords", async () => {
+      await openWithLink({ methods: OIDC_ONLY, current: true });
+      const warning = await screen.findByText(WARNING);
+      expect(warning.textContent).toContain("also ends this session");
     });
   });
 });

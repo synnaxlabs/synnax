@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI digital read task reads the digital input lines of NI devices into channels. Each
@@ -48,8 +48,8 @@ stops right after it starts, with an error that names the running task.
    each channel. A new channel copies the device of the selected channel.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `dev1`, port 0, line
-1 gives `dev1_di_0_1`.
+The Core creates the channels. For a device with the identifier `dev1`, port 0, line 1
+gives `dev1_di_0_1`.
 
 <Video
   id="hardware/ni/digital-read-task"
@@ -59,7 +59,8 @@ The Console creates the channels. For a device with the identifier `dev1`, port 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -81,7 +82,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { ni } from "@synnaxlabs/client";
@@ -92,7 +94,7 @@ const limit = await client.channels.create({
   dataType: "uint8",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Limit switches",
   rack: dev.rack,
   type: "ni_digital_read",

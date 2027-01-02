@@ -40,6 +40,23 @@ struct Digest {
     bool is_virtual = false;
     /// @brief the name of the channel, which errors about it show.
     std::string name;
+    /// @brief the unit that the program reads and writes the channel in, as its key in
+    /// units.
+    std::uint16_t unit = 0;
+    /// @brief the text of each unit that the channel has had. Key 0 is for samples
+    /// from before the channel had a unit, and has no text until a person labels them.
+    std::unordered_map<std::uint16_t, std::string> units;
+
+    /// @brief makes the program read and write the channel in the unit key. Whole
+    /// numbers in another unit than the channel has become float64, as the compiler
+    /// of the Core has them.
+    void use_unit(std::uint16_t key);
+    /// @brief converts series to the unit that the program reads, in a new buffer when
+    /// a number changes. Samples with no known unit count as in that unit.
+    /// @returns false when the samples do not convert, and series then stays as it is.
+    [[nodiscard]] bool convert_unit(x::telem::Series &series) const;
+    /// @brief returns the text of key, or empty text when the digest does not have it.
+    [[nodiscard]] std::string unit_text(std::uint16_t key) const;
 };
 
 /// @brief a set of outputs that share one time series, in ascending order of key.
@@ -118,6 +135,17 @@ struct Truncation {
     x::telem::DataType from;
     /// @brief the integer type that the program reads them as.
     x::telem::DataType to;
+};
+
+/// @brief a channel with samples that the program did not use, because their unit does
+/// not convert to the unit that the program reads.
+struct Mix {
+    /// @brief the name and key of the channel, as errors give them.
+    std::string channel;
+    /// @brief the unit of the samples, or empty when the channel got it after the load.
+    std::string from;
+    /// @brief the unit that the program reads.
+    std::string to;
 };
 
 /// @brief a channel with samples that the program did not use, because their times did
@@ -212,6 +240,8 @@ class State {
         /// @brief is true once clear_reads recorded a skip of the channel. A reset
         /// clears it.
         bool skipped = false;
+        /// @brief the units of which ingest recorded a mix. A reset clears them.
+        std::set<std::uint16_t> mixed;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -227,7 +257,7 @@ class State {
         std::numeric_limits<std::int64_t>::min()
     );
 
-    /// @brief holds what flush_into wrote to the time of a group in earlier cycles:
+    /// @brief holds what flush_writes wrote to the time of a group in earlier cycles:
     /// next, 1ns after the last timestamp, and supplied, the last one that the program
     /// supplied. Each is NO_STAMP until the group has one.
     struct LastStamp {
@@ -257,7 +287,7 @@ class State {
         GroupState *group = nullptr;
         /// @brief the samples of the cycle, except those that body holds.
         Series samples;
-        /// @brief the body writes to a grouped channel, until flush_into stamps them.
+        /// @brief the body writes to a grouped channel, until flush_writes stamps them.
         Series body;
         /// @brief records where the body writes fall among the timestamped writes.
         std::vector<Position> positions;
@@ -342,6 +372,8 @@ class State {
     std::vector<Skip> skips;
     /// @brief the truncations since the last take_truncations.
     std::vector<Truncation> truncations;
+    /// @brief the mixes since the last take_mixes.
+    std::vector<Mix> mixes;
 
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
@@ -427,12 +459,18 @@ public:
     /// time of a series is the one that frame holds for its clock, or for its time
     /// group when it has clock zero. With none for its clock, it is the one that an
     /// earlier or a later frame holds. It records a truncation for the first float
-    /// series of each channel that the program reads as an integer.
+    /// series of each channel that the program reads as an integer. It leaves out a
+    /// series in a unit that does not convert to the one the program reads, and records
+    /// a mix for the first one in each unit.
     void ingest(const x::telem::Frame &frame);
 
     /// @brief returns and clears the truncations that ingest recorded, at most one for
     /// each channel until a reset.
     [[nodiscard]] std::vector<Truncation> take_truncations();
+
+    /// @brief returns and clears the mixes that ingest recorded, at most one for each
+    /// unit of a channel until a reset.
+    [[nodiscard]] std::vector<Mix> take_mixes();
 
     /// @brief returns and clears the skips that clear_reads recorded, at most one for
     /// each channel until a reset.
@@ -452,7 +490,7 @@ public:
     write_value(types::ChannelKey key, const Series &data, const Series &time);
 
     /// @brief buffers data without timestamps, as a body write does, converted to the
-    /// data type of the channel. flush_into stamps it when the channel is in a group.
+    /// data type of the channel. flush_writes stamps it when the channel is in a group.
     /// It drops data that does not convert, and take_write_error returns the error of
     /// the first such write.
     void write_value(types::ChannelKey key, const Series &data);
@@ -495,28 +533,28 @@ public:
     }
 
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
-    /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
-    /// flush_into does not count the timestamps from now through last as supplied.
+    /// zero when it gave none. Call it after each scheduler cycle, before flush_writes,
+    /// which does not count the timestamps from now through last as supplied.
     void set_reserved(const x::telem::Timestamp last) { this->reserved = last; }
 
-    /// @brief flushes read and write state directly into the provided frame, avoiding
-    /// intermediate allocations. The time of each written group goes into the times of
-    /// the frame, by the position of the group. An output alone in its group gets
-    /// its samples in time order, and samples with equal timestamps keep the order the
-    /// program wrote them in. Its body writes take the later of now and 1ns after the
-    /// last timestamp of the group. Outputs that share a group are stamped from that
-    /// same time, and only when none of them supplied timestamps. A timestamp that is
-    /// not after the last one, in this cycle or a later one, moves to 1ns after it,
-    /// unless the program supplied it and it is below the last one that the program
-    /// supplied.
-    /// @returns the highest timestamp it synthesized, so the caller's clock can resume
-    /// above it. Zero when nothing was synthesized.
+    /// @brief clears the reads as clear_reads does, then flushes the writes of the
+    /// cycle as flush_writes does.
+    /// @returns what flush_writes returns.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
-    /// @brief flushes the writes of a cycle as flush_into does, and keeps every
-    /// buffered series, so that the next cycle can take the next series of each
-    /// channel. Call clear_reads after the last of those cycles.
-    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    /// @brief flushes the writes of a cycle into out. The time of each written group
+    /// goes into the times of the frame, by the position of the group. An output alone
+    /// in its group gets its samples in time order, and samples with equal timestamps
+    /// keep the order the program wrote them in. Its body writes take the later of now
+    /// and 1ns after the last timestamp of the group. Outputs that share a group are
+    /// stamped from that same time, and only when none of them supplied timestamps. A
+    /// timestamp that is not after the last one, in this cycle or a later one, moves to
+    /// 1ns after it, unless the program supplied it and it is below the last one that
+    /// the program supplied. It keeps every buffered series, so that the next cycle can
+    /// take the next series of each channel. Call clear_reads after the last of those
+    /// cycles.
+    /// @returns the highest timestamp it synthesized, so the caller's clock can resume
+    /// above it, or zero when it synthesized none.
     x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
 
     /// @brief drops each buffered series but the newest of its channel, and those

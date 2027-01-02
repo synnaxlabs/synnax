@@ -23,8 +23,12 @@ import { spans as cacheSpans } from "@/framer/cache/spans";
 const START = TimeStamp.seconds(1_000);
 
 // Returns the values, stamped at seconds after START.
-const at = (seconds: number[], values: number[]): cacheSpans.Timed => ({
-  series: new Series({ data: new Float32Array(values) }),
+const at = (
+  seconds: number[],
+  values: number[],
+  props: { unit?: string; unitKey?: number } = {},
+): cacheSpans.Timed => ({
+  series: new Series({ data: new Float32Array(values), ...props }),
   time: new Series({
     data: new BigInt64Array(
       seconds.map((s) => START.add(TimeSpan.seconds(s)).valueOf()),
@@ -37,13 +41,14 @@ const range = (from: number, to: number): TimeRange =>
   new TimeRange(START.add(TimeSpan.seconds(from)), START.add(TimeSpan.seconds(to)));
 
 const valuesOf = (spans: cacheSpans.Spans): number[] =>
-  Array.from(spans.points().series.data as Float64Array);
+  spans.points().flatMap(({ series }) => Array.from(series.data as Float64Array));
 
 const secondsOf = (spans: cacheSpans.Spans): number[] =>
-  Array.from(
-    spans.points().time.data as BigInt64Array,
-    (t) => Number(t - START.valueOf()) / 1e9,
-  );
+  spans
+    .points()
+    .flatMap(({ time }) =>
+      Array.from(time.data as BigInt64Array, (t) => Number(t - START.valueOf()) / 1e9),
+    );
 
 // Ten spans of 1 s that end at the newest sample.
 const create = (props: Partial<cacheSpans.SpansProps> = {}): cacheSpans.Spans =>
@@ -168,6 +173,68 @@ describe("Spans", () => {
       expect(spans.end).toBeNull();
       spans.replace(range(0, 10), [at([1], [2])], TimeStamp.MAX);
       expect(valuesOf(spans)).toEqual([2]);
+    });
+  });
+
+  describe("units", () => {
+    const PSI = { unit: "psi", unitKey: 1 };
+    const BAR = { unit: "bar", unitKey: 2 };
+
+    const unitsOf = (spans: cacheSpans.Spans): [string, number, number[]][] =>
+      spans
+        .points()
+        .map(({ series: s }) => [
+          s.unit,
+          s.unitKey,
+          Array.from(s.data as Float64Array),
+        ]);
+
+    it("should give one series for each stretch of one unit, in time order", () => {
+      const spans = create();
+      spans.add(at([0.5, 1.5], [10, 20], PSI));
+      spans.add(at([2.5, 3.5], [1, 2], BAR));
+      spans.add(at([4.5], [30], PSI));
+      expect(unitsOf(spans)).toEqual([
+        ["psi", 1, [10, 20]],
+        ["bar", 2, [1, 2]],
+        ["psi", 1, [30]],
+      ]);
+      expect(secondsOf(spans)).toEqual([0.5, 1.5, 2.5, 3.5, 4.5]);
+    });
+
+    it("should part two units with one text, whose keys differ", () => {
+      const spans = create();
+      spans.add(at([0.5], [10], PSI));
+      spans.add(at([1.5], [20], { ...PSI, unitKey: 3 }));
+      expect(unitsOf(spans).map(([, key]) => key)).toEqual([1, 3]);
+    });
+
+    it("should give a span that holds two units the samples of the newest", () => {
+      const spans = create();
+      spans.add(at([0.2, 0.4], [10, 20], PSI));
+      spans.add(at([0.6, 0.8], [1, 3], BAR));
+      expect(unitsOf(spans)).toEqual([["bar", 2, [2]]]);
+      // An older read in the first unit does not come back.
+      spans.replace(range(0, 1), [at([0.2, 0.4], [10, 20], PSI)], START);
+      expect(unitsOf(spans)).toEqual([["bar", 2, [2]]]);
+    });
+
+    it("should take a span back in the unit of a read that replaces it", () => {
+      const spans = create();
+      spans.add(at([0.5, 1.5], [10, 20], PSI));
+      const committed = START.add(TimeSpan.seconds(2));
+      spans.replace(range(0, 2), [at([0.5, 1.5], [1, 2], BAR)], committed);
+      expect(unitsOf(spans)).toEqual([["bar", 2, [1, 2]]]);
+    });
+
+    it("should part the pairs of a min_max", () => {
+      const spans = minMax();
+      spans.add(at([0.2, 0.4], [10, 20], PSI));
+      spans.add(at([1.2, 1.4], [1, 2], BAR));
+      expect(unitsOf(spans)).toEqual([
+        ["psi", 1, [10, 20]],
+        ["bar", 2, [1, 2]],
+      ]);
     });
   });
 

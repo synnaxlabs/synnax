@@ -43,11 +43,13 @@ using ThermocoupleType = std::string;
 struct BaseReadChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
+    /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
     std::string port = "";
@@ -66,9 +68,13 @@ struct BaseWriteChannel {
     ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
     /// @brief state_channel is the Synnax channel the output state is written to.
     ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
+    /// @brief cmd_channel_name is the path of the command channel that a deploy
+    /// creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+    /// path that ends in a dot, gives the channel its default name.
     std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
+    /// @brief state_channel_name is the path of the state channel that a deploy
+    /// creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or
+    /// a path that ends in a dot, gives the channel its default name.
     std::string state_channel_name = "";
     /// @brief port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4').
     std::string port = "";

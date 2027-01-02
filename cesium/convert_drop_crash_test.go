@@ -303,12 +303,10 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		"after the removals fails", func(ctx SpecContext) {
 		dir := channelKeyToPath(data)
 		errs := make(chan error, 10)
-		db, closeDB := openConverted(ctx, syncRefuseFS{
-			FS:      disk,
-			target:  path.Join(dir, "meta.json"),
-			synced:  dir,
-			removed: &atomic.Bool{},
-		}, cesium.WithErrorHandler(func(err error) { errs <- err }))
+		calls := fstestutil.Intercept(disk)
+		refuseSync(calls, dir, path.Join(dir, "meta.json"))
+		db, closeDB := openConverted(ctx, calls,
+			cesium.WithErrorHandler(func(err error) { errs <- err }))
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Eventually(errs).Should(Receive(MatchError(errSyncRefused)))
 		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))

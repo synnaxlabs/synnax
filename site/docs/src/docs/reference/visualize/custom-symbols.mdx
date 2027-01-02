@@ -7,15 +7,15 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A custom symbol is an SVG drawing that you add to a
 [schematic](/reference/visualize/schematics), like a built-in symbol. Use one when your
 hardware has no built-in symbol, such as a special valve or the outline of a vehicle.
-Custom symbols live in symbol groups, which every schematic on the Core can use.
+Custom symbols live in symbol folders, which every schematic on the Core can use.
 
 Each symbol holds:
 
@@ -33,24 +33,25 @@ change.
 
 <Divider.Divider x />
 
-## Create a symbol group
+## Create a symbol folder
 
 1. Open a schematic and turn on editing.
-2. Press **V** to open the component toolbar, then select the **Symbols** tab.
-3. Click **New group** at the end of the group list.
+2. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar, then select
+   the **Symbols** tab.
+3. Click **Create folder** at the end of the list on the left.
 4. Enter a name, then click **Create**.
 
 <Video
   id="console/schematics/symbol-create-group"
-  label="Create a symbol group in the symbols tab"
+  label="Create a symbol folder in the symbols tab"
 />
 
 <Divider.Divider x />
 
 ## Create a symbol
 
-1. In the **Symbols** tab, select your symbol group.
-2. Click **New symbol** at the end of the group.
+1. In the **Symbols** tab, select your symbol folder.
+2. Click **Create symbol** at the end of the folder.
 3. Drop an SVG file on the dialog, or click **Select file**. The filename becomes the
    symbol name.
 4. Under **Parts**, select a part. Then set its **Fill**, **Stroke**, **Visible**,
@@ -66,10 +67,10 @@ symbol.
 
 ### Start from a built-in symbol
 
-To change a built-in symbol, copy it into a custom group:
+To change a built-in symbol, copy it into a symbol folder:
 
 1. In the **Symbols** tab, right-click a built-in symbol.
-2. Select **Duplicate to**, then select a group, or **New group…**.
+2. Select **Duplicate to**, then select a folder, or **Create folder…**.
 
 The copy is named after the built-in symbol with **(copy)** at the end, and opens in the
 symbol editor. It keeps the states, commands, clicks, and looks of the built-in symbol.
@@ -118,7 +119,7 @@ value wins over a look for all values. See [paints](#paints) for each paint.
 
 ## Add the symbol to a schematic
 
-1. In the **Symbols** tab, select the group.
+1. In the **Symbols** tab, select the folder.
 2. Click the symbol to add it at the center of the schematic, or drag it to a position.
 3. Select the new node, then open the **Telemetry** tab of its properties.
 4. For each state, set the **Source**. Select **Channel**, then select the channel that
@@ -149,20 +150,20 @@ each node loses, such as the binding of a state that you removed.
 ## Share symbols
 
 To export, right-click a symbol and select **Export** to save a `.json` file. To export
-a whole group, right-click the group and select **Export** to save a `.zip` file.
+a whole folder, right-click the folder and select **Export** to save a `.zip` file.
 
-To import symbols, select a group, click **New symbol**, then click **Import symbol** to
-add one or more `.json` files. To import a group, click **New group**, then click
-**Import group** to add a `.zip` file or its unzipped folder.
+To import symbols, select a folder, click **Create symbol**, then click **Import
+symbol** to add one or more `.json` files. To import a folder, click **Create folder**,
+then click **Import folder** to add a `.zip` file or its unzipped folder.
 
 An import always makes a new symbol. It does not change a symbol that is already on the
 Core, so importing the same file two times makes two symbols.
 
 <Divider.Divider x />
 
-## Delete symbols and groups
+## Delete symbols and folders
 
-Right-click a symbol or a group and select **Delete**. Deleting a group deletes every
+Right-click a symbol or a folder and select **Delete**. Deleting a folder deletes every
 symbol in it.
 
 You cannot delete a symbol that a node on a schematic draws. The error names a schematic

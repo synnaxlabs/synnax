@@ -46,7 +46,7 @@ from freighter import (
     instrumentation_middleware,
 )
 from synnax.exceptions import InProgressError
-from synnax.telem import CrudeTimeSpan, Size, TimeSpan
+from synnax.telem import CrudeTimeSpan, TimeSpan
 from x.codec import JSONCodec
 from x.exceptions import Registry
 from x.net import host_port
@@ -388,8 +388,8 @@ class Transport:
             A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A keep-alive waits behind the data sent before it,
-            so a slow link that carries large frames needs a longer timeout. A bare
+            and zero sets no limit. The timeout must cover one message part (1 MiB by
+            default), and the data that the link buffers, on the slowest link. A bare
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core. When the connection does not open, the client waits one second before
@@ -438,7 +438,7 @@ class Transport:
                 _offer_groups(ssl_context)
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
-        max_message_size = int(Size.MB * 5)
+        max_message_size = 5 * 1024 * 1024
         ws_options: dict[str, Any] = {
             "open_timeout": open_timeout.seconds,
             "close_timeout": read_timeout.seconds,

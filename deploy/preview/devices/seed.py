@@ -294,7 +294,6 @@ def create_records(client: sy.Synnax) -> None:
                 serial=1,
                 connection=sy.labjack.device.CONNECTION_USB,
                 model=sy.labjack.device.MODEL_T4,
-                ports=sy.labjack.device.T4Ports(),
             ),
             sy.labjack.device.Device(
                 rack=labjack_rack,
@@ -302,7 +301,6 @@ def create_records(client: sy.Synnax) -> None:
                 serial=2,
                 connection=sy.labjack.device.CONNECTION_USB,
                 model=sy.labjack.device.MODEL_T7,
-                ports=sy.labjack.device.T7Ports(),
             ),
             sy.labjack.device.Device(
                 rack=labjack_rack,
@@ -310,7 +308,6 @@ def create_records(client: sy.Synnax) -> None:
                 serial=3,
                 connection=sy.labjack.device.CONNECTION_USB,
                 model=sy.labjack.device.MODEL_T8,
-                ports=sy.labjack.device.T8Ports(),
             ),
         ]
     )

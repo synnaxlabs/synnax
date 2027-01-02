@@ -16,7 +16,7 @@ import (
 )
 
 // maxDiffCells bounds the table that Diff compares changed lines in. A change of more
-// lines, such as 2,000 lines into 2,000 others, becomes one edit.
+// lines, such as 2,100 lines into 2,100 others, becomes one edit.
 const maxDiffCells = 4_000_000
 
 // Diff returns the edits that turn from into to, in order. Each edit replaces whole

@@ -8,13 +8,11 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/icd/Bindings";
-export * from "@/platform/icd/configure";
 export * from "@/platform/icd/Confirm";
 export * from "@/platform/icd/dataType";
 export * from "@/platform/icd/default";
 export * from "@/platform/icd/Details";
 export * from "@/platform/icd/Entries";
-export { configureEntries } from "@/platform/icd/entryChannels";
 export * from "@/platform/icd/fieldNames";
 export * from "@/platform/icd/Fields";
 export * from "@/platform/icd/Formats";
@@ -25,20 +23,19 @@ export * from "@/platform/icd/inferred";
 export * from "@/platform/icd/LastPayload";
 export * from "@/platform/icd/Match";
 export * from "@/platform/icd/MessageFormatField";
+export type { Move } from "@/platform/icd/MoveToFolder";
 export * from "@/platform/icd/number";
 export * from "@/platform/icd/OpenInEditor";
 export * from "@/platform/icd/OpenValues";
 export * from "@/platform/icd/payload";
 export * from "@/platform/icd/picker";
-export * from "@/platform/icd/Plans";
 export * from "@/platform/icd/read";
 export * from "@/platform/icd/redeploy";
 export * from "@/platform/icd/Replies";
 export * from "@/platform/icd/reuse";
 export * from "@/platform/icd/route";
+export { nameOfTask } from "@/platform/icd/sources";
 export * from "@/platform/icd/SpanField";
-export * from "@/platform/icd/stored";
-export { configureTargets } from "@/platform/icd/targetChannels";
 export * from "@/platform/icd/Targets";
 export * from "@/platform/icd/tree";
 export * from "@/platform/icd/typed";

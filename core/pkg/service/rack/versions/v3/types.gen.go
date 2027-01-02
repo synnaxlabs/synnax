@@ -12,12 +12,17 @@
 package v3
 
 import (
-	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"regexp"
+
+	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a composite identifier for a rack. The high 16 bits contain the Core key, and
 // the low 16 bits contain the local sequential key. A rack is leased to the Core named
@@ -123,7 +128,7 @@ type Rack struct {
 	// Key is the composite identifier for this rack.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the rack.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Embedded is true if this rack is embedded within the Synnax server process.
 	Embedded bool `json:"embedded" msgpack:"embedded"`
 	// Status is the current operational status of the rack.
@@ -146,5 +151,8 @@ func (r Rack) Validate() error {
 	v := validate.New()
 	v.NonZero("key", r.Key)
 	v.NotEmptyString("name", r.Name)
+	if r.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(r.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }

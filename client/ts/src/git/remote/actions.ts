@@ -7,17 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/git/remote/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/git/remote/actions.gen";
 import { authZ, type Remote } from "@/git/remote/types.gen";
 
 const documentZ = z.object({
@@ -27,12 +20,9 @@ const documentZ = z.object({
   auth: authZ,
 });
 
-const applyPath = (state: Draft<Remote>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { remote }) => actions.replace(state, remote),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

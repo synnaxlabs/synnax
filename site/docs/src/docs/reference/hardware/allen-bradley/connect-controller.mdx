@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Allen-Bradley integration reads and writes the tags of Rockwell Automation
@@ -51,13 +51,13 @@ You need no extra software and no change to the program of the controller.
    <Icon.Add /> (**Connect device**), then select **Allen-Bradley controller**. You can
    also run the "Connect Allen-Bradley controller" command.
 2. Enter a name for the controller.
-3. In **Host**, enter the IP address or the host name of the controller, or of the
+3. In **Connect from**, select the Driver that connects to the controller.
+4. In **Host**, enter the IP address or the host name of the controller, or of the
    Ethernet module in its chassis. An empty **Port** is 44818.
-4. In **Path**, enter `1,` and the slot of the controller. Keep `1,0` for a CompactLogix
+5. In **Path**, enter `1,` and the slot of the controller. Keep `1,0` for a CompactLogix
    controller. See [path](#path).
-5. In **Connect from**, select the Driver that connects to the controller.
 6. Click **Connect**. The Driver tests the connection, and the Console saves the
-   controller only when it answers.
+   controller when it answers. To save a controller that is off, click **Save anyway**.
 
   </Fragment>
   <Fragment slot="python">
@@ -66,7 +66,7 @@ You need no extra software and no change to the program of the controller.
 from synnax import logix
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("logix")
+rack = client.racks.retrieve_embedded("logix")
 controller = client.logix.controllers.create(
     logix.controller.Controller(
         name="Pump skid PLC",
@@ -81,7 +81,7 @@ controller = client.logix.controllers.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("logix");
 const controller = await client.logix.controllers.create({
   name: "Pump skid PLC",
   rack: rack.key,
@@ -117,8 +117,6 @@ To reach a controller through another chassis, add each hop. For example,
 | `address` |         | The host and port. The host is an IPv4 address or a host name. An empty port is 44818.                        |
 | `rack`    |         | The key of the rack of the Driver that connects to the controller. The rack must run the `logix` integration. |
 | `path`    | `"1,0"` | The [path](#path) from the Ethernet port to the controller.                                                   |
-| `reads`   | `[]`    | The channel of each tag that a [read task](/reference/hardware/allen-bradley/read-task) reads.                |
-| `writes`  | `[]`    | The command channel of each tag that a [write task](/reference/hardware/allen-bradley/write-task) writes.     |
 
 <Divider.Divider x />
 
@@ -152,8 +150,8 @@ controller. The description names which one.
 ## Third-party software
 
 The Driver talks to the controller with
-[libplctag 2.7.3](https://github.com/libplctag/libplctag/tree/v2.7.3), which has the
+[libplctag 2.7.4](https://github.com/libplctag/libplctag/tree/v2.7.4), which has the
 [Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/). The Driver changes
-one of its source files with `libplctag/patch.py` in the
+three of its source files with `libplctag/patch.py` in the
 [`vendor`](https://github.com/synnaxlabs/synnax/tree/main/vendor) folder of the Synnax
 source.
