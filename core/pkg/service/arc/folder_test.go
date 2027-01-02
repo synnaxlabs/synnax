@@ -10,6 +10,7 @@
 package arc_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -405,6 +406,61 @@ var _ = Describe("Folders", func() {
 				"name: an Arc with this name already exists",
 			)))
 		})
+	})
+
+	Describe("WithNamesInErrors", func() {
+		var taken, free arc.Arc
+		var inner folder.Folder
+		BeforeEach(func(ctx SpecContext) {
+			taken = createArc(ctx, "taken", arc.TypeAutomation)
+			free = createArc(ctx, "free", arc.TypeAutomation)
+			inner = createFolder(ctx, "inner", root)
+			d := folder.Folder{Name: "taken"}
+			Expect(w.CreateFolder(ctx, &d, inner.Key)).To(Succeed())
+		})
+		const (
+			short = "name: an Arc with this name already exists"
+			named = `name: an Arc named "taken" already exists`
+			moved = `name: a folder named "taken" already exists in the folder "inner"`
+		)
+		DescribeTable(
+			"Should put a used name in the error of each edit",
+			func(
+				ctx SpecContext,
+				edit func(context.Context, arc.Writer) error,
+				without, with string,
+			) {
+				Expect(
+					edit(ctx, w.WithNamesInErrors()),
+				).To(MatchError(HaveSuffix(with)))
+				Expect(edit(ctx, w)).To(MatchError(HaveSuffix(without)))
+			},
+			Entry("a create of an Arc", func(ctx context.Context, w arc.Writer) error {
+				a := newModule(arc.Base{
+					Name: "taken", Source: arc.Source{Variant: arc.TextSource{}},
+				})
+				return w.Create(ctx, &a)
+			}, short, named),
+			Entry(
+				"a create of a folder",
+				func(ctx context.Context, w arc.Writer) error {
+					d := folder.Folder{Name: "taken"}
+					return w.CreateFolder(ctx, &d, root)
+				},
+				short,
+				named,
+			),
+			Entry("a rename", func(ctx context.Context, w arc.Writer) error {
+				return w.Apply(ctx, free.Base().Key, arc.NewSetAction(
+					arc.SetPayload{Path: []string{"name"}, Value: "taken"},
+				))
+			}, short, named),
+			Entry("a move, which always names it", func(
+				ctx context.Context, w arc.Writer,
+			) error {
+				return w.Move(ctx, root, inner.Key, taken.ResourceID())
+			}, moved, moved),
+		)
 	})
 
 	Describe("Ownership", func() {

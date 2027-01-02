@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,6 +151,37 @@ describe("Project Commands", () => {
           (st) => st.variant === "error" && st.message === "Failed to import project",
         ),
       ).toBe(true),
+    );
+    expect(screen.queryByText(ZONE_TEXT)).not.toBeNull();
+  });
+
+  it("should name the file of an Arc whose name is used and stay open", async () => {
+    const src = await client.projects.create({ name: uniqueName("modal_proj") });
+    const params = {
+      name: uniqueName("arc"),
+      type: "automation",
+      source: { mode: "text" },
+    } as const;
+    const own = await client.arcs.create({ ...params, project: src.key });
+    const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
+    const bundle = await new Response(stream).arrayBuffer();
+    await client.arcs.delete(own.key);
+    await client.arcs.create(params);
+    const { statuses } = await openImportModal();
+    const picker = interceptFilePicker();
+    fireEvent.click(screen.getByText(ZONE_TEXT));
+    await waitFor(() => expect(picker.lastInput()).toBeDefined());
+    picker.selectFiles([new File([bundle], `${src.name}.zip`)]);
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          message: "Failed to import project",
+          description: expect.stringMatching(
+            new RegExp(`\\.json: an Arc named "${params.name}" already exists$`),
+          ),
+        }),
+      ),
     );
     expect(screen.queryByText(ZONE_TEXT)).not.toBeNull();
   });
