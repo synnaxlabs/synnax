@@ -146,8 +146,7 @@ var _ = Describe("Units and tasks", func() {
 		refused, _ := errors.AsType[provision.UnitTasksError](err)
 		return slices.Concat(refused.Sources, refused.Running, refused.Outputs)
 	}
-	// apply edits the channel with key, and expects the preview of the edit to name
-	// each
+	// apply edits the channel with key. It expects the preview of the edit to name each
 	// task that refuses it, and no other one.
 	apply := func(ctx context.Context, key channel.Key, acts ...channel.Action) error {
 		GinkgoHelper()
