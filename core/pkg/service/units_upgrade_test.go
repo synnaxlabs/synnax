@@ -43,8 +43,9 @@ var _ = Describe("Unit upgrade", func() {
 		m := storeModule(ctx, n, module)
 		plain := "func f() i64 { return 3 * 2 / 4 }"
 		arcs := storeArcs(ctx, n, []string{raw, plain}, []string{"{ x := 10 / 2s }"})
-		for range 2 {
+		upgrade := func() {
 			l := MustSucceed(layer.Open(ctx, n))
+			defer func() { Expect(l.Close(ctx)).To(Succeed()) }()
 			Expect(sourceOf(ctx, n, m)).To(Equal(
 				"export limit := 3.0psi\n" +
 					"export func gap(v f64 V, i f64 A) f64 m { return f64 m(f64(v * i)) }",
@@ -55,8 +56,9 @@ var _ = Describe("Unit upgrade", func() {
 			Expect(expressionOf(ctx, n, stored[1].Key())).
 				To(Equal("return sensor * (f32(10 / 4s))"))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
-			Expect(l.Close(ctx)).To(Succeed())
 		}
+		upgrade()
+		upgrade()
 	})
 
 	It("Should write a cast in an imported file", func(ctx SpecContext) {
