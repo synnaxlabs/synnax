@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -202,6 +202,56 @@ var _ = Describe("Result", func() {
 			).Keys,
 		).
 			To(Equal([]string{"a", "b", "d"}))
+	})
+
+	Describe("Join", func() {
+		names := newIndex(map[string]string{
+			"named": "daq ain2", "partial": "daq", "none": "pressure",
+		})
+		join := func(q search.Query[string], texts map[string]string) []string {
+			return names.Search(q).
+				Join(q, newIndex(texts).Search(search.Query[string]{Term: q.Term})).
+				Keys
+		}
+		q := search.Query[string]{Term: "daq ain2"}
+
+		It("Should add the full matches of the other text and drop the partial ones",
+			func() {
+				Expect(join(q, map[string]string{"none": "daq left ain2"})).
+					To(Equal([]string{"named", "none"}))
+			},
+		)
+
+		It("Should hold a key that both match once, at its rank in the first", func() {
+			Expect(join(q, map[string]string{
+				"named": "daq left slot ain2", "none": "daq left ain2",
+			})).To(Equal([]string{"named", "none"}))
+		})
+
+		It("Should leave the matches alone when the other text has no full match",
+			func() {
+				Expect(names.Search(search.Query[string]{Term: "daq port"}).Join(
+					search.Query[string]{Term: "daq port"},
+					newIndex(map[string]string{"none": "daq left"}).
+						Search(search.Query[string]{Term: "daq port"}),
+				).Keys).To(ConsistOf("named", "partial"))
+			},
+		)
+
+		It("Should keep the closest matches within the limit", func() {
+			Expect(join(
+				search.Query[string]{Term: "daq ain2", Limit: 2},
+				map[string]string{"x": "daq left ain2", "y": "daq left slot ain2"},
+			)).To(Equal([]string{"named", "x"}))
+		})
+
+		It("Should leave out the keys that Except refuses", func() {
+			except := func(k string) bool { return k != "partial" }
+			Expect(join(
+				search.Query[string]{Term: "daq ain2", Except: except},
+				map[string]string{"none": "daq left ain2"},
+			)).To(Equal([]string{"partial"}))
+		})
 	})
 
 	Describe("MapKeys", func() {

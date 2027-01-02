@@ -347,8 +347,7 @@ from the Global root. For a global record, it walks from the Global root only.
 names no project matches the path in every unit. RFC 0119 §4.2 says that no lookup is
 ambiguous, and two projects that hold one path make that false. The lookup reads the
 owners of the first segment from the tier check, then walks from each. A path that two
-units hold fails and names both, as RFC 0120 §4.9 item 4 does for a channel path and a
-device path. A client names a project to get one match (Phase 6).
+units hold fails and names both. A client names a project to get one match (Phase 6).
 
 **One owner for each top-level handle**: The Core refuses a create, rename, or move that
 would give a project and the Global tier the same top-level handle for two folders of

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,7 +36,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - A type with no entry needs only the record.
 	Denied map[Type]Denial
+	// ByPoint searches the records of each type in place of its Provider when
+	// SearchQuery.ByPoint is set. Each type needs a Provider.
+	//
+	// [OPTIONAL] - The Provider searches a type with no entry.
+	ByPoint map[Type]SearchFunc
 }
+
+// SearchFunc searches the records of one type, as Provider.Search does.
+type SearchFunc func(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	q search.Query[ID],
+) (search.Result[ID], error)
 
 // Denial returns a DeniedError for the first of ids that a subject cannot read: allowed
 // refuses the record itself, or another resource that the read of the record needs. It
@@ -69,6 +81,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Providers = override.Nil(c.Providers, other.Providers)
 	c.Denied = override.Nil(c.Denied, other.Denied)
+	c.ByPoint = override.Nil(c.ByPoint, other.ByPoint)
 	return c
 }
 
@@ -82,6 +95,12 @@ func (c ServiceConfig) Validate() error {
 	for t, d := range c.Denied {
 		field := fmt.Sprintf("denied.%s", t)
 		v.NotNil(field, d)
+		_, ok := c.Providers[t]
+		v.Ternaryf(field, !ok, "no provider for type %q", t)
+	}
+	for t, find := range c.ByPoint {
+		field := fmt.Sprintf("by_point.%s", t)
+		v.NotNil(field, find)
 		_, ok := c.Providers[t]
 		v.Ternaryf(field, !ok, "no provider for type %q", t)
 	}
@@ -125,6 +144,9 @@ type SearchQuery struct {
 	// Except, when non-nil, leaves out the resources whose IDs it returns true for.
 	// Search still fills each page with the resources that remain.
 	Except func(ID) bool
+	// ByPoint also matches the records of each type of ServiceConfig.ByPoint by the
+	// points of devices where they are in use.
+	ByPoint bool
 }
 
 // Search returns the resources that match q, closest match first. For an empty term,
@@ -157,7 +179,11 @@ func (s *Service) Search(
 		if len(q.Types) > 0 && !slices.Contains(q.Types, t) {
 			continue
 		}
-		res, err := s.cfg.Providers[t].Search(ctx, snap, search.Query[ID]{
+		find := SearchFunc(s.cfg.Providers[t].Search)
+		if byPoint, ok := s.cfg.ByPoint[t]; ok && q.ByPoint {
+			find = byPoint
+		}
+		res, err := find(ctx, snap, search.Query[ID]{
 			Term:   q.Term,
 			Except: q.Except,
 			Limit:  limit,

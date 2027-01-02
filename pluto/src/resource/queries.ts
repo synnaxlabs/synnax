@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,8 @@ import { Flux } from "@/flux";
 export interface ListQuery {
   /** Limits the list to resources of these types. Empty lists every type. */
   types?: resource.Type[];
+  /** Also finds a channel by its device and its address there, such as "daq ain2". */
+  byPoint?: boolean;
 }
 
 /**

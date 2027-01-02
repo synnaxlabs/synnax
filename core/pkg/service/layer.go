@@ -854,12 +854,34 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
-		DeviceChannels: func(
+		DevicePoints: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			devices []resource.ID,
-		) (channel.Keys, error) {
-			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
+			allowed func(resource.ID) bool,
+		) ([]channel.Point, error) {
+			return taskConfigs.DevicePoints(
+				ctx,
+				cfg.Distribution.DB,
+				snap,
+				devices,
+				func(holder gorp.Target) bool {
+					return allowed == nil || allowed(l.TaskHolders.RecordOf(holder))
+				},
+			)
+		},
+		SearchDevices: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			term string,
+			allowed func(resource.ID) bool,
+		) ([]resource.Resource, error) {
+			// The default limit bounds the reads for a word that many devices share.
+			q := resource.SearchQuery{Term: term, Types: resource.DeviceTypes()}
+			if allowed != nil {
+				q.Except = func(id resource.ID) bool { return !allowed(id) }
+			}
+			return l.Resource.Search(ctx, snap, q)
 		},
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -1978,6 +2000,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
+		},
+		ByPoint: map[resource.Type]resource.SearchFunc{
+			resource.TypeChannel: l.Channel.SearchByPoint,
 		},
 	}); !ok(err, nil) {
 		return nil, err

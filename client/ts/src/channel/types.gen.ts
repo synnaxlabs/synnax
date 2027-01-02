@@ -87,6 +87,13 @@ const pointZSchema = z.object({
    * Empty when the task names only the device.
    */
   address: z.string().default(""),
+  /**
+   * names are the other names of the address, such as the terminal of a digital line.
+   */
+  names: z
+    .string()
+    .array()
+    .default(() => []),
   /** disabled is whether the task skips the point. */
   disabled: z.boolean().default(false),
 });
@@ -360,6 +367,12 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   includeUses: z.boolean().optional(),
   /** includePath includes the path of each record. */
   includePath: z.boolean().optional(),
+  /**
+   * byPoint makes the search term also match a channel by the name of a device and the
+   * address where a task uses it there, such as "daq left ain2". It is for lists that a
+   * person reads.
+   */
+  byPoint: z.boolean().optional(),
   /**
    * project is the project to read each path of the where in, and each name of a strict
    * where: from the top of the project and of the Global tier. An absent project reads
