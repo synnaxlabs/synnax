@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,5 +30,10 @@ export * from "@/select/SingleTrigger";
 export * from "@/select/text";
 export * from "@/select/TriggerClear";
 export type * from "@/select/use";
-export { hasModifier, preventEnterWhileOpen } from "@/select/use";
+export {
+  hasModifier,
+  opensMenu,
+  preventEnterWhileOpen,
+  togglesKey,
+} from "@/select/use";
 export * from "@/select/useCursor";

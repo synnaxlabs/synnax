@@ -11,7 +11,7 @@ import { type color as clientColor, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, color, id, xy } from "@synnaxlabs/x";
+import { box, color, id, type runtime, xy } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -80,6 +80,7 @@ interface SetupOptions extends Pick<Partial<table.New>, "frozenRow" | "frozenCol
   start?: string[];
   /** How many rows the table has. */
   count?: number;
+  os?: runtime.OS;
 }
 
 const TEXT: Table.Cell.Config = table.cellConfigZ.parse({
@@ -97,6 +98,7 @@ const setup = async ({
   fillColor,
   start = [],
   count = 12,
+  os = "Windows",
   ...frozen
 }: SetupOptions = {}) => {
   const marks = new Map(merged.flatMap((keys, i) => keys.map((k) => [k, `m${i}`])));
@@ -151,7 +153,7 @@ const setup = async ({
   };
   await renderThemed(
     <Synnax>
-      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+      <Shortcut.Provider bindings={BINDINGS} os={os}>
         <Suspense>
           <div style={VIEW}>
             <Table.Suspended tableKey={key}>
@@ -445,6 +447,21 @@ describe("Merged cells", () => {
       const { onSelectionChange } = await setup();
       await userEvent.click(get("#x1y3"), { position: { x: 270, y: 20 } });
       expect(onSelectionChange).toHaveBeenLastCalledWith(TITLE);
+    });
+
+    it("should add and take out all of it on a Command click on macOS", async () => {
+      const { onSelectionChange } = await setup({ start: ["x0y0"], os: "macOS" });
+      fireEvent.click(get("#x1y3"), { metaKey: true });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["x0y0", ...TITLE]);
+      fireEvent.click(get("#x1y3"), { metaKey: true });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["x0y0"]);
+    });
+
+    it("should leave the selection alone on a Control click on macOS", async () => {
+      const { onSelectionChange } = await setup({ start: TITLE, os: "macOS" });
+      fireEvent.click(get("#x1y3"), { ctrlKey: true });
+      fireEvent.contextMenu(get("#x1y3"), { ctrlKey: true });
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
 
     it("should pass it in one step of a key", async () => {

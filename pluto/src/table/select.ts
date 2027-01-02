@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { type direction, xy } from "@synnaxlabs/x";
 import { type RefObject, useLayoutEffect, useRef } from "react";
@@ -160,6 +162,7 @@ export const useSelect = ({
   const blockRef = useRef<Ends | null>(null);
   const placeRef = useRef<Place | null>(null);
   const pressedRef = useRef("");
+  const { os } = Shortcut.useContext();
 
   // The caller owns the selection and can change it, so a block with an end that is no
   // longer selected gives way to one from the first to the last selected cell.
@@ -235,6 +238,9 @@ export const useSelect = ({
     anchorOf?: (at: xy.XY) => xy.XY,
   ): void => {
     if (!editable || cells.length === 0) return;
+    // On macOS, a ⌃ click also sends a contextmenu event, which selects as a right
+    // click does.
+    if (e.type !== "contextmenu" && Select.opensMenu(e, os)) return;
     const current = new Set(selectedRef.current);
     const allSelected = cells.every((k) => current.has(k));
     if (e.type === "contextmenu" && allSelected) {
@@ -251,7 +257,7 @@ export const useSelect = ({
       if (anchor != null && selectBlock({ anchor, head }, anchorOf == null)) return;
     }
     const block = { anchor: cells[0], head };
-    if (e.ctrlKey || e.metaKey) {
+    if (Select.togglesKey(e, os)) {
       if (anchorOf == null && allSelected) cells.forEach((k) => current.delete(k));
       else cells.forEach((k) => current.add(k));
       commit([...current], block);
