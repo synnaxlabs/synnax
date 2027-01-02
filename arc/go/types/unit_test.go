@@ -65,6 +65,10 @@ var _ = Describe("Concrete", func() {
 		Entry("a type variable with no constraint",
 			variable(nil), types.WithUnit(types.F64(), s)),
 		Entry("a type that is not a type variable", types.I32(), types.I32()),
+		Entry("a series of a literal", types.Series(variable(&float)),
+			types.Series(types.WithUnit(types.F64(), s))),
+		Entry("a series of a type that is not a type variable",
+			types.Series(types.I32()), types.Series(types.I32())),
 	)
 })
 
