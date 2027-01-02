@@ -87,6 +87,7 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
       <Project.DocumentProvider value={own.key}>
         <Device.Select
           icon={Modbus.Server.NETWORK.icon}
+          onConfigure={vi.fn()}
           source={Modbus.Server.TYPED_SOURCE}
         />
       </Project.DocumentProvider>,

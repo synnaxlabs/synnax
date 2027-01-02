@@ -63,7 +63,7 @@ const Users = ({ ids }: UsersProps): ReactElement => (
 );
 
 interface DeleteParams {
-  enumeration: Pick<enumeration.Enumeration, "key" | "name">;
+  enumeration: Pick<enumeration.Enumeration, "key" | "name" | "project">;
 }
 
 const Delete = ({

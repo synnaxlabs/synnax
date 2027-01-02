@@ -53,9 +53,20 @@ const CASES: Case[] = [
   },
   {
     picker: "scale",
-    create: async (name, project) => await client.scales.create({ name, project }),
+    create: async (name, project) =>
+      await client.scales.create({
+        name,
+        rawUnit: "V",
+        scaledUnit: "psi",
+        curve: { type: "linear", slope: 125, offset: 0 },
+        project,
+      }),
     renderPicker: (picked) => (
-      <Scale.SelectSingle value={picked?.key as string} onChange={vi.fn()} />
+      <Scale.Picker
+        value={picked?.key as string}
+        onChange={vi.fn()}
+        onCreate={vi.fn()}
+      />
     ),
   },
   {
@@ -104,25 +115,33 @@ describe.each(CASES)("The $picker picker", ({ picker, create, renderPicker }) =>
     return prefix;
   };
 
-  /** @returns the names of the options with the prefix, with the mark of each. */
-  const options = (prefix: string): string[] =>
+  /** @returns the records with the prefix that the list offers, with their marks. */
+  const offered = (prefix: string) =>
     page
       .getByRole("option")
       .elements()
-      .map(({ textContent }) => textContent)
-      .filter((text) => text.startsWith(prefix))
-      .toSorted();
+      .filter(({ textContent }) => textContent.startsWith(prefix))
+      .map((option) => ({
+        scope: /_(own|other|global)/.exec(option.textContent)?.[1],
+        isMarked: option.textContent.endsWith("Global"),
+      }))
+      .toSorted((a, b) => (a.scope ?? "").localeCompare(b.scope ?? ""));
 
   it("should offer the records of the project and the global ones, which it marks", async () => {
     const prefix = await open(false);
     await expect
-      .poll(() => options(prefix))
-      .toEqual([expect.stringMatching(/_global.*Global$/), `${prefix}_own`]);
+      .poll(() => offered(prefix))
+      .toEqual([
+        { scope: "global", isMarked: true },
+        { scope: "own", isMarked: false },
+      ]);
   });
 
   it("should offer only global records to a global document, with no mark", async () => {
     const prefix = await open(true);
-    await expect.poll(() => options(prefix)).toEqual([`${prefix}_global`]);
+    await expect
+      .poll(() => offered(prefix))
+      .toEqual([{ scope: "global", isMarked: false }]);
   });
 
   it("should name a picked record that the document can no longer refer to", async () => {

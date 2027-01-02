@@ -58,7 +58,13 @@ describe("useDocumentFilter", () => {
 });
 
 describe("useDocumentWhere", () => {
-  const named = { name: { eq: "pt_01" } };
+  interface Where {
+    and?: Where[];
+    name?: { eq: string };
+    builtin?: boolean;
+  }
+
+  const named: Where = { name: { eq: "pt_01" } };
 
   it.each([
     {
@@ -73,7 +79,7 @@ describe("useDocumentWhere", () => {
     },
   ])("should add a clause for $name", ({ options, usable }) => {
     const { result, rerender } = renderHook(
-      ({ where }: { where?: object }) => Project.useDocumentWhere(where),
+      ({ where }: { where?: Where }) => Project.useDocumentWhere(where),
       { ...options, initialProps: {} },
     );
     expect(result.current).toEqual({ and: [usable] });
