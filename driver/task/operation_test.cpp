@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -318,6 +318,51 @@ TEST(OperationBootTest, EndedByStopForAnOperationWithNoCommand) {
     EXPECT_TRUE(shut_down->close("").empty());
     EXPECT_FALSE(shut_down->ended_by_stop());
     EXPECT_TRUE(written.empty());
+}
+
+/// @brief it should send nothing after the error of an operation with no command, and
+/// keep the error for the stop that waits.
+TEST(OperationBootTest, KeepsTheErrorOfAnOperationWithNoCommand) {
+    std::vector<synnax::task::Status> written;
+    Operation op{
+        [&](const synnax::task::Status &s) { written.push_back(s); },
+        synnax::task::Key{},
+        "task",
+        synnax::task::Command{},
+        "hash",
+        x::telem::MINUTE
+    };
+    ASSERT_TRUE(op.cancel(synnax::task::Command{.type = "stop", .key = "stop"}));
+    EXPECT_FALSE(op.failure().has_value());
+    op.fail({
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Failed to configure task",
+    });
+    op.check(x::telem::Timestamp::now());
+    EXPECT_TRUE(op.close("").empty());
+    ASSERT_EQ(written.size(), 1);
+    EXPECT_EQ(written[0].message, "Failed to configure task");
+    EXPECT_EQ(written[0].details.cmd, "");
+    EXPECT_FALSE(op.ended_by_stop());
+    ASSERT_TRUE(op.failure().has_value());
+    EXPECT_EQ(op.failure().value().message, "Failed to configure task");
+}
+
+/// @brief it should keep a final status as the failure only when it is an error.
+TEST_F(OperationTest, FailureIsTheFinalError) {
+    op.answer({
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Failed to configure task",
+    });
+    op.answer(final_status("started"));
+    ASSERT_TRUE(op.failure().has_value());
+    EXPECT_EQ(op.failure().value().message, "Failed to configure task");
+}
+
+/// @brief it should have no failure after a final status that is no error.
+TEST_F(OperationTest, NoFailureAfterASuccess) {
+    op.answer(final_status("started"));
+    EXPECT_FALSE(op.failure().has_value());
 }
 
 /// @brief it should not cancel an operation that sent its final status.

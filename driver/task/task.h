@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -313,7 +313,8 @@ public:
 };
 
 /// @brief the context of the task manager. A status that answers the command of an
-/// open operation goes through that operation.
+/// open operation goes through that operation, and so does an error with no command of
+/// a task whose open operation has none.
 class SynnaxContext final : public Context {
     std::shared_ptr<bypass::Bus> bypass_bus;
     std::shared_ptr<control::States> states;
@@ -329,10 +330,12 @@ class SynnaxContext final : public Context {
     /// @brief guards warning.
     std::mutex warning_mu;
     RackWarning warning;
-    /// @brief guards operations and cancelled.
+    /// @brief guards operations, silent, and cancelled.
     std::mutex operations_mu;
     /// @brief the open operations and the cancelled ones, by the key of their command.
     std::unordered_map<std::string, std::shared_ptr<Operation>> operations;
+    /// @brief the open operation with no command of each task, such as a boot deploy.
+    std::unordered_map<synnax::resource::ID, std::shared_ptr<Operation>> silent;
     /// @brief the last cancelled operation of each task. It stays in operations, so a
     /// late answer from its task answers nothing.
     std::unordered_map<synnax::task::Key, std::shared_ptr<Operation>> cancelled;
@@ -343,6 +346,16 @@ class SynnaxContext final : public Context {
         std::lock_guard lock{this->operations_mu};
         const auto it = this->operations.find(status.details.cmd);
         return it == this->operations.end() ? nullptr : it->second;
+    }
+
+    /// @returns the open operation with no command that status is an error of, or null.
+    std::shared_ptr<Operation> failed(const synnax::task::Status &status) {
+        if (!status.details.cmd.empty() || !status.owner.has_value() ||
+            status.variant != synnax::status::VARIANT_ERROR)
+            return nullptr;
+        std::lock_guard lock{this->operations_mu};
+        const auto it = this->silent.find(*status.owner);
+        return it == this->silent.end() ? nullptr : it->second;
     }
 
     void write(synnax::task::Status &status) {
@@ -413,6 +426,8 @@ public:
     void set_status(synnax::task::Status &status) override {
         if (const auto op = this->operation(status); op != nullptr)
             op->answer(status);
+        else if (const auto silent_op = this->failed(status); silent_op != nullptr)
+            silent_op->fail(status);
         else
             this->write(status);
     }
@@ -464,10 +479,11 @@ public:
             config_hash,
             limit
         );
-        if (!cmd.key.empty()) {
-            std::lock_guard lock{this->operations_mu};
+        std::lock_guard lock{this->operations_mu};
+        if (cmd.key.empty())
+            this->silent[synnax::task::resource_id(task)] = op;
+        else
             this->operations[cmd.key] = op;
-        }
         return op;
     }
 
@@ -479,6 +495,10 @@ public:
     end(const std::shared_ptr<Operation> &op, const std::string &deployed_hash) {
         auto joined = op->close(deployed_hash);
         std::lock_guard lock{this->operations_mu};
+        if (op->cmd.key.empty()) {
+            this->silent.erase(synnax::task::resource_id(op->task));
+            return joined;
+        }
         const auto it = this->operations.find(op->cmd.key);
         if (it == this->operations.end() || it->second != op) return joined;
         if (op->token().running()) {
