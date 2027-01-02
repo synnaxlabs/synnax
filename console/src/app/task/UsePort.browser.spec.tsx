@@ -17,7 +17,7 @@ import {
 import { createTestClient, startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Task } from "@/app/task";
 import { Task as LabJackTask } from "@/feature/labjack/task";
@@ -269,6 +269,26 @@ describe("UsePort", () => {
     ).toHaveLength(0);
   });
 
+  it("should give the reason of the Core when the cleanup fails too", async () => {
+    const device = await createLabJack(await createRack());
+    const { typeName, press, notices } = await openDialog(device, "AIN2");
+    const remove = vi
+      .spyOn(client.tasks, "delete")
+      .mockRejectedValueOnce(new Error("no connection"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => {
+      remove.mockRestore();
+      log.mockRestore();
+    });
+    typeName("a..b");
+    await press(/^Create channel/);
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(notices()).toMatchObject([
+      { variant: "error", description: "A folder in 'a..' has no name" },
+    ]);
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
   it("should create a task for a device that has none, without a deploy", async () => {
     const device = await createLabJack(await createRack());
     const { dialog, typeName } = await openDialog(device, "AIN2");
@@ -346,6 +366,25 @@ describe("UsePort", () => {
     const { dialog } = await openDialog(device, "AIN6");
     expect(
       await within(dialog).findByText(new RegExp(`^The channel joins ${most.name},`)),
+    ).toBeVisible();
+  });
+
+  it("should count only the channels of its kind", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const channels = [];
+    for (let i = 0; i < 3; i++) channels.push(await createChannel());
+    const [a, b, c] = channels;
+    await createTask(on, "labjack_read", device, [
+      { type: "digital", port: "DIO4", channel: a.key },
+      { type: "digital", port: "DIO5", channel: b.key },
+    ]);
+    const analog = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: c.key },
+    ]);
+    const { dialog } = await openDialog(device, "AIN6");
+    expect(
+      await within(dialog).findByText(new RegExp(`^The channel joins ${analog.name},`)),
     ).toBeVisible();
   });
 

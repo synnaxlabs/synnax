@@ -17,6 +17,8 @@ export interface NewEntry {
   entry: Task.NamedEntry;
   /** The last entry of its kind in the task. */
   neighbor?: Task.NamedEntry;
+  /** How many entries of its kind the task has. */
+  count: number;
   /** The entries that the task has. */
   channels: Task.NamedEntry[];
 }
@@ -93,8 +95,14 @@ export const createPortUse = <C extends Task.Channel, S extends task.Schemas>({
     const parsed = schema.safeParse(config);
     if (!parsed.success) return null;
     const { channels } = parsed.data;
-    const neighbor = channels.findLast(fits);
-    return { entry: create(copies ? neighbor : undefined), neighbor, channels };
+    const peers = channels.filter(fits);
+    const neighbor = peers.at(-1);
+    return {
+      entry: create(copies ? neighbor : undefined),
+      neighbor,
+      count: peers.length,
+      channels,
+    };
   },
   channelsOf: (config) =>
     (schema.safeParse(config).data?.channels ?? []).filter(fits).flatMap((entry) =>

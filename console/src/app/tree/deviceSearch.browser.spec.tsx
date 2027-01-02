@@ -200,8 +200,30 @@ describe("search of the Devices toolbar", () => {
       ],
     });
     await search(token, limited);
-    await findTreeRow(itemName(on.name));
-    expect(lines()).toHaveLength(1);
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(lines()[0]).toContain(on.name);
+  });
+
+  it("should find a channel of a device behind many that no device has", async () => {
+    const on = await createRack();
+    const term = uniqueToken();
+    const name = `${term}_of_a_device`;
+    await read(on, await createLabJack(on), await createChannel(name), "AIN1");
+    const plotted = await client.channels.create(
+      Array.from({ length: 101 }, (_, i) => ({
+        name: `${term}_${i}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      })),
+    );
+    const { key: project } = await client.projects.create({ name: uniqueName("p") });
+    await client.logs.create({
+      project,
+      name: uniqueName("log"),
+      channels: plotted.map(({ key }) => ({ channel: key })),
+    });
+    await search(term);
+    expect(await findTreeRow(itemName(name))).toBeVisible();
   });
 
   it("should find no channel for a user who cannot read channels", async () => {

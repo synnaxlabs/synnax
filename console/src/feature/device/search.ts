@@ -70,14 +70,23 @@ const toChannelHits = (ch: channel.Channel): Tree.Hit[] => {
     .map((device) => ({ ...Device.placeChannel(device, ch), parent: device }));
 };
 
+/** The most resources that the Core returns for one search. */
+const MAX_DEVICES = 1000;
+
 const useChannelMatches = (query: FoundQuery | null): Tree.Matches => {
   const canRead = Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID);
+  const isAsked = query != null && canRead;
+  // The devices keep the limit for the channels that can show: a plot or a calculation
+  // also uses channels.
+  const all = useFound(isAsked ? { searchTerm: "", limit: MAX_DEVICES } : null);
+  const devices = all.data ?? [];
   const found = Channel.useResultMultiple(
-    query == null || !canRead
-      ? null
-      : { ...query, where: { used: { eq: true } }, includeUses: true },
+    isAsked && devices.length > 0
+      ? { ...query, where: { devices }, includeUses: true }
+      : null,
   );
   if (!canRead) return { variant: "success", resources: [] };
+  if (devices.length === 0) return Tree.toMatches(all, () => []);
   return Tree.toMatches(found, toChannelHits);
 };
 

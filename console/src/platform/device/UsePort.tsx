@@ -169,7 +169,8 @@ const addToNewTask = async (client: Synnax, params: SaveParams): Promise<task.Ta
   try {
     return await client.tasks.provision(draft.key);
   } catch (e) {
-    await client.tasks.delete(draft.key);
+    // The person needs the reason of the refusal, also when the cleanup fails.
+    await client.tasks.delete(draft.key).catch(console.error);
     throw reasonOf(e);
   }
 };
@@ -248,8 +249,8 @@ const UsePort = ({
       const added = kind.createEntry(tsk.config);
       return added == null ? [] : [{ task: tsk, added }];
     })
-    // The task with the most channels is the one that most new channels join.
-    .toSorted((a, b) => b.added.channels.length - a.added.channels.length);
+    // A channel joins the most channels of its kind, whose settings it can copy.
+    .toSorted((a, b) => b.added.count - a.added.count);
   const { task: target, added } =
     fitting.find((fit) => fit.task.key === taskPick) ?? fitting.at(0) ?? {};
   const home = (target == null ? openProject : target.project) ?? null;
