@@ -91,8 +91,8 @@ type TreeFile struct {
 	// Text is the content of a file that is not JSON, such as the source of an Arc
 	// program, or nil. The JSON file with the same name holds the rest of the record.
 	Text *string
-	// Records are the records that the file holds, in its order. The file of the name
-	// of a folder holds none.
+	// Records are the records that the file holds, in its order. The file of a folder
+	// holds the retention rule of the folder, or none.
 	Records []resource.ID
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
@@ -219,7 +219,7 @@ func sortFiles(files []TreeFile) {
 func (t *Tree) withTexts(files []TreeFile) ([]TreeFile, error) {
 	out := make([]TreeFile, 0, len(files))
 	for _, f := range files {
-		if len(f.Records) == 0 {
+		if path.Base(f.Path) == imex.FolderFilename {
 			out = append(out, f)
 			continue
 		}
@@ -256,7 +256,10 @@ func (t *Tree) withTexts(files []TreeFile) ([]TreeFile, error) {
 func (t *Tree) Header() (TreeFile, error) {
 	if t.recs.project.IsZero() {
 		env, err := imex.TreeFormat()
-		return TreeFile{Path: imex.FormatFilename, Envelope: env}, err
+		if err != nil {
+			return TreeFile{}, err
+		}
+		return TreeFile{Path: imex.FormatFilename, Envelope: env}, nil
 	}
 	root, err := t.root()
 	if err != nil {
@@ -270,11 +273,13 @@ func (t *Tree) Header() (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
-	return TreeFile{
-		Path:     path.Join(root, projectFilename),
-		Envelope: env,
-		Records:  []resource.ID{p.ID},
-	}, nil
+	f := TreeFile{
+		Path: path.Join(root, projectFilename), Records: []resource.ID{p.ID},
+	}
+	if f.Envelope, err = t.joinRule(&f, f.Path, p.ID, env); err != nil {
+		return TreeFile{}, err
+	}
+	return f, nil
 }
 
 // projectFile returns the file of the project with name.
@@ -361,22 +366,34 @@ func (t *Tree) write(
 			return nil, err
 		}
 		below := path.Join(at, name)
+		own, err := t.folderFile(below, in)
+		if err != nil {
+			return nil, err
+		}
 		written, err := t.write(below, f.below[in.ID], asked)
 		if err != nil {
 			return nil, err
 		}
-		if name != in.Name && len(written) > 0 {
-			env, err := imex.Folder(in.Name)
-			if err != nil {
-				return nil, err
-			}
-			files = append(files, TreeFile{
-				Path: path.Join(below, imex.FolderFilename), Envelope: env,
-			})
+		if len(own.Records) > 0 || (name != in.Name && len(written) > 0) {
+			files = append(files, own)
 		}
 		files = append(files, written...)
 	}
 	return files, nil
+}
+
+// folderFile returns the file of the folder in, at the path at. A tree needs it only
+// for a folder with a retention rule, or with another name than its path.
+func (t *Tree) folderFile(at string, in resource.Resource) (TreeFile, error) {
+	f := TreeFile{Path: path.Join(at, imex.FolderFilename)}
+	env, err := imex.Folder(in.Name)
+	if err != nil {
+		return TreeFile{}, err
+	}
+	if f.Envelope, err = t.joinRule(&f, f.Path, in.ID, env); err != nil {
+		return TreeFile{}, err
+	}
+	return f, nil
 }
 
 // writeRecords returns the files of recs, the records of the folder at the path at, and
@@ -407,13 +424,18 @@ func (t *Tree) writeRecords(
 			return nil, nil, err
 		}
 		if format.List != "" {
-			list = format.List
-			packed.Records = append(packed.Records, r.ID)
-			packed.Unnamed = append(packed.Unnamed, unnamed...)
-			if format.Part != nil {
-				if env, err = t.joinPart(&packed, r.ID, env, *format.Part); err != nil {
+			if list == "" {
+				list = format.List
+				name, err := taken.File(list, fileExtension)
+				if err != nil {
 					return nil, nil, err
 				}
+				packed.Path = path.Join(at, name)
+			}
+			packed.Records = append(packed.Records, r.ID)
+			packed.Unnamed = append(packed.Unnamed, unnamed...)
+			if env, err = t.joinAll(&packed, r.ID, env, format.Part); err != nil {
+				return nil, nil, err
 			}
 			envs = append(envs, env)
 			continue
@@ -432,15 +454,29 @@ func (t *Tree) writeRecords(
 	if len(envs) == 0 {
 		return files, taken, nil
 	}
-	name, err := taken.File(list, fileExtension)
-	if err != nil {
-		return nil, nil, err
-	}
-	packed.Path = path.Join(at, name)
+	var err error
 	if packed.Envelope, err = imex.Pack(list, envs); err != nil {
 		return nil, nil, err
 	}
 	return append(files, packed), taken, nil
+}
+
+// joinAll returns env, the entry of the record id in the list of packed, with the files
+// of its part and its retention rule in it. A nil part is for a type with none.
+func (t *Tree) joinAll(
+	packed *TreeFile,
+	id resource.ID,
+	env imex.Envelope,
+	part *imex.Part,
+) (imex.Envelope, error) {
+	at := packed.Path + "#" + env.Name
+	if part != nil {
+		var err error
+		if env, err = t.joinPart(packed, id, env, *part); err != nil {
+			return imex.Envelope{}, err
+		}
+	}
+	return t.joinRule(packed, at, id, env)
 }
 
 // joinPart returns env, the file of the record id, with the file of its part in it, and

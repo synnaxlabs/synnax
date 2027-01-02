@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -224,7 +224,8 @@ TEST(UnitReaderTest, WidensIntegers) {
     EXPECT_DOUBLE_EQ(out.series->at(0).at<double>(0), 4.7);
 }
 
-/// @brief it should leave text as it is, since it measures nothing.
+/// @brief it should leave text as it is, since it measures nothing, with the key of the
+/// reader.
 TEST(UnitReaderTest, LeavesText) {
     const auto out = read(
         {5, x::telem::Series(std::vector<std::string>{"on"})},
@@ -232,6 +233,7 @@ TEST(UnitReaderTest, LeavesText) {
         {{5, {.key = 0, .text = "V"}}}
     );
     EXPECT_EQ(out.series->at(0).strings(), (std::vector<std::string>{"on"}));
+    EXPECT_EQ(out.series->at(0).unit_key, 0);
 }
 
 /// @brief it should give a frame of a writer that names no unit as it is.

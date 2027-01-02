@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,10 +26,9 @@ import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { Problem } from "@/vis/problem";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -57,7 +56,7 @@ const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Key> 
   return ch.key;
 };
 
-const readout = (
+const createReadout = (
   ch: channel.Key,
   rest: Partial<z.input<typeof table.readoutCellConfigZ>> = {},
 ): CellInput => ({
@@ -128,8 +127,7 @@ const setup = async (
     client,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      ...value.REGISTRY,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
     },
@@ -221,15 +219,15 @@ describe("Table watch", () => {
       const s = await setup(
         place,
         {
-          fine: readout(fine),
-          silent: readout(silent),
-          silentAverage: readout(silent, { rollingAverage: 5 }),
-          old: readout(old),
-          unknown: readout(state, { enumeration }),
-          number: readout(state),
-          text: readout(text, { enumeration }),
-          gone: readout(gone),
-          empty: readout(0),
+          fine: createReadout(fine),
+          silent: createReadout(silent),
+          silentAverage: createReadout(silent, { rollingAverage: 5 }),
+          old: createReadout(old),
+          unknown: createReadout(state, { enumeration }),
+          number: createReadout(state),
+          text: createReadout(text, { enumeration }),
+          gone: createReadout(gone),
+          empty: createReadout(0),
         },
         { values: { [fine]: 1, [state]: 7, [gone]: 1 }, texts: { [text]: "Armed" } },
       );
@@ -256,10 +254,10 @@ describe("Table watch", () => {
       const s = await setup(
         place,
         {
-          nan: readout(nan, { enumeration: named.key }),
-          noEntries: readout(number, { enumeration: empty.key }),
-          open: readout(number, { enumeration: named.key }),
-          silent: readout(silent, { enumeration: empty.key }),
+          nan: createReadout(nan, { enumeration: named.key }),
+          noEntries: createReadout(number, { enumeration: empty.key }),
+          open: createReadout(number, { enumeration: named.key }),
+          silent: createReadout(silent, { enumeration: empty.key }),
         },
         { values: { [nan]: 1, [number]: 1 } },
       );
@@ -280,8 +278,10 @@ describe("Table watch", () => {
       const s = await setup(
         place,
         {
-          short: readout(ch, { stalenessTimeout: TimeSpan.minutes(1).nanoseconds }),
-          long: readout(ch),
+          short: createReadout(ch, {
+            stalenessTimeout: TimeSpan.minutes(1).nanoseconds,
+          }),
+          long: createReadout(ch),
         },
         { values: { [ch]: 1 } },
       );
@@ -297,13 +297,13 @@ describe("Table watch", () => {
       const [fine, silent] = [await createChannel(), await createChannel()];
       const s = await setup(
         place,
-        { a: readout(silent), b: readout(silent) },
+        { a: createReadout(silent), b: createReadout(silent) },
         { values: { [fine]: 1 } },
       );
       await s.expectProblems({ "No data yet": ["a", "b"] });
       const change = async (key: string, ch: channel.Key) =>
         await client.tables.dispatch(s.tableKey, [
-          table.setCell({ cell: { key, config: readout(ch) } }),
+          table.setCell({ cell: { key, config: createReadout(ch) } }),
         ]);
       await change("a", fine);
       await s.expectProblems({ "No data yet": ["b"] });
@@ -321,14 +321,18 @@ describe("Table watch", () => {
       const style = { textStyle: { type: "named" as const, key } };
       const s = await setup(
         place,
-        { fine: readout(fine, style), a: readout(silent, style), b: readout(silent) },
+        {
+          fine: createReadout(fine, style),
+          a: createReadout(silent, style),
+          b: createReadout(silent),
+        },
         { values: { [fine]: 1 } },
       );
       await s.expectProblems({ "No data yet": ["a", "b"] });
       s.seen.length = 0;
       await client.tables.dispatch(s.tableKey, [
-        table.setCell({ cell: { key: "a", config: readout(silent) } }),
-        table.setCell({ cell: { key: "b", config: readout(silent, style) } }),
+        table.setCell({ cell: { key: "a", config: createReadout(silent) } }),
+        table.setCell({ cell: { key: "b", config: createReadout(silent, style) } }),
       ]);
       await settle();
       expect(s.seen).toEqual([]);
@@ -338,7 +342,7 @@ describe("Table watch", () => {
       const [a, b] = [await createChannel(), await createChannel()];
       const s = await setup(
         place,
-        { a: readout(a), b: readout(b) },
+        { a: createReadout(a), b: createReadout(b) },
         { values: { [a]: 1, [b]: 1 } },
       );
       await s.show({ status: connection.DEFAULT_STATUS });
@@ -351,7 +355,10 @@ describe("Table watch", () => {
 
     it("should count again after an edit", async () => {
       const silent = await createChannel();
-      const s = await setup(place, { a: readout(silent), b: readout(silent) });
+      const s = await setup(place, {
+        a: createReadout(silent),
+        b: createReadout(silent),
+      });
       const lost = { "No data yet": ["a", "b"] };
       await s.expectProblems(lost);
       await s.show({ editable: true });
@@ -365,7 +372,7 @@ describe("Table watch", () => {
     const [fine, silent] = [await createChannel(), await createChannel()];
     const s = await setup(
       "view",
-      { fine: readout(fine), a: readout(silent), b: readout(silent) },
+      { fine: createReadout(fine), a: createReadout(silent), b: createReadout(silent) },
       { values: { [fine]: 1 } },
     );
     await s.expectProblems({ "No data yet": ["a", "b"] });
@@ -383,7 +390,7 @@ describe("Table watch", () => {
     const merged = Array.from({ length: 20 }, (_, i) => `m${i}`);
     const configs = merged.map((key, i): [string, CellInput] => [
       key,
-      i === 0 ? readout(silent) : { variant: "text" },
+      i === 0 ? createReadout(silent) : { variant: "text" },
     ]);
     const s = await setup("view", Object.fromEntries(configs), { merged });
     await s.expectProblems({ "No data yet": ["m0"] });
@@ -406,7 +413,7 @@ describe("Table watch", () => {
     onTestFinished(async () => await writer.close());
     const s = await setup(
       "view",
-      { valve: readout(ch, { enumeration }) },
+      { valve: createReadout(ch, { enumeration }) },
       { streams: true },
     );
     const text = () => document.getElementById("valve")?.textContent;

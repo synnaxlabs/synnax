@@ -1587,6 +1587,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.Secret,
 		l.Certificate,
 		l.Panel,
+		l.Retention,
 	} {
 		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
 			return nil, err
@@ -2050,6 +2051,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Bundle, err = bundle.NewService(bundle.Config{
+		Retention:   l.Retention,
 		Resource:    l.Resource,
 		Project:     l.Project,
 		Group:       l.Group,
@@ -2112,6 +2114,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			),
 			structArcMigration,
 			dashedArcMigration,
+			newCastMigration(l.Arc),
 			moduleClashMigration,
 			arcTextMigration,
 			newRenameReport(l.Resource, l.Status),
@@ -2421,19 +2424,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Applier, err = session.NewApplier(session.ApplierConfig{
-		ImEx:        l.ImEx,
-		Channel:     l.Channel,
-		Calculation: l.Calculation,
-		Resource:    l.Resource,
-		Project:     l.Project,
-		Group:       l.Group,
-		Arc:         l.Arc,
-		Task:        l.Task,
-		ChannelTree: l.Tree,
-		Impact:      l.Impact,
-		Commit:      l.Commit,
-		Rack:        l.Rack,
-		Status:      l.Status,
+		ImEx:             l.ImEx,
+		Retention:        l.Retention,
+		Channel:          l.Channel,
+		Calculation:      l.Calculation,
+		Resource:         l.Resource,
+		Project:          l.Project,
+		Group:            l.Group,
+		Arc:              l.Arc,
+		Task:             l.Task,
+		RetentionRuntime: l.RetentionRuntime,
+		ChannelTree:      l.Tree,
+		Impact:           l.Impact,
+		Commit:           l.Commit,
+		Rack:             l.Rack,
+		Status:           l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -2762,6 +2767,24 @@ func certificateDeleter(svc *certificate.Service, db *gorp.DB) impact.Deleter {
 // links of the store say.
 func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
 	return lo.MapValues(map[resource.Type]deleteRecords{
+		resource.TypeCANBus:          deleteThrough(l.CAN.Buses.NewWriter),
+		resource.TypeEtherCATMaster:  deleteThrough(l.EtherCAT.Masters.NewWriter),
+		resource.TypeEtherCATSlave:   deleteThrough(l.EtherCAT.Slaves.NewWriter),
+		resource.TypeHTTPServer:      deleteThrough(l.HTTP.Servers.NewWriter),
+		resource.TypeKafkaCluster:    deleteThrough(l.Kafka.Clusters.NewWriter),
+		resource.TypeLabjackDevice:   deleteThrough(l.LabJack.Devices.NewWriter),
+		resource.TypeLogixController: deleteThrough(l.Logix.Controllers.NewWriter),
+		resource.TypeModbusServer:    deleteThrough(l.Modbus.Servers.NewWriter),
+		resource.TypeMqttBroker:      deleteThrough(l.MQTT.Brokers.NewWriter),
+		resource.TypeNIChassis:       deleteThrough(l.NI.Chassis.NewWriter),
+		resource.TypeNIDevice:        deleteThrough(l.NI.Devices.NewWriter),
+		resource.TypeOPCUAServer:     deleteThrough(l.OPCUA.Servers.NewWriter),
+		resource.TypeRTSPCamera:      deleteThrough(l.RTSP.Cameras.NewWriter),
+		resource.TypeSerialPort:      deleteThrough(l.Serial.Ports.NewWriter),
+		resource.TypeSiftEnvironment: deleteThrough(l.Sift.Environments.NewWriter),
+		resource.TypeTCPServer:       deleteThrough(l.TCP.Servers.NewWriter),
+		resource.TypeUDPSocket:       deleteThrough(l.UDP.Sockets.NewWriter),
+		resource.TypeWebsocketServer: deleteThrough(l.WebSocket.Servers.NewWriter),
 		resource.TypeColor:           deleteThrough(l.Color.NewWriter),
 		resource.TypeEnumeration:     deleteThrough(l.Enumeration.NewWriter),
 		resource.TypeICD:             deleteThrough(l.ICD.NewWriter),

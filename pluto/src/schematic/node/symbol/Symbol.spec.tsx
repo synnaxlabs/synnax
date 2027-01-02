@@ -32,15 +32,15 @@ import { click, createControl, SELF } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { Mode } from "@/vis/diagram/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 // A node with a command channel mounts the control icon, and a valve with a state
 // channel mounts its readout.
 const REGISTRY = {
   ...symbolNode.REGISTRY,
-  ...value.REGISTRY,
+  ...readout.REGISTRY,
 };
 
 const LocalWrapper = createSynnaxWrapper({

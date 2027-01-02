@@ -29,12 +29,11 @@ import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { input } from "@/vis/input/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 const COMMAND = 11;
 const STATE = 12;
@@ -63,9 +62,8 @@ const setup = async (
       ...input.REGISTRY,
       ...setpoint.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
       ...symbolNode.REGISTRY,
-      ...value.REGISTRY,
       ...control.registry,
     },
     telemFactories: [factory],

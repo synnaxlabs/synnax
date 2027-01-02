@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,13 +44,16 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => (
   <Task.Views.TreeGroupItem {...props} label={props.itemKey} />
 );
 
+/** The arguments of the read that the "Read fields" button starts. */
+const reading: { fields: icd.FieldKey[]; time?: icd.FieldKey } = { fields: [] };
+
 const Sources: FC = () => {
   const entries = PForm.useFieldValue(path.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => ICD.Tree.initialExpanded(entries));
   const made = useRef(new Set<string>());
   const treeRef = useRef<HTMLDivElement>(null);
-  const { tree, handleSelect, contextMenu, renderItem, setNewMessage } =
+  const { tree, handleSelect, contextMenu, renderItem, setNewMessage, readFields } =
     ICD.Tree.use<mqtt.ReadEntry>({
       sources: path.config.entries,
       sourceOf: (e) => (e.type === "plain" ? e : null),
@@ -87,6 +90,12 @@ const Sources: FC = () => {
           Create {format} message
         </button>
       ))}
+      <button
+        type="button"
+        onClick={() => readFields(entries[0].key, 0, reading.fields, reading.time)}
+      >
+        Read fields
+      </button>
     </>
   );
 };
@@ -782,6 +791,71 @@ describe("ICD.Tree.use", () => {
           { name: "Message", payload: { format: "binary", fields: [] } },
         ]),
       );
+    });
+  });
+
+  describe("readFields", () => {
+    const client = createTestClient();
+
+    it("should drop the binding to no channel of the old time field", async () => {
+      const [clock, stamp] = ["clock", "stamp"].map((name) =>
+        icd.jsonFieldZ.parse({
+          name,
+          pointer: `/${name}`,
+          type: "timestamp",
+          timeFormat: "unix_ms",
+        }),
+      );
+      const flow = icd.jsonFieldZ.parse({
+        name: "flow",
+        pointer: "/flow",
+        type: "float",
+      });
+      const message: icd.Message = {
+        key: uuid.create(),
+        name: "Status",
+        payload: { format: "json", fields: [clock, stamp, flow] },
+        replies: [],
+      };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [message],
+      });
+      // A read that binds only its time field binds it to no channel.
+      const config = mqtt.readConfigZ.parse({
+        entries: [
+          {
+            type: "plain",
+            key: "s0",
+            topic: "plant/oven",
+            icd: ic.key,
+            messages: [
+              {
+                message: message.key,
+                time: clock.key,
+                bindings: [{ field: clock.key }],
+              },
+            ],
+          },
+        ],
+      });
+      const { key } = await client.tasks.create({
+        name: uniqueName("tsk"),
+        type: "mqtt_read",
+        config,
+      });
+      await renderTaskFormTab(Renderer, { client, taskKey: key });
+      reading.fields = [flow.key];
+      reading.time = stamp.key;
+      fireEvent.click(await screen.findByRole("button", { name: "Read fields" }));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({ key, schemas });
+        const [read] = config.entries.flatMap((e) =>
+          e.type === "plain" ? e.messages : [],
+        );
+        expect(read.time).toEqual(stamp.key);
+        expect(read.bindings.map(({ field }) => field)).toEqual([flow.key]);
+      });
     });
   });
 });

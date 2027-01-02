@@ -87,65 +87,19 @@ export interface EntryZ extends EntryZSchema {}
 /** Entry is one record that a change touches. */
 export const entryZ: EntryZ = entryZSchema;
 export interface Entry extends z.infer<typeof entryZ> {}
-const unitLineZSchema = z.object({
-  /**
-   * path is the path of the record from the folder of the unit. That of a record in a
-   * file with a list ends with "#" and the name of the record. That of a folder of
-   * records is the path of the folder.
-   */
-  path: z.string(),
-  /** type is the type of the record, or of the folder. */
+const unmatchedLinkZSchema = z.object({
+  /** field is the path of the link in the record, with its segments joined by a dot. */
+  field: z.string(),
+  /** type is the type of the record that the link names. */
   type: resource.typeZ,
-  /** change is what the files ask for. */
-  change: unitChangeZ,
-  /** side is where the record changed. */
-  side: unitSideZ,
-  /** record is the record that changes. Absent for a new one. */
-  record: resource.idZ.optional(),
-  /** from is the path that the record has now, for a rename. */
-  from: z.string().optional(),
-  /** before is the file of the record now. Absent for a new one. */
-  before: z.string().optional(),
-  /**
-   * beforeText is the text beside the file of the record now, such as the source of an
-   * Arc.
-   */
-  beforeText: z.string().optional(),
-  /** after is the file of the record after the apply. Absent for a delete. */
-  after: z.string().optional(),
-  /** afterText is the text beside the file of the record after the apply. */
-  afterText: z.string().optional(),
-  /**
-   * fits are the paths of the records with no file that the file is most likely a
-   * rename of, when the plan cannot tell. A pick can name one of them.
-   */
-  fits: z
-    .string()
-    .array()
-    .default(() => []),
-  /**
-   * racks are the racks that a person can pick for a new record that needs one, when
-   * more than one fits.
-   */
-  racks: rack.keyZ.array().default(() => []),
-  /**
-   * choice is what the apply does: the pick, or else the default. Absent when a person
-   * must pick, and then the apply fails: one of racks, or the delete of a channel with
-   * recorded data.
-   */
-  choice: unitChoiceZ.optional(),
-  /**
-   * running reports whether the record is a task that runs now, or an Arc whose task
-   * does. The apply does not deploy a changed task, so it goes on with its old config.
-   * The apply stops a task before it deletes it.
-   */
-  running: z.boolean(),
+  /** name is the name of that record in the file. */
+  name: z.string(),
 });
-type UnitLineZSchema = typeof unitLineZSchema;
-export interface UnitLineZ extends UnitLineZSchema {}
-/** UnitLine is one difference between the files of a unit and the Core. */
-export const unitLineZ: UnitLineZ = unitLineZSchema;
-export interface UnitLine extends z.infer<typeof unitLineZ> {}
+type UnmatchedLinkZSchema = typeof unmatchedLinkZSchema;
+export interface UnmatchedLinkZ extends UnmatchedLinkZSchema {}
+/** UnmatchedLink is a link of a file to a record that the Core does not have. */
+export const unmatchedLinkZ: UnmatchedLinkZ = unmatchedLinkZSchema;
+export interface UnmatchedLink extends z.infer<typeof unmatchedLinkZ> {}
 const unitPickZSchema = z.object({
   /**
    * path is the path of the lines that the pick is for. A plan refuses a path that no
@@ -469,6 +423,77 @@ export interface PlanZ extends PlanZSchema {}
 /** Plan is every record that a change touches, with the picks for each. */
 export const planZ: PlanZ = planZSchema;
 export interface Plan extends z.infer<typeof planZ> {}
+const unitLineZSchema = z.object({
+  /**
+   * path is the path of the record from the folder of the unit. That of a record in a
+   * file with a list ends with "#" and the name of the record. That of a folder of
+   * records is the path of the folder.
+   */
+  path: z.string(),
+  /** type is the type of the record, or of the folder. */
+  type: resource.typeZ,
+  /** change is what the files ask for. */
+  change: unitChangeZ,
+  /** side is where the record changed. */
+  side: unitSideZ,
+  /** record is the record that changes. Absent for a new one. */
+  record: resource.idZ.optional(),
+  /** from is the path that the record has now, for a rename. */
+  from: z.string().optional(),
+  /** before is the file of the record now. Absent for a new one. */
+  before: z.string().optional(),
+  /**
+   * beforeText is the text beside the file of the record now, such as the source of an
+   * Arc.
+   */
+  beforeText: z.string().optional(),
+  /** after is the file of the record after the apply. Absent for a delete. */
+  after: z.string().optional(),
+  /** afterText is the text beside the file of the record after the apply. */
+  afterText: z.string().optional(),
+  /**
+   * fits are the paths of the records with no file that the file is most likely a
+   * rename of, when the plan cannot tell. A pick can name one of them.
+   */
+  fits: z
+    .string()
+    .array()
+    .default(() => []),
+  /**
+   * racks are the racks that a person can pick for a new record that needs one, when
+   * more than one fits.
+   */
+  racks: rack.keyZ.array().default(() => []),
+  /**
+   * unmatched are the secrets and the certificates that the file of a device names and
+   * that the Core does not have. An apply does not set such a link: a new device has
+   * none, and a stored device keeps the one that it has, if any.
+   */
+  unmatched: unmatchedLinkZ.array().default(() => []),
+  /**
+   * choice is what the apply does: the pick, or else the default. Absent when a person
+   * must pick, and then the apply fails: one of racks, the delete of a channel with
+   * recorded data, or a line with shortened above zero.
+   */
+  choice: unitChoiceZ.optional(),
+  /**
+   * shortened is how many channels with recorded data the Core keeps for less time
+   * because of the line, such as a shorter retention rule. Above zero, a person must
+   * pick.
+   */
+  shortened: z.uint32(),
+  /**
+   * running reports whether the record is a task that runs now, or an Arc whose task
+   * does. The apply does not deploy a changed task, so it goes on with its old config.
+   * The apply stops a task before it deletes it.
+   */
+  running: z.boolean(),
+});
+type UnitLineZSchema = typeof unitLineZSchema;
+export interface UnitLineZ extends UnitLineZSchema {}
+/** UnitLine is one difference between the files of a unit and the Core. */
+export const unitLineZ: UnitLineZ = unitLineZSchema;
+export interface UnitLine extends z.infer<typeof unitLineZ> {}
 const unitPlanParamsZSchema = z.object({
   /** path is the folder of the unit in the tree, or empty for the Global tier. */
   path: z.string(),
@@ -534,34 +559,6 @@ export interface ApplyRequestZ extends ApplyRequestZSchema {}
 /** ApplyRequest carries out a change with the caller's picks. */
 export const applyRequestZ: ApplyRequestZ = applyRequestZSchema;
 export interface ApplyRequest extends z.infer<typeof applyRequestZ> {}
-const unitPlanZSchema = z.object({
-  /**
-   * project is the project that the unit is. Absent for the Global tier, and for a
-   * project that the apply makes.
-   */
-  project: project.keyZ.optional(),
-  /**
-   * lines are the differences between the files and the Core, sorted by path. A file
-   * that the Core holds with the same contents has no line, and neither does a record
-   * with no file.
-   */
-  lines: unitLineZ.array().default(() => []),
-  /** holders is the plan of the deletes, with the records that hold them. */
-  holders: planZ,
-  /**
-   * token is the hex form of a hash of the plan, the files, and the picks. Apply
-   * refuses a token that no longer matches.
-   */
-  token: z.string(),
-});
-type UnitPlanZSchema = typeof unitPlanZSchema;
-export interface UnitPlanZ extends UnitPlanZSchema {}
-/**
- * UnitPlan is what the apply of the files of one unit does. A unit is one project, or
- * the Global tier.
- */
-export const unitPlanZ: UnitPlanZ = unitPlanZSchema;
-export interface UnitPlan extends z.infer<typeof unitPlanZ> {}
 
 const deleteResponseZSchema = z.object({
   type: z.literal("delete"),
@@ -720,6 +717,34 @@ export const RESPONSE_SCHEMAS: {
   move_to_tier: moveToTierResponseZ,
   import: importResponseZ,
 };
+const unitPlanZSchema = z.object({
+  /**
+   * project is the project that the unit is. Absent for the Global tier, and for a
+   * project that the apply makes.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * lines are the differences between the files and the Core, sorted by path. A file
+   * that the Core holds with the same contents has no line, and neither does a record
+   * with no file.
+   */
+  lines: unitLineZ.array().default(() => []),
+  /** holders is the plan of the deletes, with the records that hold them. */
+  holders: planZ,
+  /**
+   * token is the hex form of a hash of the plan, the files, and the picks. Apply
+   * refuses a token that no longer matches.
+   */
+  token: z.string(),
+});
+type UnitPlanZSchema = typeof unitPlanZSchema;
+export interface UnitPlanZ extends UnitPlanZSchema {}
+/**
+ * UnitPlan is what the apply of the files of one unit does. A unit is one project, or
+ * the Global tier.
+ */
+export const unitPlanZ: UnitPlanZ = unitPlanZSchema;
+export interface UnitPlan extends z.infer<typeof unitPlanZ> {}
 
 const unitApplyParamsZSchema = unitPlanParamsZ.extend({
   token: z.string().default(""),

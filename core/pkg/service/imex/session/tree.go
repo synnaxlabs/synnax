@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -41,6 +42,9 @@ func readTree(
 	env, err := identify(registry, env, opts.Filename)
 	if err != nil {
 		return imex.Envelope{}, nil, err
+	}
+	if env.Name == "" {
+		return imex.Envelope{}, nil, validate.PathedError(validate.ErrRequired, "name")
 	}
 	lifted, err := newLifter(ctx, registry).lift(env, f.Text, f.Beside)
 	if err != nil {
@@ -75,6 +79,7 @@ func readTree(
 		recs,
 		id,
 		env,
+		nil,
 	); err != nil {
 		return imex.Envelope{}, nil, err
 	}
@@ -93,6 +98,7 @@ func keepLeftOut(
 	recs *records,
 	id resource.ID,
 	env imex.Envelope,
+	left set.Set[string],
 ) (imex.Envelope, error) {
 	stored, err := exportFor(ctx, registry, snap, id, env)
 	if err != nil {
@@ -109,6 +115,9 @@ func keepLeftOut(
 		l imex.Link,
 		key string,
 	) (bool, error) {
+		if left.Contains(l.Path) {
+			return true, nil
+		}
 		name, err := recs.nameOf(l, key)
 		if err != nil {
 			return false, err
@@ -186,7 +195,7 @@ func resolveLinks(
 	env imex.Envelope,
 	links []imex.Link,
 	recs *records,
-	leave func(l imex.Link, at []string, name imex.Name) bool,
+	leave func(l imex.Link, at []string, name imex.Name) (bool, error),
 ) (imex.Envelope, error) {
 	wrong := make([]error, 0, len(links)+1)
 	env, err := env.MapLinks(links, func(
@@ -199,8 +208,10 @@ func resolveLinks(
 		}
 		id, err := recs.resolve(l, name)
 		if errors.Is(err, validate.ErrValidation) {
-			if leave != nil && leave(l, at, name) {
-				return imex.Name{}, false, nil
+			if leave != nil {
+				if left, err := leave(l, at, name); left || err != nil {
+					return imex.Name{}, false, err
+				}
 			}
 			wrong = append(wrong, validate.PathedError(err, at...))
 			return name, true, nil

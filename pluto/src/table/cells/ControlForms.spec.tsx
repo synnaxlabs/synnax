@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -80,6 +80,19 @@ describe("control cell forms", () => {
     ["select", ["Color"]],
   ])("should show how a %s looks on the style tab", (variant, expected) => {
     expect(renderCellForm({ variant }, "style").labels()).toEqual(expected);
+  });
+
+  it("should show the units of a select whose channel has a unit", async () => {
+    const { key: commandChannel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      unit: "psi",
+    });
+    const { labels } = renderCellForm({ variant: "select", commandChannel });
+    await waitFor(() =>
+      expect(labels().slice(0, 3)).toEqual(["Channel", "Enumeration", "Units"]),
+    );
   });
 
   it("should offer no delay for a momentary button, which acts while it is held", () => {

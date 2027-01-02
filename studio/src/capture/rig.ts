@@ -122,6 +122,12 @@ export const CREDENTIALS = { username: "synnax", password: "synnax-test-password
 const DEV_PORT_KEY = "synnax-dev-connection-port";
 
 /**
+ * Title of the page that a Core built without the Console serves. Mirrors
+ * core/pkg/console/fallback.html.
+ */
+const NO_CONSOLE_TITLE = "Synnax Core";
+
+/**
  * Stands in for the Synnax Desktop shell, which tells a Desktop build of the Console
  * how to reach its embedded Core. It answers that the Core at `connection` runs, the
  * API key and diagnostics commands with sample values, and records every other command
@@ -321,8 +327,9 @@ const workerClock = (origin: number): string => `(() => {
 })()`;
 
 /**
- * Lets a still wait for animation frames in a worker that draws. The wait asks for the
- * frames itself, because the Aether worker asks for none while it has nothing to draw.
+ * Lets a screenshot wait for animation frames in a worker that draws. The wait asks for
+ * the frames itself, because the Aether worker asks for none while it has nothing to
+ * draw.
  */
 const WORKER_FRAMES = `(() => {
   const raf = globalThis.requestAnimationFrame?.bind(globalThis);
@@ -368,6 +375,8 @@ export class CaptureSession {
   private readonly tracks: Record<string, number[]> = {};
   private readonly stills: Record<string, Record<string, Rect>> = {};
   private frame = 0;
+  /** Settles when the last frame is on disk. */
+  private written: Promise<void> = Promise.resolve();
   /** When the last tick ended, in real time. */
   private tickedAt = 0;
   private appMs = 0;
@@ -431,6 +440,8 @@ export class CaptureSession {
       args: [
         "--force-color-profile=srgb",
         "--hide-scrollbars",
+        // Without this, each screenshot waits for the next refresh of the screen.
+        "--disable-frame-rate-limit",
         // ignoreHTTPSErrors does not reach WebSocket TLS.
         ...(opts.insecure ? ["--ignore-certificate-errors"] : []),
       ],
@@ -472,7 +483,10 @@ export class CaptureSession {
           opts.os,
         ),
       );
-    const hideRules = [
+    const rules = [
+      // The theme halves this width at a pixel ratio of 2. The scale of a capture draws
+      // a 0.5 px shadow as it is but a 0.5 px border at 1 px, so edges would not match.
+      ":root { --pluto-border-width: 1px !important; }",
       // The renderer blinks the caret on wall time, ~6x fast against the stepped
       // virtual clock; a solid caret reads normally at any rate.
       "* { caret-animation: manual !important; }",
@@ -483,11 +497,26 @@ export class CaptureSession {
     ];
     await page.addInitScript(`document.addEventListener("DOMContentLoaded", () => {
         const style = document.createElement("style");
-        style.textContent = ${JSON.stringify(hideRules.join("\n"))};
+        style.textContent = ${JSON.stringify(rules.join("\n"))};
         document.head.appendChild(style);
       });`);
     await page.goto(opts.url, { timeout: 30_000 });
+    if ((await page.title()) === NO_CONSOLE_TITLE) {
+      await browser.close();
+      throw new Error(
+        `the Core at ${opts.url} was built without the Console: build both as ` +
+          "studio/README.md says, or pass --url with the address of a dev server",
+      );
+    }
     const cdp = await context.newCDPSession(page);
+    // A screenshot uses the scale of its own session, and this one does not know the
+    // scale that the context set. Without this, frames come at the screen's scale.
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: opts.width,
+      height: opts.height,
+      deviceScaleFactor: opts.dsf,
+      mobile: false,
+    });
     await mkdir(path.join(opts.outDir, "frames"), { recursive: true });
     const session = new CaptureSession(browser, page, cdp, opts, origin, workers);
     if (opts.desktop) await session.awaitDesktop();
@@ -612,7 +641,15 @@ export class CaptureSession {
     for (const [track, sample] of this.samplers) this.tracks[track].push(sample());
     if (data != null) {
       const name = String(this.frame).padStart(6, "0");
-      await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+      // The next frame draws during this write, because a slow disk takes nearly as
+      // long to save a frame as the browser takes to draw one.
+      await this.written;
+      this.written = writeFile(
+        path.join(this.opts.outDir, "frames", `${name}.png`),
+        data,
+      );
+      // The next frame and finish await the write, so a failure still throws there.
+      this.written.catch(() => undefined);
     }
     this.frame++;
   }
@@ -623,22 +660,13 @@ export class CaptureSession {
     optimizeForSpeed: boolean,
     quality?: number,
   ): Promise<Buffer> {
-    // A plain surface capture returns CSS-pixel resolution even when the context
-    // emulates a higher device scale factor; the clip's scale forces rendering at
-    // full device resolution (width*dsf x height*dsf).
+    await this.drawn();
     const { data } = await this.cdp.send("Page.captureScreenshot", {
       format,
       quality,
       fromSurface: true,
       optimizeForSpeed,
       captureBeyondViewport: false,
-      clip: {
-        x: 0,
-        y: 0,
-        width: this.opts.width,
-        height: this.opts.height,
-        scale: this.opts.dsf,
-      },
     });
     return Buffer.from(data, "base64");
   }
@@ -676,7 +704,6 @@ export class CaptureSession {
       };
     }
     this.stills[name] = boxes;
-    await this.drawn();
     const dir = path.join(this.opts.outDir, "stills");
     await mkdir(dir, { recursive: true });
     await writeFile(
@@ -690,7 +717,10 @@ export class CaptureSession {
     );
   }
 
-  /** drawn waits two animation frames in every worker that draws. */
+  /**
+   * drawn waits two animation frames in every worker that draws. One is not enough when
+   * the browser draws in software: the screenshot can still show the frame before.
+   */
   private async drawn(): Promise<void> {
     await this.inWorkers("globalThis.__studioFrames?.(2)");
   }
@@ -1088,9 +1118,7 @@ export class CaptureSession {
       if (await met()) return;
       await this.tick();
     }
-    const shot = path.join(this.opts.outDir, "waitfor-timeout.png");
-    await this.page.screenshot({ path: shot }).catch(() => {});
-    throw new Error(`timed out waiting for ${String(target)}; state in ${shot}`);
+    throw new Error(`timed out waiting for ${String(target)}`);
   }
 
   /** waitForHidden polls until the locator disappears, advancing virtual time. */
@@ -1099,11 +1127,17 @@ export class CaptureSession {
       if (!(await locator.isVisible().catch(() => false))) return;
       await this.tick();
     }
-    const shot = path.join(this.opts.outDir, "waitfor-timeout.png");
-    await this.page.screenshot({ path: shot }).catch(() => {});
-    throw new Error(
-      `timed out waiting for ${String(locator)} to hide; state in ${shot}`,
-    );
+    throw new Error(`timed out waiting for ${String(locator)} to hide`);
+  }
+
+  /**
+   * saveScreen writes what the page shows now to <outDir>/<name>.png, and its elements
+   * to <name>.html.
+   */
+  async saveScreen(name: string): Promise<void> {
+    const file = path.join(this.opts.outDir, name);
+    await this.page.screenshot({ path: `${file}.png` });
+    await writeFile(`${file}.html`, await this.page.content());
   }
 
   /** finish writes the timeline and closes the browser, returning the timeline. */
@@ -1134,6 +1168,7 @@ export class CaptureSession {
       ? await this.page.evaluate(() => (window as any).__studioDesktop.unanswered)
       : [];
     await this.browser.close();
+    await this.written;
     if (unanswered.length > 0)
       throw new Error(
         `the Console asked the Desktop shell for ${unanswered.join(", ")}, which ` +
