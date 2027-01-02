@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -323,13 +324,16 @@ var _ = Describe("Tree of channels", func() {
 						})
 				}
 				files := exported(ctx, on, owner.Key)
-				var links []session.KeyLink
+				links := make([]session.KeyLink, 0, len(resets))
 				for name, reset := range resets {
 					at := "projects/stand_4/channels/" + name + "/channels.json"
 					byPath := fmt.Sprintf("%q", "Site."+name+"_reset")
 					Expect(files).To(HaveKeyWithValue(at, ContainSubstring(byPath)))
 					files[at] = strings.Replace(
-						files[at], byPath, fmt.Sprint(uint32(reset.Key())), 1,
+						files[at],
+						byPath,
+						strconv.FormatUint(uint64(reset.Key()), 10),
+						1,
 					)
 					links = append(links, session.KeyLink{
 						File: at, Key: reset.Key(), Path: "Site." + name + "_reset",
