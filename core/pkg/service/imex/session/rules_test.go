@@ -12,6 +12,7 @@ package session_test
 import (
 	"encoding/json/v2"
 	"maps"
+	"path"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -775,17 +776,91 @@ var _ = Describe("Retention rules", func() {
 				}))
 			})
 
-			It("Should have no line for a folder that the files leave out", func(
+			It("Should delete the rule with a folder that the files leave out", func(
 				ctx SpecContext,
 			) {
 				delete(unit.Files, siteFile)
 				delete(unit.Files, channelFile)
-				Expect(MustSucceed(plan(ctx, unit)).Lines).To(BeEmpty())
+				Expect(linePaths(MustSucceed(apply(ctx, unit)))).
+					To(HaveExactElements("channels/site"))
+				Expect(kept(ctx, c)).To(BeEmpty())
 			})
 
 			It("Should not export the folder", func(ctx SpecContext) {
 				Expect(filesOf(ctx, c, &p.Key)).ToNot(HaveKey(siteFile))
 			})
+		})
+
+		DescribeTable("Should change the rule of an empty folder in its place",
+			func(ctx SpecContext, global bool, at string) {
+				var (
+					owner  *project.Key
+					folder group.Group
+				)
+				if global {
+					folder = c.createGroup(ctx, group.Group{
+						Name: "lab", Scope: resource.TypeChannel,
+					})
+				} else {
+					owner, folder = &p.Key, createFolder(ctx, "lab", site.ResourceID())
+				}
+				feed := c.createChannel(
+					ctx, "feed_pt", telem.Float32T, folder, owner, nil,
+				)
+				createRule(ctx, new(folder.ResourceID()), days(30))
+				unit := applied(ctx, owner)
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Channel.NewWriter(tx).Delete(ctx, feed.Key(), false)
+				})
+				file := path.Join(unit.Path, at, "folder.json")
+				setRule(unit.Files, file, rule("60d"))
+				res := MustSucceed(apply(
+					ctx,
+					unit,
+					pick(at+"/channels.json#feed_pt", impact.UnitChoiceApply),
+				))
+				Expect(line(res, at+"/folder.json:retention").Change).
+					To(Equal(impact.UnitChangeUpdate))
+				Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+					folder.ResourceID(): "60d",
+				}))
+			},
+			Entry("in a folder with channels", false, "channels/site/lab"),
+			Entry("of the global records", true, "channels/lab"),
+		)
+
+		It("Should ignore the rule of an empty folder in another project", func(
+			ctx SpecContext,
+		) {
+			other := c.createProject(ctx, "Stand 4")
+			same := createFolder(ctx, "site", other.ResourceID())
+			createRule(ctx, new(same.ResourceID()), days(90))
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("60d"))
+			Expect(line(MustSucceed(apply(ctx, unit)), siteRule).Change).
+				To(Equal(impact.UnitChangeCreate))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+				same.ResourceID(): "90d", site.ResourceID(): "60d",
+			}))
+		})
+
+		It("Should change the rule of a folder beside an empty one", func(
+			ctx SpecContext,
+		) {
+			// Both names are one path on a disk that ignores case.
+			empty := createFolder(ctx, "Pumps", p.ResourceID())
+			createRule(ctx, new(empty.ResourceID()), days(90))
+			pumps := createFolder(ctx, "pumps", p.ResourceID())
+			c.createChannel(ctx, "feed_pt", telem.Float32T, pumps, &p.Key, nil)
+			createRule(ctx, new(pumps.ResourceID()), days(30))
+			unit := applied(ctx, &p.Key)
+			const at = "channels/pumps/folder.json"
+			setRule(unit.Files, standFolder+"/"+at, rule("60d"))
+			res := MustSucceed(apply(ctx, unit))
+			Expect(linePaths(res)).To(HaveExactElements(at + ":retention"))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+				empty.ResourceID(): "90d", pumps.ResourceID(): "60d",
+			}))
 		})
 
 		It("Should refuse a pick for a rule that no tree has", func(ctx SpecContext) {
