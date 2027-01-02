@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -76,12 +76,14 @@ Master struct {
             is the network interface the master drives, such as eth0 or igh:0.
         """
         @filter
+        @go imex      omit
         @go validate  pattern "^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$" "Interface must be a network interface name, such as eth0, or igh: and a master index"
         @index lookup
         @patch
     }
     network_name string = "" {
         @doc value "is the name of the network that the user knows, such as Ethernet 2."
+        @go imex   omit
         @patch
     }
     slaves       uuid[] = [] {
@@ -89,6 +91,7 @@ Master struct {
             are the keys of the slaves on the bus, in bus order. A slave's position is
             its index.
         """
+        @go imex   omit
         @patch
     }
     status       Status?       {
@@ -137,6 +140,7 @@ Master struct {
     @create
     @doc value     "is an EtherCAT master: one network interface and the bus behind it."
     @go entry      "ethercat_master"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ethercat_master"

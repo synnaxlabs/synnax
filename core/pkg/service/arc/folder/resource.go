@@ -22,7 +22,8 @@ func ResourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeArcFolder, Key: key.String()}
 }
 
-func keyFromResourceID(id resource.ID) (Key, error) {
+// KeyFromResourceID returns the folder key in id, or a validation error.
+func KeyFromResourceID(id resource.ID) (Key, error) {
 	if id.Type != resource.TypeArcFolder {
 		return uuid.Nil(), errors.Wrapf(
 			validate.ErrValidation, "must be an Arc folder, got %q", id.Type,

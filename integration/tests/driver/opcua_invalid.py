@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -61,11 +61,9 @@ class OPCUAInvalidConfig(SimulatorCase):
             self._float_channel("opcua_inv_dev_ch"),
             device=uuid4(),
         )
-        message = assert_create_refused(self.client, task, "a nonexistent server")
-        assert "config.device" in message and "does not exist" in message, (
-            f"Refusal should name the server field, got {message!r}"
+        assert_create_refused(
+            self, task, "a nonexistent server", "config.device", "does not exist"
         )
-        self.log(f"  Correctly refused (a nonexistent server): {message}")
 
     def test_no_enabled_channels(self) -> None:
         """Configure a read task with all channels disabled."""
@@ -87,20 +85,16 @@ class OPCUAInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        message = assert_create_refused(self.client, task, "invalid rates")
-        assert "stream_rate: must be less than or equal to" in message, (
-            f"Refusal should name the stream rate, got {message!r}"
+        assert_create_refused(
+            self, task, "invalid rates", "stream_rate: must be less than or equal to"
         )
-        self.log(f"  Correctly refused (invalid rates): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. The Core
         refuses the task with a validation error."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("OPCUA Invalid Channel Key Test", 999999999)
-        message = assert_create_refused(self.client, task, "a nonexistent channel key")
-        assert "999999999" in message, f"Refusal should name the channel, got {message}"
-        self.log(f"  Correctly refused (a nonexistent channel key): {message}")
+        assert_create_refused(self, task, "a nonexistent channel key", "999999999")
 
     def test_invalid_node_id(self) -> None:
         """Start a read task with a node ID that doesn't exist on the server."""

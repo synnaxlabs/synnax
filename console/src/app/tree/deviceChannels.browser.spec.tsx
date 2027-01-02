@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   newStoredChannel,
+  RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
@@ -55,6 +56,7 @@ import {
 } from "@/testutil";
 
 const client = createTestClient();
+const roles = new RoleClients(client);
 
 const CONNECTED: connection.Status = {
   ...connection.DEFAULT_STATUS,
@@ -92,11 +94,11 @@ const renderRecordsFor = async (client: Client, ...records: Tree.Resource[]) => 
       <Haul.Provider>
         <Task.Context>
           <App.Context>
-            <Channel.Values visible>
+            <Channel.Readouts visible>
               <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
                 <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
               </div>
-            </Channel.Values>
+            </Channel.Readouts>
             <Target onDrop={onDrop} />
           </App.Context>
         </Task.Context>
@@ -718,8 +720,9 @@ describe("channels of a device", () => {
       fireEvent.click(await findCount(1, 39));
       const dialog = await screen.findByRole("dialog", { name: "Free ports" });
       expect(within(dialog).getByText("Free ports")).toBeVisible();
-      expect(within(dialog).getByText("AIN0–2, 4–13")).toBeVisible();
-      expect(within(dialog).getByText("FIO0–7")).toBeVisible();
+      expect(within(dialog).getByRole("button", { name: "Use AIN4" })).toBeVisible();
+      expect(within(dialog).queryByRole("button", { name: "Use AIN3" })).toBeNull();
+      expect(within(dialog).getByRole("button", { name: "Use FIO7" })).toBeVisible();
       expect(linesOf(ch)).toHaveLength(1);
     });
 
@@ -799,8 +802,24 @@ describe("channels of a device", () => {
       await open(device.name);
       fireEvent.click(await findCount(2, 38));
       const dialog = await screen.findByRole("dialog");
-      expect(within(dialog).getByText("ai0, 2–8, 10–15")).toBeVisible();
-      expect(within(dialog).getByText("port1/line0–7")).toBeVisible();
+      expect(within(dialog).getByRole("button", { name: "Use ai0" })).toBeVisible();
+      expect(within(dialog).queryByRole("button", { name: "Use ai1" })).toBeNull();
+      expect(within(dialog).queryByRole("button", { name: "Use ai9" })).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Use port1/line7" }));
+      expect(
+        await screen.findByText(`Use port1/line7 on ${device.name}`),
+      ).toBeVisible();
+    });
+
+    it("should list the free ports as text for a user who cannot change a task", async () => {
+      const on = await createRack();
+      const device = await createLabJack(on);
+      await renderRecordsFor(await roles.get("Viewer"), toResource(device));
+      await open(device.name);
+      fireEvent.click(await findCount(0, 39));
+      const dialog = await screen.findByRole("dialog", { name: "Free ports" });
+      expect(within(dialog).getByText("AIN")).toBeVisible();
+      expect(within(dialog).queryByRole("button")).toBeNull();
     });
 
     describe("for a user who cannot see the tasks", () => {

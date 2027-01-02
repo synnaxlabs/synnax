@@ -258,7 +258,8 @@ another character that an Arc identifier cannot hold: `'Stand A.pt_01'`.
 A channel belongs to one [project](/reference/visualize/projects), or to Global, which
 every project can use. A channel in a folder is in the project of the folder. With no
 folder, a channel that you create in the Console goes in the open project. A channel
-that a task or a script creates is global, unless the script
+that a task creates goes in the folder that its name gives, and with no folder it is
+global. A channel that a script creates is global, unless the script
 [names a project](/reference/channels/create#in-a-project). You can
 [move a channel or a folder](#move-channels-to-global-or-to-a-project) between them.
 
@@ -315,6 +316,11 @@ icon or press **Alt+C** (**Option+C** on macOS).
   [path](#folders-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
+- The end of each line shows the device of the channel, its port, and its newest value.
+  A folder shows how many channels are in it. Click <Icon.Visible /> in the toolbar
+  header to show or hide the device, the port, or the value.
+- While a device has a problem, its name changes color, and each folder that holds one
+  of its channels shows a status dot. Hover over either to see the message.
 
 <Video
   id="client/channels/toolbar"
@@ -375,7 +381,14 @@ Yes. In the Console, right-click the channel, select **Open**, and enter the uni
 - **It was always bar**: The old unit was wrong. The correction covers every sample that
   the channel has in it.
 
-Before you save, the Console lists the automations and calculations that need attention.
+Before you save, the Console lists the automations, calculations, and tasks that need
+attention.
+
+When a task writes the channel, each deploy sets the unit of its
+[scale or its input](/reference/hardware/scales#units). The page then shows the unit
+with a link to that scale or task. Change the unit there and deploy the task. Synnax
+refuses a different unit from the page or a script, since the next deploy would change
+it back.
 
 After new samples get another unit, your numbers keep their meaning. An automation, a
 calculation, a symbol, a table cell, and a plot limit that you wrote in psi stay in psi,

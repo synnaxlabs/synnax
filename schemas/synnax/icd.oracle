@@ -831,6 +831,13 @@ ReadBinding struct {
     raw       scale.RawReadings? {
         @doc value "says where the task saves the readings, if it does."
     }
+    name      string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates for the field, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
+        """
+    }
 
     @doc value  "writes the value of one message field to a channel."
     @go marshal
@@ -963,6 +970,13 @@ WriteBinding union on type extends WriteBaseBinding {
                 field's kind for any other. The Core ignores it once the channel exists.
             """
             @ts type   "string"
+        }
+        name      string = "" {
+            @doc value """
+                is the path of the command channel that a deploy creates for the field,
+                such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+                path that ends in a dot, gives the channel its default name.
+            """
         }
 
         @doc value "fills a field with the values of a command channel."

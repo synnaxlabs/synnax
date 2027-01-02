@@ -591,14 +591,20 @@ func (r *registry) targetSet(
 	return nil
 }
 
-// runHooks runs the target hook of each of users for a set of an entry of table.
+// runHooks runs the target hook of each of users for a set of an entry of table, or
+// leaves it to HoldTargetHooks.
 func (p watchPlan) runHooks(
 	ctx context.Context,
 	tx Tx,
 	users []Target,
 	table string,
 ) error {
+	held := tx.txIdentity().held
 	for _, u := range users {
+		if held != nil {
+			held.add(heldHook{table: p.watching[u.Table], key: u.Key, target: table})
+			continue
+		}
 		if err := p.watching[u.Table].targetSet(ctx, tx, u.Key, table); err != nil {
 			return err
 		}

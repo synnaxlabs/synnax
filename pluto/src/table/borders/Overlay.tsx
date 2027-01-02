@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,9 +52,13 @@ export const Overlay = ({
   zone,
   className,
 }: OverlayProps): ReactElement => {
-  const resolve = Color.useResolve();
+  const lines = segments(strokes, sizes, corners, frozen, zone);
+  const curves = arcs(strokes, sizes, corners);
+  const refs = [...lines, ...curves].map(({ stroke }) => stroke.color);
+  const values = Color.useValues(refs);
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
   const propsOf = (stroke: Stroke, outer: boolean) => {
-    const style: CSSProperties = { [LINE]: color.cssString(resolve(stroke.color)) };
+    const style: CSSProperties = { [LINE]: color.cssString(colors.get(stroke.color)) };
     return {
       className: CSS.cls(
         CSS.BE("table-borders", "line"),
@@ -85,8 +89,8 @@ export const Overlay = ({
   };
   return (
     <svg className={CSS.cls(CSS.B("table-borders"), className)} aria-hidden>
-      {segments(strokes, sizes, corners, frozen, zone).map(renderSegment)}
-      {arcs(strokes, sizes, corners).map(({ stroke, path }) => (
+      {lines.map(renderSegment)}
+      {curves.map(({ stroke, path }) => (
         <path key={path} d={path} {...propsOf(stroke, true)} />
       ))}
     </svg>

@@ -65,7 +65,7 @@ var _ = Describe("Units", func() {
 		"AdoptUnits for the first unit of a channel",
 		func(ctx SpecContext, typed, unit, expected string) {
 			sets := MustSucceed(vis.AdoptUnits(
-				ctx, nil, text(typed, state), vis.FirstLabels(units{state: unit}), nil,
+				ctx, nil, text(typed, state), labels{state: {New: unit}}, nil,
 			))
 			if expected == "" {
 				Expect(sets).To(BeEmpty())
@@ -196,11 +196,6 @@ var _ = Describe("Units", func() {
 			"psi", channel.UnitLabel{Old: "psi"}, true),
 	)
 
-	It("Should give each channel its first unit in FirstLabels", func() {
-		Expect(vis.FirstLabels(units{command: "psi", state: "bar"})).
-			To(Equal(labels{command: {New: "psi"}, state: {New: "bar"}}))
-	})
-
 	It("Should return only the sets of the texts that change", func(ctx SpecContext) {
 		texts := []vis.UnitText{
 			{
@@ -225,7 +220,7 @@ var _ = Describe("Units", func() {
 			},
 		}
 		Expect(vis.AdoptUnits(
-			ctx, nil, texts, vis.FirstLabels(units{1: "psi"}), nil,
+			ctx, nil, texts, labels{1: {New: "psi"}}, nil,
 		)).To(HaveExactElements(
 			patch.Set{Path: []string{"a"}, Value: "psi"},
 			patch.Set{Path: []string{"d"}, Value: "psi"},
@@ -404,7 +399,7 @@ var _ = Describe("Units", func() {
 		fail := held{err: errors.New("the store is closed")}
 		texts := text("bar", command, state)
 		Expect(vis.AdoptUnits(
-			ctx, nil, texts, vis.FirstLabels(units{state: "psi"}), fail,
+			ctx, nil, texts, labels{state: {New: "psi"}}, fail,
 		)).Error().
 			To(MatchError("the store is closed"))
 		Expect(vis.ExportUnits(ctx, nil, texts, fail)).Error().

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("ResolveNodeTypes", func() {
@@ -241,6 +242,78 @@ var _ = Describe("ResolveNodeTypes", func() {
 		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeFalse())
 		Expect(diag.String()).To(ContainSubstring(
 			"node 'sel' (select) missing required input 'output'",
+		))
+	})
+
+	It("Should give a configured value the Go type of its input", func() {
+		nodes := ir.Nodes{{
+			Key:  "auth",
+			Type: "set_authority",
+			Inputs: types.Params{
+				{Name: "value", Type: types.U8(), Value: 200.0},
+				{Name: "channel", Type: types.WriteChan(types.F32()), Value: 42.0},
+				{Name: "span", Type: types.TimeSpan(), Value: 5e9},
+			},
+		}}
+		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
+		Expect(nodes[0].Inputs[0].Value).To(Equal(uint8(200)))
+		Expect(nodes[0].Inputs[1].Value).To(Equal(uint32(42)))
+		Expect(nodes[0].Inputs[2].Value).To(Equal(5 * telem.Second))
+	})
+
+	It("Should convert a value to the type that an edge gives its input", func() {
+		v := types.Variable("T", new(types.NumericConstraint()))
+		nodes := ir.Nodes{
+			{
+				Key:     "c",
+				Type:    "constant",
+				Inputs:  types.Params{{Name: "value", Type: v, Value: 5.0}},
+				Outputs: types.Params{{Name: "output", Type: v}},
+			},
+			{
+				Key:    "w",
+				Type:   "write",
+				Inputs: types.Params{{Name: "input", Type: types.I32()}},
+			},
+		}
+		edges := ir.Edges{{
+			Source: ir.Handle{Node: "c", Param: "output"},
+			Target: ir.Handle{Node: "w", Param: "input"},
+		}}
+		Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
+		Expect(nodes[0].Inputs[0].Value).To(Equal(int32(5)))
+	})
+
+	It("Should leave the first value of a variable as it is", func() {
+		nodes := ir.Nodes{{
+			Key:  "auth",
+			Type: "set_authority",
+			Inputs: types.Params{
+				{Name: "value", Type: types.VarRef(types.U8(), "x"), Value: 200.0},
+			},
+		}}
+		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeTrue())
+		Expect(nodes[0].Inputs[0].Value).To(Equal(200.0))
+	})
+
+	It("Should report each value that its input cannot hold", func() {
+		nodes := ir.Nodes{{
+			Key:  "auth",
+			Type: "set_authority",
+			Inputs: types.Params{
+				{Name: "value", Type: types.U8(), Value: 300.0},
+				{Name: "label", Type: types.String(), Value: 1.0},
+			},
+		}}
+		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeFalse())
+		Expect(diag.Errors()).To(HaveLen(2))
+		Expect(diag.String()).To(SatisfyAll(
+			ContainSubstring("value 300 out of range for u8"),
+			ContainSubstring("input 'value' of node 'auth'"),
+			ContainSubstring("cannot use 1 as str"),
+			ContainSubstring("input 'label' of node 'auth'"),
 		))
 	})
 

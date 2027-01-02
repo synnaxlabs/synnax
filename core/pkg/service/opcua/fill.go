@@ -24,6 +24,7 @@ import (
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 )
 
 // nodeFiller gives the entries of the stored tasks the channels that the node maps of
@@ -168,7 +169,7 @@ func (f nodeFiller) readNodes(
 func (f nodeFiller) clearType(dt *telem.DataType, key channel.Key) bool {
 	held, ok := f.held[key]
 	if !ok || *dt == "" || slices.Contains(nodeTypes(*dt), held) ||
-		config.IsNumber(*dt) && config.IsNumber(held) {
+		unit.Measures(*dt) && unit.Measures(held) {
 		return false
 	}
 	*dt = ""

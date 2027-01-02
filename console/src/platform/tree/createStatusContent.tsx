@@ -45,7 +45,7 @@ export const createStatusContent = <R extends StatusRecord>(
             status={status.keepVariants(data?.status?.variant, "disabled")}
             highlight={highlight}
           />
-          <MatchGroup id={resource.id} />
+          <MatchGroup itemKey={resource.key} />
         </Flex.Box>
         <Status.Indicator status={data?.status} />
       </Tree.Item>

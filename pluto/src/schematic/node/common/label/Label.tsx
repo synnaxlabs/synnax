@@ -11,7 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { bounds, location } from "@synnaxlabs/x";
-import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
+import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
@@ -45,12 +45,13 @@ export interface LabelProps extends TextHandlers<Config> {
   children?: ReactNode;
 }
 
-interface InternalProps
+export interface BodyProps
   extends
     Omit<LabelProps, "location">,
-    Omit<ComponentPropsWithoutRef<"div">, "children" | "onChange"> {}
+    Omit<ComponentPropsWithRef<"div">, "children" | "onChange"> {}
 
-const Internal = ({
+/** Body draws the text of a label, which a person edits with a double click. */
+export const Body = ({
   config,
   name,
   onChange,
@@ -58,7 +59,7 @@ const Internal = ({
   children,
   className,
   ...rest
-}: InternalProps) => {
+}: BodyProps) => {
   const { textStyle, textColor, direction: dir, align, maxInlineSize } = config;
   const { style, ...text } = PText.usePageProps(PText.useLook(textStyle, textColor));
   const handleTextChange = (value: string) =>
@@ -88,7 +89,7 @@ export const Label = Grid.createItem((props: LabelProps) => {
   if (drawnText(rest.config, rest.name) === "") return null;
   return (
     <Grid.Item itemKey="label" location={location}>
-      <Internal {...rest} />
+      <Body {...rest} />
     </Grid.Item>
   );
 });
