@@ -89,11 +89,7 @@ const (
 // listed unit keeps its name as written, except one with no scale, because that one
 // equals only the unit with its name.
 func NamedUnit(name string) (*Unit, bool) {
-	shared, ok := own[name]
-	if !ok {
-		shared, ok = unit.Find(name)
-	}
-	if ok {
+	if shared, ok := find(name, true); ok {
 		u := fromShared(shared)
 		if u.Scale != 0 {
 			u.Name = name
@@ -116,26 +112,19 @@ var typeUnit = regexp.MustCompile(`^[A-Za-z_]\w*(\^\d+)?([*/][A-Za-z_]\w*(\^\d+)
 // kg/m/s^2 for kg/(m·s²), or nil when source has none.
 func SourceUnit(u *Unit) *Unit {
 	var top, bottom []string
-	add := func(symbol string, power float64) bool {
-		named := LiteralUnit(&Unit{Name: symbol})
+	for _, f := range split(u.Name, u.Scale != 0) {
+		named := LiteralUnit(&Unit{Name: f.unit.Symbol})
 		if named == nil {
-			return false
+			return nil
 		}
 		name := named.Name
-		if n := math.Abs(power); n != 1 {
+		if n := math.Abs(f.power); n != 1 {
 			name += "^" + strconv.FormatFloat(n, 'g', -1, 64)
 		}
-		if power > 0 {
+		if f.power > 0 {
 			top = append(top, name)
 		} else {
 			bottom = append(bottom, "/"+name)
-		}
-		return true
-	}
-	for _, f := range factorsIn(u.Name, u.Scale != 0) {
-		over, under, isRatio := strings.Cut(f.unit.Symbol, "/")
-		if !add(over, f.power) || isRatio && !add(under, -f.power) {
-			return nil
 		}
 	}
 	name := strings.Join(top, "*") + strings.Join(bottom, "")
@@ -183,10 +172,11 @@ func UnitKind(u *Unit) unit.Kind {
 }
 
 // OperandUnit returns the unit that a value in a and a value in b convert to before the
-// operator op, or nil when they keep their units. A quotient keeps an angle or a ratio
-// that only one of them names: %·V over V is in %, and so is mA over mA/%.
+// operator op, or nil when they keep their units. A product or a quotient keeps an
+// angle or a ratio that only one of them names: %·V over V is in %, and so is mA over
+// mA/%.
 func OperandUnit(op string, a, b *Unit) *Unit {
-	if UnitsIncompatible(a, b) || op == "/" && !sameNumbers(a, b) {
+	if UnitsIncompatible(a, b) || (op == "*" || op == "/") && !sameNumbers(a, b) {
 		return nil
 	}
 	return CommonUnit(a, b)
@@ -213,7 +203,8 @@ func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 	}
 	factors := multiply(multiply(nil, a, 1), b, power)
 	unit = newUnit(factors)
-	if isRatio(unit) && !isNumbered(factors) {
+	if unit != nil && unit.Scale != 0 && unit.Dimensions.IsZero() &&
+		!isNumbered(factors) {
 		return nil, unit
 	}
 	return unit, nil
@@ -222,9 +213,6 @@ func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 // PlainNumber returns the unit of a number whose units cancel. It is the unit of no
 // value: its name is only for messages.
 func PlainNumber() *Unit { return &Unit{Name: "a plain number", Scale: 1} }
-
-// isRatio reports whether u is a size with no dimension, such as Hz·ms.
-func isRatio(u *Unit) bool { return u != nil && u.Scale != 0 && u.Dimensions.IsZero() }
 
 // PowerUnit returns the unit of a value in base raised to exponent.
 func PowerUnit(base *Unit, exponent float64) *Unit {
@@ -292,87 +280,42 @@ func multiply(factors []factor, u *Unit, power float64) []factor {
 var (
 	superscripts = strings.NewReplacer("²", "^2", "³", "^3", "*", "·")
 	exponents    = map[float64]string{1: "", 2: "²", 3: "³"}
+	// parts matches each line and each factor in the name of a unit.
+	parts = regexp.MustCompile(`/|(?:` + group + `|[^/·])+`)
 	// ambiguous matches text such as W/m·K, where the K can go above or below the line.
-	ambiguous = regexp.MustCompile(`/[^(]*[·*]`)
-	// quotients matches a quotient of two units inside a longer name, such as the
-	// (mV/V) in (mV/V)·s.
-	quotients = regexp.MustCompile(`\(([^()/·*]+)/([^()/·*]+)\)`)
+	ambiguous = regexp.MustCompile(`/(?:` + group + `|[^/·()])+·`)
 )
 
-// quotientBar takes the place of the line in a quotient inside a longer name.
-const quotientBar = "\x00"
+// group matches text in parentheses, such as the ((mV/V)·m) in psi/((mV/V)·m).
+const group = `\((?:[^()]|\([^()]*\))*\)`
 
 // factorsIn returns the factors that text names, such as kg, m^-1, and s^-2 for
 // kg/(m·s²). A ratio that text names, such as mV/V, is one factor, so that a product
-// keeps it when its other units cancel. Only Arc text can name a unit that only Arc
-// has.
+// keeps it when its other units cancel.
 func factorsIn(text string, isArc bool) []factor {
-	whole, ok := unit.Find(text)
-	sides := quotients.ReplaceAllString(text, "$1"+quotientBar+"$2")
-	switch {
-	case ok && whole.Kind == unit.KindBridgeRatio:
-		return []factor{{unit: whole, power: 1}}
-	case ok:
-		sides = whole.Symbol
-	case ambiguous.MatchString(sides):
-		return []factor{{unit: unit.Unit{Symbol: text}, power: 1}}
-	}
-	var factors []factor
-	for _, f := range split(sides) {
-		if over, under, ok := strings.Cut(f.unit.Symbol, quotientBar); ok {
-			for _, inner := range factorsIn(over+"/"+under, isArc) {
-				factors = append(factors, factor{inner.unit, inner.power * f.power})
-			}
-			continue
-		}
-		u, ok := unit.Find(f.unit.Symbol)
-		if force, isForce := unit.Find(f.unit.Symbol + "f"); isForce &&
-			whole.Kind == unit.KindTorque {
-			// The lb in ft·lb is a force.
-			u = force
-		}
-		if !ok && isArc {
-			u, ok = own[f.unit.Symbol]
-		}
-		if !ok {
-			u.Symbol = f.unit.Symbol
-		}
-		factors = append(factors, factor{u, f.power})
-	}
-	if ratio, ok := ratioOf(factors); ok {
+	if ratio, ok := ratioIn(text, isArc); ok {
 		return []factor{{unit: ratio, power: 1}}
 	}
-	return factors
-}
-
-// split returns the powers of the symbols in text.
-func split(text string) []factor {
-	var factors []factor
-	for i, side := range strings.Split(superscripts.Replace(text), "/") {
-		if inner, ok := strings.CutPrefix(side, "("); ok && i > 0 {
-			side = strings.TrimSuffix(inner, ")")
-		}
-		for part := range strings.SplitSeq(side, "·") {
-			name, exponent, _ := strings.Cut(strings.TrimSpace(part), "^")
-			power, err := strconv.ParseFloat(lo.CoalesceOrEmpty(exponent, "1"), 64)
-			if err != nil {
-				name, power = part, 1
-			}
-			if name != "" && name != "1" {
-				power = lo.Ternary(i > 0, -power, power)
-				factors = append(factors, factor{unit.Unit{Symbol: name}, power})
-			}
+	whole, _ := unit.Find(text)
+	factors := split(lo.CoalesceOrEmpty(whole.Symbol, text), isArc)
+	if whole.Kind == unit.KindTorque {
+		// The lb in ft·lb is a force.
+		last := &factors[len(factors)-1].unit
+		if force, ok := unit.Find(last.Symbol + "f"); ok {
+			*last = force
 		}
 	}
 	return factors
 }
 
-// ratioOf returns the unit of a ratio of two sizes of one kind, such as g/kg.
-func ratioOf(factors []factor) (unit.Unit, bool) {
-	if len(factors) != 2 || factors[0].power != 1 || factors[1].power != -1 {
-		return unit.Unit{}, false
+// ratioIn returns the ratio of two sizes of one kind that text names, such as g/kg.
+func ratioIn(text string, isArc bool) (unit.Unit, bool) {
+	if u, _ := unit.Find(text); u.Kind == unit.KindBridgeRatio {
+		return u, true
 	}
-	a, b := factors[0].unit, factors[1].unit
+	over, under, _ := strings.Cut(text, "/")
+	a, _ := find(over, isArc)
+	b, _ := find(under, isArc)
 	d := kindDimensions[a.Kind]
 	ratio := unit.Unit{
 		Symbol:  a.Symbol + "/" + b.Symbol,
@@ -381,7 +324,70 @@ func ratioOf(factors []factor) (unit.Unit, bool) {
 		Divisor: a.Divisor * b.Factor,
 	}
 	return ratio, !d.IsZero() && d == kindDimensions[b.Kind] &&
-		ratio.Factor != ratio.Divisor
+		ratio.Factor != ratio.Divisor && !isComposed(a) && !isComposed(b)
+}
+
+// isComposed reports whether the symbol of u names more than one unit, such as L/min.
+func isComposed(u unit.Unit) bool { return strings.ContainsAny(u.Symbol, "/·") }
+
+// find returns the unit that symbol names. Only Arc text can name a unit that only Arc
+// has.
+func find(symbol string, isArc bool) (unit.Unit, bool) {
+	u, ok := unit.Find(symbol)
+	if !ok && isArc {
+		u, ok = own[symbol]
+	}
+	return u, ok
+}
+
+// split returns the factors of text, and two for text that is a ratio, such as mV/V.
+func split(text string, isArc bool) []factor {
+	name := superscripts.Replace(text)
+	if ambiguous.MatchString(name) {
+		return []factor{{unit: unit.Unit{Symbol: text}, power: 1}}
+	}
+	var factors []factor
+	power := 1.0
+	for _, part := range parts.FindAllString(name, -1) {
+		if part == "/" {
+			power = -1
+			continue
+		}
+		factors = append(factors, factorsOf(part, power, isArc)...)
+	}
+	return factors
+}
+
+// factorsOf returns the factors of part, one unit or units in parentheses, in a name.
+// power is 1 above the line and -1 below it.
+func factorsOf(part string, power float64, isArc bool) []factor {
+	symbol, isBelow := strings.TrimSpace(part), power < 0
+	if i := strings.LastIndex(symbol, "^"); i >= 0 {
+		if n, err := strconv.ParseFloat(symbol[i+1:], 64); err == nil {
+			symbol, power = symbol[:i], n*power
+		}
+	}
+	if symbol == "" || symbol == "1" {
+		return nil
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(symbol, "("), ")")
+	if ratio, ok := ratioIn(inner, isArc); ok {
+		return []factor{{ratio, power}}
+	}
+	var factors []factor
+	u, _ := find(symbol, isArc)
+	switch {
+	case isComposed(u): // lpm is L/min.
+		factors = factorsIn(u.Symbol, isArc)
+	case isBelow && symbol == "("+inner+")":
+		factors = split(inner, isArc)
+	default:
+		u.Symbol = lo.CoalesceOrEmpty(u.Symbol, symbol)
+		factors = []factor{{u, 1}}
+	}
+	return lo.Map(factors, func(f factor, _ int) factor {
+		return factor{f.unit, f.power * power}
+	})
 }
 
 // numbersIn returns the powers of the angles and of the ratios in factors, which the SI

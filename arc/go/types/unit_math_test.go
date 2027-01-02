@@ -198,6 +198,8 @@ var _ = Describe("Unit math", func() {
 			"(mV/V)·s/ms", "V/V"),
 		Entry("a ratio of two units that a person names",
 			func() *types.Unit { return quotient("(g/kg)·s", "s") }, "g/kg", "g/kg"),
+		Entry("a ratio of two volumes",
+			func() *types.Unit { return quotient("(mL/m³)·s", "s") }, "mL/m³", "mL/m³"),
 		Entry("two units that math makes a ratio of, times a third",
 			func() *types.Unit { return quotient("mV·s", "V") }, "ms", "ms"),
 		Entry("a modulus times a strain",
@@ -259,6 +261,8 @@ var _ = Describe("Unit math", func() {
 		Entry("none for a value per ratio over a value", "/", "mA/%", "mA", nil),
 		Entry("none for a percent of a value over a value", "/", "%·V", "V", nil),
 		Entry("none for an angle times a value over a value", "/", "°·V", "V", nil),
+		Entry("none for a ratio times a value, times a value",
+			"*", "(V/mV)·V", "V", nil),
 		Entry("one for a power over a torque times an angular speed",
 			"/", "kW", "N·m·rpm", read("N·m·rpm")),
 		Entry("one for a speed over a radius times an angular speed",
@@ -281,6 +285,8 @@ var _ = Describe("Unit math", func() {
 		Entry("the text of a person below",
 			func() *types.Unit { return quotient("psi", "widgets (left)") },
 			"psi/widgets (left)"),
+		Entry("the text of a person with a quotient",
+			func() *types.Unit { return product("% (v/v)", "s") }, "% (v/v)·s"),
 		Entry("text that can mean two units",
 			func() *types.Unit { return product("W/m·K", "s") }, "W/m·K·s"),
 		Entry("a name that means two sizes",
@@ -344,6 +350,7 @@ var _ = Describe("Unit math", func() {
 		Entry("an alias", "degR", "°R", "°R"),
 		Entry("a name as Arc source has it", "kg/m/s^3", "kg/(m·s³)", "Pa/s"),
 		Entry("space around it", " psi * s ", "psi·s", "psi·s"),
+		Entry("an alias of a quotient below", "psi/lpm", "psi·min/L", "psi*min/L"),
 	)
 
 	DescribeTable("Text of a channel that Arc gives no size",
@@ -479,6 +486,8 @@ var _ = Describe("Unit math", func() {
 			Entry("powers", "kg/m/s^2", "kg/(m·s²)", "Pa"),
 			Entry("a difference in °C", "degC/min", "°C/min", "K/min"),
 			Entry("a name that only Arc has", "KB/s", "KB/s", "KiB/s"),
+			Entry("a flow over the two units of another flow",
+				"gpm/L/min", "gpm/(L·min)", "gpm/(L·min)"),
 		)
 
 		DescribeTable("Should find no unit",
@@ -505,8 +514,7 @@ var _ = Describe("Unit math", func() {
 		Entry("a listed power", "m/s²", "m/s^2"),
 		Entry("a product", "psi·s", "psi*s"),
 		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
-		Entry("a listed ratio", "mV/V", "mV/V"),
-		Entry("a ratio times a unit", "(mV/V)·s", "mV*s/V"),
+		Entry("a ratio", "µm/m", "um/m"),
 	)
 
 	It("Should have a source name for each listed unit", func() {
@@ -526,6 +534,7 @@ var _ = Describe("Unit math", func() {
 		Entry("for a fraction", "psi^0.5"),
 		Entry("for the text of a person", "widgets"),
 		Entry("for a product with the text of a person", "widgets·s"),
+		Entry("for a ratio times a unit, which mV*s/V does not keep", "(mV/V)·s"),
 	)
 
 	It("Should have a name after a number for a unit of one name only", func() {
