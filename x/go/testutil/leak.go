@@ -116,8 +116,7 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 		),
 		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/sstable.newWriteQueue"),
 	}
-	// On a slow computer a goroutine that was told to end can wait seconds for its
-	// turn.
+	// On a slow computer, a goroutine that is to end can wait seconds for its turn.
 	gomega.Eventually(gleak.Goroutines).WithTimeout(10 * time.Second).
 		ShouldNot(gleak.HaveLeaked(args...))
 }

@@ -19,6 +19,7 @@ import {
   InvalidTokenError,
   LinkDownError,
   NotFoundError,
+  PathError,
   type Synnax,
   type SynnaxParams,
 } from "@/index";
@@ -181,6 +182,26 @@ describe("Link", () => {
     });
 
     describe("backups", () => {
+      it("should set, change, and clear how a link keeps backups", async () => {
+        const { key } = await create();
+        onTestFinished(async () => await client.links.delete(key));
+        const set = async (path: string[], value: unknown) => {
+          await client.links.dispatch(key, link.set({ path, value }));
+          return (await client.links.retrieve({ key })).backups;
+        };
+        const backups = link.backupsZ.parse({ keep: 1 });
+        await expect(set(["backups"], backups)).resolves.toEqual(backups);
+        await expect(set(["backups", "keep"], 3)).resolves.toEqual({
+          ...backups,
+          keep: 3,
+        });
+        await expect(
+          createTestClient().links.retrieve({ key }),
+        ).resolves.toHaveProperty("backups.keep", 3);
+        await expect(set(["backups", "keep"], 0)).rejects.toSatisfy(PathError.matches);
+        await expect(set(["backups"], null)).resolves.toBeUndefined();
+      });
+
       it("should list, download, and delete the backups of a linked Core", async () => {
         const { name } = await client.links.retrieve({ key });
         const ofLink = async (caller: Synnax): Promise<link.backup.Backup[]> =>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, TimeSpan, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -21,12 +21,14 @@ import {
 import { type Link, routeZ } from "@/link/types.gen";
 import { secret } from "@/secret";
 
+// The type check fails when a link gets a field that is not here.
 const documentZ = z.object({
   handle: z.string(),
   name: z.string(),
   route: routeZ,
   secret: secret.keyZ,
-});
+  backups: zod.nullToUndefined(z.object({ interval: TimeSpan.z, keep: z.number() })),
+} satisfies Record<Exclude<keyof Link, "key" | "status">, z.ZodType>);
 
 const applyPath = (state: Draft<Link>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
@@ -37,7 +39,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a link in order. Path actions edit every field but the key.
+ * Applies actions to a link in order. Path actions edit every field but the key and the
+ * status.
  * @throws {Error} if the link cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

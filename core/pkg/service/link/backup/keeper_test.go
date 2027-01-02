@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -107,14 +108,10 @@ var _ = Describe("Run", func() {
 	}
 	// wasCut reports whether the link with key ended by itself since the last call, and
 	// fails while it is still down. A link lives on real time: it ends when the
-	// computer
-	// is so slow that no beat comes back for one second.
+	// computer is so slow that no beat comes back for one second.
 	wasCut := func(ctx context.Context, g Gomega, key link.Key) bool {
 		GinkgoHelper()
-		last, wasUp := since[key]
-		if !wasUp || a.refused.Load() || a.up.Err() != nil {
-			return false
-		}
+		last := since[key]
 		s, err := b.linkStatus(ctx, key)
 		if errors.Is(err, query.ErrNotFound) {
 			return false
@@ -124,29 +121,57 @@ var _ = Describe("Run", func() {
 		since[key] = s.Time
 		return s.Time != last
 	}
-	// settleKeepers waits until n keepers wait for their next look. The looks that a
-	// cut
-	// of a link spoiled come again, at the same time of the clock.
+	// lookAgain makes each keeper look again, at the same time of the clock, when a cut
+	// of its link spoiled its look. It reports whether one does.
+	lookAgain := func(g Gomega) bool {
+		GinkgoHelper()
+		if a.refused.Load() || a.up.Err() != nil {
+			return false
+		}
+		ctx := GinkgoT().Context()
+		// Only a keeper whose link is down tries again within a minute. It can know of
+		// a cut before the status of the link does.
+		isDown := len(since) == clock.Pending() && slices.ContainsFunc(
+			clock.Deadlines(),
+			func(t time.Time) bool { return t.Before(clock.Now().Add(time.Minute)) },
+		)
+		looks := false
+		for key := range since {
+			if !wasCut(ctx, g, key) && !isDown {
+				continue
+			}
+			// Any change of the link makes its keeper look again.
+			handle := "cut_" + strings.ReplaceAll(uuid.New().String(), "-", "_")
+			g.Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return b.Link.NewWriter(tx).Apply(ctx, key, link.NewSetAction(
+					link.SetPayload{Path: []string{"handle"}, Value: handle},
+				))
+			})).To(Succeed())
+			looks = true
+		}
+		return looks
+	}
+	// settleKeepers waits until n keepers wait for their next look.
 	settleKeepers := func(n int) {
 		GinkgoHelper()
-		ctx := GinkgoT().Context()
 		settled := func(g Gomega) { g.Expect(clock.Pending()).To(Equal(n)) }
 		Eventually(func(g Gomega) {
 			settled(g)
-			for key := range since {
-				if !wasCut(ctx, g, key) {
-					continue
-				}
-				// Any change of the link makes its keeper look again.
-				handle := "cut_" + strings.ReplaceAll(uuid.New().String(), "-", "_")
-				g.Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-					return b.Link.NewWriter(tx).Apply(ctx, key, link.NewSetAction(
-						link.SetPayload{Path: []string{"handle"}, Value: handle},
-					))
-				})).To(Succeed())
+			if lookAgain(g) {
 				g.Consistently(clock.Pending).Should(Equal(n))
 			}
 		}).WithTimeout(10 * time.Second).WithPolling(time.Millisecond).Should(Succeed())
+	}
+	// awaitDownload waits until reached is closed, which says that a download started.
+	awaitDownload := func(reached <-chan struct{}) {
+		GinkgoHelper()
+		Eventually(func(g Gomega) {
+			if clock.Pending() > 0 {
+				lookAgain(g)
+			}
+			g.Expect(reached).To(BeClosed())
+		}).WithTimeout(10 * time.Second).WithPolling(10 * time.Millisecond).
+			Should(Succeed())
 	}
 	// settle waits until the keeper of the link waits for its next look.
 	settle := func() {
@@ -494,7 +519,7 @@ var _ = Describe("Run", func() {
 					}
 				})
 				begin(ctx, true)
-				Eventually(reached).Should(BeClosed())
+				awaitDownload(reached)
 			})
 
 			It("Should go on with the download for a new name and number",
@@ -925,6 +950,7 @@ var _ = Describe("Run", func() {
 				})
 				begin(ctx, true)
 				Eventually(clock.Pending).WithTimeout(time.Minute).Should(Equal(1))
+				settle()
 				Expect(statusOf(ctx)).To(haveStatus(
 					status.VariantError, "Failed to back up Core A",
 					"This Core has no room: after 64 MB of the backup: a backup needs "+
@@ -1009,7 +1035,7 @@ var _ = Describe("Run", func() {
 				<-r.Context().Done()
 			})
 			stop := begin(ctx, true)
-			Eventually(reached).Should(BeClosed())
+			awaitDownload(reached)
 			stop()
 			Expect(b.files(a.cluster)).To(BeEmpty())
 			Expect(a.open.Load()).To(BeZero())
