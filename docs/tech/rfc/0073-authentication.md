@@ -229,8 +229,9 @@ Only the Console logs in this way, following
 address from `auth/methods`, sends the browser there with a PKCE challenge and a random
 nonce, and receives a code on a redirect: a loopback port for the desktop Console, its
 own page at the Core's origin for the browser Console. The code, verifier, and nonce are
-the proof. The Core exchanges them with the provider, so it must reach it. An air-gapped
-site runs its own provider. A site with smart cards puts the card check there.
+the proof. The Core exchanges the code and verifier with the provider, so it must reach
+it. An air-gapped site runs its own provider. A site with smart cards puts the card
+check there.
 
 The Core validates the ID token, refuses one that does not repeat the nonce, and reads
 two claims: `sub` becomes `account`, which the
