@@ -20,20 +20,19 @@ from a script, to send a live signal, or to compute a value from other channels.
 
 ### Channels that tasks create
 
-When you click **Start** in the tab of a task that you configured in the Console, the
-Core creates the channels of the task. A read task gets a data channel for each input,
-and a write task gets a command channel for each output. You do not create these
-channels yourself. For their names, see
+When you click **Start** in the tab of a task that you configured in the Console, or
+configure the task from Python or TypeScript, the Core creates the channels of the task.
+A read task gets a data channel for each input, and a write task gets a command channel
+for each output. You do not create these channels yourself. For their names, see
 [channels that tasks create](/reference/channels#channels-that-tasks-create).
 
 ### Channels that you create
 
-| To                                                                 | Create                   | Where                                        |
-| ------------------------------------------------------------------ | ------------------------ | -------------------------------------------- |
-| Store data from a script                                           | Data channels            | In the script, before it writes the data     |
-| Configure a [hardware task](/reference/hardware/tasks) in a script | The channels of the task | In the script, before you configure the task |
-| Send a live signal                                                 | A virtual channel        | In the Console or in a script                |
-| Compute a value from other channels                                | A calculated channel     | In the Console or in a script                |
+| To                                  | Create               | Where                                    |
+| ----------------------------------- | -------------------- | ---------------------------------------- |
+| Store data from a script            | Data channels        | In the script, before it writes the data |
+| Send a live signal                  | A virtual channel    | In the Console or in a script            |
+| Compute a value from other channels | A calculated channel | In the Console or in a script            |
 
 A virtual channel suits a value that only live views and automations use, such as a
 setpoint, or a `start_cmd` button that starts an Arc sequence. Synnax does not store its
