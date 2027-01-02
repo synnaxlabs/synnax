@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newPortChannel } from "@synnaxlabs/client/testutil";
 import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
 import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -25,6 +25,7 @@ import { page } from "vitest/browser";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
+import { Task } from "@/app/task";
 import { Tree } from "@/app/tree";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
@@ -53,10 +54,12 @@ const renderAppPalette = async () => {
   });
   await selectTestProject(store, client);
   render(
-    <Tree.Context>
-      <Palette.Palette />
-      <Modals.Stack />
-    </Tree.Context>,
+    <Task.Context>
+      <Tree.Context>
+        <Palette.Palette />
+        <Modals.Stack />
+      </Tree.Context>
+    </Task.Context>,
     { wrapper },
   );
   return { store, client };
@@ -422,6 +425,16 @@ describe("Palette", () => {
       target: { value: `${FeatureCommand.PREFIX}${READ_DOCS}` },
     });
     await waitFor(() => expect(heightOf()).toBeLessThan(results / 2));
+  });
+
+  it("should find a channel by its device and its port, and show both after the name", async () => {
+    const { client } = await renderAppPalette();
+    const name = `DAQ ${uniqueToken()}`;
+    const { channel: ch } = await newPortChannel(client, name, "AIN2");
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: `${name} ain2` } });
+    const result = await findResult(ch.name);
+    await waitFor(() => expect(result.textContent).toContain(`${ch.name}${name} AIN2`));
   });
 
   describe("channel handle and description", () => {

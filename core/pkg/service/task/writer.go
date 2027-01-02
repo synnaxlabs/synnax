@@ -102,6 +102,28 @@ func resolveStatus(t *Task, provided *Status) *Status {
 	return provided
 }
 
+// createStatus stores the first status of t, which is provided or a placeholder. An
+// error status replaces it when the config of t cannot start.
+func (w Writer) createStatus(
+	ctx context.Context,
+	t *Task,
+	store config.Store,
+	provided *Status,
+) error {
+	t.Status = resolveStatus(t, provided)
+	if err := w.status.Set(ctx, t.Status); err != nil {
+		return err
+	}
+	reported, err := w.reportFit(ctx, *t, store)
+	if err != nil {
+		return err
+	}
+	if reported != nil {
+		t.Status = reported
+	}
+	return nil
+}
+
 // Create creates a task. The task's config is stored as a record keyed by the task's
 // key in its type's config store; the task row itself carries only the config hash.
 // Create puts the task on the rack of the devices that its config uses. It returns an
@@ -160,16 +182,8 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 			return err
 		}
 	}
-	t.Status = resolveStatus(t, providedStatus)
-	if err := w.status.Set(ctx, t.Status); err != nil {
+	if err := w.createStatus(ctx, t, store, providedStatus); err != nil {
 		return err
-	}
-	reported, err := w.reportFit(ctx, *t, store)
-	if err != nil {
-		return err
-	}
-	if reported != nil {
-		t.Status = reported
 	}
 	w.dispatcher.Attach(
 		w.tx,

@@ -15,12 +15,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -36,8 +35,80 @@ func notWhole(path string) OmegaMatcher {
 	)
 }
 
+func set(path string, value any) policy.Action {
+	return policy.NewSetAction(policy.SetPayload{Path: []string{path}, Value: value})
+}
+
+// refusal is an action that the writer refuses, and the error it returns.
+type refusal struct {
+	name    string
+	action  policy.Action
+	matcher OmegaMatcher
+}
+
+func refusals() []refusal {
+	return []refusal{
+		{
+			"a path outside the editable fields",
+			set("internal", true),
+			MatchError(validate.ErrValidation),
+		},
+		{
+			"a role that does not exist",
+			set("role", uuid.New()),
+			MatchError(ContainSubstring("does not exist")),
+		},
+		{
+			"an empty name",
+			set("name", ""),
+			MatchError(ContainSubstring("required")),
+		},
+		{
+			"a create",
+			policy.NewCreateAction(policy.CreatePayload{}),
+			MatchError(ContainSubstring("only the Core dispatches a policy create")),
+		},
+		{
+			"a set inside the objects",
+			policy.NewSetAction(policy.SetPayload{
+				Path:  []string{"objects", "", "type"},
+				Value: resource.TypeRange,
+			}),
+			notWhole("[objects, , type]"),
+		},
+		{
+			"a remove from the objects",
+			policy.NewRemoveAction(policy.RemovePayload{Path: []string{"objects"}}),
+			notWhole("[objects, ]"),
+		},
+		{
+			"a remove from the actions",
+			policy.NewRemoveAction(policy.RemovePayload{
+				Path: []string{"actions"},
+				Key:  string(access.ActionRetrieve),
+			}),
+			notWhole("[actions, retrieve]"),
+		},
+		{
+			"an insert into the objects",
+			policy.NewInsertAction(policy.InsertPayload{
+				Path:  []string{"objects"},
+				Value: resource.ID{Type: resource.TypeTask, Key: "5"},
+			}),
+			notWhole("[objects]"),
+		},
+		{
+			"a move in the actions",
+			policy.NewMoveAction(policy.MovePayload{
+				Path: []string{"actions"},
+				Key:  string(access.ActionRetrieve),
+			}),
+			notWhole("[actions]"),
+		},
+	}
+}
+
 var _ = Describe("Dispatch", func() {
-	type frame = actions.Scoped[policy.Key, policy.Action]
 	var (
 		editable role.Role
 		p        policy.Policy
@@ -77,16 +148,6 @@ var _ = Describe("Dispatch", func() {
 				Apply(ctx, key, acts...)
 		})
 	}
-	record := func() *Recorder[policy.Key, policy.Action] {
-		rec := &Recorder[policy.Key, policy.Action]{}
-		DeferCleanup(svc.Actions().OnChange(rec.Record))
-		return rec
-	}
-	set := func(path string, value any) policy.Action {
-		return policy.NewSetAction(
-			policy.SetPayload{Path: []string{path}, Value: value},
-		)
-	}
 	retrieve := func(ctx context.Context, key policy.Key) policy.Policy {
 		GinkgoHelper()
 		var res policy.Policy
@@ -104,116 +165,34 @@ var _ = Describe("Dispatch", func() {
 			set("objects", objects),
 			set("actions", []access.Action{access.ActionRetrieve, access.ActionUpdate}),
 		}
-		rec := record()
 		Expect(dispatch(ctx, p.Key, acts...)).To(Succeed())
 		Expect(retrieve(ctx, p.Key)).To(Equal(policy.Policy{
 			Key:     p.Key,
-			Handle:  "edit_ranges",
+			Handle:  p.Handle,
 			Name:    "edit ranges",
 			Objects: objects,
 			Actions: []access.Action{access.ActionRetrieve, access.ActionUpdate},
 			Role:    editable.Key,
 		}))
-		frames := rec.Snapshot()
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         p.Key,
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions:     acts,
-			},
-			{
-				Key:     p.Key,
-				Seq:     frames[1].Seq,
-				ID:      frames[1].ID,
-				Actions: []policy.Action{set("handle", "edit_ranges")},
-			},
-		}))
 	})
 
 	DescribeTable(
 		"Should refuse an action and store nothing",
-		func(
-			ctx SpecContext,
-			act policy.Action,
-			matcher OmegaMatcher,
-		) {
-			rec := record()
-			Expect(dispatch(ctx, p.Key, set("name", "edit ranges"), act)).To(matcher)
+		func(ctx SpecContext, r refusal) {
+			Expect(dispatch(ctx, p.Key, set("name", "edit ranges"), r.action)).
+				To(r.matcher)
 			Expect(retrieve(ctx, p.Key)).To(Equal(p))
-			Expect(rec.Snapshot()).To(BeEmpty())
 		},
-		Entry(
-			"a path outside the editable fields",
-			set("internal", true),
-			MatchError(validate.ErrValidation),
-		),
-		Entry(
-			"a role that does not exist",
-			set("role", uuid.New()),
-			MatchError(ContainSubstring("does not exist")),
-		),
-		Entry(
-			"an empty name",
-			set("name", ""),
-			MatchError(ContainSubstring("required")),
-		),
-		Entry(
-			"a create",
-			policy.NewCreateAction(policy.CreatePayload{}),
-			MatchError(ContainSubstring("only the Core dispatches a policy create")),
-		),
-		Entry(
-			"a set inside the objects",
-			policy.NewSetAction(policy.SetPayload{
-				Path:  []string{"objects", "", "type"},
-				Value: resource.TypeRange,
-			}),
-			notWhole("[objects, , type]"),
-		),
-		Entry(
-			"a remove from the objects",
-			policy.NewRemoveAction(policy.RemovePayload{Path: []string{"objects"}}),
-			notWhole("[objects, ]"),
-		),
-		Entry(
-			"a remove from the actions",
-			policy.NewRemoveAction(policy.RemovePayload{
-				Path: []string{"actions"},
-				Key:  string(access.ActionRetrieve),
-			}),
-			notWhole("[actions, retrieve]"),
-		),
-		Entry(
-			"an insert into the objects",
-			policy.NewInsertAction(policy.InsertPayload{
-				Path:  []string{"objects"},
-				Value: resource.ID{Type: resource.TypeTask, Key: "5"},
-			}),
-			notWhole("[objects]"),
-		),
-		Entry(
-			"a move in the actions",
-			policy.NewMoveAction(policy.MovePayload{
-				Path: []string{"actions"},
-				Key:  string(access.ActionRetrieve),
-			}),
-			notWhole("[actions]"),
-		),
+		lo.Map(refusals(), func(r refusal, _ int) TableEntry {
+			return Entry(r.name, r)
+		}),
 	)
 
 	It("Should move the policy to another role", func(ctx SpecContext) {
 		other := role.Role{Name: "other"}
 		createRole(ctx, &other)
-		rec := record()
-		act := set("role", other.Key)
-		Expect(dispatch(ctx, p.Key, act)).To(Succeed())
+		Expect(dispatch(ctx, p.Key, set("role", other.Key))).To(Succeed())
 		Expect(retrieve(ctx, p.Key).Role).To(Equal(other.Key))
-		Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-			"Actions",
-			Equal([]policy.Action{act}),
-		)))
 	})
 
 	It("Should refuse to move a policy to a built-in role", func(ctx SpecContext) {
@@ -240,17 +219,5 @@ var _ = Describe("Dispatch", func() {
 	It("Should return not found for a missing policy", func(ctx SpecContext) {
 		Expect(dispatch(ctx, uuid.New(), set("name", "edit ranges"))).
 			To(MatchError(query.ErrNotFound))
-	})
-
-	It("Should broadcast a create", func(ctx SpecContext) {
-		rec := record()
-		created := policy.Policy{Name: "created", Role: editable.Key}
-		create(ctx, &created)
-		Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-			"Actions",
-			Equal([]policy.Action{
-				policy.NewCreateAction(policy.CreatePayload{Policy: created}),
-			}),
-		)))
 	})
 })

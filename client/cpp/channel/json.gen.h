@@ -198,6 +198,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_path = parser.field<bool>("include_path", false),
+        .by_point = parser.field<bool>("by_point", false),
         .project = parser.field<std::optional<::synnax::project::Key>>("project"),
         .strict = parser.field<bool>("strict", false),
     };
@@ -211,6 +212,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_path"] = this->include_path;
+    j["by_point"] = this->by_point;
     if (this->project.has_value()) j["project"] = this->project->to_json();
     j["strict"] = this->strict;
     return j;

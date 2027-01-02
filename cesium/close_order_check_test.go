@@ -63,11 +63,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						handled = append(handled, err)
 					}),
 				))
-				var runCtx context.Context
-				runCtx, cancel = context.WithCancel(context.Background())
-				DeferCleanup(cancel)
-				ran = make(chan error, 1)
-				go func() { ran <- db.Run(runCtx) }()
+				cancel, ran = runDB(db)
 				live, running, runErr = true, true, nil
 			}
 			// stop stops Run once and returns its error.

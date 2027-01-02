@@ -35,6 +35,27 @@ def create_arc_task(client: sy.Synnax, task: sy.arc.Task) -> sy.Task:
     )
 
 
+def create_threshold_arc(
+    client: sy.Synnax, threshold: str, *, unit: str = ""
+) -> tuple[sy.Channel, sy.arc.Arc]:
+    """Creates a pressure channel and an Arc that flags a pressure over threshold, and
+    waits until the Core stores what the Arc reads."""
+    pressure = client.channels.create(
+        name=f"p_{uuid4().hex}", data_type=sy.DataType.FLOAT32, virtual=True, unit=unit
+    )
+    high = client.channels.create(
+        name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+    )
+    arc = client.arcs.create(
+        name=f"test-arc-{uuid4()}",
+        mode="text",
+        text=sy.Text(raw=f"{pressure.name} > {threshold} -> {high.name}"),
+    )
+    while not client.arcs.retrieve(key=arc.key).reads:
+        sy.sleep(0.05)
+    return pressure, arc
+
+
 @pytest.mark.arc
 class TestArc:
     """Tests for Arc CRUD operations."""
@@ -556,17 +577,7 @@ class TestArcTask:
 
     def test_update_task_uses_units(self, client: sy.Synnax) -> None:
         """Should make an automation from before a unit read its channel in the unit."""
-        pressure = client.channels.create(
-            name=f"p_{uuid4().hex}", data_type=sy.DataType.FLOAT32, virtual=True
-        )
-        high = client.channels.create(
-            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
-        )
-        arc = client.arcs.create(
-            name=f"test-arc-units-{uuid4()}",
-            mode="text",
-            text=sy.Text(raw=f"{pressure.name} > 50psi -> {high.name}"),
-        )
+        pressure, arc = create_threshold_arc(client, "50psi")
         rack = client.racks.create(name=f"test-arc-units-{uuid4()}")
         client.arcs.update_task(arc.key, rack=rack.key)
         client.channels.dispatch(
@@ -587,22 +598,7 @@ class TestArcTask:
 
     def test_follow_unit(self, client: sy.Synnax) -> None:
         """Should take the numbers of an automation to be in the new unit."""
-        pressure = client.channels.create(
-            name=f"p_{uuid4().hex}",
-            data_type=sy.DataType.FLOAT32,
-            virtual=True,
-            unit="psi",
-        )
-        high = client.channels.create(
-            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
-        )
-        arc = client.arcs.create(
-            name=f"test-arc-follow-{uuid4()}",
-            mode="text",
-            text=sy.Text(raw=f"{pressure.name} > 50 -> {high.name}"),
-        )
-        while not client.arcs.retrieve(key=arc.key).reads:
-            sy.sleep(0.05)
+        pressure, arc = create_threshold_arc(client, "50", unit="psi")
         client.channels.dispatch(
             pressure.key,
             [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="bar"))],
@@ -616,22 +612,7 @@ class TestArcTask:
 
     def test_retrieve_affected_programs_of_channel(self, client: sy.Synnax) -> None:
         """Should name the automation whose numbers a corrected label changes."""
-        pressure = client.channels.create(
-            name=f"p_{uuid4().hex}",
-            data_type=sy.DataType.FLOAT32,
-            virtual=True,
-            unit="psi",
-        )
-        high = client.channels.create(
-            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
-        )
-        arc = client.arcs.create(
-            name=f"test-arc-label-{uuid4()}",
-            mode="text",
-            text=sy.Text(raw=f"{pressure.name} > 60psi -> {high.name}"),
-        )
-        while not client.arcs.retrieve(key=arc.key).reads:
-            sy.sleep(0.05)
+        pressure, arc = create_threshold_arc(client, "60psi", unit="psi")
         changes = client.arcs.retrieve_affected_programs(
             channel=pressure.key,
             actions=[

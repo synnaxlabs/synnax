@@ -235,6 +235,7 @@ fctx
 feedthrough
 feff
 femtokelvins
+ffdhe
 ffdxq
 fflate
 fgrpc
@@ -281,6 +282,7 @@ gitdir
 githubcli
 gitlinks
 gitremoteversions
+gittestutil
 gleak
 globex
 glog
@@ -824,6 +826,7 @@ thttp
 timegroup
 timerslack
 timespan
+tlsext
 tlsoverlay
 tobytes
 tokenless

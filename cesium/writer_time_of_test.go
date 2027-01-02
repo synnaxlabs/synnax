@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -230,7 +230,9 @@ var _ = Describe("Writers timed by a source", func() {
 
 	It("Should find the sample at start in a part", func(ctx SpecContext) {
 		root := xfs.NewMem()
-		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		now := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		openDB(ctx, root, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 		writeSource(ctx, 10, 11, 12)
@@ -253,7 +255,9 @@ var _ = Describe("Writers timed by a source", func() {
 	It("Should return the error of a part of the source that it cannot read",
 		func(ctx SpecContext) {
 			bad := &unreadFS{FS: xfs.NewMem()}
-			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			now := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			openDB(ctx, bad, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 			writeSource(ctx, 10, 11, 12)

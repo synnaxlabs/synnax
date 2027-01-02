@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -330,9 +330,7 @@ func (c *column) seek(a telem.Alignment) (bool, error) {
 	}
 	c.series[c.cur], c.variable = s, nil
 	if s.DataType.IsVariable() {
-		for sample := range s.Samples() {
-			c.variable = append(c.variable, sample)
-		}
+		c.variable = slices.Collect(s.Samples())
 	}
 	return true, nil
 }

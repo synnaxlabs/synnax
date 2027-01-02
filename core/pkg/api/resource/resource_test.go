@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package resource_test
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,10 +24,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -131,6 +135,96 @@ var _ = Describe("Resource", func() {
 				}}))
 			},
 		)
+
+		Describe("By point", func() {
+			// The channel is at AIN2 of the device, whose name holds term.
+			var (
+				ch  channel.Channel
+				dev device.Device
+				tsk task.Task
+			)
+			BeforeEach(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					ch = channel.Channel{
+						Name:     "valve_" + uuid.New().String()[:8],
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+						return err
+					}
+					dev = device.Device{
+						Rack:       svc.Rack.EmbeddedKey,
+						Name:       term + " left",
+						Serial:     rand.Uint32() | 1,
+						Connection: device.ConnectionUSB,
+						Model:      device.ModelT7,
+					}
+					if err := svc.LabJack.Devices.NewWriter(tx).
+						Create(ctx, &dev); err != nil {
+						return err
+					}
+					tsk = task.Task{
+						Name: "read " + term,
+						Type: "labjack_read",
+						Config: msgpack.EncodedJSON{
+							"device": dev.Key,
+							"channels": []any{map[string]any{
+								"type": "analog", "key": "a", "port": "AIN2",
+								"channel": ch.Key(),
+							}},
+						},
+					}
+					return svc.Task.NewWriter(tx).Create(ctx, &tsk)
+				})).To(Succeed())
+			})
+			find := func(ctx SpecContext, u user.User, byPoint bool) []resource.Resource {
+				GinkgoHelper()
+				return MustSucceed(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+					SearchTerm: term + " left ain2",
+					Types:      []resource.Type{resource.TypeChannel},
+					ByPoint:    byPoint,
+				})).Resources
+			}
+
+			It("Should find a channel by its device and the address on it", func(
+				ctx SpecContext,
+			) {
+				u := createUser(ctx)
+				grant(
+					ctx,
+					u.ResourceID(),
+					ch.ResourceID(),
+					device.ResourceID(dev.Key),
+					task.ResourceID(tsk.Key),
+				)
+				Expect(find(ctx, u, true)).To(Equal([]resource.Resource{
+					{ID: ch.ResourceID(), Name: ch.Name},
+				}))
+				Expect(find(ctx, u, false)).To(BeEmpty())
+			})
+
+			It("Should match by no device and no task that the caller cannot retrieve",
+				func(ctx SpecContext) {
+					u := createUser(ctx)
+					grant(
+						ctx,
+						u.ResourceID(),
+						ch.ResourceID(),
+						device.ResourceID(dev.Key),
+					)
+					Expect(find(ctx, u, true)).To(BeEmpty())
+					u = createUser(ctx)
+					grant(
+						ctx,
+						u.ResourceID(),
+						ch.ResourceID(),
+						task.ResourceID(tsk.Key),
+					)
+					Expect(find(ctx, u, true)).To(BeEmpty())
+				},
+			)
+		})
 
 		It("Should refuse an unknown type", func(ctx SpecContext) {
 			u := createUser(ctx)

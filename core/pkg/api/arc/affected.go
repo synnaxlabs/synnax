@@ -139,7 +139,7 @@ func (s *Service) AffectedPrograms(
 			arcs, err := s.internal.UnitChanges(ctx, req.Arc)
 			return visible(arcs, allowed), err
 		}
-		return s.affectedBy(ctx, changes, allowed)
+		return s.affectedBy(ctx, changes, len(req.Tasks) > 0, allowed)
 	})
 }
 
@@ -182,9 +182,11 @@ func (s *Service) editOf(
 }
 
 // affectedBy returns the Arcs, the calculations, and the tasks that changes affect.
+// deploy is whether the deploy of a task makes them.
 func (s *Service) affectedBy(
 	ctx context.Context,
 	changes channel.Changes,
+	deploy bool,
 	allowed func(resource.ID) bool,
 ) (AffectedProgramsResponse, error) {
 	changes, err := s.calculation.Retype(ctx, s.db, changes)
@@ -201,7 +203,7 @@ func (s *Service) affectedBy(
 	}
 	var tasks []channel.AffectedProgram
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		tasks, err = s.provision.AffectedBy(ctx, snap, changes)
+		tasks, err = s.provision.AffectedBy(ctx, snap, changes, deploy)
 		return err
 	}); err != nil {
 		return AffectedProgramsResponse{}, err

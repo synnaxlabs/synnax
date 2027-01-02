@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-const FOLDER_CLASS = "pluto-channel__folder";
+const FOLDER_CLASS = "pluto-channel__aside";
 
 describe("Channel.Folder", () => {
   const client = createTestClient();

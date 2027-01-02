@@ -11,23 +11,18 @@ package configuration_test
 
 import (
 	"context"
-	"encoding/pem"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
-	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
-	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -68,39 +63,7 @@ func setCommit(ctx context.Context, c commit.Commit) {
 // folder.
 func follow(ctx context.Context, s testutil.HTTPS, folder string) {
 	GinkgoHelper()
-	token := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Git token"},
-	}}
-	authority := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Git host"},
-		Pem: string(pem.EncodeToMemory(&pem.Block{
-			Type:  "CERTIFICATE",
-			Bytes: s.Certificate().Raw,
-		})),
-	}}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return errors.Combine(
-			l.Secret.NewWriter(tx).Create(ctx, &token, []byte(testutil.Password)),
-			l.Certificate.NewWriter(tx).Create(ctx, &authority, nil),
-		)
-	})).To(Succeed())
-	r := remote.Remote{
-		URL:    s.Repository().String(),
-		Branch: "main",
-		Folder: folder,
-		Auth: remote.Auth{Variant: remote.TokenAuth{
-			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
-				Variant: tls.CertificateAuthorityServerTrust{
-					Certificate: authority.Base().Key,
-				},
-			}},
-			Username: testutil.Username,
-			Token:    token.Base().Key,
-		}},
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return l.GitRemote.NewWriter(tx).Create(ctx, &r)
-	})).To(Succeed())
+	layer.FollowGit(ctx, db, l, s, folder)
 }
 
 // attach prepares and attaches the configuration to the range with key.

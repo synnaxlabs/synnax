@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -44,7 +44,7 @@ test_channel_information: list[ChannelGroup] = [
     },
 ]
 
-channels_to_create = [
+new_channels = [
     sy.Channel(
         name=f"{info['name']}_{i}",
         data_type=info["data_type"],
@@ -53,7 +53,7 @@ channels_to_create = [
     for i in range(info["count"])
 ]
 
-client.channels.create(channels_to_create, retrieve_if_exists=True)
+channels = client.channels.create(new_channels, retrieve_if_exists=True)
 
 for i in range(1, TEST_COUNT + 1):
     test_tr = sy.TimeRange(
@@ -104,7 +104,7 @@ for i in range(1, TEST_COUNT + 1):
     daq_9000: dict[str, CrudeSeries] = {
         "time": np.linspace(test_tr.start, test_tr.end, samples, dtype=np.int64)
     }
-    for channel in channels_to_create:
+    for channel in channels:
         if "daq_4189" in channel.handle:
             freq = np.random.uniform(0.1, 2.0)  # Random frequency between 0.1 and 2 Hz
             amp = np.random.uniform(0.5, 2.0)  # Random amplitude between 0.5 and 2

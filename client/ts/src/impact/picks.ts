@@ -9,7 +9,7 @@
 
 import { ValidationError } from "@/errors";
 import type { Pick } from "@/impact/client";
-import type { Effect } from "@/impact/types.gen";
+import type { Effect, UnitPick } from "@/impact/types.gen";
 import { resource } from "@/resource";
 
 /**
@@ -25,4 +25,18 @@ export const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
     byRecord[key] = effect;
   }
   return byRecord;
+};
+
+/**
+ * Returns picks. Throws when two of them name one path.
+ *
+ * @internal
+ */
+export const onePerPath = (picks: UnitPick[] = []): UnitPick[] => {
+  const paths = new Set<string>();
+  for (const { path } of picks) {
+    if (paths.has(path)) throw new ValidationError(`two picks for the path ${path}`);
+    paths.add(path);
+  }
+  return picks;
 };

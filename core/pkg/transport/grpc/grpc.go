@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -264,6 +264,19 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.ImpactUnitPlan = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
 	t.ImpactUnitApply = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
+	t.ImpactPullPlan = noop.UnaryServer[apiimpact.PullPlanRequest, apiimpact.PullPlan]{}
+	t.ImpactPullApply = noop.UnaryServer[
+		apiimpact.PullApplyRequest,
+		apiimpact.PullPlan,
+	]{}
+	t.ImpactRestorePlan = noop.UnaryServer[
+		apiimpact.RestorePlanRequest,
+		apiimpact.RestorePlan,
+	]{}
+	t.ImpactRestoreApply = noop.UnaryServer[
+		apiimpact.RestoreApplyRequest,
+		apiimpact.RestorePlan,
+	]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[

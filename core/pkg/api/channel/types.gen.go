@@ -111,6 +111,8 @@ type Point struct {
 	// Address names the place on the device, such as a port, a register, or a topic.
 	// Empty when the task names only the device.
 	Address string `json:"address" msgpack:"address"`
+	// Names are the other names of the address, such as the terminal of a digital line.
+	Names []string `json:"names" msgpack:"names"`
 	// Disabled is whether the task skips the point.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 }
@@ -247,6 +249,10 @@ type RetrieveRequest struct {
 	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 	// IncludePath includes the path of each record.
 	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// ByPoint makes the search term also match a channel by the name of a device and
+	// the address where a task uses it there, such as "daq left ain2". It is for lists
+	// that a person reads.
+	ByPoint bool `json:"by_point" msgpack:"by_point"`
 	// Project is the project to read each path of the where in, and each handle of a
 	// strict where: from the top of the project and of the Global tier. An absent
 	// project reads them in every project. A project that does not exist fails as not

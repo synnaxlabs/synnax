@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,9 +79,7 @@ export type RetrieveKeysByResourceQuery = RetrieveKeysByProjectQuery & {
 };
 
 const keysHolding = (panels: panel.Panel[], id: resource.ID): panel.Key[] =>
-  panels
-    .filter(({ root }) => panel.findTabByResource(root, id) != null)
-    .map(({ key }) => key);
+  keysOf(panels.filter(({ root }) => panel.findTabByResource(root, id) != null));
 
 /**
  * Answers the panels of {@link useKeysByProject} that hold a tab of the resource, in

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -116,8 +116,11 @@ func (p *TableProvider[K, E]) Search(
 			},
 			Limit: q.Limit,
 		})
-		if err != nil || p.cfg.Hidden == nil {
-			return search.MapKeys(res, p.cfg.ID), err
+		if err != nil {
+			return search.Result[ID]{}, err
+		}
+		if p.cfg.Hidden == nil {
+			return search.MapKeys(res, p.cfg.ID), nil
 		}
 		// The index can still hold a key whose record a commit just deleted.
 		var entries []E

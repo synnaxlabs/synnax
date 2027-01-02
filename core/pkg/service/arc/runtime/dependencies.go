@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -124,12 +124,12 @@ func NewDependencies(
 	for _, ch := range channels {
 		unit, _ := channel.UnitOf(ch, units)
 		unitKeys[ch.Key()] = uint16(unit)
-		first := channel.IsFirstUnit(ch, unit)
-		if !first {
+		if !channel.IsFirstUnit(ch, unit) {
 			laterUnits[ch.Key()] = uint16(unit)
 		}
 		// A channel with no unit is not named, so that it can get its first one.
-		named := !first || unit != channel.UnlabeledUnit || ch.Units[unit] != ""
+		_, has := channel.UnitOf(ch, nil)
+		named := unit != channel.UnlabeledUnit || has != ""
 		if named && writes.Contains(ch.Key()) {
 			writeUnits[ch.Key()] = uint16(unit)
 		}

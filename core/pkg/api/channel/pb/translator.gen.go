@@ -285,6 +285,7 @@ func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
 		SearchTerm:  r.SearchTerm,
 		IncludePath: r.IncludePath,
+		ByPoint:     r.ByPoint,
 		Strict:      r.Strict,
 	}
 	if r.Where != nil {
@@ -330,6 +331,7 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
 	r.IncludePath = pb.IncludePath
+	r.ByPoint = pb.ByPoint
 	r.Strict = pb.Strict
 	if pb.Where != nil {
 		val, err := channelpb.WhereFromPB(pb.Where)

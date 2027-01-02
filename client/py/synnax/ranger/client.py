@@ -989,15 +989,13 @@ class Client:
 
     def attach_configuration(self, key: Key) -> list[AttachWarning]:
         """Attaches the configuration of the Core to a range: the commit that each unit
-        last applied, and whether the records of the unit differed from it. A unit is
-        one project, or the Global tier. It replaces the configuration that the range
-        had.
+        last applied. A unit is one project, or the Global tier. It replaces the
+        configuration that the range had.
 
         :param key: The key of the range.
-        :returns: A warning for each unit that has applied no commit, whose commit the
-            Core could not fetch from the Git host, whose records differ from its
-            commit, that the Core did not compare, or whose tasks run an older config.
-            It leaves out the units and tasks that you cannot retrieve.
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If no unit has applied a commit.
         """

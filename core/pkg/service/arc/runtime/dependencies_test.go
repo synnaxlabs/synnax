@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -148,8 +148,8 @@ var _ = Describe("Dependencies", Ordered, func() {
 					Handle:   name,
 					Virtual:  true,
 					DataType: telem.Int16T,
-					Unit:     1,
-					Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+					Unit:     40_000,
+					Units:    map[channel.UnitKey]string{0: "psi", 40_000: "bar"},
 				})
 			}
 			kept, follows := moved("deps_kept"), moved("deps_follows")
@@ -172,12 +172,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 				},
 			))
 			Expect(deps.Units).To(Equal(map[channel.Key]uint16{
-				kept.Key(): 0, ignores.Key(): 0, follows.Key(): 1, none.Key(): 0,
+				kept.Key(): 0, ignores.Key(): 0, follows.Key(): 40_000, none.Key(): 0,
 			}))
 			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{
 				kept.Key(): 0, ignores.Key(): 0,
 			}))
-			Expect(deps.LaterUnits).To(Equal(map[channel.Key]uint16{follows.Key(): 1}))
+			Expect(deps.LaterUnits).
+				To(Equal(map[channel.Key]uint16{follows.Key(): 40_000}))
 			dataTypes := make(map[uint32]telem.DataType)
 			for _, d := range deps.ChannelDigests {
 				dataTypes[d.Key] = d.DataType
@@ -203,7 +204,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				}).Key()
 			}
 			moved := erased(
-				"deps_erased", map[channel.UnitKey]string{0: "", 1: "bar"},
+				"deps_erased", map[channel.UnitKey]string{0: "", 40_000: "bar"},
 			)
 			never := erased("deps_erased_only", map[channel.UnitKey]string{0: ""})
 			prog := program("node", "on", types.Channels{Write: map[uint32]string{
@@ -215,7 +216,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				channel.UnitUse{Channel: never, Unit: 0},
 			))
 			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{moved: 0}))
-			Expect(deps.LaterUnits).To(Equal(map[channel.Key]uint16{moved: 0}))
+			Expect(deps.LaterUnits).To(BeEmpty())
 		})
 
 		It("Should add channels from write nodes to writes set", func(ctx SpecContext) {
