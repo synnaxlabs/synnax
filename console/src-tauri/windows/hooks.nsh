@@ -26,13 +26,32 @@ Function UseOldFolder
   ${EndIf}
 FunctionEnd
 
+; Another program, such as a virus scanner, can hold a new shortcut for a moment, so this
+; tries for 5 seconds.
 !macro RenameOldShortcut folder
-  !insertmacro IsShortcutTarget "${folder}\Synnax.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  Pop $ShortcutTargetMatches
-  ${If} $ShortcutTargetMatches = 1
-    Delete "${folder}\${PRODUCTNAME}.lnk"
-    Rename "${folder}\Synnax.lnk" "${folder}\${PRODUCTNAME}.lnk"
-  ${EndIf}
+  ${For} $R0 1 50
+    ${IfNot} ${FileExists} "${folder}\Synnax.lnk"
+      ${ExitFor}
+    ${EndIf}
+    ; IsShortcutTarget gives 0 for a shortcut that it cannot read.
+    ClearErrors
+    FileOpen $R1 "${folder}\Synnax.lnk" r
+    ${IfNot} ${Errors}
+      !insertmacro IsShortcutTarget "${folder}\Synnax.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      Pop $ShortcutTargetMatches
+      FileClose $R1
+      ${If} $ShortcutTargetMatches <> 1
+        ${ExitFor}
+      ${EndIf}
+      Delete "${folder}\${PRODUCTNAME}.lnk"
+      ClearErrors
+      Rename "${folder}\Synnax.lnk" "${folder}\${PRODUCTNAME}.lnk"
+      ${IfNot} ${Errors}
+        ${ExitFor}
+      ${EndIf}
+    ${EndIf}
+    Sleep 100
+  ${Next}
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL

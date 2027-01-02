@@ -94,6 +94,29 @@ function Install-Setup([string]$folder, [string]$arguments) {
     Invoke-Program (Resolve-Path "$folder\*-setup.exe").Path $arguments
 }
 
+# Installs while this script holds a file open, as a virus scanner does. The hold ends
+# one second after the new entry, which the setup file writes before its last steps.
+function Install-SetupWhileHeld([string]$folder, [string]$arguments, [string]$path,
+    [IO.FileShare]$share) {
+    $setup = (Resolve-Path "$folder\*-setup.exe").Path
+    Write-Host "> $(Split-Path $setup -Leaf) $arguments, with $path held"
+    $file = [IO.File]::Open($path, "Open", "Read", $share)
+    try {
+        $process = Start-Process $setup $arguments -PassThru
+        # Without this read, a process that ended has no exit code.
+        $process.Handle | Out-Null
+        while (-not $process.HasExited -and
+            -not (Get-Entries | Where-Object DisplayName -eq $name)) {
+            Start-Sleep -Milliseconds 50
+        }
+        Start-Sleep 1
+    } finally {
+        $file.Close()
+    }
+    $process.WaitForExit()
+    Assert ($process.ExitCode -eq 0) "the setup file exited with $($process.ExitCode)"
+}
+
 function Install-Msi([string]$folder, [string]$arguments) {
     $msi = (Resolve-Path "$folder\*.msi").Path
     $before = @((Get-ItemProperty $session).PendingFileRenameOperations)
@@ -230,6 +253,14 @@ Test-Check "The updater keeps a folder that a person picked" {
     Install-Setup $Stable "/S /D=$custom"
     Install-Setup $New $update
     Assert-Console $custom
+}
+
+foreach ($share in "Read", "None") {
+    Test-Check "The updater renames a shortcut that a program holds (share $share)" {
+        Install-Setup $Stable "/S"
+        Install-SetupWhileHeld $New $update "$($menus[0])\Synnax.lnk" $share
+        Assert-Console $default
+    }
 }
 
 Test-Check "The updater makes no desktop shortcut that a person deleted" {
