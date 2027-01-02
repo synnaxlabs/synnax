@@ -21,12 +21,13 @@ it("should run the test stand on a Core", { timeout: 60_000 }, async () => {
     const daq = await client.tasks.retrieve({ name: "Stand DAQ" });
     expect(daq.project).toEqual(project.key);
 
-    const plot = await client.linePlots.retrieve({ name: "OX Pressures" });
+    const plots = await client.linePlots.retrieve({ projects: [project.key] });
+    const plot = plots.find(({ name }) => name === "OX Pressures");
     const pressures = await client.channels.retrieve(["ox_pt_1", "ox_pt_2"]);
-    expect(plot.channels.y1.toSorted()).toEqual(
+    expect(plot?.channels.y1.toSorted()).toEqual(
       pressures.map(({ key }) => key).toSorted(),
     );
-    expect(plot.lines.map(({ label }) => label)).toEqual(["ox_pt_1", "ox_pt_2"]);
+    expect(plot?.lines.map(({ label }) => label)).toEqual(["ox_pt_1", "ox_pt_2"]);
     const command = await client.channels.retrieve({
       name: "ox_mpv_cmd",
       includeUses: true,
