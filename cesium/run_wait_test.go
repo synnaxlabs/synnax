@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,10 +37,10 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 	})
 
 	It("Should return the error of the caller's context from a writer open at its "+
-		"deadline", func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		"deadline", func(ctx SpecContext) {
+		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		defer cancel()
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+		Expect(db.OpenWriter(short, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1},
 			Clock:    1,
 			Start:    telem.SecondTS,
