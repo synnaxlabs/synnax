@@ -9,7 +9,10 @@
 
 package storage
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 const (
 	// forecastInterval is the time between two readings of a diskForecast.
@@ -23,17 +26,22 @@ const (
 	// forecast goes by. A few minutes hold mostly files that come and go.
 	minForecastSpan = 5 * time.Minute
 	maxForecastSpan = maxForecast / forecastReach
+	// roundTripSpan is how far back a fall looks for a low before it, and that low for
+	// the free space before it. It covers a cleanup that deletes each hour.
+	roundTripSpan = 90 * time.Minute
 )
 
 // diskReading is the free space at a time.
 type diskReading struct {
 	at   time.Time
 	free uint64
+	// from is the free space from which a fall since this reading counts.
+	from uint64
 }
 
 // diskForecast tells when a disk is full by how its free space fell. One sudden drop
-// gives no forecast, and neither do files that a cleanup deletes each hour while they
-// are small against the free space.
+// gives no forecast, and neither do files that a cleanup deletes each hour, after the
+// first hours.
 type diskForecast struct {
 	// readings holds one reading a minute, the oldest first.
 	readings []diskReading
@@ -46,12 +54,35 @@ func (f *diskForecast) add(r diskReading) bool {
 		return false
 	}
 	f.readings = append(f.readings, r)
+	f.readings[len(f.readings)-1].from = f.fallsFrom()
 	old := 0
 	for r.at.Sub(f.readings[old].at) > maxForecastSpan {
 		old++
 	}
 	f.readings = f.readings[old:]
 	return true
+}
+
+// fallsFrom returns the free space from which a fall since the last reading counts: the
+// lowest just before it when the disk made a round trip, from about as free as now to
+// that low and back. After a cleanup the disk is then as low again only when it falls
+// further. A disk that stayed low until a delete made room made no round trip.
+func (f *diskForecast) fallsFrom() uint64 {
+	last := len(f.readings) - 1
+	now, low := f.readings[last], last
+	for i := last; i >= 0 && now.at.Sub(f.readings[i].at) <= roundTripSpan; i-- {
+		if f.readings[i].free < f.readings[low].free {
+			low = i
+		}
+	}
+	lowest := f.readings[low]
+	before := now.free - (now.free-lowest.free)/4
+	for i := low; i >= 0 && lowest.at.Sub(f.readings[i].at) <= roundTripSpan; i-- {
+		if f.readings[i].free >= before {
+			return lowest.free
+		}
+	}
+	return now.free
 }
 
 // fullIn returns the shortest time in which a fall until the last reading takes the
@@ -64,10 +95,10 @@ func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool
 		if span < minForecastSpan {
 			break
 		}
-		if r.free <= now.free {
+		if r.from <= now.free {
 			continue
 		}
-		rate := float64(r.free-now.free) / float64(span)
+		rate := float64(r.from-now.free) / float64(span)
 		until := float64(now.free-reserve) / rate
 		if until >= float64(forecastReach*span) || !f.keepsFalling(i) {
 			continue
@@ -81,20 +112,25 @@ func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool
 }
 
 // keepsFalling reports whether the free space fell all along from the reading at index
-// from to the last one: by at least half of the mean in each quarter.
+// from to the last one: in each quarter by at least half of the mean. A quarter counts
+// by its lowest reading, as single readings of a cleanup can line up like a fall.
 func (f *diskForecast) keepsFalling(from int) bool {
 	const quarters = 4
 	var (
 		last  = len(f.readings) - 1
-		free  = f.readings[from].free
+		free  = f.readings[from].from
 		least = (free - f.readings[last].free) / (2 * quarters)
+		next  = from
 	)
 	for quarter := 1; quarter <= quarters; quarter++ {
-		next := f.readings[from+quarter*(last-from)/quarters].free
-		if next >= free || free-next < least {
+		lowest := uint64(math.MaxUint64)
+		for end := from + quarter*(last-from)/quarters; next <= end; next++ {
+			lowest = min(lowest, f.readings[next].free)
+		}
+		if lowest >= free || free-lowest < least {
 			return false
 		}
-		free = next
+		free = lowest
 	}
 	return true
 }
