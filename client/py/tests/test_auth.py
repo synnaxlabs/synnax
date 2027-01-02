@@ -1377,7 +1377,7 @@ class TestOIDC:
 class TestInvites:
     def test_create(self) -> None:
         """Should return the token and the invite."""
-        invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
+        invite = oidc.invite.Invite(user=uuid4(), expires=sy.Timestamp.now())
         transport = MockUnaryClient(
             responses=[_CreateInviteResponse(token="syi_test", invite=invite)]
         )
@@ -1433,7 +1433,7 @@ class TestInvites:
 
     def test_retrieve(self) -> None:
         """Should return the invites the Core lists."""
-        invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
+        invite = oidc.invite.Invite(user=uuid4(), expires=sy.Timestamp.now())
         transport = MockUnaryClient(responses=[_InvitesResponse(invites=[invite])])
         subject = sy.user.resource_id(invite.user)
         assert oidc.Client(transport).invites.retrieve([subject]) == [invite]

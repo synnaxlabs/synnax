@@ -24,7 +24,7 @@ func (iv Invite) EncodeOrc(w *orc.Writer) error {
 	if iv.Hash != nil {
 		w.WriteWithLen(iv.Hash)
 	}
-	w.Int64(int64(iv.Expiry))
+	w.Int64(int64(iv.Expires))
 	return nil
 }
 
@@ -53,7 +53,7 @@ func (iv *Invite) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		iv.Expiry = telem.TimeStamp(rawV)
+		iv.Expires = telem.TimeStamp(rawV)
 	}
 	return nil
 }

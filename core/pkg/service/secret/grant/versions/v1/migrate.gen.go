@@ -19,9 +19,8 @@ import (
 
 func autoMigrateGrant(_ context.Context, old v0.Grant) (Grant, error) {
 	return Grant{
-		Key:       old.Key,
-		Subject:   old.Subject,
-		Secrets:   old.Secrets,
-		ExpiresAt: old.ExpiresAt,
+		Key:     old.Key,
+		Subject: old.Subject,
+		Secrets: old.Secrets,
 	}, nil
 }

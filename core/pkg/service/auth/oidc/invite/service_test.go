@@ -128,7 +128,7 @@ var _ = Describe("Service", func() {
 		)
 		It("Should expire a day after creation", func(ctx SpecContext) {
 			i, _ := create(ctx, createUser(ctx))
-			Expect(i.Expiry.Time()).To(BeTemporally(
+			Expect(i.Expires.Time()).To(BeTemporally(
 				"==",
 				clock.Now().Add(lifetime),
 			))

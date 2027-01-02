@@ -138,7 +138,7 @@ func (s *Service) Redeem(
 			}
 			return err
 		}
-		expired = g.ExpiresAt.Before(s.now())
+		expired = g.Expires.Before(s.now())
 		if !expired && g.Subject != subject {
 			return errors.Wrapf(access.ErrDenied, "grant is not for %s", subject)
 		}

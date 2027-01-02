@@ -47,11 +47,11 @@ var _ = Describe("Migration", func() {
 			Where(gorp.MatchKeys[v1.Key, *v1.Grant](old.Key)),
 			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.Grant{
-			Key:       old.Key,
-			Subject:   old.Subject,
-			Secrets:   old.Secrets,
-			Command:   task.Command{Args: msgpack.EncodedJSON{}},
-			ExpiresAt: old.ExpiresAt,
+			Key:     old.Key,
+			Subject: old.Subject,
+			Secrets: old.Secrets,
+			Command: task.Command{Args: msgpack.EncodedJSON{}},
+			Expires: old.ExpiresAt,
 		}))
 	})
 })

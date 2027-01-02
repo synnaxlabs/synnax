@@ -16,6 +16,7 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 Grant struct extends v0.Grant {
+    -expires_at
     secrets
     certificates certificate.Key[] {
         @doc value "are the file certificates whose key files the subject may read."
@@ -25,6 +26,9 @@ Grant struct extends v0.Grant {
             is the command the subject runs with the secrets. Its task is on the subject
             rack, and answers on the key of the command that carries the grant.
         """
+    }
+    expires      telem.TimeStamp   {
+        @doc value "is when the grant stops working, if no read has used it."
     }
 
     @doc value """

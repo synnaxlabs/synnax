@@ -37,16 +37,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Invite{
-				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				User:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-				Hash:   []byte{3, 4, 5},
-				Expiry: telem.TimeStamp(5),
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Hash:    []byte{3, 4, 5},
+				Expires: telem.TimeStamp(5),
 			}),
 			Entry("zero values", v0.Invite{
-				Key:    uuid.Nil(),
-				User:   uuid.Nil(),
-				Hash:   nil,
-				Expiry: telem.TimeStamp(0),
+				Key:     uuid.Nil(),
+				User:    uuid.Nil(),
+				Hash:    nil,
+				Expires: telem.TimeStamp(0),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -58,10 +58,10 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeInvite(b *testing.B) {
 	seed := v0.Invite{
-		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		User:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-		Hash:   []byte{3, 4, 5},
-		Expiry: telem.TimeStamp(5),
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Hash:    []byte{3, 4, 5},
+		Expires: telem.TimeStamp(5),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -81,10 +81,10 @@ func BenchmarkEncodeDecodeInvite(b *testing.B) {
 func FuzzDecodeInvite(f *testing.F) {
 	{
 		seed := v0.Invite{
-			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			User:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			Hash:   []byte{3, 4, 5},
-			Expiry: telem.TimeStamp(5),
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Hash:    []byte{3, 4, 5},
+			Expires: telem.TimeStamp(5),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -94,10 +94,10 @@ func FuzzDecodeInvite(f *testing.F) {
 	}
 	{
 		seed := v0.Invite{
-			Key:    uuid.Nil(),
-			User:   uuid.Nil(),
-			Hash:   nil,
-			Expiry: telem.TimeStamp(0),
+			Key:     uuid.Nil(),
+			User:    uuid.Nil(),
+			Hash:    nil,
+			Expires: telem.TimeStamp(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

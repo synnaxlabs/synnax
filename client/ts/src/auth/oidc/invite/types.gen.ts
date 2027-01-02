@@ -24,8 +24,8 @@ const inviteZSchema = z.object({
    * password for.
    */
   user: user.keyZ,
-  /** expiry is when the invite stops working. */
-  expiry: telem.timeStampZ,
+  /** expires is when the invite stops working. */
+  expires: telem.timeStampZ,
 });
 type InviteZSchema = typeof inviteZSchema;
 export interface InviteZ extends InviteZSchema {}

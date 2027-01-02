@@ -48,7 +48,7 @@ API_KEY = {
     "rotated": 1,
     "expires": 1,
 }
-INVITE = {"user": str(uuid4()), "expiry": 1}
+INVITE = {"user": str(uuid4()), "expires": 1}
 SASL = {"mechanism": "plain", "username": "ada", "password": SECRET}
 OPTIONS = {"host": "h", "port": 1, "password": SECRET, "api_key": SECRET}
 

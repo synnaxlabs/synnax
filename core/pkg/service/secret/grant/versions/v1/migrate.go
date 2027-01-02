@@ -11,8 +11,23 @@
 // Its migration gives each version 0 grant an empty command.
 package v1
 
-import "github.com/synnaxlabs/gorp/migrate"
+import (
+	"context"
+
+	"github.com/synnaxlabs/gorp/migrate"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/grant/versions/v0"
+)
 
 // Migration lifts stored grants from v0 to v1. A v0 grant gets an empty command, which
 // no redeem can spend, because a redeem must name a task.
-var Migration = migrate.NewEntry("v63_grant_command", autoMigrateGrant)
+var Migration = migrate.NewEntry(
+	"v63_grant_command",
+	func(_ context.Context, old v0.Grant) (Grant, error) {
+		return Grant{
+			Key:     old.Key,
+			Subject: old.Subject,
+			Secrets: old.Secrets,
+			Expires: old.ExpiresAt,
+		}, nil
+	},
+)

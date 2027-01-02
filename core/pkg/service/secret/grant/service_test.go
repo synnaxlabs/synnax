@@ -147,11 +147,11 @@ var _ = Describe("Service", func() {
 					g := create(ctx)
 					Expect(g.Key).ToNot(Equal(uuid.Nil()))
 					Expect(stored(ctx)).To(Equal([]grant.Grant{{
-						Key:       g.Key,
-						Subject:   rk,
-						Secrets:   []uuid.UUID{secret},
-						Command:   cmd,
-						ExpiresAt: telem.NewTimeStamp(start.Add(time.Minute)),
+						Key:     g.Key,
+						Subject: rk,
+						Secrets: []uuid.UUID{secret},
+						Command: cmd,
+						Expires: telem.NewTimeStamp(start.Add(time.Minute)),
 					}}))
 				},
 			)
@@ -311,11 +311,11 @@ var _ = Describe("OpenService", func() {
 			Where(gorp.MatchKeys[grant.Key, *grant.Grant](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(grant.Grant{
-			Key:       old.Key,
-			Subject:   old.Subject,
-			Secrets:   old.Secrets,
-			Command:   task.Command{Args: msgpack.EncodedJSON{}},
-			ExpiresAt: old.ExpiresAt,
+			Key:     old.Key,
+			Subject: old.Subject,
+			Secrets: old.Secrets,
+			Command: task.Command{Args: msgpack.EncodedJSON{}},
+			Expires: old.ExpiresAt,
 		}))
 	})
 })

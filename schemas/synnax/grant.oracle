@@ -39,7 +39,7 @@ Grant struct {
             rack, and answers on the key of the command that carries the grant.
         """
     }
-    expires_at   telem.TimeStamp   {
+    expires      telem.TimeStamp   {
         @doc value "is when the grant stops working, if no read has used it."
     }
 

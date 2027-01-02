@@ -147,7 +147,7 @@ const holdInviteCreate = (subject: user.Key) => {
       held.resolve();
       await released.promise;
       const key = crypto.randomUUID();
-      return json({ token: `syi_${key}`, invite: { key, user: subject, expiry: 1 } });
+      return json({ token: `syi_${key}`, invite: { key, user: subject, expires: 1 } });
     }
     return await real(input, init);
   });
@@ -1029,7 +1029,7 @@ describe("useModal", () => {
       await screen.findByText(/^syi_/);
       const [replaced, ...rest] = await stored();
       expect(rest).toEqual([]);
-      expect(replaced.expiry.after(invite.expiry)).toBe(true);
+      expect(replaced.expires.after(invite.expires)).toBe(true);
     });
 
     it.each([

@@ -48,12 +48,12 @@ func (w Writer) Create(ctx context.Context, g *Grant) error {
 	now := w.svc.now()
 	if err := w.svc.table.NewDelete().
 		Where(gorp.Match(func(_ gorp.Context, e *Grant) (bool, error) {
-			return e.ExpiresAt.Before(now), nil
+			return e.Expires.Before(now), nil
 		})).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	g.Key = uuid.New()
-	g.ExpiresAt = now.Add(telem.TimeSpan(w.svc.cfg.TTL))
+	g.Expires = now.Add(telem.TimeSpan(w.svc.cfg.TTL))
 	return w.svc.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx)
 }

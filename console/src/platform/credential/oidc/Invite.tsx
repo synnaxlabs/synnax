@@ -62,7 +62,7 @@ const Live = ({
       {live != null && (
         <Flex.Box x align="center" justify="between">
           <Text.Text level="small" color={9}>
-            {`Invite expires ${live.expiry.toString("dateTime", "local")}`}
+            {`Invite expires ${live.expires.toString("dateTime", "local")}`}
           </Text.Text>
           {grants.revoke && (
             <Button.Button

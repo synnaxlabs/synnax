@@ -15,23 +15,23 @@ Key = uuid {
 }
 
 Invite struct {
-    key    Key = create {
+    key     Key = create {
         @doc value "is the unique identifier for this invite."
         @key
     }
-    user   user.Key        {
+    user    user.Key        {
         @doc value """
             is the user that redeeming the invite links a provider account or sets a
             first password for.
         """
     }
-    hash   bytes           {
+    hash    bytes           {
         @doc value """
             is a tag byte and the SHA-384 hash of the secret in the invite's token.
         """
         @go wire   omit
     }
-    expiry telem.TimeStamp {
+    expires telem.TimeStamp {
         @doc value "is when the invite stops working."
     }
 

@@ -237,7 +237,7 @@ if len(found) == 0 or found[0].name != "Jane Doe":
 jane = found[0]
 token, invite = client.auth.oidc.invites.create(jane.key)
 print(f"Send this code to Jane: {token}")
-print(f"The invite expires at {invite.expiry}")
+print(f"The invite expires at {invite.expires}")
 
 # To see the live invite of the user:
 live = client.auth.oidc.invites.retrieve([sy.user.resource_id(jane.key)])
@@ -261,7 +261,7 @@ const [jane] = await client.users.retrieve({ searchTerm: "Jane Doe", limit: 1 })
 if (jane == null || jane.name !== "Jane Doe") throw new Error("no user Jane Doe");
 const { token, invite } = await client.auth.oidc.invites.create(jane.key);
 console.log(`Send this code to Jane: ${token}`);
-console.log(`The invite expires at ${invite.expiry.toString()}`);
+console.log(`The invite expires at ${invite.expires.toString()}`);
 
 // To see the live invite of the user:
 const [live] = await client.auth.oidc.invites.retrieve([user.resourceID(jane.key)]);
