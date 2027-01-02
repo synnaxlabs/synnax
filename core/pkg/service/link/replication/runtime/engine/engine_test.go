@@ -2088,8 +2088,10 @@ var _ = Describe("Engine", func() {
 				reduceTo(a)
 				since = 22
 				storeThere(ctx, 10, 11, 12)
+				storeThere(ctx, 30)
+				store(ctx, svcframer.WriterModePersistOnly, 30)
 				for _, key := range keys {
-					cfg.Positions[key] = at(22)
+					cfg.Positions[key] = at(30) + 1
 				}
 				fills.Start(0)
 				start(ctx)
@@ -2104,6 +2106,7 @@ var _ = Describe("Engine", func() {
 					point{12, 12},
 					point{13, 13},
 					value,
+					point{30, 30},
 				)
 				line.set(func() { Expect(line.lastDelete).To(BeZero()) })
 			},
@@ -2387,9 +2390,10 @@ var _ = Describe("Engine", func() {
 					Should(Equal([]point{{10, 11}, {14, 15}}))
 				// The newest slot arrives after the engine has handled the loss.
 				store(ctx, svcframer.WriterModePersistStream, more...)
-				arrive(ctx, points...)
-				Consistently(stored).WithArguments(ctx, copies[0]).
-					WithTimeout(time.Second).
+				// A value is away for a moment while the Engine makes its slot again.
+				Eventually(stored).WithArguments(ctx, copies[0]).
+					WithTimeout(20 * time.Second).WithPolling(20 * time.Millisecond).
+					MustPassRepeatedly(50).
 					Should(Equal(points))
 			},
 			Entry("when more come after the lost ones", ticks(18, 20),

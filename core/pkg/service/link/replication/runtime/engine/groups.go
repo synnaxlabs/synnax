@@ -31,9 +31,8 @@ import (
 // value from the samples that this Core stores of a slot, and keeps no part of a slot
 // between two reads. A slot goes out once a sample of a later one came, or once its
 // channel is quiet. When samples change here, the sender deletes the values of the
-// slots
-// that they touch, and sends those of what is here now. It works on one thing at a
-// time, and only while no live frame waits for the line.
+// slots that they touch, and sends those of what is here now. It works on one thing at
+// a time, and only while no live frame waits for the line.
 type groupSender struct {
 	*remaker
 	keys  channel.Keys

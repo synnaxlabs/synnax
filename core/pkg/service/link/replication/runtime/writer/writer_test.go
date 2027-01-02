@@ -47,8 +47,7 @@ const (
 const firstPSI = 7483
 
 // copyTo returns the copy with key of an int64 channel that keeps one sample of each
-// slot
-// of seconds, or every sample for zero.
+// slot of seconds, or every sample for zero.
 func copyTo(key channel.Key, seconds int64) writer.Copy {
 	return writer.Copy{
 		Key:      key,

@@ -30,16 +30,21 @@ var _ = Describe("Copies with at most some samples a second", func() {
 		other testutil.Core
 		line  link.Key
 		keys  channel.Keys
+		// closed is true while nothing copies, as when Core A is off.
+		closed bool
 	)
 	BeforeEach(func(ctx SpecContext) {
 		here, other = serveSender(ctx, "Core A"), testutil.Serve(ctx, "Core B")
 		line = here.linkTo(ctx, other, "Core B")
-		keys = here.channels(ctx, nil, "p_01")
+		keys, closed = here.channels(ctx, nil, "p_01"), false
 	})
 	// copyAs copies the samples here as aggregation of each slot from now on.
 	copyAs := func(ctx context.Context, aggregation telem.Aggregation) {
 		GinkgoHelper()
 		here.apply(ctx, wholeCoreAs(line, reduced(fourth, aggregation)))
+		if !closed {
+			here.awaitPolicies(ctx)
+		}
 	}
 
 	DescribeTable(
@@ -47,15 +52,16 @@ var _ = Describe("Copies with at most some samples a second", func() {
 		func(
 			ctx SpecContext, aggregation telem.Aggregation, stopped bool, values ...int64,
 		) {
-			here.store(ctx, keys, 4, 5, 7, 8, 9, 10, 11)
+			here.store(ctx, keys, 4, 5)
+			here.store(ctx, keys, 7, 8, 9, 10, 11)
 			here.apply(ctx, wholeCore(line))
 			here.arrive(ctx, other, keys, 4, 5, 7, 8, 9, 10, 11)
 			here.settle(ctx, keys, 11)
-			if stopped {
+			if closed = stopped; closed {
 				here.close()
 			}
 			copyAs(ctx, aggregation)
-			if stopped {
+			if closed {
 				here.reopen(ctx)
 			}
 			here.store(ctx, keys, 12, 13, 14, 15, 16)
@@ -103,7 +109,6 @@ var _ = Describe("Copies with at most some samples a second", func() {
 		copyAs(ctx, telem.AggregationAverage)
 		here.arrive(ctx, other, keys, 5, 10)
 		copyAs(ctx, telem.AggregationAverage)
-		here.awaitPolicies(ctx)
 		By("Making the slot again, as its value was made with the same setting")
 		here.store(ctx, keys, 8)
 		here.arrive(ctx, other, keys, 5, 9)
