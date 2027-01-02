@@ -16,6 +16,37 @@ import { Text } from "@/text";
 
 const LEVELS: text.Level[] = ["h1", "h2", "h3", "h4", "h5", "p", "small", "tiny"];
 
+/** @returns the box of the character at the index of the text of the element. */
+const charRect = (el: Element, index: number): DOMRect => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let rest = index;
+  while (walker.nextNode() != null) {
+    const node = walker.currentNode as globalThis.Text;
+    if (rest >= node.length) {
+      rest -= node.length;
+      continue;
+    }
+    const range = document.createRange();
+    range.setStart(node, rest);
+    range.setEnd(node, rest + 1);
+    // A character that starts a line can also have an empty box at the end of the last.
+    return Array.from(range.getClientRects()).at(-1)!;
+  }
+  throw new Error(`no character at ${index}`);
+};
+
+/** @returns the line, from 0, of each character of the text in the element. */
+const linesOf = (el: Element, text: string): number[] => {
+  const start = el.textContent.indexOf(text);
+  if (start === -1) throw new Error(`no text ${text}`);
+  const { top } = el.getBoundingClientRect();
+  const lineHeight = parseFloat(computed(el, "line-height"));
+  return Array.from(text, (_, i) => {
+    const rect = charRect(el, start + i);
+    return Math.floor((rect.top + rect.height / 2 - top) / lineHeight);
+  });
+};
+
 describe("Text", () => {
   it.each(LEVELS)(
     "should set the type of a %s from its theme tokens",
@@ -167,45 +198,192 @@ describe("Text", () => {
       );
     });
 
-    it("should wrap the words around inline code but keep the code whole", async () => {
-      const { getByTestId, getByRole } = await renderThemed(SENTENCE);
-      const sentence = getByTestId("sentence").element();
-      const code = getByRole("code").element();
-      const lineHeight = parseFloat(computed(sentence, "line-height"));
-      expect(sentence.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
-      expect(code.getBoundingClientRect().height).toBeCloseTo(lineHeight, 0);
+    const PATH =
+      "/Library/Synnax Core/certificates/station-one/ca-certificate-2026.pem";
+    const NOTIFICATION_WIDTH = 236;
+
+    const Sentence = ({ token, after }: { token: string; after: string }) => (
+      <Text.Text level="small" flow>
+        Run or read the code <Text.Code>{token}</Text.Code>
+        {after}
+      </Text.Text>
+    );
+
+    const renderAtWidths = async (token: string, after: string, from: number) => {
+      // Each width breaks the sentences at other places.
+      const widths = Array.from({ length: 60 }, (_, i) => from + i * 3);
+      const { container } = await renderThemed(
+        widths.map((width) => (
+          <div key={width} style={{ width }}>
+            <Sentence token={token} after={after} />
+          </div>
+        )),
+      );
+      return Array.from(container.querySelectorAll(".lyra-text"));
+    };
+
+    // Glyph widths differ between platforms, so a spec that needs a break at the token
+    // starts at the measured width of the token.
+    const measureToken = async (token: string) => {
+      const { getByRole, unmount } = await renderThemed(
+        <div style={{ width: "max-content" }}>
+          <Sentence token={token} after="" />
+        </div>,
+      );
+      // The code font loads each script on first use, which changes the width.
+      const family = resolve("var(--pluto-code-font-family)", "font-family");
+      await document.fonts.load(`1em ${family}`, token);
+      const { width } = getByRole("code").element().getBoundingClientRect();
+      await unmount();
+      return Math.ceil(width);
+    };
+
+    it.each([
+      "synnax cert code",
+      "--key-exchange=cnsa2",
+      "synnax start --insecure",
+      "/var/log/synnax/core/driver.log",
+      "C:\\Users\\田中太郎\\synnax\\ca.pem",
+      "/Users/Nguyễn/Tải xuống/ca.pem",
+      "/Users/Nguyễn/Tải xuống/ca.pem".normalize("NFD"),
+      "/Users/김민준/바탕화면/ca.pem".normalize("NFD"),
+    ])("should move %s to the next line whole", async (token) => {
+      const starts = new Set<number>();
+      const from = await measureToken(token);
+      for (const el of await renderAtWidths(token, ". Then go on.", from)) {
+        const lines = linesOf(el, `${token}.`);
+        const stop = lines.pop();
+        expect(new Set(lines).size).toBe(1);
+        starts.add(lines[0]);
+        // The full stop leaves the token only when the line has no room for it.
+        if (stop === lines[0]) continue;
+        const { right } = el.querySelector("code")!.getBoundingClientRect();
+        const { width } = charRect(
+          el,
+          el.textContent.indexOf(`${token}.`) + token.length,
+        );
+        expect(el.getBoundingClientRect().right - right).toBeLessThan(width + 0.5);
+      }
+      expect(starts).toContain(0);
+      expect(starts.size).toBeGreaterThan(1);
     });
 
-    it("should break inline code that is longer than the line", async () => {
-      const token = "--a-flag-far-longer-than-the-narrow-box-around-it=value";
-      const { getByTestId, getByRole } = await renderThemed(
-        <div style={{ width: "10rem" }}>
+    it("should break a short token inside a box narrower than the token", async () => {
+      const { getByTestId } = await renderThemed(
+        <div style={{ width: 120 }}>
           <Text.Text level="small" flow data-testid="narrow">
-            Set <Text.Code>{token}</Text.Code>.
+            Run <Text.Code>synnax start --insecure</Text.Code>.
           </Text.Text>
         </div>,
       );
-      const box = getByTestId("narrow").element();
-      const code = getByRole("code").element();
-      expect(code.getBoundingClientRect().right).toBeLessThanOrEqual(
-        box.getBoundingClientRect().right + 0.5,
+      const el = getByTestId("narrow").element();
+      expect(new Set(linesOf(el, "synnax start --insecure")).size).toBeGreaterThan(1);
+      expect(el.scrollWidth).toBe(el.clientWidth);
+    });
+
+    it.each([
+      "/var/log/synnax/core/driver.log.1",
+      "D:\\データ\\シナックス\\試験\\証明書\\ca-2026.pem",
+    ])("should go on directly after %s in a notification", async (path) => {
+      const { getByTestId } = await renderThemed(
+        <div style={{ width: NOTIFICATION_WIDTH }}>
+          <Text.Text level="small" flow data-testid="toast">
+            Read <Text.Code>{path}</Text.Code>.
+          </Text.Text>
+        </div>,
       );
-      expect(box.scrollWidth).toBe(box.clientWidth);
-      const lineHeight = parseFloat(computed(box, "line-height"));
-      const lines = code.getBoundingClientRect().height / lineHeight;
-      expect(lines).toBeGreaterThan(1);
-      expect(lines).toBeCloseTo(Math.round(lines), 2);
+      const lines = linesOf(getByTestId("toast").element(), `${path}.`);
+      expect(lines[lines.length - 1]).toBe(lines[lines.length - 2]);
+    });
+
+    it("should wrap a path longer than the line and go on directly after it", async () => {
+      for (const el of await renderAtWidths(
+        PATH,
+        ". Set the variable.",
+        NOTIFICATION_WIDTH,
+      )) {
+        const lines = linesOf(el, `${PATH}.`);
+        expect(lines[lines.length - 2]).toBeGreaterThan(lines[0]);
+        expect(lines[lines.length - 1]).toBe(lines[lines.length - 2]);
+        expect(el.scrollWidth).toBe(el.clientWidth);
+        const count = height(el) / parseFloat(computed(el, "line-height"));
+        expect(count).toBeCloseTo(Math.round(count), 2);
+      }
+    });
+
+    it("should leave no line empty before a path with a long name", async () => {
+      const path = `/Volumes/${"a_name_".repeat(10)}/Synnax Core`;
+      for (const el of await renderAtWidths(
+        path,
+        " while it records.",
+        NOTIFICATION_WIDTH,
+      )) {
+        const lines = new Set(linesOf(el, el.textContent));
+        expect(lines.size).toBe(
+          Math.round(height(el) / parseFloat(computed(el, "line-height"))),
+        );
+      }
+    });
+
+    it.each([
+      "--key-exchange=cnsa2",
+      "synnax start --listen localhost:9090 --insecure",
+    ])(
+      "should keep a sentence with %s on one line in a box that fits it",
+      async (token) => {
+        const { getByTestId } = await renderThemed(
+          <div style={{ width: 900 }}>
+            <Text.Text
+              level="small"
+              flow
+              data-testid="fit"
+              style={{ width: "max-content", maxWidth: "150rem" }}
+            >
+              The Core must start with <Text.Code>{token}</Text.Code>.
+            </Text.Text>
+          </div>,
+        );
+        const el = getByTestId("fit").element();
+        expect(height(el)).toBeCloseTo(parseFloat(computed(el, "line-height")), 2);
+      },
+    );
+
+    it("should break a word longer than the line inside its box", async () => {
+      const [el] = await renderAtWidths("a".repeat(80), ".", NOTIFICATION_WIDTH);
+      const lines = linesOf(el, "a".repeat(80));
+      expect(lines[lines.length - 1]).toBeGreaterThan(lines[0]);
+      expect(el.scrollWidth).toBe(el.clientWidth);
+    });
+
+    it("should size a box around inline code to its text", async () => {
+      const { getByTestId } = await renderThemed(
+        <div style={{ display: "flex" }}>
+          <Text.Text level="small" flow data-testid="code">
+            <Text.Code>synnax start</Text.Code>
+          </Text.Text>
+          <Text.Text level="small" flow data-testid="plain">
+            <span style={{ fontFamily: "var(--pluto-code-font-family)" }}>
+              synnax start
+            </span>
+          </Text.Text>
+        </div>,
+      );
+      const width = (id: string): number =>
+        getByTestId(id).element().getBoundingClientRect().width;
+      expect(width("code")).toBeCloseTo(width("plain"), 1);
     });
 
     it.each(LEVELS)("should put inline code on the baseline of a %s", async (level) => {
       // The bottom of an empty inline block sits on the baseline.
-      const mark = <i style={{ display: "inline-block" }} />;
-      const { container } = await renderThemed(
+      const { container, getByText } = await renderThemed(
         <Text.Text level={level} flow>
-          Run {mark}
-          <Text.Code>synnax {mark}start</Text.Code>.
+          Run <i style={{ display: "inline-block" }} />
+          <Text.Code>synnax start</Text.Code>.
         </Text.Text>,
       );
+      const mark = document.createElement("i");
+      mark.style.display = "inline-block";
+      getByText("synnax start").element().append(mark);
       const [text, code] = Array.from(
         container.querySelectorAll("i"),
         (el) => el.getBoundingClientRect().bottom,

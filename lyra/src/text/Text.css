@@ -122,17 +122,21 @@ span.lyra-text {
     }
 }
 
-/* An inline block moves to the next line whole, and only a token longer than the line
-   breaks inside it. The box keeps the font of the text around it, so its lines have the
-   height and the baseline of that text. */
+/* A long token wraps like the text around it, and the text goes on directly after it. */
 .lyra-text__code {
-    display: inline-block;
-    max-width: 100%;
     font-family: inherit;
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
     overflow-wrap: anywhere;
+}
+
+/* An inline block moves to the next line whole, and breaks only in a box narrower than
+   the token. Text after a token that breaks here starts on a new line, so a long token
+   does not take this rule. */
+.lyra-text__code--whole {
+    display: inline-block;
+    max-width: 100%;
 }
 
 /* The metrics of the code font differ from the text, so it must not size a line. */

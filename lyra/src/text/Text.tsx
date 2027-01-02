@@ -197,20 +197,43 @@ export const Text = <E extends Generic.ElementType = "p">({
   );
 };
 
+// CSS cannot keep a token whole only if it fits on a line, so its length decides. 32
+// columns fit on a line of a notification, the narrowest place that shows code.
+const MAX_WHOLE_COLUMNS = 32;
+
+// The blocks of characters that Unicode gives two columns: Hangul, Chinese, Japanese,
+// fullwidth forms, and emoji.
+const WIDE =
+  /[\u1100-\u115F\u2E80-\u303E\u3041-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DFF}\u{1AFF0}-\u{1B2FF}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}]/gu;
+
+// macOS can give a path with each accent as its own character, so compose it first.
+const countColumns = (token: string): number =>
+  token.normalize().replace(WIDE, "00").length;
+
 /** Props for {@link Code}, on top of the props of a code element. */
-export interface CodeProps extends ComponentPropsWithoutRef<"code"> {}
+export interface CodeProps extends Omit<ComponentPropsWithoutRef<"code">, "children"> {
+  children: string;
+}
 
 /**
  * A code token inside a sentence, such as a flag, a path, or a variable. It takes the
- * size, weight, and baseline of the text around it and moves to the next line whole.
- * Only a token longer than the line breaks. Put it in a {@link Text} with `flow`, so it
- * wraps with the words.
+ * size, weight, and baseline of the text around it. A token of up to 32 characters
+ * moves to the next line whole. A longer one wraps like the text around it. A wide
+ * character, such as a Chinese one, counts as two. Put it in a {@link Text} with
+ * `flow`, so it wraps with the words.
  *
  * @example
  * <Text.Text flow>Start the Core with <Text.Code>--insecure</Text.Code>.</Text.Text>
  */
 export const Code = ({ className, children, ...rest }: CodeProps): ReactElement => (
-  <code className={CSS.cls(CSS.BE("text", "code"), className)} {...rest}>
+  <code
+    className={CSS.cls(
+      CSS.BE("text", "code"),
+      countColumns(children) <= MAX_WHOLE_COLUMNS && CSS.BEM("text", "code", "whole"),
+      className,
+    )}
+    {...rest}
+  >
     <span className={CSS.BE("text", "code-text")}>{children}</span>
   </code>
 );
