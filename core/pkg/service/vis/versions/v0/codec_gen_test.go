@@ -30,6 +30,57 @@ import (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("BoundedTelemConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.BoundedTelemConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.BoundedTelemConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.BoundedTelemConfig{
+				Channel:          channel.Key(2),
+				RollingAverage:   3,
+				Precision:        new(uint8(4)),
+				Notation:         notation.Notation("standard"),
+				StalenessTimeout: telem.TimeSpan(6),
+				Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
+				Units:            "test_9",
+				Redline: xcolor.Scale{
+					Bands: []xcolor.Band{
+						{
+							Key:       "test_12",
+							Threshold: 13.5,
+							Color: xcolor.Color{
+								R: 16,
+								G: 17,
+								B: 18,
+								A: 19,
+							},
+							Flashing: true,
+							Normal:   false,
+						},
+					},
+					Smooth: true,
+				},
+				TargetChannel: channel.Key(23),
+			}),
+			Entry("zero values", v0.BoundedTelemConfig{
+				Channel:          channel.Key(0),
+				RollingAverage:   0,
+				Precision:        nil,
+				Notation:         notation.Notation(""),
+				StalenessTimeout: telem.TimeSpan(0),
+				Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
+				Units:            "",
+				Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
+				TargetChannel:    channel.Key(0),
+			}),
+		)
+	})
 	Describe("ButtonConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.ButtonConfig) {
@@ -335,6 +386,49 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeBoundedTelemConfig(b *testing.B) {
+	seed := v0.BoundedTelemConfig{
+		Channel:          channel.Key(2),
+		RollingAverage:   3,
+		Precision:        new(uint8(4)),
+		Notation:         notation.Notation("standard"),
+		StalenessTimeout: telem.TimeSpan(6),
+		Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
+		Units:            "test_9",
+		Redline: xcolor.Scale{
+			Bands: []xcolor.Band{
+				{
+					Key:       "test_12",
+					Threshold: 13.5,
+					Color: xcolor.Color{
+						R: 16,
+						G: 17,
+						B: 18,
+						A: 19,
+					},
+					Flashing: true,
+					Normal:   false,
+				},
+			},
+			Smooth: true,
+		},
+		TargetChannel: channel.Key(23),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.BoundedTelemConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeButtonConfig(b *testing.B) {
 	seed := v0.ButtonConfig{
 		CommandChannel: channel.Key(2),
@@ -593,6 +687,81 @@ func BenchmarkEncodeDecodeStalenessConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzDecodeBoundedTelemConfig(f *testing.F) {
+	{
+		seed := v0.BoundedTelemConfig{
+			Channel:          channel.Key(2),
+			RollingAverage:   3,
+			Precision:        new(uint8(4)),
+			Notation:         notation.Notation("standard"),
+			StalenessTimeout: telem.TimeSpan(6),
+			Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
+			Units:            "test_9",
+			Redline: xcolor.Scale{
+				Bands: []xcolor.Band{
+					{
+						Key:       "test_12",
+						Threshold: 13.5,
+						Color: xcolor.Color{
+							R: 16,
+							G: 17,
+							B: 18,
+							A: 19,
+						},
+						Flashing: true,
+						Normal:   false,
+					},
+				},
+				Smooth: true,
+			},
+			TargetChannel: channel.Key(23),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.BoundedTelemConfig{
+			Channel:          channel.Key(0),
+			RollingAverage:   0,
+			Precision:        nil,
+			Notation:         notation.Notation(""),
+			StalenessTimeout: telem.TimeSpan(0),
+			Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
+			Units:            "",
+			Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
+			TargetChannel:    channel.Key(0),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.BoundedTelemConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.BoundedTelemConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
 }
 
 func FuzzDecodeButtonConfig(f *testing.F) {

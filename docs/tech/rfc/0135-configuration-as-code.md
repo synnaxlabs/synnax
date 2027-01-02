@@ -153,7 +153,7 @@ projects/stand_3/panels/operations.json
 - **Units of channels**: The file of an Arc or a calculation lists the unit of each
   channel that it uses, in `units`, so its numbers keep their meaning on another Core. A
   channel that the file does not name keeps the unit of the stored record. In a new
-  record, it gets its first unit.
+  record, it has the unit that the channel has now.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A

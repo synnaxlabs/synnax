@@ -246,7 +246,7 @@ var _ = Describe("Units on screens", func() {
 		func(ctx SpecContext, act channel.Action, unit string) {
 			Expect(dispatch(ctx, act)).To(Succeed())
 			expectScreens(ctx, unit)
-			expectAxis(ctx, "")
+			expectAxis(ctx, unit)
 		},
 		Entry("from a set", setPSI, "psi"),
 		Entry("from a label", label("psi"), "psi"),
@@ -338,6 +338,7 @@ var _ = Describe("Units on screens", func() {
 				change("channel", false),
 				change("schematic", true),
 				change("table", true),
+				change("lineplot", true),
 			))
 			return nil
 		})).To(Succeed())
@@ -444,8 +445,6 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		// The Console stores the unit of an axis with each limit that a person sets.
-		setAxisUnits(ctx, "psi")
 		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
 		expectScreens(ctx, "kPa")
 		expectAxis(ctx, "kPa")
@@ -466,7 +465,6 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		setAxisUnits(ctx, "psi")
 		By("Undoing the label")
 		Expect(dispatch(ctx, label(""))).To(Succeed())
 		expectScreens(ctx, "psi")
@@ -474,14 +472,13 @@ var _ = Describe("Units on screens", func() {
 		By("Labeling the channel with its real unit")
 		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
 		expectScreens(ctx, "kPa")
-		expectAxis(ctx, "")
+		expectAxis(ctx, "kPa")
 	})
 
 	It("Should change the plot as a derived write of a corrected label", func(
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		setAxisUnits(ctx, "psi")
 		inTx(ctx, func(tx gorp.Tx) error {
 			if err := dispatchIn(ctx, tx, label("kPa")); err != nil {
 				return err
@@ -520,7 +517,7 @@ var _ = Describe("Units on screens", func() {
 			Expect(p.Channels.Y1).To(Equal([]channel.Key{key}))
 			Expect(p.Axes.Y1.Units).To(Equal(axis))
 		},
-		Entry("that never had a unit", "", "psi", ""),
+		Entry("that never had a unit", "", "psi", "psi"),
 		Entry("whose number a typed unit converted", "kPa", "bar", "kPa"),
 		Entry("whose number showed in its own unit", "kPa", "kPa", "kPa"),
 	)

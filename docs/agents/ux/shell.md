@@ -193,7 +193,9 @@
   device, then the value, then the port.
 - An eye in the header opens a menu that shows and hides the device, the port, and the
   value (`menus.md`). The choice belongs to the person, on every Core.
-- A search hit shows its folder in place of the device and the port.
+- A search hit shows its folder in place of the device and the port. In the Devices
+  toolbar, the search also finds the channels that tasks use, each once per device, with
+  its port and its device.
 - A double click adds the channel to the plot or log in focus, when it fits there and
   the user can edit it. With anything else in focus, it opens the page of the channel. A
   double click never changes a schematic or a table, because the user must choose the

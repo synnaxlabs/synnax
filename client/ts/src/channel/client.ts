@@ -914,7 +914,8 @@ export class Client extends query.Retriever<
    * Changes the names of the channels in one transaction, giving each key the name at
    * its index. A handle that the old name gives follows the new name, and Arc programs
    * and calculations that name it follow the handle. It stays when a person set it, or
-   * when another channel has the new handle.
+   * when another channel has the new handle. A channel with no name takes the handle of
+   * its first name, also when a person set the old one.
    */
   async rename(key: Key, name: string, opts?: query.WriteOptions): Promise<void>;
   async rename(keys: Key[], names: string[], opts?: query.WriteOptions): Promise<void>;

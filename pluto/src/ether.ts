@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,5 +19,5 @@ export { canvas } from "@/vis/canvas/aether";
 export { diagram } from "@/vis/diagram/aether";
 export { eraser } from "@/vis/eraser/aether";
 export { latestSample } from "@/vis/latestSample/aether";
+export { readout } from "@/vis/readout/aether";
 export { render } from "@/vis/render";
-export { value } from "@/vis/value/aether";

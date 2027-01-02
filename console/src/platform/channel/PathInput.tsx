@@ -186,7 +186,10 @@ const Field = ({
 export interface PathInputProps
   extends
     Input.Control<string>,
-    Pick<Input.TextProps, "aria-label" | "disabled" | "preview" | "onFocus"> {
+    Pick<
+      Input.TextProps,
+      "aria-label" | "autoFocus" | "disabled" | "preview" | "onFocus"
+    > {
   /** The paths of the folders that exist, in order. */
   folders?: string[];
   /** The path that the Core gives the channel. Shows where the user typed no name. */

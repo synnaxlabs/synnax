@@ -1150,7 +1150,7 @@ describe("channel explorer", () => {
     });
   });
 
-  describe("value", () => {
+  describe("readout", () => {
     /** Creates a stored channel whose newest sample is the value. */
     const createSampled = async (value: number): Promise<channel.Channel> => {
       const ch = await newStoredChannel(client);
@@ -1347,7 +1347,7 @@ describe("channel explorer", () => {
           handle: ch.handle,
         }),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
 

@@ -1713,7 +1713,8 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   }
 };
 
-const touchesNothing = (plan: impact.Plan): boolean =>
+/** Returns whether the plan changes no record but the one that it edits. */
+export const touchesNothing = (plan: impact.Plan): boolean =>
   plan.entries.length === 0 && plan.kept === 0;
 
 const Dialog = ({

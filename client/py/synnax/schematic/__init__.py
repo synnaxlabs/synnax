@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -81,7 +81,6 @@ from synnax.schematic.types_gen import (
     ReadoutNodeConfig,
     RowGroupLayout,
     ScaledConfig,
-    ScaleIndicatorConfig,
     ScaleNodeConfig,
     Schematic,
     Segment,
@@ -157,7 +156,6 @@ __all__ = [
     "RemoveNodePayload",
     "RemovePayload",
     "RowGroupLayout",
-    "ScaleIndicatorConfig",
     "ScaleNodeConfig",
     "ScaledConfig",
     "Schematic",
