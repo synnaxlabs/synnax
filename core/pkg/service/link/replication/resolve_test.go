@@ -304,6 +304,7 @@ var _ = Describe("Resolve", func() {
 			Expect(p.Nearer).To(ConsistOf(whole, own))
 			Expect(keys).To(ConsistOf(global))
 			p, keys = MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
+				Policy:  uuid.New(),
 				Link:    plant,
 				Targets: []resource.ID{group.ResourceID(rig)},
 				Samples: every(),
@@ -331,7 +332,8 @@ var _ = Describe("Resolve", func() {
 			Expect(Store(ctx, svc, tx, &second)).To(Succeed())
 			create(ctx, plant, channel.ResourceID(createChannel(ctx, tx, nil)), every())
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Link: plant, Samples: every(), Targets: []resource.ID{
+				Policy: uuid.New(),
+				Link:   plant, Samples: every(), Targets: []resource.ID{
 					project.ResourceID(engine), group.ResourceID(motor),
 				},
 			}))
@@ -410,6 +412,7 @@ var _ = Describe("Resolve", func() {
 			ctx SpecContext,
 		) {
 			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
+				Policy:     uuid.New(),
 				Link:       plant,
 				Everything: true,
 				Except:     []resource.ID{group.ResourceID(uuid.New())},
@@ -424,13 +427,16 @@ var _ = Describe("Resolve", func() {
 			MustSucceed2(svc.Draft(
 				ctx,
 				tx,
-				replication.Rule{Link: plant, Everything: true, Samples: every()},
+				replication.Rule{
+					Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+				},
 			))
 			Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
 		})
 
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
+				Policy:     uuid.New(),
 				Link:       plant,
 				Everything: true,
 				Samples:    reduced(5, telem.AggregationMinMax),
@@ -438,6 +444,15 @@ var _ = Describe("Resolve", func() {
 			Expect(err).To(beInvalid("samples.every"))
 			Expect(p).To(BeZero())
 			Expect(keys).To(BeEmpty())
+		})
+
+		It("Should refuse the folder of the metrics", func(ctx SpecContext) {
+			Expect(svc.ResolveDraft(ctx, tx, replication.Rule{
+				Policy: uuid.New(), Link: plant, Samples: every(),
+				Targets: []resource.ID{group.ResourceID(core.Metrics.Folder())},
+			})).Error().To(beInvalid(
+				"targets.0: the metrics of a Core are never copied",
+			))
 		})
 
 		DescribeTable("Should refuse, as a save does,",
@@ -451,6 +466,7 @@ var _ = Describe("Resolve", func() {
 			},
 			Entry("a link that does not exist", func() replication.Rule {
 				return replication.Rule{
+					Policy:     uuid.New(),
 					Link:       uuid.New(),
 					Everything: true,
 					Samples:    every(),
@@ -458,7 +474,8 @@ var _ = Describe("Resolve", func() {
 			}, "link: "),
 			Entry("a target that does not exist", func() replication.Rule {
 				return replication.Rule{
-					Link: plant, Targets: []resource.ID{group.ResourceID(uuid.New())},
+					Policy: uuid.New(), Link: plant,
+					Targets: []resource.ID{group.ResourceID(uuid.New())},
 					Samples: every(),
 				}
 			}, "targets.0: "),

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -150,7 +151,7 @@ func (s *Service) Take(
 }
 
 // linkOf returns the key of the link whose user is subject. It returns a validation
-// error when no link or several have that user.
+// error when no link has that user. At most one can.
 func (s *Service) linkOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -166,23 +167,15 @@ func (s *Service) linkOf(
 	if err != nil {
 		return link.Key{}, err
 	}
-	var links []link.Link
+	var l link.Link
 	if err = s.cfg.Link.NewRetrieve().
 		Where(link.MatchUsers(key)).
-		Entries(&links).
-		Exec(ctx, snap); err != nil {
-		return link.Key{}, err
-	}
-	switch len(links) {
-	case 0:
+		Entry(&l).
+		Exec(ctx, snap); errors.Is(err, query.ErrNotFound) {
 		return refuse("no link here names the user of this call, so this Core cannot " +
 			"tell where its copies go")
-	case 1:
-		return links[0].Key, nil
-	default:
-		return refuse("several links here name the user of this call, so this Core " +
-			"cannot tell where its copies go")
 	}
+	return l.Key, err
 }
 
 // enforceTaken returns an error that wraps access.ErrDenied when the subject of ctx

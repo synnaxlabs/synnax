@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { replication } from "@synnaxlabs/client";
-import { Size, uuid } from "@synnaxlabs/x";
+import { Rate, Size, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -23,7 +23,7 @@ import {
 const ALL: replication.Samples = { type: "all" };
 const AVERAGES: replication.Samples = {
   type: "reduced",
-  every: 10,
+  rate: Rate.hz(10),
   aggregation: "average",
 };
 const RULE = uuid.create();

@@ -25,7 +25,7 @@ func (p Policy) ResourceID() resource.ID {
 }
 
 // CustomTypeName returns the name of the Gorp table that stores Gone.
-func (Gone) CustomTypeName() string { return "replication_policy_gone" }
+func (Gone) CustomTypeName() string { return "gone_replication_policy" }
 
 // GorpKey implements gorp.Entry.
 func (g Gone) GorpKey() Key { return g.Key }

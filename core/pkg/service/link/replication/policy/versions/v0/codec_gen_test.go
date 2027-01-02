@@ -45,8 +45,8 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v0.Gone{Key: uuid.Nil(), Saved: telem.TimeStamp(0)}),
 		)
 		It("should keep the stored name", func() {
-			Expect(types.Name[v0.Gone]()).To(Equal("replication_policy_gone"))
-			Expect(types.Name[*v0.Gone]()).To(Equal("replication_policy_gone"))
+			Expect(types.Name[v0.Gone]()).To(Equal("gone_replication_policy"))
+			Expect(types.Name[*v0.Gone]()).To(Equal("gone_replication_policy"))
 		})
 	})
 	Describe("Policy", func() {

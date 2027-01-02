@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -26,6 +26,7 @@ from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError,
 import synnax as sy
 from console.base import ResourceClient
 from console.layout import LayoutClient
+from console.notifications import click_past
 
 
 class AccessClient(ResourceClient):
@@ -223,7 +224,7 @@ class AccessClient(ResourceClient):
             ).first.fill(value)
 
         self._role_picker(modal).click()
-        self.layout.select_from_dropdown(role_name, placeholder="Search")
+        self._select_role(role_name)
 
         self.layout.page.get_by_role("button", name="Register", exact=True).click()
 
@@ -242,7 +243,7 @@ class AccessClient(ResourceClient):
         :param role_name: The name of the role to assign.
         """
         self._role_picker(self._get_user_item(username)).click()
-        self.layout.select_from_dropdown(role_name, placeholder="Search")
+        self._select_role(role_name)
 
     def wait_for_user_role(
         self, username: str, *, role_name: str, timeout: int = 5000
@@ -315,6 +316,20 @@ class AccessClient(ResourceClient):
         return page.locator(self.USER_ITEM_SELECTOR).filter(
             has=page.get_by_text(name, exact=True)
         )
+
+    def _select_role(self, role_name: str) -> None:
+        """Select a role in the open role picker.
+
+        The line of a role holds its name and then its description. A quoted text
+        selector compares the name alone, so "Viewer" does not pick "Viewer with
+        backups".
+        """
+        dialog = self.layout.dialog
+        dialog.locator("input[placeholder*='Search']").fill(role_name)
+        option = dialog.get_by_role("option").and_(
+            dialog.locator(f'text="{role_name}"')
+        )
+        click_past(option)
 
     def _role_picker(self, scope: Locator) -> Locator:
         """The role picker in a dialog or on a user's line."""

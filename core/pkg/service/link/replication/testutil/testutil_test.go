@@ -10,12 +10,15 @@
 package testutil_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	runtimetestutil "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -55,5 +58,38 @@ var _ = Describe("Store", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("must name something to copy")),
 		))
+	})
+})
+
+var _ = Describe("Pair", func() {
+	// names returns the name of the link with key on c, and of the one on to.
+	names := func(
+		ctx context.Context,
+		c, to runtimetestutil.Core,
+		p runtimetestutil.Pair,
+	) []string {
+		GinkgoHelper()
+		nameOf := func(c runtimetestutil.Core, key link.Key) string {
+			GinkgoHelper()
+			var l link.Link
+			Expect(c.Link.NewRetrieve().
+				Where(link.MatchKeys(key)).
+				Entry(&l).
+				Exec(ctx, c.DB)).To(Succeed())
+			return l.Name
+		}
+		return []string{nameOf(c, p.Here), nameOf(to, p.There)}
+	}
+
+	It("Should link two Cores twice, by the name of each and by given names", func(
+		ctx SpecContext,
+	) {
+		keeper := runtimetestutil.Serve(ctx, "Plant Core")
+		sender := runtimetestutil.Serve(ctx, "Test bench")
+		Expect(names(ctx, keeper, sender, keeper.Pair(ctx, sender))).
+			To(Equal([]string{"Test bench", "Plant Core"}))
+		second := keeper.PairAs(ctx, sender, "Second way out", "Second way in")
+		Expect(names(ctx, keeper, sender, second)).
+			To(Equal([]string{"Second way out", "Second way in"}))
 	})
 })

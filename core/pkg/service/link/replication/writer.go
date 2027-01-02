@@ -153,7 +153,7 @@ func (s *Service) checkTarget(
 		}
 		if s.isInMetrics(paths[key]) {
 			return errors.Wrap(
-				validate.ErrValidation, "the metrics of this Core stay on this Core",
+				validate.ErrValidation, "the metrics of a Core are never copied",
 			)
 		}
 	}

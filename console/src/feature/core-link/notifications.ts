@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { CoreLink } from "@/platform/core-link";
 import type { Notifications } from "@/platform/notifications";
 
 /** Starts the key of the status of the copies over each link. */
@@ -14,9 +15,6 @@ const REPLICATION_KEY_PREFIX = "replication:";
 
 /** Starts the key of the status of the policies that go over each link. */
 const POLICIES_KEY_PREFIX = "replication_policies:";
-
-/** Starts the key of the status of the backups of each linked Core. */
-const BACKUP_KEY_PREFIX = "link_backup:";
 
 /** They notify only on a problem, and on a warning only if it lasts 5 s. */
 const COPY_RULE: Notifications.Rule = {
@@ -37,5 +35,5 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
   [REPLICATION_KEY_PREFIX]: COPY_RULE,
   [POLICIES_KEY_PREFIX]: COPY_RULE,
-  [BACKUP_KEY_PREFIX]: COPY_RULE,
+  [CoreLink.BACKUP_KEY_PREFIX]: COPY_RULE,
 };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,12 +11,15 @@ import {
   AccessDeniedError,
   type impact,
   link,
+  NotFoundError,
   resource,
   secret,
   type Synnax,
   user,
 } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
+
+import { CoreLink } from "@/platform/core-link";
 
 /** What the delete of a link touches on this Core. */
 export interface Scope {
@@ -27,8 +30,10 @@ export interface Scope {
   user?: user.User;
   /** Whether a person can log in as the user, with a password or a provider account. */
   isUserPersonal: boolean;
-  /** The records that use the link, which the Core does not delete it under. */
-  blockers: impact.Entry[];
+  /** The other links that keep, or can keep, backups of the same Core. */
+  sharers: link.Link[];
+  /** The backups of the other Core here. */
+  backups: link.backup.Backup[];
 }
 
 /** Returns undefined for a record that the caller may not see, which then stays. */
@@ -89,38 +94,52 @@ const isSecretShared = async (client: Synnax, held: link.Link): Promise<boolean>
   }
 };
 
+const retrieveBackups = async (
+  client: Synnax,
+  { status }: link.Link,
+): Promise<link.backup.Backup[]> => {
+  const cluster = status?.details.cluster;
+  if (cluster == null) return [];
+  const all = (await unlessDenied(client.links.backups.retrieve())) ?? [];
+  return all.filter(({ core }) => core === cluster);
+};
+
 /** Reads what the delete of the link with the key touches. It changes nothing. */
 export const retrieveScope = async (client: Synnax, key: link.Key): Promise<Scope> => {
-  const deleted = await client.links.retrieve({ key });
-  const [stored, keepsSecret, blockers, userScope] = await Promise.all([
+  const links = await client.links.retrieve({ includeStatus: true });
+  const deleted = links.find((l) => l.key === key);
+  if (deleted == null) throw new NotFoundError(`link ${key} not found`);
+  const [stored, keepsSecret, backups, userScope] = await Promise.all([
     unlessDenied(client.secrets.retrieve(deleted.secret)),
     isSecretShared(client, deleted),
-    planBlockers(client, link.resourceID(key)),
+    retrieveBackups(client, deleted),
     retrieveUser(client, deleted),
   ]);
   return {
     link: deleted,
     secret: keepsSecret ? undefined : stored,
-    blockers,
+    backups,
+    sharers: CoreLink.findSharers(links, deleted),
     ...userScope,
   };
 };
 
-export interface RemoveParams extends Pick<Scope, "link" | "secret" | "blockers"> {
+export interface RemoveParams extends Pick<Scope, "link" | "secret"> {
   /** The user to delete with the link. */
   user?: user.Key;
+  /** The backups of the other Core to delete after the link. */
+  backups: link.backup.Backup[];
 }
 
 /**
- * Deletes a link with its secret, the user, and the blockers in one write. The Core
- * refuses all of it when a record that is not in params uses one of them.
+ * Deletes a link with its secret and the user in one write, then the backups. The Core
+ * refuses the write when a record that is not in params uses one of them. The link goes
+ * first, because it makes a new backup when the newest one goes.
  */
 export const remove = async (client: Synnax, params: RemoveParams): Promise<void> => {
   const records = [link.resourceID(params.link.key)];
   if (params.user != null) records.push(user.resourceID(params.user));
   if (params.secret != null) records.push(secret.resourceID(params.secret.key));
-  await client.impact.apply(
-    { type: "delete", records },
-    { picks: params.blockers.map(({ record }) => ({ record, effect: "delete" })) },
-  );
+  await client.impact.apply({ type: "delete", records });
+  if (params.backups.length > 0) await client.links.backups.delete(params.backups);
 };

@@ -140,7 +140,7 @@ var _ = Describe("Placement", func() {
 		) []replication.ProjectPreview {
 			GinkgoHelper()
 			return MustSucceed(
-				here.runtime.PreviewProjects(ctx, wholeCore(line).rules[0], projects),
+				here.runtime.PreviewProjects(ctx, draftOf(line), projects),
 			)
 		}
 		// targetIs matches the preview of the project engine with the one channel p_01.
@@ -231,13 +231,13 @@ var _ = Describe("Placement", func() {
 		It("Should refuse a project that is picked twice", func(ctx SpecContext) {
 			pair := replication.ProjectPair{Project: &engine, There: uuid.New()}
 			Expect(here.runtime.PreviewProjects(
-				ctx, wholeCore(line).rules[0], []replication.ProjectPair{pair, pair},
+				ctx, draftOf(line), []replication.ProjectPair{pair, pair},
 			)).Error().To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			Expect(here.runtime.PreviewProjects(
-				ctx, wholeCore(uuid.New()).rules[0], nil,
+				ctx, draftOf(uuid.New()), nil,
 			)).Error().To(MatchError(validate.ErrValidation))
 		})
 	})

@@ -16,7 +16,7 @@
     "fix": "eslint --fix && stylelint --fix \"src/**/*.css\"",
     "test": "vitest",
     "bench": "node bench/run.ts",
-    "cov": "vitest --coverage --project console --project desktop --project chromium --project desktop-chromium --project desktop-sample-chromium",
+    "cov": "vitest --coverage --project console --project desktop --project chromium --project desktop-chromium --project desktop-sample-chromium --project serial-chromium",
     "install-browsers": "playwright install chromium webkit",
     "devtools": "pnpm dlx react-devtools"
   },

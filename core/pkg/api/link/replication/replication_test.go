@@ -80,7 +80,7 @@ func createChannel(ctx context.Context) channel.Key {
 // newRule returns a rule for targets, or for everything without one.
 func newRule(l link.Key, targets ...resource.ID) replication.Rule {
 	return replication.Rule{
-		Link: l, Everything: len(targets) == 0, Targets: targets,
+		Policy: uuid.New(), Link: l, Everything: len(targets) == 0, Targets: targets,
 		Samples: replication.Samples{Variant: replication.AllSamples{}},
 	}
 }
@@ -274,16 +274,6 @@ var _ = Describe("Service", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("no link here names the user")),
-			))
-		})
-
-		It("Should refuse a user whom two links name", func(ctx SpecContext) {
-			createLink(ctx, u)
-			Expect(apiSvc.Take(
-				AuthedCtx(ctx, u), policy.TakeRequest{Core: clusterKey},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("several links here name the user")),
 			))
 		})
 	})

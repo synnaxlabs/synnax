@@ -110,6 +110,13 @@ func wholeCoreAs(to link.Key, samples replication.Samples) policies {
 	}
 }
 
+// draftOf returns a rule of a new policy that copies every channel, all samples.
+func draftOf(to link.Key) replication.Rule {
+	r := wholeCore(to).rules[0]
+	r.Policy = uuid.New()
+	return r
+}
+
 // only returns the policies that copy only the given parts, each with a policy of its
 // own.
 func only(to link.Key, parts ...resource.ID) policies {
@@ -1514,7 +1521,7 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys[:1], 5, 6)
 			here.store(ctx, keys[1:2], 3, 4)
 			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-				Link: line, Everything: true,
+				Policy: uuid.New(), Link: line, Everything: true,
 				Except:  []resource.ID{channel.ResourceID(keys[1])},
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			}))
@@ -1529,7 +1536,7 @@ var _ = Describe("Copy", func() {
 			func(ctx SpecContext) {
 				here.channels(ctx, nil, "p_01")
 				p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-					Link: line, Everything: true,
+					Policy: uuid.New(), Link: line, Everything: true,
 					Samples: replication.Samples{Variant: replication.AllSamples{}},
 				}))
 				Expect(p.Changes).To(Equal([]replication.Change{{Channels: 1}}))
@@ -1544,7 +1551,8 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys[:1], now-7200, now-5400, now-1800, now-600)
 			here.store(ctx, keys[1:], now-1800)
 			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-				Link: line, Targets: []resource.ID{channel.ResourceID(keys[0])},
+				Policy: uuid.New(), Link: line,
+				Targets: []resource.ID{channel.ResourceID(keys[0])},
 				Samples: reduced(2, telem.AggregationAverage),
 			}))
 			Expect(p.Size).To(BeNumerically(">", p.LastHour))
@@ -1553,7 +1561,7 @@ var _ = Describe("Copy", func() {
 
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			Expect(here.runtime.Preview(ctx, replication.Rule{
-				Link: uuid.New(), Everything: true,
+				Policy: uuid.New(), Link: uuid.New(), Everything: true,
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})

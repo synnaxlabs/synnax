@@ -13,7 +13,8 @@ import {
   replication,
   type Synnax,
 } from "@synnaxlabs/client";
-import { deep, errors, type Size, sync, TimeSpan } from "@synnaxlabs/x";
+import { deep, errors, type Size, strings, sync, TimeSpan } from "@synnaxlabs/x";
+import pluralize from "pluralize";
 
 import type { Choice } from "@/feature/cluster/replication/choice";
 import type { OpenCore } from "@/feature/cluster/replication/Cores";
@@ -158,11 +159,17 @@ export const pickedFor = (
     of.key === pair.key && key in picks ? [{ project, there: picks[key] }] : [],
   );
 
-const checkPair = async (
+/** What a Core that sends says about the projects of a request. */
+export interface Answered {
+  request: Request;
+  previews: replication.ProjectPreview[];
+}
+
+const retrieveAnswered = async (
   request: Request,
   asked: readonly Question[],
   picks: Picks,
-): Promise<Question[]> => {
+): Promise<Answered> => {
   const picked = pickedFor(request, asked, picks);
   const { client } = request;
   const projects =
@@ -170,17 +177,76 @@ const checkPair = async (
       ? undefined
       : withPicks((await retrieveDestination(request)).projects, picked);
   const previews = await client.replication.previewProjects(ruleOf(request), projects);
-  const blocked = previews.filter(({ to, taken }) => to.type === "gone" || taken > 0);
-  if (blocked.length === 0) return [];
-  const options = (await request.to.client?.projects.retrieve({})) ?? [];
-  return blocked.map((preview) => ({
-    key: questionKey(request, preview.project),
-    pair: request,
-    project: preview.project,
-    text: questionText(preview, request),
-    reason: preview.first && `\`${preview.first.path}\`: ${preview.first.reason}`,
-    options,
-  }));
+  return { request, previews };
+};
+
+/** A question before the projects to choose from are read. */
+type OpenQuestion = Omit<Question, "options">;
+
+const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
+  previews
+    .filter(({ to, taken }) => to.type === "gone" || taken > 0)
+    .map((preview) => ({
+      key: questionKey(request, preview.project),
+      pair: request,
+      project: preview.project,
+      text: questionText(preview, request),
+      reason: preview.first && `\`${preview.first.path}\`: ${preview.first.reason}`,
+    }));
+
+const targetName = (to: replication.ProjectTarget): string =>
+  to.type === "existing" || to.type === "made" ? to.name : "the Global channels";
+
+/**
+ * @param senders - The Cores that send to one Core.
+ * @param shared - The paths that several of them have, by their position.
+ * @returns a question for each project that must move. The first Core keeps its paths.
+ */
+export const sharedQuestions = (
+  senders: readonly Answered[],
+  shared: readonly replication.SharedPaths[],
+): OpenQuestion[] =>
+  shared.flatMap(({ to, count, first, senders: positions }) => {
+    const holders = positions.map((position) => senders[position]);
+    const names = holders.map(({ request }) => request.from.name);
+    return holders.slice(1).flatMap(({ request, previews }) =>
+      previews
+        .filter((preview) => deep.equal(preview.to, to))
+        .map((preview) => ({
+          key: questionKey(request, preview.project),
+          pair: request,
+          project: preview.project,
+          text:
+            `${strings.naturalLanguageJoin(names)} have ` +
+            `${pluralize("path", count, true)} in common in ${targetName(to)} on ` +
+            `${request.to.name}. Choose another project there for ` +
+            `${nameOf(preview)} on ${request.from.name}.`,
+          reason: `Only one Core can send to a path. The first one is \`${first}\`.`,
+        })),
+    );
+  });
+
+const retrieveShared = async (senders: Answered[]): Promise<OpenQuestion[]> =>
+  sharedQuestions(
+    senders,
+    await replication.sharedPaths(
+      senders.map(({ request, previews }) => ({
+        client: request.client,
+        rule: ruleOf(request),
+        answers: previews,
+      })),
+    ),
+  );
+
+const withOptions = async (questions: OpenQuestion[]): Promise<Question[]> => {
+  const byCore = [...Map.groupBy(questions, ({ pair }) => pair.to)];
+  const all = await Promise.all(
+    byCore.map(async ([to, asked]) => {
+      const options = (await to.client?.projects.retrieve({})) ?? [];
+      return asked.map((question) => ({ ...question, options }));
+    }),
+  );
+  return all.flat();
 };
 
 export interface Check {
@@ -189,29 +255,56 @@ export interface Check {
   unchecked: string[];
 }
 
-/** Asks each Core that sends which paths are taken on the Core that gets the copies. */
+/**
+ * Asks each Core that sends which paths are taken on the Core that gets the copies, and
+ * then which ones several of them would take.
+ */
 export const check = async (
   requests: readonly Request[],
   asked: readonly Question[],
   picks: Picks,
 ): Promise<Check> => {
   const unchecked = new Set<string>();
-  const questions = await Promise.all(
-    requests.map(async (request) => {
-      try {
-        return await sync.withTimeout(
-          checkPair(request, asked, picks),
-          LIMIT,
-          () => new Error(`${request.from.name} did not answer`),
-        );
-      } catch (e) {
-        console.error(errors.fromUnknown(e));
-        unchecked.add(request.from.name);
-        return [];
-      }
-    }),
+  /** Reads in time, or notes the Cores that did not answer. */
+  const read = async <T>(of: readonly Request[], answer: Promise<T>): Promise<T[]> => {
+    const names = of.map(({ from }) => from.name);
+    try {
+      const inTime = await sync.withTimeout(
+        answer,
+        LIMIT,
+        () => new Error(`no answer in time from ${names.join(", ")}`),
+      );
+      return [inTime];
+    } catch (e) {
+      console.error(errors.fromUnknown(e));
+      names.forEach((name) => unchecked.add(name));
+      return [];
+    }
+  };
+  const answered = (
+    await Promise.all(
+      requests.map(async (r) => await read([r], retrieveAnswered(r, asked, picks))),
+    )
+  ).flat();
+  const shared = await Promise.all(
+    [...Map.groupBy(answered, ({ request }) => request.to.key).values()].map(
+      async (senders) =>
+        await read(
+          senders.map(({ request }) => request),
+          retrieveShared(senders),
+        ),
+    ),
   );
-  return { questions: questions.flat(), unchecked: [...unchecked] };
+  // A project that must move for two reasons gets one question.
+  const open = new Map(
+    [...shared.flat(2), ...answered.flatMap(takenQuestions)].map((q) => [q.key, q]),
+  );
+  const questions = await sync.withTimeout(
+    withOptions([...open.values()]),
+    LIMIT,
+    () => new Error("The Core that gets the copies did not answer in time"),
+  );
+  return { questions, unchecked: [...unchecked] };
 };
 
 /** Stores the picks of a pair of Cores, and keeps what else its link has. */

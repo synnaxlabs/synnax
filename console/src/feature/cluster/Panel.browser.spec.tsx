@@ -15,7 +15,7 @@ import type { Pair } from "@/feature/cluster/members";
 import { Panel } from "@/feature/cluster/Panel";
 import type { Target } from "@/feature/cluster/Picture";
 import { createLoad, createMember } from "@/feature/cluster/testutil";
-import { renderWithModals } from "@/platform/modals/testutil";
+import { renderWithConsole } from "@/testutil";
 
 const PAIR: Pair = {
   key: "link",
@@ -25,14 +25,15 @@ const PAIR: Pair = {
   delay: TimeSpan.milliseconds(41),
 };
 
-const renderPanel = (chosen: Target): void => {
+const renderPanel = async (chosen: Target): Promise<void> => {
   const load = createLoad({ disk: undefined });
-  renderWithModals(
+  await renderWithConsole(
     <Panel
       cluster={{
         members: [createMember("Turbine hall"), createMember("Pump room", { load })],
         pairs: [PAIR],
       }}
+      links={[]}
       now={TimeStamp.now()}
       chosen={chosen}
       onChoose={vi.fn()}
@@ -49,15 +50,15 @@ describe("Panel", () => {
   it.each([
     ["the used space of a Core with a disk", "Turbine hall", "60 GB of 100 GB"],
     ["that a Core with no disk reports none", "Pump room", "Not reported"],
-  ])("should say %s", (_, key, space) => {
-    renderPanel({ type: "core", key });
+  ])("should say %s", async (_, key, space) => {
+    await renderPanel({ type: "core", key });
     expect(valueOf("Disk")).toBe(space);
     expect(valueOf("Memory")).toBe("20%");
     expect(valueOf("CPU")).toBe("10%");
   });
 
-  it("should say the delay of a link", () => {
-    renderPanel({ type: "link", key: PAIR.key });
+  it("should say the delay of a link", async () => {
+    await renderPanel({ type: "link", key: PAIR.key });
     expect(valueOf("Delay")).toBe("41 ms");
   });
 });

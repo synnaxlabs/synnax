@@ -48,16 +48,23 @@ func (c *Core) LinkThrough(
 	return c.LinkTo(ctx, through, name), p
 }
 
-// Pair links c to to over a Proxy, with a link on each of the two Cores. c dials, and
-// acts as a new user of to with every right, which the link of to names.
+// Pair links c to to over a Proxy, with a link on each of the two Cores that has the
+// name of the other one. c dials, and acts as a new user of to with every right, which
+// the link of to names.
 func (c *Core) Pair(ctx context.Context, to Core) Pair {
+	GinkgoHelper()
+	return c.PairAs(ctx, to, to.name, c.name)
+}
+
+// PairAs is Pair with the names of the links: here on c, and there on to.
+func (c *Core) PairAs(ctx context.Context, to Core, here, there string) Pair {
 	GinkgoHelper()
 	through, p := openProxy(to)
 	as := to.CreateUser(ctx)
-	there := to.createLink(
-		ctx, c.name, link.Route{Variant: link.AnswerRoute{User: as}}, "no key",
+	answers := to.createLink(
+		ctx, there, link.Route{Variant: link.AnswerRoute{User: as}}, "no key",
 	)
-	return Pair{Proxy: p, Here: c.LinkAs(ctx, through, to.name, as), There: there}
+	return Pair{Proxy: p, Here: c.LinkAs(ctx, through, here, as), There: answers}
 }
 
 // Pair is a link between two Cores as each of them stores it, and the network between
