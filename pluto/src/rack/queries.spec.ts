@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { rack, status, TimeStamp } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  spyOnSend,
+  waitForCacheCurrent,
+} from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -112,6 +116,8 @@ describe("queries", () => {
         const local = createTestClient();
         await local.racks.retrieve(testRack.key);
         const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+        // The cache fetches its racks again when its change stream goes live.
+        await waitForCacheCurrent(local);
         const send = spyOnSend(local);
         const render = async () =>
           await renderHookSuspended(() => Rack.use({ key: testRack.key }), {
