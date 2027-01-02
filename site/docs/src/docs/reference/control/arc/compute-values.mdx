@@ -51,6 +51,16 @@ inlet_pt - outlet_pt -> filter_dp
 The flow runs when either channel gets a new value, after both have a first value. It
 uses the latest value of the other channel.
 
+A product works the same way:
+
+```arc channels="supply_volts, supply_amps, supply_power"
+supply_volts * supply_amps -> supply_power
+```
+
+When the channels have units, the product has the unit that follows: V times A is W. The
+write converts it, such as to a channel in kW. See
+[units of a result](/reference/control/arc/reference/types#units-of-a-result).
+
 <Divider.Divider x />
 
 ## Compute a rate of change

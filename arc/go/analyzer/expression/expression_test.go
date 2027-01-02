@@ -250,6 +250,7 @@ var _ = Describe("Expressions", func() {
 			},
 			Entry("multiply then modulo", "x * 2 % y"),
 			Entry("modulo then multiply", "x % y * 2"),
+			Entry("multiply by another unit then modulo", "x * y % x"),
 			Entry("divide then modulo", "x / 2 % y"),
 		)
 
@@ -265,7 +266,7 @@ var _ = Describe("Expressions", func() {
 			`, nil)
 			},
 			Entry("same dimension", "x * 2 % y"),
-			Entry("modulo of a product of two units", "x * t % y"),
+			Entry("modulo of a product of two units", "x * t % (y * t)"),
 			Entry("modulo by a quotient of two units", "x % y / t"),
 		)
 

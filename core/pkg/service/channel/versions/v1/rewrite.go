@@ -966,10 +966,11 @@ func (p parsed) column(r Reference) int {
 	return r.Column
 }
 
-// stored returns w.Config with free lines, as a v0.62 Core parsed each text.
+// stored returns w.Config with free lines and with products that have no unit, as a
+// v0.62 Core read each text.
 func (w Rewriter) stored() parser.Config {
 	cfg := w.Config
-	cfg.FreeLines = true
+	cfg.FreeLines, cfg.UnitlessProducts = true, true
 	return cfg
 }
 

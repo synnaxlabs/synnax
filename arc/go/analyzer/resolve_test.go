@@ -61,8 +61,8 @@ var _ = Describe("ResolveNodeTypes", func() {
 	})
 
 	Describe("An output in the unit of its input", func() {
-		psi := types.Unit{Dimensions: types.DimPressure, Scale: 6894.757, Name: "psi"}
-		bar := types.Unit{Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"}
+		psi := types.ReadUnit("psi")
+		bar := types.ReadUnit("bar")
 		smooth := func(key string) ir.Node {
 			constraint := types.NumericConstraint()
 			input := types.Variable(key+"_T", &constraint)
@@ -76,7 +76,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			}
 		}
 		sensor := func() ir.Node {
-			output := types.WithUnit(types.I32(), &psi)
+			output := types.WithUnit(types.I32(), psi)
 			return ir.Node{
 				Key:     "sensor",
 				Type:    "on",
@@ -108,7 +108,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 				}
 				Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeTrue())
 				Expect(diag).To(HaveNoDiagnostics())
-				expected := types.WithUnit(types.F64(), &psi)
+				expected := types.WithUnit(types.F64(), psi)
 				Expect(nodes[1].Outputs[0].Type).To(Equal(expected))
 				Expect(nodes[2].Outputs[0].Type).To(Equal(expected))
 				Expect(nodes[3].Inputs[0].Type).To(Equal(expected))
@@ -128,7 +128,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 				nodes := ir.Nodes{
 					sensor(),
 					smooth("first"),
-					sink(types.WithUnit(types.F64(), &bar)),
+					sink(types.WithUnit(types.F64(), bar)),
 				}
 				Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeFalse())
 				Expect(diag.String()).To(ContainSubstring(

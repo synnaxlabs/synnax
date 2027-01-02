@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,18 +42,6 @@ var _ = Describe("Dimensions", func() {
 		It("Should return false for dimensioned", func() {
 			Expect(dimLength.IsZero()).To(BeFalse())
 			Expect(dimPressure.IsZero()).To(BeFalse())
-		})
-	})
-
-	Describe("String", func() {
-		It("Should format velocity", func() {
-			s := dimVelocity.String()
-			Expect(s).To(ContainSubstring("length^1"))
-			Expect(s).To(ContainSubstring("time^-1"))
-		})
-
-		It("Should return dimensionless for zero", func() {
-			Expect(dimNone.String()).To(Equal("dimensionless"))
 		})
 	})
 })

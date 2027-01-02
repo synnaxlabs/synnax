@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,13 +65,17 @@ var _ = Describe("Concrete", func() {
 		Entry("a type variable with no constraint",
 			variable(nil), types.WithUnit(types.F64(), s)),
 		Entry("a type that is not a type variable", types.I32(), types.I32()),
+		Entry("a series of a literal", types.Series(variable(&float)),
+			types.Series(types.WithUnit(types.F64(), s))),
+		Entry("a series of a type that is not a type variable",
+			types.Series(types.I32()), types.Series(types.I32())),
 	)
 })
 
 var _ = Describe("UnitsConvertible", func() {
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
-	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	psi := types.ReadUnit("psi")
 	kelvin := &types.Unit{Dimensions: types.DimTemperature, Scale: 1, Name: "K"}
 	celsius := &types.Unit{Dimensions: types.DimTemperature, Name: "°C"}
 
@@ -92,7 +96,7 @@ var _ = Describe("UnitsConvertible", func() {
 var _ = Describe("UnitsIncompatible", func() {
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
-	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	psi := types.ReadUnit("psi")
 	kelvin := &types.Unit{Dimensions: types.DimTemperature, Scale: 1, Name: "K"}
 	celsius := &types.Unit{Dimensions: types.DimTemperature, Name: "°C"}
 
@@ -128,16 +132,14 @@ var _ = Describe("CommonUnit", func() {
 	)
 })
 
-var _ = Describe("ProductUnit", func() {
+var _ = Describe("OperatorUnit", func() {
 	ms := &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 
 	DescribeTable("unit of a product",
 		func(a, b, want *types.Unit) {
-			Expect(types.ProductUnit(a, b)).To(BeIdenticalTo(want))
+			Expect(types.OperatorUnit("*", a, b)).To(BeIdenticalTo(want))
 		},
-		Entry("two units", s, ms, (*types.Unit)(nil)),
-		Entry("the same unit twice", s, s, (*types.Unit)(nil)),
 		Entry("no unit on the left", (*types.Unit)(nil), s, s),
 		Entry("no unit on the right", s, (*types.Unit)(nil), s),
 		Entry("no unit", (*types.Unit)(nil), (*types.Unit)(nil), (*types.Unit)(nil)),
@@ -145,59 +147,49 @@ var _ = Describe("ProductUnit", func() {
 
 	DescribeTable("unit of a quotient",
 		func(a, b, want *types.Unit) {
-			Expect(types.QuotientUnit(a, b)).To(BeIdenticalTo(want))
+			Expect(types.OperatorUnit("/", a, b)).To(BeIdenticalTo(want))
 		},
 		Entry("two units", s, ms, (*types.Unit)(nil)),
-		Entry("no unit on the left", (*types.Unit)(nil), s, (*types.Unit)(nil)),
 		Entry("no unit on the right", s, (*types.Unit)(nil), s),
 		Entry("no unit", (*types.Unit)(nil), (*types.Unit)(nil), (*types.Unit)(nil)),
 	)
 })
 
 var _ = Describe("UnitScale", func() {
-	in := func(t types.Type, scale float64) types.Type {
-		t.Unit = &types.Unit{Dimensions: types.DimLength, Scale: scale}
-		return t
-	}
-	to := func(scale float64) *types.Unit {
-		return &types.Unit{Dimensions: types.DimLength, Scale: scale}
-	}
-
 	DescribeTable("factor that converts a value",
-		func(t types.Type, to *types.Unit, factor float64, divide, exact bool) {
-			gotFactor, gotDivide, gotExact := types.UnitScale(t, to)
+		func(t types.Type, from, to string, factor float64, divide, exact bool) {
+			gotFactor, gotDivide, gotExact := types.UnitScale(
+				types.WithUnit(t, types.ReadUnit(from)), types.ReadUnit(to),
+			)
 			Expect(gotFactor).To(Equal(factor))
 			Expect(gotDivide).To(Equal(divide))
 			Expect(gotExact).To(Equal(exact))
 		},
 		Entry("an integer by a whole factor",
-			in(types.I64(), 1e3), to(1), 1e3, false, true),
+			types.I64(), "km", "m", 1e3, false, true),
 		Entry("an integer by a whole divisor",
-			in(types.I64(), 1), to(1e3), 1e3, true, true),
+			types.I64(), "m", "km", 1e3, true, true),
 		Entry("an integer by a factor that is not whole",
-			in(types.I64(), 0.0254), to(1), 0.0254, false, false),
+			types.I64(), "in", "m", 0.0254, false, false),
 		Entry("a float by a factor that is not whole",
-			in(types.F64(), 0.0254), to(1), 0.0254, false, true),
+			types.F64(), "in", "m", 0.0254, false, true),
 		Entry("a 32-bit integer by a factor that does not fit",
-			in(types.I32(), 6e10), to(1), 6e10, false, false),
+			types.I32(), "min", "ns", 6e10, false, false),
 		Entry("a 64-bit integer by the same factor",
-			in(types.I64(), 6e10), to(1), 6e10, false, true),
+			types.I64(), "min", "ns", 6e10, false, true),
 	)
 })
 
 var _ = Describe("UnitFactor", func() {
-	unit := func(scale float64) *types.Unit {
-		return &types.Unit{Dimensions: types.DimLength, Scale: scale}
-	}
-
 	DescribeTable("factor between two units",
-		func(from, to, want float64) {
-			Expect(types.UnitFactor(unit(from), unit(to))).To(Equal(want))
+		func(from, to string, want float64) {
+			Expect(types.UnitFactor(types.ReadUnit(from), types.ReadUnit(to))).
+				To(Equal(want))
 		},
-		Entry("a whole factor", 1e3, 1.0, 1e3),
-		Entry("a whole factor that is not exact in a float", 1e-6, 1e-9, 1e3),
-		Entry("a factor that is not whole", 0.0254, 1.0, 0.0254),
-		Entry("a factor below one", 1.0, 1e3, 1e-3),
+		Entry("a whole factor", "km", "m", 1e3),
+		Entry("a whole factor that is not exact in a float", "um", "nm", 1e3),
+		Entry("a factor that is not whole", "in", "m", 0.0254),
+		Entry("a factor below one", "m", "km", 1e-3),
 	)
 })
 
@@ -263,8 +255,8 @@ var _ = Describe("InputScale", func() {
 
 var _ = Describe("UnitsReciprocal", func() {
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
-	hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
-	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	hz := types.ReadUnit("Hz")
+	psi := types.ReadUnit("psi")
 
 	DescribeTable("conversion by a reciprocal",
 		func(from, to *types.Unit, want bool) {
@@ -282,8 +274,8 @@ var _ = Describe("UnitsReciprocal", func() {
 var _ = Describe("WriteConverts", func() {
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
-	hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
-	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	hz := types.ReadUnit("Hz")
+	psi := types.ReadUnit("psi")
 
 	DescribeTable("conversion of a write",
 		func(from, to *types.Unit, want bool) {
@@ -300,57 +292,50 @@ var _ = Describe("WriteConverts", func() {
 })
 
 var _ = Describe("PeriodFactor", func() {
-	span := func(scale float64) *types.Unit {
-		return &types.Unit{Dimensions: types.DimTime, Scale: scale}
-	}
-	rate := func(scale float64) *types.Unit {
-		return &types.Unit{Dimensions: types.DimFrequency, Scale: scale}
-	}
-
 	DescribeTable("factor of a period",
-		func(from, to *types.Unit, want float64) {
-			Expect(types.PeriodFactor(from, to)).To(Equal(want))
+		func(from, to string, want float64) {
+			Expect(types.PeriodFactor(types.ReadUnit(from), types.ReadUnit(to))).
+				To(Equal(want))
 		},
-		Entry("hz to ns", rate(1), span(1), 1e9),
-		Entry("khz to ns", rate(1e3), span(1), 1e6),
-		Entry("hz to s", rate(1), span(1e9), 1.0),
-		Entry("khz to ms", rate(1e3), span(1e6), 1.0),
+		Entry("Hz to ns", "Hz", "ns", 1e9),
+		Entry("kHz to ns", "kHz", "ns", 1e6),
+		Entry("Hz to s", "Hz", "s", 1.0),
+		Entry("kHz to ms", "kHz", "ms", 1.0),
 	)
 })
 
 var _ = Describe("InputPeriod", func() {
-	in := func(t types.Type, dims types.Dimensions, scale float64) types.Type {
-		t.Unit = &types.Unit{Dimensions: dims, Scale: scale}
-		return t
+	in := func(t types.Type, unit string) types.Type {
+		return types.WithUnit(t, types.ReadUnit(unit))
 	}
-	hertz := in(types.I64(), types.DimFrequency, 1)
-	kilohertz := in(types.I64(), types.DimFrequency, 1e3)
-	seconds := in(types.I64(), types.DimTime, 1e9)
+	hertz := in(types.I64(), "Hz")
+	kilohertz := in(types.I64(), "kHz")
+	seconds := in(types.I64(), "s")
 
 	DescribeTable("period factor of an input",
 		func(t types.Type, want float64) {
 			Expect(types.InputPeriod(t)).To(Equal(want))
 		},
 		Entry("hz variable into an ns input",
-			in(types.VarRef(hertz, "v"), types.DimTime, 1), 1e9),
+			in(types.VarRef(hertz, "v"), "ns"), 1e9),
 		Entry("khz variable into an ms input",
-			in(types.VarRef(kilohertz, "v"), types.DimTime, 1e6), 1.0),
+			in(types.VarRef(kilohertz, "v"), "ms"), 1.0),
 		Entry("s variable into an ns input",
-			in(types.VarRef(seconds, "v"), types.DimTime, 1), 0.0),
+			in(types.VarRef(seconds, "v"), "ns"), 0.0),
 		Entry("s variable into a hz input",
-			in(types.VarRef(seconds, "v"), types.DimFrequency, 1), 0.0),
+			in(types.VarRef(seconds, "v"), "Hz"), 0.0),
 		Entry("var ref with no unit of its own", types.VarRef(hertz, "v"), 0.0),
 		Entry("not a var ref", hertz, 0.0),
 	)
 })
 
 var _ = Describe("ParamsWithRuntimeUnits", func() {
-	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.757, Name: "psi"}
-	bar := &types.Unit{Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"}
+	psi := types.ReadUnit("psi")
+	bar := types.ReadUnit("bar")
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
 	nsec := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "nsec"}
 	seconds := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
-	hertz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
+	hertz := types.ReadUnit("Hz")
 	in := types.WithUnit
 	ref := func(variable, input *types.Unit) types.Type {
 		t := types.VarRef(in(types.F64(), variable), "v")
@@ -389,7 +374,7 @@ var _ = Describe("ParamsWithRuntimeUnits", func() {
 	)
 
 	It("Should copy the parameters", func() {
-		psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.757, Name: "psi"}
+		psi := types.ReadUnit("psi")
 		p := types.Params{
 			{Name: "a", Type: types.WithUnit(types.F64(), psi), Value: 5.0},
 		}

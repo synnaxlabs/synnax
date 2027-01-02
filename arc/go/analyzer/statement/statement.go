@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
@@ -804,6 +805,7 @@ func declareLocal[T antlr.ParserRuleContext](
 		AST:          ctx.AST,
 		SourceID:     sourceID,
 		DefaultValue: defaultValue,
+		Reading:      expression.IsReading(ctx, expr),
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -916,6 +918,9 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 	}
 	name := ctx.AST.IDENTIFIER().GetText()
 	expr := ctx.AST.Expression()
+	if expr != nil {
+		expression.Analyze(ctx.Child(expr))
+	}
 	varType := analyzeVariableDeclarationType(
 		ctx,
 		name,
@@ -923,9 +928,6 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 		ctx.AST.Type_(),
 	)
 	if !varType.IsValid() {
-		if expr != nil {
-			expression.Analyze(ctx.Child(expr))
-		}
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindStatefulVariable,
@@ -948,13 +950,10 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 		Type:         varType,
 		AST:          ctx.AST,
 		DefaultValue: defaultValue,
+		Reading:      expression.IsReading(ctx, expr),
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		return
-	}
-	if expr != nil {
-		expression.Analyze(ctx.Child(expr))
 	}
 }
 
@@ -1096,10 +1095,11 @@ func analyzeForSingleIdent(
 	if exprType.Kind == types.KindSeries && exprType.Elem != nil {
 		elemType := *exprType.Elem
 		_, err := ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: name,
-			Kind: symbol.KindLoopVariable,
-			Type: elemType,
-			AST:  clause,
+			Name:    name,
+			Kind:    symbol.KindLoopVariable,
+			Type:    elemType,
+			AST:     clause,
+			Reading: expression.IsReading(ctx, expr),
 		})
 		if err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1155,10 +1155,11 @@ func analyzeForTwoIdent(
 	}
 
 	_, err = ctx.Scope.Add(ctx, symbol.Symbol{
-		Name: elemName,
-		Kind: symbol.KindLoopVariable,
-		Type: elemType,
-		AST:  clause,
+		Name:    elemName,
+		Kind:    symbol.KindLoopVariable,
+		Type:    elemType,
+		AST:     clause,
+		Reading: expression.IsReading(ctx, expr),
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1898,34 +1899,20 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	source, target types.Type,
 ) bool {
-	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
+	if divides := op.SLASH_ASSIGN() != nil; divides || op.STAR_ASSIGN() != nil {
 		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
+		operator := lo.Ternary(divides, "/", "*")
+		to := target.Unwrap().Unit
+		unit := atypes.OperatorUnit(ctx.Config, operator, to, source.Unwrap().Unit)
+		source = types.WithUnit(source, unit)
+		if types.WriteConverts(unit, to) {
+			// The result of op converts, and not expr.
+			expr = nil
+		}
 	}
-	_, ok := checkUnits(
-		ctx,
-		varScope.Name,
-		declaration,
-		expr,
-		compoundSource(op, source, target),
-		target,
-	)
+	_, ok := checkUnits(ctx, varScope.Name, declaration, expr, source, target)
 	return ok
-}
-
-// compoundSource returns value in the unit of the result that op writes to target.
-func compoundSource(
-	op parser.ICompoundOpContext,
-	value, target types.Type,
-) types.Type {
-	left, right := target.Unwrap().Unit, value.Unwrap().Unit
-	switch {
-	case op.STAR_ASSIGN() != nil:
-		return types.WithUnit(value, types.ProductUnit(left, right))
-	case op.SLASH_ASSIGN() != nil:
-		return types.WithUnit(value, types.QuotientUnit(left, right))
-	}
-	return value
 }
 
 // checkUnits applies the unit rules to a write of expr to the variable name.

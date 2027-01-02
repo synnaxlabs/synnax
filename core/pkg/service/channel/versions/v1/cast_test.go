@@ -618,7 +618,7 @@ var _ = Describe("Casts", func() {
 			Function: "f",
 			Inputs: types.Params{{Name: "x", Type: types.WithUnit(
 				types.F64(),
-				&types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"},
+				MustBeOK(types.NamedUnit("hz")),
 			)}},
 			Outputs: types.Params{{Name: "output", Type: types.F64()}},
 		})

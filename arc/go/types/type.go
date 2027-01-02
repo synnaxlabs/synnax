@@ -43,7 +43,7 @@
 // Creating unit types:
 //
 //	pressureType := types.Type{Kind: types.KindF64, Unit: &types.Unit{
-//		Dimensions: types.DimPressure,
+//		Dimensions: types.Dimensions{Mass: 1, Length: -1, Time: -2},
 //		Scale:      0.45359237 * 9.80665 / (0.0254 * 0.0254),
 //		Name:       "psi",
 //	}}
@@ -176,8 +176,11 @@ func Function(props FunctionProperties) Type {
 	return Type{Kind: KindFunction, FunctionProperties: props}
 }
 
-// Concrete returns t with the type of an untyped literal resolved to i64 or f64.
+// Concrete returns t with the type of each untyped literal resolved to i64 or f64.
 func Concrete(t Type) Type {
+	if t.Kind == KindSeries {
+		return Series(Concrete(t.Unwrap()))
+	}
 	if t.Kind != KindVariable {
 		return t
 	}

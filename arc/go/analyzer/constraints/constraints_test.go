@@ -257,16 +257,12 @@ var _ = Describe("Constraint System", func() {
 			constraint = types.NumericConstraint()
 			tv         = types.Variable("T", &constraint)
 			output     = types.WithUnitOf(types.F64(), tv)
-			psi        = types.Unit{
-				Dimensions: types.DimPressure,
-				Scale:      6894.757,
-				Name:       "psi",
-			}
+			psi        = types.ReadUnit("psi")
 		)
 
 		It("Should take the unit of the variable, not its number type", func() {
-			system.Substitutions["T"] = types.WithUnit(types.I32(), &psi)
-			expected := types.WithUnit(types.F64(), &psi)
+			system.Substitutions["T"] = types.WithUnit(types.I32(), psi)
+			expected := types.WithUnit(types.F64(), psi)
 			Expect(system.ApplySubstitutions(output)).To(Equal(expected))
 			Expect(system.FixUnitOf(output)).To(Equal(expected))
 		})

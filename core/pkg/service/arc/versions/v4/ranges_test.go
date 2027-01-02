@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,6 +107,14 @@ var _ = Describe("CastRanges", func() {
 		Entry("a mixed call with an argument that does not resolve",
 			"for i := range(n, sensor) {}"),
 	)
+
+	It("Should cast a variable that takes a product with no unit", func(
+		ctx SpecContext,
+	) {
+		src := "func f(a i32 s, m i64) {\n    n i32 s := a * a\n" +
+			"    for i := range(n, m) {}\n}"
+		Expect(v4.CastRanges(ctx, src)).To(ContainSubstring("range(i64(n), m)"))
+	})
 
 	It("Should cast the range() calls of a program with dashed names", func(
 		ctx SpecContext,

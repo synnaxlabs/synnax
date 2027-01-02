@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,13 +38,17 @@ func firstOperandHint[N, T antlr.ParserRuleContext](
 	if !ok {
 		return ctx.Hint
 	}
+	for i, op := range operatorTokens(ctx.AST) {
+		if (op == "*" || op == "/") &&
+			ctx.TypeMap[operands[i+1]].Unwrap().Unit != nil {
+			// The unit of the product is not the unit of a factor.
+			own := ctx.TypeMap[operands[0]].Unwrap().Unit
+			resolved = types.WithUnit(resolved, own)
+		}
+	}
 	if resolved.Kind == types.KindVariable ||
 		lo.EveryBy(operands[1:], func(op T) bool { return literalOnly(ctx, op) }) {
-		hint := ctx.Hint
-		if hint.IsNumeric() {
-			hint.Unit = resolved.Unit
-		}
-		return hint
+		return types.WithUnit(ctx.Hint, resolved.Unit)
 	}
 	return resolved
 }
@@ -149,8 +153,6 @@ func emitWideOperand[N antlr.ParserRuleContext](
 type Operand struct {
 	// Type is the type of the operand before it converts.
 	Type types.Type
-	// Unit is the unit that the two operands meet in.
-	Unit *types.Unit
 	// Calculation is the type that the operator calculates in. For a series, it is the
 	// type of the elements.
 	Calculation types.Type
@@ -166,13 +168,7 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 	compile func(context.Context[O]) (types.Type, error),
 ) (Operand, error) {
 	hint := left.Unwrap()
-	unit := hint.Unit
-	if next := ctx.TypeMap[operand].Unwrap().Unit; !types.UnitsIncompatible(
-		unit,
-		next,
-	) {
-		unit = types.CommonUnit(unit, next)
-	}
+	unit := types.OperandUnit(op, hint.Unit, ctx.TypeMap[operand].Unwrap().Unit)
 	calc, wide := calculationType(op, left, ctx.TypeMap[operand])
 	var err error
 	if wide {
@@ -203,7 +199,7 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 	if err != nil {
 		return Operand{}, err
 	}
-	return Operand{Type: t, Unit: unit, Calculation: calc}, nil
+	return Operand{Type: t, Calculation: calc}, nil
 }
 
 // CompileRemainder compiles the operand of a compound remainder in the unit of the
@@ -307,18 +303,6 @@ func (c *arithmeticChain) setUnit(unit *types.Unit) {
 	}
 }
 
-// resultUnit returns the unit of left op right, which meet in the unit common.
-func resultUnit(op string, left, right, common *types.Unit) *types.Unit {
-	switch op {
-	case "*":
-		return types.ProductUnit(left, right)
-	case "/":
-		return types.QuotientUnit(left, right)
-	default:
-		return common
-	}
-}
-
 // emitArithmetic writes op applied to the chain so far and an operand of type
 // operand, already on the stack.
 func emitArithmetic[N antlr.ParserRuleContext](
@@ -372,8 +356,8 @@ func compileArithmetic[N, O antlr.ParserRuleContext](
 		if err != nil {
 			return types.Type{}, err
 		}
-		chain.setUnit(resultUnit(
-			operators[i], left.Unwrap().Unit, right.Type.Unwrap().Unit, right.Unit,
+		chain.setUnit(types.OperatorUnit(
+			operators[i], left.Unwrap().Unit, right.Type.Unwrap().Unit,
 		))
 		if err = emitArithmetic(
 			ctx, chain, operators[i], right.Type, right.Calculation,
