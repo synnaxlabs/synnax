@@ -30,7 +30,7 @@ const CHANNEL_POINTS_TYPE = telem.channelPoints({
   aggregation: "average",
 }).type;
 
-/** @returns a factory that reads value, recorded in unit as float32, on each channel. */
+/** @returns a factory that reads value, a float32 in unit, on each channel. */
 export const createFloat32Factory = (value: number, unit: string): telem.Factory => {
   const now = TimeStamp.now();
   const start = now.sub(TimeSpan.SECOND);
