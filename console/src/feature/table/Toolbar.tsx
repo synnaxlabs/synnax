@@ -26,7 +26,6 @@ import {
   Properties,
   Readout,
   Table,
-  Value,
 } from "@synnaxlabs/pluto";
 import { type color, deep, type text } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";

@@ -59,11 +59,11 @@ describe("Readout.RedlineForm", () => {
   });
 });
 
-describe("Value.RedlineSections", () => {
-  const renderSections = (props: Omit<Value.RedlineSectionsProps, "path">) =>
+describe("Readout.RedlineSections", () => {
+  const renderSections = (props: Omit<Readout.RedlineSectionsProps, "path">) =>
     renderForm(
       <Form.Sections x>
-        <Value.RedlineSections path={path.redline} {...props} />
+        <Readout.RedlineSections path={path.redline} {...props} />
       </Form.Sections>,
       { redline: { bands: [], smooth: false } },
       schema,
