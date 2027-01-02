@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/platform/icd/MessageFormatField.css";
 
-import type { icd } from "@synnaxlabs/client";
+import type { icd, project } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useInitializerRef } from "@synnaxlabs/lyra/hooks";
@@ -20,7 +20,7 @@ import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD } from "@synnaxlabs/pluto";
+import { ICD, Project } from "@synnaxlabs/pluto";
 import type { destructor, payload, record } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useEffect, useId, useRef } from "react";
@@ -35,6 +35,8 @@ import { UsedBy } from "@/platform/used-by";
 /** A message of an ICD, as one option of the field. */
 interface Choice extends record.KeyedNamed<string> {
   icdName: string;
+  /** The project of the ICD. Absent when global. */
+  project?: project.Key;
   format: payload.Format;
 }
 
@@ -80,6 +82,7 @@ const ChoiceItem = ({
       <Text.Text color={9} overflow="fade">
         {choice?.icdName}
       </Text.Text>
+      {choice != null && <Project.GlobalMark record={choice} />}
     </Select.Item>
   );
 };
@@ -152,7 +155,8 @@ export interface MessageFormatFieldProps extends Pick<
  * Picks a message from the messages of every ICD in formats, beside a button that opens
  * the editor at it. A search matches the names of ICDs and of their messages on the
  * Core, and lists every message of each match in formats. The field shows a picked
- * message of any format, and under it the tasks that use its ICD.
+ * message of any format, and under it the tasks that use its ICD. In a document, it
+ * leaves out the ICDs of other projects.
  */
 export const MessageFormatField = ({
   icdKey,
@@ -181,7 +185,8 @@ export const MessageFormatField = ({
       choices = new Map(
         parent.messages.map(({ key, name, payload: { format } }) => {
           const itemKey = choiceKey(parent.key, key);
-          return [itemKey, { key: itemKey, name, icdName: parent.name, format }];
+          const { name: icdName, project } = parent;
+          return [itemKey, { key: itemKey, name, icdName, project, format }];
         }),
       );
       cache.current.set(parent, choices);

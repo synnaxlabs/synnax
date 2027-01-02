@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, deep, type record } from "@synnaxlabs/x";
+import { color, deep } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Color } from "@/color";
@@ -53,7 +53,7 @@ const ClickMode = ({
 
 const ClickModeSelect = Component.renderProp(ClickMode);
 
-interface Sibling extends record.KeyedNamed {
+interface Sibling extends Pick<Project.Sibling, "key" | "name" | "project"> {
   icon: Icon.ReactElement;
 }
 
@@ -120,18 +120,19 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
         types: [...schematic.PAGE_TYPES],
       });
       setSiblings(
-        retrieved.flatMap(({ key, name, type }) => {
+        retrieved.flatMap(({ key, name, type, project }) => {
           const pageType = schematic.pageTypeZ.safeParse(type);
           if (!pageType.success) return [];
           const PageIcon = PAGE_ICONS[pageType.data];
           return {
             key: resource.idToString({ type: pageType.data, key }),
             name,
+            project,
             icon: <PageIcon />,
           };
         }),
       );
-    }, "Failed to retrieve project pages");
+    }, "Failed to retrieve pages");
   }, [client, schematicKey, handleError]);
   const handlePageChange = useHandlePageChange();
   const page = Base.useFieldValue(path.page);
@@ -148,13 +149,14 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
             value={selectKey(page)}
             onChange={handlePageChange}
             resourceName="page"
-            emptyContent="No other pages in this project"
+            emptyContent="No other pages"
             allowNone
           >
-            {siblings.map(({ key, name, icon }) => (
+            {siblings.map(({ key, name, project, icon }) => (
               <Select.Item key={key} itemKey={key} textValue={name}>
                 {icon}
                 {name}
+                <Project.GlobalMark record={{ project }} />
               </Select.Item>
             ))}
           </Select.Simple>

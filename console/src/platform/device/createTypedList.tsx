@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
+import type { project, Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Flux, Status } from "@synnaxlabs/pluto";
+import { Flux, Project, Status } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
@@ -22,6 +22,8 @@ import type { SelectListProps } from "@/platform/device/Select";
 /** A record of a typed device table, such as a Modbus server. */
 export interface TypedRecord extends record.Keyed<string> {
   name: string;
+  /** The project that holds the record. Absent when global. */
+  project?: project.Key;
   status?: Status.ConnectionStatus;
 }
 
@@ -49,7 +51,8 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 /**
  * Returns the list of a select that reads a typed device table. Each item shows the
- * name, a detail line, and the status of a record.
+ * name, a detail line, and the status of a record. In a document, the list leaves out
+ * the records of other projects.
  */
 export const createTypedList = <Q, E extends TypedRecord, I>({
   source,
@@ -69,6 +72,7 @@ export const createTypedList = <Q, E extends TypedRecord, I>({
           <Select.ItemName itemKey={props.itemKey}>{item.name}</Select.ItemName>
           {detail?.(item)}
         </Flex.Box>
+        <Project.GlobalMark record={item} />
         <Status.Indicator status={item.status} tooltipLocation="left" />
       </Select.Item>
     );
@@ -88,11 +92,12 @@ export const createTypedList = <Q, E extends TypedRecord, I>({
     resourceName = defaultResourceName,
     ...rest
   }: SelectListProps): ReactElement => {
+    const where = Project.useDocumentWhere(undefined);
     const { data, getItem, subscribe, status, more, search } = Flux.useList<Q, E, I>(
       source,
       {
         name,
-        query: BASE_QUERY as Q,
+        query: { ...BASE_QUERY, ...(where != null && { where }) } as Q,
         itemQuery: (key: string) => ({ ...BASE_QUERY, key }) as I,
       },
     );

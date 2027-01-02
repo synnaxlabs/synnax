@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,8 +23,11 @@ const [Context, useContext] = context.create<project.Key | undefined | null>({
  */
 export const DocumentProvider = Context;
 
+/** @returns the project of the document around the caller, as its provider gives it. */
+export const useDocument = (): project.Key | undefined | null => useContext();
+
 /** A record that a project can hold, or that is global. */
-interface Member {
+export interface Member {
   project?: project.Key;
 }
 
@@ -37,4 +40,30 @@ export const useDocumentFilter = (): ((record: Member) => boolean) => {
   const document = useContext();
   return (record) =>
     document === null || record.project == null || record.project === document;
+};
+
+/** Selects records by the project that holds them. */
+export interface DocumentWhere {
+  or?: DocumentWhere[];
+  projects?: project.Key[];
+  global?: boolean;
+}
+
+/**
+ * Adds to the where clause of a list what the document around the caller can refer to:
+ * the global records and those of its project. With no document around, it returns the
+ * clause as it is. Prefer it to {@link useDocumentFilter} for a list whose clause
+ * selects by project: the Core then pages through the usable records only, and a select
+ * still names a stored pick that the document can no longer refer to.
+ */
+export const useDocumentWhere = <W extends { and?: W[] }>(
+  where: W | undefined,
+): W | (W & { and: (W | DocumentWhere)[] }) | undefined => {
+  const document = useContext();
+  if (document === null) return where;
+  const usable: DocumentWhere =
+    document === undefined
+      ? { global: true }
+      : { or: [{ projects: [document] }, { global: true }] };
+  return { ...(where as W), and: [...(where?.and ?? []), usable] };
 };

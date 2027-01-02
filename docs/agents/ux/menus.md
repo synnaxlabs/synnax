@@ -93,6 +93,12 @@
   first click adds it to all of them, and the next click removes it from all of them.
 - The search of a picker that changes a record names the change, such as "Set
   parent...", not "Search ranges...", so a person knows what a pick does.
+- A picker that links a record to another offers what the edited record can refer to:
+  for a record of a project, the records of that project and the global ones; for a
+  global record, global ones only. In the picker of a project record, a global one ends
+  with the small gray word "Global". A field still names a stored pick from outside that
+  scope. The editor gives the scope with `Project.DocumentProvider`, and the list reads
+  it with `Project.useDocumentWhere`.
 - A picker leaves out a choice that the Core would reject. The Parent picker leaves out
   the edited ranges and every range nested in them.
 - A single select whose value can be empty has a "No <noun>" option with the none icon

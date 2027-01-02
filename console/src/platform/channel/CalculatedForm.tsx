@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import type { resource } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { Channel } from "@synnaxlabs/pluto";
+import { Channel, Project } from "@synnaxlabs/pluto";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 interface ContextValue {
@@ -50,9 +50,15 @@ export const CalculatedForm = ({
   ...form
 }: CalculatedFormProps): ReactElement => {
   const [reads, setReads] = useState<string[] | null>(null);
+  const project = Form.useFieldValue(Channel.calculatedFormPath.project, {
+    optional: true,
+    ctx: form,
+  });
   return (
     <Context value={{ resource, reads, setReads }}>
-      <Form.Form<typeof Channel.calculatedFormSchema> {...form}>{children}</Form.Form>
+      <Project.DocumentProvider value={project}>
+        <Form.Form<typeof Channel.calculatedFormSchema> {...form}>{children}</Form.Form>
+      </Project.DocumentProvider>
     </Context>
   );
 };

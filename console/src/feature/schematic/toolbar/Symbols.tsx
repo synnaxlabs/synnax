@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,7 +17,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Group, Schematic } from "@synnaxlabs/pluto";
+import { Access, Group, Project, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 import * as z from "zod";
 
@@ -325,6 +325,7 @@ export const Symbols = ({
   const change = useSymbolChange();
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
+  const project = Schematic.useProject();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
   const set = Session.Schematic.useSelectSymbolSet({ key });
   const customResult = Group.useResultList(Schematic.Symbol.GROUP_QUERY);
@@ -368,52 +369,54 @@ export const Symbols = ({
     list = <CustomList key={shown} groupKey={shown} onSelectGroup={handleSelect} />;
   else list = <StaticList key={shown} groupKey={shown} onSelectGroup={handleSelect} />;
   return (
-    <ChangeContext value={change}>
-      <Toolbar.Palette
-        x
-        className={CSS.BE("schematic", "symbols")}
-        changing={change != null}
-      >
-        <Flex.Box y empty className={CSS.BE("schematic", "symbols", "groups")}>
-          <Menu.ContextMenu
-            {...menuProps}
-            menu={(props) => <GroupContextMenu {...props} groups={custom} />}
-          >
-            <div
-              className={CSS.BE("schematic", "symbols", "groups-scroll")}
-              onContextMenu={menuProps.open}
+    <Project.DocumentProvider value={project}>
+      <ChangeContext value={change}>
+        <Toolbar.Palette
+          x
+          className={CSS.BE("schematic", "symbols")}
+          changing={change != null}
+        >
+          <Flex.Box y empty className={CSS.BE("schematic", "symbols", "groups")}>
+            <Menu.ContextMenu
+              {...menuProps}
+              menu={(props) => <GroupContextMenu {...props} groups={custom} />}
             >
-              <Menu.Menu value={value} onChange={handleSelect} level="small">
-                <RecentItem />
-                {groups.map(({ key: itemKey, name, Icon: GroupIcon, symbols }) => (
-                  <GroupItem
-                    key={itemKey}
-                    itemKey={itemKey}
-                    name={name}
-                    icon={<GroupIcon />}
-                    count={symbols.length}
-                  />
-                ))}
-                {custom.map((item) => (
-                  <CustomGroupItem key={item.key} item={item} />
-                ))}
-              </Menu.Menu>
-            </div>
-          </Menu.ContextMenu>
-          {canCreateGroup && (
-            <Button.CreateListItem
-              size="small"
-              className={CSS.BE("schematic", "symbols", "groups-create")}
-              onClick={handleCreateGroup}
-            >
-              Create folder
-            </Button.CreateListItem>
-          )}
-        </Flex.Box>
-        <Flex.Box y empty grow className={CSS.BE("schematic", "symbols", "main")}>
-          {list}
-        </Flex.Box>
-      </Toolbar.Palette>
-    </ChangeContext>
+              <div
+                className={CSS.BE("schematic", "symbols", "groups-scroll")}
+                onContextMenu={menuProps.open}
+              >
+                <Menu.Menu value={value} onChange={handleSelect} level="small">
+                  <RecentItem />
+                  {groups.map(({ key: itemKey, name, Icon: GroupIcon, symbols }) => (
+                    <GroupItem
+                      key={itemKey}
+                      itemKey={itemKey}
+                      name={name}
+                      icon={<GroupIcon />}
+                      count={symbols.length}
+                    />
+                  ))}
+                  {custom.map((item) => (
+                    <CustomGroupItem key={item.key} item={item} />
+                  ))}
+                </Menu.Menu>
+              </div>
+            </Menu.ContextMenu>
+            {canCreateGroup && (
+              <Button.CreateListItem
+                size="small"
+                className={CSS.BE("schematic", "symbols", "groups-create")}
+                onClick={handleCreateGroup}
+              >
+                Create folder
+              </Button.CreateListItem>
+            )}
+          </Flex.Box>
+          <Flex.Box y empty grow className={CSS.BE("schematic", "symbols", "main")}>
+            {list}
+          </Flex.Box>
+        </Toolbar.Palette>
+      </ChangeContext>
+    </Project.DocumentProvider>
   );
 };

@@ -21,7 +21,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Flux, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
+import { Flux, Project, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 import { DataType, errors, type verbs } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -390,13 +390,15 @@ const UsePort = ({
         </Select.Buttons>
       )}
       <Input.Item label="Channel">
-        <PlatformTask.NewOrExistingChannelSelect
-          value={picked}
-          onChange={handlePick}
-          accepts={ACCEPTS}
-          filter={canPick}
-          full="x"
-        />
+        <Project.DocumentProvider value={home ?? undefined}>
+          <PlatformTask.NewOrExistingChannelSelect
+            value={picked}
+            onChange={handlePick}
+            accepts={ACCEPTS}
+            filter={canPick}
+            full="x"
+          />
+        </Project.DocumentProvider>
       </Input.Item>
       {picked === NEW && (
         <Input.Item

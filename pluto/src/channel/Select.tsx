@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
 import type { Flux } from "@/flux";
+import { Project } from "@/project";
 
 const ListItem = ({
   itemKey,
@@ -41,6 +42,7 @@ const ListItem = ({
         {item?.name}
       </Select.ItemName>
       {item != null && <Folder channel={item} />}
+      {item != null && <Project.GlobalMark record={item} />}
     </Select.Item>
   );
 };
