@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -156,9 +156,13 @@ class Checkout:
             mode, kind, blob = info.split(" ")
             path = path.removeprefix(self.prefix)
             # A symbolic link is a blob with the path of its target.
-            if kind == "blob" and mode != "120000" and is_tree_file(path):
+            if (
+                kind == "blob"
+                and mode != "120000"
+                and is_tree_file(path)
+                and keep(path)
+            ):
                 blobs[path] = blob
-        blobs = {path: blob for path, blob in blobs.items() if keep(path)}
         return dict(zip(blobs, self._contents(list(blobs.values())), strict=True))
 
     def _contents(self, blobs: list[str]) -> list[bytes]:

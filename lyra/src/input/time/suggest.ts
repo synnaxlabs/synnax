@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -251,11 +251,7 @@ export const suggestTimeRange = (
   const phrase = parsePhrase(text, now, { past: true });
   if (phrase == null) return null;
   const { start } = phrase;
-  let { end } = phrase;
-  if (end == null) {
-    end = start.add(INSTANT_LENGTH);
-    if (end.after(now)) end = now;
-  }
+  const end = phrase.end ?? TimeStamp.min(start.add(INSTANT_LENGTH), now);
   if (!isHeld(start) || !isHeld(end)) return null;
   return end.after(start) ? new TimeRange(start, end) : null;
 };

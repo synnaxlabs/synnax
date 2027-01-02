@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -72,14 +72,7 @@ var _ = Describe("Edge stamps", func() {
 			})))
 			a.s, a.seq = s, 9
 			run(s)
-			Expect(s.Parted(
-				5,
-				nil,
-				[]state.PartRange{{Key: 5, Oldest: 7, Newest: 7}},
-				[]state.Part{{ID: 7}},
-				nil,
-				func(uint64) {},
-			)).To(Succeed())
+			expectParted(s, 5, 5)
 			MustSucceed(s.Snapshot())
 			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 25, 28))
 			Expect(d.Ends).To(HaveLen(1))

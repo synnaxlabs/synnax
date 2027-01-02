@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,6 +155,18 @@ func historyHost(until *telem.TimeStamp, missing func([]int)) *join.Host {
 	}))
 }
 
+// historyGraph returns a graph that joins n f64 inputs on input 0 with a history host.
+func historyGraph(until *telem.TimeStamp, missing func([]int), n int) *checkGraph {
+	GinkgoHelper()
+	inputs := make([]types.Type, n)
+	for i := range inputs {
+		inputs[i] = types.F64()
+	}
+	return MustSucceed(
+		newCheckGraph(historyHost(until, missing), inputs, make([]bool, n), 0),
+	)
+}
+
 func liveHost(cfg join.Config) *join.Host {
 	GinkgoHelper()
 	cfg.Live = true
@@ -212,12 +224,7 @@ var _ = Describe("Check: the join node", func() {
 	It("Should report a refused push with the index of its input, and still take the "+
 		"pushes of the other inputs", func() {
 		until := telem.TimeStampMax
-		g := MustSucceed(newCheckGraph(
-			historyHost(&until, nil),
-			[]types.Type{types.F64(), types.F64(), types.F64()},
-			[]bool{false, false, false},
-			0,
-		))
+		g := historyGraph(&until, nil, 3)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.push(1, telem.NewSeriesV[int32](1, 2, 3), stampsAt(0, 1, 2, 3))
 		g.push(2, telem.NewSeriesV(10.0, 20.0, 30.0), stampsAt(0, 1, 2, 3))
@@ -239,12 +246,7 @@ var _ = Describe("Check: the join node", func() {
 	It("Should give no output for a stamp after the stamp that a history read has "+
 		"stepped to, and give it once the read steps past it with no new frame", func() {
 		until := ms(5)
-		g := MustSucceed(newCheckGraph(
-			historyHost(&until, nil),
-			twoFloats(),
-			[]bool{false, false},
-			0,
-		))
+		g := historyGraph(&until, nil, 2)
 		millis := span(1, 10, 1)
 		g.push(0, valuesOf(millis), stampsAt(0, millis...))
 		g.push(1, valuesOf(millis), stampsAt(0, millis...))
@@ -272,12 +274,7 @@ var _ = Describe("Check: the join node", func() {
 	It("Should emit one run of joined samples per pass, and wake itself until it has "+
 		"emitted each run", func() {
 		until := telem.TimeStamp(0)
-		g := MustSucceed(newCheckGraph(
-			historyHost(&until, nil),
-			twoFloats(),
-			[]bool{false, false},
-			0,
-		))
+		g := historyGraph(&until, nil, 2)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.next()
@@ -305,12 +302,7 @@ var _ = Describe("Check: the join node", func() {
 	It("Should take the pushes of a history read while runs wait to be emitted, past "+
 		"the samples that a join holds unpassed", func() {
 		until := telem.TimeStamp(0)
-		g := MustSucceed(newCheckGraph(
-			historyHost(&until, nil),
-			twoFloats(),
-			[]bool{false, false},
-			0,
-		))
+		g := historyGraph(&until, nil, 2)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.next()
@@ -348,12 +340,7 @@ var _ = Describe("Check: the join node", func() {
 			"next cycle while a history read waits for its stamps",
 		func() {
 			until := telem.TimeStamp(0)
-			g := MustSucceed(newCheckGraph(
-				historyHost(&until, nil),
-				twoFloats(),
-				[]bool{false, false},
-				0,
-			))
+			g := historyGraph(&until, nil, 2)
 			g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 			g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 			g.next()
@@ -604,12 +591,7 @@ var _ = Describe("Check: the join node", func() {
 				until = telem.TimeStampMax
 				calls [][]int
 			)
-			g := MustSucceed(newCheckGraph(
-				historyHost(&until, record(&calls)),
-				[]types.Type{types.F64(), types.F64(), types.F64()},
-				[]bool{false, false, false},
-				0,
-			))
+			g := historyGraph(&until, record(&calls), 3)
 			primaryMillis := span(0, 100_000, 10)
 			g.push(0, valuesOf(primaryMillis), stampsAt(0, primaryMillis...))
 			g.push(1, valuesOf(span(0, 30, 10)), stampsAt(0, span(0, 30, 10)...))
@@ -632,12 +614,7 @@ var _ = Describe("Check: the join node", func() {
 				until = telem.TimeStampMax
 				calls [][]int
 			)
-			g := MustSucceed(newCheckGraph(
-				historyHost(&until, record(&calls)),
-				[]types.Type{types.F64(), types.F64(), types.F64()},
-				[]bool{false, false, false},
-				0,
-			))
+			g := historyGraph(&until, record(&calls), 3)
 			primaryMillis := span(0, 100, 10)
 			g.push(0, valuesOf(primaryMillis), stampsAt(0, primaryMillis...))
 			g.push(1, valuesOf(span(20, 30, 10)), stampsAt(0, span(20, 30, 10)...))
@@ -655,12 +632,7 @@ var _ = Describe("Check: the join node", func() {
 				until = telem.TimeStamp(0)
 				calls [][]int
 			)
-			g := MustSucceed(newCheckGraph(
-				historyHost(&until, record(&calls)),
-				[]types.Type{types.F64(), types.F64(), types.F64()},
-				[]bool{false, false, false},
-				0,
-			))
+			g := historyGraph(&until, record(&calls), 3)
 			// Input 2 has its first sample at 5 ms, and input 1 at 15 ms.
 			g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 			g.push(1, valuesOf([]int{15}), stampsAt(0, 15))
@@ -716,12 +688,7 @@ var _ = Describe("Check: the join node", func() {
 				until = telem.TimeStampMax
 				calls [][]int
 			)
-			g := MustSucceed(newCheckGraph(
-				historyHost(&until, record(&calls)),
-				twoFloats(),
-				[]bool{false, false},
-				0,
-			))
+			g := historyGraph(&until, record(&calls), 2)
 			millis := span(0, 30, 10)
 			g.push(0, valuesOf(millis), stampsAt(0, millis...))
 			g.push(1, valuesOf(millis), stampsAt(0, millis...))

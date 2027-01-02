@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,8 +60,9 @@ func main() {
 				"least 0",
 		)
 	}
+	ctx := context.Background()
 	if *mode != "unary" {
-		runStreams(*mode, *url, *proto, *caFile, *clients, *calls, *warmup)
+		runStreams(ctx, *mode, *url, *proto, *caFile, *clients, *calls, *warmup)
 		return
 	}
 	t := newTransport(*proto, *caFile, *clients)
@@ -70,9 +71,9 @@ func main() {
 		delayDials(t, *rtt)
 	}
 	client := &http.Client{Transport: t}
-	run(client, *url, *clients, *warmup)
+	run(ctx, client, *url, *clients, *warmup)
 	start := time.Now()
-	latencies := run(client, *url, *clients, *calls)
+	latencies := run(ctx, client, *url, *clients, *calls)
 	elapsed := time.Since(start)
 	slices.Sort(latencies)
 	at := func(q float64) int64 {
@@ -155,7 +156,12 @@ func tlsConfig(caFile string) *tls.Config {
 
 // run sends calls requests split across clients goroutines and returns the latency of
 // each.
-func run(client *http.Client, url string, clients, calls int) []time.Duration {
+func run(
+	ctx context.Context,
+	client *http.Client,
+	url string,
+	clients, calls int,
+) []time.Duration {
 	results := make([][]time.Duration, clients)
 	var wg sync.WaitGroup
 	for c := range clients {
@@ -167,7 +173,7 @@ func run(client *http.Client, url string, clients, calls int) []time.Duration {
 			own := make([]time.Duration, 0, n)
 			for range n {
 				start := time.Now()
-				send(client, url)
+				send(ctx, client, url)
 				own = append(own, time.Since(start))
 			}
 			results[c] = own
@@ -177,8 +183,10 @@ func run(client *http.Client, url string, clients, calls int) []time.Duration {
 	return slices.Concat(results...)
 }
 
-func send(client *http.Client, url string) {
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+func send(ctx context.Context, client *http.Client, url string) {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, url, bytes.NewReader(body),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}

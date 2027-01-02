@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import {
   readAmount,
   readOffset,
   shift,
-  signed,
 } from "@/input/time/amounts";
 import {
   DAY_MS,
@@ -161,7 +160,7 @@ const readElapsed: Reader<FixedSide> = (cursor, { now, nowWall }) => {
   const { amount, sign } = offset;
   if (amount.elapsed.isZero && !isElapsed(amount)) return null;
   const base = isElapsed(amount) ? now : instantOf(shift(nowWall, amount, sign));
-  return fixed(base.add(signed(amount.elapsed, sign)));
+  return fixed(base.add(amount.elapsed.mult(sign)));
 };
 
 /** Reads `last hour`, `this minute`, `last 3 days`, or `in the next 2 hours`. */
@@ -231,10 +230,10 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
   const { elapsed } = amount;
   // The amount can end after now, so `2 hours after monday 1pm` starts before now.
   if (base.kind === "date" && !elapsed.isZero)
-    base = settle(base, ctx, ctx.now.sub(signed(elapsed, sign)));
+    base = settle(base, ctx, ctx.now.sub(elapsed.mult(sign)));
   if (base.kind === "fixed") {
     if (!isElapsed(amount) || !base.start.equals(base.end)) return null;
-    return fixed(base.start.add(signed(elapsed, sign)));
+    return fixed(base.start.add(elapsed.mult(sign)));
   }
   const { time, zone } = base;
   const span = base.kind === "date" ? base.span : spanAt(todayIn(zone, ctx), "day");
@@ -251,7 +250,7 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
     };
   }
   const start = instantOf(shifted(span).start + (time ?? 0), zone);
-  return fixed(start.add(signed(elapsed, sign)));
+  return fixed(start.add(elapsed.mult(sign)));
 };
 
 /** Reads the exact forms of the grammar: `now - 1h`, an epoch, an ISO string. */
