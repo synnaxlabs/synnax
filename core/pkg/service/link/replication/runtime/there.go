@@ -60,7 +60,6 @@ type (
 		Group       *group.Key      `json:"group,omitempty"`
 		Project     *project.Key    `json:"project,omitempty"`
 		Origin      *channel.Origin `json:"origin,omitempty"`
-		Reduced     bool            `json:"reduced"`
 		// UnitKey and Units are the unit and the units of the channel, by key.
 		UnitKey channel.UnitKey            `json:"unit_key"`
 		Units   map[channel.UnitKey]string `json:"units,omitzero"`
@@ -519,11 +518,11 @@ func halve[T any](
 }
 
 // update gives the copies the names that p plans, and the data type and the description
-// of their channels. It notes on a copy that gets averages or extremes that it does, so
-// that no read-back takes them for samples. A copy that does not differ gets no call. A
-// name or a description that the other Core refuses goes to the taken paths of p. A
-// data type or a note that it refuses is an error, since the copy cannot hold the
-// values then.
+// of their channels. It notes on a copy that gets fewer samples or other values that it
+// does, so that no read-back takes them for the samples. A copy that does not differ
+// gets no call. A name or a description that the other Core refuses goes to the taken
+// paths of p. A data type or a note that it refuses is an error, since the copy cannot
+// hold the values then.
 func (t *there) update(
 	ctx context.Context,
 	p *placement,
@@ -550,20 +549,18 @@ func (t *there) update(
 		}
 		var edits []channel.Action
 		if held.DataType != ch.DataType {
-			edits = append(edits, setAction("data_type", ch.DataType))
+			edits = append(edits, setAction(ch.DataType, "data_type"))
 		}
 		if held.Description != ch.Description {
-			edits = append(edits, setAction("description", ch.Description))
+			edits = append(edits, setAction(ch.Description, "description"))
 		}
-		reduces := ch.isReduced() && !held.Reduced
-		if reduces {
-			edits = append(edits, setAction("reduced", true))
-		}
+		marks := ch.marks(*held.Origin)
+		edits = append(edits, marks...)
 		if len(edits) == 0 {
 			continue
 		}
 		err := t.edit(ctx, held.Key, edits...)
-		if err != nil && (held.DataType != ch.DataType || reduces ||
+		if err != nil && (held.DataType != ch.DataType || len(marks) > 0 ||
 			!errors.IsAny(err, validate.ErrValidation, access.ErrDenied)) {
 			return err
 		}
@@ -623,6 +620,22 @@ func (t *there) edit(
 	return err
 }
 
-func setAction(field string, value any) channel.Action {
-	return channel.NewSetAction(channel.SetPayload{Path: []string{field}, Value: value})
+func setAction(value any, path ...string) channel.Action {
+	return channel.NewSetAction(channel.SetPayload{Path: path, Value: value})
+}
+
+// marks returns what makes origin, that of the copy, say that the copy gets samples in
+// the detail d, or nothing when it does.
+func (d detail) marks(origin channel.Origin) []channel.Action {
+	var (
+		edits  []channel.Action
+		marked = d.mark(origin)
+	)
+	if lo.FromPtr(marked.Rate) != lo.FromPtr(origin.Rate) {
+		edits = append(edits, setAction(*marked.Rate, "origin", "rate"))
+	}
+	if marked.Reduced != origin.Reduced {
+		edits = append(edits, setAction(true, "origin", "reduced"))
+	}
+	return edits
 }

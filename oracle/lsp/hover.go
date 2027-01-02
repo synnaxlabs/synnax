@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -114,7 +114,8 @@ var hoverDocs = map[string]string{
 		"duration, such as 1s.",
 	"unique": "**unique**\n\nOn `@validate unique field`: no two items of a list " +
 		"share the value of this field of the item. On `@index unique`: no two " +
-		"records hold the same value, and a record without a value holds none.",
+		"records hold the same value, and a record without a value holds none. On a " +
+		"struct, list the sub-fields to compare, or none to compare all.",
 	"pattern": "**pattern** *\"regex\"*\n\nRegex pattern constraint.",
 	"use_input": "**use_input**\n\nUse `z.input` instead of `z.infer` for the " +
 		"generated TypeScript type.",

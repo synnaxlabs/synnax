@@ -12,6 +12,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -45,9 +46,9 @@ func (w *worker) bringBack(
 		}
 		for ctx.Err() == nil {
 			askCtx, cancel := context.WithCancel(ctx)
-			if tr := to.progress.backAsked(w.link, cancel); tr != nil {
+			if ask := to.progress.backAsked(w.link, cancel); ask != nil {
 				brk.Reset()
-				w.readBack(askCtx, there, to, *tr, &brk)
+				w.readBack(askCtx, there, to, *ask, &brk)
 				w.look()
 			}
 			<-askCtx.Done()
@@ -63,20 +64,20 @@ func (w *worker) bringBack(
 	}
 }
 
-// readBack brings back the samples in tr. It tries again after an error, with the waits
-// of brk, until ctx ends.
+// readBack brings back the samples of ask. It tries again after an error, with the
+// waits of brk, until ctx ends.
 func (w *worker) readBack(
 	ctx context.Context,
 	there *there,
 	to target,
-	tr telem.TimeRange,
+	ask ReadBack,
 	brk *breaker.Breaker,
 ) {
 	for {
 		woken := w.waker.woken()
-		refused, reduced, err := w.tryReadBack(ctx, there, to, tr)
+		refused, left, err := w.tryReadBack(ctx, there, to, ask)
 		if err == nil {
-			to.progress.endBack(ctx, w.backResult(ctx, refused, reduced))
+			to.progress.endBack(ctx, w.backResult(ctx, refused, left))
 			return
 		}
 		back := backState{text: "The samples to read back wait for the link."}
@@ -92,16 +93,16 @@ func (w *worker) readBack(
 	}
 }
 
-// backResult says how a read-back went that is over. reduced is how many copies it left
-// out, since they hold other values than samples.
+// backResult says how a read-back went that is over. left holds the origins of the
+// copies that it left out, which did not always get every sample.
 func (w *worker) backResult(
 	ctx context.Context,
 	refused readback.Refused,
-	reduced int,
+	left []channel.Origin,
 ) backState {
 	n := len(refused.Channels)
 	back := backState{
-		text: "The samples of this copy are back.", misses: n > 0 || reduced > 0,
+		text: "The samples of this copy are back.", misses: n > 0 || len(left) > 0,
 	}
 	if n > 0 {
 		back.text = fmt.Sprintf(
@@ -110,11 +111,8 @@ func (w *worker) backResult(
 			count(n, "channel"), w.nameErr(ctx, refused.Err),
 		)
 	}
-	if reduced > 0 {
-		back.text += fmt.Sprintf(
-			" The read-back leaves out %s whose copy holds, or once held, averages, "+
-				"minimums, or maximums.", count(reduced, "channel"),
-		)
+	if len(left) > 0 {
+		back.text += leftOut(left)
 	}
 	return back
 }
@@ -141,17 +139,17 @@ func (w *worker) takeUnits(
 	})
 }
 
-// tryReadBack brings back the samples in tr, until an error. reduced is how many copies
-// it leaves out, since they hold other values than samples.
+// tryReadBack brings back the samples of ask, until an error. left holds the origins of
+// the copies that it leaves out, which did not always get every sample.
 func (w *worker) tryReadBack(
 	ctx context.Context,
 	there *there,
 	to target,
-	tr telem.TimeRange,
-) (refused readback.Refused, reduced int, err error) {
+	ask ReadBack,
+) (refused readback.Refused, left []channel.Origin, err error) {
 	held, err := to.held(ctx, there)
 	if err != nil {
-		return readback.Refused{}, 0, err
+		return readback.Refused{}, nil, err
 	}
 	// A copy is read back also when no policy covers its channel any more.
 	var here []channel.Channel
@@ -160,13 +158,13 @@ func (w *worker) tryReadBack(
 		SkipMissingKeys().
 		Entries(&here).
 		Exec(ctx, w.cfg.DB); err != nil {
-		return readback.Refused{}, 0, err
+		return readback.Refused{}, nil, err
 	}
 	copies := make(map[channel.Key]readback.Copy, len(here))
 	for _, c := range here {
 		there := held[c.Key()]
-		if there.Reduced {
-			reduced++
+		if !ask.Incomplete && !isWhole(*there.Origin) {
+			left = append(left, *there.Origin)
 			continue
 		}
 		copies[c.Key()] = readback.Copy{
@@ -188,7 +186,7 @@ func (w *worker) tryReadBack(
 		},
 		Deletes:   to.progress.backDeletes(to.destination),
 		Name:      engineName,
-		TimeRange: tr,
+		TimeRange: ask.TimeRange,
 		OnState: func(s readback.State) {
 			back := backState{text: fmt.Sprintf(
 				"Samples come back from the other Core, newest first: %d%% done.",
@@ -201,5 +199,28 @@ func (w *worker) tryReadBack(
 			to.progress.sayBack(ctx, back)
 		},
 	})
-	return refused, reduced, err
+	return refused, left, err
+}
+
+// leftOut says that a read-back left out the copies with origins, which did not
+// always get every sample.
+func leftOut(origins []channel.Origin) string {
+	holds := "did not always get every sample"
+	if lo.EveryBy(origins, func(o channel.Origin) bool { return o.Rate != nil }) {
+		rate := lo.Max(lo.Map(origins, func(o channel.Origin, _ int) telem.Rate {
+			return *o.Rate
+		}))
+		holds = "once got at most " + strconv.FormatFloat(
+			float64(rate),
+			'g',
+			6,
+			64,
+		) + " Hz"
+	}
+	return fmt.Sprintf(
+		" The read-back leaves out %s whose copy %s. If another Core has every sample, "+
+			"bring them back from there first. Then bring these back too.",
+		count(len(origins), "channel"),
+		holds,
+	)
 }

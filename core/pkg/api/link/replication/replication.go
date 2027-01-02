@@ -529,6 +529,8 @@ type ReadBackRequest struct {
 	Link link.Key `json:"link"`
 	// TimeRange holds the samples to bring back. Absent for all time.
 	TimeRange *telem.TimeRange `json:"time_range,omitzero"`
+	// Incomplete also brings back copies that did not always get every sample.
+	Incomplete bool `json:"incomplete"`
 }
 
 // ReadBack brings back the samples that the Core at the other end of the link holds and
@@ -542,7 +544,9 @@ func (s *Service) ReadBack(
 	if err := s.enforceDestination(ctx, req.Link); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, s.cfg.Runtime.ReadBack(ctx, req.Link, req.TimeRange)
+	return struct{}{}, s.cfg.Runtime.ReadBack(
+		ctx, req.Link, req.TimeRange, req.Incomplete,
+	)
 }
 
 // StopReadBackRequest is a request to end a read-back.

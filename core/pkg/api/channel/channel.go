@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -905,7 +905,6 @@ func translateChannelsForward(
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
-			Reduced:     ch.Reduced,
 			Unit:        ch.UnitText(),
 			Units:       ch.Units,
 			UnitKey:     ch.Unit,
@@ -936,7 +935,6 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
-			Reduced:     ch.Reduced,
 		}
 		if len(ch.Units) > 0 {
 			translated[i], err = channel.MirrorUnits(created, ch.UnitKey, ch.Units)

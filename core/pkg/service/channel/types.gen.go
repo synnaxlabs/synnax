@@ -39,7 +39,8 @@ type Name = versions.Name
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
 
-// Origin names the channel on another Core that a channel is a copy of.
+// Origin names the channel on another Core that a channel is a copy of, and says what
+// the copy holds of its samples.
 type Origin = versions.Origin
 
 // Channel is a channel as the Core stores it. This type is used internally by the

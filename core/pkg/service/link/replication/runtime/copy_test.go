@@ -134,10 +134,10 @@ func (p policies) except(parts ...resource.ID) policies {
 	return p
 }
 
-// reduced returns the samples that hold one value for each group of every samples.
-func reduced(every uint32, aggregation telem.Aggregation) replication.Samples {
+// reduced returns the samples with at most rate values a second.
+func reduced(rate telem.Rate, aggregation telem.Aggregation) replication.Samples {
 	return replication.Samples{Variant: replication.ReducedSamples{
-		Every: every, Aggregation: aggregation,
+		Rate: rate, Aggregation: aggregation,
 	}}
 }
 
@@ -1218,9 +1218,11 @@ var _ = Describe("Copy", func() {
 		It("Should send averages in the unit of their samples", func(ctx SpecContext) {
 			here.store(ctx, keys, 1, 3)
 			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
-			// Sample 9 starts the third group, so the second one goes out.
+			// Sample 9 starts the third slot, so the second one goes out.
 			here.store(ctx, keys, 5, 7, 9)
-			here.apply(ctx, wholeCoreAs(line, reduced(2, telem.AggregationAverage)))
+			here.apply(
+				ctx, wholeCoreAs(line, reduced(0.25, telem.AggregationAverage)),
+			)
 			here.arrive(ctx, other, keys, 2, 6)
 			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
 			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{firstPSI}))
@@ -1368,11 +1370,12 @@ var _ = Describe("Copy", func() {
 				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 				here.settle(ctx, keys, 10)
 				here.apply(
-					ctx, wholeCoreAs(line, reduced(4, telem.AggregationAverage)),
+					ctx,
+					wholeCoreAs(line, reduced(0.25, telem.AggregationAverage)),
 				)
 				Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
 					WithTimeout(20 * time.Second).
-					Should(HaveField("Reduced", true))
+					Should(HaveField("Origin.Reduced", true))
 				if cuts {
 					here.cut(line)
 				}
@@ -1383,10 +1386,10 @@ var _ = Describe("Copy", func() {
 				if cuts {
 					here.restore(line)
 				}
-				// The group of 9 and 10 has not ended, so both stay there.
-				here.arrive(ctx, other, keys, 2, 6, 9, 10)
-				here.store(ctx, keys, 11, 12, 13, 14, 15)
-				here.arrive(ctx, other, keys, 2, 6, 9, 12)
+				// The slot of 8 to 10 has not ended, so they stay there.
+				here.arrive(ctx, other, keys, 2, 5, 8, 9, 10)
+				here.store(ctx, keys, 11, 12, 13, 14, 15, 16)
+				here.arrive(ctx, other, keys, 2, 5, 9, 13)
 			},
 			Entry("with the link up", false, false),
 			Entry("while the link is down", true, false),
@@ -1404,7 +1407,7 @@ var _ = Describe("Copy", func() {
 				here.arrive(ctx, other, keys, 1)
 				here.cut(line)
 				Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
-				Expect(here.runtime.ReadBack(ctx, line, nil)).To(Succeed())
+				Expect(here.runtime.ReadBack(ctx, line, nil, false)).To(Succeed())
 			},
 		)
 
@@ -2151,10 +2154,11 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, everything().
 				except(channel.ResourceID(keys[2])).
 				with(
-					channel.ResourceID(keys[1]), reduced(2, telem.AggregationDecimate),
+					channel.ResourceID(keys[1]),
+					reduced(0.5, telem.AggregationDecimate),
 				))
 			here.arrive(ctx, other, keys[:1], 1, 2, 3, 4)
-			here.arrive(ctx, other, keys[1:2], 1, 3)
+			here.arrive(ctx, other, keys[1:2], 1, 2, 4)
 			Expect(here.copyOf(ctx, other, keys[2])).Error().
 				To(MatchError(query.ErrNotFound))
 		})
@@ -2163,21 +2167,23 @@ var _ = Describe("Copy", func() {
 			ctx SpecContext,
 		) {
 			keys := here.channels(ctx, nil, "all", "mean", "ends")
-			// Sample 9 starts the third group, so the second one goes out.
-			here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+			// Sample 12 starts the third slot, so the second one goes out.
+			here.store(ctx, keys, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 			here.apply(ctx, everything().
 				with(
-					channel.ResourceID(keys[1]), reduced(4, telem.AggregationAverage),
+					channel.ResourceID(keys[1]),
+					reduced(0.25, telem.AggregationAverage),
 				).
 				with(
-					channel.ResourceID(keys[2]), reduced(4, telem.AggregationMinMax),
+					channel.ResourceID(keys[2]),
+					reduced(0.5, telem.AggregationMinMax),
 				))
-			here.arrive(ctx, other, keys[:1], 1, 2, 3, 4, 5, 6, 7, 8, 9)
-			here.arrive(ctx, other, keys[1:2], 2, 6)
-			here.arrive(ctx, other, keys[2:], 1, 4, 5, 8)
+			here.arrive(ctx, other, keys[:1], 4, 5, 6, 7, 8, 9, 10, 11, 12)
+			here.arrive(ctx, other, keys[1:2], 5, 9)
+			here.arrive(ctx, other, keys[2:], 4, 7, 8, 11)
 			for i, reduced := range []bool{false, true, true} {
 				Expect(here.copyOf(ctx, other, keys[i])).
-					To(HaveField("Reduced", reduced))
+					To(HaveField("Origin.Reduced", reduced))
 			}
 		})
 
@@ -2188,24 +2194,30 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 1, 2)
 			here.apply(ctx, everything())
 			here.arrive(ctx, other, keys, 1, 2)
-			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", false))
+			Expect(
+				here.copyOf(ctx, other, keys[0]),
+			).To(HaveField("Origin.Reduced", false))
 			here.settle(ctx, keys, 2)
-			here.apply(ctx, wholeCoreAs(line, reduced(2, telem.AggregationAverage)))
+			here.apply(
+				ctx, wholeCoreAs(line, reduced(0.5, telem.AggregationAverage)),
+			)
 			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
 				WithTimeout(20 * time.Second).
-				Should(HaveField("Reduced", true))
-			here.store(ctx, keys, 11, 13, 14)
-			here.arrive(ctx, other, keys, 1, 2, 12)
-			here.settle(ctx, keys, 13)
+				Should(HaveField("Origin.Reduced", true))
+			here.store(ctx, keys, 10, 11, 12)
+			here.arrive(ctx, other, keys, 1, 2, 10)
+			here.settle(ctx, keys, 11)
 			here.cut(line)
 			here.apply(ctx, everything())
 			here.restore(line)
 			here.store(ctx, keys, 21, 22)
-			here.arrive(ctx, other, keys, 1, 2, 12, 14, 21, 22)
-			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
+			here.arrive(ctx, other, keys, 1, 2, 10, 12, 21, 22)
+			Expect(
+				here.copyOf(ctx, other, keys[0]),
+			).To(HaveField("Origin.Reduced", true))
 		})
 
-		It("Should copy the first sample of each group of text", func(
+		It("Should copy the first sample of each slot of text", func(
 			ctx SpecContext,
 		) {
 			text := channel.Channel{Name: "state", DataType: telem.StringT}
@@ -2214,13 +2226,15 @@ var _ = Describe("Copy", func() {
 			})).To(Succeed())
 			w := MustSucceed(here.openWriter(ctx, channel.Keys{text.Key()}))
 			MustSucceed(w.Write(framer.Frame{}.
-				Append(w.Clocks()[text.Key()], telem.NewSeriesSecondsTSV(1, 2, 3)).
+				Append(w.Clocks()[text.Key()], telem.NewSeriesSecondsTSV(2, 3, 4)).
 				Append(text.Key(), telem.NewSeriesV("idle", "fill", "fire"))))
 			Expect(w.Close()).To(Succeed())
-			here.apply(ctx, wholeCoreAs(line, reduced(2, telem.AggregationAverage)))
+			here.apply(
+				ctx, wholeCoreAs(line, reduced(0.5, telem.AggregationAverage)),
+			)
 			Eventually(here.copyOf).WithArguments(ctx, other, text.Key()).
 				WithTimeout(20 * time.Second).
-				Should(HaveField("Reduced", false))
+				Should(HaveField("Origin.Reduced", false))
 			held := MustSucceed(here.copyOf(ctx, other, text.Key()))
 			Eventually(func() []string {
 				return other.StoredAs[string](ctx, held.Key())
@@ -2583,8 +2597,10 @@ var _ = Describe("Copy", func() {
 			Entry("in full detail", wholeCore(link.Key{}),
 				[]int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, []int64{3, 5, 6, 7, 8, 9, 10}),
 			Entry("as averages",
-				wholeCoreAs(link.Key{}, reduced(4, telem.AggregationAverage)),
-				[]int64{2, 6}, []int64{3, 6}),
+				wholeCoreAs(
+					link.Key{}, reduced(0.25, telem.AggregationAverage),
+				),
+				[]int64{2, 5}, []int64{3, 6}),
 		)
 
 		It("Should cross when made right after a change while the link is down", func(
@@ -2854,7 +2870,7 @@ var _ = Describe("Copy", func() {
 
 		By("Saving the progress, which waits for it too")
 		saved := make(chan error, 1)
-		go func() { saved <- here.runtime.ReadBack(ctx, line, nil) }()
+		go func() { saved <- here.runtime.ReadBack(ctx, line, nil, false) }()
 		waitsIn("(*progress).save", "(*DB).OpenTx")
 
 		Expect(tx.Close()).To(Succeed())

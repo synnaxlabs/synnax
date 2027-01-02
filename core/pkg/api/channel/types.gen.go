@@ -77,11 +77,8 @@ type Channel struct {
 	// entries can have one text, so the text alone does not name the entry.
 	UnitKey servicechannel.UnitKey `json:"unit_key" msgpack:"unit_key"`
 	// Origin is the channel on another Core that this channel is a copy of. Absent for
-	// a channel that was made on this Core. Only a create sets it.
+	// a channel that was made on this Core. Only a create says which one it is.
 	Origin *servicechannel.Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
-	// Reduced is true for a copy that holds, or once held, averages, minimums, or
-	// maximums of the samples of its origin. Nothing takes it back.
-	Reduced bool `json:"reduced" msgpack:"reduced"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

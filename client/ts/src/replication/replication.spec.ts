@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { Rate, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
@@ -122,14 +122,14 @@ describe("replication", () => {
       const other = createTestClient();
       await other.replication.rules.retrieve(key);
       await waitForStreamLive(other.connection);
-      const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+      const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
       await client.replication.rules.dispatch(key, [
         replication.set({ path: ["except"], value: [part] }),
         replication.set({ path: ["samples"], value: samples }),
       ]);
       await expect
         .poll(async () => await other.replication.rules.retrieve(key))
-        .toMatchObject({ except: [part], samples });
+        .toMatchObject({ except: [part], samples: { ...samples, rate: new Rate(10) } });
     });
 
     it("should change what a rule copies", async () => {
@@ -335,10 +335,10 @@ describe("replication", () => {
       const link = await createLink();
       await expect(client.replication.copyAgain(link)).rejects.toThrow(LinkDownError);
       await expect(
-        client.replication.readBack(
-          link,
-          new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
-        ),
+        client.replication.readBack(link, {
+          timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+          incomplete: true,
+        }),
       ).rejects.toThrow(LinkDownError);
       await expect(client.replication.readBack(link)).rejects.toThrow(LinkDownError);
     });

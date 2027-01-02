@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -108,7 +109,8 @@ var _ = Describe("Origin", Ordered, func() {
 		Expect(channel.KeysFromChannels(got)).To(ConsistOf(a.Key(), b.Key()))
 	})
 
-	DescribeTable("Should refuse an edit of the origin",
+	DescribeTable(
+		"Should refuse an edit of the origin",
 		func(ctx SpecContext, act channel.Action) {
 			ch := MustSucceed(create(
 				ctx, &channel.Origin{Core: uuid.New(), Channel: 7},
@@ -127,14 +129,15 @@ var _ = Describe("Origin", Ordered, func() {
 				"core": "7f4c1c5e-6a3e-4a55-9a58-1d5c1a7f1c11", "channel": 8,
 			},
 		})),
-		Entry("a remove", channel.NewRemoveAction(channel.RemovePayload{
-			Path: []string{"origin"},
-		})),
+		Entry(
+			"a remove",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "origin"}),
+		),
 	)
 
-	reduce := func(value bool) channel.Action {
+	set := func(field string, value any) channel.Action {
 		return channel.NewSetAction(channel.SetPayload{
-			Path: []string{"reduced"}, Value: value,
+			Path: []string{"origin", field}, Value: value,
 		})
 	}
 	apply := func(ctx context.Context, key channel.Key, act channel.Action) error {
@@ -143,38 +146,106 @@ var _ = Describe("Origin", Ordered, func() {
 			return err
 		})
 	}
+	originOf := func(ctx context.Context, key channel.Key) channel.Origin {
+		GinkgoHelper()
+		var stored channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		return *stored.Origin
+	}
+
+	DescribeTable("Should refuse a second copy, whatever it says of its samples",
+		func(ctx SpecContext, second channel.Origin) {
+			second.Core, second.Channel = uuid.New(), 7
+			MustSucceed(create(ctx, &channel.Origin{Core: second.Core, Channel: 7}))
+			Expect(create(ctx, &second)).Error().
+				To(MatchError(query.ErrUniqueViolation))
+		},
+		Entry("averages", channel.Origin{Reduced: true}),
+		Entry("a rate", channel.Origin{Rate: new(telem.Rate(10))}),
+	)
+
+	It("Should refuse a second copy once the first one got a rate", func(
+		ctx SpecContext,
+	) {
+		origin := channel.Origin{Core: uuid.New(), Channel: 7}
+		first := MustSucceed(create(ctx, &origin))
+		Expect(apply(ctx, first.Key(), set("rate", 10))).To(Succeed())
+		Expect(create(ctx, &origin)).Error().
+			To(MatchError(query.ErrUniqueViolation))
+	})
 
 	It("Should note once that a copy held averages, and never take it back", func(
 		ctx SpecContext,
 	) {
 		ch := MustSucceed(create(ctx, &channel.Origin{Core: uuid.New(), Channel: 7}))
-		Expect(ch.Reduced).To(BeFalse())
-		Expect(apply(ctx, ch.Key(), reduce(true))).To(Succeed())
-		Expect(apply(ctx, ch.Key(), reduce(true))).To(Succeed())
-		Expect(apply(ctx, ch.Key(), reduce(false))).To(SatisfyAll(
+		Expect(ch.Origin.Reduced).To(BeFalse())
+		Expect(apply(ctx, ch.Key(), set("reduced", true))).To(Succeed())
+		Expect(apply(ctx, ch.Key(), set("reduced", true))).To(Succeed())
+		Expect(apply(ctx, ch.Key(), set("reduced", false))).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("reduced: cannot be taken back")),
+			MatchError(ContainSubstring("origin.reduced: cannot be taken back")),
 		))
-		var stored channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(ch.Key())).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Reduced).To(BeTrue())
+		Expect(originOf(ctx, ch.Key())).To(Equal(channel.Origin{
+			Core: ch.Origin.Core, Channel: 7, Reduced: true,
+		}))
 	})
 
-	It("Should refuse the note for a channel that is no copy", func(ctx SpecContext) {
+	It("Should keep the lowest rate that a copy ever got", func(ctx SpecContext) {
+		ch := MustSucceed(create(ctx, &channel.Origin{Core: uuid.New(), Channel: 7}))
+		Expect(apply(ctx, ch.Key(), set("rate", 10))).To(Succeed())
+		Expect(apply(ctx, ch.Key(), set("rate", 0.5))).To(Succeed())
 		refused := SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("reduced: must be false")),
+			MatchError(ContainSubstring("origin.rate: can only go down")),
 		)
-		ch := MustSucceed(create(ctx, nil))
-		Expect(apply(ctx, ch.Key(), reduce(true))).To(refused)
-		made := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Reduced: true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &made)
-		})).To(refused)
+		Expect(apply(ctx, ch.Key(), set("rate", 10))).To(refused)
+		Expect(apply(ctx, ch.Key(), channel.NewRemoveAction(channel.RemovePayload{
+			Path: []string{"origin"}, Key: "rate",
+		}))).To(refused)
+		Expect(originOf(ctx, ch.Key()).Rate).To(HaveValue(Equal(telem.Rate(0.5))))
 	})
+
+	DescribeTable("Should refuse a rate at which no sample comes",
+		func(ctx SpecContext, rate telem.Rate) {
+			Expect(create(ctx, &channel.Origin{
+				Core: uuid.New(), Channel: 7, Rate: &rate,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("rate")),
+			))
+		},
+		Entry("zero", telem.Rate(0)),
+		Entry("below zero", telem.Rate(-1)),
+		Entry("no number", telem.Rate(math.NaN())),
+		Entry("without end", telem.Rate(math.Inf(1))),
+	)
+
+	DescribeTable("Should refuse an edit that makes a copy of another channel",
+		func(ctx SpecContext, field string, value any) {
+			ch := MustSucceed(create(
+				ctx, &channel.Origin{Core: uuid.New(), Channel: 7},
+			))
+			Expect(apply(ctx, ch.Key(), set(field, value))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("origin: is set by a create only")),
+			))
+		},
+		Entry("of another Core", "core", "7f4c1c5e-6a3e-4a55-9a58-1d5c1a7f1c11"),
+		Entry("of another key", "channel", 8),
+	)
+
+	DescribeTable("Should refuse to note the samples of a channel that is no copy",
+		func(ctx SpecContext, field string, value any) {
+			ch := MustSucceed(create(ctx, nil))
+			Expect(apply(ctx, ch.Key(), set(field, value))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("origin")),
+			))
+		},
+		Entry("averages", "reduced", true),
+		Entry("a rate", "rate", 10),
+	)
 })

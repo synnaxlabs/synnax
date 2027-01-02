@@ -111,6 +111,9 @@ type worker struct {
 	// changed is set while the worker has not looked at the last change of a record
 	// that decides what it copies.
 	changed atomic.Bool
+	// cameUp is set while the worker has not looked whether the link leads to the same
+	// Core since it came up.
+	cameUp atomic.Bool
 	// waker ends each wait after a failure once the link came up, and once a person
 	// asked for a read-back or stopped one.
 	waker waker
@@ -303,7 +306,6 @@ func (w *worker) newEngine(
 		Channel:         w.cfg.Channel,
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
-		Adopted:         to.progress.adopted,
 		Asked:           to.progress.asked,
 		Crosses:         w.crossing,
 		Positions:       to.progress.start(),
@@ -316,12 +318,10 @@ func (w *worker) newEngine(
 				to.progress.findDeleted(n.held.copies)
 				to.progress.refuseUnits(n.refusedUnits)
 				given.add(n.mirrored)
-				to.progress.markReplaced(n.copies)
-				return n.copies, nil
+				return to.progress.withSince(n.copies), nil
 			}
 			copies, err := w.copiesOf(ctx, there, to, given)
-			to.progress.markReplaced(copies)
-			return copies, restart(err)
+			return to.progress.withSince(copies), restart(err)
 		},
 		GiveUnits: func(ctx context.Context, units map[channel.Key]uint16) error {
 			return restart(w.giveUnits(ctx, there, to, given, units))
@@ -382,6 +382,7 @@ func (w *worker) prepare(
 	ctx context.Context,
 	there *there,
 ) (target, error) {
+	w.cameUp.Store(false)
 	id, err := there.Identity(ctx)
 	if err != nil {
 		return target{}, err
@@ -411,7 +412,7 @@ func (w *worker) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	unknown := to.progress.know(p.here, p.stored, held, adopted)
+	unknown := to.progress.know(p.here, p.stored, held)
 	p.paired = to.progress.pairs()
 	if err = there.makeCopies(ctx, p, held, unknown); err != nil {
 		return target{}, err
@@ -458,7 +459,7 @@ func (t target) held(
 
 // copiesOf returns the copies that the Core of to holds now, and gives them the units
 // of their channels. A copy that did not get them waits. It returns errChanged when the
-// link leads to another Core, or that Core was rebuilt.
+// link leads to another Core, that Core was rebuilt, or the policies changed.
 func (w *worker) copiesOf(
 	ctx context.Context,
 	there *there,
@@ -468,6 +469,14 @@ func (w *worker) copiesOf(
 	held, err := to.held(ctx, there)
 	if err != nil {
 		return nil, err
+	}
+	// The engine can reach the other Core before follow could take over a change.
+	p, err := w.cfg.newPlacement(ctx, w.link)
+	if err != nil {
+		return nil, err
+	}
+	if !p.isSame(to.placement) {
+		return nil, errChanged
 	}
 	to.progress.findDeleted(held)
 	copies, channels, refused, err := w.mirrorCopies(ctx, there, to.here, held)
@@ -512,8 +521,8 @@ func (w *worker) mirrorCopies(
 		}
 		copies[c.Key()] = engine.Copy{
 			Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
-			Every: c.every, Aggregation: c.aggregation,
-			Replaced: c.every > 1 || copied.Reduced,
+			Slot: c.slot, Aggregation: c.aggregation(),
+			Replaced: !isWhole(*copied.Origin),
 			Waits:    lo.HasKey(refused, c.Key()),
 		}
 	}
@@ -715,6 +724,21 @@ func (w *worker) retry(
 	return nil, false
 }
 
+// isOther reports whether the link leads to another Core than to since it came up. A
+// copy with nothing to send has no other call that would fail. It looks again the next
+// time when it cannot tell.
+func (w *worker) isOther(ctx context.Context, there *there, to target) bool {
+	if !w.cameUp.Swap(false) {
+		return false
+	}
+	err := to.check(ctx, there)
+	if err != nil && !errors.Is(err, errChanged) {
+		w.cameUp.Store(true)
+		return false
+	}
+	return err != nil
+}
+
 // report saves the progress at each SaveInterval, when e has counted what the other
 // Core lacks or an attempt of it ended, and when late samples begin or end to wait. It
 // shows the problems of e until ctx ends. It returns true when the copy must start
@@ -767,6 +791,9 @@ func (w *worker) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
+			if w.isOther(ctx, there, to) {
+				return nil, true
+			}
 			s, owes := e.State(), to.progress.owes()
 			if s.Counted != counted || owes != owed {
 				counted, owed = s.Counted, owes

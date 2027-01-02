@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 // plain holds the copies of samples as they are here, and what the live and the late
 // sender of an attempt share.
 type plain struct {
+	all    map[channel.Key]Copy
 	copies map[channel.Key]writer.Copy
 	keys   channel.Keys
 	// mu guards holds and waiting.
@@ -33,18 +34,20 @@ type plain struct {
 	// waiting is, for each channel, the end of the late spans that holds kept back.
 	waiting map[channel.Key]telem.TimeStamp
 	// parts keeps a delete out of the time in which a part of a late span goes out,
-	// which could bring back what the delete removes.
-	parts sync.Mutex
+	// which could bring back what the delete removes. Each part holds it for reading.
+	parts sync.RWMutex
 	// deleting closes when a delete waits for parts, which ends the part early. parts
 	// guards it.
 	deleting chan struct{}
 }
 
-func newPlain(copies map[channel.Key]writer.Copy) *plain {
+func newPlain(copies map[channel.Key]Copy) *plain {
 	return &plain{
-		copies:   copies,
+		all:      copies,
+		copies:   writersOf(copies),
 		keys:     slices.Sorted(maps.Keys(copies)),
 		holds:    make(map[channel.Key]writer.Hold, len(copies)),
+		waiting:  make(map[channel.Key]telem.TimeStamp),
 		deleting: make(chan struct{}),
 	}
 }
@@ -67,30 +70,34 @@ func (p *plain) held() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for key, end := range p.waiting {
-		if h, ok := p.holds[key]; ok && h.Next < end {
+		if h, ok := p.holds[key]; ok && p.copies[key].Slot.Start(h.Next) < end {
 			return true
 		}
 	}
 	return false
 }
 
-// free returns the times still to send of each of spans that the live writer does not
-// hold, and notes the others as waiting.
-func (p *plain) free(spans []*span) [][]telem.TimeRange {
+// limits returns, for each channel of spans, the time from which on the live writer
+// holds its copy, and notes the spans after it as waiting. Late samples of a slot give
+// the copy its value again, so a slot that the writer holds a part of waits whole.
+func (p *plain) limits(spans []*span) map[channel.Key]telem.TimeStamp {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.waiting = make(map[channel.Key]telem.TimeStamp)
-	free := make([][]telem.TimeRange, len(spans))
-	for i, sp := range spans {
-		held := telem.TimeStampMax
+	limits := make(map[channel.Key]telem.TimeStamp, len(spans))
+	for _, sp := range spans {
+		limit := telem.TimeStampMax
 		if h, ok := p.holds[sp.Channel]; ok {
-			held = h.From
+			limit = p.copies[sp.Channel].Slot.Start(h.From)
 		}
-		free[i] = within(sp.ranges, telem.TimeRange{End: held})
-		if n := len(sp.ranges); n > 0 && sp.ranges[n-1].End > held {
+		limits[sp.Channel] = limit
+		delete(p.waiting, sp.Channel)
+	}
+	for _, sp := range spans {
+		n := len(sp.ranges)
+		if n > 0 && sp.ranges[n-1].End > limits[sp.Channel] {
 			end := sp.ranges[n-1].End
 			p.waiting[sp.Channel] = max(p.waiting[sp.Channel], end)
 		}
 	}
-	return free
+	return limits
 }

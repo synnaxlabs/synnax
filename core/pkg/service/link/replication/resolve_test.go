@@ -415,9 +415,9 @@ var _ = Describe("Resolve", func() {
 			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
 				Link:       plant,
 				Everything: true,
-				Samples:    reduced(5, telem.AggregationMinMax),
+				Samples:    reduced(0, telem.AggregationMinMax),
 			})
-			Expect(err).To(beInvalid("samples.every"))
+			Expect(err).To(beInvalid("samples.rate"))
 			Expect(p).To(BeZero())
 			Expect(keys).To(BeEmpty())
 		})
