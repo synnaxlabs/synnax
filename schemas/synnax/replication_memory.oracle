@@ -45,6 +45,11 @@ ReadBack struct {
     time_range telem.TimeRange {
         @doc value "holds the samples to read back."
     }
+    incomplete bool = false {
+        @doc value """
+            is true when the person also asked for copies that do not hold every sample.
+        """
+    }
     deletes    Span[]          {
         @doc value """
             holds what was deleted on this Core since a person asked, oldest first, also
@@ -113,22 +118,8 @@ Memory struct {
             everything again.
         """
     }
-    thinned   channel.Key[]             {
-        @doc value """
-            are the channels on this Core whose copy can hold fewer samples than this
-            Core: it got only each Nth sample at some time, or it is older than the
-            link. Nothing on such a copy shows it, so this Core replaces what the copy
-            holds when a person asks to copy everything again. A channel stays here as
-            long as the link, also once its policy copies every sample.
-        """
-    }
-    adopted   Span[]                    {
-        @doc value """
-            holds the times of which the other Core had samples when the link took a
-            copy over. This Core deletes nothing there, and only sends what is missing.
-            A time goes once this Core owes nothing of it, except for the last sample,
-            and all go when a person asks to copy everything again.
-        """
+    details   Detail[]                  {
+        @doc value "holds in what detail each channel is copied, and since when."
     }
     asked     channel.Key[]             {
         @doc value """
@@ -185,4 +176,22 @@ Details struct {
         are the details of the status that tells a person how far the copies over a link
         are. The Core never reads them back.
     """
+}
+
+Detail struct {
+    channels channel.Key[]       {
+        @doc value "are the channels on this Core."
+    }
+    samples  replication.Samples {
+        @doc value "is in what detail the other Core gets their samples."
+    }
+    since    telem.TimeStamp     {
+        @doc value """
+            is the time from which on the copies hold samples in this detail only. What
+            they hold from before it can be finer, so this Core deletes nothing there.
+        """
+    }
+
+    @doc value  "is in what detail some channels are copied."
+    @go marshal
 }

@@ -39,10 +39,32 @@ type Span struct {
 	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
 }
 
+// Detail is in what detail some channels are copied.
+type Detail struct {
+	// Channels are the channels on this Core.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	// Samples is in what detail the other Core gets their samples.
+	Samples replication.Samples `json:"samples" msgpack:"samples"`
+	// Since is the time from which on the copies hold samples in this detail only. What
+	// they hold from before it can be finer, so this Core deletes nothing there.
+	Since telem.TimeStamp `json:"since" msgpack:"since"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (d Detail) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(d.Samples.Validate(), "samples") })
+	return v.Error()
+}
+
 // ReadBack is samples that a person asked to read back from the other Core.
 type ReadBack struct {
 	// TimeRange holds the samples to read back.
 	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	// Incomplete is true when the person also asked for copies that do not hold every
+	// sample.
+	Incomplete bool `json:"incomplete" msgpack:"incomplete"`
 	// Deletes holds what was deleted on this Core since a person asked, oldest first,
 	// also of channels that no policy copies. It does not come back.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
@@ -81,17 +103,8 @@ type Memory struct {
 	// lost it when it was rebuilt from a backup, or a person asked to copy everything
 	// again.
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
-	// Thinned are the channels on this Core whose copy can hold fewer samples than this
-	// Core: it got only each Nth sample at some time, or it is older than the link.
-	// Nothing on such a copy shows it, so this Core replaces what the copy holds when a
-	// person asks to copy everything again. A channel stays here as long as the link,
-	// also once its policy copies every sample.
-	Thinned []channel.Key `json:"thinned" msgpack:"thinned"`
-	// Adopted holds the times of which the other Core had samples when the link took a
-	// copy over. This Core deletes nothing there, and only sends what is missing. A
-	// time goes once this Core owes nothing of it, except for the last sample, and all
-	// go when a person asks to copy everything again.
-	Adopted []Span `json:"adopted" msgpack:"adopted"`
+	// Details holds in what detail each channel is copied, and since when.
+	Details []Detail `json:"details" msgpack:"details"`
 	// Asked are the channels on this Core that a policy covered when a person asked to
 	// copy everything again, until the other Core is owed nothing old of them or no
 	// policy covers them. Only for these does this Core replace old single samples
@@ -110,6 +123,9 @@ func (m Memory) Validate() error {
 	v := validate.New()
 	for i := range m.Projects {
 		v.Exec(func() error { return validate.PathedError(m.Projects[i].Validate(), "projects", strconv.Itoa(i)) })
+	}
+	for i := range m.Details {
+		v.Exec(func() error { return validate.PathedError(m.Details[i].Validate(), "details", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

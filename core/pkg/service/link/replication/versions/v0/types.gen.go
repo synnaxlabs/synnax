@@ -36,7 +36,7 @@ type SamplesType string
 const (
 	// AllSamplesType is every sample.
 	AllSamplesType SamplesType = "all"
-	// ReducedSamplesType is a part of the samples of each group of samples.
+	// ReducedSamplesType is at most some samples a second.
 	ReducedSamplesType SamplesType = "reduced"
 )
 
@@ -51,15 +51,17 @@ type AllSamples struct {
 
 func (AllSamples) isSamplesVariant() {}
 
-// ReducedSamples is a part of the samples of each group of samples.
+// ReducedSamples is at most some samples a second.
 type ReducedSamples struct {
-	// Every is how many samples of the clock of a channel form one group, at least 2.
-	// For min_max it is an even number above 2.
-	Every uint32 `json:"every" msgpack:"every"`
-	// Aggregation is what the other Core holds for each group: decimate for the first
-	// sample, average for the mean, and min_max for the lowest and the highest. An
-	// average and a min_max come only from stored samples, once their group ended. A
-	// channel whose data type has none gets the first sample.
+	// Rate is the most samples a second that the other Core gets of a channel, above 0.
+	// Each one is from its own slot of time, and all slots have the same length. A
+	// channel with fewer samples goes as it is.
+	Rate telem.Rate `json:"rate" msgpack:"rate"`
+	// Aggregation is what the other Core holds for each slot: decimate for the first
+	// sample, average for the mean, and min_max for the lowest and the highest, in
+	// slots of twice the length. An average and a min_max come only from stored
+	// samples, once their slot ended. A channel whose data type has none gets the first
+	// sample.
 	Aggregation telem.Aggregation `json:"aggregation" msgpack:"aggregation"`
 }
 
@@ -75,7 +77,7 @@ func (r *ReducedSamples) SetDefaults() {
 func (r ReducedSamples) Validate() error {
 	v := validate.New()
 	v.Ternaryf("aggregation", !r.Aggregation.IsValid(), "invalid aggregation: %v", r.Aggregation)
-	v.GreaterThanEq("every", r.Every, 2)
+	v.GreaterThanEq("rate", r.Rate, 0)
 	return v.Error()
 }
 

@@ -28,14 +28,14 @@ type SamplesType = v0.SamplesType
 const (
 	// AllSamplesType is every sample.
 	AllSamplesType SamplesType = v0.AllSamplesType
-	// ReducedSamplesType is a part of the samples of each group of samples.
+	// ReducedSamplesType is at most some samples a second.
 	ReducedSamplesType SamplesType = v0.ReducedSamplesType
 )
 
 // AllSamples is every sample.
 type AllSamples = v0.AllSamples
 
-// ReducedSamples is a part of the samples of each group of samples.
+// ReducedSamples is at most some samples a second.
 type ReducedSamples = v0.ReducedSamples
 
 // Rule tells the Core which channels to keep a copy of on the Core at the other end of

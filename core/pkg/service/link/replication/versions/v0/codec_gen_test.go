@@ -135,7 +135,10 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("all variant", v0.Samples{Variant: v0.AllSamples{}}),
-			Entry("reduced variant", v0.Samples{Variant: v0.ReducedSamples{Every: 2, Aggregation: telem.Aggregation("min_max")}}),
+			Entry("reduced variant", v0.Samples{Variant: v0.ReducedSamples{
+				Rate:        telem.Rate(1.5),
+				Aggregation: telem.Aggregation("min_max"),
+			}}),
 		)
 	})
 })
@@ -411,7 +414,10 @@ func FuzzDecodeSamples(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Samples{Variant: v0.ReducedSamples{Every: 2, Aggregation: telem.Aggregation("min_max")}}
+		seed := v0.Samples{Variant: v0.ReducedSamples{
+			Rate:        telem.Rate(1.5),
+			Aggregation: telem.Aggregation("min_max"),
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

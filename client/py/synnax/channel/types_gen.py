@@ -69,15 +69,22 @@ class UnitChange(BaseModel):
 
 
 class Origin(BaseModel):
-    """Names the channel on another Core that a channel is a copy of.
+    """Names the channel on another Core that a channel is a copy of, and says what the
+    copy holds of its samples.
 
     Attributes:
         core: Is the cluster key of the Core that the channel was copied from.
         channel: Is the key of the channel on that Core.
+        rate: Is the lowest rate at which the copy ever got samples. Absent when it got
+            every sample. It only goes down.
+        reduced: Is true when the copy holds, or once held, averages, minimums, or
+            maximums of the samples of the channel.
     """
 
     core: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
     channel: Key = Field(gt=0, le=4294967295)
+    rate: telem.Rate | None = Field(default=None, ge=0, allow_inf_nan=False)
+    reduced: bool = False
 
 
 class Point(BaseModel):

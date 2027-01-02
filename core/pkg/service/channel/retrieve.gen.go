@@ -57,7 +57,7 @@ func newIndexes() indexes {
 					var none Origin
 					return none, false
 				}
-				return *e.Origin, true
+				return Origin{Core: e.Origin.Core, Channel: e.Origin.Channel}, true
 			},
 		),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, group.Key]{

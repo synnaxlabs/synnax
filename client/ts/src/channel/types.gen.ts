@@ -82,10 +82,23 @@ const originZSchema = z.object({
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Core is required"),
   /** channel is the key of the channel on that Core. */
   channel: keyZ.refine((v) => v !== 0, "Channel is required"),
+  /**
+   * rate is the lowest rate at which the copy ever got samples. Absent when it got
+   * every sample. It only goes down.
+   */
+  rate: telem.rateZ.refine((v) => v.valueOf() >= 0, "must be at least 0").optional(),
+  /**
+   * reduced is true when the copy holds, or once held, averages, minimums, or maximums
+   * of the samples of the channel.
+   */
+  reduced: z.boolean().default(false),
 });
 type OriginZSchema = typeof originZSchema;
 export interface OriginZ extends OriginZSchema {}
-/** Origin names the channel on another Core that a channel is a copy of. */
+/**
+ * Origin names the channel on another Core that a channel is a copy of, and says what
+ * the copy holds of its samples.
+ */
 export const originZ: OriginZ = originZSchema;
 export interface Origin extends z.infer<typeof originZ> {}
 const pointZSchema = z.object({

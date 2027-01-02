@@ -186,7 +186,7 @@ func (s Samples) EncodeOrc(w *orc.Writer) error {
 		w.String("all")
 	case ReducedSamples:
 		w.String("reduced")
-		w.Uint32(uint32(v.Every))
+		w.Float64(float64(v.Rate))
 		w.String(string(v.Aggregation))
 	default:
 		return errors.Newf("Samples: nil or unknown variant %T", s.Variant)
@@ -206,8 +206,12 @@ func (s *Samples) DecodeOrc(r *orc.Reader) error {
 		s.Variant = v
 	case "reduced":
 		var v ReducedSamples
-		if v.Every, err = r.Uint32(); err != nil {
-			return err
+		{
+			rawV, err := r.Float64()
+			if err != nil {
+				return err
+			}
+			v.Rate = telem.Rate(rawV)
 		}
 		{
 			rawV, err := r.String()
