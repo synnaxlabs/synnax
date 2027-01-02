@@ -63,8 +63,10 @@ const PATIENCE = TimeSpan.seconds(2);
 interface UseRightReturn {
   /** Null until the other Core says it. */
   right: Right | null;
-  /** Why the other Core has not said it. */
-  problem: string | null;
+  /** Why the other Core did not say it. */
+  error: Error | null;
+  /** Whether the answer takes so long that the save no longer waits for it. */
+  isLate: boolean;
   /** Whether the save waits for the answer. */
   isReading: boolean;
 }
@@ -82,7 +84,10 @@ const useRight = ({ key, status }: link.Link): UseRightReturn => {
   useEffect(() => {
     if (!isConnected) return;
     const timeout = setTimeout(() => setIsLate(true), PATIENCE.milliseconds);
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(timeout);
+      setIsLate(false);
+    };
   }, [isConnected]);
   useEffect(() => {
     if (client == null) return;
@@ -101,10 +106,9 @@ const useRight = ({ key, status }: link.Link): UseRightReturn => {
       isStale = true;
     };
   }, [client]);
-  if (right != null) return { right, problem: null, isReading: false };
-  const late = isLate ? "No answer yet." : null;
-  const problem = (readError ?? openError)?.message ?? late;
-  return { right, problem, isReading: isConnected && problem == null };
+  const error = right == null ? (readError ?? openError) : null;
+  const isPending = isConnected && right == null && error == null;
+  return { right, error, isLate: isPending && isLate, isReading: isPending && !isLate };
 };
 
 interface KeepBackupsParams {
@@ -124,7 +128,7 @@ const KeepBackups = ({
   const { key, name, route, backups } = target;
   const here = Synnax.use();
   const hereName = useHereName();
-  const { right, problem, isReading } = useRight(target);
+  const { right, error: rightError, isLate, isReading } = useRight(target);
   const cores = Session.Core.useSelectMany();
   const known = route.type === "dial" ? findKnown(cores, route) : undefined;
   const isSaved = useHasSavedLogin(known);
@@ -264,10 +268,18 @@ const KeepBackups = ({
               Stop backups
             </Button.Button>
           )}
-          {variant === "success" && problem != null && (
+          {variant === "success" && isLate && (
+            <Status.Summary variant="warning" center={false}>
+              {`No answer from ${name} yet`}
+              <Status.Description el="span">
+                You can save without it.
+              </Status.Description>
+            </Status.Summary>
+          )}
+          {variant === "success" && rightError != null && (
             <Status.Summary variant="warning" center={false}>
               {`${name} does not say whether ${hereName} may make backups of it`}
-              <Status.Description el="span">{problem}</Status.Description>
+              <Status.Description el="span">{rightError.message}</Status.Description>
             </Status.Summary>
           )}
           {variant !== "success" && (
