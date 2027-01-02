@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,11 +47,12 @@ const createGroup = (key: string, parent?: string, name = ""): schematic.Node =>
     config: { variant: Node.GroupBox.VARIANT },
   });
 
-const createContainer = (key: string, name = ""): schematic.Node =>
+const createContainer = (key: string, name = "", parent?: string): schematic.Node =>
   schematic.nodeZ.parse({
     key,
     position: { x: 0, y: 0 },
     zIndex: -1,
+    parent,
     name,
     config: {
       variant: Node.GroupBox.VARIANT,
@@ -315,6 +316,38 @@ describe("Layers", () => {
       const { next } = drop(doc, { moving: ["a", "c"], target: "b", zone: "before" });
       expect(next.nodes.some((n) => n.key === "g")).toBe(false);
       expect(treeOf(next).map((b) => b.key)).toEqual(["c", "a", "b", LINES]);
+    });
+
+    it("should keep a container that the move leaves empty", () => {
+      const withContainer = createDoc([
+        createContainer("t"),
+        createSymbol("a", { zIndex: 16, parent: "t" }),
+        createSymbol("b", { zIndex: 32, x: 50 }),
+      ]);
+      const { actions, next } = drop(withContainer, {
+        moving: ["a"],
+        target: "b",
+        zone: "before",
+      });
+      expect(actions.some((a) => a.type === "remove_node")).toBe(false);
+      expect(next.nodes.some((n) => n.key === "t")).toBe(true);
+      expect(next.nodes.find((n) => n.key === "a")?.parent).toBeUndefined();
+    });
+
+    it("should keep a group that holds only a container the move leaves empty", () => {
+      const withContainer = createDoc([
+        createGroup("g"),
+        createContainer("t", "", "g"),
+        createSymbol("a", { zIndex: 16, parent: "t" }),
+        createSymbol("b", { zIndex: 32, x: 50 }),
+      ]);
+      const { actions, next } = drop(withContainer, {
+        moving: ["a"],
+        target: "b",
+        zone: "before",
+      });
+      expect(actions.some((a) => a.type === "remove_node")).toBe(false);
+      expect(next.nodes.find((n) => n.key === "t")?.parent).toBe("g");
     });
 
     it("should move a group with its members", () => {

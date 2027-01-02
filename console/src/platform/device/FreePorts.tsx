@@ -10,15 +10,22 @@
 import "@/platform/device/FreePorts.css";
 
 import { type resource, task } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Access, Task } from "@synnaxlabs/pluto";
 import { type ReactElement, useId } from "react";
 
 import { CSS } from "@/platform/css";
-import { countPorts, formatBank, freePorts, type Ports } from "@/platform/device/ports";
+import {
+  countPorts,
+  freePorts,
+  type PortBank,
+  type Ports,
+} from "@/platform/device/ports";
+import type { PortUse } from "@/platform/device/portUse";
+import { useUsePort } from "@/platform/device/UsePort";
 
 const B = "free-ports";
 
@@ -29,13 +36,65 @@ export interface FreePortsProps {
    * are unknown.
    */
   portsOf: (tasks: task.Task[]) => Ports | null;
+  /** The name of the device. */
+  name: string;
+  /** Returns the ways that a task can use the port with the name. */
+  usesOf: (port: string) => PortUse[];
 }
+
+interface BankProps extends Pick<FreePortsProps, "device" | "name" | "usesOf"> {
+  bank: PortBank;
+}
+
+/** The free ports of a bank. A click on one opens the dialog that uses it. */
+const Bank = ({ bank, device, name, usesOf }: BankProps): ReactElement => {
+  const { prefix, numbers, connector } = bank;
+  const { close } = Dialog.useContext();
+  const open = useUsePort();
+  const canUse = Access.useUpdateGranted(task.TYPE_RESOURCE_ID);
+  return (
+    <div className={CSS.BE(B, "bank")}>
+      <Text.Text color={9}>{prefix}</Text.Text>
+      <div className={CSS.BE(B, "ports")}>
+        {numbers.map((number) => {
+          const port = `${prefix}${number}`;
+          return canUse ? (
+            <Button.Button
+              key={number}
+              variant="text"
+              size="small"
+              className={CSS.BE(B, "port")}
+              aria-label={`Use ${port}`}
+              tooltip={`Use ${port}`}
+              onClick={() => {
+                close();
+                open({ device, deviceName: name, port, uses: usesOf(port) });
+              }}
+            >
+              {number}
+            </Button.Button>
+          ) : (
+            <Text.Text key={number} variant="numeric" className={CSS.BE(B, "port")}>
+              {number}
+            </Text.Text>
+          );
+        })}
+      </div>
+      {connector != null && <Text.Text color={9}>{connector}</Text.Text>}
+    </div>
+  );
+};
 
 /**
  * How many ports of a device its tasks use, such as "4/16". It opens the list of the
  * free ones. Hidden while the answer is unknown.
  */
-export const FreePorts = ({ device, portsOf }: FreePortsProps): ReactElement | null => {
+export const FreePorts = ({
+  device,
+  portsOf,
+  name,
+  usesOf,
+}: FreePortsProps): ReactElement | null => {
   const titleID = useId();
   // The Core leaves out the tasks that the user cannot see, whose ports would show as
   // free.
@@ -73,21 +132,22 @@ export const FreePorts = ({ device, portsOf }: FreePortsProps): ReactElement | n
           rounded="medium"
           className={CSS.BE(B, "dialog")}
         >
-          <Text.Text id={titleID} level="small" color={9}>
+          <Text.Text
+            id={titleID}
+            level="small"
+            color={9}
+            className={CSS.BE(B, "title")}
+          >
             {free.length === 0 ? "No free ports" : "Free ports"}
           </Text.Text>
           {free.map((bank) => (
-            <Flex.Box
+            <Bank
               key={`${bank.connector ?? ""}/${bank.prefix}`}
-              x
-              justify="between"
-              gap="large"
-            >
-              <Text.Text variant="numeric">{formatBank(bank)}</Text.Text>
-              {bank.connector != null && (
-                <Text.Text color={9}>{bank.connector}</Text.Text>
-              )}
-            </Flex.Box>
+              bank={bank}
+              device={device}
+              name={name}
+              usesOf={usesOf}
+            />
           ))}
         </Dialog.Dialog>
       </Dialog.Frame>

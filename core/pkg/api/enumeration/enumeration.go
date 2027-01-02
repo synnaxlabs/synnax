@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -157,32 +157,17 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Enumerations); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Enumerations,
+			s.internal.Uses,
+			func(e *enumeration.Enumeration, uses []resource.ID) { e.Uses = uses },
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each enumeration, leaving out the records that the subject
-// cannot retrieve. An enumeration with no readable uses gets empty uses, so the
-// response tells it apart from an enumeration whose uses were not asked for.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	enumerations []enumeration.Enumeration,
-) error {
-	for i := range enumerations {
-		uses, err := s.internal.Uses(ctx, snap, enumerations[i].Key)
-		if err != nil {
-			return err
-		}
-		enumerations[i].Uses = lo.Filter(
-			uses,
-			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
-		)
-	}
-	return nil
 }
 
 // RetrieveBuiltinsResponse holds the built-in enumerations.

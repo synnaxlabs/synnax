@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,13 +81,11 @@ var _ = Describe("Graph", func() {
 			Entry("a bool", true),
 		)
 
-		It("Should allocate only the parse destination to read a decoded JSON number",
-			func() {
-				v := any(float64(12))
-				Expect(testing.AllocsPerRun(100, func() { graph.ChannelKey(v) })).
-					To(Equal(1.0))
-			},
-		)
+		It("Should allocate only the key to read a decoded JSON number", func() {
+			v := any(float64(1048577))
+			Expect(testing.AllocsPerRun(100, func() { graph.ChannelKey(v) })).
+				To(Equal(1.0))
+		})
 	})
 
 	Describe("Parse", func() {

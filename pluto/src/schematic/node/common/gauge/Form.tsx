@@ -21,7 +21,7 @@ import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/gauge/Gauge";
 import type { ColorFallbacks, FormProps as NodeFormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const path = deep.path<Config>();
 
@@ -99,13 +99,35 @@ const TargetField = (): ReactElement => {
     <Input.Item label="Channel" padHelpText={false}>
       <Channel.SelectSingle
         value={value}
-        query={Value.NUMBER_CHANNEL_QUERY}
+        query={Readout.NUMBER_CHANNEL_QUERY}
         onChange={(key: channel.Key | null) => onChange(key ?? 0)}
         allowNone
       />
     </Input.Item>
   );
 };
+
+export interface TelemFormProps {
+  /** Whether the symbol draws a target now. */
+  targetVisible?: boolean;
+}
+
+/** TelemForm edits what a value on a track reads: its channel, its range, and its
+ * target. */
+export const TelemForm = ({ targetVisible = true }: TelemFormProps): ReactElement => (
+  <Base.Sections x>
+    <Readout.TelemForm>
+      <Base.Section title="Range">
+        <NodeForm.RangeField path={path.bounds} unordered />
+      </Base.Section>
+      {targetVisible && (
+        <Base.Section title="Target">
+          <TargetField />
+        </Base.Section>
+      )}
+    </Readout.TelemForm>
+  </Base.Sections>
+);
 
 export interface FormProps extends NodeFormProps {
   /** The fields of the shape and of what shows, which go before the colors. */
@@ -144,19 +166,10 @@ export const Form = ({
       <NodeForm.LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
-      <Base.Sections x>
-        <Value.TelemForm>
-          <Base.Section title="Range">
-            <NodeForm.RangeField path={path.bounds} unordered />
-          </Base.Section>
-          <Base.Section title="Target">
-            <TargetField />
-          </Base.Section>
-        </Value.TelemForm>
-      </Base.Sections>
+      <TelemForm />
     </Tabs.Content>
     <Tabs.Content itemKey="redline">
-      <Value.RedlineForm path={path.redline} />
+      <Readout.RedlineForm path={path.redline} />
     </Tabs.Content>
   </Properties.Tabs>
 );

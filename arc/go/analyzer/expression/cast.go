@@ -56,17 +56,3 @@ func Casts[T antlr.ParserRuleContext](ctx context.Context[T]) []Cast {
 	})
 	return found
 }
-
-// Types returns the type of each node that the analysis of ctx typed. It first solves
-// the types of the literals, since the analysis of a calculation does not.
-func Types[T antlr.ParserRuleContext](
-	ctx context.Context[T],
-) map[antlr.ParserRuleContext]basetypes.Type {
-	// A text that does not unify does not compile, so the types that it has are enough.
-	_ = ctx.Constraints.Unify()
-	resolved := make(map[antlr.ParserRuleContext]basetypes.Type, len(ctx.TypeMap))
-	for node, typ := range ctx.TypeMap {
-		resolved[node] = ctx.Constraints.ApplySubstitutions(typ)
-	}
-	return resolved
-}

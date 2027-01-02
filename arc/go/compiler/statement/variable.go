@@ -276,7 +276,7 @@ func compileCompoundValue(
 	if err = expression.EmitCast(ctx, exprType, to); err != nil {
 		return types.Type{}, types.Type{}, err
 	}
-	return exprType, elem, nil
+	return to, elem, nil
 }
 
 // compileCompoundResult compiles the value that op joins to the target on the stack. It
@@ -304,7 +304,7 @@ func compileCompoundResult(
 	if err != nil {
 		return err
 	}
-	unit := expression.ResultUnit(op, elem.Unit, value.Unwrap().Unit, elem.Unit)
+	unit := types.OperatorUnit(op, elem.Unit, value.Unwrap().Unit)
 	return expression.EmitCast(ctx, types.WithUnit(target, unit), target)
 }
 
@@ -349,46 +349,6 @@ func compileIndexedCompoundAssignment(
 	return nil
 }
 
-// compileSeriesCompoundAssignment handles whole-series compound assignment (series +=
-// value).
-//
-// Equivalent to: series = series op expr (broadcast or element-wise).
-func compileSeriesCompoundAssignment(
-	ctx context.Context[parser.IAssignmentContext],
-	scope *symbol.Symbol,
-	compoundOp parser.ICompoundOpContext,
-) error {
-	sym := *scope
-	varType := sym.Type
-	elemType := *varType.Elem
-	op := compoundOpToString(compoundOp)
-
-	ctx.Writer.WriteLocalGet(scope.ID)
-
-	if err := compileCompoundResult(ctx, op, varType); err != nil {
-		return err
-	}
-
-	switch sym.Kind {
-	case symbol.KindVariable, symbol.KindInput:
-		ctx.Writer.WriteLocalSet(scope.ID)
-	case symbol.KindStatefulVariable:
-		ctx.Writer.WriteLocalSet(scope.ID)
-		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
-		ctx.Writer.WriteLocalGet(scope.ID)
-		ctx.Resolver.EmitStateStoreSeries(ctx.Writer, ctx.WriterID, elemType)
-	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
-		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
-		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient, symbol.KindStruct:
-		fallthrough
-	default:
-		return errors.Newf("compound assignment not supported for %v", sym.Kind)
-	}
-
-	return nil
-}
-
 func compileCompoundAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	scope *symbol.Symbol,
@@ -398,17 +358,9 @@ func compileCompoundAssignment(
 		return compileIndexedCompoundAssignment(ctx, scope, indexOrSlice, compoundOp)
 	}
 
-	sym := *scope
-	varType := sym.Type
-
-	if varType.Kind == types.KindSeries {
-		return compileSeriesCompoundAssignment(ctx, scope, compoundOp)
-	}
-
-	op := compoundOpToString(compoundOp)
 	ctx.Writer.WriteLocalGet(scope.ID)
-
-	if err := compileCompoundResult(ctx, op, varType); err != nil {
+	op := compoundOpToString(compoundOp)
+	if err := compileCompoundResult(ctx, op, scope.Type); err != nil {
 		return err
 	}
 	return emitCompoundStore(ctx, scope)

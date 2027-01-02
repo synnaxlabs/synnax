@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import type { theme } from "@synnaxlabs/lyra/theme";
 import type { color, xy } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
+import type { Places } from "@/schematic/node/common/places";
 import type { Properties } from "@/vis/properties";
 
 export interface FormProps extends Properties.SelectionProps {
@@ -86,9 +87,9 @@ export interface Spec<
   colorFallbacks?: ColorFallbacks;
   /** routing is how lines treat the symbol. Defaults to "around". */
   routing?: Routing;
-  /** labelInside is true for a node that can hold its label inside its drawing, as a
-   * tank does. Defaults to false. */
-  labelInside?: boolean;
+  /** inside lists the items that the node can hold inside its drawing, as a box holds
+   * its label. Defaults to none. */
+  inside?: Places.Inside;
 }
 
 /**

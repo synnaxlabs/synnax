@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
@@ -3606,6 +3607,25 @@ var _ = Describe("Unit checks", func() {
 		Entry("a series product", ")", "ys series i64 psi := [1s] * 2",
 			"incompatible dimensions: cannot write s to 'ys' (psi)"),
 	)
+
+	It("Should also name the number type that does not fit in a refused write", func(
+		bCtx SpecContext,
+	) {
+		ast := MustSucceed(parser.Parse("func f(t i32 s) { x f64 psi := t }"))
+		ctx := context.NewRoot(bCtx, ast, symbol.NewRoot(nil, stl.NewSymbols()))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Errors()).To(HaveLen(1), ctx.Diagnostics.String())
+		notes := lo.Map(
+			ctx.Diagnostics.Errors()[0].Notes,
+			func(n protocol.DiagnosticRelatedInformation, _ int) string {
+				return n.Message
+			},
+		)
+		Expect(notes).To(Equal([]string{
+			"hint: change `t` to `f64(t)`",
+			"type mismatch: expected f64, got i32",
+		}))
+	})
 
 	DescribeTable(
 		"Should fold a cast of a literal to its value in the unit of the target",

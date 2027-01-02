@@ -211,7 +211,8 @@ timestamp := time.now() // i64 ns
 
 - **Addition/Subtraction**: The units of the operands must convert
 - **Multiplication/Division**: The units multiply or divide. Two units that convert meet
-  in the smaller one first, so their quotient has no unit
+  in the smaller one first, so their quotient has no unit. A quotient keeps an angle or
+  a ratio that only one of them names: mm over mm/rev is in rev, and %·V over V is in %
 - **Exponentiation**: The exponent must have no unit. An exponent that is a literal
   raises the unit, and with any other exponent the result has no unit
 
@@ -227,11 +228,12 @@ Two listed units convert when they measure the same: psi converts to bar, and a 
 in N·m does not convert to an energy in J. A product, a quotient, or a power converts to
 each unit with its dimensions, so a force times a distance goes to N·m and to J. It
 takes the name of a listed unit that has its size and is the only one it can mean: V·A
-is W.
+is W. A unit per angle, such as mm/rev, does not convert to the unit alone.
 
-A reading in °C or °F does not count from absolute zero, so a product of such a channel
-with another unit is an error. A unit with no known size, such as the "widgets" of a
-channel, takes part in the math and converts to no other unit.
+A reading in °C or °F does not count from absolute zero, so such a channel in a product,
+a quotient, or a power that gives another unit is an error. A unit with no known size,
+such as the "widgets" of a channel, takes part in the math and converts to no other
+unit.
 
 A number written alone takes the unit of the variable that it is written to. In a sum, a
 number with no unit takes the unit of the other operand. As a factor, it has no unit.

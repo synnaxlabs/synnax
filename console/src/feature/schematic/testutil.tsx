@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,13 +86,13 @@ class SymbolNodeStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-class ValueStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "value";
+class NumericReadoutStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "readout-numeric";
   override schema = stubStateZ;
 }
 
-class StringValueStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "StringValue";
+class TextReadoutStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "readout-text";
   override schema = stubStateZ;
 }
 
@@ -119,8 +119,8 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
   ...createControlRegistry(1),
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
-  [ValueStub.TYPE]: ValueStub,
-  [StringValueStub.TYPE]: StringValueStub,
+  [NumericReadoutStub.TYPE]: NumericReadoutStub,
+  [TextReadoutStub.TYPE]: TextReadoutStub,
   [GaugeStub.TYPE]: GaugeStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,

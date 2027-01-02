@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,8 +34,8 @@ import {
 import { createControl, type TestControl } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { diagram } from "@/vis/diagram/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const createChannel = async (): Promise<channel.Key> => {
   const { key } = await client.channels.create({
@@ -462,7 +462,7 @@ describe("Schematic editing", () => {
         node: (rate: channel.Key) => NewNode["config"],
       ): Promise<Late> => {
         const draws = new Map<string, () => void>();
-        class LateValue extends value.Value {
+        class LateReadout extends readout.Numeric {
           override afterUpdate(ctx: aether.Context): void {
             super.afterUpdate(ctx);
             draws.set(this.key, () =>
@@ -483,7 +483,7 @@ describe("Schematic editing", () => {
             position: { x: 300, y: 200 },
             config: node(await createChannel()),
           },
-          options: { registry: { [value.Value.TYPE]: LateValue } },
+          options: { registry: { [readout.Numeric.TYPE]: LateReadout } },
           release: () => {
             for (const draw of draws.values()) draw();
           },
@@ -630,7 +630,10 @@ describe("Schematic editing", () => {
      * Renders a held pump a and a setpoint b whose hidden icon draws over the clear
      * spot below a. Resolves once the icon of a floats, with the box it floats in.
      */
-    const renderHiddenIcon = async (editable?: boolean) => {
+    const renderHiddenIcon = async ({
+      x = 276,
+      editable,
+    }: { x?: number; editable?: boolean } = {}) => {
       const [a, b] = [await createChannel(), await createChannel()];
       const control = createControl();
       const { key } = await renderSchematic(
@@ -638,7 +641,7 @@ describe("Schematic editing", () => {
           pump("a", { x: 300, y: 200 }, a),
           {
             key: "b",
-            position: { x: 276, y: 297 },
+            position: { x, y: 297 },
             config: {
               variant: "setpoint",
               commandChannel: b,
@@ -680,7 +683,8 @@ describe("Schematic editing", () => {
     });
 
     it("should hold still when the hidden icon of another symbol shows", async () => {
-      const { before } = await renderHiddenIcon(false);
+      // The Set button widens b to the right, which moves the icon at its center.
+      const { before } = await renderHiddenIcon({ x: 262, editable: false });
       const input = query('.react-flow__node[data-id="b"] input');
       await act(async () => {
         fireEvent.input(input, { target: { value: "42" } });

@@ -42,6 +42,9 @@ type Cast struct {
 	Shared bool `json:"shared,omitempty"`
 	// Number is true for a kept cast between a series and a number.
 	Number bool `json:"number,omitempty"`
+	// Unread is true for a kept cast to the time span To, in a text with a failed
+	// import, whose operand has no known type.
+	Unread bool `json:"unread,omitempty"`
 	// Line counts from 1, and Column counts characters from 0.
 	Line   int `json:"-"`
 	Column int `json:"-"`
@@ -50,6 +53,15 @@ type Cast struct {
 // report returns the message and the description of the warning about c, which stands
 // at the position at in the text that where names.
 func (c Cast) report(where, at string) (message, description string) {
+	if c.Unread {
+		return "Could not check a cast to a time span", fmt.Sprintf(
+			"%s holds %s at %s. The cast reads a value of unknown type, since an "+
+				"import of the Arc failed. If the value is a rate, the result "+
+				"changes: 10hz became 10%s, and now becomes 100ms. To keep the "+
+				"number of a rate x, write a cast such as i64 %s(i64(x)).",
+			where, c.Text, at, c.To, c.To,
+		)
+	}
 	if c.NewText == "" {
 		did := "did not convert the elements: it read their bytes as the other type"
 		if c.Number {
@@ -96,9 +108,10 @@ const sharedNote = "The result of the cast was the same series as its operand, s
 // a cast to a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the
 // number of the rate. Each Result has the casts to warn about in Casts: the ones that
 // dropped a unit, the ones whose new text makes a copy of a series that the text
-// writes, and the ones that it cannot replace, which it keeps. Before that, it writes a
-// cast around each operator that gave no unit in a v0.62 Core and can give one now, as
-// in `f64(volts * amps)`. It runs after the dash pass.
+// writes, and the ones that it keeps because it cannot replace them or cannot read the
+// type of the operand. Before that, it writes a cast around each operator that gave no
+// unit in a v0.62 Core and can give one now, as in `f64(volts * amps)`. It runs after
+// the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -170,11 +183,17 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 }
 
 func (c Casts) rewrite(ctx context.Context, src Source) (Result, error) {
-	src, a, ok, err := c.dropUnits(ctx, src)
+	src, a, ok, err := c.dropUnit(ctx, src)
 	if err != nil || !ok {
 		return Result{Text: src.Text}, err
 	}
 	w := newCastWriter(src.Text, a.Shift, newCastSharing(a))
+	w.failedImport = slices.ContainsFunc(
+		a.Scope.Children(),
+		func(s *symbol.Symbol) bool {
+			return s.Kind == symbol.KindModuleAlias && s.Target == nil
+		},
+	)
 	loops := newCastLoops(src, a, c.Renames)
 	var (
 		// before holds the loops, which stand before the statement of their cast.
@@ -242,6 +261,9 @@ type castWriter struct {
 	// shift is how many characters stand before the first line in the parsed text.
 	shift   int
 	sharing castSharing
+	// failedImport is true when the text imports a module that the analysis could not
+	// read, so a cast can have an operand of no known type.
+	failedImport bool
 }
 
 func newCastWriter(src string, shift int, sharing castSharing) castWriter {
@@ -267,6 +289,13 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
 	series := cast.Target.Kind == types.KindSeries
 	if !series && cast.Source.Kind != types.KindSeries {
+		if w.failedImport && from.Kind == types.KindInvalid && to.Unit != nil &&
+			to.Unit.Dimensions.Equal(types.DimTime) {
+			start, end := w.span(cast.AST)
+			return nil, w.at(start, Cast{
+				Text: string(w.runes[start:end]), To: to.Unit.Name, Unread: true,
+			})
+		}
 		if !types.UnitsReciprocal(from.Unit, to.Unit) {
 			return nil, nil
 		}

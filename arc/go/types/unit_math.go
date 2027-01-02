@@ -22,6 +22,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// dimTorque has an angle that only tells a torque from an energy and from a product of
+// a force and a length.
+var dimTorque = Dimensions{Mass: 1, Length: 2, Time: -2, Angle: -1}
+
 // kindDimensions holds the dimensions of each kind of unit in the shared list.
 var kindDimensions = map[unit.Kind]Dimensions{
 	unit.KindPressure:              DimPressure,
@@ -32,30 +36,28 @@ var kindDimensions = map[unit.Kind]Dimensions{
 	unit.KindMassFlow:              {Mass: 1, Time: -1},
 	unit.KindVolumeFlow:            {Length: 3, Time: -1},
 	unit.KindForce:                 {Mass: 1, Length: 1, Time: -2},
-	// An angle of -1 tells a torque from an energy and from a force times a length, and
-	// makes a torque times an angular speed a power.
-	unit.KindTorque:          {Mass: 1, Length: 2, Time: -2, Angle: -1},
-	unit.KindMass:            DimMass,
-	unit.KindLength:          DimLength,
-	unit.KindArea:            {Length: 2},
-	unit.KindVolume:          {Length: 3},
-	unit.KindSpeed:           {Length: 1, Time: -1},
-	unit.KindAcceleration:    {Length: 1, Time: -2},
-	unit.KindAngle:           DimAngle,
-	unit.KindRotationalSpeed: {Angle: 1, Time: -1},
-	unit.KindTime:            DimTime,
-	unit.KindFrequency:       DimFrequency,
-	unit.KindVoltage:         DimVoltage,
-	unit.KindCurrent:         DimCurrent,
-	unit.KindResistance:      {Mass: 1, Length: 2, Time: -3, Current: -2},
-	unit.KindCharge:          {Current: 1, Time: 1},
-	unit.KindPower:           {Mass: 1, Length: 2, Time: -3},
-	unit.KindEnergy:          {Mass: 1, Length: 2, Time: -2},
-	unit.KindStrain:          DimNone,
-	unit.KindBridgeRatio:     DimNone,
-	unit.KindRatio:           DimNone,
-	unit.KindCount:           DimCount,
-	unit.KindAmountOfData:    DimData,
+	unit.KindTorque:                dimTorque,
+	unit.KindMass:                  DimMass,
+	unit.KindLength:                DimLength,
+	unit.KindArea:                  {Length: 2},
+	unit.KindVolume:                {Length: 3},
+	unit.KindSpeed:                 {Length: 1, Time: -1},
+	unit.KindAcceleration:          {Length: 1, Time: -2},
+	unit.KindAngle:                 DimAngle,
+	unit.KindRotationalSpeed:       {Angle: 1, Time: -1},
+	unit.KindTime:                  DimTime,
+	unit.KindFrequency:             DimFrequency,
+	unit.KindVoltage:               DimVoltage,
+	unit.KindCurrent:               DimCurrent,
+	unit.KindResistance:            {Mass: 1, Length: 2, Time: -3, Current: -2},
+	unit.KindCharge:                {Current: 1, Time: 1},
+	unit.KindPower:                 {Mass: 1, Length: 2, Time: -3},
+	unit.KindEnergy:                {Mass: 1, Length: 2, Time: -2},
+	unit.KindStrain:                DimNone,
+	unit.KindBridgeRatio:           DimNone,
+	unit.KindRatio:                 DimNone,
+	unit.KindCount:                 DimCount,
+	unit.KindAmountOfData:          DimData,
 }
 
 // own holds the units that the rest of Synnax refuses, because their names also mean
@@ -67,6 +69,9 @@ var own = map[string]unit.Unit{
 	"MB":  {Symbol: "MB", Kind: unit.KindAmountOfData, Factor: 8 << 20, Divisor: 1},
 	"GB":  {Symbol: "GB", Kind: unit.KindAmountOfData, Factor: 8 << 30, Divisor: 1},
 }
+
+// listed is the shared list. unit.Units makes a new one at each call.
+var listed = unit.Units()
 
 // relative holds the kinds that count from a zero of their own, which math never gives.
 var relative = set.New(
@@ -169,28 +174,39 @@ func UnitKind(u *Unit) unit.Kind {
 	return shared.Kind
 }
 
-// ProductUnit returns the unit of a value in a times a value in b.
-func ProductUnit(a, b *Unit) *Unit { return combine(a, b, 1) }
+// OperandUnit returns the unit that a value in a and a value in b convert to before the
+// operator op, or nil when they keep their units. A quotient keeps an angle or a ratio
+// that only one of them names: %·V over V is in %, and so is mA over mA/%.
+func OperandUnit(op string, a, b *Unit) *Unit {
+	if UnitsIncompatible(a, b) || op == "/" && !sameNumbers(a, b) {
+		return nil
+	}
+	return CommonUnit(a, b)
+}
 
-// QuotientUnit returns the unit of a value in a divided by a value in b.
-func QuotientUnit(a, b *Unit) *Unit { return combine(a, b, -1) }
+// OperatorUnit returns the unit of a value in a and a value in b with the arithmetic
+// operator op between them. Only the operands of "*" and "/" can measure two things.
+func OperatorUnit(op string, a, b *Unit) *Unit {
+	power := 1.0
+	switch op {
+	case "*":
+	case "/":
+		power = -1
+	default:
+		return CommonUnit(a, b)
+	}
+	if b == nil || a == nil && op == "*" {
+		return lo.CoalesceOrEmpty(a, b)
+	}
+	if common := OperandUnit(op, a, b); a != nil && common != nil {
+		a, b = common, common
+	}
+	return newUnit(multiply(multiply(nil, a, 1), b, power))
+}
 
 // PowerUnit returns the unit of a value in base raised to exponent.
 func PowerUnit(base *Unit, exponent float64) *Unit {
 	return newUnit(multiply(nil, base, exponent))
-}
-
-// combine returns the unit of a times b raised to power. Two units that convert meet in
-// their common unit first.
-func combine(a, b *Unit, power float64) *Unit {
-	if b == nil || a == nil && power > 0 {
-		return lo.CoalesceOrEmpty(a, b)
-	}
-	if a != nil && !UnitsIncompatible(a, b) {
-		a = CommonUnit(a, b)
-		b = a
-	}
-	return newUnit(multiply(multiply(nil, a, 1), b, power))
 }
 
 // fromShared returns u as a unit of Arc. °C and °F get no scale, because a scale holds
@@ -212,13 +228,18 @@ func sizedUnit(name string, d Dimensions, size float64) *Unit {
 	return &Unit{Dimensions: d, Scale: size, Name: name}
 }
 
-// sameDimensions reports whether a and b measure the same. An angle counts only between
-// units made of angle and time, so Hz and rpm differ, and torque times rpm is a power.
-func sameDimensions(a, b Dimensions) bool {
-	if a != (Dimensions{Angle: a.Angle, Time: a.Time}) {
-		a.Angle, b.Angle = 0, 0
+// sameDimensions reports whether a and b measure the same. Hz and rpm differ, and so do
+// mm and mm/rev, but torque times rpm is a power.
+func sameDimensions(a, b Dimensions) bool { return withoutTurns(a) == withoutTurns(b) }
+
+// withoutTurns returns d without an angle that is only a number: the mark of a torque,
+// and an angle above the line of a unit that holds more than angle and time.
+func withoutTurns(d Dimensions) Dimensions {
+	if d == dimTorque ||
+		d.Angle > 0 && d != (Dimensions{Angle: d.Angle, Time: d.Time}) {
+		d.Angle = 0
 	}
-	return a == b
+	return d
 }
 
 // factor is a unit raised to a power, such as s². Text that names no unit has a size of
@@ -294,6 +315,37 @@ func factorsIn(text string, isArc bool) []factor {
 	return factors
 }
 
+// numbersIn returns the powers of the angles and of the ratios in factors, which the SI
+// counts as numbers, such as 0 and -1 for mA/%.
+func numbersIn(factors []factor) (angles, ratios float64) {
+	for _, f := range factors {
+		switch kindDimensions[f.unit.Kind] {
+		case DimAngle:
+			angles += f.power
+		case DimNone:
+			ratios += f.power
+		}
+	}
+	return angles, ratios
+}
+
+// sameNumbers reports whether a and b name the same powers of angles and of ratios.
+func sameNumbers(a, b *Unit) bool {
+	anglesA, ratiosA := numbersIn(multiply(nil, a, 1))
+	anglesB, ratiosB := numbersIn(multiply(nil, b, 1))
+	return anglesA == anglesB && ratiosA == ratiosB
+}
+
+// isNumbered reports whether factors name an angle or a ratio. The angle of an angular
+// speed does not count, because N·m times rad/s is W.
+func isNumbered(factors []factor) bool {
+	angles, ratios := numbersIn(factors)
+	times := lo.SumBy(factors, func(f factor) float64 {
+		return lo.Ternary(f.unit.Kind == unit.KindTime, f.power, 0)
+	})
+	return ratios != 0 || angles != 0 && angles != -times
+}
+
 // newUnit returns the unit of factors, or nil for a number with no unit.
 func newUnit(factors []factor) *Unit {
 	factors = lo.Filter(factors, func(f factor, _ int) bool { return f.power != 0 })
@@ -309,13 +361,14 @@ func newUnit(factors []factor) *Unit {
 	if ok && !isSize(shared, d, size) {
 		// The list has another unit with this name: ft·lb is a torque, and not a length
 		// times a mass.
-		ok, name = false, nameOf(lo.Reverse(factors))
+		slices.Reverse(factors)
+		ok, name = false, nameOf(factors)
 	}
 	if !ok {
-		if d.IsZero() && math.Abs(size-1) < sizeTolerance {
+		if d.IsZero() && math.Abs(size-1) < sizeTolerance && !isNumbered(factors) {
 			return nil
 		}
-		if shared, ok = quantityOf(d, size); !ok {
+		if shared, ok = quantityOf(d, size); !ok || isNumbered(factors) {
 			return sizedUnit(name, d, size)
 		}
 	}
@@ -335,15 +388,17 @@ func isSize(u unit.Unit, d Dimensions, size float64) bool {
 // V·A. It returns none when d has more than one kind, such as a torque and an energy,
 // or when it is one over a time, which does not have to be a frequency.
 func quantityOf(d Dimensions, size float64) (unit.Unit, bool) {
-	units := lo.Filter(unit.Units(), func(u unit.Unit, _ int) bool {
-		return !relative.Contains(u.Kind) && sameDimensions(kindDimensions[u.Kind], d)
-	})
-	kinds := lo.UniqBy(units, func(u unit.Unit) unit.Kind { return u.Kind })
+	var kinds []unit.Kind
+	for kind, dimensions := range kindDimensions {
+		if !relative.Contains(kind) && sameDimensions(dimensions, d) {
+			kinds = append(kinds, kind)
+		}
+	}
 	if len(kinds) != 1 || d == DimFrequency {
 		return unit.Unit{}, false
 	}
-	return lo.Find(units, func(u unit.Unit) bool {
-		return isSize(u, d, size) && fromShared(u).Scale != 0
+	return lo.Find(listed, func(u unit.Unit) bool {
+		return u.Kind == kinds[0] && isSize(u, d, size) && fromShared(u).Scale != 0
 	})
 }
 

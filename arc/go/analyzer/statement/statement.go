@@ -914,6 +914,9 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 	}
 	name := ctx.AST.IDENTIFIER().GetText()
 	expr := ctx.AST.Expression()
+	if expr != nil {
+		expression.Analyze(ctx.Child(expr))
+	}
 	varType := analyzeVariableDeclarationType(
 		ctx,
 		name,
@@ -921,9 +924,6 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 		ctx.AST.Type_(),
 	)
 	if !varType.IsValid() {
-		if expr != nil {
-			expression.Analyze(ctx.Child(expr))
-		}
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindStatefulVariable,
@@ -949,10 +949,6 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		return
-	}
-	if expr != nil {
-		expression.Analyze(ctx.Child(expr))
 	}
 }
 
@@ -1903,7 +1899,7 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	if divides := op.SLASH_ASSIGN() != nil; divides || op.STAR_ASSIGN() != nil {
 		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
-		operator := lo.Ternary(divides, parser.ArcLexerSLASH, parser.ArcLexerSTAR)
+		operator := lo.Ternary(divides, "/", "*")
 		to := target.Unwrap().Unit
 		unit := atypes.OperatorUnit(ctx.Config, operator, to, source.Unwrap().Unit)
 		source = types.WithUnit(source, unit)

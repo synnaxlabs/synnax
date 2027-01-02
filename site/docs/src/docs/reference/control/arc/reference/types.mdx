@@ -280,8 +280,8 @@ written to. With `x := 400.0`, `x > 300psi` compares `400.0` with `300.0`.
 | `^`                    | The exponent has no unit. A number as the exponent also raises the unit | `incompatible dimensions: exponent in power operation must be dimensionless` |
 
 Two units convert when they measure the same. °C and °F do not convert to K in Arc, a
-gauge or absolute pressure does not convert to `psi`, and a torque does not convert to
-an energy.
+gauge or absolute pressure does not convert to `psi`, a torque does not convert to an
+energy, and a unit per turn, such as mm/rev, does not convert to mm.
 
 ### Units of a result
 
@@ -302,8 +302,17 @@ converts it. With `volts` in V, `amps` in A, and `p_psi` in psi:
 A force times a distance goes to a channel in N·m and to one in J. In a product, a gauge
 or absolute pressure counts from its own zero: `p_gauge * area` is the net force.
 
-A channel in °C or °F in a product with another unit does not compile, because its zero
-is not absolute zero. Use a difference: `(temp - 0degC) / 10s`.
+A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
+ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
+`arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
+
+An angle or a percent stays in the result. With `valve` in %, `valve * p_psi / 50psi` is
+in %, `counts / (4096count / 1rev)` is in rev, and `(loop_ma - 4mA) / (16mA / 100pct)`
+is in %.
+
+A channel in °C or °F does not compile in math that gives another unit, such as
+`temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. Use a difference:
+`(temp - 0degC) / 10s`.
 
 A channel can have a unit that Synnax does not know, such as `widgets`. It takes part in
 the math, and converts to no other unit.

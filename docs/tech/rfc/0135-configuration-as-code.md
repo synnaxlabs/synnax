@@ -88,6 +88,8 @@ under `projects/<project>/`:
 
 ```
 synnax.json                                  {"format": 1}
+retention.json
+channels/site/folder.json
 channels/site/power/channels.json
 colors/status/colors.json
 devices/site/plc.json
@@ -151,7 +153,7 @@ projects/stand_3/panels/operations.json
 - **Units of channels**: The file of an Arc or a calculation lists the unit of each
   channel that it uses, in `units`, so its numbers keep their meaning on another Core. A
   channel that the file does not name keeps the unit of the stored record. In a new
-  record, it gets its first unit.
+  record, it has the unit that the channel has now.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
@@ -161,7 +163,34 @@ projects/stand_3/panels/operations.json
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
-  Retention rules are not in it until their file form lands.
+
+**Retention rules.** A rule (RFC 0144) sits in the file of its target, in the field
+`retention`: the project's `project.json`, the channel folder's `folder.json`, or the
+channel's entry in `channels.json`. The rule of the whole Core is a file of its own,
+`retention.json` at the root of the tree. So a rule has no name and no key, and it
+follows its target to a new name or a new folder. `retention_version` stands beside the
+field, as `calculation_version` does:
+
+```json
+{
+  "retention_version": 0,
+  "name": "site",
+  "retention": {
+    "keep": "30d",
+    "keep_longer": [{ "label": "Acceptance", "keep": "forever" }, { "keep": "180d" }]
+  }
+}
+```
+
+- **Times are text**: `"30d"`, `"1d 12h"`, or `"forever"`. Other files hold a span as
+  nanoseconds, but a person reads and edits this one, and a wrong digit deletes data.
+- **Both fields are required**: A rule with no `keep` would keep data forever, and one
+  with no `keep_longer` would delete the data of ranges.
+- **Labels are paths**: An entry with no `label` keeps the data inside any range. A
+  label that the Core does not have fails the plan, and an export that cannot name a
+  label fails, since the rule means something else without it.
+- **Other fields fail**: A field of a `folder.json` or a `project.json` that no file
+  holds is an error, so a misspelled rule never passes in silence.
 
 ### 4.1 Projects and tiers
 
@@ -513,6 +542,16 @@ another server until a person resets the trust.
   now. A record with no file is kept. A delete of a record changed in the Core since the
   base is a conflict. Deletes go through the RFC 0119 delete plan, and a delete that
   removes recorded data needs its own yes.
+- **Retention rules**: A rule has a line of its own beside its target's, such as
+  `channels/site/folder.json:retention`, so a person can take one and leave the other. A
+  rule writes after every other record and before the deletes, since it can name a new
+  label or drop the last use of an old one. The Core finds the rule of each channel
+  before the writes and after them. When the apply shortens how long the Core keeps the
+  data of a channel that holds some, each line that causes it says for how many
+  channels, and a person must pick it: a rule, a channel that moves under another rule,
+  or a folder that moves. The test runs again for the picked lines, since a line that a
+  person leaves out can make another one shorten the time. A rule needs the right to
+  delete the samples of its channels, as in the API (RFC 0144 §3.5).
 - **Units**: Each unit records the commit it last applied. A project apply that needs a
   global change names it and stops, and a person with global access applies the Global
   tier first. The one exception is a match that moves a found device into the project
@@ -551,6 +590,11 @@ project, so it needs no global access. On the target, a missing one is created. 
 the same path with other contents keeps the target's version by default, and the plan
 offers the copied one with its uses. This departs from RFC 0114's rule that a schematic
 import carries no symbols, because a copied view with missing symbols is broken.
+
+A copy makes the retention rules of the project and of its folders and channels. It
+leaves out a rule that names a label the target does not have, one whose samples the
+person cannot delete, and the rule of the whole Core. The import lists each one that it
+leaves out.
 
 A copied Arc is not deployed, and the import lists each one that was. A copied task
 keeps its auto start, so a stand that moves to a new Core comes back after a restart.
@@ -665,7 +709,8 @@ name a project, then a channel can sit in one. So no release between them holds 
 that a client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark
 of §4.0 and the fold in `Claims`. Phase 2 also keys Arc names and module lookups by
 project. Phase 12 also writes calculations and `folder.json`, and Phase 15 writes
-`project.json` and `synnax.json`.
+`project.json` and `synnax.json`. Scales and retention rules (RFC 0144) are newer than
+this plan. A PR for each puts them in the tree files after Phase 21.
 
 Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so no
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before

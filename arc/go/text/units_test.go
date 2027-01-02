@@ -286,6 +286,7 @@ var _ = Describe("Units of channels", func() {
 		Entry("a torque and a product", "torque + force * arm -> out_torque"),
 		Entry("a ratio of two readings in °C", "temp / out_temp -> out"),
 		Entry("a reading in °C times a number", "temp * 2 -> out_temp"),
+		Entry("a power of a difference in °C", "(temp - 0degC) ^ 2 -> out"),
 		Entry("the text of a person", "count * 2s / 1s -> out_count"),
 		Entry("a cast with no unit", "f64(force * arm) -> out"),
 		Entry(
@@ -370,18 +371,31 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
+		Entry("a sum that starts with a number with no unit",
+			"plain + force + arm -> out",
+			"incompatible dimensions: N vs m", "", ""),
 		Entry("a comparison", "arm / 2s > 3m -> out_bool",
 			"incompatible dimensions: m/s vs m", "", ""),
 		Entry("the text of a person", "count + 2s -> count",
 			"incompatible dimensions: widgets vs s", "", ""),
 		Entry("a reading in °C over a time", "temp / 2s -> out",
-			"incompatible dimensions: temp is a reading in °C, and a product needs a "+
-				"difference, such as (temp - 0degC), or an absolute temperature", "", ""),
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry("a power of a reading in °C", "temp ^ 4 -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry("a number over a reading in °C", "1 / temp -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
 		Entry(
 			"a reading in °F in a product",
 			"2psi * temp_f -> out",
-			"incompatible dimensions: temp_f is a reading in °F, and a product needs a "+
-				"difference, such as (temp_f - 0degF), or an absolute temperature",
+			"incompatible dimensions: temp_f is a reading in °F, and a product or a "+
+				"power needs a difference, such as (temp_f - 0degF), or an absolute "+
+				"temperature",
 			"",
 			"",
 		),
@@ -397,6 +411,15 @@ var _ = Describe("Units of channels", func() {
 		Entry("an output that does not take the unit of its input",
 			"p_psi -> strip() -> out_bar"),
 	)
+
+	It("Should report no conversion to a unit per ratio", func(ctx SpecContext) {
+		diag := diagnose(
+			ctx,
+			"f64(amp / (16mA / 100pct)) -> out",
+			symbol.WithConversionsReported(),
+		)
+		Expect(diag).To(HaveNoDiagnostics())
+	})
 
 	DescribeTable("Should report a value that converts when asked",
 		func(ctx SpecContext, raw, message string, fixes ...string) {

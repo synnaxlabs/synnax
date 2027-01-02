@@ -148,7 +148,7 @@ const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => 
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
       <Places places={places} short={grouping === "device"} highlight={highlight} />
       {most == null ? (
-        <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
+        <Channel.Readout channel={ch} className={CSS.BE(B, "readout")} />
       ) : (
         <Measure size={line.size} most={most} />
       )}

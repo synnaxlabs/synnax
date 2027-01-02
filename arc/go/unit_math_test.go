@@ -38,7 +38,11 @@ var _ = Describe("Units of a calculation", func() {
 		defs := map[string]channelDef{
 			"out": {dt: units.In(types.F64(), unit), id: outKey},
 		}
-		digests := []channels.Digest{{Key: outKey, DataType: telem.Float64T}}
+		digests := make([]channels.Digest, 0, 1+len(inputs))
+		digests = append(
+			digests,
+			channels.Digest{Key: outKey, DataType: telem.Float64T},
+		)
 		keys := make(map[string]uint32)
 		for name, unit := range inputs {
 			key := uint32(outKey + 1 + len(keys))
@@ -101,7 +105,24 @@ var _ = Describe("Units of a calculation", func() {
 		},
 		Entry("a rate from one over a time", "1 / 2s -> out", "Hz", 0.5),
 		Entry("a percent from units that cancel", "10hz * 1ms -> out", "%", 1.0),
+		Entry("an angle from a voltage per degree",
+			"v_v / (100V / 360deg) -> out", "°", 180.0),
+		Entry("an angle from a torque per degree",
+			"tau / (100Nm / 50deg) -> out", "°", 25.0),
+		Entry("the turns of a counter",
+			"100count / (200count / 1rev) -> out", "°", 180.0),
+		Entry("a percent from a current loop",
+			"(i_a - 10000mA) / (80A / 100pct) -> out", "%", 50.0),
 		Entry("a percent of a percent", "50pct * 50pct -> out", "%", 25.0),
+		Entry("a percent times a ratio",
+			"50pct * p_psi / 100psi -> out", "%", 25.0),
+		Entry("a percent times a ratio of two units that convert",
+			"50pct * v_v / 100000mV -> out", "%", 25.0),
+		Entry("an angle times a ratio", "90deg * v_v / 100V -> out", "rev", 0.125),
+		Entry("an angle in radians times a ratio",
+			"2rad * v_v / 100V -> out", "°", 57.29577951308232),
+		Entry("the efficiency of a motor",
+			"tau * w_rpm / 523.5987755982989W -> out", "", 0.5),
 		Entry("a percent of a pressure", "p_psi * 50pct -> out", "psi", 25.0),
 		Entry("the number of a unit that matches", "p_psi * 2s -> out", "psi·s", 100.0),
 		Entry("a unit that two units make",
@@ -143,6 +164,16 @@ var _ = Describe("Units of a calculation", func() {
 			"import math\nmath.abs(-2.5V) * i_a -> out", "W", 125.0),
 		Entry("the result of a generic function in a power",
 			"import math\nmath.abs(l_m) ^ 2 -> out", "cm²", 2.5e7),
+		Entry("the result of a generic function for a literal in a power",
+			"import math\nmath.abs(-2.5V) ^ 2 -> out", "V²", 6.25),
+		Entry("the result of a generic function in a stateful variable", `
+			import math
+			func f(l f64 cm) f64 m {
+				peak $= math.abs(l)
+				peak += 1m
+				return peak
+			}
+			f(l_m) -> out`, "m", 51.0),
 		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",
