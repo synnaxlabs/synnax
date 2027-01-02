@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { describe, expect, it } from "vitest";
 
 import { layout } from ".";
@@ -82,6 +83,36 @@ describe("place", () => {
     }
   });
 
+  describe("column gap", () => {
+    const chain = (labelLength: number): layout.Node[] =>
+      [0, 1, 2, 3].map((column) => ({
+        key: `${column}`,
+        label: "m".repeat(labelLength),
+        column,
+      }));
+
+    const gaps = (labelLength: number): number[] => {
+      const { nodes } = layout.place(chain(labelLength), []);
+      return nodes.slice(1).map(({ x }, i) => x - nodes[i].x - nodes[i].width);
+    };
+
+    it("should be full in a diagram that fits an article", () => {
+      expect(gaps(10)).toEqual([72, 72, 72]);
+    });
+
+    it("should shrink only as much as a wider diagram needs", () => {
+      const { width } = layout.place(chain(17), []);
+      expect(gaps(17)[0]).toBeLessThan(72);
+      expect(gaps(17)[0]).toBeGreaterThan(40);
+      expect(width).toBeLessThanOrEqual(760);
+      expect(width).toBeGreaterThan(755);
+    });
+
+    it("should keep room for the lines in a diagram of any width", () => {
+      expect(gaps(40)).toEqual([40, 40, 40]);
+    });
+  });
+
   describe("down", () => {
     const placed = (key: string) => {
       const node = layout.place(NODES, EDGES, "down").nodes.find((n) => n.key === key);
@@ -118,6 +149,25 @@ describe("place", () => {
         "Schematic\nbutton",
       ]);
       expect(nodes[0].height).toBeGreaterThan(layout.place(wide, []).nodes[0].height);
+    });
+
+    it("should keep a rank of three blocks readable on a phone", () => {
+      const icon = Icon.Channel;
+      const rank = ["Schematic", "Arc automation", "Python script"].map((label, i) => ({
+        key: `n${i}`,
+        label,
+        icon,
+        column: 0,
+      }));
+      const { width, nodes } = layout.place(rank, [], "down");
+      expect(nodes.every(({ compact }) => compact)).toBe(true);
+      // The room on a phone 360 px wide, and the smallest text in a block.
+      expect((306 / width) * 11).toBeGreaterThanOrEqual(10);
+    });
+
+    it("should keep the padding of a rank that fits", () => {
+      const { nodes } = layout.place(NODES.slice(0, 2), [], "down");
+      expect(nodes.some(({ compact }) => compact)).toBe(false);
     });
 
     it("should break a list after a comma", () => {

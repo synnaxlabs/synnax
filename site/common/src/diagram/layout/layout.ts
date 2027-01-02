@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,8 @@ export interface Edge {
 }
 
 export interface PlacedNode extends Node {
+  /** Whether the block has less space around its text, to fit beside its siblings. */
+  compact?: boolean;
   x: number;
   y: number;
   width: number;
@@ -54,9 +56,14 @@ export type Direction = "right" | "down";
 export const TAB_EXTEND = 6;
 const PADDING = TAB_EXTEND + 2;
 const COLUMN_GAP = 72;
+const MIN_COLUMN_GAP = 40;
+// A flow to the right this wide draws its captions at 10 px in the article column of a
+// computer. A wider flow, or a narrower column, makes them smaller.
+const WIDE_WIDTH = 760;
 export const ROW_GAP = 20;
 const RANK_GAP = 40;
 const SIBLING_GAP = 12;
+const COMPACT_SIBLING_GAP = 8;
 // The widest rank that fits a phone column at full size.
 const NARROW_WIDTH = 300;
 const NODE_HEIGHT = 40;
@@ -67,6 +74,7 @@ const LABEL_CHAR_WIDTH = 7.4;
 const CAPTION_CHAR_WIDTH = 6.8;
 const ICON_SPACE = 26;
 const X_PADDING = 24;
+const COMPACT_X_PADDING = 12;
 const CORNER_RADIUS = 8;
 
 /** The total length of the given lengths with a gap between each pair. */
@@ -83,12 +91,14 @@ export const nodeWidth = ({
   label,
   caption,
   icon,
-}: Pick<Node, "label" | "caption" | "icon">): number => {
+  compact = false,
+}: Pick<PlacedNode, "label" | "caption" | "icon" | "compact">): number => {
   const text = Math.max(
     longest(label) * LABEL_CHAR_WIDTH,
     longest(caption) * CAPTION_CHAR_WIDTH,
   );
-  return Math.ceil(text + (icon == null ? 0 : ICON_SPACE) + X_PADDING);
+  const padding = compact ? COMPACT_X_PADDING : X_PADDING;
+  return Math.ceil(text + (icon == null ? 0 : ICON_SPACE) + padding);
 };
 
 export const nodeHeight = ({
@@ -169,12 +179,21 @@ interface Placement {
   path: (from: PlacedNode, to: PlacedNode) => string;
 }
 
+// The gap between columns, smaller in a diagram that must shrink to fit an article, so
+// its text shrinks less.
+const columnGap = (columnWidths: number[]): number => {
+  const space = WIDE_WIDTH - 2 * PADDING - math.sum(columnWidths);
+  const gap = Math.floor(space / Math.max(1, columnWidths.length - 1));
+  return Math.min(COLUMN_GAP, Math.max(MIN_COLUMN_GAP, gap));
+};
+
 // Each column is as wide as its widest block and is centered vertically. Lines bend at
 // right angles in the gap before their target column.
 const placeRight = (columns: Node[][]): Placement => {
   const columnWidths = columns.map((col) => Math.max(0, ...col.map(nodeWidth)));
   const columnHeights = columns.map((col) => span(col.map(nodeHeight), ROW_GAP));
   const contentHeight = Math.max(...columnHeights);
+  const gap = columnGap(columnWidths);
   const nodes = new Map<string, PlacedNode>();
   let x = PADDING;
   for (const [i, col] of columns.entries()) {
@@ -185,10 +204,10 @@ const placeRight = (columns: Node[][]): Placement => {
       nodes.set(node.key, { ...node, x, y, width, height });
       y += height + ROW_GAP;
     }
-    x += columnWidths[i] + COLUMN_GAP;
+    x += columnWidths[i] + gap;
   }
   return {
-    width: x - COLUMN_GAP + PADDING,
+    width: x - gap + PADDING,
     height: contentHeight + 2 * PADDING,
     nodes,
     path: (from, to) =>
@@ -197,20 +216,32 @@ const placeRight = (columns: Node[][]): Placement => {
         from.y + from.height / 2,
         to.x - TAB_EXTEND,
         to.y + to.height / 2,
-        to.x - COLUMN_GAP / 2,
+        to.x - gap / 2,
       ),
   };
 };
 
-const rankWidth = (rank: Node[]): number => span(rank.map(nodeWidth), SIBLING_GAP);
+type RankNode = Node & Pick<PlacedNode, "compact">;
+
+const siblingGap = (rank: RankNode[]): number =>
+  rank.some(({ compact }) => compact) ? COMPACT_SIBLING_GAP : SIBLING_GAP;
+
+const rankWidth = (rank: RankNode[]): number =>
+  span(rank.map(nodeWidth), siblingGap(rank));
+
+const fitRank = (rank: Node[]): RankNode[] => {
+  if (rankWidth(rank) <= NARROW_WIDTH) return rank;
+  const wrapped = rank.map(wrap);
+  if (rankWidth(wrapped) <= NARROW_WIDTH) return wrapped;
+  return wrapped.map((node) => ({ ...node, compact: true }));
+};
 
 // Each column becomes a rank, with its blocks side by side at their own widths and
-// centered. A rank too wide for a phone breaks its text onto two lines. Lines bend at
-// right angles in the gap before their target rank.
+// centered. A rank too wide for a phone breaks its text onto two lines, and if it is
+// still too wide, its blocks also lose some of their padding. Lines bend at right
+// angles in the gap before their target rank.
 const placeDown = (columns: Node[][]): Placement => {
-  const ranks = columns.map((col) =>
-    rankWidth(col) > NARROW_WIDTH ? col.map(wrap) : col,
-  );
+  const ranks = columns.map(fitRank);
   const rankWidths = ranks.map(rankWidth);
   const rankHeights = ranks.map((rank) => Math.max(0, ...rank.map(nodeHeight)));
   const contentWidth = Math.max(...rankWidths);
@@ -230,7 +261,7 @@ const placeDown = (columns: Node[][]): Placement => {
         width,
         height,
       });
-      x += width + SIBLING_GAP;
+      x += width + siblingGap(rank);
     }
     y += rankHeights[i] + RANK_GAP;
   }

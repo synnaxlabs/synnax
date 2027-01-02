@@ -65,7 +65,8 @@
     "format-check": "prettier --check .",
     "image-sizes": "node src/image/measure.ts",
     "test": "vitest",
-    "cov": "vitest --coverage"
+    "cov": "vitest --coverage --project node --project chromium",
+    "install-browsers": "playwright install chromium webkit"
   },
   "dependencies": {
     "@astrojs/react": "catalog:",
@@ -93,14 +94,17 @@
     "@types/jsdom": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "jsdom": "catalog:",
+    "playwright": "catalog:",
     "postcss": "catalog:",
     "satteri": "catalog:",
     "stylelint": "catalog:",
     "typescript": "catalog:ts6",
     "vitest": "catalog:",
+    "vitest-browser-react": "catalog:",
     "zod": "catalog:"
   }
 }

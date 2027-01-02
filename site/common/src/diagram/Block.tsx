@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,10 +68,12 @@ interface NodeProps {
 
 /** The icon chip and text of a block, drawn over the given box. */
 export const Content = ({
-  node: { label, caption, icon: Icon, x, y, width, height },
+  node: { label, caption, icon: Icon, x, y, width, height, compact },
 }: NodeProps): ReactElement => (
   <foreignObject x={x} y={y} width={width} height={height}>
-    <div className="block-diagram__content">
+    <div
+      className={`block-diagram__content${compact ? " block-diagram__content--compact" : ""}`}
+    >
       {Icon != null && (
         <span className="block-diagram__icon">
           <Icon />

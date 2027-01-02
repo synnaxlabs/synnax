@@ -12,52 +12,71 @@ import "@synnaxlabs/site-common/diagram/Block.css";
 ---
 
 <figure class="block-diagram">
-    <svg
-        class="block-diagram__svg"
-        viewBox="0 0 560 168"
-        role="img"
-        aria-label="Time range A runs from 12:00 to 13:00 and time range B from 13:00 to 14:00. Each time range includes its start and excludes its end, so a sample at 13:00 is in time range B only."
-    >
-        <line class="axis" x1="40" y1="112" x2="520" y2="112"></line>
-        <line class="boundary" x1="280" y1="8" x2="280" y2="112"></line>
-        <rect class="bar bar--a" x="40" y="16" width="240" height="28" rx="6"></rect>
-        <text class="label" x="160" y="35">
-            Time range A
-        </text>
-        <rect class="bar bar--b" x="280" y="60" width="240" height="28" rx="6"></rect>
-        <text class="label" x="400" y="79">
-            Time range B
-        </text>
-        <circle class="included" cx="40" cy="30" r="5"></circle>
-        <circle class="excluded" cx="280" cy="30" r="5"></circle>
-        <circle class="included" cx="280" cy="74" r="5"></circle>
-        <circle class="excluded" cx="520" cy="74" r="5"></circle>
-        <text class="tick" x="40" y="132">
-            12:00
-        </text>
-        <text class="tick" x="280" y="132">
-            13:00
-        </text>
-        <text class="tick" x="520" y="132">
-            14:00
-        </text>
-        <circle class="included" cx="196" cy="158" r="5"></circle>
-        <text class="legend" x="208" y="162">
-            included
-        </text>
-        <circle class="excluded" cx="300" cy="158" r="5"></circle>
-        <text class="legend" x="312" y="162">
-            excluded
-        </text>
-    </svg>
+    {
+        // A narrow column gets its own layout, so the text keeps a readable size.
+        [
+            { name: "wide", width: 560, start: 40, middle: 280, end: 520 },
+            { name: "narrow", width: 300, start: 24, middle: 150, end: 276 },
+        ].map(({ name, width, start, middle, end }) => (
+            <svg
+                class={`block-diagram__svg block-diagram__svg--${name}`}
+                viewBox={`0 0 ${width} 168`}
+                width={width}
+                height="168"
+                role="img"
+                aria-label="Time range A runs from 12:00 to 13:00 and time range B from 13:00 to 14:00. Each time range includes its start and excludes its end, so a sample at 13:00 is in time range B only."
+            >
+                <line class="axis" x1={start} y1="112" x2={end} y2="112" />
+                <line class="boundary" x1={middle} y1="8" x2={middle} y2="112" />
+                <rect
+                    class="bar bar--a"
+                    x={start}
+                    y="16"
+                    width={middle - start}
+                    height="28"
+                    rx="6"
+                />
+                <text class="label" x={(start + middle) / 2} y="35">
+                    Time range A
+                </text>
+                <rect
+                    class="bar bar--b"
+                    x={middle}
+                    y="60"
+                    width={end - middle}
+                    height="28"
+                    rx="6"
+                />
+                <text class="label" x={(middle + end) / 2} y="79">
+                    Time range B
+                </text>
+                <circle class="included" cx={start} cy="30" r="5" />
+                <circle class="excluded" cx={middle} cy="30" r="5" />
+                <circle class="included" cx={middle} cy="74" r="5" />
+                <circle class="excluded" cx={end} cy="74" r="5" />
+                <text class="tick" x={start} y="132">
+                    12:00
+                </text>
+                <text class="tick" x={middle} y="132">
+                    13:00
+                </text>
+                <text class="tick" x={end} y="132">
+                    14:00
+                </text>
+                <circle class="included" cx={middle - 84} cy="158" r="5" />
+                <text class="legend" x={middle - 72} y="162">
+                    included
+                </text>
+                <circle class="excluded" cx={middle + 20} cy="158" r="5" />
+                <text class="legend" x={middle + 32} y="162">
+                    excluded
+                </text>
+            </svg>
+        ))
+    }
 </figure>
 
 <style>
-    svg {
-        width: 100%;
-        max-width: 560px;
-    }
-
     .axis {
         stroke: var(--pluto-gray-l5);
         stroke-width: 1;
