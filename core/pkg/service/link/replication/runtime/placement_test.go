@@ -581,18 +581,22 @@ var _ = Describe("Placement", func() {
 		ctx SpecContext,
 	) {
 		as := other.CreateUser(ctx)
-		weak := here.LinkAs(ctx, other, "Weak", as)
-		here.apply(ctx, wholeCore(weak))
-		statusIs(ctx, weak, "The user of the link cannot copy")
-		for _, typ := range []resource.Type{
-			resource.TypeProject, resource.TypeGroup,
-			resource.TypeChannel, resource.TypeFramer,
-		} {
+		grant := func(typ resource.Type) {
+			GinkgoHelper()
 			MustSucceed(rbactestutil.Grant(
 				ctx, other.DB, other.RBAC, other.User, as, access.AllActions,
 				resource.ID{Type: typ},
 			))
 		}
+		// The first grant takes the role that the user has until then.
+		grant(resource.TypeLabel)
+		weak := here.LinkAs(ctx, other, "Weak", as)
+		here.apply(ctx, wholeCore(weak))
+		statusIs(ctx, weak, "The user of the link cannot copy")
+		grant(resource.TypeProject)
+		grant(resource.TypeGroup)
+		grant(resource.TypeChannel)
+		grant(resource.TypeFramer)
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 	})
 
