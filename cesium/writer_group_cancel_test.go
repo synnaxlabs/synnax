@@ -21,10 +21,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// synctest needs a testing.T to wait until the open of the second group blocks.
+// synctest needs a testing.T to wait until the open of the second group blocks. Each
+// group has a source, so the open picks no clock and opens the first group at once.
 func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const index, waits, free = 1, 2, 3
+		const index, waits, free, source, otherIndex, otherSource = 1, 2, 3, 4, 5, 6
 		g, ctx := NewWithT(t), t.Context()
 		reads := &shutdownReads{}
 		reads.armed.Store(true)
@@ -36,19 +37,30 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 			cesium.WithClockKeys((&clockLease{}).take),
 		)
 		g.Expect(err).NotTo(HaveOccurred())
-		db.SetRecordedClocks([]cesium.ChannelKey{index})
+		db.SetRecordedClocks([]cesium.ChannelKey{index, otherIndex})
 		runCtx, stop := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
 		types := testutil.Types(withIndex(index, waits, telem.Int64T)...)
-		types[free] = telem.Int64T
+		types[free], types[source], types[otherSource] = telem.Int64T, telem.Int64T,
+			telem.Int64T
+		types[otherIndex] = telem.TimestampT
 		g.Expect(commitOn(ctx, db, index, 10*telem.SecondTS, types, telem.MultiFrame(
-			[]cesium.ChannelKey{index, waits},
+			[]cesium.ChannelKey{index, waits, source},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 				telem.NewSeriesV[int64](1, 2, 3),
+				telem.NewSeriesV[int64](1, 2, 3),
 			},
 		))).To(Succeed())
+		g.Expect(commitOn(ctx, db, otherIndex, 10*telem.SecondTS, types,
+			telem.MultiFrame(
+				[]cesium.ChannelKey{otherIndex, otherSource},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](1, 2, 3),
+				},
+			))).To(Succeed())
 
 		// The delete claims waits before it reads the stamps of the index.
 		held := reads.hold()
@@ -63,8 +75,8 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 
 		cfg := cesium.WriterConfig{
 			Groups: []cesium.Group{
-				{Clock: 4, Keys: []cesium.ChannelKey{free}},
-				{Clock: 5, Keys: []cesium.ChannelKey{waits}},
+				{TimeOf: source, Keys: []cesium.ChannelKey{free}},
+				{TimeOf: otherSource, Keys: []cesium.ChannelKey{waits}},
 			},
 			Types: types,
 			Start: 11 * telem.SecondTS,
