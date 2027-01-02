@@ -36,18 +36,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// openServiceLayer opens and runs the service layer of a single-node Core, and returns
-// it with the node's Gorp DB. Defer stop: the context of b ends before its cleanups and
-// stops the node and the layer at the same time, and the layer needs the node to stop.
+// openServiceLayer opens a single-node Core service layer that closes with b, and
+// returns it with the node's Gorp DB. The caller must defer stop, which ends the run of
+// the layer. The context of b ends before the cleanups and stops the node, and the
+// layer needs a running node to stop.
 func openServiceLayer(b *testing.B) (layer *service.Layer, db *gorp.DB, stop func()) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
+	b.Cleanup(func() {
+		if err := node.Close(); err != nil {
+			b.Error(err)
+		}
+	})
 	sec := xtestutil.MustSucceed(security.NewProvider(security.ProviderConfig{
 		Insecure: new(true),
 	}))
@@ -61,11 +66,15 @@ func openServiceLayer(b *testing.B) (layer *service.Layer, db *gorp.DB, stop fun
 		},
 		SecretsKey: secret.NewEncryptionKey(),
 	}))
+	b.Cleanup(func() {
+		if err := layer.Close(b.Context()); err != nil {
+			b.Error(err)
+		}
+	})
 	stopRun := xtestutil.GoRun(b.Context(), layer.Run)
 	return layer, node.DB, func() {
 		b.Helper()
-		err := errors.Join(stopRun(), layer.Close(b.Context()), node.Close())
-		if err != nil {
+		if err := stopRun(); err != nil {
 			b.Error(err)
 		}
 	}
