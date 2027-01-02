@@ -308,9 +308,10 @@ func (s *Service) DiskUsage(
 // not known, as for samples in memory.
 func (s *Service) DiskSpace() (DiskSpace, bool) { return s.cfg.DiskSpace() }
 
-// Recorded returns the bytes of the samples that writers stored since the Core started,
-// before compression. It counts the stamps of a clock too, and no sample that a writer
-// only streamed.
+// Recorded returns the bytes of the samples that writers wrote to storage since the
+// Core started, before compression. It counts each write at once, with or without a
+// commit, and the stamps of a clock too. It counts no sample that a writer only
+// streamed.
 func (s *Service) Recorded() telem.Size { return s.writer.Recorded() }
 
 // StreamerBufferSize returns the most frames that the relay holds for each streamer

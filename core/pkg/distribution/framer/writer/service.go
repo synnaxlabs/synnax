@@ -401,12 +401,13 @@ type Service struct {
 	recorded atomic.Int64
 }
 
-// Recorded returns the bytes of the samples that writers stored since the service
-// opened, before compression. It counts the stamps of a clock too, and no sample that a
-// writer only streamed.
+// Recorded returns the bytes of the samples that writers wrote to storage since the
+// service opened, before compression. It counts each write at once, with or without a
+// commit, and the stamps of a clock too. It counts no sample that a writer only
+// streamed.
 func (s *Service) Recorded() telem.Size { return telem.Size(s.recorded.Load()) }
 
-// countRecorded adds the samples of fr, which a writer stored, to Recorded.
+// countRecorded adds the samples of fr, which a writer wrote to storage, to Recorded.
 func (s *Service) countRecorded(fr cesium.Frame) {
 	var size telem.Size
 	for series := range fr.Series() {

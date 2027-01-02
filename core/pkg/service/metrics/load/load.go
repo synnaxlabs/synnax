@@ -48,7 +48,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	DiskSpace func() (storage.DiskSpace, bool)
-	// Recorded returns the bytes of samples that the Core stored since it started.
+	// Recorded returns the bytes of samples that the Core wrote to storage since it
+	// started.
 	//
 	// [REQUIRED]
 	Recorded func() telem.Size
