@@ -604,6 +604,18 @@ var _ = Describe("Placement", func() {
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 	})
 
+	It("Should warn while a failed copy tries again by itself", func(ctx SpecContext) {
+		accept := other.RefuseCalls("/api/v1/channel/retrieve")
+		here.apply(ctx, wholeCore(line))
+		statusWith(
+			ctx, line, status.VariantWarning, "Cannot copy now",
+			"This Core tries again by itself. The error is: ",
+			"answered 503 Service Unavailable.",
+		)
+		accept()
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+	})
+
 	It("Should copy as many channels as the license there allows", func(
 		ctx SpecContext,
 	) {

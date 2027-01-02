@@ -196,10 +196,7 @@ func waiting(err error) (status.Variant, problem) {
 	if errors.Is(err, access.ErrDenied) {
 		return status.VariantError, problem{
 			"The user of the link cannot copy",
-			"Nothing is copied until the other Core gives that user access. Then this " +
-				"Core goes on by itself. " + errorText(
-				err,
-			),
+			"The copies go on once that user has access there. " + errorText(err),
 		}
 	}
 	return status.VariantWarning, problem{

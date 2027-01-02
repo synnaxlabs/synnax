@@ -280,6 +280,28 @@ var _ = Describe("Read back", func() {
 			))
 	})
 
+	It("Should warn while a failed read-back tries again by itself", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		here.lose(ctx, keys)
+		accept := other.RefuseCalls("/api/v1/frame/read")
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Some samples are not back"),
+				describes("answered 503 Service Unavailable. It tries again."),
+			))
+		accept()
+		here.regain(ctx, keys, 1, 2)
+	})
+
 	It("Should name the channels whose time a writer holds", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01", "p_02")
 		here.store(ctx, keys[:1], 1, 2)
