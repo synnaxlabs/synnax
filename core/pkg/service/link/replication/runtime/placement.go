@@ -170,7 +170,8 @@ type placement struct {
 	takenAt map[string]int
 	// unlicensed counts the channels that the license of the other Core refused.
 	unlicensed int
-	// isStale is true once the other Core refused what was free in layout.
+	// isStale is true once the other Core refused something as invalid, though it was
+	// free in layout.
 	isStale bool
 }
 
@@ -470,7 +471,8 @@ func (p *placement) clash(at group.Sibling) string {
 	return ""
 }
 
-// refusal returns the taken path of what the other Core refused with err.
+// refusal returns the taken path of what the other Core refused with err, and sets
+// isStale when another look at that Core can help.
 func (p *placement) refusal(path string, err error) takenPath {
 	p.isStale = p.isStale || errors.Is(err, validate.ErrValidation)
 	return takenPath{

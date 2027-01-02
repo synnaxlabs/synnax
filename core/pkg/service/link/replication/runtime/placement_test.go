@@ -368,6 +368,9 @@ var _ = Describe("Placement", func() {
 			here.isSlow = true
 			here.reopen(ctx)
 			here.channels(ctx, &tanks, "p_02")
+			// The first look makes this one, and the second look must not lose it.
+			ambient := here.channels(ctx, nil, "ambient")
+			here.store(ctx, ambient, 1, 2, 3)
 			there := newProject(ctx, other, "Engine 1.2")
 			asked, release := other.HoldAnswers("/api/v1/group/create")
 			here.apply(ctx, wholeCore(line))
@@ -375,7 +378,7 @@ var _ = Describe("Placement", func() {
 			in := newFolder(ctx, other, "Tanks", new(project.ResourceID(there)))
 			newChannel(ctx, other, channel.Channel{Name: "p_02", Group: &in})
 			release()
-			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			here.arrive(ctx, other, append(ambient, p01), 1, 2, 3)
 			statusIs(
 				ctx, line, "1 path is not free on Core B",
 				"`Engine 1.2.Tanks.p_02` (1 channel)",
