@@ -333,6 +333,11 @@ func (s *Service) withArc(
 	err := gorp.BindValue(s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, s.cfg.DB)
+	if errors.Is(err, query.ErrNotFound) {
+		// A callback that read the Arc before its delete can hold it after.
+		s.resyncs.release(key)
+		return
+	}
 	if err == nil {
 		err = fn(a)
 	}
