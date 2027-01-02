@@ -300,7 +300,7 @@ func blocked(to target, s engine.State, rs ranges.State) (problem, bool) {
 		}, true
 	case lo.SomeBy(to.taken, func(t takenPath) bool { return t.isMissing }):
 		return taken(to), true
-	case rs.Refused > 0:
+	case rs.Refused > 0, rs.Denied:
 		return problem{"Some ranges are not copied", rs.Problem}, true
 	}
 	if n := to.progress.deletedThere(); n > 0 {

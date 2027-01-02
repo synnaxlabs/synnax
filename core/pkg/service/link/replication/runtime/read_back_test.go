@@ -18,12 +18,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -299,6 +303,45 @@ var _ = Describe("Read back", func() {
 				describes("answered 503 Service Unavailable. It tries again."),
 			))
 		accept()
+		here.regain(ctx, keys, 1, 2)
+	})
+
+	It("Should show an error while the user of the link may not read there", func(
+		ctx SpecContext,
+	) {
+		as := other.CreateUser(ctx)
+		grant := func(actions []access.Action, typ resource.Type) policy.Policy {
+			GinkgoHelper()
+			return MustSucceed(rbactestutil.Grant(
+				ctx, other.DB, other.RBAC, other.User, as, actions,
+				resource.ID{Type: typ},
+			))
+		}
+		// The first grant takes the role that the user has until then.
+		grant(access.AllActions, resource.TypeProject)
+		grant(access.AllActions, resource.TypeGroup)
+		grant(access.AllActions, resource.TypeChannel)
+		grant([]access.Action{access.ActionCreate}, resource.TypeFramer)
+		read := grant([]access.Action{access.ActionRetrieve}, resource.TypeFramer)
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		to := here.LinkAs(ctx, other, "Lab", as)
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		here.settle(ctx, keys, 1)
+		here.lose(ctx, keys)
+		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return other.RBAC.Policy.NewWriter(tx, false).Delete(ctx, read.Key)
+		})).To(Succeed())
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Some samples are not back"),
+				describes("The user of the link cannot read the samples back."),
+			))
+		grant([]access.Action{access.ActionRetrieve}, resource.TypeFramer)
 		here.regain(ctx, keys, 1, 2)
 	})
 

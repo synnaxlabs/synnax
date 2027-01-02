@@ -253,6 +253,9 @@ type State struct {
 	Problem string
 	// Refused is how many ranges the other Core refused. Each waits for a person.
 	Refused int
+	// Denied is true when no range goes until a person gives the user of the link
+	// access there.
+	Denied bool
 }
 
 // State returns how far the ranges to the Core with cluster key there are.

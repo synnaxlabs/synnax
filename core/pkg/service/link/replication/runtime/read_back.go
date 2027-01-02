@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
@@ -80,17 +81,27 @@ func (w *worker) readBack(
 			to.progress.endBack(ctx, w.backResult(ctx, refused, left))
 			return
 		}
-		back := backState{text: "The samples to read back wait for the link."}
-		if !link.IsDisconnected(err) {
-			back = backState{misses: true, retries: true, text: fmt.Sprintf(
-				"Failed to read samples back: %s. It tries again.", w.nameErr(ctx, err),
-			)}
-		}
-		to.progress.sayBack(ctx, back)
+		to.progress.sayBack(ctx, w.failedBack(ctx, err))
 		if !brk.WaitOr(ctx, woken) {
 			return
 		}
 	}
+}
+
+// failedBack says why a read-back that ended with err waits. It tries again in each
+// case, but a refused user needs a person first.
+func (w *worker) failedBack(ctx context.Context, err error) backState {
+	if link.IsDisconnected(err) {
+		return backState{text: "The samples to read back wait for the link."}
+	}
+	if errors.Is(err, access.ErrDenied) {
+		return backState{misses: true, text: "The user of the link cannot read the " +
+			"samples back. They come back once that user has access there. " +
+			errorText(w.cfg.Channel.NameErrors(ctx, err, nil))}
+	}
+	return backState{misses: true, retries: true, text: fmt.Sprintf(
+		"Failed to read samples back: %s. It tries again.", w.nameErr(ctx, err),
+	)}
 }
 
 // backResult says how a read-back went that is over. left holds the origins of the

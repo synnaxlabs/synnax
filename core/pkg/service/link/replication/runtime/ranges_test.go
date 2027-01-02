@@ -16,10 +16,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Ranges", func() {
@@ -63,4 +67,52 @@ var _ = Describe("Ranges", func() {
 			Exec(ctx, other.DB)).To(Succeed())
 		Expect(held.Name).To(Equal("Hot fire"))
 	})
+
+	It(
+		"Should show an error while the user of the link may not write ranges there",
+		func(
+			ctx SpecContext,
+		) {
+			here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
+			as := other.CreateUser(ctx)
+			grant := func(types ...resource.Type) {
+				GinkgoHelper()
+				for _, typ := range types {
+					MustSucceed(rbactestutil.Grant(
+						ctx, other.DB, other.RBAC, other.User, as, access.AllActions,
+						resource.ID{Type: typ},
+					))
+				}
+			}
+			// The first grant takes the role that the user has until then.
+			grant(
+				resource.TypeProject, resource.TypeGroup, resource.TypeChannel,
+				resource.TypeFramer,
+			)
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			r := ranger.Range{
+				Name: "Hot fire", TimeRange: telem.TimeRange{Start: 1, End: 2},
+			}
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Ranger.NewWriter(tx).Create(ctx, &r)
+			})).To(Succeed())
+			to := here.LinkAs(ctx, other, "Lab", as)
+			here.apply(ctx, wholeCore(to))
+			Eventually(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(20 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantError),
+					HaveField("Message", "Some ranges are not copied"),
+					HaveField("Description", ContainSubstring(
+						"The user of the link cannot copy ranges.",
+					)),
+				))
+			here.arrive(ctx, other, keys, 1)
+			grant(resource.TypeRange, resource.TypeLabel, resource.TypeColor)
+			Eventually(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(20*time.Second).
+				Should(HaveField("Variant", status.VariantSuccess), here.describeCopies(ctx))
+		},
+	)
 })
