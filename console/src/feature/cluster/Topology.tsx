@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Link, Synnax } from "@synnaxlabs/pluto";
-import { box, type dimensions, TimeSpan } from "@synnaxlabs/x";
+import { box, type dimensions, primitive, TimeSpan } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -61,6 +61,30 @@ const useIsReady = (hasLinks: boolean, hasAnswers: boolean): boolean => {
     return () => clearTimeout(timeout);
   }, [hasLinks]);
   return isReady;
+};
+
+interface ReportReaderProps {
+  linkKey: link.Key;
+  /** Called with each new reading. */
+  onChange: (key: link.Key, reading: Reading) => void;
+}
+
+/** Asks a Core about itself for as long as it is mounted. */
+const ReportReader = ({ linkKey, onChange }: ReportReaderProps): null => {
+  const { data, error } = Core.usePoll(retrieveReport);
+  // The poll stops when the connection is lost, and keeps its last answer.
+  const { variant, message, description } = Synnax.useConnectionStatus();
+  const reason = primitive.isNonZero(description) ? description : message;
+  const lost = variant === "error" ? reason : null;
+  useEffect(
+    () =>
+      onChange(linkKey, {
+        report: data,
+        error: lost == null ? error : new Error(lost),
+      }),
+    [data, error, lost],
+  );
+  return null;
 };
 
 /** Every linked Core and every link between two of them, in one picture. */
@@ -117,14 +141,13 @@ export const Topology = (): ReactElement => {
     (isNarrow
       ? { width: whole.width, height: NARROW_HEIGHT }
       : { width: whole.width - PANEL_WIDTH, height: whole.height });
-  const handleReading = (key: link.Key, reading: Reading | null): void =>
+  const handleReading = (key: link.Key, { report, error }: Reading): void =>
     setReadings((prev) => ({
       ...prev,
-      [key]: {
-        report: reading?.report ?? prev[key]?.report ?? null,
-        error: reading?.error ?? null,
-      },
+      [key]: { report: report ?? prev[key]?.report ?? null, error },
     }));
+  const handleClosed = (key: link.Key, error: Error | null): void =>
+    handleReading(key, { report: null, error });
   // What had the focus in the panel goes away, and Escape must still work.
   const handlePanelChoose = (target: Target | null): void => {
     setChosen(target);
@@ -155,8 +178,10 @@ export const Topology = (): ReactElement => {
           key={l.key}
           linkKey={l.key}
           isConnected={isUp(l)}
-          onChange={handleReading}
-        />
+          onClosed={handleClosed}
+        >
+          <ReportReader linkKey={l.key} onChange={handleReading} />
+        </Reader>
       ))}
       {whole != null && reserved != null && links != null && isReady && (
         <>

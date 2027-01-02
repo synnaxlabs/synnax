@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -133,6 +133,18 @@ describe("Stack", () => {
     clickText("close-A");
     await waitFor(() => expect(screen.queryByText("A")).toBeNull());
     expect(screen.getByText("B")).toBeTruthy();
+  });
+
+  it("should ignore the second click of the double click that opened it", async () => {
+    renderWithModals(<Opener text="A" />);
+    fireEvent.click(screen.getByText("open-A"), { detail: 1 });
+    const button = await screen.findByText("close-A");
+    fireEvent.mouseDown(button, { detail: 2 });
+    fireEvent.click(button, { detail: 2 });
+    expect(screen.getByText("A")).toBeTruthy();
+    fireEvent.mouseDown(button, { detail: 1 });
+    fireEvent.click(button, { detail: 1 });
+    await waitFor(() => expect(screen.queryByText("A")).toBeNull());
   });
 
   it("should dismiss a modal when its dialog requests close", async () => {

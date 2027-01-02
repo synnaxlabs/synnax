@@ -1,0 +1,46 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-cluster-replication__name {
+    min-width: 0;
+}
+
+.console-cluster-replication__icon {
+    display: flex;
+    flex: none;
+    color: var(--pluto-gray-l9);
+}
+
+/* As far in as the text of a field, which the heading lines up with. */
+.console-cluster-replication__state {
+    padding-left: calc(1.5rem + var(--pluto-border-width));
+}
+
+/* Its text starts where the text of a field does. */
+.console-cluster-replication__more {
+    justify-content: flex-start;
+    min-width: 0;
+    padding-inline: 1.5rem;
+}
+
+.console-cluster-replication__states {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    width: 64rem;
+    padding: 2rem 2.5rem;
+}
+
+/* The whole message shows, and a long name fades. */
+.console-cluster-replication__message {
+    flex: none;
+    max-width: 44rem;
+}

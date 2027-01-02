@@ -18,6 +18,7 @@ import {
   KEYBOARD,
   LICENSE,
   PROFILE,
+  REPLICATION,
   SECRETS,
   SERVICE,
   TOPOLOGY,
@@ -136,6 +137,7 @@ export const GROUPS: Page.Group[] = [
         Actions: Cluster.TopologyActions,
         fills: true,
       },
+      { ...REPLICATION, Content: Cluster.Replication.Policies },
     ],
   },
   {

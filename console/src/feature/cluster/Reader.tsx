@@ -9,57 +9,34 @@
 
 import type { link } from "@synnaxlabs/client";
 import { Synnax } from "@synnaxlabs/pluto";
-import { primitive } from "@synnaxlabs/x";
-import { type ReactElement, useEffect } from "react";
+import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
-import { type Reading, retrieveReport } from "@/feature/cluster/members";
-import { Core } from "@/platform/core";
 import { CoreLink } from "@/platform/core-link";
 
-export interface ReaderProps {
+export interface ReaderProps extends PropsWithChildren {
   linkKey: link.Key;
   isConnected: boolean;
-  /** Called with each new reading, or with null when there is none any more. */
-  onChange: (key: link.Key, reading: Reading | null) => void;
+  /**
+   * Called while there is no client, with why the other Core did not open one, or with
+   * null when nothing is wrong.
+   */
+  onClosed: (key: link.Key, error: Error | null) => void;
 }
 
-interface ReportReaderProps extends Omit<ReaderProps, "isConnected"> {}
-
-const ReportReader = ({ linkKey, onChange }: ReportReaderProps): null => {
-  const { data, error } = Core.usePoll(retrieveReport);
-  // The poll stops when the connection is lost, and keeps its last answer.
-  const { variant, message, description } = Synnax.useConnectionStatus();
-  const reason = primitive.isNonZero(description) ? description : message;
-  const lost = variant === "error" ? reason : null;
-  useEffect(
-    () =>
-      onChange(linkKey, {
-        report: data,
-        error: lost == null ? error : new Error(lost),
-      }),
-    [data, error, lost],
-  );
-  return null;
-};
-
 /**
- * Asks the Core that a link leads to about itself for as long as it is mounted. It
- * opens no client while the link is down, so a Core that is away costs nothing.
+ * Gives its children the client of the Core that a link leads to. It opens none, and
+ * renders nothing, while the link is down, so a Core that is away costs nothing.
  */
 export const Reader = ({
   linkKey,
   isConnected,
-  onChange,
+  onClosed,
+  children,
 }: ReaderProps): ReactElement | null => {
   const { client, error } = CoreLink.useLinkedClient(linkKey, isConnected);
   useEffect(() => {
-    if (client == null)
-      onChange(linkKey, error == null ? null : { report: null, error });
+    if (client == null) onClosed(linkKey, error);
   }, [client, error]);
   if (client == null) return null;
-  return (
-    <Synnax.ClientProvider client={client}>
-      <ReportReader linkKey={linkKey} onChange={onChange} />
-    </Synnax.ClientProvider>
-  );
+  return <Synnax.ClientProvider client={client}>{children}</Synnax.ClientProvider>;
 };
