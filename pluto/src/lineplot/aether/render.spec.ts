@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -234,7 +234,7 @@ describe("line plot render counts", () => {
     expect(requests[KEY]).toMatchObject({ renders: 1, created: 0 });
   });
 
-  it("should draw only the upper 2D canvas when the tooltip moves", async () => {
+  it("should draw only the canvases above the lines when the tooltip moves", async () => {
     const m = await mount(PAN_LINES);
     const tooltip = [...m.plot.path, "tooltip"];
     m.stack.driver.update(tooltip, lineplot.tooltip.Tooltip.TYPE, { position: null });
@@ -253,7 +253,12 @@ describe("line plot render counts", () => {
     expect(countDraws(m.calls)).toBe(0);
     expect(m.recorder.lower2d.calls).toHaveLength(0);
     expect(m.recorder.upper2d.calls.length).toBeGreaterThan(0);
-    expect(Object.keys(requests[KEY].passes)).toEqual(["breaks", "tooltips"]);
+    expect(m.recorder.overlay2d.calls.length).toBeGreaterThan(0);
+    expect(Object.keys(requests[KEY].passes)).toEqual([
+      "breaks",
+      "tooltipMarks",
+      "tooltipCards",
+    ]);
   });
 });
 

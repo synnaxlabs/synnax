@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -93,26 +93,26 @@ describe("Vis", () => {
 
   it("should transfer the canvases in the browser on Linux", async () => {
     await renderCanvas("web", "Linux");
-    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(4));
     expect(getContext).not.toHaveBeenCalled();
   });
 
   it("should transfer the canvases in the desktop app on macOS", async () => {
     await renderCanvas("tauri", "macOS");
-    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(4));
     expect(getContext).not.toHaveBeenCalled();
   });
 
   it("should transfer the canvases in the desktop app on Windows", async () => {
     await renderCanvas("tauri", "Windows");
-    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(4));
     expect(getContext).not.toHaveBeenCalled();
   });
 
-  it("should give an inline canvas its two 2D canvases only", async () => {
+  it("should give an inline canvas its 2D canvases only", async () => {
     await renderCanvas("web", "macOS", "InlineCanvas");
-    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(2));
-    expect(document.querySelectorAll("canvas")).toHaveLength(2);
+    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(3));
+    expect(document.querySelectorAll("canvas")).toHaveLength(3);
     expect(document.querySelector(".pluto-canvas--gl")).toBeNull();
   });
 

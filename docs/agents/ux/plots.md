@@ -253,3 +253,8 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
 - The tooltip lists as many entries as fit inside the plot, and stays inside it. The
   last entry then reads "and N more". Rejected: a fixed count, which cuts a compare of 2
   channels and 8 ranges, and no limit, where entries past the plot edge do not show.
+- What the pointer asks for is over the legend and the rule labels: the list of the
+  tooltip, the range tooltip, and the labels of a measure. The crosshair, the dots, and
+  the lines of a measure stay under them. The view controls stay over the tooltip,
+  because they take clicks. Rejected: every line over the legend, which makes its names
+  hard to read.

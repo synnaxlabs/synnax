@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -132,6 +132,7 @@ const mount = ({
     glCanvas,
     lower2dCanvas: new OffscreenCanvas(0, 0),
     upper2dCanvas: new OffscreenCanvas(0, 0),
+    overlay2dCanvas: new OffscreenCanvas(0, 0),
     region: props.region,
     dpr,
     os: "macOS",

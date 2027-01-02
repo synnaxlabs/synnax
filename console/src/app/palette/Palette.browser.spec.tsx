@@ -314,7 +314,7 @@ describe("Palette", () => {
       }
       expect(seen.size).toBe(4);
       wait(50);
-      expect(getPlot().querySelectorAll("canvas")).toHaveLength(2);
+      expect(getPlot().querySelectorAll("canvas")).toHaveLength(3);
       expect(getPlot().querySelector(".pluto-canvas--gl")).toBeNull();
     });
 

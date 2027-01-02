@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,10 +48,7 @@ const getOS = (): runtime.OS => runtime.getOS() ?? "Windows";
 
 const ZERO_PROPS = { region: box.ZERO, dpr: 1, os: getOS() };
 
-interface Canvases {
-  gl: HTMLCanvasElement | null;
-  lower2d: HTMLCanvasElement | null;
-  upper2d: HTMLCanvasElement | null;
+interface Canvases extends Record<render.CanvasVariant, HTMLCanvasElement | null> {
   bootstrapped: boolean;
 }
 
@@ -59,6 +56,7 @@ const ZERO_CANVASES: Canvases = {
   gl: null,
   lower2d: null,
   upper2d: null,
+  overlay2d: null,
   bootstrapped: false,
 };
 
@@ -69,7 +67,7 @@ const ZERO_CANVASES: Canvases = {
  */
 export type Handoff = "canvas" | "bitmap";
 
-const VARIANTS: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
+const VARIANTS: render.CanvasVariant[] = ["gl", "lower2d", "upper2d", "overlay2d"];
 
 const receiveFrames = (
   els: Record<render.CanvasVariant, HTMLCanvasElement | null>,
@@ -130,7 +128,7 @@ export interface CanvasProps extends Omit<HTMLDivProps, "ref"> {
   /** Read once, when the canvas mounts. Defaults to "canvas". */
   handoff?: Handoff;
   /**
-   * When false, the canvas has only its two 2D canvases, and a line plot in it throws.
+   * When false, the canvas has only its 2D canvases, and a line plot in it throws.
    * Browsers keep only a few WebGL contexts, and drop the oldest for a new one, so a
    * canvas that opens over another sets this. Read once, when the canvas mounts.
    * Defaults to true.
@@ -170,6 +168,7 @@ export const Canvas = ({
       glCanvas: undefined,
       lower2dCanvas: undefined,
       upper2dCanvas: undefined,
+      overlay2dCanvas: undefined,
       framePort: undefined,
     }));
   }, [bootstrapped]);
@@ -223,10 +222,11 @@ export const Canvas = ({
 
     if (el.className.includes("gl")) canvases.current.gl = el;
     else if (el.className.includes("upper2d")) canvases.current.upper2d = el;
+    else if (el.className.includes("overlay2d")) canvases.current.overlay2d = el;
     else canvases.current.lower2d = el;
-    const { gl, lower2d, upper2d, bootstrapped } = canvases.current;
+    const { gl, lower2d, upper2d, overlay2d, bootstrapped } = canvases.current;
 
-    if (lower2d == null || upper2d == null || bootstrapped) return;
+    if (lower2d == null || upper2d == null || overlay2d == null || bootstrapped) return;
     if (webgl && gl == null) return;
 
     canvases.current.bootstrapped = true;
@@ -238,16 +238,24 @@ export const Canvas = ({
     };
     if (handoff === "bitmap") {
       const { port1, port2 } = new MessageChannel();
-      receiveFrames({ gl, lower2d, upper2d }, port1);
+      receiveFrames({ gl, lower2d, upper2d, overlay2d }, port1);
       setState((p) => ({ ...p, ...base, framePort: port2 }), [port2]);
       return;
     }
     const glCanvas = gl?.transferControlToOffscreen();
     const upper2dCanvas = upper2d.transferControlToOffscreen();
     const lower2dCanvas = lower2d.transferControlToOffscreen();
-    const canvases2D = [upper2dCanvas, lower2dCanvas];
+    const overlay2dCanvas = overlay2d.transferControlToOffscreen();
+    const canvases2D = [upper2dCanvas, lower2dCanvas, overlay2dCanvas];
     setState(
-      (p) => ({ ...p, ...base, glCanvas, upper2dCanvas, lower2dCanvas }),
+      (p) => ({
+        ...p,
+        ...base,
+        glCanvas,
+        upper2dCanvas,
+        lower2dCanvas,
+        overlay2dCanvas,
+      }),
       glCanvas == null ? canvases2D : [glCanvas, ...canvases2D],
     );
   };
@@ -271,6 +279,10 @@ export const Canvas = ({
       <canvas
         ref={refCallback}
         className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "upper2d"))}
+      />
+      <canvas
+        ref={refCallback}
+        className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "overlay2d"))}
       />
       <Context value={gpuMissing}>
         <Aether.Composite path={path}>

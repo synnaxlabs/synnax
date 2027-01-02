@@ -48,7 +48,7 @@ const point = (
 });
 
 const texts = (recorder: canvasTest.Recorder): string[] =>
-  recorder.upper2d.calls
+  recorder.overlay2d.calls
     .filter((c) => c.op === "fillText")
     .map((c) => String(c.args[0]));
 
@@ -99,7 +99,7 @@ const mount = (
     findByXValue: (x) => [x > 0 ? one : two],
     closedBetween: () => broken,
     region: REGION,
-    canvases: ["upper2d"],
+    canvases: ["upper2d", "overlay2d"],
     pointer,
   });
   const lines = recorder.upper2d.calls.filter((c) => c.op === "lineTo").length;
@@ -109,6 +109,15 @@ const mount = (
 describe("Measure", () => {
   it("should report a negative slope when the second point is left of the first", () => {
     expect(mount(false).texts).toContain("-1");
+  });
+
+  it("should draw its labels over the legend, and its points and lines under it", () => {
+    const { upper2d, overlay2d } = mount(false).recorder;
+    const ops = (canvas: canvasTest.RecordingCanvas) => canvas.calls.map((c) => c.op);
+    expect(ops(upper2d)).toEqual(expect.arrayContaining(["lineTo", "arc"]));
+    expect(ops(upper2d)).not.toContain("fillText");
+    expect(ops(overlay2d)).toContain("fillText");
+    expect(ops(overlay2d)).not.toContain("arc");
   });
 
   it("should draw values with tabular digits", () => {
@@ -201,7 +210,7 @@ describe("Measure", () => {
       findByXValue: () => [one],
       closedBetween: () => false,
       region: REGION,
-      canvases: ["upper2d"],
+      canvases: ["upper2d", "overlay2d"],
       pointer: null,
     });
     const deltaX = canvasTest

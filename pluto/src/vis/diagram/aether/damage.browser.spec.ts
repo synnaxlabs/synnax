@@ -73,6 +73,7 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
     glCanvas: new OffscreenCanvas(0, 0),
     lower2dCanvas: lower,
     upper2dCanvas: surface,
+    overlay2dCanvas: new OffscreenCanvas(0, 0),
     region: REGION,
     dpr,
     os: "macOS",

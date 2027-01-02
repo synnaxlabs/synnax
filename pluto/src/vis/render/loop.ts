@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -123,7 +123,12 @@ const MAX_RAISE_GAP = 2 * MAX_INTERVAL;
  */
 const PERIOD = 1000;
 
-const CANVAS_BITS: Record<CanvasVariant, number> = { gl: 1, lower2d: 2, upper2d: 4 };
+const CANVAS_BITS: Record<CanvasVariant, number> = {
+  gl: 1,
+  lower2d: 2,
+  upper2d: 4,
+  overlay2d: 8,
+};
 
 // canvasSet returns one number for each set of canvases.
 const canvasSet = (canvases: CanvasVariant[]): number =>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -132,13 +132,14 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.lower2d.raw,
         recorder.upper2d.raw,
+        recorder.overlay2d.raw,
       ]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
       );
       const { container } = renderCanvas("bitmap");
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(4),
       );
       for (const el of container.querySelectorAll("canvas")) {
         expect(el.width).toBe(200);
@@ -153,20 +154,21 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.lower2d.raw,
         recorder.upper2d.raw,
+        recorder.overlay2d.raw,
       ]);
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
         .mockReturnValue(new DOMRect(0, 0, 200, 100));
       renderCanvas("bitmap");
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(4),
       );
       rect.mockReturnValue(new DOMRect(0, 0, 300, 100));
       await act(async () => {
         for (const resize of resizes) resize();
       });
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(6),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(8),
       );
     });
 
@@ -176,6 +178,7 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.lower2d.raw,
         recorder.upper2d.raw,
+        recorder.overlay2d.raw,
       ]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
@@ -185,7 +188,7 @@ describe("Canvas", () => {
         registry: canvas.REGISTRY,
       });
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(4),
       );
       const report = await ref.current?.renderStats({ enabled: true });
       expect(report?.enabled).toBe(true);
@@ -218,6 +221,7 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.lower2d.raw,
         recorder.upper2d.raw,
+        recorder.overlay2d.raw,
       ]);
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -244,28 +248,32 @@ describe("Canvas", () => {
         </StrictMode>,
       );
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(4),
       );
       rect.mockReturnValue(new DOMRect(0, 0, 300, 100));
       await act(async () => {
         for (const resize of resizes) resize();
       });
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(6),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(8),
       );
     });
 
     it("should show the frames of a canvas with no WebGL", async () => {
       const recorder = canvasTest.record();
-      canvasTest.stubHandoff([recorder.lower2d.raw, recorder.upper2d.raw]);
+      canvasTest.stubHandoff([
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
+        recorder.overlay2d.raw,
+      ]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
       );
       const { container } = renderCanvas("bitmap", false);
       await waitFor(() =>
-        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(2),
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(3),
       );
-      expect(container.querySelectorAll("canvas")).toHaveLength(2);
+      expect(container.querySelectorAll("canvas")).toHaveLength(3);
       expect(screen.getByText("present")).toBeDefined();
     });
 
@@ -275,6 +283,7 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.lower2d.raw,
         recorder.upper2d.raw,
+        recorder.overlay2d.raw,
       ]);
       const { root } = renderCanvas("bitmap");
       await waitFor(() =>
@@ -297,11 +306,15 @@ describe("Canvas", () => {
   describe("without WebGL", () => {
     it("should mount and transfer only the 2D canvases", async () => {
       const recorder = canvasTest.record();
-      const contexts = [recorder.upper2d.raw, recorder.lower2d.raw];
+      const contexts = [
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+        recorder.overlay2d.raw,
+      ];
       installOffscreen(contexts);
       const { container, root } = renderCanvas("canvas", false);
       expect(await screen.findByText("present")).toBeDefined();
-      expect(container.querySelectorAll("canvas")).toHaveLength(2);
+      expect(container.querySelectorAll("canvas")).toHaveLength(3);
       expect(contexts).toHaveLength(0);
       const { renderCtx } = aetherTest.find(root, canvas.Canvas) ?? {};
       expect(renderCtx).toBeInstanceOf(visRender.Context);
@@ -316,8 +329,10 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.upper2d.raw,
         recorder.lower2d.raw,
+        recorder.overlay2d.raw,
         canvasTest.record().upper2d.raw,
         canvasTest.record().lower2d.raw,
+        canvasTest.record().overlay2d.raw,
       ]);
       const regions: Record<string, box.Box> = {};
       const Region = ({ id }: { id: string }): ReactElement => {
@@ -367,6 +382,7 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.upper2d.raw,
         recorder.lower2d.raw,
+        recorder.overlay2d.raw,
       ]);
       render(
         <Canvas.Canvas resizeDebounce={0}>
@@ -402,13 +418,14 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.upper2d.raw,
         recorder.lower2d.raw,
+        recorder.overlay2d.raw,
       ]);
       renderCanvas();
       expect(await screen.findByText("present")).toBeDefined();
     });
 
     it("should return true when the canvas gets no WebGL context", async () => {
-      installOffscreen([null, null, null]);
+      installOffscreen([null, null, null, null]);
       renderCanvas();
       expect(await screen.findByText("missing")).toBeDefined();
     });
@@ -419,6 +436,7 @@ describe("Canvas", () => {
         canvasTest.createGL().gl,
         recorder.upper2d.raw,
         recorder.lower2d.raw,
+        recorder.overlay2d.raw,
       ]);
       const { root } = renderCanvas();
       await waitFor(() =>
@@ -428,12 +446,13 @@ describe("Canvas", () => {
           glCanvas: undefined,
           lower2dCanvas: undefined,
           upper2dCanvas: undefined,
+          overlay2dCanvas: undefined,
         }),
       );
     });
 
     it("should stay true after a resize", async () => {
-      installOffscreen([null, null, null]);
+      installOffscreen([null, null, null, null]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
       );

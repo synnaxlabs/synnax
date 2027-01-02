@@ -180,9 +180,16 @@ export interface Layout {
   two: Cached | null;
 }
 
-/** The pass that every measure draws in. */
-export const PASS: render.Pass = { key: "measures", canvas: "upper2d" };
-const PASSES = [PASS];
+/** The pass of the points of a measure and the lines between them, under the legend. */
+export const MARKS: render.Pass = { key: "measureMarks", canvas: "upper2d" };
+/** The pass of the labels of a measure, over the legend. */
+export const CARDS: render.Pass = { key: "measureCards", canvas: "overlay2d" };
+const PASSES = [MARKS, CARDS];
+
+/** @returns whether both distances between the points are finite. */
+const isMeasurable = ([one, two]: [line.FindResult, line.FindResult]): boolean =>
+  Number.isFinite(two.value.x - one.value.x) &&
+  Number.isFinite(two.value.y - one.value.y);
 
 export class Measure
   extends aether.Leaf<typeof measureStateZ, InternalState>
@@ -295,6 +302,10 @@ export class Measure
     return this.internal.renderCtx.upper2d;
   }
 
+  private get overlay2d(): draw2d.Canvas {
+    return this.internal.renderCtx.overlay2d;
+  }
+
   private labelWidth(...labels: string[]): number {
     const { renderCtx, labelFont } = this.internal;
     return Math.max(...labels.map((l) => renderCtx.text.width(l, labelFont)));
@@ -311,20 +322,20 @@ export class Measure
     position: xy.XY,
     labelColor: (t: theme.Theme) => color.Color,
   ): void {
-    const { upper2d } = this;
+    const { overlay2d } = this;
     const padding = xy.construct(LABEL_CONTAINER_PADDING);
     const width =
       this.labelWidth(label) + this.valueWidth(value) + padding.x * LABEL_VALUE_SPACING;
     const height = LABEL_CONTAINER_HEIGHT + padding.y * 2;
     const region = box.construct(position, width, height);
-    card.draw(upper2d, this.internal.theme, region);
-    upper2d.text({
+    card.draw(overlay2d, this.internal.theme, region);
+    overlay2d.text({
       text: label,
       position: xy.translate(box.topLeft(region), padding),
       font: this.internal.labelFont,
       color: labelColor(this.internal.theme),
     });
-    upper2d.text({
+    overlay2d.text({
       text: value,
       position: xy.translate(box.topRight(region), [-padding.x - 1, padding.y - 1]),
       font: this.internal.valueFont,
@@ -367,7 +378,7 @@ export class Measure
       }
     }
 
-    card.draw(this.upper2d, t, region);
+    card.draw(this.overlay2d, t, region);
 
     this.drawPointLabelRow({
       region,
@@ -400,9 +411,9 @@ export class Measure
 
   private drawPointLabelRow(params: PointLabelRowParams): void {
     const { region, label, value, labelColor, yOffset, leftOffset } = params;
-    const { upper2d } = this;
+    const { overlay2d } = this;
     const padding = xy.construct(LABEL_CONTAINER_PADDING);
-    upper2d.text({
+    overlay2d.text({
       text: label,
       position: xy.translate(box.topLeft(region), [
         padding.x + leftOffset,
@@ -411,7 +422,7 @@ export class Measure
       font: this.internal.labelFont,
       color: labelColor,
     });
-    upper2d.text({
+    overlay2d.text({
       text: value,
       position: xy.translate(box.topRight(region), [
         -padding.x - 1,
@@ -488,8 +499,8 @@ export class Measure
       );
     }
 
-    card.draw(this.upper2d, t, region);
-    this.upper2d.text({
+    card.draw(this.overlay2d, t, region);
+    this.overlay2d.text({
       text: pointText,
       position: xy.translate(box.topLeft(region), [padding.x, padding.y]),
       font: this.internal.labelFont,
@@ -615,8 +626,13 @@ export class Measure
     });
   }
 
-  draw({ region, hover, points, broken }: Layout): void {
-    if (hover != null) this.drawHover(region, hover);
+  draw(layout: Layout, { pass }: Pick<render.DrawContext<never>, "pass">): void {
+    if (pass === CARDS) return this.drawCards(layout);
+    if (layout.hover != null) this.drawHover(layout.region, layout.hover);
+    this.drawMarks(layout);
+  }
+
+  private drawMarks({ region, points, broken }: Layout): void {
     if (points == null) return;
     const [oneValue, twoValue] = points;
     const { upper2d } = this;
@@ -624,21 +640,7 @@ export class Measure
     const s = scale.XY.scale(box.DECIMAL).scale(region);
     const onePos = s.pos(oneValue.position);
     const twoPos = s.pos(twoValue.position);
-
-    const xDistRaw = twoValue.value.x - oneValue.value.x;
-    const yDistRaw = twoValue.value.y - oneValue.value.y;
-    const yDist = Math.abs(yDistRaw);
-    if (!Number.isFinite(xDistRaw) || !Number.isFinite(yDist)) return;
-
-    const xDist = new TimeSpan(Math.abs(xDistRaw));
-    const slope = yDistRaw / new TimeSpan(xDistRaw).seconds;
-
-    const xPixelDist = Math.abs(onePos.x - twoPos.x);
-    const yPixelDist = Math.abs(onePos.y - twoPos.y);
-    const isHorizontal = yPixelDist < PROXIMITY_THRESHOLD;
-    const isVertical = xPixelDist < PROXIMITY_THRESHOLD;
-    const isVeryClose =
-      xPixelDist < PROXIMITY_THRESHOLD || yPixelDist < PROXIMITY_THRESHOLD;
+    if (!isMeasurable(points)) return;
 
     upper2d.line({
       start: xy.construct(onePos.x, onePos.y),
@@ -668,6 +670,28 @@ export class Measure
 
     this.drawPointMarker(onePos, oneValue.color);
     this.drawPointMarker(twoPos, twoValue.color);
+  }
+
+  private drawCards({ region, points, broken }: Layout): void {
+    if (points == null || !isMeasurable(points)) return;
+    const [oneValue, twoValue] = points;
+    const s = scale.XY.scale(box.DECIMAL).scale(region);
+    const onePos = s.pos(oneValue.position);
+    const twoPos = s.pos(twoValue.position);
+
+    const xDistRaw = twoValue.value.x - oneValue.value.x;
+    const yDistRaw = twoValue.value.y - oneValue.value.y;
+    const yDist = Math.abs(yDistRaw);
+
+    const xDist = new TimeSpan(Math.abs(xDistRaw));
+    const slope = yDistRaw / new TimeSpan(xDistRaw).seconds;
+
+    const xPixelDist = Math.abs(onePos.x - twoPos.x);
+    const yPixelDist = Math.abs(onePos.y - twoPos.y);
+    const isHorizontal = yPixelDist < PROXIMITY_THRESHOLD;
+    const isVertical = xPixelDist < PROXIMITY_THRESHOLD;
+    const isVeryClose =
+      xPixelDist < PROXIMITY_THRESHOLD || yPixelDist < PROXIMITY_THRESHOLD;
 
     const units = unitsOf(oneValue);
     const shared = units === unitsOf(twoValue) ? units : "";

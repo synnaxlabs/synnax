@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,7 @@ const RENDER_CONTEXT_KEY = aether.createContextKey<render.Context>(
 
 export const renderProviderStateZ = z.object({ context: z.any() });
 
-const CANVASES: render.CanvasVariant[] = ["lower2d", "gl", "upper2d"];
+const CANVASES: render.CanvasVariant[] = ["lower2d", "gl", "upper2d", "overlay2d"];
 
 interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;

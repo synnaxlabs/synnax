@@ -141,9 +141,11 @@ export interface Layout {
   hovered: Hovered | null;
 }
 
-/** The pass that every line tooltip draws in. */
-export const PASS: render.Pass = { key: "tooltips", canvas: "upper2d" };
-const PASSES = [PASS];
+/** The pass of the line at the pointer and the dots on the lines, under the legend. */
+export const MARKS: render.Pass = { key: "tooltipMarks", canvas: "upper2d" };
+/** The pass of the list of values, over the legend. */
+export const CARDS: render.Pass = { key: "tooltipCards", canvas: "overlay2d" };
+const PASSES = [MARKS, CARDS];
 
 // nearest returns the line whose value is nearest the cursor, or null when no value is
 // within line.HOVER_DISTANCE.
@@ -212,19 +214,21 @@ export class Tooltip
     return { ...none, cursor, values, hovered: nearest(values, toPixels, cursor) };
   }
 
-  draw({ region, cursor, hidden, values, hovered }: Layout): void {
+  draw(layout: Layout, { pass }: Pick<render.DrawContext<never>, "pass">): void {
+    const { region, cursor, hidden, values } = layout;
+    const isCard = pass === CARDS;
     if (cursor == null) return;
-    if (hidden != null) return this.drawHidden(hidden, region, cursor);
+    if (hidden != null) {
+      if (isCard) this.drawHidden(hidden, region, cursor);
+      return;
+    }
     const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
-    const { upper2d } = this.internal.render;
     const avgXPosition = values.reduce((p, c) => p + c.position.x, 0) / values.length;
-    const avgX = values.reduce((p, c) => p + c.value.x, 0) / values.length;
-    const timeValue = this.state.relative
-      ? axis.formatRelativeTime(avgX, MILLISECOND)
-      : new TimeStamp(avgX).toString("preciseDate", "local");
     const rulePosition = scale_.x.pos(avgXPosition);
     if (!bounds.contains(box.xBounds(region), rulePosition)) return;
+    if (isCard) return this.drawValues(layout, cursor);
 
+    const { upper2d } = this.internal.render;
     upper2d.rule({
       stroke: this.internal.ruleColor,
       lineWidth: this.state.ruleStrokeWidth,
@@ -249,7 +253,14 @@ export class Tooltip
         position,
       });
     });
+  }
 
+  // drawValues lists the time and the value of each line at the pointer.
+  private drawValues({ region, values, hovered }: Layout, cursor: xy.XY): void {
+    const avgX = values.reduce((p, c) => p + c.value.x, 0) / values.length;
+    const timeValue = this.state.relative
+      ? axis.formatRelativeTime(avgX, MILLISECOND)
+      : new TimeStamp(avgX).toString("preciseDate", "local");
     // The time heading takes one item, and "and N more" always fits.
     const maxRows = Math.max(1, fit(box.height(region)) - 1);
     const listed = capped(rows(values, hovered), maxRows);
@@ -299,13 +310,13 @@ export class Tooltip
   // drawList draws rows in a list next to the cursor, as wide as its widest row.
   private drawList(listed: Row[], region: box.Box, cursor: xy.XY): void {
     const { render: r, labelMax, labelFade } = this.internal;
-    const { upper2d } = r;
+    const { overlay2d } = r;
     const width = Math.max(...listed.map((row) => this.rowWidth(row)));
     const relativePosition = scale.XY.scale(region).scale(box.DECIMAL).pos(cursor);
     const root = { ...location.TOP_LEFT };
     if (relativePosition.x > 0.6) root.x = "right";
     if (relativePosition.y > 0.6) root.y = "bottom";
-    card.list(upper2d, this.internal.theme, {
+    card.list(overlay2d, this.internal.theme, {
       root,
       offset: TOOLTIP_LIST_OFFSET,
       length: listed.length,
@@ -317,7 +328,7 @@ export class Tooltip
       bound: region,
       draw: (i, b) => {
         const row = listed[i];
-        upper2d.text({
+        overlay2d.text({
           position: box.topLeft(b),
           text: row.label,
           font: this.labelFont(row),
@@ -325,7 +336,7 @@ export class Tooltip
           fade: { width: labelMax, length: labelFade },
         });
         if (row.value == null) return;
-        upper2d.text({
+        overlay2d.text({
           position: xy.translateY(box.topRight(b), -1),
           text: row.value,
           font: this.valueFont(row),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -231,7 +231,7 @@ describe("channel/search preview", () => {
       await newStoredChannel(client),
     ]);
     await screen.findByText("No data yet");
-    expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+    expect(getPreview().querySelectorAll("canvas")).toHaveLength(3);
     expect(getPreview().querySelector(".pluto-canvas--gl")).toBeNull();
     const { height } = getPreview().getBoundingClientRect();
     expect(height).toBeGreaterThan(0);
@@ -269,7 +269,7 @@ describe("channel/search preview", () => {
     });
     expect(uses.sent()).toBe(1);
     wait(1);
-    expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+    expect(getPreview().querySelectorAll("canvas")).toHaveLength(3);
   });
 
   it("should show no preview to a user who cannot read the data", async () => {

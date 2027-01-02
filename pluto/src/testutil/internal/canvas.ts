@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -76,7 +76,7 @@ export interface MountedCanvas {
   readonly calls: canvasTest.Call[];
   /** Replaces the return values of the recording GL context's methods, by name. */
   readonly returns: Record<string, (...args: unknown[]) => unknown>;
-  /** Records the calls to the two 2D canvases. */
+  /** Records the calls to the 2D canvases. */
   readonly recorder: canvasTest.Recorder;
   /** Moves the canvas to the given region, in CSS pixels. */
   resize: (region: box.Box) => void;
@@ -124,6 +124,7 @@ export const mountCanvas = ({
     glCanvas,
     lower2dCanvas: new FakeCanvas(recorder.lower2d.raw, recorder.lower2d.calls),
     upper2dCanvas: new FakeCanvas(recorder.upper2d.raw, recorder.upper2d.calls),
+    overlay2dCanvas: new FakeCanvas(recorder.overlay2d.raw, recorder.overlay2d.calls),
     dpr: 1,
     os,
   };
