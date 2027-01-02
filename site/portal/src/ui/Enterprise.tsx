@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 
 import { Panel } from "@/ui/Panel";
 
-export const CONTACT_URL = "https://synnaxlabs.com/#contact";
+export const CONTACT_URL = "https://www.synnaxlabs.com/contact";
 
 /** Enterprise tells a personal user what the enterprise edition adds and how to ask. */
 export const Enterprise = (): ReactElement => (
