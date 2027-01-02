@@ -126,17 +126,13 @@ var _ = Describe("Signals", Ordered, func() {
 		r refusal,
 	) {
 		type batch = actions.Scoped[policy.Key, policy.Action]
-		// The entries share the database, and a policy name is unique in its role.
-		owner := role.Role{Name: r.name}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return env.Role.NewWriter(tx, false).Create(ctx, &owner)
-		})).To(Succeed())
 		acts := env.OpenStreamer(ctx, "sy_policy_action_set")
+		// The entries share the database, and two policies cannot have the same name.
 		p := policy.Policy{
-			Name:    "read channels",
+			Name:    r.name,
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
 			Actions: []access.Action{access.ActionRetrieve},
-			Role:    owner.Key,
+			Role:    holder.Key,
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx, false).Create(ctx, &p)
@@ -149,8 +145,9 @@ var _ = Describe("Signals", Ordered, func() {
 					Apply(ctx, p.Key, changes...)
 			})
 		}
-		Expect(dispatch("refused", set("name", "edit ranges"), r.action)).To(r.matcher)
-		Expect(dispatch("allowed", set("name", "edit ranges"))).To(Succeed())
+		rename := set("name", r.name+" renamed")
+		Expect(dispatch("refused", rename, r.action)).To(r.matcher)
+		Expect(dispatch("allowed", rename)).To(Succeed())
 		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
 			HaveField("Key", p.Key),
 			HaveField("DispatchKey", "allowed"),
