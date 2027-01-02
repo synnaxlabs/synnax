@@ -37,6 +37,7 @@ const ListItem = ({
         {item.name}
       </Text.Text>
       <Entries entries={item.entries} />
+      <Project.GlobalMark record={item} />
     </Select.Item>
   );
 };
