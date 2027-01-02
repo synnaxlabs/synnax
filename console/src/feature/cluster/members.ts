@@ -16,6 +16,8 @@ import {
 } from "@synnaxlabs/client";
 import { errors, sync, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
+import type { Load } from "@/feature/cluster/load";
+
 /**
  * Whether a Core or a link works. "silent" is a Core that does not answer over a link
  * that is up, and "unknown" is anything while this Core itself is out of reach.
@@ -70,6 +72,8 @@ export interface Member {
   version?: string;
   address?: string;
   failed: status.Status[];
+  /** Absent while the Core does not say it. */
+  load?: Load;
 }
 
 /** The link between two Cores. */

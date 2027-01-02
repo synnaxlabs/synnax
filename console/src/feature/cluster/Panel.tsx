@@ -14,9 +14,10 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { primitive, type TimeStamp } from "@synnaxlabs/x";
+import { primitive, Size, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
+import { type Load, sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -41,6 +42,27 @@ const Fact = ({ name, value }: FactProps): ReactElement => (
     <Text.Text overflow="fade">{value}</Text.Text>
   </Flex.Box>
 );
+
+interface LoadFactsProps {
+  load: Load;
+}
+
+const LoadFacts = ({ load }: LoadFactsProps): ReactElement => {
+  const { disk } = load;
+  const { memory, cpu } = sharesOf(load);
+  const used =
+    disk && Size.bytes(disk.size.valueOf() - disk.free.valueOf()).toString("semantic");
+  return (
+    <Flex.Box y gap="medium" className={CSS.BE(B, "part")}>
+      <Fact name="Recording" value={`${load.recording.toString("semantic")}/s`} />
+      {disk != null && (
+        <Fact name="Disk" value={`${used} of ${disk.size.toString("semantic")}`} />
+      )}
+      <Fact name="Memory" value={`${Math.round((memory?.now ?? 0) * 100)}%`} />
+      <Fact name="CPU" value={`${Math.round((cpu?.now ?? 0) * 100)}%`} />
+    </Flex.Box>
+  );
+};
 
 interface FrameProps extends PropsWithChildren {
   title: string;
@@ -109,8 +131,18 @@ const CorePanel = ({
   onChoose,
   onLit,
 }: CorePanelProps): ReactElement => {
-  const { key, name, state, message, description, since, version, address, failed } =
-    member;
+  const {
+    key,
+    name,
+    state,
+    message,
+    description,
+    since,
+    version,
+    address,
+    failed,
+    load,
+  } = member;
   const isUp = state === "connected";
   const names = new Map(members.map(({ key, name }) => [key, name]));
   const links = pairs.filter(({ ends }) => ends.includes(key));
@@ -134,6 +166,7 @@ const CorePanel = ({
           )}
         </Flex.Box>
       ))}
+      {load != null && <LoadFacts load={load} />}
       {(primitive.isNonZero(version) || primitive.isNonZero(address)) && (
         <Flex.Box y gap="medium" className={CSS.BE(B, "part")}>
           {primitive.isNonZero(version) && (

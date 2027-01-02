@@ -10,6 +10,11 @@
  */
 
 .console-cluster-topology {
+    /* Three of the series colors that the Core ships for plots. */
+    --console-cluster-disk: #96f98a;
+    --console-cluster-memory: #20a4f3;
+    --console-cluster-cpu: #dc136c;
+
     display: flex;
     flex: 1 0 93rem;
     overflow: hidden;
@@ -21,4 +26,9 @@
 
 .console-cluster-topology--narrow {
     flex-direction: column;
+}
+
+.console-cluster-topology--light {
+    --console-cluster-disk: #45a73a;
+    --console-cluster-memory: #099be9;
 }

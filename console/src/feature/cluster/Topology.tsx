@@ -14,6 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { useCombinedRefs, useNow, useResize } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Link, Synnax } from "@synnaxlabs/pluto";
 import { box, type dimensions, TimeSpan } from "@synnaxlabs/x";
 import {
@@ -68,6 +69,7 @@ export const Topology = (): ReactElement => {
   const isConnected = Core.useConnected();
   const name = CoreLink.useHereName();
   const now = useNow(CoreLink.nextMinute);
+  const isLight = Theming.use().key === Theming.SYNNAX_LIGHT.key;
   const [readings, setReadings] = useState<Record<link.Key, Reading>>({});
   const [chosen, setChosen] = useState<Target | null>(null);
   const [lit, setLit] = useState<string | null>(null);
@@ -125,7 +127,11 @@ export const Topology = (): ReactElement => {
       ref={ref}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      className={CSS.cls(CSS.B(B), isNarrow && CSS.BM(B, "narrow"))}
+      className={CSS.cls(
+        CSS.B(B),
+        isNarrow && CSS.BM(B, "narrow"),
+        isLight && CSS.BM(B, "light"),
+      )}
       style={
         {
           "--console-cluster-panel-width": `${PANEL.width}px`,

@@ -10,18 +10,19 @@
 import type { TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
+import { diskNoteOf } from "@/feature/cluster/load";
 import type { Member } from "@/feature/cluster/members";
 import { CoreLink } from "@/platform/core-link";
 import { Version } from "@/platform/version";
 
 export interface Note {
   text: string;
-  variant?: "error";
+  variant?: "warning" | "error";
 }
 
 /** The worst problem of a Core that is up, or since when one is away. */
 export const noteOf = (
-  { state, since, version, failed }: Member,
+  { state, since, version, failed, load }: Member,
   now: TimeStamp,
 ): Note => {
   if (failed.length > 0)
@@ -29,6 +30,8 @@ export const noteOf = (
       text: `${pluralize("task", failed.length, true)} failed`,
       variant: "error",
     };
+  const disk = load == null ? null : diskNoteOf(load);
+  if (disk != null) return disk;
   if (since != null) return { text: `Since ${CoreLink.formatSince(since, now)}` };
   if (state === "other_release" && version != null)
     return { text: Version.format(version) };

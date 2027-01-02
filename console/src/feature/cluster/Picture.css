@@ -41,7 +41,7 @@
     justify-content: center;
     width: var(--console-cluster-size);
     height: var(--console-cluster-size);
-    padding: 0.5rem;
+    padding: 6rem;
     font-family: var(--pluto-font-family);
     font-size: max(
         var(--pluto-p-size) * var(--console-cluster-text),
@@ -51,7 +51,7 @@
     text-align: center;
     cursor: pointer;
     background: var(--pluto-gray-l0);
-    border: 1rem solid var(--pluto-gray-l3);
+    border: none;
     border-radius: 50%;
     transform: translate(var(--console-cluster-x), var(--console-cluster-y));
 
@@ -84,6 +84,10 @@
     color: var(--pluto-gray-l9);
 }
 
+.console-cluster-picture__note--warning {
+    color: var(--pluto-warning-text);
+}
+
 .console-cluster-picture__note--error {
     color: var(--pluto-error-text);
 }
@@ -99,7 +103,8 @@
 .console-cluster-picture__core--chosen,
 .console-cluster-picture__core--chosen:hover {
     background: var(--pluto-gray-l3);
-    border-color: var(--pluto-gray-l5);
+
+    --console-cluster-track: var(--pluto-gray-l5);
 }
 
 .console-cluster-picture__link {
