@@ -236,8 +236,7 @@ class AffectedProgram(BaseModel):
     compile, after a change of a channel.
 
     Attributes:
-        record: Is the Arc, the channel that the calculation writes, or the task that
-            sends out commands.
+        record: Is the Arc, the channel that the calculation writes, or the task.
         name: Is the name of the record.
         changes: Is each change in the program of the record, in the order of its text.
     """

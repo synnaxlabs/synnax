@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -48,6 +49,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Configs config.Registry
+	// Status stores the statuses, which tell the tasks that run.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// AnyUnit holds the task types that take a channel in any unit.
+	//
+	// [OPTIONAL] - Defaults to none.
+	AnyUnit []string
 }
 
 var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
@@ -60,6 +69,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	if !other.Configs.IsZero() {
 		c.Configs = other.Configs
 	}
+	c.Status = override.Nil(c.Status, other.Status)
+	c.AnyUnit = override.Slice(c.AnyUnit, other.AnyUnit)
 	return c
 }
 
@@ -70,6 +81,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("scale", c.Scale)
 	v.Ternary("configs", c.Configs.IsZero(), "must be set")
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -154,7 +166,7 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, key, t.Project, steps)
+	sets, err := w.makeChannels(ctx, t.Project, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -203,17 +215,15 @@ func (s *Service) retrieve(
 	return t, err
 }
 
-// makeChannels creates and changes the channels that steps, the plan of the task with
-// key, name. It returns the actions that put the key of each new channel in its slot.
-// The folders that a new channel needs go in the project unit, or in the Core-wide part
-// for nil.
+// makeChannels creates and changes the channels that steps, the plan of a task, name.
+// It returns the actions that put the key of each new channel in its slot. The folders
+// that a new channel needs go in the project unit, or in the Core-wide part for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
-	key task.Key,
 	unit *project.Key,
 	steps []step,
 ) ([]task.Action, error) {
-	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy(task.ResourceID(key))
+	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy()
 	var (
 		created []channel.Channel
 		slots   []config.Slot
