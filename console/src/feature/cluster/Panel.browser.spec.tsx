@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Pair } from "@/feature/cluster/members";
 import { Panel } from "@/feature/cluster/Panel";
 import type { Target } from "@/feature/cluster/Picture";
 import { createLoad, createMember } from "@/feature/cluster/testutil";
+import { renderWithModals } from "@/platform/modals/testutil";
 
 const PAIR: Pair = {
   key: "link",
@@ -26,7 +27,7 @@ const PAIR: Pair = {
 
 const renderPanel = (chosen: Target): void => {
   const load = createLoad({ disk: undefined });
-  render(
+  renderWithModals(
     <Panel
       cluster={{
         members: [createMember("Turbine hall"), createMember("Pump room", { load })],

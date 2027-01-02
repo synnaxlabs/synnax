@@ -117,6 +117,41 @@ export const tick = (
 const countIn = ({ id, items }: Item): number =>
   items.reduce((sum, item) => sum + countIn(item), id.type === "channel" ? 1 : 0);
 
+/**
+ * Makes everything of the choices of a person who ticked each folder at the top of each
+ * Core, so that later folders follow too. What is left out inside stays left out.
+ * @param trees - What each Core holds, by its key. A choice without a tree stays.
+ */
+export const widen = (
+  trees: ReadonlyMap<string, readonly Item[]>,
+  choices: ReadonlyMap<string, Choice>,
+): ReadonlyMap<string, Choice> => {
+  let hasFolder = false;
+  for (const [core, tree] of trees) {
+    const choice = choices.get(core) ?? NOTHING;
+    if (choice.everything) continue;
+    const read = createReader(choice);
+    for (const item of tree) {
+      // Nobody sees a folder without channels, so nobody can tick it.
+      if (countIn(item) === 0) continue;
+      if (read(item) !== true) return choices;
+      hasFolder ||= item.id.type !== "channel";
+    }
+  }
+  if (!hasFolder) return choices;
+  const wide = new Map(choices);
+  trees.forEach((tree, core) => {
+    const { targets, except } = choices.get(core) ?? NOTHING;
+    const top = new Set(tree.map(({ key }) => key));
+    wide.set(core, {
+      everything: true,
+      targets: targets.filter((id) => !top.has(resource.idToString(id))),
+      except,
+    });
+  });
+  return wide;
+};
+
 /** What the chooser shows of the choices of several Cores. */
 export interface Marks {
   /** The keys of the channels that each Core with them copies. */

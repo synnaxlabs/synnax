@@ -13,6 +13,7 @@ import {
   installation,
   license,
   link,
+  replication,
   secret,
   user,
 } from "@synnaxlabs/client";
@@ -103,4 +104,16 @@ export const TOPOLOGY: Item = {
   name: "Topology",
   icon: <Icon.Topology />,
   useVisible: () => Access.useRetrieveGranted(link.TYPE_RESOURCE_ID),
+};
+
+/** The policies that say what each Core keeps a copy of. */
+export const REPLICATION: Item = {
+  key: "replication",
+  name: "Replication",
+  icon: <Icon.Sync />,
+  useVisible: () =>
+    Access.useRetrieveGranted([
+      link.TYPE_RESOURCE_ID,
+      replication.policy.TYPE_RESOURCE_ID,
+    ]),
 };

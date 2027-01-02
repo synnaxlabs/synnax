@@ -16,6 +16,7 @@ import {
   marksOf,
   NOTHING,
   tick,
+  widen,
 } from "@/feature/cluster/replication/choice";
 import { type Item, mergeTrees, type Shared } from "@/feature/cluster/replication/tree";
 
@@ -125,10 +126,6 @@ describe("tick", () => {
     });
   });
 
-  it("should not become the whole Core when every folder is ticked", () => {
-    expect(on(NOTHING, "pumps", "tanks").everything).toBe(false);
-  });
-
   it("should keep entries that nobody touched, also ones that change nothing", () => {
     const choice = on(some([id("pumps"), id("inner")]), "5");
     expect(choice).toEqual(some([id("pumps"), id("inner"), id("5")]));
@@ -161,6 +158,52 @@ describe("tick", () => {
             const choice = tick(TREE, on(start, first), [id(second)], isOn);
             expect(keysIn(choice)).toEqual([...expected].toSorted());
           }
+  });
+});
+
+describe("widen", () => {
+  const trees = new Map([
+    ["a", TREE],
+    ["b", [folder("tanks", channel("5"))]],
+  ]);
+  const widened = (a: Choice, b: Choice): Choice[] => [
+    ...widen(
+      trees,
+      new Map([
+        ["a", a],
+        ["b", b],
+      ]),
+    ).values(),
+  ];
+
+  it("should take everything when each folder of each Core is ticked", () => {
+    const all = on(NOTHING, "pumps", "tanks");
+    expect(widened(all, on(NOTHING, "tanks"))).toEqual([ALL, ALL]);
+  });
+
+  it("should keep what is left out of a ticked folder as an exception", () => {
+    const part = on(off(on(NOTHING, "pumps"), "inner"), "3", "tanks");
+    expect(widened(part, ALL)).toEqual([
+      { everything: true, targets: [id("3")], except: [id("inner")] },
+      ALL,
+    ]);
+  });
+
+  it("should keep a Core whose only folder is ticked when another Core has more", () => {
+    const tanks = on(NOTHING, "tanks");
+    expect(widened(tanks, tanks)).toEqual([tanks, tanks]);
+  });
+
+  it("should not take later channels for channels that were ticked one by one", () => {
+    const loose = new Map([["a", [channel("1"), channel("2")]]]);
+    const choices = new Map([["a", some([id("1"), id("2")])]]);
+    expect(widen(loose, choices)).toEqual(choices);
+  });
+
+  it("should not wait for a folder that has no channel to tick", () => {
+    const tree = new Map([["a", [...TREE, folder("empty")]]]);
+    const choices = new Map([["a", on(NOTHING, "pumps", "tanks")]]);
+    expect(widen(tree, choices)).toEqual(new Map([["a", ALL]]));
   });
 });
 

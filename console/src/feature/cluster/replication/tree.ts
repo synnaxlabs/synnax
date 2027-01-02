@@ -25,6 +25,15 @@ export interface Item {
 
 const ORDER = compare.by<Item, string>(({ name }) => name, compare.natural);
 
+/** @returns the item with a key, at any depth. */
+export const findItem = (items: readonly Item[], key: string): Item | undefined => {
+  for (const item of items) {
+    const found = item.key === key ? item : findItem(item.items, key);
+    if (found != null) return found;
+  }
+  return undefined;
+};
+
 /** What one Core holds: its projects, and what is in none of them. */
 export interface Contents {
   channels: readonly (Channel.Choosable &

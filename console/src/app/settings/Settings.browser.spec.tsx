@@ -70,6 +70,7 @@ describe("Settings", () => {
     const sections = ["Profile", "API keys", "Appearance", "Storage", "About"];
     const ofCore = [
       "Topology",
+      "Replication",
       "Disk space",
       "Users",
       "Secrets",
@@ -87,6 +88,7 @@ describe("Settings", () => {
     expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
     for (const name of [
       "Topology",
+      "Replication",
       "License",
       "Disk space",
       "Users",

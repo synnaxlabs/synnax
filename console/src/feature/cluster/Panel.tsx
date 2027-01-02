@@ -9,12 +9,13 @@
 
 import "@/feature/cluster/Panel.css";
 
-import type { metrics } from "@synnaxlabs/client";
+import { type metrics, replication } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Access } from "@synnaxlabs/pluto";
 import { primitive, Size, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
@@ -26,6 +27,7 @@ import {
   type Pair,
 } from "@/feature/cluster/members";
 import type { Target } from "@/feature/cluster/Picture";
+import { Replication } from "@/feature/cluster/replication";
 import { delayText } from "@/feature/cluster/step";
 import { CoreLink } from "@/platform/core-link";
 import { CSS } from "@/platform/css";
@@ -227,6 +229,45 @@ const CorePanel = ({
   );
 };
 
+interface CopiesProps {
+  ends: Member[];
+}
+
+/** Opens the dialog of a policy for each of the two ways over a link. */
+const Copies = ({ ends }: CopiesProps): ReactElement | null => {
+  const canCreate = Access.useCreateGranted(replication.policy.TYPE_RESOURCE_ID);
+  const openDialog = Replication.usePolicyDialog();
+  const [a, b] = ends;
+  if (
+    !canCreate ||
+    ends.some(({ cluster, state }) => !cluster || state !== "connected")
+  )
+    return null;
+  return (
+    <Flex.Box y gap="tiny" className={CSS.cls(CSS.BE(B, "part"), CSS.BE(B, "links"))}>
+      <Text.Text level="small" color={9}>
+        Create policy
+      </Text.Text>
+      {[
+        { from: a, to: b },
+        { from: b, to: a },
+      ].map(({ from, to }) => (
+        <Button.Button
+          key={to.key}
+          variant="text"
+          className={CSS.BE(B, "link")}
+          onClick={() => openDialog({ from: [from.cluster ?? ""], to: to.cluster })}
+        >
+          <Icon.Sync />
+          <Text.Text overflow="fade" className={CSS.BE(B, "link-name")}>
+            {`Copy ${from.name} to ${to.name}`}
+          </Text.Text>
+        </Button.Button>
+      ))}
+    </Flex.Box>
+  );
+};
+
 interface LinkPanelProps extends Pick<PanelProps, "cluster" | "onChoose"> {
   pair: Pair;
 }
@@ -236,10 +277,10 @@ const LinkPanel = ({
   cluster: { members },
   onChoose,
 }: LinkPanelProps): ReactElement => {
-  const [a, b] = ends.map((end) => members.find(({ key }) => key === end)?.name);
+  const both = ends.flatMap((end) => members.find(({ key }) => key === end) ?? []);
   return (
     <Frame
-      title={`${a} to ${b}`}
+      title={both.map(({ name }) => name).join(" to ")}
       state={message}
       isBroken={isBroken(state)}
       description={description}
@@ -250,6 +291,7 @@ const LinkPanel = ({
           <Fact name="Delay" value={delayText(delay)} variant="numeric" />
         </div>
       )}
+      {both.length === 2 && state === "connected" && <Copies ends={both} />}
     </Frame>
   );
 };

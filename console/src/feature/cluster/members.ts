@@ -67,6 +67,8 @@ const HERE = "here";
 export interface Member {
   /** The key of the link that leads to it, or `here` for this Core. */
   key: string;
+  /** The key of its cluster. Absent until this Core has reached it once. */
+  cluster?: string;
   name: string;
   state: State;
   /** What the state is, in words for a person. */
@@ -164,6 +166,7 @@ const memberOf = (l: link.Link, reading?: Reading): Member => {
   const answer = isUp(l) && !isSilent ? reading?.report : undefined;
   return {
     key: l.key,
+    cluster: l.status?.details.cluster,
     name: l.name,
     ...condition,
     ...(isSilent && {
@@ -193,7 +196,7 @@ const WORST: State[] = [
 const pairKey = (a: string, b: string): string => [a, b].sort().join("/");
 
 export interface CreateClusterParams {
-  here: Pick<Member, "name" | "version">;
+  here: Pick<Member, "cluster" | "name" | "version">;
   /** What this Core answered. */
   reading: Reading;
   /** Whether the Console reaches this Core now. */
@@ -284,8 +287,9 @@ export const createCluster = ({
   );
   if (isConnected) return { members, pairs: [...pairs.values()] };
   return {
-    members: members.map(({ key, name, version, address }) => ({
+    members: members.map(({ key, cluster, name, version, address }) => ({
       key,
+      cluster,
       name,
       version,
       address,
