@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
-	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
+	"github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -146,8 +146,9 @@ func (w *searchWalker) walkStruct(
 	w.onPath.Add(typ.QualifiedName)
 	defer w.onPath.Remove(typ.QualifiedName)
 	for _, f := range resolution.UnifiedFields(typ, w.table) {
+		selector := types.FieldSelector(typ, f, w.table)
 		if !declaresSearch(f) {
-			if err := w.walkBelow(f, naming.GetFieldName(f), steps, path); err != nil {
+			if err := w.walkBelow(f, selector, steps, path); err != nil {
 				return err
 			}
 			continue
@@ -161,7 +162,7 @@ func (w *searchWalker) walkStruct(
 		w.sites = append(w.sites, searchSite{
 			steps: append(slices.Clone(steps), refStep{
 				kind:  stepLeaf,
-				field: naming.GetFieldName(f),
+				field: selector,
 				name:  f.Name,
 			}),
 			isString:  isString,
