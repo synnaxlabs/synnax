@@ -42,6 +42,19 @@ describe("useDocumentFilter", () => {
     expect([{ project: OWN }, { project: OTHER }].map(result.current)).toEqual(accepts);
     expect(result.current({})).toBe(true);
   });
+
+  it("should accept only the records that also pass the filter of the caller", () => {
+    const { result } = renderHook(
+      () =>
+        Project.useDocumentFilter(
+          ({ name }: { name: string; project?: string }) => name !== "b",
+        ),
+      inDocument(OWN),
+    );
+    expect(result.current({ name: "a", project: OWN })).toBe(true);
+    expect(result.current({ name: "b", project: OWN })).toBe(false);
+    expect(result.current({ name: "a", project: OTHER })).toBe(false);
+  });
 });
 
 describe("useDocumentWhere", () => {

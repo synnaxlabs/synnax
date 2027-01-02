@@ -132,6 +132,7 @@ export interface VisualizationQuery {
   groups?: group.Key[];
   grouped?: boolean;
   projects?: project.Key[];
+  not?: { projects: project.Key[] };
 }
 
 /** The calls that every visualization client answers. */
@@ -187,13 +188,14 @@ export const retrieveSiblings = async (
     key: [resourceID.key],
   });
   if (source == null) return [];
-  const usable =
-    source.project == null
-      ? { global: true }
-      : { or: [{ projects: [source.project] }, { global: true }] };
+  const others = (await client.projects.retrieve({}))
+    .map(({ key }) => key)
+    .filter((key) => key !== source.project);
+  // A view in no project is global, so the usable views are those in no other project.
+  const usable = others.length === 0 ? {} : { not: { projects: others } };
   const siblings = await Promise.all(
     types.map(async (type) =>
-      (await VISUALIZATIONS[type](client).retrieve({ where: usable })).map(
+      (await VISUALIZATIONS[type](client).retrieve(usable)).map(
         ({ key, name, project }) => ({ key, name, type, project }),
       ),
     ),

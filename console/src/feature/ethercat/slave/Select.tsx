@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Project, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -50,6 +50,7 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
           />
         )}
       </Flex.Box>
+      <Project.GlobalMark record={item} />
       <Status.Indicator status={item.status} tooltipLocation="left" />
     </Select.Item>
   );
@@ -83,6 +84,7 @@ export const SelectList = ({
   master,
   ...rest
 }: SelectListProps): ReactElement => {
+  const filter = Project.useDocumentFilter();
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ethercat.slave.RetrieveRequest,
     ethercat.slave.Slave,
@@ -93,6 +95,7 @@ export const SelectList = ({
       master == null
         ? BASE_QUERY
         : { ...BASE_QUERY, where: { master: { eq: master } } },
+    filter,
     itemQuery: (key: ethercat.slave.Key) => ({ ...BASE_QUERY, key }),
   });
   return (

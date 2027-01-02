@@ -92,12 +92,13 @@ export const createTypedList = <Q, E extends TypedRecord, I>({
     resourceName = defaultResourceName,
     ...rest
   }: SelectListProps): ReactElement => {
-    const where = Project.useDocumentWhere(undefined);
+    const filter = Project.useDocumentFilter();
     const { data, getItem, subscribe, status, more, search } = Flux.useList<Q, E, I>(
       source,
       {
         name,
-        query: { ...BASE_QUERY, ...(where != null && { where }) } as Q,
+        query: BASE_QUERY as Q,
+        filter,
         itemQuery: (key: string) => ({ ...BASE_QUERY, key }) as I,
       },
     );

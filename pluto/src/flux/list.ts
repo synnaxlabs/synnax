@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,8 +66,9 @@ export interface UseListParams<Q, E extends record.Keyed<record.Key>, I = E["key
    */
   query?: Q | null;
   /**
-   * Hides the records it rejects. The list reads on past a page that it hides whole, so
-   * a filter that hides most records belongs in the query.
+   * Leaves the records it rejects out of `data`. `getItem` still reads them, so a
+   * select names a stored pick that its list does not offer. The list reads on past a
+   * page that it hides whole, so a filter that hides most records belongs in the query.
    */
   filter?: (item: E) => boolean;
   /** How many records each fetch of a page reads. */
@@ -335,7 +336,6 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     list,
     shown: shown?.window,
     retriever,
-    filter,
     itemQuery,
   });
   // A window keeps the records that a change leaves, so a reader renders again only for
@@ -355,7 +355,7 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     });
   }, [list]);
   // Readers read the values of the last commit, so a new value makes them read again.
-  useLayoutEffect(notifyReaders, [list, shown, retriever, filter, itemQuery]);
+  useLayoutEffect(notifyReaders, [list, shown, retriever, itemQuery]);
   const membersOf = (answer?: query.list.Window<E, unknown>): Map<K, E> | undefined => {
     if (answer == null) return undefined;
     let members = membersByWindow.current.get(answer);
@@ -368,15 +368,11 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   // A select with no value reads its zero key.
   const getOne = (key: K): E | undefined => {
     const latest = reads.current;
-    const keep = (record: E | undefined): E | undefined =>
-      record == null || (latest.filter != null && !latest.filter(record))
-        ? undefined
-        : record;
     const member = membersOf(latest.shown ?? latest.list?.getCached())?.get(key);
-    if (member != null) return keep(member);
+    if (member != null) return member;
     if (latest.retriever == null || primitive.isZero(key)) return undefined;
     const cached = latest.retriever.watch(latest.itemQuery(key)).getCached();
-    return keep(query.isLive(cached) ? cached : undefined);
+    return query.isLive(cached) ? cached : undefined;
   };
   const getItem = ((keys: K | K[]) => {
     if (!Array.isArray(keys)) return getOne(keys);

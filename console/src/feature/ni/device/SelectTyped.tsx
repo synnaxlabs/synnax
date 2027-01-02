@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Flux, Status } from "@synnaxlabs/pluto";
+import { Flux, Project, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -37,6 +37,7 @@ const ListItem = (props: List.ItemRenderProps<ni.device.Key>) => {
           {model}
         </Text.Text>
       </Flex.Box>
+      <Project.GlobalMark record={item} />
       <Status.Indicator status={status} tooltipLocation="left" />
     </Select.Item>
   );
@@ -74,6 +75,7 @@ export const SelectSingle = ({
   filter,
   ...rest
 }: SelectSingleProps): ReactElement => {
+  const usable = Project.useDocumentFilter(filter);
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ni.device.RetrieveRequest,
     ni.device.Device,
@@ -81,7 +83,7 @@ export const SelectSingle = ({
   >((client) => client.ni.devices, {
     name: "NI devices",
     query: rack == null ? BASE_QUERY : { ...BASE_QUERY, where: { rack: { eq: rack } } },
-    filter,
+    filter: usable,
     itemQuery: (key: ni.device.Key) => ({ ...BASE_QUERY, key }),
   });
   return (

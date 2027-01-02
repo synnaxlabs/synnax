@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,7 @@ import { udp } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Flux, Location } from "@synnaxlabs/pluto";
+import { Flux, Location, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/udp/socket/Connect";
@@ -51,6 +51,7 @@ const ListItem = (props: List.ItemRenderProps<udp.socket.Key>) => {
           className={CSS.BE("udp-socket-select", "item-location")}
         />
       </Flex.Box>
+      <Project.GlobalMark record={item} />
     </LSelect.Item>
   );
 };
@@ -66,12 +67,14 @@ const SelectList = ({
   resourceName = "device",
   ...rest
 }: Device.SelectListProps): ReactElement => {
+  const filter = Project.useDocumentFilter();
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     udp.socket.RetrieveRequest,
     udp.socket.Socket,
     udp.socket.RetrieveSingleParams
   >((client) => client.udp.sockets, {
     name: "UDP sockets",
+    filter,
     itemQuery: (key: udp.socket.Key) => ({ key }),
   });
   return (

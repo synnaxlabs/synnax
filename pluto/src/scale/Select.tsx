@@ -77,13 +77,10 @@ export const SelectSingle = ({
   rawUnit = "",
   ...rest
 }: SelectSingleProps): ReactElement => {
-  const where = Project.useDocumentWhere<scale.WhereInput>(undefined);
+  const filter = Project.useDocumentFilter();
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Synnax) => client.scales,
-    {
-      name: "scales",
-      query: { order: { field: "name" }, ...(where != null && { where }) },
-    },
+    { name: "scales", query: { order: { field: "name" } }, filter },
   );
   return (
     <RawUnitContext value={rawUnit}>

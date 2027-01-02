@@ -65,16 +65,16 @@ export const { useResult: useResultList } = Flux.createRetrieve<ListQuery, icd.I
 
 /** Lists ICDs. In a document, it leaves out those of other projects. */
 export const useList = ({
-  query,
+  filter,
   ...rest
 }: Omit<
   Flux.UseListParams<ListQuery, icd.ICD>,
   "itemQuery" | "name"
 > = {}): Flux.UseListReturn<icd.Key, icd.ICD> => {
-  const where = Project.useDocumentWhere(query?.where);
+  const usable = Project.useDocumentFilter(filter);
   return Flux.useList((client) => client.icds, {
     ...rest,
-    query: query === null ? null : { ...query, ...(where != null && { where }) },
+    filter: usable,
     name: PLURAL_RESOURCE_NAME,
   });
 };

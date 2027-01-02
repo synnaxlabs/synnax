@@ -35,14 +35,18 @@ export interface Member {
  * Returns a filter that accepts the records that the document around the caller can
  * refer to: the global ones and those of its project. With no document around, it
  * accepts every record.
+ * @param filter - A second filter that a record must also pass.
  */
-export const useDocumentFilter = (): ((record: Member) => boolean) => {
+export const useDocumentFilter = <R extends Member = Member>(
+  filter?: (record: R) => boolean,
+): ((record: R) => boolean) => {
   const document = useContext();
   return (record) =>
-    document === null || record.project == null || record.project === document;
+    (document === null || record.project == null || record.project === document) &&
+    (filter == null || filter(record));
 };
 
-/** Selects records by the project that holds them. */
+/** A where clause that can select channels by project, and the global ones. */
 export interface DocumentWhere {
   or?: DocumentWhere[];
   projects?: project.Key[];
@@ -50,11 +54,10 @@ export interface DocumentWhere {
 }
 
 /**
- * Adds to the where clause of a list what the document around the caller can refer to:
- * the global records and those of its project. With no document around, it returns the
- * clause as it is. Prefer it to {@link useDocumentFilter} for a list whose clause
- * selects by project: the Core then pages through the usable records only, and a select
- * still names a stored pick that the document can no longer refer to.
+ * Adds to the where clause of a list of channels what the document around the caller
+ * can refer to: the global channels and those of its project. With no document around,
+ * it returns the clause as it is. A Core holds many channels, so the Core reads only
+ * the usable ones. A shorter list takes {@link useDocumentFilter}.
  */
 export const useDocumentWhere = <W extends { and?: W[] }>(
   where: W | undefined,

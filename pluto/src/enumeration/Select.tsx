@@ -92,16 +92,13 @@ export const SelectSingle = ({
   query,
   ...rest
 }: SelectSingleProps): ReactElement => {
-  const where = Project.useDocumentWhere(query?.where);
+  const usable = Project.useDocumentFilter(filter);
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Synnax) => client.enumerations,
     {
       name: "enumerations",
-      query:
-        query === null
-          ? null
-          : { order: { field: "name" }, ...query, ...(where != null && { where }) },
-      filter,
+      query: query === null ? null : { order: { field: "name" }, ...query },
+      filter: usable,
     },
   );
   const hasMenu = useHasOptionMenu();

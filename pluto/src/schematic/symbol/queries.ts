@@ -98,19 +98,18 @@ export type ListQuery = schematic.symbol.RetrieveMultipleParams;
  */
 export const useList = ({
   query,
+  filter,
   ...rest
 }: Omit<
   Flux.UseListParams<ListQuery, schematic.symbol.Symbol>,
   "name"
 > = {}): Flux.UseListReturn<schematic.symbol.Key, schematic.symbol.Symbol> => {
-  const where = Project.useDocumentWhere(query?.where);
+  const usable = Project.useDocumentFilter(filter);
   return Flux.useList((client) => client.schematics.symbols, {
     ...rest,
     name: "symbols",
-    query:
-      query === null
-        ? null
-        : { order: { field: "name" }, ...query, ...(where != null && { where }) },
+    query: query === null ? null : { order: { field: "name" }, ...query },
+    filter: usable,
   });
 };
 
