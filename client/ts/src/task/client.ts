@@ -778,21 +778,26 @@ export class Client extends query.Retriever<
     const createReq = createReqZ(schemas);
     const createRes = createResZ(schemas);
     const keys = tasks.flatMap(({ key }) => (key == null ? [] : [key]));
-    const sugared = await this.dispatcher.create(
-      keys,
-      async (dispatchKey) => {
-        const res = await this.cfg.unary.send(
-          "/task/create",
-          { tasks, dispatchKey, renameIfTaken },
-          createReq,
-          createRes,
-        );
-        return this.sugar<S>(res.tasks as Payload<S>[], schemas);
-      },
-      (created) => created,
-    );
-    for (const { status } of sugared)
-      if (status != null) this.cfg.statuses.store.set(status);
+    const { store: statuses } = this.cfg.statuses;
+    // A status streamed during the request is newer than the reply.
+    const sugared = await statuses.track(async (since) => {
+      const created = await this.dispatcher.create(
+        keys,
+        async (dispatchKey) => {
+          const res = await this.cfg.unary.send(
+            "/task/create",
+            { tasks, dispatchKey, renameIfTaken },
+            createReq,
+            createRes,
+          );
+          return this.sugar<S>(res.tasks as Payload<S>[], schemas);
+        },
+        (created) => created,
+      );
+      for (const { status } of created)
+        if (status != null) statuses.ingest(status, { since });
+      return created;
+    });
     return isSingle ? sugared[0] : sugared;
   }
 

@@ -1528,7 +1528,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Creates the docs, as {@link create} sends a create. The store holds the docs before
-   * the send and drops them when it fails, then holds the docs that the Core returns.
+   * the send and drops them when it fails, then holds the docs that the Core returns,
+   * unless the change stream gave it the same docs or later ones.
    * @param send - Sends the create with the dispatch key, and returns the created docs.
    * @param rollbacks - Undo other changes made for the create when the send fails.
    * @returns the docs that the Core returns.
