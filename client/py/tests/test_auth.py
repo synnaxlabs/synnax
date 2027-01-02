@@ -1024,6 +1024,28 @@ class TestPasswords:
         with pytest.raises(sy.AuthError):
             log_in(new_username, "the-old-password")
 
+    def test_reset_credentials(
+        self,
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should replace the password, delete the API key, and end the session of
+        another user.
+        """
+        username = str(uuid4())
+        user = create_user(fresh_client, username, "the-old-password", empty_role.key)
+        subject = sy.user.resource_id(user.key)
+        fresh_client.auth.api_keys.create("script", subject=subject)
+        client = log_in(username, "the-old-password")
+        fresh_client.auth.reset_credentials(user.key, "the-new-password")
+        assert fresh_client.auth.api_keys.retrieve([subject]) == []
+        assert fresh_client.auth.sessions.retrieve([subject]) == []
+        with pytest.raises(sy.AuthError):
+            client.auth.renew()
+        with pytest.raises(sy.AuthError):
+            log_in(username, "the-old-password")
+        log_in(username, "the-new-password").close()
+
     def test_set_own(
         self,
         fresh_client: sy.Synnax,

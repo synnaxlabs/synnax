@@ -20,6 +20,7 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  NotFoundError,
   PasswordChangedError,
   SessionEndedError,
   SessionRevokedError,
@@ -382,6 +383,42 @@ describe("auth", () => {
           password: "x",
         }),
       ).rejects.toThrow(InvalidCredentialsError);
+    });
+  });
+
+  describe("resetCredentials", () => {
+    it("should replace every credential of another user", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const { user: u, username, password } = await createTestUser(client, { role });
+      const subject = user.resourceID(u.key);
+      const { token } = await client.auth.apiKeys.create({ subject, name: "script" });
+      await createTestAuthClient({ apiKey: token }).sessions.retrieve();
+      await client.auth.resetCredentials({ user: u.key, password: "the-new-password" });
+      expect(await client.auth.apiKeys.retrieve([subject])).toEqual([]);
+      expect(await client.auth.sessions.retrieve([subject])).toEqual([]);
+      for (const old of [{ apiKey: token }, { credentials: { username, password } }])
+        await expect(createTestAuthClient(old).sessions.retrieve()).rejects.toThrow(
+          InvalidCredentialsError,
+        );
+      await createTestAuthClient({
+        credentials: { username, password: "the-new-password" },
+      }).sessions.retrieve();
+    });
+
+    it("should throw for a user that does not exist", async () => {
+      await expect(
+        createTestClient().auth.resetCredentials({ user: uuid.create() }),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should refuse a short password before it sends the request", async () => {
+      await expect(
+        createTestClient().auth.resetCredentials({
+          user: uuid.create(),
+          password: "short",
+        }),
+      ).rejects.toThrow("Password must be at least 15 characters long");
     });
   });
 

@@ -192,6 +192,47 @@ when you type it exactly.
 A new password ends every session that the old password opened. To reset a forgotten
 password, an Owner sets a new one.
 
+### Reset all credentials
+
+Use this when a credential of a user leaks or a computer of theirs is lost.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. In the **Sign-in** dialog of the user, under **Reset sign-in**, enter the **Password
+   after the reset**. A user with no password needs none.
+2. Click **Reset sign-in**, then click **Reset** to confirm.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+client.auth.reset_credentials(jane.key, "a-new-long-password")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.auth.resetCredentials({ user: jane.key, password: "a-new-long-password" });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The Core sets the new password, deletes the user's API keys, provider links, and invite,
+and ends every session. For a user with no password, leave out the password. A script or
+a Driver that uses one of the keys stops until you give it a new one. You cannot reset
+yourself.
+
+An account that the reset unlinked cannot log in until you create an
+[invite](#invite-a-user) for the user, or the user logs in with the new password and
+links it again.
+
 ### Password rules
 
 A password must have at least 15 and at most 256 characters. It can hold any characters,

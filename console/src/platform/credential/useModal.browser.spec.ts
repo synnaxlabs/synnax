@@ -180,6 +180,98 @@ describe("useModal", () => {
     expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(0);
   });
 
+  it("should reset every credential of another user after confirming", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const username = uniqueName("user");
+    const { user: subject } = await createTestUser(client, { role, username });
+    const id = user.resourceID(subject.key);
+    const name = uniqueName("key");
+    await client.auth.apiKeys.create({ subject: id, name });
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText(name);
+    await type("Password after the reset", "the-password-after");
+    fireEvent.click(findButton("Reset sign-in"));
+    await screen.findByText("Reset the sign-in of this user?");
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
+    fireEvent.click(findButton("Reset"));
+    await screen.findByText("Successfully reset sign-in");
+    await screen.findByText("No API keys");
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(0);
+    await expectPassword(username, "the-password-after");
+  });
+
+  it("should ask for a password once the user got one", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    await waitFor(() => findButton("Reset sign-in"));
+    expect(screen.queryByLabelText(/^Password after the reset/)).toBeNull();
+    const username = uniqueName("user");
+    await client.auth.passwords.create({
+      subject: id,
+      username,
+      password: TEST_USER_PASSWORD,
+    });
+    fireEvent.click(findButton("Reset sign-in"));
+    await screen.findByText("Reset the sign-in of this user?");
+    fireEvent.click(findButton("Reset"));
+    await type("Password after the reset", "the-password-after");
+    await expectPassword(username, TEST_USER_PASSWORD);
+  });
+
+  it("should reset a user with no password", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    const name = uniqueName("key");
+    await client.auth.apiKeys.create({ subject: id, name });
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText(name);
+    await waitFor(() => findButton("Reset sign-in"));
+    expect(screen.queryByLabelText(/^Password after the reset/)).toBeNull();
+    fireEvent.click(findButton("Reset sign-in"));
+    await screen.findByText("Reset the sign-in of this user?");
+    fireEvent.click(findButton("Reset"));
+    await screen.findByText("Successfully reset sign-in");
+    await screen.findByText("No API keys");
+    expect(await client.auth.passwords.retrieve({ subjects: [id] })).toHaveLength(0);
+    // a second reset removes the message of the first one before the confirm
+    fireEvent.click(findButton("Reset sign-in"));
+    await screen.findByText("Reset the sign-in of this user?");
+    expect(screen.queryByText("Successfully reset sign-in")).toBeNull();
+  });
+
+  it("should offer no reset to a caller who may not delete the user", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    const caller = await createTestClientWithGrants(client, {
+      retrieve: [id],
+      update: [id],
+    });
+    await openModal(Credential.useModal, { client: caller, params: { subject: id } });
+    // the username shows once the password and the caller's permissions load
+    await screen.findByLabelText(/^Username/);
+    await expectAlways(() => expect(screen.queryByText("Reset sign-in")).toBeNull());
+  });
+
+  it("should not offer a reset of the logged-in user", async () => {
+    const client = createTestClient();
+    await client.auth.sessions.retrieve();
+    const { subject } = client.auth;
+    if (subject == null) throw new Error("not logged in");
+    await openModal(Credential.useModal, { client, params: { subject } });
+    // the username shows once the password and the caller's permissions load
+    await screen.findByLabelText(/^Username/);
+    await expectAlways(() => expect(screen.queryByText("Reset sign-in")).toBeNull());
+  });
+
   it("should expire a new key in 90 days unless the user picks another", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
@@ -709,7 +801,10 @@ describe("useModal", () => {
       params: { subject: user.resourceID(subject.key) },
     });
     const disabled = () => findButton("Set password").getAttribute("aria-disabled");
-    await screen.findByText("Use 15 to 256 characters");
+    // The new password and the password after a reset each state the limits.
+    await waitFor(() =>
+      expect(screen.getAllByText("Use 15 to 256 characters")).toHaveLength(2),
+    );
     await type("New password", "a".repeat(14));
     expect(
       await screen.findByText("Password must be at least 15 characters long"),

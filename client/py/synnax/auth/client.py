@@ -90,7 +90,13 @@ class _APIKeyRotateResponse(SensitiveModel):
     key: apikey.APIKey
 
 
+class _ResetCredentialsRequest(SensitiveModel):
+    user: UUID
+    password: str = Field("", repr=False)
+
+
 _METHODS_ENDPOINT = "/auth/methods"
+_RESET_CREDENTIALS_ENDPOINT = "/auth/credentials/reset"
 _SESSION_CREATE_ENDPOINT = "/auth/session/create"
 _SESSION_RENEW_ENDPOINT = "/auth/session/renew"
 _API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
@@ -215,6 +221,25 @@ class Client:
         self.session = res.session
         self.user = res.user
         return res.session
+
+    def reset_credentials(self, user: UUID, password: str = "") -> None:
+        """Gives another user a new password, deletes their API keys, provider links,
+        and invites, and ends every session they have.
+
+        :param user: The key of the user.
+        :param password: The new password, with 15 to 256 characters. Leave it out for
+            a user that has none.
+        :raises AccessDenied: if the caller may not update and delete the user.
+        :raises NotFoundError: if the user does not exist.
+        :raises ValidationError: if the user is the caller, if the password is missing
+            for a user that has one or given for a user that has none, or if it breaks
+            the password rules.
+        """
+        self.client.send(
+            _RESET_CREDENTIALS_ENDPOINT,
+            _ResetCredentialsRequest(user=user, password=password),
+            Empty,
+        )
 
     def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
         """Gives the API key that the client logged in with a new secret. The session

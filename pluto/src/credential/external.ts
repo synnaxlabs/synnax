@@ -11,4 +11,5 @@ export { APIKey } from "@/credential/apikey";
 export { Logins } from "@/credential/logins";
 export { OIDC } from "@/credential/oidc";
 export { Password } from "@/credential/password";
+export * from "@/credential/queries";
 export { Session } from "@/credential/session";
