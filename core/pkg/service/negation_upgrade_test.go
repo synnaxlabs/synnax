@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,6 +74,39 @@ var _ = Describe("Unsigned negation upgrade", func() {
 		})
 
 		It("Should rewrite its negation in an imported file", func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			store(ctx, n)
+			storeModule(ctx, n, module)
+			l := MustOpenContext(layer.Open(ctx, n))
+			key := importArcText(ctx, n, l, "arc", "negation", importer)
+			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+		})
+	})
+
+	Describe("An Arc and a module that also need a cast", func() {
+		const (
+			module   = "export func wait(x u32 hz) u32 ms { return -u32 ms(x) }"
+			importer = "import m\nfunc f(r u32 hz) i64 { " +
+				"return i64(i64 hz(-m.wait(r))) }"
+			expected = "import m\nfunc f(r u32 hz) i64 { " +
+				"return i64(i64 hz(i64((0 - m.wait(r))))) }"
+		)
+
+		It("Should rewrite both in a stored Arc", func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			store(ctx, n)
+			stored := storeModule(ctx, n, module)
+			arcs := storeArcs(ctx, n, []string{importer}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, stored)).To(Equal(
+				"export func wait(x u32 hz) u32 ms { return (0 - u32 ms(u32(x))) }",
+			))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(expected))
+			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+		})
+
+		It("Should rewrite both in an imported file", func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			store(ctx, n)
 			storeModule(ctx, n, module)

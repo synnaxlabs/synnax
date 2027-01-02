@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
@@ -219,3 +220,11 @@ func migrateReadBinding(old v0.ReadBinding, _ int) ReadBinding {
 	}
 	return b
 }
+
+// NameMigration corrects the name of each stored ICD that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"ICD",
+	func(i *ICD) string { return i.Name },
+	func(i *ICD, name string) { i.Name = name },
+)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1162,6 +1162,31 @@ var _ = Describe("Expressions", func() {
 		)
 	})
 
+	DescribeTable("Should give a caller the channel that it passes to a chan parameter",
+		func(specCtx SpecContext, arg string) {
+			ast := MustSucceed(parser.Parse(`
+			func write(x f32, c chan f32) {
+				c = x
+			}
+			func f() {
+				write(1.0, ` + arg + `)
+			}`))
+			ctx := context.NewRoot(specCtx, ast, NewRoot(nil, symbol.Symbol{
+				Name: "ch",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   10,
+			}))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+			Expect(fn.Channels.Write).To(Equal(map[uint32]string{10: "ch"}))
+		},
+		Entry("a name", "ch"),
+		Entry("a name in parentheses", "(ch)"),
+		Entry("a name in two parentheses", "((ch))"),
+	)
+
 	Describe("Optional Parameter Function Calls", func() {
 		DescribeTable("valid optional parameter calls",
 			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
@@ -1384,6 +1409,44 @@ var _ = Describe("Expressions", func() {
 			Entry("string", "s", "str"),
 			Entry("slice start", "f:2", "f64"),
 			Entry("slice end", "0:g", "f32"),
+		)
+
+		DescribeTable(
+			"Should reject an index or a slice of a value that is not a series",
+			func(ctx SpecContext, value, message string) {
+				samples := symbol.Symbol{
+					Name: "samples",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.Series(types.F64())),
+					ID:   1,
+				}
+				expectFailure(ctx, fmt.Sprintf(`
+				import math
+				func one() f64 {
+					return 1.0
+				}
+				func testFunc() {
+					f f64 := 1.0
+					s str := "a"
+					arr series i32 := [1, 2, 3]
+					x := %s
+				}
+			`, value), []symbol.Symbol{samples}, message)
+			},
+			Entry("a number", "f[0]", "cannot index f64, only a series"),
+			Entry("a string", "s[0]", "cannot index str, only a series"),
+			Entry("a call", "one()[0]", "cannot index f64, only a series"),
+			Entry("a slice of a number", "f[0:1]", "cannot slice f64, only a series"),
+			Entry("an element", "arr[0][0]", "cannot index i32, only a series"),
+			Entry("an integer literal", "1[0]", "cannot index i64, only a series"),
+			Entry("a float literal", "2.5[0:1]", "cannot slice f64, only a series"),
+			Entry("a sum of literals", "(1 + 2)[0]", "cannot index i64, only a series"),
+			Entry("a constant", "math.inf[0]", "cannot index f64, only a series"),
+			Entry(
+				"an element of a channel",
+				"samples[0][0]",
+				"cannot index f64, only a series",
+			),
 		)
 
 		It("Should reject index with undefined variable", func(ctx SpecContext) {
@@ -1898,7 +1961,7 @@ var _ = Describe("Expressions", func() {
 			`))
 			aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(nil))
 			analyzer.AnalyzeProgram(aCtx)
-			Expect(*aCtx.Diagnostics).To(BeEmpty(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("rejected boolean conversions",

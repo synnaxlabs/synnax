@@ -26,10 +26,7 @@ PendingDrop = v2.PendingDrop
 
 RetiredClock = v2.RetiredClock
 
-UnitKey uint16 {
-    @doc value "is the number of a unit in the units of its channel."
-    @key
-}
+UnitKey = v2.UnitKey
 
 UnitUse struct {
     channel Key     {
@@ -92,6 +89,7 @@ Channel struct {
         clients should use APIChannel instead.
     """
     @go entry
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "channel"

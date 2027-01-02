@@ -62,14 +62,14 @@ const runFile = (path: string): { checks: number; failures: string[] } => {
   let stack = textmate.INITIAL;
   let tokens: textmate.IToken[] = [];
   let source = 0;
-  lines.forEach((line, i) => {
+  for (const [i, line] of lines.entries()) {
     if (UNSUPPORTED.test(line))
       throw new Error(`${name}:${i + 1}: <- is not supported`);
     const assertion = ASSERTION.exec(line);
     if (assertion == null) {
       ({ tokens, ruleStack: stack } = grammar.tokenizeLine(line, stack));
       source = i;
-      return;
+      continue;
     }
     const [, prefix, carets, rest] = assertion;
     const [want, exclude = ""] = rest.split(" - ");
@@ -98,7 +98,7 @@ const runFile = (path: string): { checks: number; failures: string[] } => {
       failures.push(msg);
     }
     if (covered === 0) failures.push(`${at}: no tokens under the carets`);
-  });
+  }
   return { checks, failures };
 };
 

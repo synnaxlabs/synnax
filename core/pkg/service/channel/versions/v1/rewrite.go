@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -195,6 +195,8 @@ type Result struct {
 	// parse or bind, they are each bare identifier and quoted name that holds the old
 	// name of a renamed channel.
 	References []Reference
+	// Casts are the casts that the upgrade warns about (Casts), in order.
+	Casts []Cast
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -904,6 +906,8 @@ type parsed struct {
 	diag *diagnostics.Diagnostics
 	// negations returns each '-' on a value of an unsigned type. Call it after analyze.
 	negations func() []expression.Negation
+	// casts returns each cast. Call it after analyze.
+	casts func() []expression.Cast
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -932,6 +936,8 @@ type Analysis struct {
 	Diagnostics *diagnostics.Diagnostics
 	// Negations is each '-' on a value of an unsigned type.
 	Negations []expression.Negation
+	// Casts is each cast of the text.
+	Casts []expression.Cast
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -953,6 +959,7 @@ func (w Rewriter) Analyze(
 		Shift:       p.shift,
 		Diagnostics: p.diag,
 		Negations:   p.negations(),
+		Casts:       p.casts(),
 	}, true, nil
 }
 
@@ -997,6 +1004,9 @@ func (w Rewriter) parse(
 				negations: func() []expression.Negation {
 					return expression.UnsignedNegations(aCtx)
 				},
+				casts: func() []expression.Cast {
+					return expression.Casts(aCtx)
+				},
 			}, true, nil
 		}
 	case FormBody:
@@ -1018,6 +1028,9 @@ func (w Rewriter) parse(
 				diag: aCtx.Diagnostics,
 				negations: func() []expression.Negation {
 					return expression.UnsignedNegations(aCtx)
+				},
+				casts: func() []expression.Cast {
+					return expression.Casts(aCtx)
 				},
 			}, true, nil
 		}
@@ -1077,6 +1090,9 @@ func (w Rewriter) parseBody(
 		negations: func() []expression.Negation {
 			return expression.UnsignedNegations(aCtx)
 		},
+		casts: func() []expression.Cast {
+			return expression.Casts(aCtx)
+		},
 	}, true, nil
 }
 
@@ -1122,8 +1138,9 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// TextSites returns each kept reference of res, and each with a Dash, as a text site of
-// holder. function names the graph function that holds the text, or is empty for none.
+// TextSites returns each kept reference of res, each with a Dash, and each of its
+// Casts as a text site of holder. function names the graph function that holds the
+// text, or is empty for none.
 func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 	var sites []TextSite
 	for _, r := range res.References {
@@ -1141,6 +1158,15 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 			// A bound reference that is not captured is kept because another one is.
 			BesideCapture: r.Bound && !r.Captured,
 			Dash:          r.Dash,
+		})
+	}
+	for _, c := range res.Casts {
+		sites = append(sites, TextSite{
+			Holder:   holder,
+			Function: function,
+			Line:     c.Line,
+			Column:   c.Column,
+			Cast:     &c,
 		})
 	}
 	return sites

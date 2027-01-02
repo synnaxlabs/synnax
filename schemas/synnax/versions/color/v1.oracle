@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/color/v2"
 import "schemas/x/versions/handle/v0"
 
@@ -21,11 +22,16 @@ Named struct extends v0.Named {
             names the color in files, links, and scripts. It is unique in its folder.
         """
     }
-    name
+    name    resource.Name {
+        @doc value           "is the name of the color."
+        @validate min_length 1
+    }
     group
     project project.Key?  {
         @doc value "is the project that holds the color. Absent when global."
     }
+
+    @go imex
 }
 
 Ref = v0.Ref

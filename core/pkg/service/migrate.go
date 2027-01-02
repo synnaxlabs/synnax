@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -228,13 +228,54 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
+// newCastMigration returns the migration that rewrites each cast in an Arc that Arc now
+// reads in another way, so that it keeps its v0.62 value (channelv1.Casts). It runs
+// after dashedArcMigration, so each '-' is an operator, and before every pass that
+// needs the text of an Arc to compile.
+func newCastMigration(service *arc.Service) gorp.Migration {
+	return newStoredMigration(
+		"v63_casts",
+		service,
+		func(
+			renames *channelv1.Renames,
+			ambient []*symbol.Symbol,
+			source channelv1.ModuleSource,
+		) channelv1.TextRewriter {
+			return channelv1.NewStoredCasts(renames, ambient, source)
+		},
+	)
+}
+
 // newNegationMigration returns the migration that writes each '-' on a value of an
 // unsigned type in an Arc as a subtraction from 0 (channelv1.Negations). It runs after
-// dashedArcMigration, so each '-' is an operator, and before every pass that needs the
-// text of an Arc to compile.
+// newCastMigration, and before every pass that needs the text of an Arc to compile.
 func newNegationMigration(service *arc.Service) gorp.Migration {
-	return migrate.New(
+	return newStoredMigration(
 		"v63_unsigned_negations",
+		service,
+		func(
+			renames *channelv1.Renames,
+			ambient []*symbol.Symbol,
+			source channelv1.ModuleSource,
+		) channelv1.TextRewriter {
+			return channelv1.NewStoredNegations(renames, ambient, source)
+		},
+	)
+}
+
+// newStoredMigration returns the migration name, which rewrites each Arc with the
+// rewriter of newRewriter. That rewriter reads the modules that service stores.
+func newStoredMigration(
+	name string,
+	service *arc.Service,
+	newRewriter func(
+		*channelv1.Renames,
+		[]*symbol.Symbol,
+		channelv1.ModuleSource,
+	) channelv1.TextRewriter,
+) gorp.Migration {
+	return migrate.New(
+		name,
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			channels, err := storedChannels(ctx, tx)
 			if err != nil {
@@ -248,9 +289,7 @@ func newNegationMigration(service *arc.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			w := channelv1.NewStoredNegations(
-				renames, storedArcSymbols(), service.StoredModules(tx),
-			)
+			w := newRewriter(renames, storedArcSymbols(), service.StoredModules(tx))
 			return rewriteArcs(ctx, tx, w, arcs)
 		},
 	)
@@ -563,8 +602,8 @@ func reportRenames(
 
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
-// name needs, and for each name with a '-' that has a second reading
-// (channelv1.StagedTextSites).
+// name needs, for each name with a '-' that has a second reading, and for each cast
+// that channelv1.Casts warns about (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,

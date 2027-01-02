@@ -20,15 +20,21 @@ import { Command } from "@/vis/command";
 
 interface RenderProps
   extends
-    Pick<Command.NumberFieldProps, "fillColor" | "value" | "onSend">,
+    Pick<Command.NumberFieldProps, "fillColor" | "draft" | "onSend" | "waiting">,
     Partial<
       Pick<
         schematic.SetpointNodeConfig,
-        "orientation" | "units" | "size" | "disabled" | "onClickDelay" | "inlineSize"
+        | "orientation"
+        | "units"
+        | "step"
+        | "size"
+        | "disabled"
+        | "onClickDelay"
+        | "inlineSize"
       >
     > {
   className?: string;
-  /** readback renders under the field and shows the value the device holds. */
+  /** readback stacks under the field and shows the value that the device reports. */
   readback?: ReactNode;
 }
 

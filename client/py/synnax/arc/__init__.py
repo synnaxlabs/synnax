@@ -13,6 +13,7 @@ from synnax.arc.actions_gen import (
     AddEdgePayload,
     CreatePayload,
     DeleteCharPayload,
+    FollowUnitPayload,
     ForgetCharsPayload,
     InsertCharPayload,
     InsertPayload,
@@ -29,6 +30,7 @@ from synnax.arc.actions_gen import (
     add_edge,
     create,
     delete_char,
+    follow_unit,
     forget_chars,
     insert,
     insert_char,
@@ -43,7 +45,14 @@ from synnax.arc.actions_gen import (
     set_node_inputs,
     set_node_position,
 )
-from synnax.arc.client import Arc, Automation, Client, Module, UnitChanges
+from synnax.arc.client import (
+    AffectedPrograms,
+    Arc,
+    Automation,
+    Client,
+    Module,
+    UnitMove,
+)
 from synnax.arc.graph import Edge as GraphEdge, Graph, Node as GraphNode
 from synnax.arc.ir import Edge, Handle
 from synnax.arc.task import Task, TaskConfig
@@ -70,6 +79,7 @@ __all__ = [
     "TYPE_RESOURCE_ID",
     "Action",
     "AddEdgePayload",
+    "AffectedPrograms",
     "Arc",
     "Automation",
     "Change",
@@ -79,6 +89,7 @@ __all__ = [
     "Cursor",
     "DeleteCharPayload",
     "Edge",
+    "FollowUnitPayload",
     "ForgetCharsPayload",
     "Graph",
     "GraphEdge",
@@ -108,7 +119,7 @@ __all__ = [
     "TaskConfig",
     "Text",
     "TextSource",
-    "UnitChanges",
+    "UnitMove",
     "Where",
     "WhereInput",
     "add_edge",
@@ -116,6 +127,7 @@ __all__ = [
     "create",
     "delete_char",
     "folder",
+    "follow_unit",
     "forget_chars",
     "graph",
     "insert",

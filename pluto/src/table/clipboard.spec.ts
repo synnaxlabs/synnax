@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -900,6 +900,23 @@ describe("table clipboard", () => {
     await waitFor(() => expect(width()).toBe(60));
     await paste("bar");
     expect(width()).toBe(60);
+  });
+
+  it("widens a column too narrow for what a setpoint gets", async () => {
+    const result = await renderClipboard(["b"]);
+    const expectWidth = async (fields: object): Promise<void> => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", ...fields });
+      const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() =>
+        expect(result.current.retrieve?.columns[1].size).toBe(
+          Table.Cell.minWidthOf(config),
+        ),
+      );
+    };
+    await expectWidth({});
+    await expectWidth({ step: 10 });
+    await expectWidth({ step: 10, level: "h2" });
   });
 
   describe("a paste of text", () => {

@@ -51,18 +51,6 @@ describe("ports", () => {
     });
   });
 
-  describe("formatBank", () => {
-    it.each([
-      [[4], "FIO4"],
-      [[4, 5], "FIO4–5"],
-      [[0, 1, 2, 3], "FIO0–3"],
-      [[1, 4, 5, 6, 9], "FIO1, 4–6, 9"],
-      [[9, 1, 0], "FIO0–1, 9"],
-    ])("should shorten the numbers %j", (numbers, expected) => {
-      expect(Device.formatBank({ prefix: "FIO", numbers })).toBe(expected);
-    });
-  });
-
   describe("readUsedPorts", () => {
     const schema = z.object({ channels: z.object({ port: z.string() }).array() });
     const readers = {

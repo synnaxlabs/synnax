@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, MultiSeries } from "@synnaxlabs/x";
+import { SyntheticCore } from "@synnaxlabs/client/testutil";
+import {
+  bounds,
+  MultiSeries,
+  Rate,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -15,11 +23,29 @@ import { control } from "@/telem/control/aether";
 
 const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 const CHANNEL_TEXT_TYPE = telem.streamChannelStringValue({ channel: 0 }).type;
+const CHANNEL_SAMPLE_TYPE = telem.streamChannelSample({ channel: 0 }).type;
 const CHANNEL_POINTS_TYPE = telem.channelPoints({
   channel: 0,
   window: { variant: "dynamic" },
   aggregation: "average",
 }).type;
+
+/** @returns a factory that reads value, a float32 in unit, on each channel. */
+export const createFloat32Factory = (value: number, unit: string): telem.Factory => {
+  const now = TimeStamp.now();
+  const start = now.sub(TimeSpan.SECOND);
+  const core = new SyntheticCore({ rate: Rate.hz(10), start, now });
+  const [{ key: channel }] = core.data;
+  core.setUnit(channel, unit);
+  const [newest] = core.readLatest([channel], 1).get(channel).series;
+  core.rewrite(channel, TimeRange.MAX, value - Number(newest.at(-1)));
+  const remote = telemTest.createRemoteFactory(core);
+  return {
+    type: remote.type,
+    create: ({ props, ...spec }, options) =>
+      remote.create({ ...spec, props: { ...props, channel } }, options),
+  };
+};
 
 // A reader of a channel hears of the sample that the channel already has soon after it
 // subscribes.
@@ -50,7 +76,8 @@ export const createChannels = (
         sinks.set(channel, sink);
         return sink;
       }
-      if (spec.type === CHANNEL_TEXT_TYPE) {
+      const isSample = spec.type === CHANNEL_SAMPLE_TYPE;
+      if (spec.type === CHANNEL_TEXT_TYPE || (isSample && channel in texts)) {
         const source =
           textSources.get(channel) ?? telemTest.source(texts[channel] ?? "");
         textSources.set(channel, source);
@@ -62,7 +89,7 @@ export const createChannels = (
           bounds.construct(0, 0),
           new MultiSeries([]),
         ]);
-      if (spec.type !== CHANNEL_VALUE_TYPE) return null;
+      if (spec.type !== CHANNEL_VALUE_TYPE && !isSample) return null;
       const source = sources.get(channel) ?? telemTest.source(values[channel] ?? NaN);
       sources.set(channel, source);
       arrive(source, values[channel]);

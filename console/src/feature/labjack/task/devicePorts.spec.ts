@@ -36,17 +36,23 @@ const portsOf = (...args: Parameters<typeof Task.devicePorts>): Device.Ports => 
 };
 
 const freeOf = (...args: Parameters<typeof Task.devicePorts>): string[] =>
-  Device.freePorts(portsOf(...args)).map(Device.formatBank);
+  Device.freePorts(portsOf(...args)).flatMap(({ prefix, numbers }) =>
+    numbers.map((n) => `${prefix}${n}`),
+  );
+
+/** The names of the ports on a prefix from one number to another. */
+const span = (prefix: string, from: number, to: number): string[] =>
+  Array.from({ length: to - from + 1 }, (_, i) => `${prefix}${from + i}`);
 
 describe("devicePorts", () => {
   it("should list every port of a device that no task uses", () => {
     expect(freeOf(T7, [])).toEqual([
-      "AIN0–13",
-      "DAC0–1",
-      "FIO0–7",
-      "EIO0–7",
-      "CIO0–3",
-      "MIO0–2",
+      ...span("AIN", 0, 13),
+      ...span("DAC", 0, 1),
+      ...span("FIO", 0, 7),
+      ...span("EIO", 0, 7),
+      ...span("CIO", 0, 3),
+      ...span("MIO", 0, 2),
     ]);
     expect(Device.countPorts(portsOf(T7, []))).toEqual({ used: 0, total: 39 });
   });
@@ -67,7 +73,9 @@ describe("devicePorts", () => {
     ];
     const ports = portsOf(T4, tasks);
     expect(Device.countPorts(ports)).toEqual({ used: 1, total: 22 });
-    expect(freeOf(T4, tasks)).toContain("FIO5–7");
+    expect(freeOf(T4, tasks).filter((name) => name.startsWith("FIO"))).toEqual(
+      span("FIO", 5, 7),
+    );
   });
 
   it("should count the port that a differential input reads against", () => {
@@ -77,9 +85,12 @@ describe("devicePorts", () => {
 
   it("should count the port of a thermocouple's reference temperature", () => {
     const thermocouple = { type: "thermocouple", port: "AIN2" };
-    expect(
-      freeOf(T7, [read({ ...thermocouple, cjcSource: "AIN5" })]).slice(0, 1),
-    ).toEqual(["AIN0–1, 3–4, 6–13"]);
+    const free = freeOf(T7, [read({ ...thermocouple, cjcSource: "AIN5" })]);
+    expect(free.filter((name) => name.startsWith("AIN"))).toEqual([
+      ...span("AIN", 0, 1),
+      ...span("AIN", 3, 4),
+      ...span("AIN", 6, 13),
+    ]);
     expect(
       Device.countPorts(
         portsOf(T7, [read({ ...thermocouple, cjcSource: Task.DEVICE_CJC_SOURCE })]),

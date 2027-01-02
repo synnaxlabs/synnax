@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,11 +19,16 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -45,20 +50,33 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps an input that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
-// Format implements imex.Importer. An import makes a new Arc only: a text is a document
-// that open editors share, so a write of a whole new text would cut them off.
-func (*Service) Format(string) imex.Format {
-	return imex.Format{
-		Type:    resource.TypeArc,
-		Version: versions.Latest,
-		Links:   versions.Links,
+// Format implements imex.Importer.
+func (*Service) Format(typ string) imex.Format {
+	f := imex.Format{
+		Type:       resource.TypeArc,
+		Version:    versions.Latest,
+		Definition: versions.DefinitionOf(typ),
+		Absent: []string{
+			"folder", "reads", "writes", channelversions.UnitsField,
+		},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
+		Text:  textFile,
 	}
+	if typ != versions.FileType(TypeModule) {
+		f.Added[taskField] = taskSchema()
+	}
+	return f
 }
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
-// as a channel.Key, so the channel link options of an export write its path. It returns
-// query.ErrNotFound if no Arc has id.Key.
+// as a channel.Key, so the channel link options of an export write its path. The file
+// names the unit that the Arc reads each of its channels in, and the file of an Arc
+// with a task holds the settings of the task. Export returns query.ErrNotFound if no
+// Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -76,11 +94,53 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	settings, err := s.settingsOf(ctx, snap, key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(a, units, settings)
+}
+
+// Lift implements imex.Importer. The text of a file at versions.Latest stays as it is.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	a, fields, err := s.decodeFile(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	b := a.Base()
+	if env.Version == versions.Latest {
+		fields.setText(&b)
+	}
+	if src, ok := b.Source.Variant.(TextSource); ok {
+		b.Source.Variant = withDocument(src)
+	}
+	a.SetBase(b)
+	s.prepareExport(&a)
+	return s.envelopeOf(a, fields.units, fields.Task)
+}
+
+// envelopeOf serializes a, which prepareExport changed, and the units of its channels.
+// Its task has settings, or nil for an Arc with no task.
+func (s *Service) envelopeOf(
+	a Arc,
+	units []channelversions.FileUnit,
+	settings *taskSettings,
+) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err = env.Encode(a); err != nil {
+	if err := env.Encode(v5.File{Arc: a, Units: units}); err != nil {
 		return imex.Envelope{}, err
+	}
+	if settings != nil {
+		env.Add(taskField, settings)
 	}
 	return env, nil
 }
@@ -96,66 +156,133 @@ type RetiredIndexes struct {
 	Convert func(ctx context.Context, a *Arc) error
 }
 
-// Decode decodes env into an Arc that its Write persists. The key on the wire is
-// discarded so every import mints a new resource. Each channel input of a graph node
-// decodes with the envelope's decode options, so a path in the file reads as the key
-// of its channel. An unknown envelope version is a path-scoped validation error.
+// Decode decodes env into an Arc that its Write persists. The key and the handle on the
+// wire are discarded so every import mints a new resource. Each channel input of a
+// graph node decodes with the envelope's decode options, so a path in the file reads as
+// the key of its channel. An unknown envelope version is a path-scoped validation
+// error.
 //
-// The Write ignores the place in opts: the writer puts every new Arc in the root
-// folder, and an import is Core-wide.
+// The Write puts the Arc of a file of a tree in the project and the directory of opts,
+// or changes the Arc opts.Record, and gives the Arc the task of the file. A file older
+// than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
+// From any other file, it makes a new global Arc in the root folder, with no task.
+//
+// An Arc reads a channel that the file names no unit for in the unit that the channel
+// has now. The Arc of a file older than versions.PathVersion ignores that unit, since
+// its numbers are from before it. The Arc opts.Record keeps the unit that it has.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	a, err := versions.DecodeImExEnvelope(ctx, env)
+	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
-		return nil, err
-	}
 	b := a.Base()
-	b.Project = nil
+	b.Handle, b.Project = "", nil
 	a.SetBase(b)
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
+		if opts.Tree && !fields.old {
+			return s.writeTree(ctx, tx, a, fields, opts)
+		}
 		var reads, writes []channel.Key
-		if env.Version < versions.PathVersion {
-			var (
-				retired RetiredIndexes
-				err     error
-			)
-			if s.cfg.ImportRetired != nil && opts.Move != nil {
-				if retired, err = s.cfg.ImportRetired(ctx, tx, a, opts); err != nil {
-					return resource.ID{}, err
-				}
-			}
-			if reads, writes, err = s.writePaths(
-				ctx, tx, &a, retired.Names, opts,
-			); err != nil {
+		if fields.old {
+			var err error
+			if reads, writes, err = s.convertOld(ctx, tx, &a, opts); err != nil {
 				return resource.ID{}, err
-			}
-			if retired.Convert != nil {
-				if err = retired.Convert(ctx, &a); err != nil {
-					return resource.ID{}, err
-				}
 			}
 		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		w := s.NewWriter(tx)
-		if err := w.Create(ctx, &a); err != nil {
+		key, err := s.writeAlone(ctx, tx, a, fields, opts)
+		if err != nil {
 			return resource.ID{}, err
 		}
 		if len(reads) > 0 || len(writes) > 0 {
-			if err := w.storeKeys(ctx, a.Base().Key, reads, writes); err != nil {
+			if err := s.NewWriter(tx).storeKeys(ctx, key, reads, writes); err != nil {
 				return resource.ID{}, err
 			}
 		}
-		return a.ResourceID(), nil
+		return ResourceID(key), nil
 	}, nil
+}
+
+// writeAlone writes a, the Arc of a file with fields that is not a file of a tree at a
+// version of trees, and returns its key.
+func (s *Service) writeAlone(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	fields treeFields,
+	opts imex.ImportOptions,
+) (Key, error) {
+	if opts.Tree {
+		id, err := s.writeOldTree(ctx, tx, a, fields, opts)
+		if err != nil {
+			return Key{}, err
+		}
+		return resource.ParseUUIDKey(id)
+	}
+	b := a.Base()
+	var err error
+	if b.Units, err = s.unitsOfFile(ctx, tx, a, fields, nil); err != nil {
+		return Key{}, err
+	}
+	a.SetBase(b)
+	if err = s.NewWriter(tx).Create(ctx, &a); err != nil {
+		return Key{}, err
+	}
+	return a.Base().Key, nil
+}
+
+// convertOld changes a, the Arc of a file older than versions.PathVersion, so that its
+// texts name each channel by its path and use no index channel that the upgrade
+// removed. It returns the lists that writePaths returns.
+func (s *Service) convertOld(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+	opts imex.ImportOptions,
+) (reads, writes []channel.Key, err error) {
+	var retired RetiredIndexes
+	if s.cfg.ImportRetired != nil && opts.Move != nil {
+		if retired, err = s.cfg.ImportRetired(ctx, tx, *a, opts); err != nil {
+			return nil, nil, err
+		}
+	}
+	if reads, writes, err = s.writePaths(
+		ctx, tx, a, retired.Names, opts,
+	); err != nil || retired.Convert == nil {
+		return reads, writes, err
+	}
+	return reads, writes, retired.Convert(ctx, a)
+}
+
+// decodeFile returns the Arc of env, and the fields that a file of a tree adds to it.
+func (s *Service) decodeFile(
+	ctx context.Context,
+	env imex.Envelope,
+) (a Arc, fields treeFields, err error) {
+	if a, err = versions.DecodeImExEnvelope(ctx, env); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	if env.Version < versions.PathVersion {
+		return a, treeFields{old: true}, nil
+	}
+	if fields, err = env.Decode[treeFields](); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	if err = fields.validate(a.Type()); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	fields.units, err = versions.DecodeUnits(env)
+	return a, fields, err
 }
 
 // writePaths writes, in each text of a, the path of each global channel of tx in a
@@ -222,10 +349,11 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// upgradeText rewrites, in the texts of a, each name struct (NameStructs), each name
-// with a '-' (channelv1.Dashes), which channels resolve, and then each '-' on an
-// unsigned value (channelv1.Negations). It writes a warning status for each name that
-// it kept or that has a second reading.
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
+// name with a '-' (channelv1.Dashes), which channels resolve, then each cast that Arc
+// now reads in another way (channelv1.Casts), and then each '-' on an unsigned value
+// (channelv1.Negations). It writes a warning status for each cast that Casts warns
+// about, and for each name that it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -267,18 +395,20 @@ func (s *Service) upgradeText(
 	if _, err = NameStructs(ctx, structs, a, report); err != nil {
 		return err
 	}
+	reader, err := project.SharedOwner(opts.Parent, opts.Tree)
+	if err != nil {
+		return err
+	}
 	b := a.Base()
 	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
 	if err != nil {
 		return err
 	}
+	modules := func() symbol.ModuleResolver { return s.importLoader(tx, reader) }
 	for _, w := range []channelv1.TextRewriter{
 		dashes,
-		channelv1.Negations{
-			Renames: renames,
-			Ambient: ambient,
-			Modules: func() symbol.ModuleResolver { return s.importLoader(tx) },
-		},
+		channelv1.Casts{Renames: renames, Ambient: ambient, Modules: modules},
+		channelv1.Negations{Renames: renames, Ambient: ambient, Modules: modules},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
 			return err
@@ -350,12 +480,12 @@ func (s *Service) reportRepeats(
 	return nil
 }
 
-// report stores or logs st as opts.Report does.
+// report stores or logs st as report.Write does.
 func (s *Service) report(
 	ctx context.Context,
 	tx gorp.Tx,
 	opts imex.ImportOptions,
 	st status.Status[any],
 ) error {
-	return opts.Report(ctx, tx, s.cfg.Status, s.cfg.Instrumentation, st)
+	return report.Write(ctx, tx, opts, s.cfg.Status, s.cfg.Instrumentation, st)
 }

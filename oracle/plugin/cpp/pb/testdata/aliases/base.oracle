@@ -1,0 +1,51 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/telem"
+
+@cpp output "client/cpp/base"
+@go output  "core/pkg/service/base"
+@pb
+
+Key = uuid
+
+Labels = string[]
+
+Hash uint8[32]
+
+Raw = uint8[16]
+
+Stamp = telem.TimeStamp
+
+Box struct<T> {
+    item T
+}
+
+Size enum {
+    small = "small"
+    large = "large"
+}
+
+Labeled struct {
+    label string
+}
+
+Valve struct extends Labeled {
+    open bool
+}
+
+Credentials struct {
+    username string
+}
+
+Code uint32
+
+Edge union on variant {
+    pipe Labeled
+}

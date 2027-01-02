@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/unit/Select.css";
 
-import type { channel } from "@synnaxlabs/client";
+import type { channel, enumeration } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -20,7 +20,6 @@ import type { ReactElement } from "react";
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Items } from "@/unit/Items";
-import { options } from "@/unit/options";
 import { change, type Settings } from "@/unit/settings";
 
 /** A config that shows the numbers of a channel, or takes commands for one. */
@@ -28,6 +27,7 @@ export interface Target extends Settings {
   units: string;
   channel?: channel.Key;
   commandChannel?: channel.Key;
+  enumeration?: enumeration.Key;
 }
 
 /** Props for {@link MenuItem}. */
@@ -51,8 +51,8 @@ const sharedOf = (units: string[]): string | undefined => {
 
 /**
  * The menu item that shows the numbers of the targets in another unit. It acts on the
- * targets whose channel has a unit, and renders nothing when they measure different
- * things or none has a unit.
+ * targets whose channel has a unit and that take no names from an enumeration, and
+ * renders nothing when they measure different things or none has a unit.
  */
 export const MenuItem = <K extends string, T extends Target>({
   targets,
@@ -71,13 +71,13 @@ export const MenuItem = <K extends string, T extends Target>({
   );
   const shown = [...targets].flatMap(([key, target]) => {
     const from = recorded.get(channelOf(target));
-    return from == null ? [] : [{ key, target, from }];
+    // Another unit does not convert the entries, so each would mean another quantity.
+    return from == null || target.enumeration != null ? [] : [{ key, target, from }];
   });
   const sources = unique.unique(shown.map(({ from }) => from));
   const [first] = sources;
   if (first == null) return null;
-  const listed = new Set(options([first]).map((u) => u.symbol));
-  if (!sources.every((s) => listed.has(unit.normalize(s)))) return null;
+  if (sources.some((s) => unit.Conversion.between(first, s) == null)) return null;
   return (
     <Menu.Sub itemKey="units" textValue="Units">
       <Menu.SubTrigger>

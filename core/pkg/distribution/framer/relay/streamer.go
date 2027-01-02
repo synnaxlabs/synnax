@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -190,33 +189,40 @@ func (s *streamer) takeOwed(old *streamer) {
 	s.owed.owe(ahead, s.keys.keys, s.keys.untimed)
 }
 
+// Flow implements confluence.Flow.
 func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
-	ctx.Go(func(ctx context.Context) error {
-		rp := s.relay.resolver.Load()
-		if rp == nil || *rp == nil {
-			return errors.New("cannot open a streamer: no channel resolver configured")
-		}
-		s.units = units.NewReader(*rp)
-		if err := s.units.Update(ctx, s.open.Units, s.open.Keys); err != nil {
+	ctx.Go(s.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (s *streamer) Run(ctx context.Context) error {
+	defer s.Out.Close()
+	return s.serve(ctx)
+}
+
+// serve connects to the relay, sends the open ack, and forwards frames until the inlet
+// closes or ctx ends.
+func (s *streamer) serve(ctx context.Context) error {
+	s.units = units.NewReader(s.relay.cfg.Resolver)
+	if err := s.units.Update(ctx, s.open.Units, s.open.Keys); err != nil {
+		return err
+	}
+	if err := s.relay.connect(ctx, s); err != nil {
+		return err
+	}
+	defer s.relay.disconnect(s)
+	if s.sendOpenAck {
+		if err := signal.SendUnderContext(
+			ctx,
+			s.Out.Inlet(),
+			Response{Units: s.units.Selection()},
+		); err != nil {
 			return err
 		}
-		if err := s.relay.connect(ctx, s); err != nil {
-			return err
-		}
-		defer s.relay.disconnect(s)
-		if s.sendOpenAck {
-			if err := signal.SendUnderContext(
-				ctx,
-				s.Out.Inlet(),
-				Response{Units: s.units.Selection()},
-			); err != nil {
-				return err
-			}
-		}
-		return s.forward(ctx)
-	}, o.Signal...)
+	}
+	return s.forward(ctx)
 }
 
 // sendMissed sends through send a missed marker for the drops whose buffered frames are

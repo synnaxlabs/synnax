@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import { box, union } from "./common/rect";
  * valve while cycling the TPC valve, and safes the stand.
  */
 export const viewport = { width: 1440, height: 900 };
+export const live = true;
 
 /** around returns a rect of the given size centered on a locator or rect. */
 const around = async (

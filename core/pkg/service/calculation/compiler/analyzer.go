@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -317,13 +317,14 @@ func (a *Analyzer) AnalyzeExpression(
 			root: root,
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
-	if err = a.place(ctx, output, arcunits.In(dataType, "")); err != nil {
+	placed := arcunits.In(dataType, "")
+	if derivative {
+		inferredDataType, placed = telem.Float64T, types.F64()
+	}
+	if err = a.place(ctx, output, placed); err != nil {
 		return AnalysisResult{}, err
 	}
 	readNames := readsOf(aCtx, t)
-	if derivative {
-		inferredDataType = telem.Float64T
-	}
 	return AnalysisResult{
 		ChanDataType:         inferredDataType,
 		Deps:                 keysOf(readNames),

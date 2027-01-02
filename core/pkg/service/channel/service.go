@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -114,12 +114,44 @@ type ServiceConfig struct {
 		labels map[Key]UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
+	// UnitMoved runs in tx after Apply moves the numbers beside the channel with the
+	// given key into another unit, so each record with such a number and no unit of its
+	// own gets the one that the channel had. A heal also runs it, before it moves the
+	// links of a deleted channel that had a unit. A holder that keep accepts does not
+	// change. Nil keep accepts none.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	UnitMoved func(
+		ctx context.Context,
+		tx gorp.Tx,
+		key Key,
+		move UnitMove,
+		keep func(holder gorp.Target) bool,
+	) error
+	// CheckUnit runs in tx after Apply gives the new samples of prev another unit, or
+	// corrects the text of their unit, which makes c. An error refuses the change.
+	// moved is false when no unit was left, as for the first unit of c. deploys is the
+	// task that states the unit in a deploy, or zero.
+	//
+	// [OPTIONAL] - Defaults to refusing nothing.
+	CheckUnit func(
+		ctx context.Context,
+		tx gorp.Tx,
+		prev, c Channel,
+		moved bool,
+		deploys resource.ID,
+	) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.
 	//
 	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
 	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// Internal reports whether the Core keeps a channel that people can see, as it
+	// keeps its metrics channels (resource.Placed).
+	//
+	// [OPTIONAL] - Defaults to keeping no such channel.
+	Internal func(Channel) bool
 	// DeviceChannels returns the keys of the channels that tasks read or write on any
 	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
 	// MatchDevices matches these channels.
@@ -159,7 +191,10 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
+	c.UnitMoved = override.Nil(c.UnitMoved, other.UnitMoved)
+	c.CheckUnit = override.Nil(c.CheckUnit, other.CheckUnit)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.Internal = override.Nil(c.Internal, other.Internal)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c
 }
@@ -192,6 +227,8 @@ type Service struct {
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
+	// limitChanged holds one value while a RecheckLimit waits for Run.
+	limitChanged chan struct{}
 	// recordedMu orders the calls of syncRecordedClocks.
 	recordedMu sync.Mutex
 	mu         struct {
@@ -202,6 +239,12 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// created counts the channels toward the channel limit that the transaction tx
+		// created and has not committed. Only the limit check of tx reads it.
+		created struct {
+			tx    gorp.Tx
+			count int
+		}
 		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
 		owedTimes map[Key]owedCopy
 	}
@@ -276,9 +319,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // newService returns a Service of cfg with no table open.
 func newService(cfg ServiceConfig) *Service {
 	s := &Service{
-		cfg:     cfg,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		cfg:          cfg,
+		indexes:      newIndexes(),
+		state:        actions.NewState[Key, Action](cfg.DB),
+		limitChanged: make(chan struct{}, 1),
 	}
 	s.builtins.Store(&builtinSet{})
 	s.filters.builtin = newBuiltinFilters(&s.builtins)
@@ -362,14 +406,17 @@ func (s *Service) CountLimited() uint32 {
 	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
-// Run runs the storage deletes of committed channel deletes until ctx ends. A delete
-// that does not run before then runs at the next start. A second Run, or a Run after
-// Close, returns an error.
+// Run runs the storage deletes of committed channel deletes, and reports the channel
+// limit after each RecheckLimit, until ctx ends. A delete that does not run before then
+// runs at the next start. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) error {
 	if err := s.guard.Begin(); err != nil {
 		return err
 	}
 	defer s.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.reportLimits(ctx) })
 	s.drops.run(ctx)
 	return nil
 }

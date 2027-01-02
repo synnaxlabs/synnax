@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,6 +32,7 @@ var _ = Describe("Negations", func() {
 		"negated":  "export func total(x u8) u8 { return -x }",
 		"importer": "import lib\nexport func total() u8 { return -lib.total() }",
 		"cycle":    "import cycle\nexport func total() u8 { return 5 }",
+		"casts":    "export func wait(x u32 hz) u32 ms { return -u32 ms(x) }",
 	}
 	source := func(_ context.Context, path string) (string, error) {
 		raw, ok := modules[path]
@@ -40,14 +41,17 @@ var _ = Describe("Negations", func() {
 		}
 		return raw, nil
 	}
-	rewrite := func(ctx SpecContext, src v1.Source) v1.Result {
+	newRenames := func() *v1.Renames {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
-		renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
+		return MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
 			1: {Name: "count", DataType: telem.Uint8T},
 			2: {Name: "temp", DataType: telem.Float32T},
 		}))
-		n := v1.NewStoredNegations(renames, stl.NewSymbols(), source)
+	}
+	rewrite := func(ctx SpecContext, src v1.Source) v1.Result {
+		GinkgoHelper()
+		n := v1.NewStoredNegations(newRenames(), stl.NewSymbols(), source)
 		return MustSucceed(n.RewriteAll(ctx, []v1.Source{src}))[0]
 	}
 
@@ -128,6 +132,38 @@ var _ = Describe("Negations", func() {
 		Entry("a module in a folder", "rig.lib", "lib.total()"),
 		Entry("a module that the rewrite changes", "negated", "negated.total(1)"),
 		Entry("a module that imports a module", "importer", "importer.total()"),
+	)
+
+	DescribeTable("Should rewrite a text that Casts also rewrites",
+		func(ctx SpecContext, src, expected string) {
+			renames, ambient := newRenames(), stl.NewSymbols()
+			for _, w := range []v1.TextRewriter{
+				v1.NewStoredCasts(renames, ambient, source),
+				v1.NewStoredNegations(renames, ambient, source),
+			} {
+				res := MustSucceed(w.RewriteAll(ctx, []v1.Source{{
+					Text: src, Form: v1.FormProgram,
+				}}))
+				src = res[0].Text
+			}
+			Expect(src).To(Equal(expected))
+		},
+		Entry("a negation in a cast",
+			"func f(r u32 hz) i64 {\n    return i64(i64 ms(-r))\n}",
+			"func f(r u32 hz) i64 {\n    return i64(i64 ms(i64((0 - r))))\n}"),
+		Entry("the negation of a cast",
+			"func f(r u32 hz) i64 {\n    return i64(-u32 ms(r))\n}",
+			"func f(r u32 hz) i64 {\n    return i64((0 - u32 ms(u32(r))))\n}"),
+		Entry("the negation of an element of a cast series",
+			"func f() u64 {\n    raw series i64 := [3, 4]\n"+
+				"    return -series u64(raw)[0]\n}",
+			"func f() u64 {\n    raw series i64 := [3, 4]\n"+
+				"    return (0 - u64(raw[0]))\n}"),
+		Entry("a member of a module that needs both",
+			"import casts\nfunc f(r u32 hz) i64 {\n"+
+				"    return i64(i64 hz(-casts.wait(r)))\n}",
+			"import casts\nfunc f(r u32 hz) i64 {\n"+
+				"    return i64(i64 hz(i64((0 - casts.wait(r)))))\n}"),
 	)
 
 	DescribeTable("Should keep the negation of a member of unknown type",

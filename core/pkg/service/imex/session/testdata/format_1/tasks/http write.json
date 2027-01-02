@@ -1,0 +1,70 @@
+{
+  "version": 5,
+  "type": "http_write",
+  "name": "http write",
+  "auto_start": true,
+  "endpoints": [
+    {
+      "key": "ep-write-put",
+      "disabled": false,
+      "icd": "http write",
+      "message": {
+        "message": "015491eb-90e3-4942-97b8-e869ada19c46",
+        "bindings": [
+          {
+            "type": "channel",
+            "field": "6de48414-cd9c-4821-8ee3-32fa38395390",
+            "channel": "plant_1"
+          },
+          {
+            "type": "value",
+            "field": "3d242c0c-6a2c-4830-b071-89ec817174f5",
+            "value": {
+              "type": "string",
+              "value": "fixture-write-key-456"
+            }
+          },
+          {
+            "type": "value",
+            "field": "0a2783ef-988b-4dd7-8270-510b9fc3483c",
+            "value": {
+              "type": "string",
+              "value": "false"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "ep-write-patch",
+      "disabled": true,
+      "icd": "http write",
+      "message": {
+        "message": "f995ab34-8665-4503-abfa-e9cb0b9e258e",
+        "bindings": [
+          {
+            "type": "channel",
+            "field": "fbd6f9c6-fc7f-4426-80e0-6aff851f4471",
+            "channel": "plant_2"
+          },
+          {
+            "type": "value",
+            "field": "fc44782b-4dd8-48dd-a375-7ea48b57f0d8",
+            "value": {
+              "type": "string",
+              "value": "fixture-trace"
+            }
+          },
+          {
+            "type": "value",
+            "field": "7bad5eb3-b289-403c-9ec3-0ecd9679a647",
+            "value": {
+              "type": "string",
+              "value": "us-west-2"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

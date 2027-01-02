@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,7 @@ import (
 // type and wrapped the result. It writes `-x` as `(0 - x)`, which wraps to the same
 // value. A literal that takes the unit of its target, as in `y u16 s := -5000ms`, gets
 // a cast to that type, since the subtraction would convert after it wraps. It runs
-// after the dash pass.
+// after the cast pass.
 type Negations struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -31,46 +31,18 @@ type Negations struct {
 	Modules func() symbol.ModuleResolver
 }
 
-// ModuleSource returns the text of the module at an import path, or an error when the
-// path holds none.
-type ModuleSource = func(ctx context.Context, path string) (string, error)
-
 // NewStoredNegations returns Negations for the texts that a v0.62 Core stored, whose
-// modules source reads. It rewrites the text of each module before it reads its
-// members, since the analysis refuses a '-' that Negations rewrites.
+// modules source reads.
 func NewStoredNegations(
 	renames *Renames,
 	ambient []*symbol.Symbol,
 	source ModuleSource,
 ) Negations {
-	n, rewritten := Negations{Renames: renames, Ambient: ambient}, map[string]string{}
-	load := func(ctx context.Context, path string) (text.Module, error) {
-		if _, ok := rewritten[path]; !ok {
-			raw, err := source(ctx, path)
-			if err != nil {
-				return text.Module{}, err
-			}
-			// A cycle of imports reads the stored text, and does not compile.
-			rewritten[path] = raw
-			res, err := n.rewrite(ctx, Source{Text: raw, Form: FormModule})
-			if err != nil {
-				return text.Module{}, err
-			}
-			rewritten[path] = res.Text
-		}
-		return text.Module{
-			Text:     text.Text{Raw: rewritten[path]},
-			Channels: names{renames: renames},
-		}, nil
+	return Negations{
+		Renames: renames,
+		Ambient: ambient,
+		Modules: storedModules(renames, ambient, source),
 	}
-	n.Modules = func() symbol.ModuleResolver {
-		return text.NewLoader(text.LoaderConfig{
-			Source:  load,
-			Ambient: func() []*symbol.Symbol { return ambient },
-			Config:  Rewriter{}.stored(),
-		})
-	}
-	return n
 }
 
 var _ TextRewriter = Negations{}
@@ -98,25 +70,14 @@ func (n Negations) rewrite(ctx context.Context, src Source) (Result, error) {
 	}
 	var (
 		edits []text.Edit
-		lines = lineOffsets(src.Text)
+		at    = newOffsets(src.Text, a.Shift)
 	)
 	for _, negation := range a.Negations {
 		// A v0.62 Core could not compile the negation of a series.
 		if negation.Type.UnwrapChan().Kind == types.KindSeries {
 			continue
 		}
-		// A token of a placeholder has its position in the source, but not its offset.
-		at := func(line, column int) int {
-			if line == 1 {
-				column -= a.Shift
-			}
-			return lines[line-1] + column
-		}
-		minus := negation.AST.MINUS().GetSymbol()
-		start := at(minus.GetLine(), minus.GetColumn())
-		last := negation.AST.GetStop()
-		end := at(last.GetLine(), last.GetColumn()) +
-			last.GetStop() - last.GetStart() + 1
+		start, end := at.span(negation.AST)
 		open, closing := "(0 - ", ")"
 		if negation.Target.IsValid() {
 			open, closing = open+negation.Target.String()+"(", "))"
@@ -127,16 +88,4 @@ func (n Negations) rewrite(ctx context.Context, src Source) (Result, error) {
 		)
 	}
 	return Result{Text: text.Rewrite(src.Text, edits), Parsed: true}, nil
-}
-
-// lineOffsets returns the offset in characters of the start of each line of src.
-func lineOffsets(src string) []int {
-	offsets, at := []int{0}, 0
-	for _, r := range src {
-		at++
-		if r == '\n' {
-			offsets = append(offsets, at)
-		}
-	}
-	return offsets
 }

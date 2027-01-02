@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -185,19 +185,6 @@ func (s *System) ApplySubstitutions(t types.Type) types.Type {
 	return s.applySubstitutions(t, make(set.Set[string]))
 }
 
-// ResolveExpression returns the type of an expression of type t. It differs from
-// ApplySubstitutions for a literal with no unit: the literal takes the kind of the type
-// it is bound to, but not the unit, so `1s * 2` has one factor in seconds.
-func (s *System) ResolveExpression(t types.Type) types.Type {
-	resolved := s.ApplySubstitutions(t)
-	lit := t.Unwrap()
-	if lit.Kind != types.KindVariable || lit.Unit != nil ||
-		!s.literals.Contains(lit.Name) {
-		return resolved
-	}
-	return types.WithUnit(resolved, nil)
-}
-
 func (s *System) applySubstitutionsToParams(
 	t types.Params,
 	visited set.Set[string],
@@ -209,7 +196,22 @@ func (s *System) applySubstitutionsToParams(
 	return t2
 }
 
+// applyUnitOf returns the number type of t in the unit that its variable has, or t
+// when nothing binds the variable yet.
+func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
+	variable := t
+	variable.Elem = nil
+	bound := s.applySubstitutions(variable, visited)
+	if bound.Kind == types.KindVariable && bound.Unit == nil {
+		return t
+	}
+	return types.WithUnit(*t.Elem, bound.Unwrap().Unit)
+}
+
 func (s *System) applySubstitutions(t types.Type, visited set.Set[string]) types.Type {
+	if types.HasUnitOf(t) {
+		return s.applyUnitOf(t, visited)
+	}
 	if t.Kind == types.KindVariable {
 		if visited.Contains(t.Name) {
 			return t
@@ -218,9 +220,9 @@ func (s *System) applySubstitutions(t types.Type, visited set.Set[string]) types
 			visited.Add(t.Name)
 			result := s.applySubstitutions(sub, visited)
 			visited.Remove(t.Name)
-			// A type variable keeps its own unit, which is the unit of its literal.
-			if t.Unit != nil {
-				result.Unit = t.Unit
+			// A literal keeps its own unit, even none, so `3h / 2h` is not in hours.
+			if t.Unit != nil || s.literals.Contains(t.Name) {
+				result = types.WithUnit(result, t.Unit)
 			}
 			return result
 		}

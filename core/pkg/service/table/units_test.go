@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,14 +48,15 @@ var _ = Describe("Units", func() {
 		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Key()
 	}
-	// showing returns a table with a readout of key and a setpoint that writes command
-	// and reads key, each with the text unit.
+	// showing returns a table with a readout of key, and a setpoint and a select that
+	// write command and read key, each with the text unit.
 	showing := func(key, command channel.Key, unit string) table.Table {
 		GinkgoHelper()
 		var t table.Table
 		Expect(json.Unmarshal([]byte(fmt.Sprintf(
 			`{"columns":[
-				{"key":"c0","size":80},{"key":"c1","size":80},{"key":"c2","size":80}
+				{"key":"c0","size":80},{"key":"c1","size":80},
+				{"key":"c2","size":80},{"key":"c3","size":80}
 			],"rows":[{"key":"r0","size":30,"cells":[
 				{"key":"text","config":{"variant":"text","value":"Pressure"}},
 				{"key":"readout","config":{
@@ -63,6 +64,10 @@ var _ = Describe("Units", func() {
 				}},
 				{"key":"setpoint","config":{
 					"variant":"setpoint",
+					"state_channel":%[1]d,"command_channel":%[2]d,"units":%[3]q
+				}},
+				{"key":"select","config":{
+					"variant":"select",
 					"state_channel":%[1]d,"command_channel":%[2]d,"units":%[3]q
 				}}
 			]}]}`, key, command, unit,
@@ -112,8 +117,26 @@ var _ = Describe("Units", func() {
 				}},
 			})
 		}
-		Expect(seen[0].Actions).To(HaveExactElements(set("readout"), set("setpoint")))
+		Expect(seen[0].Actions).To(
+			HaveExactElements(set("readout"), set("setpoint"), set("select")),
+		)
 	})
+
+	DescribeTable("Should keep the numbers of each cell when its channel moves to "+
+		"another unit",
+		func(ctx SpecContext, unit, expected string) {
+			key := createChannel(ctx, "bar")
+			t := create(ctx, showing(key, 0, unit))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
+					Old: "psi", New: "bar",
+				}, nil)
+			})).To(Succeed())
+			Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, expected).Rows))
+		},
+		Entry("with the old unit in place of no text", "", "psi"),
+		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
 
 	DescribeTable("Should keep a unit that changes no number", func(
 		ctx SpecContext,
@@ -151,7 +174,7 @@ var _ = Describe("Units", func() {
 		Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, "psi").Rows))
 	})
 
-	It("Should keep the unit of a setpoint that its command converts into", func(
+	It("Should keep the unit of a control that its command converts into", func(
 		ctx SpecContext,
 	) {
 		key, command := createChannel(ctx, ""), createChannel(ctx, "psi")
@@ -161,7 +184,7 @@ var _ = Describe("Units", func() {
 		readout, ok := cells[1].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(readout.Units).To(Equal("kPa"))
-		Expect(cells[2]).To(Equal(t.Rows[0].Cells[2]))
+		Expect(cells[2:]).To(Equal(t.Rows[0].Cells[2:]))
 	})
 
 	It("Should leave a table that the caller keeps", func(ctx SpecContext) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -337,6 +337,18 @@ var _ = Describe("Units", func() {
 			),
 		)
 
+		It("Should say that a series has no unit after its channel lost it", func(
+			ctx SpecContext,
+		) {
+			ch := channelWith(1, map[uint16]string{0: "bar", 1: "psi"})
+			r := newRecords(ch)
+			reader := open(ctx, r, units.Selection{}, pt1)
+			ch.Unit, ch.Units = 2, map[uint16]string{0: "bar", 1: "psi", 2: ""}
+			r.channels[pt1] = ch
+			Expect(reader.Convert(ctx, frame.NewUnary(pt1, seriesIn(2, 2.5)))).
+				To(Equal(frame.NewUnary(pt1, seriesIn(telem.UnknownUnit, 2.5))))
+		})
+
 		It("Should leave a series of a channel that it does not have", func(
 			ctx SpecContext,
 		) {
@@ -414,6 +426,20 @@ var _ = Describe("Units", func() {
 				Expect(in.Count()).To(Equal(5))
 			})
 
+			It("Should name a channel that got its first unit after the open", func(
+				ctx SpecContext,
+			) {
+				r := newRecords(channelWith(0, nil))
+				reader := open(ctx, r, units.Selection{}, pt1)
+				r.channels[pt1] = channelWith(2, map[uint16]string{1: "psi", 2: "V"})
+				_, errs := MustSucceed2(reader.ConvertStrict(
+					ctx, frame.NewUnary(pt1, seriesIn(2, 2.5)),
+				))
+				Expect(errs).To(HaveExactElements(MatchError(
+					"channel pt_1 (1) has samples in V, which do not convert to psi",
+				)))
+			})
+
 			It("Should convert the series that do", func(ctx SpecContext) {
 				r := newRecords(channelWith(1, map[uint16]string{0: "kPa", 1: "Pa"}))
 				reader := open(ctx, r, units.Selection{}, pt1)
@@ -444,7 +470,7 @@ var _ = Describe("Units", func() {
 					seriesIn(0, 2.5),
 				),
 				Entry("for a reader with no unit",
-					channelWith(0, map[uint16]string{1: "psi"}),
+					channelWith(2, map[uint16]string{1: "psi", 2: ""}),
 					units.Selection{},
 					seriesIn(1, 2.5),
 				),
@@ -521,6 +547,8 @@ var _ = Describe("Units", func() {
 						Expect(got.Get(pt1).Series).To(Equal(
 							[]telem.Series{seriesIn(first, 2500)},
 						))
+						Expect(reader.Selection().Keys).
+							To(Equal(map[channel.Key]uint16{pt1: first}))
 					}
 				},
 				Entry("when samples from before the unit keep none",

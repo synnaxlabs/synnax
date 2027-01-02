@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "type": "project",
+  "retention_version": 0,
+  "name": "Stand 3",
+  "retention": {
+    "keep": "90d",
+    "keep_longer": [
+      {
+        "keep": "forever"
+      }
+    ]
+  }
+}

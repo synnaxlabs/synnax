@@ -32,7 +32,7 @@ export class PushStreamer implements framer.Streamer {
   private wake(): void {
     const wakers = this.wakers;
     this.wakers = [];
-    wakers.forEach((wake) => wake());
+    for (const wake of wakers) wake();
   }
 
   push(frame: framer.Frame): void {
@@ -118,13 +118,13 @@ export class FrameHold {
   releaseThrough(marker: string): boolean {
     const i = this.held.findIndex((frame) => holds(frame, marker));
     if (i === -1) return false;
-    this.held.splice(0, i + 1).forEach((frame) => this.deliver(frame));
+    for (const frame of this.held.splice(0, i + 1)) this.deliver(frame);
     return true;
   }
 
   releaseAll(): void {
     this.holding = false;
-    this.held.splice(0).forEach((frame) => this.deliver(frame));
+    for (const frame of this.held.splice(0)) this.deliver(frame);
   }
 
   private async pump(inner: framer.Streamer): Promise<void> {
@@ -137,7 +137,7 @@ export class FrameHold {
     } catch (exc) {
       const error = errors.fromUnknown(exc);
       this.error = error;
-      this.readers.splice(0).forEach(({ reject }) => reject(error));
+      for (const { reject } of this.readers.splice(0)) reject(error);
     }
   }
 
