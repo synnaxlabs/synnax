@@ -291,7 +291,32 @@ export class Frame {
     return timeRanges.every((tr) => tr.equals(timeRanges[0]));
   }
 
-  timeRange(col?: channel.Key | channel.Name): TimeRange {
+  // Gives the column that a channel would have in this frame.
+  private columnOf(ch: channel.Lookup | channel.Payload): channel.Lookup {
+    if (typeof ch !== "object") return ch;
+    const [key] = channel.lookups(ch);
+    if (this.colType !== "name") return key;
+    // The Core sends the group of a channel even when it hides the path.
+    const path = ch.path ?? (ch.group == null ? ch.name : undefined);
+    if (path != null) {
+      if (this.names.includes(path)) return path;
+      // A read keeps the text that the caller gave, in any Unicode form.
+      const nfc = path.normalize("NFC");
+      return this.names.find((name) => name.normalize("NFC") === nfc) ?? path;
+    }
+    throw new ValidationError(
+      `Channel "${ch.name}" is in a folder and holds no path, and the frame names its ` +
+        "columns by path. Retrieve the channel with includePath, use the name that " +
+        "the read used, or read by key.",
+    );
+  }
+
+  /**
+   * @returns the time range of the given channel, or of the whole frame without one.
+   * @throws {ValidationError} if a channel object has no key, or if it is in a folder,
+   * has no path, and the frame is keyed by name.
+   */
+  timeRange(col?: channel.Lookup | channel.Payload): TimeRange {
     if (col == null) {
       if (this.columns.length === 0) return TimeRange.ZERO;
       let start = TimeStamp.MAX;
@@ -316,24 +341,32 @@ export class Frame {
   }
 
   /**
-   * @returns lazy series matching the given channel key or name.
-   * @param key - the channel key or name.
-   * @throws {ValidationError} if key is "time" and the frame holds no such column. Use
+   * @returns lazy series matching the given channel.
+   * @param ch - the channel, its key, or its name. A frame keyed by name finds a
+   * channel object by its path. Only a retrieve with `includePath` sets the path of a
+   * channel in a folder.
+   * @throws {ValidationError} if ch is "time" and the frame holds no such column. Use
    * {@link Frame.time} for the time of a channel.
+   * @throws {ValidationError} if a channel object has no key, or if it is in a folder,
+   * has no path, and the frame is keyed by name.
    */
-  get(key: channel.Key | channel.Name): MultiSeries;
+  get(ch: channel.Lookup | channel.Payload): MultiSeries;
 
   /**
-   * @returns a frame with the given channel keys or names.
-   * @param keys - the channel keys or names.
+   * @returns a frame with the given channels.
+   * @param channels - the channels, their keys, or their names. See the other overload
+   * for how a frame finds a channel object.
    */
-  get(keys: channel.Key[] | channel.Name[]): Frame;
+  get(channels: (channel.Lookup | channel.Payload)[]): Frame;
 
-  get(key: channel.PrimitiveParams): MultiSeries | Frame {
-    if (Array.isArray(key))
-      return this.filter((k) => (key as channel.Key[]).includes(k as channel.Key));
-    const found = this.series.filter((_, i) => this.columns[i] === key);
-    if (found.length === 0) checkNoTime([key]);
+  get(channels: channel.Params): MultiSeries | Frame {
+    if (Array.isArray(channels)) {
+      const cols = new Set(channels.map((ch) => this.columnOf(ch)));
+      return this.filter((k) => cols.has(k));
+    }
+    const col = this.columnOf(channels);
+    const found = this.series.filter((_, i) => this.columns[i] === col);
+    if (found.length === 0) checkNoTime([col]);
     return new MultiSeries(found);
   }
 
@@ -342,8 +375,10 @@ export class Frame {
    * with the same length.
    * @throws {NotFoundError} if the frame holds no time for the channel: the read marked
    * it untimed, or it has no clock.
+   * @throws {ValidationError} if a channel object has no key, or if it is in a folder,
+   * has no path, and the frame is keyed by name.
    */
-  time(channel: channel.Key | channel.Name): MultiSeries;
+  time(channel: channel.Lookup | channel.Payload): MultiSeries;
 
   /**
    * @returns the time series of one series of the frame, with the same length.
@@ -351,10 +386,11 @@ export class Frame {
    */
   time(series: Series): Series;
 
-  time(target: channel.Key | channel.Name | Series): MultiSeries | Series {
+  time(target: channel.Lookup | channel.Payload | Series): MultiSeries | Series {
     if (target instanceof Series) return this.timeOf(target, "the series");
+    const col = this.columnOf(target);
     return new MultiSeries(
-      this.get(target).series.map((s) => this.timeOf(s, target.toString())),
+      this.get(col).series.map((s) => this.timeOf(s, col.toString())),
     );
   }
 
@@ -379,34 +415,40 @@ export class Frame {
     );
   }
 
-  /** Pushes a set of series for the given channel onto the frame. */
-  push(key: channel.Key | channel.Name, ...v: Series[]): void;
+  /**
+   * Pushes a set of series for the given channel onto the frame. A channel object keys
+   * an empty frame by key.
+   * @throws {ValidationError} if a channel object has no key, or if it is in a folder,
+   * has no path, and the frame is keyed by name.
+   */
+  push(ch: channel.Lookup | channel.Payload, ...v: Series[]): void;
 
   /** Pushes the frame onto the current frame. */
   push(frame: Frame): void;
 
-  push(keyOrFrame: channel.Key | channel.Name | Frame, ...v: Series[]): void {
-    if (keyOrFrame instanceof Frame) {
+  push(chOrFrame: channel.Lookup | channel.Payload | Frame, ...v: Series[]): void {
+    if (chOrFrame instanceof Frame) {
       if (
-        keyOrFrame.colType != null &&
+        chOrFrame.colType != null &&
         this.colType !== null &&
-        keyOrFrame.colType !== this.colType
+        chOrFrame.colType !== this.colType
       )
         throw new ValidationError("keyVariant must match");
-      keyOrFrame.series.forEach((s, i) => {
+      chOrFrame.series.forEach((s, i) => {
         this.series.push(s);
-        (this.columns as channel.Key[]).push(keyOrFrame.columns[i] as channel.Key);
+        (this.columns as channel.Key[]).push(chOrFrame.columns[i] as channel.Key);
       });
-      this.keepTimes(keyOrFrame);
+      this.keepTimes(chOrFrame);
       return;
     }
-    if (typeof keyOrFrame === "string" && this.colType === "key")
+    const col = this.columnOf(chOrFrame);
+    if (typeof col === "string" && this.colType === "key")
       throw new ValidationError("keyVariant must match");
-    else if (typeof keyOrFrame !== "string" && this.colType === "name")
+    else if (typeof col !== "string" && this.colType === "name")
       throw new ValidationError("keyVariant must match");
     v.forEach((s) => {
       this.series.push(s);
-      (this.columns as channel.Key[]).push(keyOrFrame as channel.Key);
+      (this.columns as channel.Key[]).push(col as channel.Key);
     });
   }
 
@@ -425,13 +467,16 @@ export class Frame {
   }
 
   /**
-   * @returns true if the frame contains the provided channel key or name.
-   * @param channel - the channel key or name to check.
+   * @returns true if the frame contains the provided channel.
+   * @param ch - the channel, its key, or its name.
+   * @throws {ValidationError} if a channel object has no key, or if it is in a folder,
+   * has no path, and the frame is keyed by name.
    */
-  has(channel: channel.Key | channel.Name): boolean {
-    if (typeof channel === "string" && this.colType === "key") return false;
-    if (typeof channel === "number" && this.colType === "name") return false;
-    return (this.columns as channel.Key[]).includes(channel as channel.Key);
+  has(ch: channel.Lookup | channel.Payload): boolean {
+    const col = this.columnOf(ch);
+    if (typeof col === "string" && this.colType === "key") return false;
+    if (typeof col === "number" && this.colType === "name") return false;
+    return (this.columns as channel.Key[]).includes(col as channel.Key);
   }
 
   /**

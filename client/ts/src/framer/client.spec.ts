@@ -70,7 +70,9 @@ describe("Client", () => {
         data.key,
       ]);
       expect(Array.from(frame.time(data.key))).toEqual([start.valueOf()]);
+      expect(Array.from(frame.time(data))).toEqual([start.valueOf()]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
+      expect(Array.from(frame.get(data))).toEqual([1]);
     });
     /** Creates a channel at the top and one in a new folder. */
     const createInFolder = async (): Promise<{
@@ -113,6 +115,14 @@ describe("Client", () => {
       ]);
       expect(Array.from(frame.get(path))).toEqual([1]);
       expect(Array.from(frame.get(top.name))).toEqual([2]);
+      expect(Array.from(frame.get(top))).toEqual([2]);
+      expect(() => frame.get(data)).toThrow(ValidationError);
+      const placed = await client.channels.retrieve({
+        key: data.key,
+        includePath: true,
+      });
+      expect(Array.from(frame.get(placed))).toEqual([1]);
+      expect(Array.from(frame.time(placed))).toEqual([start.valueOf()]);
     });
 
     it("should write a record that names one channel by key and one by path", async () => {

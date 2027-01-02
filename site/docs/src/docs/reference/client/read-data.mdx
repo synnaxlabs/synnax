@@ -61,6 +61,14 @@ channel = client.channels.retrieve("temperature")
 temperature = channel.read(tr)
 ```
 
+A `Channel` works in place of a key or a name, also in the `Frame`:
+
+```python
+frame = client.read(tr, [channel])
+temperature = frame[channel]
+stamps = frame.time(channel)
+```
+
   </Fragment>
 
   <Fragment slot="typescript">
@@ -90,6 +98,16 @@ A channel that you retrieved also has `read`:
 const channel = await client.channels.retrieve("temperature");
 const samples = await channel.read(tr);
 ```
+
+A `Channel` works in place of a key or a name, also in the methods of the `Frame`:
+
+```typescript
+const frame = await client.read(tr, [channel]);
+const samples = frame.get(channel);
+```
+
+A frame that you read by name finds a `Channel` by its path. When the channel is in a
+folder, retrieve it with `includePath`, or the lookup throws a `ValidationError`.
 
   </Fragment>
 

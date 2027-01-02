@@ -13,6 +13,7 @@ from __future__ import annotations
 __lazy_modules__ = ["pandas", "pandas.api.extensions"]
 
 import sys
+import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
@@ -214,11 +215,13 @@ class Frame:
         return zip(self.channels, self.series, strict=True)
 
     @overload
-    def __getitem__(self, key: channel.Key | str) -> MultiSeries:
-        """Gets the series of a channel by its key or name. A name also finds a
-        channel keyed by key when the frame knows its name.
+    def __getitem__(self, key: channel.Key | str | channel.Payload) -> MultiSeries:
+        """Gets the series of a channel, by the channel, its key, or its name. A name
+        also finds a channel keyed by key when the frame knows its name.
 
         :raises MultipleFoundError: If two channels in the frame share the name.
+        :raises ValidationError: If a channel object has no key. Also if it is in a
+            folder and has no path, and the frame was built from names.
         """
 
     @overload
@@ -229,16 +232,20 @@ class Frame:
         """
 
     def __getitem__(
-        self, key: channel.Key | str | npt.NDArray[np.bool_]
+        self, key: channel.Key | str | channel.Payload | npt.NDArray[np.bool_]
     ) -> MultiSeries | DataFrame:
-        if not isinstance(key, (channel.Key, str)):
+        if not isinstance(key, (channel.Key, str, channel.Payload)):
             return self.to_df()[key]
         cols = self._columns(key)
         return MultiSeries(
             [self.series[i] for i, k in enumerate(self.channels) if k in cols]
         )
 
-    def _columns(self, key: channel.Key | str) -> set[channel.Key | str]:
+    def _columns(
+        self, key: channel.Key | str | channel.Payload
+    ) -> set[channel.Key | str]:
+        if isinstance(key, channel.Payload):
+            return self._columns_of(key)
         if isinstance(key, channel.Key):
             cols: set[channel.Key | str] = {key}
             if key in self._paths:
@@ -254,24 +261,53 @@ class Frame:
             )
         return {key, *keys, *(self._paths[k] for k in keys if k in self._paths)}
 
+    def _columns_of(self, ch: channel.Payload) -> set[channel.Key | str]:
+        """Returns the columns of a channel object. A read knows the key of each column.
+        In a frame built from names, a column holds the path of its channel.
+        """
+        cols = self._columns(channel.lookups(ch)[0])
+        known = {*self._paths.values(), *self.names.values()}
+        texts = [c for c in self.channels if isinstance(c, str) and c not in known]
+        if not texts:
+            return cols
+        path = ch.name if ch.path is None and ch.group is None else ch.path
+        if path is not None:
+            nfc = unicodedata.normalize("NFC", path)
+            return cols.union(
+                c for c in texts if unicodedata.normalize("NFC", c) == nfc
+            )
+        if not cols.isdisjoint(self.channels):
+            return cols
+        raise ValidationError(
+            f'Channel "{ch.name}" is in a folder and holds no path, and the frame '
+            "names its columns by path. Retrieve the channel with include_path, or use "
+            "the name of the column."
+        )
+
     @overload
     def get(
-        self, key: channel.Key | str, default: None = None
+        self, key: channel.Key | str | channel.Payload, default: None = None
     ) -> MultiSeries | None: ...
 
     @overload
-    def get(self, key: channel.Key | str, default: MultiSeries) -> MultiSeries: ...
+    def get(
+        self, key: channel.Key | str | channel.Payload, default: MultiSeries
+    ) -> MultiSeries: ...
 
     def get(
-        self, key: channel.Key | str, default: MultiSeries | None = None
+        self,
+        key: channel.Key | str | channel.Payload,
+        default: MultiSeries | None = None,
     ) -> MultiSeries | None:
-        """Gets the series of a channel by its key or name.
+        """Gets the series of a channel, by the channel, its key, or its name.
 
-        :param key: The channel key or name to get the series for.
+        :param key: The channel, its key, or its name.
         :param default: The value to return when the frame has no series for the
             channel.
         :returns: The series of the channel, or default when the frame has no series
             for the channel.
+        :raises ValidationError: If a channel object has no key. Also if it is in a
+            folder and has no path, and the frame was built from names.
         """
         if key not in self:
             return default
@@ -284,7 +320,7 @@ class Frame:
         self._times.setdefault(series.clock, []).append(series)
 
     @overload
-    def time(self, target: channel.Key | str) -> MultiSeries:
+    def time(self, target: channel.Key | str | channel.Payload) -> MultiSeries:
         """Gets the time of a channel: one time series for each series of the channel,
         with the same length. Under a min_max reduction, a group of samples has its
         first and last stamp.
@@ -294,18 +330,26 @@ class Frame:
     def time(self, target: Series) -> Series:
         """Gets the time series of one series of the frame, with the same length."""
 
-    def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
-        """Gets the time of a channel by its key or name, or of one series.
+    def time(
+        self, target: channel.Key | str | channel.Payload | Series
+    ) -> MultiSeries | Series:
+        """Gets the time of a channel, by the channel, its key, or its name, or the time
+        of one series.
 
         :raises NotFoundError: If the frame holds no time for the channel or series:
             the read marked the channel untimed, its stamps are in another frame of the
             read, or the samples came with none, as those of a virtual channel do.
+        :raises ValidationError: If a channel object has no key. Also if it is in a
+            folder and has no path, and the frame was built from names.
         """
         if isinstance(target, Series):
             return self._time_of(target, "the series", {})
-        name = (
-            self.names.get(target, str(target)) if isinstance(target, int) else target
-        )
+        if isinstance(target, channel.Payload):
+            name = target.name
+        elif isinstance(target, channel.Key):
+            name = self.names.get(target, str(target))
+        else:
+            name = target
         lookups: dict[int, _ClockTimes] = {}
         return MultiSeries(
             [self._time_of(s, name, lookups) for s in self[target].series]
@@ -427,7 +471,7 @@ class Frame:
             return [k for k, path in self._paths.items() if path == text]
         return [k for k, name in self.names.items() if name == text]
 
-    def __contains__(self, key: channel.Key | str) -> bool:
+    def __contains__(self, key: channel.Key | str | channel.Payload) -> bool:
         return not self._columns(key).isdisjoint(self.channels)
 
 

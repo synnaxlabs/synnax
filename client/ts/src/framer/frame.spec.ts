@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series, TimeRange } from "@synnaxlabs/x";
-import { describe, expect, it, test } from "vitest";
+import { DataType, type MultiSeries, Series, TimeRange, uuid } from "@synnaxlabs/x";
+import { describe, expect, expectTypeOf, it, test } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { framer } from "@/framer";
+import { NotFoundError, ValidationError } from "@/index";
 
 // More series than a call takes as arguments.
 const MANY = 200_000;
@@ -156,6 +157,120 @@ describe("framer.Frame", () => {
       expect(f.series).toHaveLength(MANY);
       expect(f.columns).toHaveLength(MANY);
     });
+  });
+
+  describe("channel objects", () => {
+    // DATA is in a folder, so its name is not its path. OTHER is in no folder.
+    const DATA = channel.payloadZ.parse({
+      key: 12,
+      name: "data",
+      dataType: DataType.FLOAT32,
+      group: uuid.create(),
+      path: "folder.data",
+    });
+    const OTHER = channel.payloadZ.parse({
+      key: 13,
+      name: "other",
+      dataType: DataType.FLOAT32,
+    });
+    const PATHLESS = { ...DATA, path: undefined };
+    const UNKEYED = { ...DATA, key: 0 };
+    const byName = (): framer.Frame =>
+      new framer.Frame({
+        // A channel at the top has the name of DATA.
+        data: seriesOf([7, 8, 9], [1, 2]),
+        "folder.data": seriesOf([1, 2, 3], [40, 50000]),
+        other: seriesOf([4, 5, 6], [500, 50001]),
+      });
+
+    describe.each([
+      ["key", createTwo],
+      ["name", byName],
+    ])("in a frame keyed by %s", (_, create) => {
+      it("should get the series of one channel", () => {
+        const series = create().get(DATA);
+        expectTypeOf(series).toEqualTypeOf<MultiSeries>();
+        expect(Array.from(series)).toEqual([1, 2, 3]);
+      });
+
+      it("should get a frame of a list of channels", () => {
+        const frame = create().get([DATA]);
+        expectTypeOf(frame).toEqualTypeOf<framer.Frame>();
+        expect(frame.columns).toEqual([create === byName ? "folder.data" : 12]);
+      });
+
+      it("should give the time range of the channel", () => {
+        expect(create().timeRange(DATA)).toEqual(new TimeRange(40, 50000));
+      });
+
+      it("should tell whether it has the channel", () => {
+        const frame = create().get([DATA]);
+        expect(frame.has(DATA)).toBe(true);
+        expect(frame.has(OTHER)).toBe(false);
+      });
+
+      it("should push series of the channel", () => {
+        const frame = create();
+        frame.push(DATA, seriesOf([4], [50000, 50001]));
+        expect(Array.from(frame.get(DATA))).toEqual([1, 2, 3, 4]);
+      });
+
+      it("should look up the channel for its time", () => {
+        expect(() => create().time(DATA)).toThrow(NotFoundError);
+      });
+    });
+
+    it("should get a list that mixes objects, keys, and names", () => {
+      expect(createTwo().get([DATA, 13]).columns).toEqual([12, 13]);
+      expect(byName().get([DATA, "other"]).columns).toEqual(["folder.data", "other"]);
+    });
+
+    it("should find a channel in no folder by its name in a frame keyed by name", () => {
+      expect(OTHER.path).toBeUndefined();
+      expect(Array.from(byName().get(OTHER))).toEqual([4, 5, 6]);
+    });
+
+    it("should find a column whose name is in another Unicode form", () => {
+      const ch = { ...DATA, path: "Caf\u00E9.data" };
+      const frame = new framer.Frame({
+        "Cafe\u0301.data": seriesOf([1, 2, 3], [40, 50000]),
+      });
+      expect(frame.has(ch)).toBe(true);
+      expect(Array.from(frame.get(ch))).toEqual([1, 2, 3]);
+      expect(frame.get([ch]).columns).toEqual(["Cafe\u0301.data"]);
+    });
+
+    it("should key an empty frame by key", () => {
+      const frame = new framer.Frame();
+      frame.push(PATHLESS, seriesOf([1], [0, 1]));
+      expect(frame.columns).toEqual([12]);
+    });
+
+    const LOOKUPS: [string, (f: framer.Frame, ch: channel.Payload) => unknown][] = [
+      ["get", (f, ch) => f.get(ch)],
+      ["get of a list", (f, ch) => f.get([ch])],
+      ["time", (f, ch) => f.time(ch)],
+      ["timeRange", (f, ch) => f.timeRange(ch)],
+      ["has", (f, ch) => f.has(ch)],
+      ["push", (f, ch) => f.push(ch)],
+    ];
+
+    it.each(LOOKUPS)("should refuse a channel with no key in %s", (_, call) => {
+      expect(() => call(createTwo(), UNKEYED)).toThrow(ValidationError);
+    });
+
+    it.each(LOOKUPS)(
+      "should refuse a channel in a folder with no path in %s of a frame keyed by name",
+      (_, call) => {
+        expect(() => call(byName(), PATHLESS)).toThrow(
+          new ValidationError(
+            'Channel "data" is in a folder and holds no path, and the frame names its ' +
+              "columns by path. Retrieve the channel with includePath, use the name " +
+              "that the read used, or read by key.",
+          ),
+        );
+      },
+    );
   });
 
   describe("vertical", () => {
