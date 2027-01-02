@@ -612,9 +612,10 @@ export class PlayVideo
     const [next] = run.queue;
     if (next == null) {
       if (run.next === "tail") {
-        // A slow decoder can have pictures still to give.
-        if (run.drain == null) void this.drain(run);
-        else if (run.drain.done) return this.live();
+        if (run.drain?.done === true) return this.live();
+        // A slow decoder can have pictures still to give. A flush makes it decode again
+        // from a keyframe, so the flush waits until no sample is in line.
+        if (run.drain == null && this.pending(run) === 0) void this.drain(run);
       }
       // Play from the end goes on to live.
       if (run.next === "end") return run.shown ? this.pause() : this.live();

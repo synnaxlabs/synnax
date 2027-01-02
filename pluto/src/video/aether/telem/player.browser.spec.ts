@@ -682,19 +682,6 @@ describe("PlayVideo", () => {
       expect(seen).toEqual(seen.map((_, i) => first + 1 + i));
     });
 
-    it("should wait for a slow decoder before it returns to live", async () => {
-      const start = NOW.sub(FRAME.mult(8));
-      camera.record(start, film());
-      await load();
-      slowDecoder();
-      player.pauseAt(start);
-      const seen = watch();
-      holdClock();
-      player.play();
-      await pollPlay(() => player.position).toBeNull();
-      expect(seen[0]).toBe(Number(START.span(start).valueOf()) / 1e8 + 1);
-    });
-
     it("should show each picture of a slow decoder before it returns to live", async () => {
       const start = NOW.sub(FRAME.mult(8));
       camera.record(start, film());
@@ -710,23 +697,23 @@ describe("PlayVideo", () => {
     });
 
     it("should play on when the camera records more while a slow decoder works", async () => {
-      const start = NOW.sub(FRAME.mult(8));
+      const start = NOW.sub(FRAME.mult(6));
       const [keyframe, ...rest] = encode(...LONG);
-      camera.record(start, [keyframe, ...rest.slice(0, 7)]);
+      camera.record(start, [keyframe, ...rest.slice(0, 5)]);
       await load();
       slowDecoder();
-      const flush = vi.spyOn(VideoDecoder.prototype, "flush");
       player.pauseAt(start);
       const seen = watch();
       holdClock();
       player.play();
-      await pollPlay(() => flush.mock.calls.length).toBe(1);
+      // The player waits for the decoder from here on.
+      await pollPlay(() => seen.length).toBe(1);
       core.advance(TimeSpan.seconds(1));
       // None of these is a keyframe.
-      camera.extend(rest.slice(7, 12));
+      camera.extend(rest.slice(5, 8));
       await pollPlay(() => player.position).toBeNull();
       const first = Number(START.span(start).valueOf()) / 1e8;
-      expect(seen).toEqual(Array.from({ length: 12 }, (_, i) => first + 1 + i));
+      expect(seen).toEqual(Array.from({ length: 8 }, (_, i) => first + 1 + i));
     });
 
     it("should read no more once it is back at live", async () => {
