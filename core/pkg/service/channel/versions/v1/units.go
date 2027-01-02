@@ -357,13 +357,13 @@ func (w *unitWriter) rates() []text.Edit {
 		solved    = constraints.New()
 	)
 	// By the rule of today, a literal keeps its unit in a generic function, so that
-	// unit reaches the derivative.
+	// unit reaches the derivative. With the edits, the rate that comes out has none.
 	for _, c := range w.ctx.Constraints.Constraints {
-		if types.HasUnitOf(c.Left) {
-			continue // With the edits, a rate has no unit.
+		if types.HasUnitOf(c.Right) {
+			continue
 		}
 		if solved.UnifyConstraint(c) != nil {
-			break // A v0.62 Core refused the text too.
+			continue // The analysis of the new text reports it.
 		}
 	}
 	for _, c := range w.ctx.Constraints.Constraints {
