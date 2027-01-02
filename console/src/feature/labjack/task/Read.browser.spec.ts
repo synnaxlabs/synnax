@@ -1152,8 +1152,8 @@ describe("Read channel field", () => {
   });
 
   it("should list the channels by name", async () => {
-    // The list draws only its first rows, and other specs share the Core. The Core
-    // orders names in lower case by code point, so a digit comes before "_" and letters.
+    // The list draws only its first rows, and other specs share the Core. Names order in
+    // lower case by code point, so the "0" puts these three before "_" and letters.
     const tag = `0_${uniqueName("lj_order")}`;
     const channels = await client.channels.create(
       ["c", "a", "b"].map((s) => ({ name: `${tag}_${s}`, dataType: "float32" })),
