@@ -1095,7 +1095,7 @@ describe("large requests", () => {
       ],
       columns: [{ key: id.create(), size: 80 }],
     });
-    const stream = await client.projects.export(projectKey, { encoding: "JSON" });
+    const { stream } = await client.projects.export(projectKey, { encoding: "JSON" });
     const archive = await new Response(stream).blob();
     expect(archive.size).toBeGreaterThan(4 << 20);
     const imported = await client.projects.import(archive, {
