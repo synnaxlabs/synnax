@@ -447,9 +447,10 @@ func analyzeMultiplicative(
 	}
 }
 
-// checkReading reports operand, of type t, when it is a channel in °C or °F in a
-// product or a power in the unit result. Such a unit does not count from absolute zero,
-// so only a result in the same unit or in none is right.
+// checkReading reports operand, of type t, when it is a reading in °C or °F in a
+// product
+// or a power in the unit result. Such a unit does not count from absolute zero, so only
+// a result in the same unit or in none is right.
 func checkReading[N, O antlr.ParserRuleContext](
 	ctx context.Context[N],
 	operand O,
@@ -457,8 +458,8 @@ func checkReading[N, O antlr.ParserRuleContext](
 	result *basetypes.Unit,
 ) {
 	unit := t.Unwrap().Unit
-	if t.Kind != basetypes.KindChan || !basetypes.UnitsIncompatible(unit, result) ||
-		unit.Scale != 0 || !unit.Dimensions.Equal(basetypes.DimTemperature) {
+	if !basetypes.UnitsIncompatible(unit, result) || !countsFromOffset(unit) ||
+		!isReading(ctx, operand) {
 		return
 	}
 	name := sourceText(operand)
@@ -468,6 +469,65 @@ func checkReading[N, O antlr.ParserRuleContext](
 			"(%s - 0%s), or an absolute temperature",
 		name, unit.Name, name, basetypes.SourceUnit(unit).Name,
 	))
+}
+
+// countsFromOffset reports whether unit is °C or °F.
+func countsFromOffset(unit *basetypes.Unit) bool {
+	return unit != nil && unit.Scale == 0 &&
+		unit.Dimensions.Equal(basetypes.DimTemperature)
+}
+
+// isReading reports whether the value of node in °C or °F comes from a channel or a
+// parameter. A difference does not.
+func isReading[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	node antlr.Tree,
+) bool {
+	switch n := node.(type) {
+	case parser.IUnaryExpressionContext:
+		if !countsFromOffset(ctx.TypeMap[n].Unwrap().Unit) {
+			return false
+		}
+	case parser.IAdditiveExpressionContext:
+		if len(n.AllMINUS()) > 0 {
+			return false
+		}
+	case parser.IPrimaryExpressionContext:
+		if name := parser.PrimaryName(n); name.Head != "" {
+			return namesReading(ctx, n, name)
+		}
+	}
+	return lo.SomeBy(node.GetChildren(), func(child antlr.Tree) bool {
+		return isReading(ctx, child)
+	})
+}
+
+// namesReading reports whether name, at site, is a channel, a parameter, or a variable
+// that starts as a reading.
+func namesReading[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	site antlr.ParserRuleContext,
+	name parser.Name,
+) bool {
+	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil {
+		return false
+	}
+	known := tracksChannelRead(sym) || sym.Kind == symbol.KindInput
+	decl, ok := sym.AST.(interface {
+		Expression() parser.IExpressionContext
+	})
+	if known || !ok || decl.Expression() == nil {
+		return known
+	}
+	start, end := site.GetStart(), sym.AST.GetStop()
+	// Only the scope of a module resolves the names in it.
+	if start.GetInputStream() != end.GetInputStream() {
+		return false
+	}
+	// A variable does not exist in its own value, so the name there is a channel.
+	return start.GetTokenIndex() <= end.GetTokenIndex() ||
+		isReading(ctx, decl.Expression())
 }
 
 // checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
