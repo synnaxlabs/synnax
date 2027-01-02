@@ -1198,9 +1198,14 @@ var _ = Describe("Units", func() {
 			Eventually(func(g Gomega) {
 				var kept []channel.UnitUse
 				g.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
-						bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
-					}, nil); err != nil {
+					if err := svc.ChangeUnits(
+						ctx,
+						tx,
+						map[channel.Key]channel.UnitChange{
+							bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
+						},
+						nil,
+					); err != nil {
 						return err
 					}
 					var a arc.Arc
