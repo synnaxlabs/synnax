@@ -35,13 +35,13 @@ func normalizeEntryKeys() gorp.Migration {
 // shortNameEntry is an entry whose type name starts the name of longNameEntry.
 type shortNameEntry struct{ ID int32 }
 
-func (shortNameEntry) CustomTypeName() string { return "link" }
+func (shortNameEntry) CustomTypeName() string { return "valve" }
 
 func (e shortNameEntry) GorpKey() int32 { return e.ID }
 
 type longNameEntry struct{ ID int32 }
 
-func (longNameEntry) CustomTypeName() string { return "link_memory" }
+func (longNameEntry) CustomTypeName() string { return "valve_state" }
 
 func (e longNameEntry) GorpKey() int32 { return e.ID }
 
@@ -79,7 +79,7 @@ var _ = Describe("Table", func() {
 			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *longNameEntry]{
 				DB: db,
 			})).Error().To(MatchError(SatisfyAll(
-				ContainSubstring(`table "link_memory" cannot open with table "link"`),
+				ContainSubstring(`table "valve_state" cannot open with table "valve"`),
 				ContainSubstring("the name of one starts the name of the other"),
 			)))
 		})
@@ -92,9 +92,9 @@ var _ = Describe("Table", func() {
 			}))
 			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *shortNameEntry]{
 				DB:   db,
-				Name: "links",
+				Name: "valves",
 			})).Error().To(MatchError(ContainSubstring(
-				`table "link" cannot open with table "link_memory"`,
+				`table "valve" cannot open with table "valve_state"`,
 			)))
 		})
 
@@ -114,6 +114,15 @@ var _ = Describe("Table", func() {
 				DB: db,
 			})).Error().To(MatchError(ContainSubstring("cannot open with")))
 			Expect(again.Close()).To(Succeed())
+
+			named := MustSucceed(gorp.OpenTable(
+				ctx, gorp.TableConfig[int32, *shortNameEntry]{DB: db, Name: "short"},
+			))
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *shortNameEntry]{
+				DB:   db,
+				Name: "short",
+			})).Error().To(MatchError(ContainSubstring(`table "short" is already open`)))
+			Expect(named.Close()).To(Succeed())
 
 			failure := errors.New("migration failed")
 			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *shortNameEntry]{

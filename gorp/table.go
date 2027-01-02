@@ -128,9 +128,9 @@ func (t *Table[K, E]) Close() error {
 // in cfg.Migrations that have not yet run. After migrations complete, OpenTable
 // returns immediately; DB.Run populates any secondary indexes in cfg.Indexes from one
 // scan of the table. For a table with indexes or references, OpenTable waits for DB.Run
-// to start, and returns an error when ctx ends first or DB.Run has stopped.
-// It fails when the type name of E starts the type name of another open table, or the
-// other way around: a table reads every key that starts with its type name.
+// to start, and returns an error when ctx ends first or DB.Run has stopped. It fails
+// when the type name of E starts the type name of another open table, or the other way
+// around: a table reads every key that starts with its type name.
 //
 // idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
 // index has finished populating. After populate completes the index serves queries
@@ -144,16 +144,8 @@ func OpenTable[K Key, E Entry[K]](
 ) (*Table[K, E], error) {
 	mustBePointer[E]()
 	typeName := types.Name[E]()
-	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
-		return nil, errors.Newf(
-			"[gorp] - table %q overlaps the prefix of idempotency records",
-			typeName,
-		)
-	}
-	if overlaps(string(key.NamedPrefix(typeName)), key.MigrationPrefix) {
-		return nil, errors.Newf(
-			"[gorp] - table %q overlaps the prefix of migration records", typeName,
-		)
+	if err := checkRecordPrefixes(typeName); err != nil {
+		return nil, err
 	}
 	t := &Table[K, E]{
 		db:              cfg.DB,
@@ -179,13 +171,13 @@ func OpenTable[K Key, E Entry[K]](
 	if err := t.db.registry.reserve(typeName); err != nil {
 		return nil, err
 	}
+	t.reserved = true
 	// The migrations of other tables can write references to the table while its own
 	// migrations run.
 	if err := t.register(cfg.Name != ""); err != nil {
-		t.db.registry.free(typeName)
+		t.unregister()
 		return nil, err
 	}
-	t.reserved = true
 	if err := Migrate(ctx, MigrateConfig{
 		DB:              cfg.DB,
 		Namespace:       typeName,
@@ -336,6 +328,23 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d.retrieve.keyPrefix = t.keyPrefix
 	d.table = t
 	return d
+}
+
+// checkRecordPrefixes fails when the keys of a table whose entry type is named typeName
+// could mix with the idempotency records or the migration records.
+func checkRecordPrefixes(typeName string) error {
+	prefix := string(key.NamedPrefix(typeName))
+	if overlaps(prefix, key.IdempotencyPrefix) {
+		return errors.Newf(
+			"[gorp] - table %q overlaps the prefix of idempotency records", typeName,
+		)
+	}
+	if overlaps(prefix, key.MigrationPrefix) {
+		return errors.Newf(
+			"[gorp] - table %q overlaps the prefix of migration records", typeName,
+		)
+	}
+	return nil
 }
 
 func overlaps(a, b string) bool {

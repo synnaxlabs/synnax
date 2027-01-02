@@ -151,14 +151,14 @@ type detachOp struct {
 	drop   bool
 }
 
-// registry holds the tables of a DB that take part in references, by name, and the
-// open tables that have indexes, by key prefix.
+// registry holds the tables of a DB that take part in references, by name, the open
+// tables that have indexes, by key prefix, and a count of open tables, by type name.
 type registry struct {
 	// version counts the changes to the registered tables and their references.
 	version atomic.Uint64
 	// mu guards every field below it.
 	mu sync.RWMutex
-	// open counts the open tables of each type name, also those that tables lacks.
+	// open counts the open tables of each type name, registered or not.
 	open   map[string]int
 	tables map[string]registeredTable
 	// names maps a key prefix to the name of the registered table that stores under it.
