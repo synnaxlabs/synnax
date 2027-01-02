@@ -302,6 +302,13 @@ converts it. With `volts` in V, `amps` in A, and `p_psi` in psi:
 A force times a distance goes to a channel in N·m and to one in J. In a product, a gauge
 or absolute pressure counts from its own zero: `p_gauge * area` is the net force.
 
+An exponent that is a number, or a quotient of two numbers such as `(1/2)`, raises the
+unit. Any other exponent, such as a variable, gives a result with no unit.
+
+Whole numbers drop the fraction of a quotient before its unit converts: with
+`x i64 psi := 149psi`, `x / 50pct` is `200`, because 149 / 50 is `2`. An exponent of
+`(1/2)` on a whole number is `0`.
+
 A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
 ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
 `arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
@@ -310,9 +317,9 @@ An angle or a percent stays in the result. With `valve` in %, `valve * p_psi / 5
 in %, `counts / (4096count / 1rev)` is in rev, and `(loop_ma - 4mA) / (16mA / 100pct)`
 is in %.
 
-A channel in °C or °F does not compile in math that gives another unit, such as
-`temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. Use a difference:
-`(temp - 0degC) / 10s`.
+A channel or a parameter in °C or °F does not compile in math that gives another unit,
+such as `temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. The same is
+true of a variable that starts as one. Use a difference: `(temp - 0degC) / 10s`.
 
 A channel can have a unit that Synnax does not know, such as `widgets`. It takes part in
 the math, and converts to no other unit.

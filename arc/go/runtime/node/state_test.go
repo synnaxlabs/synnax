@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2817,17 +2817,12 @@ var _ = Describe("ProgramState", func() {
 
 			DescribeTable("Should stop at the bounds for a factor that is not whole",
 				func(inches, want int64) {
-					in := &types.Unit{
-						Dimensions: types.DimLength,
-						Scale:      0.0254,
-						Name:       "in",
-					}
-					mm := &types.Unit{
-						Dimensions: types.DimLength,
-						Scale:      1e-3,
-						Name:       "mm",
-					}
-					s := build(types.I64(), in, mm, int64(0))
+					s := build(
+						types.I64(),
+						types.ReadUnit("in"),
+						types.ReadUnit("mm"),
+						int64(0),
+					)
 					*s.Node("v").Output(0) = telem.NewSeriesV(inches)
 					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
 				},
@@ -2864,60 +2859,54 @@ var _ = Describe("ProgramState", func() {
 			})
 
 			It("Should convert a pressure by a factor that is not whole", func() {
-				bar := &types.Unit{
-					Dimensions: types.DimPressure,
-					Scale:      1e5,
-					Name:       "bar",
-				}
-				psi := &types.Unit{
-					Dimensions: types.DimPressure,
-					Scale:      6894.76,
-					Name:       "psi",
-				}
-				s := build(types.F64(), bar, psi, 0.0)
+				s := build(
+					types.F64(), types.ReadUnit("bar"), types.ReadUnit("psi"), 0.0,
+				)
 				*s.Node("v").Output(0) = telem.NewSeriesV(2.0)
 				Expect(s.Node("c").NumericInput[float64]("span")).
-					To(BeNumerically("~", 29.0075361579, 1e-9))
+					To(BeNumerically("~", 29.0075475460, 1e-9))
 			})
 
 			It("Should keep an integer length exact", func() {
-				um := &types.Unit{Dimensions: types.DimLength, Scale: 1e-6, Name: "um"}
-				nm := &types.Unit{Dimensions: types.DimLength, Scale: 1e-9, Name: "nm"}
-				s := build(types.I64(), um, nm, int64(0))
+				s := build(
+					types.I64(), types.ReadUnit("um"), types.ReadUnit("nm"), int64(0),
+				)
 				*s.Node("v").Output(0) = telem.NewSeriesV[int64](3)
 				Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(int64(3000)))
 			})
 
 			DescribeTable("Should give a time span input the period of a rate",
-				func(scale float64, to *types.Unit, rate, want int64) {
-					hz := &types.Unit{Dimensions: types.DimFrequency, Scale: scale}
-					s := build(types.I64(), hz, to, int64(0))
+				func(from string, to *types.Unit, rate, want int64) {
+					s := build(types.I64(), types.ReadUnit(from), to, int64(0))
 					*s.Node("v").Output(0) = telem.NewSeriesV(rate)
 					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
 				},
-				Entry("hertz", 1.0, unit("ns", 1), int64(10), int64(100_000_000)),
-				Entry("kilohertz", 1e3, unit("ns", 1), int64(2), int64(500_000)),
+				Entry("hertz", "Hz", unit("ns", 1), int64(10), int64(100_000_000)),
+				Entry("kilohertz", "kHz", unit("ns", 1), int64(2), int64(500_000)),
 				Entry("a larger time span",
-					1.0, unit("ms", 1e6), int64(10), int64(100)),
+					"Hz", unit("ms", 1e6), int64(10), int64(100)),
 				Entry("a period that rounds up",
-					1.0, unit("ns", 1), int64(60), int64(16_666_667)),
+					"Hz", unit("ns", 1), int64(60), int64(16_666_667)),
 				Entry("a period that rounds down",
-					1.0, unit("ns", 1), int64(3), int64(333_333_333)),
-				Entry("a rate of zero", 1.0, unit("ns", 1), int64(0), int64(0)),
+					"Hz", unit("ns", 1), int64(3), int64(333_333_333)),
+				Entry("a rate of zero", "Hz", unit("ns", 1), int64(0), int64(0)),
 				Entry("a negative rate",
-					1.0, unit("ns", 1), int64(-4), int64(-250_000_000)),
+					"Hz", unit("ns", 1), int64(-4), int64(-250_000_000)),
 			)
 
 			It("Should give a float time span input the period of a rate", func() {
-				hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
-				s := build(types.F64(), hz, unit("s", 1e9), 0.0)
+				s := build(types.F64(), types.ReadUnit("Hz"), unit("s", 1e9), 0.0)
 				*s.Node("v").Output(0) = telem.NewSeriesV(4.0)
 				Expect(s.Node("c").NumericInput[float64]("span")).To(Equal(0.25))
 			})
 
 			It("Should read the declared initial of a rate as its period", func() {
-				hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
-				s := build(types.I64(), hz, unit("ns", 1), int64(100_000_000))
+				s := build(
+					types.I64(),
+					types.ReadUnit("Hz"),
+					unit("ns", 1),
+					int64(100_000_000),
+				)
 				Expect(s.Node("c").NumericInput[int64]("span")).
 					To(Equal(int64(100_000_000)))
 			})

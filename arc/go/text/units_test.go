@@ -10,6 +10,7 @@
 package text_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -368,6 +369,8 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
+		Entry("a function with the name of a unit", "arm * s(arm) -> out",
+			"undefined symbol: s", "", ""),
 		Entry("a sum that starts with a number with no unit",
 			"plain + force + arm -> out",
 			"incompatible dimensions: N vs m", "", ""),
@@ -396,6 +399,67 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
+	)
+
+	// inFunc returns a program with body in a function that has a parameter t in °C.
+	inFunc := func(body string) string {
+		return "import math\nfunc g(v f64 degC) f64 degC { return v }\n" +
+			"func f(t f64 degC) f64 {\n" + body + "\n}"
+	}
+
+	DescribeTable("Should refuse a product or a power of a value from a reading in °C",
+		func(ctx SpecContext, body, operand string) {
+			diag := diagnose(ctx, inFunc(body))
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			Expect(diag.Errors()[0].Message).To(Equal(fmt.Sprintf(
+				"incompatible dimensions: %s is a reading in °C, and a product or a "+
+					"power needs a difference, such as (%s - 0degC), or an absolute "+
+					"temperature", operand, operand,
+			)))
+		},
+		Entry("a parameter", "return f64(t ^ 4)", "t"),
+		Entry("a variable", "x := t\nreturn f64(x * 2s)", "x"),
+		Entry("a variable of a variable", "x := t\ny := x\nreturn f64(y * 2s)", "y"),
+		Entry("a stateful variable", "peak $= temp\nreturn f64(peak ^ 4)", "peak"),
+		Entry("a variable with the name of its channel",
+			"temp f64 degC := temp\nreturn f64(temp ^ 4)", "temp"),
+		Entry("a loop variable",
+			"sum := 0.0\nfor v := [t] {\nsum = f64(v * 2s)\n}\nreturn sum", "v"),
+		Entry("the second variable of a loop",
+			"sum := 0.0\nfor i, v := [t] {\nsum = f64(v * 2s)\n}\nreturn sum", "v"),
+		Entry("an element", "return f64([5degC, t][1] * 2s)", "[5degC, t][1]"),
+		Entry("a call of a module", "return f64(math.abs(temp) ^ 4)", "math.abs(temp)"),
+		Entry("a call of a function", "return f64(g(t) * 2s)", "g(t)"),
+		Entry("a sum", "return f64((temp + 5degC) * 2s)", "(temp + 5degC)"),
+		Entry("an average", "return f64((t + temp) / 2 * 2s)", "(t + temp)"),
+		Entry("a product by a number", "return f64((2 * t) / 2s)", "(2 * t)"),
+		Entry("the opposite", "return f64(-t * 2s)", "-t"),
+		Entry("a cast", "return f64(f64 degC(t) * 2s)", "f64 degC(t)"),
+	)
+
+	It("Should judge each variable once in a long chain of sums", func(
+		ctx SpecContext,
+	) {
+		var body strings.Builder
+		body.WriteString("x0 := 1degC\n")
+		for i := range 64 {
+			fmt.Fprintf(&body, "x%d := x%d + x%d\n", i+1, i, i)
+		}
+		Expect(analyze(ctx, inFunc(body.String()+"return f64(x64 * 2s)"))).To(Succeed())
+	})
+
+	DescribeTable("Should accept a product or a power of a difference in °C",
+		func(ctx SpecContext, raw string) {
+			Expect(analyze(ctx, raw)).To(Succeed())
+		},
+		Entry("a reading less a number", inFunc("return f64((temp - 20degC) * 2s)")),
+		Entry("a number less a reading", inFunc("return f64((20degC - t) ^ 4)")),
+		Entry("a variable", inFunc("dt := t - 20degC\nreturn f64(dt / 1s)")),
+		Entry("the rate of change of a reading",
+			inFunc("prev $= temp\nreturn f64(math.abs(temp - prev) / 1s)")),
+		Entry("a ramp rate", inFunc("return f64(10degC / 1min)")),
+		Entry("a cast of a number", inFunc("return f64(f64 degC(plain) * 2s)")),
+		Entry("a variable of a flow", "dt := temp - 20degC\nf64(dt / 1s) -> out"),
 	)
 
 	DescribeTable("Should not convert a value with no unit",

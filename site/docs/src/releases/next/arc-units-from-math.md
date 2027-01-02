@@ -11,6 +11,6 @@ with no error.
 
 When the units do not fit, the editor shows it before you deploy: a flow in kg/s does
 not go into a channel in psi. A torque and an energy do not convert either, although
-both are a force times a distance. Each unit that Synnax knows now works after a number,
+both are a force times a distance. Most units that Synnax knows now work after a number,
 such as `5gpm`, `2kW`, and `300lbf`, and a type takes a unit such as `f64 kg/m^3`. See
 [units of a result](/reference/control/arc/reference/types#units-of-a-result).

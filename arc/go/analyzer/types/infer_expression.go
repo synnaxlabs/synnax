@@ -12,7 +12,6 @@ package types
 import (
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -233,7 +232,8 @@ func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []stri
 	return operators
 }
 
-// InferPower types a power. It has a unit only when its exponent is a number.
+// InferPower types a power. It has a unit only when its exponent is a number or a
+// quotient of two numbers, such as (1/2).
 func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type {
 	if postfix := ctx.AST.PostfixExpression(); postfix != nil {
 		baseType := InferPostfix(ctx.Child(postfix))
@@ -247,19 +247,51 @@ func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 		_ = InferFromUnaryExpression(ctx.Child(exponent))
 
 		// Power operation returns the unwrapped base type (e.g., chan f32 ^ i32 = f32,
-		// f64 ^ f64 = f64). A variable with the name inf also parses as a number.
+		// f64 ^ f64 = f64).
 		t := baseType.Unwrap()
 		unit := t.Unit
 		t.Unit = nil
-		power, err := strconv.ParseFloat(strings.Trim(exponent.GetText(), "()"), 64)
-		if err == nil && math.Abs(power) <= math.MaxFloat64 &&
-			!ctx.Config.UnitlessProducts {
+		power, ok := constantValue(exponent)
+		if t.IsInteger() {
+			// The program converts the exponent to the type of the base.
+			power = math.Trunc(power)
+		}
+		if ok && math.Abs(power) <= math.MaxFloat64 && !ctx.Config.UnitlessProducts {
 			t.Unit = types.PowerUnit(unit, power)
 		}
 		ctx.TypeMap[ctx.AST] = t
 		return t
 	}
 	return types.Type{}
+}
+
+// constantValue returns the value of node when it is a number or a quotient of two
+// numbers, with signs and parentheses.
+func constantValue(node antlr.Tree) (float64, bool) {
+	switch n := node.(type) {
+	case parser.ILiteralContext:
+		value, err := strconv.ParseFloat(n.GetText(), 64)
+		return value, err == nil
+	case parser.IPrimaryExpressionContext:
+		if expr := n.Expression(); expr != nil {
+			return constantValue(expr)
+		}
+	case parser.IUnaryExpressionContext:
+		if n.MINUS() != nil {
+			value, ok := constantValue(n.UnaryExpression())
+			return -value, ok
+		}
+	case parser.IMultiplicativeExpressionContext:
+		if operands := n.AllUnaryExpression(); len(operands) == 2 && n.SLASH(0) != nil {
+			over, overOK := constantValue(operands[0])
+			under, underOK := constantValue(operands[1])
+			return over / under, overOK && underOK
+		}
+	}
+	if node.GetChildCount() != 1 {
+		return 0, false
+	}
+	return constantValue(node.GetChild(0))
 }
 
 func InferFromUnaryExpression(

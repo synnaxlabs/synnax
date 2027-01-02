@@ -30,10 +30,10 @@ var (
 	unitMS  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 	unitS   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 	unitMin = &types.Unit{Dimensions: types.DimTime, Scale: 60e9, Name: "min"}
-	unitPa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
-	unitPsi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	unitPa  = types.ReadUnit("Pa")
+	unitPsi = types.ReadUnit("psi")
 	unitNS  = &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
-	unitHz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
+	unitHz  = types.ReadUnit("Hz")
 )
 
 var _ = Describe("CheckUnits", func() {
@@ -92,11 +92,11 @@ var _ = Describe("CheckUnits", func() {
 		Entry("a variable", "x", i64(unitNS), true),
 		Entry("a variable with a period that is not whole", "x", i64(unitMin), true),
 		Entry("a float", "x", types.WithUnit(types.F64(), unitS), true),
-		Entry("a literal", "10hz", i64(unitNS), false),
-		Entry("a literal with a period that rounds", "60hz", i64(unitMS), false),
-		Entry("a literal of zero", "0hz", i64(unitS), false),
+		Entry("a literal", "10Hz", i64(unitNS), false),
+		Entry("a literal with a period that rounds", "60Hz", i64(unitMS), false),
+		Entry("a literal of zero", "0Hz", i64(unitS), false),
 		Entry("a literal for a float",
-			"10hz", types.WithUnit(types.F64(), unitS), false),
+			"10Hz", types.WithUnit(types.F64(), unitS), false),
 	)
 
 	DescribeTable("rates with a period that rounds to 0",
@@ -113,12 +113,12 @@ var _ = Describe("CheckUnits", func() {
 			Expect(found[0].Code).To(Equal(codes.UnitPrecisionLoss.Code))
 			Expect(found[0].Message).To(Equal(message))
 		},
-		Entry("a literal for a larger time span", "10hz", i64(unitS),
-			"unit precision loss: the period of a rate in hz rounds to 0 s"),
-		Entry("a literal with a period of half of the unit", "2hz", i64(unitS),
-			"unit precision loss: the period of a rate in hz rounds to 0 s"),
-		Entry("a negative literal", "-10hz", i64(unitS),
-			"unit precision loss: the period of a rate in hz rounds to 0 s"),
+		Entry("a literal for a larger time span", "10Hz", i64(unitS),
+			"unit precision loss: the period of a rate in Hz rounds to 0 s"),
+		Entry("a literal with a period of half of the unit", "2Hz", i64(unitS),
+			"unit precision loss: the period of a rate in Hz rounds to 0 s"),
+		Entry("a negative literal", "-10Hz", i64(unitS),
+			"unit precision loss: the period of a rate in Hz rounds to 0 s"),
 	)
 
 	DescribeTable("values that the target rejects",
@@ -140,15 +140,15 @@ var _ = Describe("CheckUnits", func() {
 			types.Series(i64(unitS)), types.Series(i64(unitPa)),
 			"incompatible dimensions: cannot write s to 'd' (Pa)"),
 		Entry("a time span for a rate", i64(unitS), i64(unitHz),
-			"incompatible dimensions: cannot write s to 'd' (hz)"),
+			"incompatible dimensions: cannot write s to 'd' (Hz)"),
 		Entry("a rate for a pressure", i64(unitHz), i64(unitPa),
-			"incompatible dimensions: cannot write hz to 'd' (Pa)"),
+			"incompatible dimensions: cannot write Hz to 'd' (Pa)"),
 		Entry("a series of rates for a series of time spans",
 			types.Series(i64(unitHz)), types.Series(i64(unitNS)),
-			"incompatible dimensions: cannot write hz to 'd' (ns)"),
+			"incompatible dimensions: cannot write Hz to 'd' (ns)"),
 		Entry("a rate for each element of a series of time spans",
 			i64(unitHz), types.Series(i64(unitNS)),
-			"incompatible dimensions: cannot write hz to 'd' (ns)"),
+			"incompatible dimensions: cannot write Hz to 'd' (ns)"),
 	)
 
 	DescribeTable(
@@ -186,7 +186,7 @@ var _ = Describe("CheckUnits", func() {
 		Expect(converts).To(BeFalse())
 		Expect(diag.Errors()).To(HaveLen(1), diag.String())
 		Expect(diag.Errors()[0].Message).To(Equal(
-			"incompatible dimensions: cannot write hz to 'd' (ns)",
+			"incompatible dimensions: cannot write Hz to 'd' (ns)",
 		))
 	})
 

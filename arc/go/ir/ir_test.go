@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,11 +25,7 @@ import (
 var _ = Describe("IR", func() {
 	Describe("WithRuntimeUnits", func() {
 		It("Should drop the units that no runtime reads from a copy", func() {
-			psi := &types.Unit{
-				Dimensions: types.DimPressure,
-				Scale:      6894.757,
-				Name:       "psi",
-			}
+			psi := types.ReadUnit("psi")
 			params := func(unit *types.Unit) types.Params {
 				return types.Params{
 					{Name: "a", Type: types.WithUnit(types.F64(), unit)},

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,6 +48,31 @@ var _ = Describe("Tokens", func() {
 		Entry("an import block", "import (\n    math as m\n    time\n)\nx := pt",
 			"math", "m", "time"),
 		Entry("no import", "x := math.inf"),
+	)
+
+	DescribeTable("IsUnit should accept only the units of numbers and types",
+		func(src string, names ...string) {
+			tokens := lex(src)
+			found := set.New[int]()
+			for i := range tokens {
+				if text.IsUnit(tokens, i) {
+					found.Add(i)
+				}
+			}
+			Expect(texts(tokens, found)).To(Equal(append([]string{}, names...)))
+		},
+		Entry("a unit after a number", "x := 5psi + 2.5bar", "psi", "bar"),
+		Entry("a name after a number and a space", "5 psi"),
+		Entry("a unit in a type", "x f64 psi := p", "psi"),
+		Entry("a composed unit in a type",
+			"x f32 kg*m^2/s := v * w", "kg", "m", "s"),
+		Entry("a composed unit with spaces", "func f(v i64 m / s) {}", "m", "s"),
+		Entry("the unit of a cast", "x := f64 km/h(v) / t", "km", "h"),
+		Entry("a name after a product of numbers", "x := 2 * 3 * s"),
+		Entry("a name after a quotient of a unit", "x := 50km / h", "km"),
+		Entry("a name after a declaration", "x := psi"),
+		Entry("a name after a type with no unit", "x f64 := m / s"),
+		Entry("the first name", "psi * 2"),
 	)
 
 	It("Paths should return the dotted names apart from skipped identifiers", func() {

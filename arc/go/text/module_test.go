@@ -383,8 +383,8 @@ export waiter := starter(` + argument + `)
 
 	DescribeTable(
 		"Should read a module's name for a channel in the unit of the importer",
-		func(ctx SpecContext, program, message string) {
-			pressure := func(unit string) symbol.Resolver {
+		func(ctx SpecContext, importer, program, message string) {
+			channelIn := func(unit string) symbol.Resolver {
 				return StaticResolver{
 					{
 						Name: "p",
@@ -399,12 +399,12 @@ export waiter := starter(` + argument + `)
 				Source: func(context.Context, string) (text.Module, error) {
 					return text.Module{
 						Text:     text.Text{Raw: "export limit := p"},
-						Channels: pressure("psi"),
+						Channels: channelIn("psi"),
 					}, nil
 				},
 			})
 			_, diag := text.Analyze(ctx, parse("import m\n"+program), symbol.NewRoot(
-				pressure("K"), stl.NewSymbols(), symbol.WithModules(loader),
+				channelIn(importer), stl.NewSymbols(), symbol.WithModules(loader),
 			))
 			if message == "" {
 				Expect(diag).To(HaveNoDiagnostics())
@@ -412,12 +412,17 @@ export waiter := starter(` + argument + `)
 			}
 			Expect(diag.String()).To(ContainSubstring(message))
 		},
-		Entry("in a comparison that fits", "func f() bool { return m.limit > 5K }", ""),
+		Entry("in a comparison that fits",
+			"K", "func f() bool { return m.limit > 5K }", ""),
 		Entry(
 			"in a comparison that fits only the module",
+			"K",
 			"func f() bool { return m.limit > 5psi }",
 			"incompatible dimensions",
 		),
+		Entry("in a product that takes no reading",
+			"°C", "func f() f64 { return f64(m.limit * 2s) }",
+			"m.limit is a reading in °C"),
 	)
 
 	It("Should let editor requests resolve a module's name for a channel at once", func(
