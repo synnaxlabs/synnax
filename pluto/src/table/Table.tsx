@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,13 +54,13 @@ import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
+import { usePrepare } from "@/table/prepare";
 import {
   useColumns,
   useCopySources,
   useFormats,
   useGridlines,
   useKept,
-  usePrepare,
   useRead,
   useRows,
 } from "@/table/queries";

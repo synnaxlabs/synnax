@@ -9,16 +9,13 @@
 
 import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { deep, id, map, primitive, verbs, type xy } from "@synnaxlabs/x";
-import { useEffect } from "react";
+import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
-import { marksOf } from "@/table/merge/merge";
-import { readRows } from "@/table/readRows";
+import { keptOf, readoutsOf } from "@/table/rowReads";
 import { Scope } from "@/table/scope";
 import { isWhole } from "@/table/window";
 
@@ -139,11 +136,6 @@ export const useCopySources = Scope.bindHook(
   createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
 );
 
-// The columns of the cells of a row that stay on the page.
-const keptOf = readRows(({ cells }) =>
-  cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [x] : [])),
-);
-
 const keptIn = (t: table.Table): xy.XY[] =>
   keptOf(t).flatMap((columns, y) => columns.map((x) => ({ x, y })));
 
@@ -161,22 +153,8 @@ export interface ReadoutGroup extends Pick<
   cells: string[];
 }
 
-const rowGroupsOf = readRows(({ cells }) => {
-  const groups = new Map<string, ReadoutGroup>();
-  for (const { key: cell, config } of cells) {
-    if (config.variant !== "readout" || primitive.isZero(config.channel)) continue;
-    const { channel, stalenessTimeout, enumeration } = config;
-    const key = [channel, stalenessTimeout, enumeration].join(" ");
-    const group = groups.get(key);
-    if (group != null) group.cells.push(cell);
-    else
-      groups.set(key, { key, channel, stalenessTimeout, enumeration, cells: [cell] });
-  }
-  return [...groups.values()];
-});
-
 const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
-  [...Map.groupBy(rowGroupsOf(t).flat(), ({ key }) => key).values()].map((parts) => ({
+  [...Map.groupBy(readoutsOf(t).flat(), ({ key }) => key).values()].map((parts) => ({
     ...parts[0],
     cells: parts.flatMap(({ cells }) => cells),
   }));
@@ -185,29 +163,6 @@ const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
 export const useReadoutGroups = Scope.bindHook(
   createSelector<ReadoutGroup[], KeyParams>(readoutGroupsIn, deep.equal),
 );
-
-const ROW_READERS = [layoutOf, formatOf, marksOf, keptOf, rowGroupsOf];
-
-const usePrepareBase = ({ key }: KeyParams): void => {
-  const client = Synnax.use();
-  useEffect(
-    () =>
-      client?.tables.onPrepare(async ({ rows }, slicer) => {
-        for (const row of rows)
-          for (const read of ROW_READERS) {
-            read({ rows: [row] });
-            await slicer.pause();
-          }
-      }, key),
-    [client, key],
-  );
-};
-
-/**
- * Reads the rows of a large edit from another client a few at a time, before the edit
- * shows. The task that shows the edit then reads no row.
- */
-export const usePrepare = Scope.bindHook(usePrepareBase);
 
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
