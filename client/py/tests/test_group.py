@@ -127,6 +127,15 @@ class TestGroupClient:
         client.groups.set_parent([g.key])
         assert client.groups.retrieve(g.key).parent is None
 
+    def test_set_parent_of_one_key(self, client: sy.Synnax) -> None:
+        """Should move the group that a single key names."""
+        parent = client.groups.create(str(uuid4()), scope="channel")
+        g = client.groups.create(str(uuid4()), scope="channel")
+        client.groups.set_parent(g.key, sy.group.resource_id(parent.key))
+        assert client.groups.retrieve(g.key).parent == sy.group.resource_id(parent.key)
+        client.groups.set_parent(g.key)
+        assert client.groups.retrieve(g.key).parent is None
+
     def test_dispatch(self, client: sy.Synnax) -> None:
         """Should rename a group and move it under a parent in one dispatch."""
         parent = sy.group.resource_id(

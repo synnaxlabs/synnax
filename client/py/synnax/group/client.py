@@ -251,10 +251,10 @@ class Client:
             "/group/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
-    def set_parent(self, keys: list[Key], parent: CrudeID | None = None) -> Empty:
+    def set_parent(self, keys: Key | list[Key], parent: CrudeID | None = None) -> Empty:
         """Moves groups under a parent, or to the top level when the parent is None.
 
-        :param keys: The keys of the groups to move.
+        :param keys: The key of the group to move, or a list of keys.
         :param parent: The group, project, or rack to move the groups under.
         """
         action = actions_gen.set_parent(
@@ -267,7 +267,7 @@ class Client:
             "/group/dispatch",
             [
                 DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
-                for k in keys
+                for k in normalize(keys)
             ],
         )
         return Empty()
