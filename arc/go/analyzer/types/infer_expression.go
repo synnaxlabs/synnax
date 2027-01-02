@@ -179,10 +179,12 @@ func InferMultiplicative(
 	isSeries := firstType.Kind == types.KindSeries
 	elemType := firstType.Unwrap()
 	unit := elemType.Unit
-	operators := multiplicativeOperators(ctx.AST)
+	operators := MultiplicativeOperators(ctx.AST)
 	for i := 1; i < len(unaries); i++ {
 		nextType := InferFromUnaryExpression(ctx.Child(unaries[i]))
-		unit = OperatorUnit(ctx.Config, operators[i-1], unit, nextType.Unwrap().Unit)
+		unit, _ = OperatorUnit(
+			ctx.Config, operators[i-1], unit, nextType.Unwrap().Unit,
+		)
 		if nextType.Kind == types.KindSeries {
 			isSeries = true
 		}
@@ -198,9 +200,13 @@ func InferMultiplicative(
 }
 
 // OperatorUnit is types.OperatorUnit under the rules of cfg.
-func OperatorUnit(cfg parser.Config, op string, a, b *types.Unit) *types.Unit {
+func OperatorUnit(
+	cfg parser.Config,
+	op string,
+	a, b *types.Unit,
+) (unit, from *types.Unit) {
 	if cfg.UnitlessProducts && op != "%" && b != nil && (a != nil || op == "/") {
-		return nil
+		return nil, nil
 	}
 	return types.OperatorUnit(op, a, b)
 }
@@ -221,8 +227,8 @@ func mergeOperandType(elemType, nextType types.Type) (types.Type, bool) {
 	return elemType, !bothConcrete || Compatible(elemType, nextElem)
 }
 
-// multiplicativeOperators returns the text of each operator of ast in order.
-func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []string {
+// MultiplicativeOperators returns the text of each operator of ast in order.
+func MultiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []string {
 	var operators []string
 	for _, child := range ast.GetChildren() {
 		if term, ok := child.(antlr.TerminalNode); ok {

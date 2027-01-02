@@ -304,7 +304,12 @@ func compileCompoundResult(
 	if err != nil {
 		return err
 	}
-	unit := types.OperatorUnit(op, elem.Unit, value.Unwrap().Unit)
+	unit, err := expression.EmitOperatorUnit(
+		ctx, op, target, elem.Unit, value.Unwrap().Unit,
+	)
+	if err != nil {
+		return err
+	}
 	return expression.EmitCast(ctx, types.WithUnit(target, unit), target)
 }
 

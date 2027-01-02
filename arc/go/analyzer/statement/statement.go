@@ -1905,7 +1905,10 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 		expression.ReportConversion(ctx, expr, source, target)
 		operator := lo.Ternary(divides, "/", "*")
 		to := target.Unwrap().Unit
-		unit := atypes.OperatorUnit(ctx.Config, operator, to, source.Unwrap().Unit)
+		unit, from := atypes.OperatorUnit(
+			ctx.Config, operator, to, source.Unwrap().Unit,
+		)
+		expression.CheckCancelledUnits(ctx, target, from)
 		source = types.WithUnit(source, unit)
 		if types.WriteConverts(unit, to) {
 			// The result of op converts, and not expr.

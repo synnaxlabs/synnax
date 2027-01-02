@@ -3270,3 +3270,29 @@ var _ = Describe("EmitScalarArithmetic", func() {
 		Entry("in a wider type", types.I64()),
 	)
 })
+
+var _ = Describe("EmitOperatorUnit", func() {
+	DescribeTable("should convert a result whose units cancel",
+		func(
+			bCtx SpecContext,
+			t types.Type,
+			op, a, b string,
+			unit *types.Unit,
+			ops ...any,
+		) {
+			ctx := NewContext(bCtx)
+			Expect(expression.EmitOperatorUnit(
+				ctx, op, t, types.ReadUnit(a), types.ReadUnit(b),
+			)).To(Equal(unit))
+			Expect(FinalizeContext(ctx)).To(MatchOpcodes(ops...))
+		},
+		Entry("a decimal", types.F64(), "*", "Hz", "ms", nil,
+			OpF64Const, float64(0.001), OpF64Mul),
+		Entry("a whole number", types.I64(), "*", "Hz", "ms", nil,
+			OpI64Const, int64(1000), OpI64DivS),
+		Entry("a series", types.Series(types.I64()), "*", "kHz", "s", nil,
+			OpI64Const, int64(1000), OpCall, uint32(0)),
+		Entry("to the size of 1", types.F64(), "*", "Hz", "s", nil),
+		Entry("not at all", types.F64(), "/", "psi", "s", types.ReadUnit("psi/s")),
+	)
+})

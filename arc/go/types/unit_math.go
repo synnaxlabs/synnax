@@ -187,23 +187,37 @@ func OperandUnit(op string, a, b *Unit) *Unit {
 
 // OperatorUnit returns the unit of a value in a and a value in b with the arithmetic
 // operator op between them. Only the operands of "*" and "/" can measure two things.
-func OperatorUnit(op string, a, b *Unit) *Unit {
+// When their units cancel, the result is a plain number. from is then the unit, such as
+// Hz·ms, that the number converts from, or nil for the size of 1.
+func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 	power := 1.0
 	switch op {
 	case "*":
 	case "/":
 		power = -1
 	default:
-		return CommonUnit(a, b)
+		return CommonUnit(a, b), nil
 	}
 	if b == nil || a == nil && op == "*" {
-		return lo.CoalesceOrEmpty(a, b)
+		return lo.CoalesceOrEmpty(a, b), nil
 	}
 	if common := OperandUnit(op, a, b); a != nil && common != nil {
 		a, b = common, common
 	}
-	return newUnit(multiply(multiply(nil, a, 1), b, power))
+	factors := multiply(multiply(nil, a, 1), b, power)
+	unit = newUnit(factors)
+	if isRatio(unit) && !isRatio(b) && !isNumbered(factors) {
+		return nil, unit
+	}
+	return unit, nil
 }
+
+// PlainNumber returns the unit of a number whose units cancel. It is the unit of no
+// value: its name is only for messages.
+func PlainNumber() *Unit { return &Unit{Name: "a plain number", Scale: 1} }
+
+// isRatio reports whether u is a size with no dimension, such as mV/V.
+func isRatio(u *Unit) bool { return u != nil && u.Scale != 0 && u.Dimensions.IsZero() }
 
 // PowerUnit returns the unit of a value in base raised to exponent.
 func PowerUnit(base *Unit, exponent float64) *Unit {

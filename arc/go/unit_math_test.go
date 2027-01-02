@@ -10,6 +10,8 @@
 package arc_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
@@ -106,7 +108,6 @@ var _ = Describe("Units of a calculation", func() {
 				To(BeNumerically("~", expected, 1e-14*expected))
 		},
 		Entry("a rate from one over a time", "1 / 2s -> out", "Hz", 0.5),
-		Entry("a percent from units that cancel", "10hz * 1ms -> out", "%", 1.0),
 		Entry("an angle from a voltage per degree",
 			"v_v / (100V / 360deg) -> out", "°", 180.0),
 		Entry("an angle from a torque per degree",
@@ -210,6 +211,39 @@ var _ = Describe("Units of a calculation", func() {
 			"f_n * 1000mm + e_j -> out", "N·m", 100.0),
 	)
 
+	DescribeTable("Should give a plain number when units cancel",
+		func(ctx SpecContext, source string, expected float64) {
+			for _, unit := range []string{"", "%"} {
+				Expect(write(ctx, source+" -> out", unit)).
+					To(BeNumerically("~", expected, 1e-14*math.Abs(expected)), unit)
+			}
+		},
+		Entry("a value over a smaller unit", "v_v * 2.5 / 4mV", 31250.0),
+		Entry("a value after one over a smaller unit", "2.5 / 4mV * v_v", 31250.0),
+		Entry("a rate times its time", "1hz * 1s", 1.0),
+		Entry("a rate times its time in a smaller unit", "1hz * 1000ms", 1.0),
+		Entry("a time times its rate in a larger unit", "20ms * 4khz", 80.0),
+		Entry("a sum with a number", "1khz * t_s + 1", 50001.0),
+		Entry("a product in parentheses", "2 * (1khz * t_s)", 100000.0),
+		Entry("a unit that cancels later", "1khz * v_v * t_s / 2V", 1.25e6),
+		Entry("powers", "2khz ^ 2 * (3s) ^ 2", 3.6e7),
+		Entry("a power of the number", "(1khz * 2s) ^ 2", 4e6),
+		Entry("an exponent", "2.0 ^ (2hz * 1500ms)", 8.0),
+		Entry("a turn of a speed", "w_rpm * t_s / 1rev", 50*50/60.0),
+		Entry("whole numbers, which drop the fraction of the result", `
+			func f(t i64 ms) f64 { return f64(3hz * t) }
+			f(500ms)`, 1.0),
+		Entry("a series times a number", `
+			func f(t f64 s) f64 { return ([1.0khz, 2.0khz] * t)[1] }
+			f(t_s)`, 100000.0),
+		Entry("a number times a series", `
+			func f(t f64 s) f64 { return (t * [1.0khz, 2.0khz])[1] }
+			f(t_s)`, 100000.0),
+		Entry("a series times a series", `
+			func f(t f64 s) f64 { return ([1.0khz] * [t])[0] }
+			f(t_s)`, 50000.0),
+	)
+
 	DescribeTable("Should convert the result of a compound calculation",
 		func(
 			ctx SpecContext,
@@ -240,6 +274,7 @@ var _ = Describe("Units of a calculation", func() {
 			"x := [p]", "x[0]", "*", "50pct", "x[0]", 25.0),
 		Entry("a ratio of two units", "x := p", "x", "*", "50cm / 1m", "x", 25.0),
 		Entry("a value with no unit", "x := p", "x", "*", "2", "x", 100.0),
+		Entry("units that cancel", "x := 4.0hz", "x", "*", "500ms", "x", 2.0),
 	)
 
 	DescribeTable("Should compile to the same code as with no units",
@@ -262,5 +297,6 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("a product", "p * t", "psi", "s"),
 		Entry("a quotient", "p / t", "km", "s"),
 		Entry("a power", "p ^ 2 * t", "psi", "s"),
+		Entry("units that cancel to 1", "p * t", "Hz", "s"),
 	)
 })

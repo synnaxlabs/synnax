@@ -39,13 +39,17 @@ func listed(kind unit.Kind) []string {
 }
 
 var _ = Describe("Unit math", func() {
+	resultOf := func(op string, a, b *types.Unit) *types.Unit {
+		u, _ := types.OperatorUnit(op, a, b)
+		return u
+	}
 	product := func(a, b string) *types.Unit {
 		GinkgoHelper()
-		return types.OperatorUnit("*", read(a), read(b))
+		return resultOf("*", read(a), read(b))
 	}
 	quotient := func(a, b string) *types.Unit {
 		GinkgoHelper()
-		return types.OperatorUnit("/", read(a), read(b))
+		return resultOf("/", read(a), read(b))
 	}
 	power := func(base string, exponent float64) *types.Unit {
 		GinkgoHelper()
@@ -153,7 +157,7 @@ var _ = Describe("Unit math", func() {
 		Entry("factors that cancel",
 			func() *types.Unit { return quotient("psi·L/min", "L/min") }, "psi", "psi"),
 		Entry("no unit above", func() *types.Unit {
-			return types.OperatorUnit("/", nil, read("s"))
+			return resultOf("/", nil, read("s"))
 		}, "1/s", "Hz"),
 		Entry("a listed unit",
 			func() *types.Unit { return quotient("lbf", "in²") }, "psi", "psi"),
@@ -176,8 +180,13 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return product("ft", "lb") }, "lb·ft", "lb*ft"),
 		Entry("a length times a mass is not in·oz",
 			func() *types.Unit { return product("in", "oz") }, "oz·in", "oz*in"),
-		Entry("units that cancel to another size",
-			func() *types.Unit { return product("Hz", "ms") }, "Hz·ms", "Hz·ms"),
+		Entry("a percent times units that cancel",
+			func() *types.Unit { return product("%·Hz", "ms") }, "%·Hz·ms", "%·Hz·ms"),
+		Entry("a ratio of two units, times itself",
+			func() *types.Unit { return product("mV/V", "mV/V") }, "mV²/V²", "mV²/V²"),
+		Entry("one over a ratio of two units", func() *types.Unit {
+			return resultOf("/", nil, read("mV/V"))
+		}, "V/mV", "V/mV"),
 		Entry("a ratio of two units, times the one below",
 			func() *types.Unit { return product("mV/V", "V") }, "mV", "mV"),
 		Entry("a modulus times a strain",
@@ -269,8 +278,7 @@ var _ = Describe("Unit math", func() {
 
 	It("Should give the unit back from a fraction of a dimension", func() {
 		expectSame(types.PowerUnit(power("psi", 0.5), 2), read("psi"))
-		expectSame(types.OperatorUnit("/", product("widgets", "psi"), read("widgets")),
-			read("psi"))
+		expectSame(quotient("widgets·psi", "widgets"), read("psi"))
 	})
 
 	DescribeTable(
@@ -292,6 +300,29 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return types.PowerUnit(nil, 2) },
 		),
 	)
+
+	DescribeTable("Units that cancel",
+		func(op string, a, b *types.Unit, name string, size float64) {
+			u, from := types.OperatorUnit(op, a, b)
+			Expect(u).To(BeNil())
+			Expect(from).To(HaveField("Name", name))
+			Expect(types.UnitFactor(from, types.PlainNumber())).
+				To(BeNumerically("~", size, 1e-12*size))
+		},
+		Entry("a rate times a time", "*", read("Hz"), read("ms"), "Hz·ms", 0.001),
+		Entry("a time times a rate", "*", read("min"), read("kHz"), "min·kHz", 6e4),
+		Entry("one over a voltage, times another",
+			"*", read("1/mV"), read("V"), "V/mV", 1000.0),
+		Entry("units that cancel to a listed ratio",
+			"*", read("1/V"), read("mV"), "mV/V", 0.001),
+		Entry("a speed times a time, over a turn",
+			"/", read("rpm·s"), read("rev"), "rpm·s/rev", 1.0/60),
+	)
+
+	It("Should convert nothing when units cancel to 1", func() {
+		_, from := types.OperatorUnit("*", read("Hz"), read("s"))
+		Expect(from).To(BeNil())
+	})
 
 	DescribeTable("Text of a channel",
 		func(text, name, size string) {
@@ -420,9 +451,9 @@ var _ = Describe("Unit math", func() {
 		})
 
 		It("Should find each name that only Arc has", func() {
-			rate := types.OperatorUnit("/", MustBeOK(types.NamedUnit("MB")), read("s"))
+			rate := resultOf("/", MustBeOK(types.NamedUnit("MB")), read("s"))
 			Expect(rate.Name).To(Equal("MB/s"))
-			expectSame(types.OperatorUnit("*", rate, read("s")), read("MiB"))
+			expectSame(resultOf("*", rate, read("s")), read("MiB"))
 		})
 
 		DescribeTable("Should find a composed unit",

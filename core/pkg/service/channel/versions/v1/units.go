@@ -236,6 +236,7 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	if parser.GetLiteralNode(first) != nil && types.UnitsConvertible(left, start.unit) {
 		left = start.unit
 	}
+	var plain []antlr.ParserRuleContext
 	for i, operator := range children[antlr.TerminalNode](n) {
 		op, operand := operator.GetText(), operands[i+1]
 		next := hint{unit: w.taken(operand, left), typed: true}
@@ -261,6 +262,13 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 			continue
 		}
 		left = nil
+		if _, from := types.OperatorUnit(op, a, b); from != nil && !series {
+			// The operator converts here, so a cast of its result is too late.
+			w.cast(operand, operand, nil)
+			plain = append(plain, operands[i])
+			start.cut = true
+			continue
+		}
 		same := a != nil && !types.UnitsIncompatible(a, b)
 		if op == "/" && same || !series && in.bare && i == len(operands)-2 {
 			continue
@@ -276,6 +284,9 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 		}
 	}
 	w.read(first, start)
+	for _, last := range plain {
+		w.cast(n, last, nil)
+	}
 }
 
 // drop adds the wrap that takes the unit off operand. A v0.62 Core took its number

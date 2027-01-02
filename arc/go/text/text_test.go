@@ -986,6 +986,12 @@ var _ = Describe("Text", func() {
 				"func f(x i64 psi, y i64 Pa) i64 Pa {\nreturn x + y\n}", 1),
 			Entry("a calculation by a whole factor",
 				"func f(x i64 s, y i64 ms) i64 ms {\nreturn x + y\n}", 0),
+			Entry("a product with units that cancel to less than 1",
+				"func f(x i64 hz, y i64 ms) i64 {\nreturn x * y\n}", 1),
+			Entry("a product with units that cancel to a whole number",
+				"func f(x i64 khz, y i64 s) i64 {\nreturn x * y\n}", 0),
+			Entry("a compound product with units that cancel to less than 1",
+				"func f(x i64 hz, y i64 ms) i64 hz {\nz := x\nz *= y\nreturn z\n}", 1),
 			Entry(
 				"a series element in a function",
 				"func f(x i64 s) i64 min {\nys := [1min]\nys[0] = x\nreturn ys[0]\n}",

@@ -443,12 +443,7 @@ func analyzeMultiplicative(
 		types.InferFromUnaryExpression,
 		numericOperand,
 	)
-	checkMixedModulo(ctx, unaries)
-	result := types.InferMultiplicative(ctx).Unwrap().Unit
-	for _, unary := range unaries {
-		t := types.InferFromUnaryExpression(ctx.Child(unary))
-		checkReading(ctx, unary, t, result)
-	}
+	checkOperators(ctx, unaries)
 }
 
 // checkReading reports operand, of type t, when it is a reading in °C or °F in a
@@ -509,33 +504,42 @@ func IsReading[N antlr.ParserRuleContext](
 	})
 }
 
-// checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
-// '/'. The left operand of such a '%' has the unit of the chain to its left.
-func checkMixedModulo(
+// checkOperators checks each operator of a chain of '*', '/', and '%'. The left operand
+// of each has the unit of the chain to its left.
+func checkOperators(
 	ctx context.Context[parser.IMultiplicativeExpressionContext],
 	unaries []parser.IUnaryExpressionContext,
 ) {
-	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
-	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 || ctx.Config.UnitlessProducts {
-		return
-	}
-	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
-	i := 0
-	for _, child := range ctx.AST.GetChildren() {
-		op, ok := child.(antlr.TerminalNode)
-		if !ok {
-			continue
+	// checkReadings checks the operands that are not checked yet, up to end.
+	checked := 0
+	checkReadings := func(end int, result *basetypes.Unit) {
+		for _, unary := range unaries[checked:end] {
+			t := types.InferFromUnaryExpression(ctx.Child(unary))
+			checkReading(ctx, unary, t, result)
 		}
-		i++
+		checked = end
+	}
+	chain := types.InferMultiplicative(ctx)
+	mixed := len(ctx.AST.AllSTAR())+len(ctx.AST.AllSLASH()) > 0
+	operators := types.MultiplicativeOperators(ctx.AST)
+	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
+	for i := 1; i < len(unaries); i++ {
+		op := operators[i-1]
 		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
-		if op.GetText() == "%" {
-			if !units.ValidateBinaryOp(ctx, "%", left, right) {
-				return
+		if op == "%" && mixed && !ctx.Config.UnitlessProducts {
+			if !units.ValidateBinaryOp(ctx, op, left, right) {
+				break
 			}
 			reportOperands(ctx, unaries[0], unaries[i], left, right)
 		}
-		left.Unit = types.OperatorUnit(ctx.Config, op.GetText(), left.Unit, right.Unit)
+		unit, from := types.OperatorUnit(ctx.Config, op, left.Unit, right.Unit)
+		if from != nil {
+			CheckCancelledUnits(ctx, chain, from)
+			checkReadings(i+1, from)
+		}
+		left.Unit = unit
 	}
+	checkReadings(len(unaries), chain.Unwrap().Unit)
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {

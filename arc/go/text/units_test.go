@@ -277,6 +277,8 @@ var _ = Describe("Units of channels", func() {
 		Entry("a torque and a product", "torque + force * arm -> out_torque"),
 		Entry("a ratio of two readings in °C", "temp / out_temp -> out"),
 		Entry("a reading in °C times a number", "temp * 2 -> out_temp"),
+		Entry("a reading in °C after units that cancel",
+			"2hz * 500ms * temp -> out_temp"),
 		Entry("a power of a difference in °C", "(temp - 0degC) ^ 2 -> out"),
 		Entry("the text of a person", "count * 2s / 1s -> out_count"),
 		Entry("a cast with no unit", "f64(force * arm) -> out"),
@@ -399,6 +401,11 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
+		Entry("a reading in °F over an absolute temperature, times a unit",
+			"temp_f / temp_k * 0degF -> out",
+			"incompatible dimensions: temp_f is a reading in °F, and a product or a "+
+				"power needs a difference, such as (temp_f - 0degF), or an absolute "+
+				"temperature", "", ""),
 	)
 
 	// inFunc returns a program with body in a function that has a parameter t in °C.
@@ -526,6 +533,8 @@ var _ = Describe("Units of channels", func() {
 			"p_bar % 50bar -> out_bar", "p_bar % 3.44738bar -> out_bar"),
 		Entry("two channels that compare",
 			"p_bar > p_psi -> out_bool", "p_psi converts from psi to bar"),
+		Entry("a product with units that cancel", "plain * 2hz * 5ms -> out",
+			"plain * 2hz * 5ms converts from Hz·ms to a plain number"),
 		Entry("a write of a channel",
 			"p_psi -> p_bar", "p_psi converts from psi to bar"),
 		Entry("a write of an expression",

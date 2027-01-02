@@ -12,6 +12,7 @@ package expression_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
@@ -263,6 +264,35 @@ var _ = Describe("CheckOperandUnits", func() {
 			"from psi to Pa"),
 		Entry("a 32-bit series by a whole factor that does not fit",
 			types.Series(in(types.I32(), unitMin)), in(types.I32(), unitNS)),
+	)
+})
+
+var _ = Describe("CheckCancelledUnits", func() {
+	DescribeTable("a result that converts to a plain number",
+		func(
+			bCtx SpecContext,
+			t types.Type,
+			unit string,
+			expected ...diagnostics.ErrorCode,
+		) {
+			expr := MustSucceed(parser.ParseExpression("x * y"))
+			root := symbol.NewRoot(nil, nil, symbol.WithConversionsReported())
+			ctx := acontext.NewRoot(bCtx, expr, root)
+			expression.CheckCancelledUnits(ctx, t, types.ReadUnit(unit))
+			found := lo.Map(
+				*ctx.Diagnostics,
+				func(d diagnostics.Diagnostic, _ int) diagnostics.ErrorCode {
+					return d.Code
+				},
+			)
+			Expect(found).To(ConsistOf(expected))
+		},
+		Entry("a decimal", types.F64(), "Hz·ms", codes.UnitConverted.Code),
+		Entry("an integer by a whole factor",
+			types.I64(), "kHz·s", codes.UnitConverted.Code),
+		Entry("an integer by a factor that is not whole", types.I64(), "Hz·ms",
+			codes.UnitConverted.Code, codes.UnitPrecisionLoss.Code),
+		Entry("no unit", types.I64(), ""),
 	)
 })
 
