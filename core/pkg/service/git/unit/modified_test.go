@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ var _ = Describe("Modified", func() {
 		GinkgoHelper()
 		out := make(files)
 		Expect(e.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			written, _, err := e.Applier.Export(ctx, snap, units, nil)
+			written, err := e.Applier.Export(ctx, snap, units, nil)
 			if err != nil {
 				return err
 			}

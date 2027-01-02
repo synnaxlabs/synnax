@@ -100,6 +100,9 @@ type TreeFile struct {
 	Folders []resource.ID
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
+	// HiddenLink reports whether the file links to a record that readable refuses, or
+	// to one in a folder that it refuses. Only Applier.Export sets it.
+	HiddenLink bool
 }
 
 // Content returns the bytes of f on disk, as text. JSON is indented, and ends in a
