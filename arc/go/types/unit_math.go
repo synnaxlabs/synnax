@@ -137,10 +137,10 @@ func UnitKind(u *Unit) unit.Kind {
 }
 
 // OperandUnit returns the unit that a value in a and a value in b convert to before the
-// operator op, or nil when they keep their units. A value over one per turn or per
-// ratio keeps its unit, because mA over mA/% is in %.
+// operator op, or nil when they keep their units. A quotient keeps an angle or a ratio
+// that only one of them names: %·V over V is in %, and so is mA over mA/%.
 func OperandUnit(op string, a, b *Unit) *Unit {
-	if UnitsIncompatible(a, b) || op == "/" && isPer(b) && !isPer(a) {
+	if UnitsIncompatible(a, b) || op == "/" && !sameNumbers(a, b) {
 		return nil
 	}
 	return CommonUnit(a, b)
@@ -277,13 +277,27 @@ func factorsIn(text string, isArc bool) []factor {
 	return factors
 }
 
-// isPer reports whether u has an angle or a ratio below the line, such as mm/rev and
-// mA/%.
-func isPer(u *Unit) bool {
-	return lo.SomeBy(multiply(nil, u, 1), func(f factor) bool {
-		d := kindDimensions[f.unit.Kind]
-		return f.power < 0 && (d == DimAngle || d == DimNone)
-	})
+// sameNumbers reports whether a and b name the same angles and ratios, which the SI
+// counts as numbers. The angle that makes a torque a power does not count.
+func sameNumbers(a, b *Unit) bool {
+	anglesA, ratiosA := numbersIn(a)
+	anglesB, ratiosB := numbersIn(b)
+	return ratiosA == ratiosB && (anglesA == anglesB ||
+		lo.FromPtr(a).Dimensions.Angle == lo.FromPtr(b).Dimensions.Angle)
+}
+
+// numbersIn returns the powers of the angles and of the ratios in the name of u, such
+// as 0 and -1 for mA/%.
+func numbersIn(u *Unit) (angles, ratios float64) {
+	for _, f := range multiply(nil, u, 1) {
+		switch kindDimensions[f.unit.Kind] {
+		case DimAngle:
+			angles += f.power
+		case DimNone:
+			ratios += f.power
+		}
+	}
+	return angles, ratios
 }
 
 // newUnit returns the unit of factors, or nil for a number with no unit.
@@ -304,11 +318,12 @@ func newUnit(factors []factor) *Unit {
 		ok, name = false, nameOf(lo.Reverse(factors))
 	}
 	if !ok {
-		if d.IsZero() && math.Abs(size-1) < sizeTolerance {
+		named := sizedUnit(name, d, size)
+		if d.IsZero() && math.Abs(size-1) < sizeTolerance && sameNumbers(named, nil) {
 			return nil
 		}
-		named := sizedUnit(name, d, size)
-		if shared, ok = quantityOf(d, size); !ok || isPer(named) {
+		shared, ok = quantityOf(d, size)
+		if !ok || !sameNumbers(named, fromShared(shared)) {
 			return named
 		}
 	}
