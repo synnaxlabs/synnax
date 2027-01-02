@@ -862,8 +862,8 @@ var _ = Describe("Engine", func() {
 			storeThere(ctx, 10, 11)
 			cfg.AskFirst.Add(at(10).Range(at(12)), keys...)
 			start(ctx)
+			Eventually(asked).WithTimeout(10 * time.Second).Should(Equal(len(keys)))
 			arrive(ctx, 10, 11)
-			Expect(asked()).To(Equal(len(keys)))
 			Expect(lates.Load()).To(BeZero())
 		})
 
