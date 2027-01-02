@@ -369,8 +369,8 @@ func (s *Service) decodeMembers(
 // Arcs, and each global item that is not on this Core. Its Arcs get no task, so none
 // can start before a person deploys it. Import stores a status that lists each link of
 // a tree that it left empty, one that lists each Arc to deploy, and one that lists each
-// task that starts with the Driver, or whose auto start it turned off. For the other
-// formats, it stores one that lists each link that a member holds by channel key.
+// task that starts with the Driver, or whose auto start it turned off. For every
+// format, it stores one that lists each link that a file of b holds by channel key.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

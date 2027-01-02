@@ -15,6 +15,7 @@ package session
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -127,11 +128,26 @@ func NewImport(
 
 // Decode decodes env as imex.Service.Decode does, with its channel paths resolved.
 func (i *Import) Decode(env imex.Envelope, file string) (imex.Write, error) {
+	// A read with options outside Decode can leave raw keys of other files.
+	i.links.TakeRawKeys()
 	write, err := i.imex.Decode(i.ctx, env.WithDecodeOptions(i.options), file)
-	if keys := i.links.TakeRawKeys(); len(keys) > 0 {
-		i.raw = append(i.raw, rawKeys{name: file, keys: keys})
-	}
+	i.addRawKeys(file, i.links.TakeRawKeys())
 	return write, err
+}
+
+// addRawKeys adds keys to those of file. An import can decode one file twice.
+func (i *Import) addRawKeys(file string, keys []channel.Key) {
+	if len(keys) == 0 {
+		return
+	}
+	at := slices.IndexFunc(i.raw, func(f rawKeys) bool { return f.name == file })
+	if at < 0 {
+		i.raw = append(i.raw, rawKeys{name: file, keys: keys})
+		return
+	}
+	keys = append(keys, i.raw[at].keys...)
+	slices.Sort(keys)
+	i.raw[at].keys = slices.Compact(keys)
 }
 
 // Err returns a validation error that lists each channel path of a decoded file that
