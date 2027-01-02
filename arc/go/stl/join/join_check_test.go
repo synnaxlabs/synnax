@@ -311,7 +311,7 @@ var _ = Describe("Check: the join node", func() {
 	})
 
 	It("Should take the pushes of a history read while runs wait to be emitted, past "+
-		"the samples that a join holds unpassed", func(ctx SpecContext) {
+		"the samples that a join still holds", func(ctx SpecContext) {
 		until := telem.TimeStamp(0)
 		g := historyGraph(ctx, &until, nil, 2)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
