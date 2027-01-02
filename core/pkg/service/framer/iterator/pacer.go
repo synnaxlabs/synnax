@@ -1188,6 +1188,11 @@ func (p *pacer) lookBack(
 		if err != nil {
 			return 0, err
 		}
+		// The calculator of u fails on a sample that does not convert.
+		parts, err = calculator.ConvertParts(ctx, u.Module, u.units, ch, parts)
+		if err != nil {
+			return 0, err
+		}
 		left := n
 		for i, part := range slices.Backward(parts) {
 			if size := part.Time.Len(); i > 0 && size < left {

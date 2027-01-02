@@ -355,6 +355,42 @@ var _ = Describe("Pacer", Ordered, func() {
 			),
 		)
 
+		It("Should not read a held calculated input from before a sample that does not "+
+			"convert", func(ctx SpecContext) {
+			create(ctx, "unread_fast", span(1, 10), seconds)
+			slow := channel.Channel{Name: "unread_slow", DataType: telem.StringT}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &slow)
+			writeSamples(
+				ctx,
+				node,
+				channel.Keys{slow.Key()},
+				telem.NewSeries(stampsAt(2)),
+				telem.NewSeriesV("a"),
+			)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, slow.Key(), telem.Float32T)
+			})).To(Succeed())
+			write(ctx, slow, []float64{5, 8}, tens)
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "unread_scaled",
+				Expression: "return unread_slow * 2",
+			}))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "unread",
+				Expression: "return unread_fast + unread_scaled",
+			}))
+			out := read(
+				ctx,
+				iterator.Config{
+					Keys:   []channel.Key{calc.Key()},
+					Bounds: telem.TimeRange{Start: secs(9), End: secs(11)},
+				},
+				iterator.AutoSpan,
+			)
+			Expect(values(out[calc.Key()])).To(Equal([]float32{169, 170}))
+		})
+
 		// nested creates prefix_fast, prefix_slow, prefix_scaled as twice prefix_slow,
 		// and returns prefix as prefix_fast + prefix_scaled, a calculation that joins a
 		// calculated input other than its primary.
