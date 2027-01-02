@@ -125,6 +125,11 @@ class _Lazy[T]:
             return value
 
 
+def _stop(renewer: auth.APIKeyRenewer, connectivity: connection.Checker) -> None:
+    renewer.stop()
+    connectivity.stop()
+
+
 def _connect_failed(e: BaseException | None) -> bool:
     """Reports whether a failure to connect caused e. Only that means Synnax Desktop is
     not running: a read timeout or a reset comes from a Core that is running.
@@ -255,6 +260,8 @@ class Synnax(framer.Client):
         clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
         ca_cert: str | None = None,
         api_key: str = "",
+        save_api_key: Callable[[str], object] | None = None,
+        api_key_renew_lead: float = auth.DEFAULT_RENEW_LEAD,
     ):
         """Creates a new client. Each option comes from the argument, then from its
         SYNNAX_CLIENT_* environment variable, then from the default. When neither gives
@@ -297,12 +304,29 @@ class Synnax(framer.Client):
             slow connection raises it by half the round trip.
         :param api_key: API key to authenticate with, in place of a username and
             password.
+        :param save_api_key: Stores a new token of the API key. With it, the client
+            renews the key before it expires, for as long as the client is open. It
+            runs on a thread of the client, before the client uses the token. When it
+            raises, the old token stays in use, and the client tries again. It needs
+            the api_key argument, and the next start must read the token that it
+            stored. Without it, the client logs a warning before the key expires. Give
+            each client its own key, because a renewal ends the use of the old token
+            in every other client.
+        :param api_key_renew_lead: The part of the key's lifetime that is left when the
+            client renews it, or warns: 0.2 renews a key of 30 days 6 days before its
+            expiry.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate, such as the ca.crt that the Core generates.
         """
         if api_key and (username or password):
             raise ValidationError(
                 "give either an API key or a username and password, not both"
+            )
+        if save_api_key is not None and not api_key:
+            raise ValidationError(
+                "save_api_key needs the api_key argument. The client renews only a key "
+                "that the caller loads, not one from sy login, Synnax Desktop, or "
+                "SYNNAX_CLIENT_API_KEY."
             )
         opts, embedded = load_options(
             env=os.environ,
@@ -336,6 +360,13 @@ class Synnax(framer.Client):
                 else auth.PasswordProof(username=opts.username, password=opts.password)
             ),
         )
+        renewer = auth.APIKeyRenewer(
+            auth_client,
+            save=save_api_key,
+            renew_lead=api_key_renew_lead,
+            # The renewer starts after the checker exists.
+            clock_skew=lambda: connectivity.state.clock_skew,
+        )
         try:
             auth_client.authenticate()
         except Unreachable as e:
@@ -360,13 +391,14 @@ class Synnax(framer.Client):
             embedded=embedded,
             replayable=replayable,
         )
+        renewer.start()
         # Set attributes only from here on. Other threads can read each one at once when
         # an _Unconnected client connects, so each must be ready for use.
 
         # Not __del__: interpreter finalization would run it after daemon threads
         # are frozen, deadlocking stop()'s join. finalize runs at atexit, before
         # that, and when an unclosed client is garbage collected.
-        self._finalizer = weakref.finalize(self, connectivity.stop)
+        self._finalizer = weakref.finalize(self, _stop, renewer, connectivity)
         self._arguments: dict[str, Any] = {
             **opts.model_dump(),
             # A worker process can have another working directory.
@@ -377,7 +409,9 @@ class Synnax(framer.Client):
             "keep_alive_timeout": keep_alive_timeout,
             "max_retries": max_retries,
             "clock_skew_threshold": clock_skew_threshold,
+            "api_key_renew_lead": api_key_renew_lead,
         }
+        self._renews_api_key = save_api_key is not None
         self._registry = registry
         self._transport = transport
         self.auth = auth_client
@@ -705,6 +739,12 @@ class Synnax(framer.Client):
                 "cannot pickle a Synnax client that has an instrumentation argument. "
                 "Create the client in the other process."
             )
+        if self._renews_api_key:
+            raise TypeError(
+                "cannot pickle a Synnax client that has a save_api_key argument, "
+                "because a renewal of its key would lock out the copy. Create a client "
+                "with its own API key in the other process."
+            )
         arguments = dict(self._arguments)
         # The proof follows a changed username, a changed password, and a rotated key.
         proof = self.auth.proof
@@ -720,8 +760,8 @@ class Synnax(framer.Client):
         cannot be reached or does not respond in time, the session is left to idle
         out.
         """
-        # The connectivity thread stops first: a check during the logout would log in
-        # again and leave that session open.
+        # The threads stop first: a request during the logout would log in again and
+        # leave that session open.
         self._finalizer()
         try:
             self.auth.log_out()

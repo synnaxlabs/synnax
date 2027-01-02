@@ -11,6 +11,7 @@ import asyncio
 import base64
 import threading
 import warnings
+from collections.abc import Callable
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -128,6 +129,9 @@ class Client:
         # Why the Core revoked the session, until authenticate opens another.
         self._revocation: AuthError | None = None
         self._login_lock = threading.RLock()
+        # Held for a whole rotation, so that a second one never sends a token that the
+        # first one replaces.
+        self._rotate_lock = threading.RLock()
         # Passwords besides the proof's that the Core may hold, because the answers to
         # the changes that set them were lost.
         self._unanswered: list[str] = []
@@ -210,25 +214,32 @@ class Client:
         self.user = res.user
         return res.session
 
-    def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
+    def rotate_api_key(
+        self, save: Callable[[str], object] | None = None
+    ) -> tuple[str, apikey.APIKey]:
         """Gives the API key that the client logged in with a new secret. The session
         stays open, and later logins use the new token. The old token logs in until the
         new token does. The key lasts as long as it did before, at most the Core's
-        lifetime limit.
+        lifetime limit. Waits for a rotation that another thread runs.
 
+        :param save: stores the new token, before the client uses it. When it raises,
+            later logins keep the old token, and rotate_api_key raises its exception.
         :returns: the new token, the only copy of the new secret, and the key.
         :raises ValidationError: if the client did not log in with an API key.
         :raises AuthError: if the key has expired.
         """
-        token = self.proof.key if isinstance(self.proof, APIKeyProof) else ""
-        res = self.client.send(
-            _API_KEY_ROTATE_ENDPOINT,
-            _APIKeyRotateRequest(token=token),
-            _APIKeyRotateResponse,
-        )
-        with self._login_lock:
-            self.proof = APIKeyProof(key=res.token)
-        return res.token, res.key
+        with self._rotate_lock:
+            token = self.proof.key if isinstance(self.proof, APIKeyProof) else ""
+            res = self.client.send(
+                _API_KEY_ROTATE_ENDPOINT,
+                _APIKeyRotateRequest(token=token),
+                _APIKeyRotateResponse,
+            )
+            if save is not None:
+                save(res.token)
+            with self._login_lock:
+                self.proof = APIKeyProof(key=res.token)
+            return res.token, res.key
 
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key

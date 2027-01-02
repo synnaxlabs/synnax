@@ -206,8 +206,16 @@ longest expiry is none.
 
 A client that holds a key can rotate it. The key gets a new secret and lasts as long as
 before, and its sessions stay open. The old secret works until the new one logs in, so a
-client that loses the answer can rotate again. The Driver rotates a key that it saved
-before the key expires. An expired key ends its sessions and closes their streams.
+client that loses the answer can rotate again. An expired key ends its sessions and
+closes their streams.
+
+The Driver rotates a key that it saved before the key expires. A client library does the
+same when the caller gives it the key and a function that saves a new token, also while
+the script only holds a stream. It rotates when 20% of the lifetime is left, by default.
+It uses the new token only after the save, so a failed save leaves the old token in use,
+and it tries again. Without that function, the next start would have only the old token,
+so the client logs a warning in place of the rotation. Clients that share a key must not
+renew it: the first login with the new token locks out the others.
 
 **OIDC links.** `issuer` is the issuer URL of the provider, so a provider can get a new
 `name` in the settings and keep its links. `account` is the `sub` claim, the permanent
@@ -341,8 +349,9 @@ A session ends in three ways:
    counts, and a client with nothing to send calls a renew endpoint. The Core tracks
    activity in memory and writes `last_active` only when the stored value is older than
    a quarter of the timeout: at most four writes per session per period.
-3. **Key expiry**: A session that logged in with an API key ends when the key expires. A
-   rotation before that keeps the session open.
+3. **Key expiry**: A session that logged in with an API key ends when the key expires,
+   and its streams close, also during a test. A rotation before that keeps the session
+   open, so a client that must outlive its key renews the key (§4.1).
 
 The timeout measures the client, not the person. An open Console holds streams, so it
 never times out. When a client is gone and comes back, a Driver or script logs in again

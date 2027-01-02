@@ -243,6 +243,46 @@ Give an API key or a username and password, not both. The client rejects a call 
 gives both. When someone deletes or resets the key, the client fails with an
 [invalid credentials](/reference/client/troubleshooting#invalid-credentials) error.
 
+### Renew an API key before it expires
+
+When an API key expires, the Core ends its sessions and closes their streams, also
+during a test. The Python client can renew the key before that. Give it a function that
+saves a new token where your script reads the token at its next start:
+
+```python
+from pathlib import Path
+
+import synnax as sy
+
+key_file = Path("synnax-api-key.txt")
+
+client = sy.Synnax(
+    host="core.example.com",
+    port=9090,
+    api_key=key_file.read_text(encoding="utf-8").strip(),
+    save_api_key=lambda token: key_file.write_text(token, encoding="utf-8"),
+)
+```
+
+The client renews the key when 20% of its lifetime is left, and again before each later
+expiry, until you close the client. This also works while your script only reads a
+stream. The streams stay open, and the renewed key lasts as long as before. To renew
+earlier or later, set [`api_key_renew_lead`](#python-api-key-renew-lead).
+
+- **The function runs on a thread of the client**, before the client uses the new token.
+  When it raises an error, the client logs a warning, keeps the old token, and tries
+  again.
+- **Without `save_api_key`, the client does not renew the key.** It logs a warning when
+  20% of the lifetime is left.
+- **Give each client its own key.** After a renewal, the first login with the new token
+  ends the use of the old token. Another client that has the old token then fails at its
+  next login. For the same reason, a client with `save_api_key` cannot go to a
+  [worker process](#use-the-client-in-worker-processes).
+- **The client renews only a key that you give in `api_key`**, not the key of `sy login`
+  or an environment variable. Do not renew the key of Synnax Desktop, also when you
+  copied it to `api_key`. Synnax Desktop makes a new key before the old one expires, so
+  create the client again to use it.
+
 <Divider.Divider x />
 
 ## Log in once with sy login
@@ -884,6 +924,8 @@ session idles out.
 - When the worker cannot connect, its first use of the client raises the error, such as
   `sy.Unreachable` or `sy.AuthError`.
 - A client with an `instrumentation` argument cannot go to a worker. Create it there.
+- A client with a `save_api_key` argument cannot go to a worker, because a renewal locks
+  out the copy. Create a client with its own API key there.
 - Only the client itself can go to a worker. Records from the client, such as channels,
   ranges, and tasks, and open writers and streamers cannot. Pass the key or name, and
   retrieve or open it there.
@@ -1056,6 +1098,17 @@ A Node.js script does not exit until you close the client.
 
 <Field.Item name="api_key" id="python-api-key" type="str">
   The API key to log in with. See [Connect with an API key](#connect-with-an-api-key).
+</Field.Item>
+
+<Field.Item name="save_api_key" id="python-save-api-key" type="Callable[[str], object]">
+  Saves a new token of the API key. With it, the client [renews the
+  key](#renew-an-api-key-before-it-expires) before it expires. It needs `api_key`.
+</Field.Item>
+
+<Field.Item name="api_key_renew_lead" id="python-api-key-renew-lead" type="float">
+  The part of the lifetime of the API key that is left when the client renews it, or
+  warns that it expires. It must be more than 0 and less than 1. The default is `0.2`: a
+  key of 30 days renews 6 days before its expiry.
 </Field.Item>
 
 <Field.Item name="username" id="python-username" type="str">

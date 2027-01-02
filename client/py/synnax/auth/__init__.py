@@ -9,6 +9,7 @@
 
 from synnax.auth import apikey, oidc, password, session
 from synnax.auth.client import Client, api_key_id
+from synnax.auth.renewer import DEFAULT_RENEW_LEAD, APIKeyRenewer
 from synnax.auth.types_gen import (
     APIKeyCredentials,
     APIKeyProof,
@@ -23,8 +24,10 @@ from synnax.auth.types_gen import (
 )
 
 __all__ = [
+    "DEFAULT_RENEW_LEAD",
     "APIKeyCredentials",
     "APIKeyProof",
+    "APIKeyRenewer",
     "Client",
     "Credentials",
     "Method",

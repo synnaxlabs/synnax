@@ -28,6 +28,7 @@ from freighter.mock import MockUnaryClient
 from synnax.auth import oidc
 from synnax.auth.apikey.client import _MethodsResponse
 from synnax.auth.client import (
+    _APIKeyRotateRequest,
     _APIKeyRotateResponse,
     _SessionCreateRequest,
     _SessionCreateResponse,
@@ -460,8 +461,8 @@ def _slow_login(
     return auth, login
 
 
-class _LoginLock:
-    """Calls on_held only when a caller finds the login lock held."""
+class _ObservedLock:
+    """Calls on_held only when a caller finds the lock held."""
 
     def __init__(self, lock: threading.RLock, on_held: Callable[[], None]) -> None:
         self._lock = lock
@@ -515,7 +516,7 @@ class TestAuthRenewal:
             response.wait()
 
         auth, login = _slow_login(1, hold_login)
-        lock = _LoginLock(auth._login_lock, response.request)
+        lock = _ObservedLock(auth._login_lock, response.request)
         monkeypatch.setattr(auth, "_login_lock", lock)
         auth.token = "old"
         auth.authenticated = True
@@ -562,7 +563,7 @@ class TestAuthRenewal:
 
         auth, login = _slow_login(1, hold_login)
         login.responses.append(Empty())
-        lock = _LoginLock(auth._login_lock, waiting.set)
+        lock = _ObservedLock(auth._login_lock, waiting.set)
         monkeypatch.setattr(auth, "_login_lock", lock)
         thread = threading.Thread(target=auth._log_in)
         thread.start()
@@ -593,7 +594,7 @@ class TestAuthRenewal:
         transport.responses.extend(
             [_SetResponse(token="def", session=replacement), Empty()]
         )
-        lock = _LoginLock(auth._login_lock, waiting.set)
+        lock = _ObservedLock(auth._login_lock, waiting.set)
         monkeypatch.setattr(auth, "_login_lock", lock)
         thread = threading.Thread(target=auth.passwords.set, args=("the-new-password",))
         thread.start()
@@ -841,6 +842,41 @@ class TestAPIKeys:
         admin.auth.api_keys.delete(key.key)
         keyed.close()
         admin.close()
+
+    def test_rotate_from_two_threads(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should send the second rotation with the token of the first one."""
+        key = sy.auth.apikey.APIKey(
+            subject=sy.resource.ID(key=str(uuid4()), type="user"),
+            name="rotated",
+            created=sy.Timestamp(0),
+            rotated=sy.Timestamp(0),
+            expires=sy.Timestamp.MAX,
+        )
+        transport = MockUnaryClient(
+            responses=[
+                _APIKeyRotateResponse(token="second", key=key),
+                _APIKeyRotateResponse(token="third", key=key),
+            ]
+        )
+        auth = sy.auth.Client(
+            transport=transport, proof=sy.auth.APIKeyProof(key="first")
+        )
+        waiting = threading.Event()
+        lock = _ObservedLock(auth._rotate_lock, waiting.set)
+        monkeypatch.setattr(auth, "_rotate_lock", lock)
+        other = threading.Thread(target=auth.rotate_api_key)
+
+        def save(_: str) -> None:
+            other.start()
+            assert waiting.wait(5)
+
+        auth.rotate_api_key(save)
+        other.join()
+        assert transport.requests == [
+            _APIKeyRotateRequest(token="first"),
+            _APIKeyRotateRequest(token="second"),
+        ]
+        assert auth.proof == sy.auth.APIKeyProof(key="third")
 
     def test_rotate_password_session(
         self, login_info: tuple[str, int, str, str]
