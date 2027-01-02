@@ -379,6 +379,9 @@ var _ = Describe("Units", func() {
 		Entry("in a setpoint", `{
 			"variant":"setpoint","command_channel":%d,"state_channel":%d,"units":%q
 		}`),
+		Entry("in a select", `{
+			"variant":"select","command_channel":%d,"state_channel":%d,"units":%q
+		}`),
 		Entry("in a state of a symbol", `{
 			"variant":"symbol",
 			"spec":{"type":"builtin","name":"pump"},

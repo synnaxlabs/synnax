@@ -174,7 +174,7 @@ var _ = Describe("Units", func() {
 		Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, "psi").Rows))
 	})
 
-	It("Should keep the unit of a setpoint that its command converts into", func(
+	It("Should keep the unit of a control that its command converts into", func(
 		ctx SpecContext,
 	) {
 		key, command := createChannel(ctx, ""), createChannel(ctx, "psi")
@@ -184,7 +184,7 @@ var _ = Describe("Units", func() {
 		readout, ok := cells[1].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(readout.Units).To(Equal("kPa"))
-		Expect(cells[2]).To(Equal(t.Rows[0].Cells[2]))
+		Expect(cells[2:]).To(Equal(t.Rows[0].Cells[2:]))
 	})
 
 	It("Should leave a table that the caller keeps", func(ctx SpecContext) {
