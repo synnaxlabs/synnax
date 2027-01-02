@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -224,6 +224,47 @@ func writeServiceConfig(
 	}
 }
 
+// importRead returns the function that upgrades a read config from an older file.
+func importRead(cfg ServiceConfig) func(
+	context.Context,
+	gorp.Tx,
+	string,
+	imex.ImportOptions,
+	bool,
+	*ReadConfig,
+) error {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		name string,
+		opts imex.ImportOptions,
+		older bool,
+		c *ReadConfig,
+	) error {
+		if !older {
+			return nil
+		}
+		warning, ok, err := importTimes(ctx, tx, name, c)
+		if err != nil {
+			return err
+		}
+		held, err := heldTypes(ctx, tx, cfg.Channel, c)
+		if err != nil {
+			return err
+		}
+		f := nodeFiller{held: held}
+		for i, ch := range c.Channels {
+			if ch.DataType != nil && f.clearType(ch.DataType, ch.Channel) {
+				c.Channels[i].DataType = nil
+			}
+		}
+		if !ok {
+			return nil
+		}
+		return report.Write(ctx, tx, opts, cfg.Status, cfg.Instrumentation, warning)
+	}
+}
+
 // readServiceConfig returns the config of the store of read tasks.
 func readServiceConfig(
 	cfg ServiceConfig,
@@ -274,38 +315,7 @@ func readServiceConfig(
 			}
 			return reconcileTime(ctx, tx, c)
 		},
-		ImportEntry: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			name string,
-			opts imex.ImportOptions,
-			older bool,
-			c *ReadConfig,
-		) error {
-			if !older {
-				return nil
-			}
-			warning, ok, err := importTimes(ctx, tx, name, c)
-			if err != nil {
-				return err
-			}
-			held, err := heldTypes(ctx, tx, cfg.Channel, c)
-			if err != nil {
-				return err
-			}
-			f := nodeFiller{held: held}
-			for i, ch := range c.Channels {
-				if ch.DataType != nil && f.clearType(ch.DataType, ch.Channel) {
-					c.Channels[i].DataType = nil
-				}
-			}
-			if !ok {
-				return nil
-			}
-			return report.Write(
-				ctx, tx, opts, cfg.Status, cfg.Instrumentation, warning,
-			)
-		},
+		ImportEntry:   importRead(cfg),
 		ValidateEntry: validateReadConfig,
 		ValidateSave:  validateSavedRead,
 	}

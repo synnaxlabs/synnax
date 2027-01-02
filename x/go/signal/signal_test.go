@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,7 +34,7 @@ func immediatelyPanic() error { panic("routine panicked") }
 
 func immediatelyReturnNil(context.Context) error { return nil }
 
-// goMaskedFailure starts a routine that returns context.Canceled once ctx is cancelled
+// goMaskedFailure starts a routine that returns context.Canceled once ctx is canceled
 // and closes siblingReturned, and a routine that returns errRoutineFailed once release
 // closes.
 func goMaskedFailure(
@@ -70,7 +70,7 @@ var _ = Describe("Signal", func() {
 			)
 		})
 
-		Context("Context already cancelled", func() {
+		Context("Context already canceled", func() {
 			It("Should run the routine with the canceled context", func() {
 				ctx, cancel := signal.Isolated()
 				cancel()
@@ -147,7 +147,7 @@ var _ = Describe("Signal", func() {
 
 	Describe("Go Utilities", func() {
 		Describe("GoRange", func() {
-			It("Should range over a channel until the context is cancelled", func() {
+			It("Should range over a channel until the context is canceled", func() {
 				v := make(chan int, 3)
 				ctx, cancel := signal.Isolated()
 				var c atomic.Int32
@@ -250,7 +250,7 @@ var _ = Describe("Signal", func() {
 		})
 
 		It(
-			"Should not send a value to the channel if the context is cancelled",
+			"Should not send a value to the channel if the context is canceled",
 			func(specCtx SpecContext) {
 				ctx, cancel := context.WithCancel(specCtx)
 				cancel()
@@ -270,7 +270,7 @@ var _ = Describe("Signal", func() {
 		// We can test all other cases where panics are recovered.
 
 		It(
-			"Should still propagate the panic error when there is no breaker even if the context is cancelled",
+			"Should still propagate the panic error when there is no breaker even if the context is canceled",
 			func() {
 				ctx, cancel := signal.Isolated()
 				ctx.Go(func(ctx context.Context) error {
@@ -307,7 +307,7 @@ var _ = Describe("Signal", func() {
 			var (
 				counter int
 				inc1    = func(context.Context) error {
-					counter += 1
+					counter++
 					panic("panicking once")
 				}
 			)
@@ -474,7 +474,7 @@ var _ = Describe("Signal", func() {
 		It("Should NOT restart if there was not a panic - definite restart", func() {
 			var (
 				counter int
-				f       = func(context.Context) error { counter += 1; return nil }
+				f       = func(context.Context) error { counter++; return nil }
 			)
 
 			ctx, _ := signal.Isolated()
@@ -487,7 +487,7 @@ var _ = Describe("Signal", func() {
 		It("Should NOT restart if there was not a panic - infinite restart", func() {
 			var (
 				counter int
-				f       = func(context.Context) error { counter += 1; return nil }
+				f       = func(context.Context) error { counter++; return nil }
 			)
 
 			ctx, _ := signal.Isolated()

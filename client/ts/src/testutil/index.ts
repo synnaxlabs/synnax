@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,6 +28,7 @@ export * from "@/testutil/query";
 export * from "@/testutil/rack";
 export * from "@/testutil/recorder";
 export * from "@/testutil/serial";
+export * from "@/testutil/status";
 export * from "@/testutil/streamer";
 export * from "@/testutil/telem";
 export * from "@/testutil/user";

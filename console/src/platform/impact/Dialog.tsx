@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -728,23 +728,23 @@ const retrieveInto = async (
 /**
  * Returns the names of the records of change as the Core holds them now, and the path
  * of the group that a move goes to. A record or a path that the Core no longer finds
- * keeps its text from opened, the heading that the dialog opened with. An import keeps
- * all of opened, since it names no record that exists yet.
+ * keeps its text from shown, the heading that the dialog shows. An import keeps all of
+ * shown, since it names no record that exists yet.
  */
 const retrieveHeading = async (
   client: Client,
   change: Change,
-  opened: Heading,
+  shown: Heading,
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
-  if (ids.length === 0) return opened;
+  if (ids.length === 0) return shown;
   const [names, to] = await Promise.all([
     retrieveNames(client, ids),
     retrieveInto(client, change),
   ]);
   return {
-    names: ids.map((id, i) => names.get(resource.idToString(id)) ?? opened.names[i]),
-    to: to ?? opened.to,
+    names: ids.map((id, i) => names.get(resource.idToString(id)) ?? shown.names[i]),
+    to: to ?? shown.to,
   };
 };
 
@@ -902,26 +902,50 @@ interface View {
 }
 
 /**
+ * Returns plan without each calculation that goes with its output. The Console shows
+ * the two as one channel, so the calculation is not another record to the user.
+ */
+const withoutParts = (plan: impact.Plan): impact.Plan => ({
+  ...plan,
+  entries: plan.entries.filter(
+    (e) => e.record.type !== "calculation" || e.effect !== "cascade",
+  ),
+});
+
+/**
+ * Returns the name to show for a record. A retention rule, and the status that the Core
+ * sets for a record, have the name of that record, which others holds.
+ */
+const labelOf = ({ id, name }: resource.Resource, others: Set<string>): string => {
+  if (id.type === "retention_rule") return `Retention rule of ${name}`;
+  if (id.type === "status" && others.has(name)) return `Status of ${name}`;
+  return name;
+};
+
+/**
  * Returns the view of plan for change, with the records that its entries name. An entry
  * with a path shows its path, a deleted channel's or an import key's, so it names no
  * record to retrieve. An import key with no choices has no channel to retrieve. When
  * the Core refused previous, the plan that the user saw, a record that previous does
  * not list is fresh, and the view holds the current names of the change's records.
+ * Otherwise the records keep their names from shown, the heading that the dialog shows.
  */
 const createView = async (
   client: Client,
   change: Change,
   plan: impact.Plan,
   previous: impact.Plan | null,
-  opened: Heading,
+  shown: Heading,
 ): Promise<View> => {
   const ids = plan.entries
     .filter((e) => e.path == null && (change.type !== "import" || e.choices.length > 0))
     .map((e) => e.record);
   const [found, heading] = await Promise.all([
     ids.length === 0 ? [] : client.resources.retrieve(ids),
-    previous == null ? undefined : retrieveHeading(client, change, opened),
+    previous == null ? undefined : retrieveHeading(client, change, shown),
   ]);
+  const others = new Set((heading ?? shown).names);
+  for (const { id, name } of found) if (id.type !== "status") others.add(name);
   const fresh = new Set<string>();
   if (previous != null) {
     const listed = new Set(previous.entries.map(recordKey));
@@ -930,7 +954,9 @@ const createView = async (
   }
   return {
     plan,
-    resources: new Map(found.map((r) => [resource.idToString(r.id), r])),
+    resources: new Map(
+      found.map((r) => [resource.idToString(r.id), { ...r, name: labelOf(r, others) }]),
+    ),
     fresh,
     heading,
   };
@@ -951,6 +977,7 @@ const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
   status: Icon.Status,
   channel: Icon.Channel,
   calculation: Icon.Calculation,
+  retention_rule: Icon.Time,
 };
 
 /** Returns the name of the record of r, or the path of the channel that it names. */
@@ -1798,13 +1825,14 @@ const Dialog = ({
       let failure: unknown = null;
       const shown = shownPlan.current;
       const onScreen = view?.plan ?? null;
+      const current = heading ?? { names, to };
       let against: impact.Plan | null = null;
       try {
-        const planned = await client.impact.plan(change, {
-          picks: picksOf(request.picks),
-        });
+        const planned = withoutParts(
+          await client.impact.plan(change, { picks: picksOf(request.picks) }),
+        );
         against = againstOf(planned, request.picks, shown, onScreen);
-        next = await createView(client, change, planned, against, { names, to });
+        next = await createView(client, change, planned, against, current);
       } catch (e) {
         failure = e;
       }

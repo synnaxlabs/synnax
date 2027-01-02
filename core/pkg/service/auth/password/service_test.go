@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -861,9 +861,9 @@ var _ = Describe("Hash slots", func() {
 		Entry(
 			"with the context error for a queued hash when the context ends",
 			func(ctx context.Context) error {
-				cancelled, cancel := context.WithCancel(ctx)
+				canceled, cancel := context.WithCancel(ctx)
 				cancel()
-				_, err := svc.HashQueued(cancelled, "the-new-password")
+				_, err := svc.HashQueued(canceled, "the-new-password")
 				return err
 			},
 			context.Canceled,
@@ -899,9 +899,9 @@ var _ = Describe("Hash slots", func() {
 		Entry(
 			"with the context error when the context ends first",
 			func(ctx context.Context) error {
-				cancelled, cancel := context.WithCancel(ctx)
+				canceled, cancel := context.WithCancel(ctx)
 				cancel()
-				_, err := svc.Authenticate(cancelled, proof(known, "synnax-password"))
+				_, err := svc.Authenticate(canceled, proof(known, "synnax-password"))
 				return err
 			},
 			context.Canceled,
@@ -1073,13 +1073,13 @@ var _ = Describe("Hash wait", func() {
 			}))
 			holder := uuid.New().String()
 			createHash(ctx, db, subject(), holder, argon2idHash(8, 1))
-			cancelled, cancel := context.WithCancel(ctx)
+			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			changing.change = func() {
 				// The ended context and the expired wait are both ready, and the
 				// wait picks one at random, so the attempt repeats.
 				for range 100 {
-					Expect(svc.Authenticate(cancelled, proof("nobody", "p"))).Error().
+					Expect(svc.Authenticate(canceled, proof("nobody", "p"))).Error().
 						To(MatchError(context.Canceled))
 				}
 			}
