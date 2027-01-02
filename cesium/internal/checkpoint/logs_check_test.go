@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,7 +52,7 @@ var _ = Describe("Check: logs while heads fail", func() {
 				Executor:   goExec,
 			}))
 			c.Head(generation, sample(2))
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(GinkgoT().Context())
 			cancel()
 			c.Run(ctx)
 			failed.mu.Lock()

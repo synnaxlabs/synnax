@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -347,7 +347,7 @@ var _ = Describe("Log", func() {
 				GinkgoHelper()
 				start(size, 5)
 				ran = make(chan error, 1)
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(GinkgoT().Context())
 				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(cancel)
@@ -452,7 +452,7 @@ var _ = Describe("Log", func() {
 					}, log.Position{End: end, Sequence: 9, PrevCRC: 0xABCD}))
 					Expect(fs.Ops()).To(HaveLen(before))
 					ran = make(chan error, 1)
-					ctx, cancel := context.WithCancel(context.Background())
+					ctx, cancel := context.WithCancel(GinkgoT().Context())
 					stop = cancel
 					go func() { ran <- l.Run(ctx) }()
 					DeferCleanup(cancel)
@@ -547,7 +547,7 @@ var _ = Describe("Log", func() {
 			It("Should hand a failed sync of an idle mark to OnFailed once, with no "+
 				"entry to refuse", func() {
 				start(logSize, 5)
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(GinkgoT().Context())
 				DeferCleanup(cancel)
 				ran = make(chan error, 1)
 				go func() { ran <- l.Run(ctx) }()
@@ -595,7 +595,7 @@ var _ = Describe("Log", func() {
 					DeleteReserve: reserve,
 				}))
 				ran = make(chan error, 1)
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(GinkgoT().Context())
 				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(cancel)
@@ -964,7 +964,7 @@ var _ = Describe("Log", func() {
 					a := l.Append(bigEntry(int(first)))
 					b := l.Append(commitEntry(int(second)))
 					fs.FailWrite(fault)
-					ctx, cancel := context.WithCancel(context.Background())
+					ctx, cancel := context.WithCancel(GinkgoT().Context())
 					DeferCleanup(cancel)
 					ran := make(chan error, 1)
 					go func() { ran <- l.Run(ctx) }()
