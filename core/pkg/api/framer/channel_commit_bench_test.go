@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,8 @@ import (
 func BenchmarkChannelCommit(b *testing.B) {
 	for _, n := range []int{1, 100} {
 		b.Run(fmt.Sprintf("create=%d", n), func(b *testing.B) {
-			layer, db := openServiceLayer(b)
+			layer, db, stop := openServiceLayer(b)
+			defer stop()
 			batches := make([][]channel.Channel, b.N)
 			for i := range batches {
 				batches[i] = make([]channel.Channel, n)
@@ -50,7 +51,8 @@ func BenchmarkChannelCommit(b *testing.B) {
 		})
 	}
 	b.Run("rename", func(b *testing.B) {
-		layer, db := openServiceLayer(b)
+		layer, db, stop := openServiceLayer(b)
+		defer stop()
 		ch := channel.Channel{Name: "commit", DataType: telem.Float32T, Virtual: true}
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(b.Context(), &ch)

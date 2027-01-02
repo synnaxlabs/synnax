@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,7 +73,8 @@ func rootContext(
 // BenchmarkReadUntimed measures a read that opens an iterator over stored channels,
 // each marked untimed.
 func BenchmarkReadUntimed(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db)
 	for _, n := range openBenchSizes {
 		b.Run(fmt.Sprintf("channels=%d", n), func(b *testing.B) {
@@ -106,7 +107,8 @@ func BenchmarkReadUntimed(b *testing.B) {
 // BenchmarkStreamUntimedKeyChange measures a streamer request that resends stored
 // channels, each marked untimed, and waits for its ack.
 func BenchmarkStreamUntimedKeyChange(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db)
 	for _, n := range openBenchSizes {
 		b.Run(fmt.Sprintf("channels=%d", n), func(b *testing.B) {
@@ -153,7 +155,8 @@ func BenchmarkStreamUntimedKeyChange(b *testing.B) {
 // BenchmarkWriterOpen measures the open and close of a writer that stamps its channels
 // on arrival.
 func BenchmarkWriterOpen(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db)
 	for _, n := range openBenchSizes {
 		b.Run(fmt.Sprintf("channels=%d", n), func(b *testing.B) {

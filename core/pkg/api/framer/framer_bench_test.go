@@ -36,25 +36,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// openServiceLayer opens a single-node Core service layer that closes with b, and
-// returns it with the node's Gorp DB.
-func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
+// openServiceLayer opens and runs the service layer of a single-node Core, and returns
+// it with the node's Gorp DB. Defer stop: the context of b ends before its cleanups and
+// stops the node and the layer at the same time, and the layer needs the node to stop.
+func openServiceLayer(b *testing.B) (layer *service.Layer, db *gorp.DB, stop func()) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
-	b.Cleanup(func() {
-		if err := node.Close(); err != nil {
-			b.Error(err)
-		}
-	})
 	sec := xtestutil.MustSucceed(security.NewProvider(security.ProviderConfig{
 		Insecure: new(true),
 	}))
-	layer := xtestutil.MustSucceed(service.OpenLayer(b.Context(), service.LayerConfig{
+	layer = xtestutil.MustSucceed(service.OpenLayer(b.Context(), service.LayerConfig{
 		Distribution: node.Layer,
 		Security:     sec,
 		Storage:      node.Storage,
@@ -64,18 +61,14 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 		},
 		SecretsKey: secret.NewEncryptionKey(),
 	}))
-	b.Cleanup(func() {
-		if err := layer.Close(b.Context()); err != nil {
+	stopRun := xtestutil.GoRun(b.Context(), layer.Run)
+	return layer, node.DB, func() {
+		b.Helper()
+		err := errors.Join(stopRun(), layer.Close(b.Context()), node.Close())
+		if err != nil {
 			b.Error(err)
 		}
-	})
-	stop := xtestutil.GoRun(b.Context(), layer.Run)
-	b.Cleanup(func() {
-		if err := stop(); err != nil {
-			b.Error(err)
-		}
-	})
-	return layer, node.DB
+	}
 }
 
 // createCalculatedChannels creates raw virtual channels and calculated channels that
@@ -147,7 +140,8 @@ func subjectContext(
 // waits for its ack. The keys are raw virtual channels and the calculated channels that
 // read the first of them.
 func BenchmarkStreamKeyChange(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db)
 	cases := []struct {
 		name            string
@@ -200,7 +194,8 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 // its delivery to each streamer of a calculation change channel, as a subject that
 // reads the calculation.
 func BenchmarkCalculationChange(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db, apiframer.ServiceConfig{
 		Records: layer.Signals.Records(),
 	})

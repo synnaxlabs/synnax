@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,8 @@ import (
 // place in the relay. A test_connection command needs access on its task, and a browse
 // command needs none.
 func BenchmarkWriteCommand(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db)
 	ctx := b.Context()
 	r := rack.Rack{Name: "Commands rack"}
