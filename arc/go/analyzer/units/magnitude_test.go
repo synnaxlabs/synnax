@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,17 +92,19 @@ var _ = Describe("Magnitude Safety", func() {
 
 	Describe("CheckAssignmentScaleSafety", func() {
 		DescribeTable("should warn for overflow",
-			func(srcUnit string, dstKind types.Kind, dstUnit string) {
+			func(srcUnit string, dstKind types.Kind, dstUnit, message string) {
 				ctx := testCtx()
 				src := makeTyped(types.KindF64, srcUnit)
 				dst := makeTyped(dstKind, dstUnit)
-				units.CheckAssignmentScaleSafety(ctx, src, dst, nil)
+				units.CheckAssignmentScaleSafety(ctx, src, dst)
 				warnings := testutil.Warnings(ctx.Diagnostics)
 				Expect(warnings).To(HaveLen(1))
-				Expect(warnings[0].Message).To(ContainSubstring("overflow"))
+				Expect(warnings[0].Message).To(ContainSubstring(message))
 			},
-			Entry("K to i8 pK", "K", types.KindI8, "pK"),
-			Entry("K to i16 pK", "K", types.KindI16, "pK"),
+			Entry("K to i8 pK", "K", types.KindI8, "pK",
+				"unit conversion from K to pK may overflow i8 (scale"),
+			Entry("K to i16 pK", "K", types.KindI16, "pK",
+				"unit conversion from K to pK may overflow i16 (scale"),
 		)
 
 		It("should warn for a series, as for its element", func() {
@@ -111,7 +113,6 @@ var _ = Describe("Magnitude Safety", func() {
 				ctx,
 				types.Series(makeTyped(types.KindI8, "K")),
 				types.Series(makeTyped(types.KindI8, "pK")),
-				nil,
 			)
 			warnings := testutil.Warnings(ctx.Diagnostics)
 			Expect(warnings).To(HaveLen(1))
@@ -124,7 +125,7 @@ var _ = Describe("Magnitude Safety", func() {
 				ctx := testCtx()
 				src := makeTyped(srcKind, srcUnit)
 				dst := makeTyped(dstKind, dstUnit)
-				units.CheckAssignmentScaleSafety(ctx, src, dst, nil)
+				units.CheckAssignmentScaleSafety(ctx, src, dst)
 				Expect(testutil.Warnings(ctx.Diagnostics)).To(BeEmpty())
 			},
 			Entry("km to i32 m (scale up)", types.KindF64, "km", types.KindI32, "m"),
@@ -140,25 +141,5 @@ var _ = Describe("Magnitude Safety", func() {
 			Entry("dst nil", types.KindI32, "K", types.KindI32, ""),
 			Entry("mismatched dimensions", types.KindI32, "m", types.KindI32, "s"),
 		)
-
-		It("should use literal value for overflow check", func() {
-			src := makeTyped(types.KindF64, "K")
-			dst := makeTyped(types.KindI32, "mK")
-
-			// 1000K -> 1e6 mK fits in i32
-			ctx1 := testCtx()
-			smallVal := 1000.0
-			units.CheckAssignmentScaleSafety(ctx1, src, dst, &smallVal)
-			Expect(testutil.Warnings(ctx1.Diagnostics)).To(BeEmpty())
-
-			// 1e7 K -> 1e10 mK overflows i32
-			ctx2 := testCtx()
-			largeVal := 1e7
-			units.CheckAssignmentScaleSafety(ctx2, src, dst, &largeVal)
-			Expect(testutil.Warnings(ctx2.Diagnostics)).To(HaveLen(1))
-			Expect(
-				testutil.Warnings(ctx2.Diagnostics)[0].Message,
-			).To(ContainSubstring("overflows"))
-		})
 	})
 })

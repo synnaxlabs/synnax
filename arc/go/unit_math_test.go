@@ -168,6 +168,34 @@ var _ = Describe("Units of a calculation", func() {
 			"import math\nmath.abs(l_m) ^ 2 -> out", "cm²", 2.5e7),
 		Entry("the result of a generic function for a literal in a power",
 			"import math\nmath.abs(-2.5V) ^ 2 -> out", "V²", 6.25),
+		Entry("a whole number with a unit in a generic function",
+			"import math\nmath.abs(-2km) -> out", "m", 2000.0),
+		Entry("a whole number with a unit in a generic function in a quotient",
+			"import math\nmath.abs(-2km) / t_s -> out", "m/s", 40.0),
+		Entry("a whole number in the larger unit in a generic function in a product",
+			"import math\nv_v * math.abs(-2mV) -> out", "V²", 0.1),
+		Entry("a whole number with no unit in a generic function in a product",
+			"import math\nmath.abs(-2) * i_a -> out", "A", 100.0),
+		Entry("a whole number with a unit in a generic function in a sum",
+			"import math\nv_v + math.abs(-2mV) -> out", "mV", 50002.0),
+		Entry("a whole number with a unit in two generic functions",
+			"import math\nmath.abs(math.abs(-2km)) / t_s -> out", "m/s", 40.0),
+		Entry("a quotient of two literals in a generic function",
+			"import math\nmath.abs(-2.0km / 4.0s) -> out", "m/s", 500.0),
+		Entry("a ratio of two whole numbers in a generic function in a product",
+			"import math\nmath.abs(6V / 3V) * i_a -> out", "A", 100.0),
+		Entry("a product with a generic result in a generic function",
+			"import math\nmath.abs(math.abs(-5) * 2.5km) -> out", "m", 12500.0),
+		Entry("a quotient of two generic results in a generic function",
+			"import math\nf64(math.abs(math.abs(-3m) / math.abs(12s))) -> out",
+			"", 0.25),
+		Entry("a variable and a generic result for a literal", `
+			import math
+			func f(v f64 V) f64 {
+				k := 2V
+				return f64(k + math.abs(-12V))
+			}
+			f(v_v) -> out`, "", 14.0),
 		Entry("the result of a generic function in a stateful variable", `
 			import math
 			func f(l f64 cm) f64 m {

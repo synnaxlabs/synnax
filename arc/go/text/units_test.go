@@ -127,18 +127,10 @@ var _ = Describe("Units of channels", func() {
 		Entry("a write to a channel with no unit", "p_psi -> out"),
 		Entry("a write from a channel with no unit", "plain -> out_psi"),
 		Entry("a write to a channel in the same unit", "p_psi -> out_psi"),
-		Entry("a computed write to a unit that converts", "p_psi * 2.0 -> out_bar"),
-		Entry("a write to a channel in a unit that converts", "p_psi -> out_bar"),
 		Entry("a literal in a unit that converts", "5psi -> out_bar"),
-		Entry("an average into a unit that converts",
-			"import math\np_psi -> math.avg() -> out_bar"),
 		Entry("the result of a generic function in a unit that converts",
 			"import math\nfunc f(v f64 psi) { out_bar = math.abs(v) }\n"+
 				"p_psi -> f(v=p_psi)"),
-		Entry("a plain write in a function that converts",
-			"func f(v f64 psi) { out_bar = v }\np_psi -> f(v=p_psi)"),
-		Entry("a copy of a channel in a function that converts",
-			"func f() { out_bar = p_psi }\nplain -> f()"),
 		Entry("a copy of a channel in a function to a channel with no unit",
 			"func f() { out = p_psi }\nplain -> f()"),
 		Entry("a copy of a channel with no unit in a function",
@@ -163,8 +155,6 @@ var _ = Describe("Units of channels", func() {
 		Entry("a number beside a unit that Arc cannot convert", "temp * 2.0 -> out"),
 		Entry("a channel with a unit for a channel parameter with none",
 			"func f(c chan f64) { out = c * 2.0 }\nplain -> f(c=p_psi)"),
-		Entry("a channel in the unit of a channel parameter",
-			"func f(c chan f64 psi) { out_bar = c }\nplain -> f(c=p_psi)"),
 		Entry("a channel with a unit in a field with none",
 			"struct tank {\n    pt chan f64,\n}\n"+
 				"ox := tank{pt = p_psi}\nox.pt * 2.0 -> out"),
@@ -356,6 +346,13 @@ var _ = Describe("Units of channels", func() {
 			"force * arm + torque + energy -> torque",
 			"incompatible dimensions: N·m vs J",
 			"a torque and an energy do not convert", ""),
+		Entry("a generic result of a literal in a product",
+			"import math\nmath.abs(-2V) * amp -> out_psi",
+			"incompatible dimensions: cannot write W to 'out_psi' (psi)",
+			"", "f64(math.abs(-2V) * amp) -> out_psi"),
+		Entry("a generic result of a literal in a sum",
+			"import math\nf64(amp + math.abs(-2mV)) -> out",
+			"incompatible dimensions: A vs mV", "", ""),
 		Entry("a unit under a number", "arm / 2s > 50m/s -> out_bool",
 			"undefined symbol: s", "", "arm / 2s > 50m/1s -> out_bool"),
 		Entry(
@@ -510,6 +507,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("a negative literal",
 			"p_bar > -50psi -> out_bool", "-50psi is -3.44738 bar",
 			"p_bar > -50bar -> out_bool", "p_bar > -3.44738bar -> out_bool"),
+		Entry("a doubly negated literal",
+			"p_bar > --50psi -> out_bool", "--50psi is 3.44738 bar",
+			"p_bar > --50bar -> out_bool", "p_bar > 3.44738bar -> out_bool"),
 		Entry("a literal that a whole number cannot hold in the new unit",
 			"whole_bar > 50psi -> out_bool", "50psi is 3.44738 bar",
 			"whole_bar > 50bar -> out_bool"),
@@ -566,6 +566,45 @@ var _ = Describe("Units of channels", func() {
 			"the value for 'v' converts from psi·% to psi"),
 	)
 
+	DescribeTable(
+		"Should warn when a write to a channel removes a unit that converts",
+		func(ctx SpecContext, raw, message string, fixes ...string) {
+			diag := diagnose(ctx, raw)
+			Expect(*diag).To(HaveExactElements(SatisfyAll(
+				HaveField("Code", codes.UnitDropped.Code),
+				HaveField("Message", ContainSubstring(message)),
+				WithTransform(func(d diagnostics.Diagnostic) []string {
+					return fixed(raw, d)
+				}, HaveExactElements(lo.ToAnySlice(fixes)...)),
+			)))
+		},
+		Entry("in a function", "func f() { out_psi = f64(p_bar) }\nplain -> f()",
+			"removes the unit bar, so 'out_psi' takes the number in psi",
+			"func f() { out_psi = f64 psi(p_bar) }"),
+		Entry("in a flow", "f64(p_bar) -> out_psi",
+			"removes the unit bar, so 'out_psi' takes the number in psi",
+			"f64 psi(p_bar) -> out_psi"),
+		Entry("in a flow of a literal", "f64(5bar) -> out_psi",
+			"removes the unit bar, so 'out_psi' takes the number in psi",
+			"5bar -> out_psi", "5psi -> out_psi"),
+	)
+
+	DescribeTable("Should not warn about a write to a channel of",
+		func(ctx SpecContext, raw string) {
+			Expect(diagnose(ctx, raw)).To(HaveNoDiagnostics())
+		},
+		Entry("a cast that removes a unit that does not convert",
+			"f64(temp) -> out_psi"),
+		Entry("a cast that removes a unit that does not convert, in a function",
+			"func f() { out_psi = f64(temp) }\nplain -> f()"),
+		Entry("a cast that removes the unit of the channel", "f64(p_psi) -> out_psi"),
+		Entry("a cast that removes a unit to no unit", "f64(p_bar) -> out"),
+		Entry("a cast of a number with no unit", "f64(plain) -> out_psi"),
+		Entry("a plain number", "5.0 -> out_psi"),
+		Entry("a plain number in a function",
+			"func f() { out_psi = 5.0 }\nplain -> f()"),
+	)
+
 	DescribeTable("Should report no conversion of",
 		func(ctx SpecContext, raw string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
@@ -575,6 +614,8 @@ var _ = Describe("Units of channels", func() {
 		},
 		Entry("a literal in the unit of the channel", "p_psi > 50psi -> out_bool"),
 		Entry("a plain literal", "p_psi > 50 -> out_bool"),
+		Entry("a cast to a unit that does not convert",
+			"f64 psi(temp_k) -> out_psi"),
 		Entry("a channel with no unit", "p_psi > plain -> out_bool"),
 		Entry("a write in the same unit", "p_psi -> out_psi"),
 		Entry("a write to a channel with no unit", "p_psi -> out"),

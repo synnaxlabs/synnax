@@ -133,7 +133,8 @@ func numberIn(value antlr.ParserRuleContext, target *types.Unit) (string, bool) 
 	if err != nil || !isFloat {
 		return "", false
 	}
-	if strings.HasPrefix(sourceText(value), "-") {
+	signs, _, _ := strings.Cut(sourceText(value), sourceText(lit))
+	if strings.Count(signs, "-")%2 == 1 {
 		number = -number
 	}
 	return roundedText(number), true
