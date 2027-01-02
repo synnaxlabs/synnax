@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -164,7 +164,6 @@ type recvResult[RQT freighter.Payload] struct {
 }
 
 func (s *serverStream[RQ, RQT, RS, RST]) receiveLoop() {
-	defer close(s.recv)
 	for {
 		msg, err := s.internal.Recv()
 		select {
@@ -211,10 +210,9 @@ func (s *serverStream[RQ, RQT, RS, RST]) Receive(
 	select {
 	case <-ctx.Done():
 		return req, context.Cause(ctx)
-	case r, ok := <-s.recv:
-		if !ok {
-			return req, context.Canceled
-		}
+	case <-s.done:
+		return req, context.Canceled
+	case r := <-s.recv:
 		if r.err != nil {
 			s.recvErr = translateGRPCError(s.errs, r.err)
 			return req, s.recvErr

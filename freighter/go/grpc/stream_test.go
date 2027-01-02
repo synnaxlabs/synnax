@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 type streamServer struct {
@@ -100,8 +101,10 @@ func startPair() (
 	return server, client, addr
 }
 
-// heldStream is a discardStream whose Send closes entered, then blocks until release
-// closes. It takes one Send.
+type serverStream = freighter.ServerStream[testutil.Request, testutil.Response]
+
+// heldStream is a discardStream whose Send and Recv close entered, then block until
+// release closes. It takes one call.
 type heldStream struct {
 	discardStream
 	entered, release chan struct{}
@@ -111,6 +114,24 @@ func (s heldStream) Send(*v1.Response) error {
 	close(s.entered)
 	<-s.release
 	return nil
+}
+
+func (s heldStream) Recv() (*v1.Request, error) {
+	close(s.entered)
+	<-s.release
+	return nil, io.EOF
+}
+
+// headerlessStream is a discardStream that calls leave and fails when the server sends
+// its header.
+type headerlessStream struct {
+	discardStream
+	leave func()
+}
+
+func (s headerlessStream) SendHeader(metadata.MD) error {
+	s.leave()
+	return io.ErrClosedPipe
 }
 
 var _ = Describe("Stream", Ordered, Serial, func() {
@@ -331,25 +352,49 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		Expect(ended.Send(ctx, testutil.Response{})).To(MatchError(context.Canceled))
 	})
 
-	It("Should end a Send in flight when the handler returns", func(ctx SpecContext) {
-		held := heldStream{
-			ctx:     ctx,
-			entered: make(chan struct{}),
-			release: make(chan struct{}),
-		}
-		DeferCleanup(func() { close(held.release) })
-		sendErr := make(chan error, 1)
+	DescribeTable("Should end a call in flight when the handler returns",
+		func(ctx SpecContext, call func(context.Context, serverStream) error) {
+			held := heldStream{
+				ctx:     ctx,
+				entered: make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			DeferCleanup(func() { close(held.release) })
+			callErr := make(chan error, 1)
+			server := newStreamServer()
+			server.BindHandler(func(_ context.Context, stream serverStream) error {
+				go func() { callErr <- call(ctx, stream) }()
+				<-held.entered
+				return nil
+			})
+			Expect(server.Handler(ctx, held)).To(Succeed())
+			Eventually(callErr).Should(Receive(MatchError(context.Canceled)))
+		},
+		Entry("Send", func(ctx context.Context, stream serverStream) error {
+			return stream.Send(ctx, testutil.Response{ID: 1})
+		}),
+		Entry("Receive", func(ctx context.Context, stream serverStream) error {
+			_, err := stream.Receive(ctx)
+			return err
+		}),
+	)
+
+	It("Should run the handler when the client leaves before the header", func(
+		ctx SpecContext,
+	) {
+		errLeft := errors.New("client left")
+		leftCtx, cancel := context.WithCancelCause(ctx)
 		server := newStreamServer()
-		server.BindHandler(func(
-			_ context.Context,
-			stream freighter.ServerStream[testutil.Request, testutil.Response],
-		) error {
-			go func() { sendErr <- stream.Send(ctx, testutil.Response{ID: 1}) }()
-			<-held.entered
+		var receiveErr error
+		server.BindHandler(func(ctx context.Context, stream serverStream) error {
+			_, receiveErr = stream.Receive(ctx)
 			return nil
 		})
-		Expect(server.Handler(ctx, held)).To(Succeed())
-		Eventually(sendErr).Should(Receive(MatchError(context.Canceled)))
+		Expect(server.Handler(
+			leftCtx,
+			headerlessStream{leave: func() { cancel(errLeft) }},
+		)).To(Succeed())
+		Expect(receiveErr).To(MatchError(errLeft))
 	})
 
 	It("Should release the stream when a server middleware rejects it", func() {
