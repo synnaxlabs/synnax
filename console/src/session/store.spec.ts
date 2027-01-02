@@ -238,10 +238,48 @@ describe("createStore", () => {
         "Legacy",
       );
       expect(store.getState().core.selected).toBe(legacyKey);
+      await waitFor(() =>
+        expect(
+          localStorage.getItem("persisted-state.json:console-persisted-state.3"),
+        ).not.toContain("seldon"),
+      );
     } finally {
       localStorage.removeItem("persisted-state.json:console-version");
       localStorage.removeItem("persisted-state.json:console-persisted-state.3");
     }
+  });
+
+  it("should clear the passwords of an old release after an upgrade", async () => {
+    const slot = "persisted-state.json:console-persisted-state.0";
+    onTestFinished(() => localStorage.removeItem(slot));
+    const store = await createStore();
+    store.dispatch(Session.Core.set(REMOTE));
+    await waitForPersisted(db, (p) => p.core?.cores.REMOTE != null, "Not persisted");
+    localStorage.setItem(
+      slot,
+      JSON.stringify({ cluster: { clusters: { a: { password: "old-secret" } } } }),
+    );
+    await createStore();
+    await waitFor(() =>
+      expect(localStorage.getItem(slot)).toBe(
+        '{"cluster":{"clusters":{"a":{"password":"cleared"}}}}',
+      ),
+    );
+  });
+
+  it("should report a legacy store that it cannot read", async () => {
+    const slot = "persisted-state.json:console-persisted-state.0";
+    onTestFinished(() => localStorage.removeItem(slot));
+    localStorage.setItem(slot, "not JSON");
+    const onPersistError = vi.fn<(error: Error) => void>();
+    await createStore({ onPersistError });
+    await waitFor(() =>
+      expect(onPersistError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "failed to clear the passwords an old release saved",
+        }),
+      ),
+    );
   });
 
   it("boots when storage is unreadable and announces it", async () => {

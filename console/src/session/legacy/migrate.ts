@@ -59,9 +59,9 @@ const parseBranch = <T>(
 /**
  * The slices carried over from the previous release. Layouts, mosaics, per-document
  * view state, and the workspace selection are absent by design: the Core migrates
- * workspaces into projects and panels, so their content arrives from there, and
- * reselecting a project is a single step. The theme stays behind too: 0.56 stored
- * only the OS theme at last run, which the system default already follows.
+ * workspaces into projects and panels, so their content arrives from there, and to
+ * select a project again is a single step. The theme stays behind too: 0.56 stored only
+ * the OS theme at last run, which the system default already follows.
  */
 export interface Migrated extends Partial<Core.StoreState & Color.StoreState> {}
 
@@ -93,8 +93,8 @@ const cores = (legacy?: z.infer<typeof clusterZ>): Core.SliceState | undefined =
 
 /**
  * Reads the state the previous release left on disk and maps it onto the slices this
- * one keeps. The legacy store is only ever read: nothing here writes or clears it, so
- * rolling back to the previous release finds its state intact.
+ * one keeps. It only reads the legacy store, so a rollback to the previous release
+ * finds its state.
  * @param read - Reader over the legacy store. Defaults to the real one.
  * @returns the slices worth carrying, or nothing when there is no legacy state.
  */

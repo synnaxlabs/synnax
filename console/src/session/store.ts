@@ -293,6 +293,16 @@ export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store>
     });
     preloadedState ??= persist.initialState;
     middleware.push(persist.middleware);
+    // On each start, not only in the migration: an install that upgraded before this
+    // release still holds them, and a rollback saves them again.
+    if (Runtime.isMainWindow())
+      Legacy.clearPasswords().catch((err: unknown) =>
+        (onPersistError ?? console.error)(
+          new Error("failed to clear the passwords an old release saved", {
+            cause: err,
+          }),
+        ),
+      );
   }
   const store = await Drift.configureStore<State, Action>({
     runtime,
