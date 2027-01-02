@@ -558,11 +558,13 @@ func (sc SelectConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(sc.Units)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (sc *SelectConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
 	{
 		rawV, err := r.Uint32()
 		if err != nil {
@@ -616,6 +618,9 @@ func (sc *SelectConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			sc.Enumeration = &hv
 		}
+	}
+	if sc.Units, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

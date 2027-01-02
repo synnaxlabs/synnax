@@ -684,6 +684,18 @@ describe("Schematic.Node.changeConfig", () => {
     expect(Node.changeConfig(input, { variant: "button" }).size).toBe("large");
   });
 
+  it.each([
+    ["without names", undefined, "psi"],
+    ["with names, which ignores them", uuid.create(), ""],
+  ])("should give a select the units of a readout %s", (_, enumeration, units) => {
+    const readout = Node.createConfig({
+      variant: "readout",
+      units: "psi",
+      enumeration,
+    });
+    expect(Node.changeConfig(readout, { variant: "select" }).units).toBe(units);
+  });
+
   it("should keep each field the new variant accepts", () => {
     const setpoint = createSetpoint({
       label: { text: "OX-1" },

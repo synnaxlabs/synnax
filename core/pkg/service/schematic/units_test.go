@@ -74,6 +74,9 @@ var _ = Describe("Units", func() {
 				{"key":"setpoint","config":{
 					"variant":"setpoint","units":%[2]q,"state_channel":%[3]d
 				}},
+				{"key":"select","config":{
+					"variant":"select","units":%[2]q,"state_channel":%[3]d
+				}},
 				{"key":"pump","config":{
 					"variant":"symbol",
 					"spec":{"type":"builtin","name":"pump"},
@@ -378,6 +381,9 @@ var _ = Describe("Units", func() {
 		}`),
 		Entry("in a setpoint", `{
 			"variant":"setpoint","command_channel":%d,"state_channel":%d,"units":%q
+		}`),
+		Entry("in a select", `{
+			"variant":"select","command_channel":%d,"state_channel":%d,"units":%q
 		}`),
 		Entry("in a state of a symbol", `{
 			"variant":"symbol",
