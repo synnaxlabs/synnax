@@ -41,10 +41,11 @@ func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 
 // IsFirstUnit reports whether key is the first unit of c, or UnlabeledUnit while that
 // has no other text than the first unit. A program that reads c in its first unit gets
-// the numbers that it got when c had no unit. A label moves no unit to another place.
+// the numbers that it got when c had no unit. A label moves no unit to another place. A
+// channel whose units all lost their text gets its first unit again.
 func IsFirstUnit(c Channel, key UnitKey) bool {
 	if key != UnlabeledUnit {
-		return key < minLaterUnit
+		return key < minLaterUnit || key == channel.FirstUnit(c.Units)
 	}
 	text := c.Units[key]
 	for other, first := range c.Units {

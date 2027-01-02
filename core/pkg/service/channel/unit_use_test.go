@@ -84,6 +84,9 @@ var _ = Describe("Units of a program", func() {
 			true),
 		Entry("a unit without its text",
 			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(1), true),
+		Entry("the next unit of a channel whose units all lost their text",
+			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(40_000),
+			true),
 		Entry(
 			"a later unit with the text of the first one",
 			map[channel.UnitKey]string{
