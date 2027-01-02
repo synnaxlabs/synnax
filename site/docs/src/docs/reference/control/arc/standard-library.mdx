@@ -51,6 +51,10 @@ tank_pt -> tank_pt_copy
 tank_pt > 300.0 -> tank_high
 ```
 
+An operator in a flow gives one value for each batch. For one value for each sample,
+declare a [function](/reference/control/arc/reference/functions) that compares its
+input.
+
 `and`, `or`, and `not` are keywords, so text code cannot call them as functions. Use the
 operators.
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -403,6 +403,17 @@ var _ = Describe("Graph upgrade", func() {
 				"Its text calls `write` for `limit` in a place where the Core cannot "+
 					"split the flow",
 				true),
+			Entry(
+				"a write that stays beside a comparison",
+				"import ( status )\n\npressure -> write(channel=limit) -> "+
+					"{output: limit}\npressure -> gt(b=5) -> "+
+					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
+				"pressure -> write(channel=limit) -> {output: limit}",
+				"Change this Arc by hand",
+				"The upgrade turned off its automatic start, so that nothing starts by "+
+					"itself. After you change the Arc, start it by hand.",
+				false,
+			),
 		)
 
 		It("Should wait for a person on a Driver when it was a graph",

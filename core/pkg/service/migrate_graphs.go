@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -142,11 +142,16 @@ func newCallMigration(
 	)
 }
 
-// heldDescription tells a person why an Arc no longer starts by itself.
-const heldDescription = "The Driver could not start this Arc before, because the Arc " +
-	"compares values with a function that the Driver did not have. The Arc works now. " +
-	"The upgrade turned off its automatic start, so that nothing starts by itself. " +
-	"Check what the Arc does, then start it."
+// heldReason tells a person why an Arc no longer starts by itself. heldDescription adds
+// what to do when the Arc compiles, and heldBroken when it does not.
+const (
+	heldReason = "The Driver could not start this Arc before, because the Arc compares " +
+		"values with a function that the Driver did not have. The upgrade turned off " +
+		"its automatic start, so that nothing starts by itself. "
+	heldDescription = heldReason +
+		"The Arc works now. Check what the Arc does, then start it."
+	heldBroken = heldReason + "After you change the Arc, start it by hand."
+)
 
 // callStatus returns the warning for a, in which calls were replaced, or nil when a
 // does the same as before. It turns off the automatic start of a on a Driver when calls
@@ -166,7 +171,10 @@ func callStatus(
 		if err != nil {
 			return nil, err
 		}
-		if held && !calls.Broken() {
+		switch {
+		case held && calls.Broken():
+			description += " " + heldBroken
+		case held:
 			message = "Start this Arc by hand"
 			description = strings.TrimSpace(heldDescription + " " + description)
 		}

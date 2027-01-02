@@ -203,9 +203,8 @@ func (w *textWriter) resolveNodes() {
 		w.nodes[n.Key] = tn
 	}
 	// The Driver has no node for not, so it refuses a graph with one, and would start
-	// the text. A caller must expect that of a graph with a comparison, so one with
-	// both
-	// gets text.
+	// the text. The same is true of a comparison, and the caller handles that start, so
+	// a graph with both gets text.
 	if !compares {
 		for _, key := range negations {
 			w.failf(
