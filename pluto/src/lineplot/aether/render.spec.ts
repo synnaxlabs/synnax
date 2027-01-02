@@ -48,8 +48,8 @@ const LIVE_TICK = TimeSpan.milliseconds(16);
 const JOINED_LINES = 10;
 // The tick labels of both axes, over a static day and over a live 10 minute window. The
 // x axis draws no end label that has no room inside the container.
-const STATIC_LABELS = 13;
-const LIVE_LABELS = 16;
+const STATIC_LABELS = 15;
+const LIVE_LABELS = 18;
 
 // passes returns the pass records of a plot frame that draws the axes and the lines,
 // where the axes draw the given number of labels.

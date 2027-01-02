@@ -1069,6 +1069,54 @@ describe("the view of a live plot", () => {
       });
     });
 
+    describe("with bounds that round to ticks", () => {
+      // The normal bounds of these values round out to -20 and 120 on a tall plot.
+      const OFF_TICKS = { lower: -6.4, upper: 106.4 };
+      const TALL = { container: box.construct(0, 0, 1000, 600) };
+      const SHORT = { container: box.construct(0, 0, 1000, 300) };
+
+      it("should keep the values that the user saw when the view stays", () => {
+        const p = mount({ x1: [{ ...rolling(100), y: OFF_TICKS }] }, TALL);
+        expectShown(p.shownY(), [-20, 120]);
+        p.set({ viewport: view(0.2, 0.4) });
+        expectShown(p.shownY(), [-20, 120]);
+        p.move({ ...rolling(500), y: RISEN });
+        p.set(SHORT);
+        expectShown(p.shownY(), [-20, 120]);
+      });
+
+      it("should not round the values of a zoom that stays", () => {
+        const p = mount({ x1: [{ ...rolling(100), y: OFF_TICKS }] }, TALL);
+        p.set({ viewport: view(0.2, 0.4, { lower: 0.13, upper: 0.42 }) });
+        expectShown(p.shownY(), [-1.8, 38.8]);
+        p.set(SHORT);
+        expectShown(p.shownY(), [-1.8, 38.8]);
+      });
+
+      it("should not round the stored values that it opens on", () => {
+        const y = { y1: held(-1.8, 38.8) };
+        const open = times(20, 40, y);
+        const p = mount(
+          { x1: [{ ...rolling(500), y: OFF_TICKS }] },
+          { ...TALL, resets: 1, open },
+        );
+        expectShown(p.shownY(), [-1.8, 38.8]);
+        p.set(SHORT);
+        expectShown(p.shownY(), [-1.8, 38.8]);
+        expect(p.plot.getPersistedView(box.DECIMAL).y).toEqual(y);
+      });
+
+      it("should keep the bounds it fits to an axis with no stored values", () => {
+        const p = mount(
+          { x1: [{ ...rolling(500), y: OFF_TICKS }] },
+          { ...TALL, resets: 1, open: times(420, 440, {}) },
+        );
+        expectShown(p.shownY(), [-20, 120]);
+        p.set(SHORT);
+        expectShown(p.shownY(), [-20, 120]);
+      });
+    });
+
     it("should count a stored position from the normal bounds", () => {
       const viewport = view(0.2, 0.4, { lower: 0.2, upper: 0.4 });
       const p = mount({ x1: [{ ...rolling(100), y: Y }] }, { resets: 1, viewport });

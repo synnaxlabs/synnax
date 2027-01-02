@@ -21,7 +21,7 @@ import {
 import type { Coordinates, Trace } from "@/lineplot/aether/coordinates";
 import type { HeldY } from "@/lineplot/aether/persistedView";
 import { rule } from "@/lineplot/rule/aether";
-import type { axis } from "@/vis/axis";
+import { axis } from "@/vis/axis";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -288,7 +288,7 @@ export class YAxis
   // the user last saw, or the values it opens on. Any other view takes the normal
   // bounds of the axis.
   private fit(ctx: YAxisLayoutContext): Fit {
-    const { hold, coordinates, held, wasHeld, yFrame, viewport } = ctx;
+    const { hold, coordinates, held, wasHeld, yFrame, viewport, plot } = ctx;
     const { lines } = this;
     const prev = this.kept(ctx, wasHeld && this.internal.kept == null);
     const { frames, fits } = prev;
@@ -310,14 +310,27 @@ export class YAxis
       return { ...prev, drawn: null, frames: withFrame(frames, yFrame, y) };
     };
     let loaded = true;
-    // normalIn returns the normal bounds of the data at the times shown, with the error
-    // that reading them met.
-    const normalIn = (shown: bounds.Bounds, hold: boolean) =>
-      this.iBounds(hold, () => {
+    // normalIn returns the normal bounds of the data at the times shown, rounded to
+    // ticks, with the error that reading them met.
+    const normalIn = (
+      shown: bounds.Bounds,
+      hold: boolean,
+    ): [bounds.Bounds, Error | null, SegmentSnapshot | null] => {
+      const [b, error, snapshot] = this.iBounds(hold, () => {
         const data = this.dataBounds(coordinates, shown);
         loaded = isLoaded(data);
         return data;
       });
+      // The snapshot keeps the rounded bounds, so a hold does not round them again for
+      // a new plot size.
+      if (hold && this.internal.segmentSnapshot != null) return [b, error, snapshot];
+      const rounded = this.roundToTicks(b, box.height(plot));
+      return [
+        rounded,
+        error,
+        snapshot == null ? null : { ...snapshot, segments: [rounded] },
+      ];
+    };
     const still = { error: null, segmentSnapshot: null };
     if (held) {
       if (frame != null && isOf(frame, lines))
@@ -354,6 +367,18 @@ export class YAxis
       error,
       segmentSnapshot,
       kept: keep(b, error == null && loaded),
+    };
+  }
+
+  // roundToTicks moves each automatic end of b on a linear axis out to a tick of an
+  // axis of size pixels.
+  private roundToTicks(b: bounds.Bounds, size: number): bounds.Bounds {
+    const { type, tickSpacing, manualBounds, bounds: manual } = this.state;
+    if (type !== "linear") return b;
+    const nice = axis.niceBounds(b, size, tickSpacing);
+    return {
+      lower: manualBounds.lower && manual != null ? b.lower : nice.lower,
+      upper: manualBounds.upper && manual != null ? b.upper : nice.upper,
     };
   }
 
