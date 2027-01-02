@@ -298,7 +298,7 @@ struct RetrieveResponse {
     from_proto(const ::api::secret::pb::RetrieveResponse &pb);
 };
 
-const synnax::resource::ID TYPE_RESOURCE_ID("secret", "");
+inline const synnax::resource::ID TYPE_RESOURCE_ID("secret", "");
 
 inline synnax::resource::ID resource_id(const Key &key) {
     return synnax::resource::ID("secret", key.to_string());

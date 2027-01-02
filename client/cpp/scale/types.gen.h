@@ -268,7 +268,7 @@ struct RetrieveRequest {
     from_proto(const ::api::scale::pb::RetrieveRequest &pb);
 };
 
-const synnax::resource::ID TYPE_RESOURCE_ID("scale", "");
+inline const synnax::resource::ID TYPE_RESOURCE_ID("scale", "");
 
 inline synnax::resource::ID resource_id(const Key &key) {
     return synnax::resource::ID("scale", key.to_string());

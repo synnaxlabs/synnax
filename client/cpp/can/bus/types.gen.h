@@ -399,7 +399,7 @@ struct RetrieveResponse {
     from_proto(const ::api::can_bus::pb::RetrieveResponse &pb);
 };
 
-const synnax::resource::ID TYPE_RESOURCE_ID("can_bus", "");
+inline const synnax::resource::ID TYPE_RESOURCE_ID("can_bus", "");
 
 inline synnax::resource::ID resource_id(const Key &key) {
     return synnax::resource::ID("can_bus", key.to_string());
