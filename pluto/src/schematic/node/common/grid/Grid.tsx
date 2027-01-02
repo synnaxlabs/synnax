@@ -84,8 +84,6 @@ const tag = <T,>(component: T): T => {
   return component;
 };
 
-export { DropScope } from "@/schematic/node/common/grid/DropScope";
-
 export const Item: FC<ItemProps> = tag(({ children }) => children);
 
 export const createItem = <P extends {}>(component: FC<P>): FC<P> => tag(component);
