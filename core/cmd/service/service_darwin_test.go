@@ -128,8 +128,8 @@ var _ = Describe("macOS service", func() {
 	)
 
 	It("Should refuse a setting of another type before it copies the data", func() {
-		if installed {
-			Skip("this computer has the Core service")
+		if _, err := os.Stat(service.ConfigPath()); err == nil {
+			Skip("this computer has a config file of the Core service")
 		}
 		viper.SetConfigType("yaml")
 		Expect(viper.ReadConfig(strings.NewReader("data: /old\ninsecure: yes\n"))).
