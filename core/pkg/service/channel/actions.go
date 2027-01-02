@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,25 +28,25 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 }
 
 // Handle applies the set to the channel's group, project, description, data type, or
-// reduced flag.
+// origin.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
 // Handle applies the remove to the channel's group, project, description, data type, or
-// reduced flag.
+// origin.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
 // Handle applies the insert to the channel's group, project, description, data type, or
-// reduced flag.
+// origin.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }
 
 // Handle applies the move to the channel's group, project, description, data type, or
-// reduced flag.
+// origin.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
@@ -79,7 +79,7 @@ type document struct {
 	Project     *project.Key   `json:"project,omitzero"`
 	Description string         `json:"description"`
 	DataType    telem.DataType `json:"data_type"`
-	Reduced     bool           `json:"reduced"`
+	Origin      *Origin        `json:"origin,omitzero"`
 }
 
 // edit applies a path action to a copy of the channel's document. An action outside the
@@ -91,7 +91,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 			Project:     c.Project,
 			Description: c.Description,
 			DataType:    c.DataType,
-			Reduced:     c.Reduced,
+			Origin:      c.Origin,
 		},
 		a,
 	)
@@ -99,7 +99,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 		return Channel{}, err
 	}
 	c.Group, c.Project = d.Group, d.Project
-	c.Description, c.DataType, c.Reduced = d.Description, d.DataType, d.Reduced
+	c.Description, c.DataType, c.Origin = d.Description, d.DataType, d.Origin
 	return c, nil
 }
 

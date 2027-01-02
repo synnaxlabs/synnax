@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -152,11 +152,6 @@ export class Channel {
   readonly project?: project.Key;
   /** The channel on another Core that this channel is a copy of, if any. */
   readonly origin?: Origin;
-  /**
-   * Whether the channel is a copy that holds, or once held, averages, minimums, or
-   * maximums of the samples of its origin.
-   */
-  readonly reduced: boolean;
   /** The unit of new samples and of reads, such as psi. Empty when it has none. */
   readonly unit: string;
   /**
@@ -185,7 +180,6 @@ export class Channel {
     description = "",
     project: projectKey,
     origin,
-    reduced = false,
     unit = "",
     units,
     unitKey = UNLABELED_UNIT,
@@ -210,7 +204,6 @@ export class Channel {
     this.description = description;
     this.project = projectKey;
     this.origin = origin;
-    this.reduced = reduced;
     this.unit = unit;
     this.units = units ?? undefined;
     this.unitKey = unitKey;
@@ -247,7 +240,6 @@ export class Channel {
         description: this.description,
         project: this.project,
         origin: this.origin,
-        reduced: this.reduced,
         unit: this.unit,
         units: this.units,
         unitKey: this.unitKey,
