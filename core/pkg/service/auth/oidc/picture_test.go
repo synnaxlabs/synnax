@@ -50,6 +50,7 @@ var _ = Describe("Pictures", func() {
 	// grant returns the credentials of a login that p answers with g.
 	grant := func(p *testutil.Provider, g testutil.Grant) auth.OIDCCredentials {
 		g.Subject, g.Verifier, g.RedirectURI = "ada", "v", redirect
+		g.Nonce = "n"
 		code := uuid.New().String()
 		p.Grant(code, g)
 		return credentials("idp", code, "v")

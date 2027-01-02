@@ -226,13 +226,15 @@ a client secret when the provider requires one. A change needs a restart.
 
 Only the Console logs in this way, following
 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252). It reads the provider's login
-address from `auth/methods`, sends the browser there with a PKCE challenge, and receives
-a code on a redirect: a loopback port for the desktop Console, its own page at the
-Core's origin for the browser Console. The code and verifier are the proof. The Core
-exchanges them with the provider, so it must reach it. An air-gapped site runs its own
-provider. A site with smart cards puts the card check there.
+address from `auth/methods`, sends the browser there with a PKCE challenge and a random
+nonce, and receives a code on a redirect: a loopback port for the desktop Console, its
+own page at the Core's origin for the browser Console. The code, verifier, and nonce are
+the proof. The Core exchanges the code and verifier with the provider, so it must reach
+it. An air-gapped site runs its own provider. A site with smart cards puts the card
+check there.
 
-The Core validates the ID token and reads two claims: `sub` becomes `account`, which the
+The Core validates the ID token, refuses one that does not repeat the nonce, and reads
+two claims: `sub` becomes `account`, which the
 [specification](https://openid.net/specs/openid-connect-core-1_0.html) says is never
 reassigned, and `name` fills a new user's `name`. After the login, the Core also copies
 the account's picture (RFC 0136 §3.4). It holds the access token in memory for that

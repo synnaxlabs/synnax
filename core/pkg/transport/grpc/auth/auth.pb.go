@@ -86,6 +86,7 @@ type Proof struct {
 	Code          string                 `protobuf:"bytes,6,opt,name=code,proto3" json:"code,omitempty"`
 	Verifier      string                 `protobuf:"bytes,7,opt,name=verifier,proto3" json:"verifier,omitempty"`
 	RedirectUri   string                 `protobuf:"bytes,8,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
+	Nonce         string                 `protobuf:"bytes,9,opt,name=nonce,proto3" json:"nonce,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -172,6 +173,13 @@ func (x *Proof) GetVerifier() string {
 func (x *Proof) GetRedirectUri() string {
 	if x != nil {
 		return x.RedirectUri
+	}
+	return ""
+}
+
+func (x *Proof) GetNonce() string {
+	if x != nil {
+		return x.Nonce
 	}
 	return ""
 }
@@ -898,7 +906,7 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\n" +
 	"'core/pkg/transport/grpc/auth/auth.proto\x12\tgrpc.auth\x1a\x1bgoogle/protobuf/empty.proto\"(\n" +
 	"\x04User\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03keyJ\x04\b\x02\x10\x03R\busername\"\xd8\x01\n" +
+	"\x03key\x18\x01 \x01(\tR\x03keyJ\x04\b\x02\x10\x03R\busername\"\xee\x01\n" +
 	"\x05Proof\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
@@ -907,7 +915,8 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\bprovider\x18\x05 \x01(\tR\bprovider\x12\x12\n" +
 	"\x04code\x18\x06 \x01(\tR\x04code\x12\x1a\n" +
 	"\bverifier\x18\a \x01(\tR\bverifier\x12!\n" +
-	"\fredirect_uri\x18\b \x01(\tR\vredirectUri\"/\n" +
+	"\fredirect_uri\x18\b \x01(\tR\vredirectUri\x12\x14\n" +
+	"\x05nonce\x18\t \x01(\tR\x05nonce\"/\n" +
 	"\aSubject\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"\x8a\x01\n" +

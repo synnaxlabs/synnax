@@ -47,6 +47,7 @@ func credentials(providerName, code, verifier string) auth.OIDCCredentials {
 		Provider:    providerName,
 		Code:        code,
 		Verifier:    verifier,
+		Nonce:       "n",
 		RedirectURI: redirect,
 	}
 }
@@ -67,6 +68,7 @@ func logIn(
 			Subject:     sub,
 			Name:        "Ada Lovelace",
 			Verifier:    "v",
+			Nonce:       "n",
 			RedirectURI: redirect,
 		},
 	)
@@ -252,6 +254,7 @@ var _ = Describe("Service", func() {
 				Subject:     "ada",
 				Name:        "Ada Lovelace",
 				Verifier:    "v",
+				Nonce:       "n",
 				RedirectURI: redirect,
 			})
 			Expect(
@@ -268,6 +271,7 @@ var _ = Describe("Service", func() {
 			"Should label the account by its first claim present",
 			func(ctx SpecContext, g testutil.Grant, label string) {
 				g.Subject, g.Verifier, g.RedirectURI = "ada", "v", redirect
+				g.Nonce = "n"
 				code := uuid.New().String()
 				provider.Grant(code, g)
 				Expect(svc.Verify(ctx, credentials("idp", code, "v"))).
@@ -303,22 +307,45 @@ var _ = Describe("Service", func() {
 		It("Should reject a verifier that does not match", func(ctx SpecContext) {
 			provider.Grant(
 				"pkce",
-				testutil.Grant{Subject: "ada", Verifier: "v", RedirectURI: redirect},
+				testutil.Grant{
+					Subject: "ada", Verifier: "v", Nonce: "n",
+					RedirectURI: redirect,
+				},
 			)
 			Expect(svc.Verify(ctx, credentials("idp", "pkce", "other"))).Error().
 				To(MatchError(auth.ErrProviderRefused))
 		})
 		It("Should reject an ID token for another client", func(ctx SpecContext) {
 			provider.Grant("aud", testutil.Grant{
-				Subject: "ada", Verifier: "v", RedirectURI: redirect, Audience: "other",
+				Subject: "ada", Verifier: "v", Nonce: "n",
+				RedirectURI: redirect, Audience: "other",
 			})
 			Expect(svc.Verify(ctx, credentials("idp", "aud", "v"))).Error().
 				To(MatchError(auth.ErrProviderRefused))
+		})
+		DescribeTable(
+			"Should reject an ID token that does not repeat the nonce",
+			func(ctx SpecContext, nonce string) {
+				provider.Grant("nonce", testutil.Grant{
+					Subject: "ada", Verifier: "v", Nonce: nonce, RedirectURI: redirect,
+				})
+				Expect(svc.Verify(ctx, credentials("idp", "nonce", "v"))).Error().
+					To(MatchError(auth.ErrProviderRefused))
+			},
+			Entry("missing", ""),
+			Entry("wrong", "other"),
+		)
+		It("Should reject credentials without a nonce", func(ctx SpecContext) {
+			creds := credentials("idp", "code", "v")
+			creds.Nonce = ""
+			Expect(svc.Verify(ctx, creds)).Error().
+				To(MatchError(ContainSubstring("nonce")))
 		})
 		It("Should reject a token response without an ID token", func(ctx SpecContext) {
 			provider.Grant("bare", testutil.Grant{
 				Subject:        "ada",
 				Verifier:       "v",
+				Nonce:          "n",
 				RedirectURI:    redirect,
 				IDTokenOmitted: true,
 			})
@@ -363,6 +390,11 @@ var _ = Describe("Service", func() {
 					"a rejected code",
 					testutil.Grant{Verifier: "other"},
 					`the token endpoint answered 400 with error "invalid_grant"`,
+				),
+				Entry(
+					"a wrong nonce",
+					testutil.Grant{Nonce: "other"},
+					"the nonce of the ID token is not the nonce of the login request",
 				),
 				Entry(
 					"no ID token",
@@ -628,8 +660,9 @@ var _ = Describe("Service", func() {
 		) {
 			code := uuid.New().String()
 			provider.Grant(code, testutil.Grant{
-				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
-				Name: name,
+				Subject: uuid.New().String(), Verifier: "v", Nonce: "n",
+				RedirectURI: redirect,
+				Name:        name,
 			})
 			identity := MustSucceed(
 				svc.Authenticate(ctx, proof(credentials("idp", code, "v"))),
@@ -661,7 +694,7 @@ var _ = Describe("Service", func() {
 				cfg.Providers[0].Issuer = moved.Issuer()
 				after := run(MustOpen(oidc.OpenService(ctx, cfg)))
 				moved.Grant("moved", testutil.Grant{
-					Subject: sub, Verifier: "v", RedirectURI: redirect,
+					Subject: sub, Verifier: "v", Nonce: "n", RedirectURI: redirect,
 				})
 				Expect(
 					after.Authenticate(ctx, proof(credentials("idp", "moved", "v"))),
@@ -725,7 +758,8 @@ var _ = Describe("Service", func() {
 			}))
 			code := uuid.New().String()
 			provider.Grant(code, testutil.Grant{
-				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
+				Subject: uuid.New().String(), Verifier: "v", Nonce: "n",
+				RedirectURI: redirect,
 			})
 			Expect(authSvc.LogIn(ctx, proof(credentials("idp", code, "v")))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -742,7 +776,7 @@ var _ = Describe("Service", func() {
 			sub := uuid.New().String()
 			code := uuid.New().String()
 			provider.Grant(code, testutil.Grant{
-				Subject: sub, Verifier: "v", RedirectURI: redirect,
+				Subject: sub, Verifier: "v", Nonce: "n", RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
 				authSvc.LogIn(ctx, proof(credentials("idp", code, "v"))),
@@ -764,7 +798,8 @@ var _ = Describe("Service", func() {
 			codes := []string{uuid.New().String(), uuid.New().String()}
 			for _, code := range codes {
 				provider.Grant(code, testutil.Grant{
-					Subject: sub, Name: name, Verifier: "v", RedirectURI: redirect,
+					Subject: sub, Name: name, Verifier: "v", Nonce: "n",
+					RedirectURI: redirect,
 				})
 			}
 			identities := make([]auth.Identity, len(codes))
@@ -918,7 +953,7 @@ var _ = Describe("Service", func() {
 			sub := uuid.New().String()
 			code := uuid.New().String()
 			provider.Grant(code, testutil.Grant{
-				Subject: sub, Verifier: "v", RedirectURI: redirect,
+				Subject: sub, Verifier: "v", Nonce: "n", RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
 				authSvc.LogIn(ctx, proof(credentials("idp", code, "v"))),
@@ -960,6 +995,7 @@ var _ = Describe("Service", func() {
 			provider.Grant(code, testutil.Grant{
 				Subject:     uuid.New().String(),
 				Verifier:    "v",
+				Nonce:       "n",
 				RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(

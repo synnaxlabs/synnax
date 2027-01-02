@@ -58,6 +58,7 @@ interface AuthorizeURLArgs {
   redirectUri: string;
   challenge: string;
   state: string;
+  nonce: string;
 }
 
 // keeps the query values the provider's address already holds
@@ -67,6 +68,7 @@ const authorizeURL = ({
   redirectUri,
   challenge,
   state,
+  nonce,
 }: AuthorizeURLArgs): string => {
   const url = new URL(login.authorizationEndpoint);
   if (url.protocol !== "https:" && url.protocol !== "http:")
@@ -81,6 +83,7 @@ const authorizeURL = ({
     code_challenge: challenge,
     code_challenge_method: "S256",
     state,
+    nonce,
   }).forEach(([key, value]) => url.searchParams.set(key, value));
   return url.toString();
 };
@@ -143,6 +146,7 @@ const parseCallback = (query: string, state: string): string => {
 // the values that the desktop shell makes for one login
 interface Secrets extends PKCE {
   state: string;
+  nonce: string;
 }
 
 /**
@@ -157,13 +161,14 @@ interface Secrets extends PKCE {
 export const authorizeDesktop = async (
   login: auth.OIDCLogin,
 ): Promise<auth.OIDCCredentials> => {
-  const { verifier, challenge, state } = await invoke<Secrets>("oidc_secrets");
+  const { verifier, challenge, state, nonce } = await invoke<Secrets>("oidc_secrets");
   const port = await invoke<number>("oidc_listen");
   const redirectUri = `http://127.0.0.1:${port}/callback`;
-  await Runtime.openExternal(authorizeURL({ login, redirectUri, challenge, state }));
+  const url = authorizeURL({ login, redirectUri, challenge, state, nonce });
+  await Runtime.openExternal(url);
   const query = await invoke<string>("oidc_wait", { port, state });
   const code = parseCallback(query, state);
-  return { provider: login.provider, code, verifier, redirectUri };
+  return { provider: login.provider, code, verifier, nonce, redirectUri };
 };
 
 /**
@@ -300,6 +305,7 @@ const pendingZ = z.object({
   core: z.string(),
   provider: z.string(),
   verifier: z.string(),
+  nonce: z.string(),
   state: z.string(),
   redirectUri: z.string(),
 });
@@ -316,13 +322,15 @@ const leaveForProvider = async (
 ): Promise<void> => {
   const { verifier, challenge } = await createPKCE();
   const state = randomString();
+  const nonce = randomString();
   const redirectUri = `${window.location.origin}/`;
-  const url = authorizeURL({ login, redirectUri, challenge, state });
+  const url = authorizeURL({ login, redirectUri, challenge, state, nonce });
   const pending: z.infer<typeof pendingZ> = {
     ...start,
     core,
     provider: login.provider,
     verifier,
+    nonce,
     state,
     redirectUri,
   };
@@ -446,6 +454,7 @@ export const completeBrowserLogin = (): CompletedLogin | undefined => {
       provider: pending.provider,
       code,
       verifier: pending.verifier,
+      nonce: pending.nonce,
       redirectUri: pending.redirectUri,
     },
   };

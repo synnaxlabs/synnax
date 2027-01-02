@@ -47,6 +47,8 @@ const oidcCredentialsZSchema = z.object({
   code: zod.sensitive(z.string().min(1, "Code is required")),
   /** verifier is the PKCE code verifier that matches the login request. */
   verifier: zod.sensitive(z.string().min(1, "Verifier is required")),
+  /** nonce is the random login nonce, which the ID token repeats. */
+  nonce: zod.sensitive(z.string().min(1, "Nonce is required")),
   /** redirectUri is the redirect URI the login request used. */
   redirectUri: z.string().min(1, "Redirect URI is required"),
 });

@@ -156,6 +156,11 @@ OIDCCredentials struct {
         @sensitive
         @validate required
     }
+    nonce        string {
+        @doc value         "is the random login nonce, which the ID token repeats."
+        @sensitive
+        @validate required
+    }
     redirect_uri string {
         @doc value         "is the redirect URI the login request used."
         @validate required

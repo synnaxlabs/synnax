@@ -112,6 +112,7 @@ describe("oidc", () => {
         provider: "idp",
         code: "abc",
         verifier: OIDC_SECRETS.verifier,
+        nonce: OIDC_SECRETS.nonce,
         redirectUri: "http://127.0.0.1:4242/callback",
       });
       const opened = new URL(tauri.opened[tauri.opened.length - 1]);
@@ -125,6 +126,7 @@ describe("oidc", () => {
         code_challenge: OIDC_SECRETS.challenge,
         code_challenge_method: "S256",
         state: OIDC_SECRETS.state,
+        nonce: OIDC_SECRETS.nonce,
       });
       expect(tauri.calls).toContainEqual({
         cmd: "oidc_wait",
@@ -240,6 +242,7 @@ describe("oidc", () => {
         provider: "idp",
         redirectUri: `${window.location.origin}/`,
       });
+      expect(pending.nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
     });
 
     it("should refuse a login address that is not HTTPS or HTTP", async () => {
@@ -313,6 +316,7 @@ describe("oidc", () => {
           core: "alpha",
           provider: "idp",
           verifier: "verifier",
+          nonce: "nonce",
           state,
           redirectUri: "http://localhost:3000/",
         }),
@@ -333,6 +337,7 @@ describe("oidc", () => {
           provider: "idp",
           code: "abc",
           verifier: "verifier",
+          nonce: "nonce",
           redirectUri: "http://localhost:3000/",
         },
       });

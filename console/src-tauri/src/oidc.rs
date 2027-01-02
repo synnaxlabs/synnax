@@ -101,6 +101,8 @@ pub struct Secrets {
     challenge: String,
     /// Ties the redirect to the login.
     state: String,
+    /// Ties the ID token to the login.
+    nonce: String,
 }
 
 impl Secrets {
@@ -110,6 +112,7 @@ impl Secrets {
             challenge: challenge_of(&verifier)?,
             verifier,
             state: random()?,
+            nonce: random()?,
         })
     }
 }
@@ -319,8 +322,10 @@ mod tests {
         let values = [
             text(&first, "verifier"),
             text(&first, "state"),
+            text(&first, "nonce"),
             text(&second, "verifier"),
             text(&second, "state"),
+            text(&second, "nonce"),
         ];
         for (i, value) in values.iter().enumerate() {
             assert_eq!(URL_SAFE_NO_PAD.decode(value).unwrap().len(), 32);

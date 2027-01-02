@@ -81,11 +81,13 @@ var _ = Describe("Provider pictures", func() {
 	logIn := func(ctx context.Context, g testutil.Grant) auth.Identity {
 		GinkgoHelper()
 		g.Subject, g.Verifier, g.RedirectURI = "ada", "v", redirect
+		g.Nonce = "n"
 		code := uuid.New().String()
 		idp.Grant(code, g)
 		return MustSucceed(logins.Authenticate(ctx, auth.Proof{Variant: auth.OIDCProof{
 			OIDCCredentials: auth.OIDCCredentials{
-				Provider: "idp", Code: code, Verifier: "v", RedirectURI: redirect,
+				Provider: "idp", Code: code, Verifier: "v", Nonce: "n",
+				RedirectURI: redirect,
 			},
 		}}))
 	}
@@ -103,11 +105,13 @@ var _ = Describe("Provider pictures", func() {
 		})
 		code := uuid.New().String()
 		idp.Grant(code, testutil.Grant{
-			Subject: "marker-" + code, Verifier: "v", RedirectURI: redirect, Picture: u,
+			Subject: "marker-" + code, Verifier: "v", Nonce: "n",
+			RedirectURI: redirect, Picture: u,
 		})
 		MustSucceed(logins.Authenticate(ctx, auth.Proof{Variant: auth.OIDCProof{
 			OIDCCredentials: auth.OIDCCredentials{
-				Provider: "idp", Code: code, Verifier: "v", RedirectURI: redirect,
+				Provider: "idp", Code: code, Verifier: "v", Nonce: "n",
+				RedirectURI: redirect,
 			},
 		}}))
 		Eventually(asked.Load).Should(BeTrue())

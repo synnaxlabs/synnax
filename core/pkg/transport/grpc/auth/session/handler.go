@@ -74,6 +74,7 @@ func proofBackward(p *grpcauth.Proof) (auth.Proof, error) {
 				Provider:    p.Provider,
 				Code:        p.Code,
 				Verifier:    p.Verifier,
+				Nonce:       p.Nonce,
 				RedirectURI: p.RedirectUri,
 			},
 		}}, nil

@@ -63,6 +63,7 @@ export const OIDC_SECRETS = {
   verifier: "shell-verifier",
   challenge: "shell-challenge",
   state: "shell-state",
+  nonce: "shell-nonce",
 };
 
 /** The name field of the open connect modal. */

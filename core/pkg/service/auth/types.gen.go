@@ -98,6 +98,8 @@ type OIDCCredentials struct {
 	Code string `json:"code" msgpack:"code"`
 	// Verifier is the PKCE code verifier that matches the login request.
 	Verifier string `json:"verifier" msgpack:"verifier"`
+	// Nonce is the random login nonce, which the ID token repeats.
+	Nonce string `json:"nonce" msgpack:"nonce"`
 	// RedirectURI is the redirect URI the login request used.
 	RedirectURI string `json:"redirect_uri" msgpack:"redirect_uri"`
 }
@@ -109,6 +111,7 @@ func (o OIDCCredentials) Validate() error {
 	v.NotEmptyString("provider", o.Provider)
 	v.NotEmptyString("code", o.Code)
 	v.NotEmptyString("verifier", o.Verifier)
+	v.NotEmptyString("nonce", o.Nonce)
 	v.NotEmptyString("redirect_uri", o.RedirectURI)
 	return v.Error()
 }

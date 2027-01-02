@@ -507,6 +507,13 @@ func (s *Service) Verify(
 	if err != nil {
 		return Account{}, s.refuse(p, err)
 	}
+	// go-oidc leaves this check to its caller. Validate refused an empty nonce, so an
+	// ID token without one never matches.
+	if idToken.Nonce != creds.Nonce {
+		return Account{}, s.refuse(p, errors.New(
+			"the nonce of the ID token is not the nonce of the login request",
+		))
+	}
 	var claims struct {
 		Name              string `json:"name"`
 		Email             string `json:"email"`

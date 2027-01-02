@@ -2934,11 +2934,13 @@ var _ = Describe("Auth methods", func() {
 			Expect(png.Encode(w, image.NewGray(image.Rect(0, 0, 8, 8)))).To(Succeed())
 		})
 		idp.Grant("code", oidctestutil.Grant{
-			Subject: "ada", Verifier: "v", RedirectURI: redirect, Picture: picture,
+			Subject: "ada", Verifier: "v", Nonce: "n",
+			RedirectURI: redirect, Picture: picture,
 		})
 		identity := MustSucceed(layer.OIDC.Authenticate(ctx, auth.Proof{
 			Variant: auth.OIDCProof{OIDCCredentials: auth.OIDCCredentials{
-				Provider: "idp", Code: "code", Verifier: "v", RedirectURI: redirect,
+				Provider: "idp", Code: "code", Verifier: "v", Nonce: "n",
+				RedirectURI: redirect,
 			}},
 		}))
 		Eventually(func(g Gomega) {

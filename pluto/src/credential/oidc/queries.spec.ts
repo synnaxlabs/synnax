@@ -43,6 +43,7 @@ describe("OIDC queries", () => {
     provider: "Google",
     code: "code",
     verifier: "verifier",
+    nonce: "nonce",
     redirectUri: "http://127.0.0.1:4242/callback",
   };
 

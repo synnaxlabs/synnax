@@ -45,12 +45,14 @@ func grantAccount(sub string) auth.OIDCCredentials {
 		Subject:     sub,
 		Email:       sub + "@example.com",
 		Verifier:    "v",
+		Nonce:       "n",
 		RedirectURI: callbackURL,
 	})
 	return auth.OIDCCredentials{
 		Provider:    "idp",
 		Code:        code,
 		Verifier:    "v",
+		Nonce:       "n",
 		RedirectURI: callbackURL,
 	}
 }

@@ -135,6 +135,7 @@ describe("auth/Login", () => {
           core: CORE.key,
           provider: "idp-0",
           verifier: "verifier",
+          nonce: "nonce",
           state: "state",
           redirectUri: `${window.location.origin}/`,
         }),

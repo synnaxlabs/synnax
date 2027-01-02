@@ -55,6 +55,7 @@ message Proof {
   string code = 6;
   string verifier = 7;
   string redirect_uri = 8;
+  string nonce = 9;
 }
 
 // Subject names the user or rack a session belongs to.

@@ -96,7 +96,10 @@ var _ = Describe("Provider", func() {
 		Expect(doc).To(HaveKeyWithValue("token_endpoint", p.Issuer()+"/token"))
 	})
 	It("Should redeem a granted code for an ID token", func() {
-		p.Grant("code", testutil.Grant{Subject: "ada", Verifier: "v", RedirectURI: "r"})
+		p.Grant("code", testutil.Grant{
+			Subject: "ada", Verifier: "v", Nonce: "n",
+			RedirectURI: "r",
+		})
 		status, body := redeem(url.Values{
 			"code": {"code"}, "code_verifier": {"v"}, "redirect_uri": {"r"},
 		})
@@ -111,7 +114,10 @@ var _ = Describe("Provider", func() {
 		func() {
 			p.Grant(
 				"code",
-				testutil.Grant{Verifier: "v", RedirectURI: "r", Audience: "other"},
+				testutil.Grant{
+					Verifier: "v", Nonce: "n",
+					RedirectURI: "r", Audience: "other",
+				},
 			)
 			_, body := redeem(url.Values{
 				"code": {"code"}, "code_verifier": {"v"}, "redirect_uri": {"r"},
@@ -122,7 +128,7 @@ var _ = Describe("Provider", func() {
 	)
 	It("Should put only the profile claims the grant sets", func() {
 		p.Grant("code", testutil.Grant{
-			Email: "ada@example.com", Verifier: "v", RedirectURI: "r",
+			Email: "ada@example.com", Verifier: "v", Nonce: "n", RedirectURI: "r",
 		})
 		_, body := redeem(url.Values{
 			"code": {"code"}, "code_verifier": {"v"}, "redirect_uri": {"r"},
@@ -135,7 +141,10 @@ var _ = Describe("Provider", func() {
 	It("Should leave the ID token out when the grant says so", func() {
 		p.Grant(
 			"code",
-			testutil.Grant{Verifier: "v", RedirectURI: "r", IDTokenOmitted: true},
+			testutil.Grant{
+				Verifier: "v", Nonce: "n",
+				RedirectURI: "r", IDTokenOmitted: true,
+			},
 		)
 		_, body := redeem(url.Values{
 			"code": {"code"}, "code_verifier": {"v"}, "redirect_uri": {"r"},
@@ -143,7 +152,7 @@ var _ = Describe("Provider", func() {
 		Expect(body).ToNot(HaveKey("id_token"))
 	})
 	It("Should refuse a code with the wrong verifier", func() {
-		p.Grant("code", testutil.Grant{Verifier: "v", RedirectURI: "r"})
+		p.Grant("code", testutil.Grant{Verifier: "v", Nonce: "n", RedirectURI: "r"})
 		status, body := redeem(url.Values{
 			"code": {"code"}, "code_verifier": {"x"}, "redirect_uri": {"r"},
 		})

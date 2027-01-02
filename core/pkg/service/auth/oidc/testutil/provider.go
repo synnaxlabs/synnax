@@ -47,6 +47,8 @@ type Grant struct {
 	UserInfo map[string]any
 	// Verifier is the PKCE code verifier the token request must present.
 	Verifier string
+	// Nonce is the ID token's `nonce` claim. Empty leaves it out.
+	Nonce string
 	// RedirectURI is the redirect URI the token request must present.
 	RedirectURI string
 	// Audience overrides the ID token's audience. Empty means [ClientID].
@@ -187,6 +189,7 @@ func (p *Provider) sign(g Grant) string {
 		"exp": now.Add(time.Hour).Unix(),
 	}
 	for k, v := range map[string]string{
+		"nonce":              g.Nonce,
 		"name":               g.Name,
 		"email":              g.Email,
 		"preferred_username": g.PreferredUsername,
