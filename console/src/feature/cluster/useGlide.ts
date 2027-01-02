@@ -18,25 +18,41 @@ export type Points = Record<string, xy.XY>;
 /** A spring with no bounce: its pull, in 1/s², and its brake, in 1/s. */
 const STIFFNESS = 42;
 const DAMPING = 13;
-/** A page in the background gets few frames, and a long step would overshoot. */
+/** A page that slept gets its next frame late, and a long step would overshoot. */
 const MAX_STEP = 0.032;
 const STILL = 0.05;
+
+/** Gives frames, each with its time in milliseconds. */
+export interface Frames {
+  /** Asks for the next frame, and returns what cancels it. */
+  request: (draw: (time: number) => void) => () => void;
+}
+
+const BROWSER_FRAMES: Frames = {
+  request: (draw) => {
+    const frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  },
+};
 
 /**
  * Moves points to where they belong, so that an eye can follow a Core when the picture
  * changes. A new point starts where it belongs.
+ * @param frames - The only clock of the glide. Defaults to the frames of the browser.
  */
-export const useGlide = (target: Points): Points => {
+export const useGlide = (target: Points, frames: Frames = BROWSER_FRAMES): Points => {
   const goal = useMemoDeepEqual(target);
   const [shown, setShown] = useState(goal);
   const current = useRef(goal);
   const speeds = useRef<Points>({});
   useEffect(() => {
     const isInstant = prefersReducedMotion();
-    let frame = 0;
-    let last = performance.now();
+    let cancel = (): void => {};
+    // The first frame only starts the time. It can begin before this effect, so no
+    // other clock can tell how long ago the change was.
+    let last: number | null = null;
     const move = (now: number): void => {
-      const dt = Math.min(MAX_STEP, (now - last) / 1000);
+      const dt = last == null ? 0 : Math.min(MAX_STEP, (now - last) / 1000);
       last = now;
       let isMoving = false;
       const next: Points = {};
@@ -61,10 +77,10 @@ export const useGlide = (target: Points): Points => {
       current.current = next;
       speeds.current = nextSpeeds;
       setShown(next);
-      if (isMoving) frame = requestAnimationFrame(move);
+      if (isMoving) cancel = frames.request(move);
     };
-    frame = requestAnimationFrame(move);
-    return () => cancelAnimationFrame(frame);
-  }, [goal]);
+    cancel = frames.request(move);
+    return () => cancel();
+  }, [goal, frames]);
   return shown;
 };

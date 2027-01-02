@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { box } from "@synnaxlabs/x";
+import { link, type Synnax, task, Unreachable } from "@synnaxlabs/client";
+import { createRequestHold, createTestClient } from "@synnaxlabs/client/testutil";
+import { box, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   cleanup,
@@ -25,9 +25,15 @@ import { Cluster } from "@/feature/cluster";
 import {
   createIdleLink,
   createLinkToItself,
+  createWaitingLink,
   deleteMade,
 } from "@/platform/core-link/testutil";
-import { createConsoleWrapper, resizePage } from "@/testutil";
+import { Modals } from "@/platform/modals";
+import {
+  createConsoleWrapper,
+  createTestClientWithGrants,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -46,19 +52,40 @@ const createLive = async (): Promise<link.Link> => {
   return await createLinkToItself(client, name);
 };
 
-const renderTopology = async (): Promise<void> => {
-  const connected = await client.connect();
+/** Creates a link to a Core that a person shut down. */
+const createShutDown = async (): Promise<link.Link> => {
+  const name = uniqueName("Pump room");
+  names.push(name);
+  const made = await createWaitingLink(client, name);
+  // The Core writes this status once, so it keeps the one from here.
+  await client.statuses.set(
+    {
+      ...link.statusZ.parse(made.status),
+      message: "Shut down",
+      time: TimeStamp.now(),
+      details: { link: made.key, state: "shut_down", cluster: uuid.create() },
+    },
+    { detailsSchema: link.statusDetailsZ },
+  );
+  return made;
+};
+
+/** @returns whether a request goes on to a linked Core. */
+const isForLinked = (target: string): boolean => /\/link\/[0-9a-f-]{36}\//.test(target);
+
+const renderTopology = async (as: Synnax = client): Promise<void> => {
+  const connected = await as.connect();
   assert(connected.variant !== "error");
   const connectionStatus = {
     ...connected,
     details: { ...connected.details, coreName: "Engine" },
   };
-  const { wrapper } = await createConsoleWrapper({ client, connectionStatus });
+  const { wrapper } = await createConsoleWrapper({ client: as, connectionStatus });
   render(<Cluster.Topology />, { wrapper });
 };
 
 const findCore = async (name: string): Promise<HTMLElement> =>
-  await screen.findByRole("button", { name: new RegExp(`^${name}`) });
+  await screen.findByRole("button", { name: new RegExp(`^${name}(?! to )`) });
 
 const findLink = async (name: string): Promise<HTMLElement> =>
   await screen.findByRole("button", { name: new RegExp(`^Engine to ${name}:`) });
@@ -66,15 +93,31 @@ const findLink = async (name: string): Promise<HTMLElement> =>
 const findPanel = async (name: string): Promise<HTMLElement> =>
   await screen.findByRole("complementary", { name });
 
-/** Reads values again and again until two frames in a row agree. */
+const placesOf = (elements: Element[]): string[] =>
+  elements.map((el) => JSON.stringify(box.center(box.construct(el))));
+
+const nextFrame = async (): Promise<number> =>
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+
+/** @returns where the names of the Cores are in the first frame that shows them all. */
+const firstPlaces = async (names: string[]): Promise<string[]> => {
+  let found: Element[] = [];
+  while (found.length < names.length) {
+    await nextFrame();
+    found = names.flatMap((name) => screen.queryAllByText(name));
+  }
+  return placesOf(found);
+};
+
+/** Reads values in each frame until ten in a row agree, as a glide starts slowly. */
 const settled = async (read: () => string[]): Promise<string[]> => {
   let last = read();
-  await waitFor(() => {
+  for (let still = 0; still < 10; still++) {
+    await nextFrame();
     const now = read();
-    const isStill = now.every((value, i) => value === last[i]);
+    if (now.some((value, i) => value !== last[i])) still = 0;
     last = now;
-    if (!isStill) throw new Error("the Cores still move");
-  });
+  }
   return last;
 };
 
@@ -108,6 +151,20 @@ describe("Cluster.Topology", () => {
     await screen.findByRole("button", { name: `Engine to ${name}: Connected` });
     expect(within(await findLink(name)).queryByText("Link down")).toBeNull();
     expect(within(await findCore(name)).queryByText("Not connected")).toBeNull();
+  });
+
+  it("should say that a linked Core does not answer", async () => {
+    const { name } = await createLive();
+    const cut = createTestClient({
+      middleware: [
+        async (ctx, next) => {
+          if (isForLinked(ctx.target)) throw new Unreachable();
+          return await next(ctx);
+        },
+      ],
+    });
+    await renderTopology(cut);
+    await within(await findCore(name)).findByText("No answer");
   });
 
   it("should show a failed task of a linked Core", async () => {
@@ -185,8 +242,7 @@ describe("Cluster.Topology", () => {
     await renderTopology();
     await screen.findByRole("button", { name: `Engine to ${name}: Connected` });
     const cores = await Promise.all(names.map(findCore));
-    const places = (): string[] =>
-      cores.map((core) => JSON.stringify(box.center(box.construct(core))));
+    const places = (): string[] => placesOf(cores);
     const before = await settled(places);
     assert(route.type === "dial");
     // Nothing listens there, so the link drops.
@@ -200,6 +256,33 @@ describe("Cluster.Topology", () => {
     await client.links.dispatch(key, link.set({ path: ["route"], value: route }));
     await screen.findByRole("button", { name: `Engine to ${name}: Connected` });
     expect(await settled(places)).toEqual(before);
+  });
+
+  it("should wait with the first picture for the links of a slow Core", async () => {
+    const { name: slow } = await createLive();
+    const { name: other } = await createShutDown();
+    await Promise.all([createIdle(), createIdle()]);
+    const hold = createRequestHold(isForLinked);
+    hold.engage();
+    let isAsked = false;
+    const as = createTestClient({
+      middleware: [
+        async (ctx, next) => {
+          if (!isAsked && isForLinked(ctx.target)) setTimeout(hold.release, 300);
+          isAsked ||= isForLinked(ctx.target);
+          return await hold.middleware(ctx, next);
+        },
+      ],
+    });
+    await renderTopology(as);
+    const first = await firstPlaces(names);
+    // The slow Core holds this link, which turns the picture.
+    await screen.findByRole("button", {
+      name: new RegExp(`^(${slow} to ${other}|${other} to ${slow}):`),
+    });
+    expect(
+      await settled(() => placesOf(names.map((n) => screen.getByText(n)))),
+    ).toEqual(first);
   });
 
   it("should keep the names readable in a small window", async () => {
@@ -225,10 +308,7 @@ describe("Cluster.Topology", () => {
   it("should keep many Cores apart and inside the picture", async () => {
     await Promise.all(Array.from({ length: 14 }, createIdle));
     await renderTopology();
-    const cores = await Promise.all([
-      findCore("Engine(?! to)"),
-      ...names.map(findCore),
-    ]);
+    const cores = await Promise.all([findCore("Engine"), ...names.map(findCore)]);
     const width = window.innerWidth;
     await waitFor(() => {
       const boxes = cores.map((core) => box.construct(core));
@@ -242,5 +322,30 @@ describe("Cluster.Topology", () => {
         });
       });
     });
+  });
+});
+
+describe("Cluster.TopologyActions", () => {
+  it("should open the dialog that links a Core", async () => {
+    const { wrapper } = await createConsoleWrapper({ client });
+    render(
+      <>
+        <Cluster.TopologyActions />
+        <Modals.Stack />
+      </>,
+      { wrapper },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Link a Core" }));
+    within(await screen.findByRole("dialog")).getByText("Link a Core");
+  });
+
+  it("should offer nothing to a user who may only read links", async () => {
+    const reader = await createTestClientWithGrants(client, {
+      retrieve: [link.TYPE_RESOURCE_ID],
+    });
+    // The wrapper reads the permissions first, so they hold in the first render.
+    const { wrapper } = await createConsoleWrapper({ client: reader });
+    render(<Cluster.TopologyActions />, { wrapper });
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

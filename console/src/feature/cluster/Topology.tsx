@@ -49,13 +49,14 @@ const FIRST_WAIT = TimeSpan.seconds(1);
  * @returns whether to draw: once every Core has answered, or after a short wait. Each
  * answer can bring links that turn the picture, so the first ones come together.
  */
-const useIsReady = (hasAnswers: boolean): boolean => {
+const useIsReady = (hasLinks: boolean, hasAnswers: boolean): boolean => {
   const [isReady, setIsReady] = useState(false);
-  if (hasAnswers && !isReady) setIsReady(true);
+  if (hasLinks && hasAnswers && !isReady) setIsReady(true);
   useEffect(() => {
+    if (!hasLinks) return;
     const timeout = setTimeout(() => setIsReady(true), FIRST_WAIT.milliseconds);
     return () => clearTimeout(timeout);
-  }, []);
+  }, [hasLinks]);
   return isReady;
 };
 
@@ -80,11 +81,11 @@ export const Topology = (): ReactElement => {
   const isUp = ({ status }: link.Link): boolean =>
     isConnected && status?.details.state === "connected";
   const isReady = useIsReady(
-    links != null &&
-      links.every((l) => {
-        const reading = readings[l.key];
-        return !isUp(l) || reading?.report != null || reading?.error != null;
-      }),
+    links != null,
+    links?.every((l) => {
+      const reading = readings[l.key];
+      return !isUp(l) || reading?.report != null || reading?.error != null;
+    }) ?? false,
   );
   if (variant === "error") return <Status.Summary status={status} />;
   const cluster = createCluster({

@@ -101,6 +101,17 @@ describe("createCluster", () => {
     expect(members.map(({ name }) => name)).toEqual(["Engine", "New"]);
   });
 
+  it("should not mark two other Cores while one link between them works", () => {
+    const a = createLink("Pumps", pumps);
+    const b = createLink("Central", central);
+    const old = createLink("Old", central, "disconnected");
+    const cluster = create([a, b], {
+      [a.key]: reports(old, createLink("New", central)),
+      [b.key]: reports(createLink("Pumps", pumps)),
+    });
+    expect(between(cluster, a, b).map(({ state }) => state)).toEqual(["connected"]);
+  });
+
   it("should know no state while this Core is out of reach", () => {
     const { members, pairs } = create([createLink("Pumps", pumps)], {}, false);
     const states = [...members, ...pairs].map(({ state }) => state);

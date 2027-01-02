@@ -232,7 +232,8 @@ export const createCluster = ({
   });
   const states = new Map(members.map(({ key, state }) => [key, state]));
   links.forEach(({ key: from }) =>
-    readings[from]?.report?.links.forEach((l) => {
+    // One working link is enough. Only the two ends can disagree.
+    uniqueByCluster(readings[from]?.report?.links ?? []).forEach((l) => {
       const cluster = l.status?.details.cluster;
       const to = cluster == null ? undefined : byCluster.get(cluster);
       if (to == null || to === from) return;

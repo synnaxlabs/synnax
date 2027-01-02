@@ -9,7 +9,7 @@
 
 import type { link, Synnax as Client } from "@synnaxlabs/client";
 import { Synnax } from "@synnaxlabs/pluto";
-import { errors } from "@synnaxlabs/x";
+import { errors, TimeSpan } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
 export interface UseLinkedClientReturn {
@@ -21,9 +21,12 @@ export interface UseLinkedClientReturn {
 
 const CLOSED: UseLinkedClientReturn = { client: null, error: null };
 
+/** How long it waits after a failure before it tries again. */
+const RETRY_AFTER = TimeSpan.seconds(5);
+
 /**
  * Holds a client of the Core that a link leads to while enabled, and closes it after.
- * Enable it only while the link is connected: it does not try again on its own.
+ * It tries again until the client is open. Enable it only while the link is connected.
  */
 export const useLinkedClient = (
   key: link.Key,
@@ -35,6 +38,7 @@ export const useLinkedClient = (
     if (client == null || !enabled) return;
     let linked: Client | null = null;
     let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const close = (): void => {
       linked?.close().catch((e: unknown) => console.error("failed to close client", e));
     };
@@ -42,7 +46,9 @@ export const useLinkedClient = (
       try {
         linked = await client.links.open(key);
       } catch (e) {
-        if (!stopped) setOpened({ client: null, error: errors.fromUnknown(e) });
+        if (stopped) return;
+        setOpened({ client: null, error: errors.fromUnknown(e) });
+        retry = setTimeout(() => void open(), RETRY_AFTER.milliseconds);
         return;
       }
       if (stopped) close();
@@ -51,6 +57,7 @@ export const useLinkedClient = (
     void open();
     return () => {
       stopped = true;
+      clearTimeout(retry);
       setOpened(CLOSED);
       close();
     };

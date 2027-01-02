@@ -9,7 +9,6 @@
 
 import "@/feature/cluster/Picture.css";
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { dimensions, TimeStamp, xy } from "@synnaxlabs/x";
 import {
@@ -19,14 +18,7 @@ import {
   useId,
 } from "react";
 
-import {
-  arrange,
-  CORE_RADIUS,
-  CORE_SIZE,
-  type Edge,
-  fit,
-  type Picture as Arrangement,
-} from "@/feature/cluster/layout";
+import { CORE_RADIUS, CORE_SIZE, type Edge, fit } from "@/feature/cluster/layout";
 import {
   type Cluster,
   isBroken,
@@ -34,6 +26,7 @@ import {
   type Pair,
 } from "@/feature/cluster/members";
 import { noteOf } from "@/feature/cluster/note";
+import { useArrangement } from "@/feature/cluster/useArrangement";
 import { type Points, useGlide } from "@/feature/cluster/useGlide";
 import { CSS } from "@/platform/css";
 
@@ -239,15 +232,6 @@ const insideOf = ({ width, height }: dimensions.Dimensions): dimensions.Dimensio
 
 const shapeOf = ({ width, height }: dimensions.Dimensions): number =>
   Math.exp(Math.round(Math.log(width / height) / SHAPE_STEP) * SHAPE_STEP);
-
-/**
- * Arranges the Cores again only when they, their links, or the shape change. It is its
- * own hook so that the compiler does not also tie this slow step to each new reading.
- */
-const useArrangement = (count: number, edges: Edge[], shape: number): Arrangement => {
-  const params = useMemoDeepEqual({ count, edges, shape });
-  return arrange(params.count, params.edges, params.shape);
-};
 
 export interface PictureProps {
   cluster: Cluster;

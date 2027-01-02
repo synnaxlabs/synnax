@@ -9,6 +9,7 @@
 
 import type { link } from "@synnaxlabs/client";
 import { Synnax } from "@synnaxlabs/pluto";
+import { primitive } from "@synnaxlabs/x";
 import { type ReactElement, useEffect } from "react";
 
 import { type Reading, retrieveReport } from "@/feature/cluster/members";
@@ -26,7 +27,18 @@ interface ReportReaderProps extends Omit<ReaderProps, "isConnected"> {}
 
 const ReportReader = ({ linkKey, onChange }: ReportReaderProps): null => {
   const { data, error } = Core.usePoll(retrieveReport);
-  useEffect(() => onChange(linkKey, { report: data, error }), [data, error]);
+  // The poll stops when the connection is lost, and keeps its last answer.
+  const { variant, message, description } = Synnax.useConnectionStatus();
+  const reason = primitive.isNonZero(description) ? description : message;
+  const lost = variant === "error" ? reason : null;
+  useEffect(
+    () =>
+      onChange(linkKey, {
+        report: data,
+        error: lost == null ? error : new Error(lost),
+      }),
+    [data, error, lost],
+  );
   return null;
 };
 

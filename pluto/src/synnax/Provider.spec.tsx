@@ -583,6 +583,7 @@ describe("Synnax.Provider", () => {
 
   describe("ClientProvider", () => {
     it("should give the client of another Core and follow its connection", async () => {
+      disableActEnvironment();
       const proxy = await createSeverableProxy();
       const other = new Client({
         ...testClientParams(),

@@ -12,6 +12,7 @@ import "@/feature/cluster/Panel.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { primitive, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -71,7 +72,18 @@ const Frame = ({
       >
         {state}
       </Text.Text>
-      <Button.Button variant="text" size="small" aria-label="Close" onClick={onClose}>
+      <Button.Button
+        variant="text"
+        size="small"
+        aria-label="Close"
+        tooltip={
+          <Text.Text level="small" gap="small">
+            Close
+            <Shortcut.Text binding={Shortcut.parse("Escape")} level="small" />
+          </Text.Text>
+        }
+        onClick={onClose}
+      >
         <Icon.Close />
       </Button.Button>
     </Flex.Box>
