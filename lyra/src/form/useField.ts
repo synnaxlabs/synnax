@@ -26,7 +26,7 @@ export type UseFieldOptions<I, O = I> = ContextOptions & {
 export interface UseFieldReturn<I, O = I> extends Omit<FieldState<I>, "draft"> {
   onChange: (value: O) => void;
   setStatus: (status: Status.Crude) => void;
-  status: Status.Crude;
+  status: Status.Status;
   preview?: boolean;
 }
 
@@ -132,10 +132,10 @@ export const useFieldValid = (path: deep.Target<unknown>): boolean =>
 export const useStatuses = (
   target: deep.Target<unknown>,
   opts?: ContextOptions,
-): Status.Crude[] => {
+): Status.Status[] => {
   const { bind, getStatuses } = useContext(opts?.ctx);
   const path = String(target);
-  const cached = useRef<Status.Crude[]>([]);
+  const cached = useRef<Status.Status[]>([]);
   const getSnapshot = () => {
     const next = getStatuses().filter(
       ({ key }) => key != null && deep.pathsMatch(key, path),

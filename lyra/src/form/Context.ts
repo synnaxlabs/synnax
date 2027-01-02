@@ -142,7 +142,7 @@ export interface ContextValue<Z extends z.ZodType = z.ZodType> {
   addStatusDisplay: (path: deep.Target<unknown>) => destructor.Destructor;
   /** Takes the current values as the baseline, clearing the touched flag. */
   setCurrentStateAsInitialValues: () => void;
-  getStatuses: () => Status.Crude[];
+  getStatuses: () => Status.Status[];
 }
 
 const [Context, useCtx] = context.create<ContextValue | null>({

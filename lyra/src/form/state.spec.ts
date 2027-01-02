@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep } from "@synnaxlabs/x";
+import { deep, TimeStamp } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -431,15 +431,46 @@ describe("State", () => {
         message: "Error message",
       };
       form.setStatus(basic.name, status);
-      expect(form.get(basic.name).status).toEqual(status);
+      expect(form.get(basic.name).status).toMatchObject(status);
     });
 
     it("should key a status by its path", () => {
       const { form } = createBasic();
       form.setStatus(basic.name, { variant: "error", message: "Taken" });
-      expect(form.getStatuses()).toEqual([
+      expect(form.getStatuses()).toMatchObject([
         { key: "name", variant: "error", message: "Taken" },
       ]);
+    });
+
+    it("should stamp a crude status with the time, a name, and a description", () => {
+      const { form } = createBasic();
+      const before = TimeStamp.now();
+      form.setStatus(basic.name, { variant: "error", message: "Taken" });
+      const { status } = form.get(basic.name);
+      expect(status).toMatchObject({ name: "", description: "" });
+      expect(status.time.afterEq(before)).toBe(true);
+    });
+
+    it("should give a full status for a field with no error", () => {
+      const { form } = createBasic();
+      const { status } = form.get(basic.name);
+      expect(status).toMatchObject({ key: "name", variant: "success", message: "" });
+      expect(status.time).toBeInstanceOf(TimeStamp);
+    });
+
+    it("should give a full status from validation", () => {
+      const { form } = createBasic({ ...initialValues, name: "" });
+      const before = TimeStamp.now();
+      form.validate();
+      const [status] = form.getStatuses();
+      expect(status).toMatchObject({
+        key: "name",
+        variant: "error",
+        message: "Name is required",
+        name: "",
+        description: "",
+      });
+      expect(status.time.afterEq(before)).toBe(true);
     });
 
     it("should clear status for a field", () => {
@@ -463,7 +494,7 @@ describe("State", () => {
       form.setStatus(basic, { key: "", variant: "error", message: "e" });
       form.setStatus(basic.name, { key: "name", variant: "error", message: "e" });
       form.clearStatus(basic);
-      expect(form.getStatuses()).toEqual([
+      expect(form.getStatuses()).toMatchObject([
         { key: "name", variant: "error", message: "e" },
       ]);
     });
@@ -475,7 +506,7 @@ describe("State", () => {
         const { form } = createBasic();
         form.setStatus(basic.name, taken);
         form.set(basic.age, 30);
-        expect(form.get(basic.name).status).toEqual(taken);
+        expect(form.get(basic.name).status).toMatchObject(taken);
       });
 
       it("should clear the status when the value at its path changes", () => {
@@ -494,7 +525,7 @@ describe("State", () => {
         };
         form.setStatus(basic.profile.bio, status);
         form.set(basic.profile, { ...initialValues.profile, website: "https://x.com" });
-        expect(form.get(basic.profile.bio).status).toEqual(status);
+        expect(form.get(basic.profile.bio).status).toMatchObject(status);
       });
 
       it("should clear the status when its path is removed", () => {
