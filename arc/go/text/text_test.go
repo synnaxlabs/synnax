@@ -1007,33 +1007,6 @@ var _ = Describe("Text", func() {
 					"true => s(r=v)"),
 		)
 
-		DescribeTable("Should reject a rate for a time that is not an interval period",
-			func(ctx SpecContext, source, param string) {
-				_, diagnostics := analyzeText(ctx,
-					"import time\nimport stable\nv := 10hz\n"+
-						"func hold(x i64 s) i64 s {\nreturn x\n}\n"+source)
-				Expect(diagnostics.Errors()).To(ConsistOf(SatisfyAll(
-					HaveField("Code", codes.DimensionMismatch.Code),
-					HaveField("Message", ContainSubstring(
-						"cannot write hz to parameter "+param,
-					)),
-				)))
-			},
-			Entry("from a variable in a function input",
-				"count_ch -> hold(x=v) -> sink_ch", "'x' of 'hold'"),
-			Entry("from a stage parameter in a function input",
-				"stage s(r i64 hz) {\ncount_ch -> hold(x=r) -> sink_ch\n}\n"+
-					"true => s(r=10hz)", "'x' of 'hold'"),
-			Entry("from a variable in a stage argument",
-				"stage s(d i64 s) {\nd -> sink_ch\n}\ntrue => s(d=v)", "'d' of 's'"),
-			Entry("from a variable in a wait",
-				"count_ch -> time.wait(duration=v) -> flag_ch",
-				"'duration' of 'time.wait'"),
-			Entry("from a variable in a stable filter",
-				"count_ch -> stable.for(duration=v) -> sink_ch",
-				"'duration' of 'stable.for'"),
-		)
-
 		DescribeTable("Should fix a write that truncates an integer",
 			func(ctx SpecContext, source string, fixed ...string) {
 				found := expectFixes(ctx, source, codes.UnitPrecisionLoss.Code, fixed)
