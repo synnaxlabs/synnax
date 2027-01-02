@@ -102,7 +102,7 @@
 - An input that reads a number, and an analog output, has a **Scaling** section: the
   scale picker, then the fields of the picked scale, which edit the Library item. Its
   header holds the newest value of the channel, or of the state channel of an output, in
-  the unit of that channel. Under the picker it says how many other channels and tasks
+  the unit of its sample. Under the picker it says how many other channels and tasks
   share the scale and when its calibration is due. A date past due warns and never
   blocks a deploy. When the input states no unit, the fields ask for the raw unit beside
   the scaled one. Rejected: a scale editor in a dialog, and a preview of the port before

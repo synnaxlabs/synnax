@@ -12,7 +12,7 @@ import "@/platform/scale/LiveValue.css";
 import { type channel, TimeSpan } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, LatestSample } from "@synnaxlabs/pluto";
+import { LatestSample } from "@synnaxlabs/pluto";
 import { curve, unit } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -33,7 +33,7 @@ export interface NextScale {
 
 /**
  * @returns the value after the next deploy, if it shows as another number or in another
- * unit than held, that of the channel. A deploy keeps the tare of an input that it
+ * unit than held, that of the value. A deploy keeps the tare of an input that it
  * scales as before, and clears it for a new scale.
  */
 const nextValue = (
@@ -67,9 +67,9 @@ export interface LiveValueProps {
 }
 
 /**
- * The newest value of a channel, with its unit. Nothing until the channel has one. With
- * raw readings, it starts at the newest one, as "0.5509 V → 6.2 psi", and says what a
- * deploy makes of it.
+ * The newest value of a channel, in the unit of its sample. Nothing until the channel
+ * has one. With raw readings, it starts at the newest one, as "0.5509 V → 6.2 psi", and
+ * says what a deploy makes of it.
  */
 export const LiveValue = ({
   channel,
@@ -78,14 +78,10 @@ export const LiveValue = ({
   tare = 0,
 }: LiveValueProps): ReactElement | null => {
   const sample = LatestSample.use({ channel, paired: raw, interval: INTERVAL });
-  const { data: held = "" } = Channel.useResultUnit({ key: channel });
-  const { data: rawUnit = "" } = Channel.useResultUnit(
-    raw == null ? null : { key: raw },
-  );
   if (sample == null) return null;
-  const { paired } = sample;
+  const { unit: held = "", paired, pairedUnit = "" } = sample;
   const value = format(sample.value, held);
-  const reading = paired == null ? undefined : format(paired, rawUnit);
+  const reading = paired == null ? undefined : format(paired, pairedUnit);
   const pending =
     paired == null || next == null
       ? undefined

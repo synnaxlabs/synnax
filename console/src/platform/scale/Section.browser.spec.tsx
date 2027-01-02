@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   opcua,
   scale,
   type Synnax,
@@ -399,28 +399,42 @@ describe("Scale.Section", () => {
     ).toBeTruthy();
   });
 
-  it("should show the newest value in the unit of its channel while the task runs", async () => {
-    const ch = await client.channels.create({
-      name: uniqueName("inlet"),
-      dataType: "float64",
-      virtual: true,
-      unit: "psi",
-    });
-    const tsk = await createTask({ channel: ch.key });
-    await reportTaskRunning(client, tsk);
-    await renderSection(tsk);
-    await awaitEditableForm();
-    const writer = await client.openWriter([ch.key]);
-    try {
-      // The stream of the form can open after a write, so the value repeats.
-      await waitFor(async () => {
-        await writer.write({ [ch.key]: 412.34 });
-        expect(screen.getByLabelText("Value now").textContent).toBe("412.3 psi");
+  it.each([
+    ["widgets", "200.0 psi"],
+    ["bar", "13.79 bar"],
+  ])(
+    "should show the newest value in the unit of its sample once the channel is in %s",
+    async (unit, converted) => {
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: "float64",
+        virtual: true,
+        unit: "psi",
       });
-    } finally {
-      await writer.close();
-    }
-  });
+      const tsk = await createTask({ channel: ch.key });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk);
+      await awaitEditableForm();
+      // This writer stays in psi, as that of a task that did not restart yet.
+      const writer = await client.openWriter([ch.key]);
+      // The stream of the form can open after a write, so the value repeats.
+      const awaitValue = async (value: number, text: string): Promise<void> =>
+        await waitFor(async () => {
+          await writer.write({ [ch.key]: value });
+          expect(screen.getByLabelText("Value now").textContent).toBe(text);
+        });
+      try {
+        await awaitValue(100, "100.0 psi");
+        await act(
+          async () => await client.channels.dispatch(ch.key, channel.setUnit({ unit })),
+        );
+        expect(screen.getByLabelText("Value now").textContent).toBe("100.0 psi");
+        await awaitValue(200, converted);
+      } finally {
+        await writer.close();
+      }
+    },
+  );
 
   describe("raw readings", () => {
     const rawPath = channels.input0.raw;
