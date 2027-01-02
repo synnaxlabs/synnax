@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Rate } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
@@ -30,7 +31,7 @@ describe("replication.reduceAll", () => {
     ]);
     expect(next.samples).toEqual({
       type: "reduced",
-      rate: 10,
+      rate: new Rate(10),
       aggregation: "average",
     });
     expect(replication.reduceAll(next, inverse).next).toEqual(prev);
@@ -69,7 +70,10 @@ describe("replication.encode", () => {
       replication.set({ path: ["samples"], value: samples }),
     );
     expect(action).toMatchObject({ set: { path: ["samples"], value: samples } });
-    expect(replication.reduceAll(prev, [action]).next.samples).toEqual(samples);
+    expect(replication.reduceAll(prev, [action]).next.samples).toEqual({
+      ...samples,
+      rate: new Rate(10),
+    });
   });
 
   it("should leave the rule that a create carries as it is", () => {

@@ -100,7 +100,7 @@ class TestReplication:
             ),
         )
         got = client.replication.rules.retrieve(key=rule.key)
-        assert got.samples == replication.ReducedSamples(rate=10)
+        assert got.samples == replication.ReducedSamples(rate=sy.Rate(10))
 
     def test_delete(self, client: sy.Synnax, to: link.Link) -> None:
         """Should delete a rule."""

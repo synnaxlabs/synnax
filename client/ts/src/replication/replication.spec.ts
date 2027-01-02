@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { Rate, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
@@ -131,7 +131,7 @@ describe("replication", () => {
       ]);
       await expect
         .poll(async () => await other.replication.rules.retrieve(key))
-        .toMatchObject({ except: [part], samples });
+        .toMatchObject({ except: [part], samples: { ...samples, rate: new Rate(10) } });
     });
 
     it("should delete a rule", async () => {
