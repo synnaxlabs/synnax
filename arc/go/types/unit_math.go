@@ -328,15 +328,17 @@ func isSize(u unit.Unit, d Dimensions, size float64) bool {
 // V·A. It returns none when d has more than one kind, such as a torque and an energy,
 // or when it is one over a time, which does not have to be a frequency.
 func quantityOf(d Dimensions, size float64) (unit.Unit, bool) {
-	units := lo.Filter(listed, func(u unit.Unit, _ int) bool {
-		return !relative.Contains(u.Kind) && sameDimensions(kindDimensions[u.Kind], d)
-	})
-	kinds := lo.UniqBy(units, func(u unit.Unit) unit.Kind { return u.Kind })
+	var kinds []unit.Kind
+	for kind, dimensions := range kindDimensions {
+		if !relative.Contains(kind) && sameDimensions(dimensions, d) {
+			kinds = append(kinds, kind)
+		}
+	}
 	if len(kinds) != 1 || d == DimFrequency {
 		return unit.Unit{}, false
 	}
-	return lo.Find(units, func(u unit.Unit) bool {
-		return isSize(u, d, size) && fromShared(u).Scale != 0
+	return lo.Find(listed, func(u unit.Unit) bool {
+		return u.Kind == kinds[0] && isSize(u, d, size) && fromShared(u).Scale != 0
 	})
 }
 
