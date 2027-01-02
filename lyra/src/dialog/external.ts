@@ -12,6 +12,7 @@ export * from "@/dialog/Frame";
 export * from "@/dialog/Trigger";
 export {
   contains,
+  PORTAL_OWNER_ATTR,
   useClickOutside,
   type UseClickOutsideProps,
 } from "@/dialog/useClickOutside";

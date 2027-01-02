@@ -66,8 +66,9 @@
   in it deletes the record, after a confirm. An item that acts closes the list too,
   except Rename. Esc closes only the menu, and the search keeps the focus. A window of
   time beside the ranges is not a range, so it has no menu. A select in a modal has no
-  menu, because an item can open a tab behind the modal, and a picker inside a menu has
-  none either.
+  full menu, because an item can open a tab behind the modal, and a select inside a menu
+  has none either. The menu with Edit of a shared item, such as a color, opens in any
+  picker (`shared-items.md`).
 - The search of a channel select also finds a channel by its device and port, and the
   option then shows the two in place of its folder (`shell.md`).
 - Rename edits the name in place where the menu opens over it: in a list or a tree, on a

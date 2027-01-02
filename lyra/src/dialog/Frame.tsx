@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -115,6 +115,11 @@ export interface ContextValue {
    * {@link Trigger} sets it, so only a custom trigger needs to.
    */
   triggerRef: RefCallback<HTMLElement>;
+  /**
+   * Names the frame. An overlay that portals out of it, such as a context menu, sets it
+   * as its `PORTAL_OWNER_ATTR`, so the overlay counts as inside the frame.
+   */
+  id?: string;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -569,6 +574,7 @@ export const Frame = ({
     variant,
     location: targetCorner,
     triggerRef,
+    id,
   };
 
   return (

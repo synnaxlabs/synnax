@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,17 +37,12 @@ const Picker = ({ value, fallback, onCommit }: PickerProps): ReactElement => {
   );
   const shown = pending == null ? value : pending.value;
   const binding = PColor.useBinding(shown, (ref) => setPending({ value: ref }));
-  // The swatch menu would draw under this submenu.
-  const library =
-    binding.library == null
-      ? undefined
-      : { ...binding.library, swatchMenu: undefined, hasSwatchMenu: undefined };
   return (
     <Base.Picker
       value={binding.value}
       onChange={binding.onChange}
       fallback={fallback}
-      library={library}
+      library={binding.library}
     />
   );
 };

@@ -34,7 +34,7 @@ import {
 } from "@/menu/filter";
 import { useContext } from "@/menu/Menu";
 import { SubContext, useSubContext, useSubmenusContext } from "@/menu/submenus";
-import { CLOSES_ATTRIBUTE } from "@/menu/types";
+import { CLOSES_ATTRIBUTE, CONTEXT_MENU_CLASS } from "@/menu/types";
 import type { position } from "@/position";
 
 const MENU_ITEM = '[role="menuitem"]';
@@ -72,10 +72,11 @@ export interface SubProps extends PropsWithChildren {
  * SubTrigger} and the content: a {@link Dialog}, or a selection dialog on the menu
  * surface. A menu opens one submenu at a time. ArrowLeft and Escape close one level. A
  * click inside the content keeps a context menu open unless it picks an item or an
- * option that leaves the menu. While its menu filters by text that its name does not
- * match, the items of a {@link Dialog} show in the menu, with the name of the submenu
- * before each label. Text typed outside a field of the submenu closes it and goes to
- * the filter of the menu.
+ * option that leaves the menu. A context menu over the content acts in the content, so
+ * it keeps its own clicks and keys. While its menu filters by text that its name does
+ * not match, the items of a {@link Dialog} show in the menu, with the name of the
+ * submenu before each label. Text typed outside a field of the submenu closes it and
+ * goes to the filter of the menu.
  *
  * @example
  * <Menu.Menu>
@@ -105,14 +106,25 @@ export const Sub = ({
   }, [visible]);
   const isTrigger = (target: EventTarget): boolean =>
     target instanceof Node && trigger.current?.contains(target) === true;
+  // React bubbles events here from a context menu that opened over the content.
+  const inMenuOver = (target: EventTarget): boolean => {
+    if (!(target instanceof Element)) return false;
+    const menu = target.closest(`.${CONTEXT_MENU_CLASS}`);
+    return menu != null && !menu.contains(trigger.current);
+  };
   const handlePointerMove = (e: PointerEvent<HTMLElement>): void => {
     if (!isTrigger(e.target)) enter(e);
   };
   const handleClick = (e: MouseEvent<HTMLElement>): void => {
-    if (!(e.target instanceof Element) || e.target.closest(CLOSING) == null)
+    if (
+      !(e.target instanceof Element) ||
+      e.target.closest(CLOSING) == null ||
+      inMenuOver(e.target)
+    )
       e.stopPropagation();
   };
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
+    if (inMenuOver(e.target)) return;
     // The text goes on to the filter of the menu, which the open submenu would cover.
     if (visible && isFilterKey(e)) return setOpen(null);
     if (
