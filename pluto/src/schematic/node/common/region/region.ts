@@ -226,13 +226,13 @@ export interface Region {
 export const extract = (svgElement: SVGElement): Region[] => {
   const visualElements = collectVisualElements(svgElement);
   const groups = new Map<string, ElementGroup>();
-  visualElements.forEach((element) => {
+  for (const element of visualElements) {
     const colorPair = getElementColors(element);
     const key = getColorPairKey(colorPair);
     map
       .getOrInsert(groups, key, () => ({ elements: [], colorPair }))
       .elements.push(element);
-  });
+  }
   return Array.from(groups.values()).map((group, index) => {
     const selectors = group.elements.map(nameOf);
     const uniqueSelectors = unique.unique(selectors);
@@ -363,11 +363,11 @@ export const normalizeElement = (
     el,
     resolveColors(el),
   ]);
-  resolved.forEach(([el, { fill, stroke }]) => {
+  for (const [el, { fill, stroke }] of resolved) {
     setPaint(el, "fill", fill);
     setPaint(el, "stroke", stroke);
-  });
-  svg.querySelectorAll("style").forEach((styleEl) => styleEl.remove());
+  }
+  for (const styleEl of svg.querySelectorAll("style")) styleEl.remove();
   addRegionIDs(svg, takenRegionIDs(svg));
 };
 
@@ -458,14 +458,14 @@ const styledOf = (svg: SVGSVGElement): Styled => {
 // keepStyled writes each value of styled onto its element. A look hides and shows a
 // part through its inline display, so display goes inline, where a look can override
 // it.
-const keepStyled = (styled: Styled): void =>
-  styled.forEach((values, el) => {
-    if (!el.isConnected) return;
-    values.forEach(([p, value]) => {
+const keepStyled = (styled: Styled): void => {
+  for (const [el, values] of styled) {
+    if (!el.isConnected) continue;
+    for (const [p, value] of values)
       if (p === "display" && el instanceof SVGElement) el.style.setProperty(p, value);
       else el.setAttribute(p, value);
-    });
-  });
+  }
+};
 
 /// normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
 /// normalizeElement), and serializes it back. It also keeps the other presentation

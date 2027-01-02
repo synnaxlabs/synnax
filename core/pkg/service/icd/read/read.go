@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -239,18 +239,6 @@ func (r Resolver) Hash(
 	return r.icds.Scales().Hash(ctx, snap, h, scales...)
 }
 
-// HashChannels writes to h the data type of each channel of each binding of reads, read
-// through snap, so a change to the data type of a bound channel changes the hash. A
-// channel that a client has yet to create writes nothing.
-func (r Resolver) HashChannels(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	h *content.Hash,
-	reads []Read,
-) error {
-	return icd.HashChannelTypes(ctx, snap, h, r.channels, namedBy(reads, nil).channels)
-}
-
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
 // through snap, and its channels, and claims the channels that each read writes.
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
@@ -444,7 +432,7 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 // claimRaw takes key for the raw readings of writer, as claim does.
 func (c Checker) claimRaw(key channel.Key, writer string, path []string) error {
 	c.raw.Add(key)
-	return c.claim(key, rawOf(writer), path)
+	return c.claim(key, "raw readings of "+writer, path)
 }
 
 // Tag checks the channels of t and claims them. takes reports whether a channel of a
@@ -504,9 +492,6 @@ func (c Checker) checkRawTime(key channel.Key, raw icdv0.Channel) error {
 		raw.Name, ch.Name,
 	)
 }
-
-// rawOf names the raw readings of writer, a field or tag, in an error.
-func rawOf(writer string) string { return "raw readings of " + writer }
 
 // describe names ch and its data type in an error.
 func describe(ch icdv0.Channel) string {

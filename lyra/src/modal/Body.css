@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -10,6 +10,8 @@
  */
 
 .lyra-modal__body {
+    --pluto-status-inset: 0rem;
+
     padding: 3rem
         calc(var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width, 0px)) 6rem
         var(--pluto-modal-body-inset);
@@ -40,11 +42,11 @@
 }
 
 /* A heading input that opens a body is its title. Its text starts on the content edge,
-   and a section gap follows it. A title in a field keeps that gap: an error message sits
-   in it, next to the title, so no field moves when one shows. */
+   and --pluto-modal-title-gap follows it, a section gap by default. The error message of
+   a title in a field fills a section gap, so at the default no field moves. */
 .lyra-modal__body.lyra--field-gap > :first-child {
     &.lyra-input.lyra-btn--text:is(.lyra-text--h1, .lyra-text--h2, .lyra-text--h3) {
-        margin-bottom: calc(var(--pluto-section-gap) - var(--pluto-field-gap));
+        margin-bottom: calc(var(--pluto-modal-title-gap) - var(--pluto-field-gap));
 
         & > input {
             padding-left: 0;
@@ -60,7 +62,7 @@
                 )
         ) {
         &:not(:has(> .lyra-flex > .lyra-input-help-text)) {
-            margin-bottom: calc(var(--pluto-section-gap) - var(--pluto-field-gap));
+            margin-bottom: calc(var(--pluto-modal-title-gap) - var(--pluto-field-gap));
         }
 
         & > .lyra-flex > .lyra-input > input {

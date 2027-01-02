@@ -37,7 +37,6 @@ const Properties = () => (
   <Flex.Box x wrap>
     <Task.Fields.SampleRate />
     <Task.Fields.StreamRate />
-    <Task.FolderField />
   </Flex.Box>
 );
 

@@ -16,7 +16,7 @@ const URL = `${CDN}/landing/images/spacex.png`;
 
 const setup = (...results: (() => Response)[]) => {
   const fetcher = vi.fn<typeof fetch>();
-  results.forEach((result) => fetcher.mockImplementationOnce(async () => result()));
+  for (const result of results) fetcher.mockImplementationOnce(async () => result());
   const warn = vi.fn();
   const download = retryDownloads({ fetch: fetcher, warn });
   return { download, fetcher, warn };

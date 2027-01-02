@@ -1,0 +1,27 @@
+{
+  "version": 4,
+  "type": "ni_digital_read",
+  "name": "ni digital read",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "sample_rate": 543.5,
+  "stream_rate": 54.5,
+  "channels": [
+    {
+      "key": "ch-di-0",
+      "name": "fixture_di_port0_line1",
+      "disabled": false,
+      "channel": "plant_1",
+      "port": 0,
+      "line": 1
+    },
+    {
+      "key": "ch-di-1",
+      "name": "fixture_di_port2_line3",
+      "disabled": true,
+      "channel": "plant_2",
+      "port": 2,
+      "line": 3
+    }
+  ]
+}

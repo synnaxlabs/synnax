@@ -25,7 +25,7 @@ Folder struct {
         @key
     }
     name    string       {
-        @doc value         "is the name of the folder, one segment of an import path."
+        @doc value         "is a human-readable name for the folder."
         @index sorted
         @search
         @validate required
@@ -35,6 +35,15 @@ Folder struct {
         @ref acyclic
         @ref kind      place
         @ref on_delete restrict
+    }
+    handle  string = "" {
+        @doc value    """
+            names the folder in files, links, and scripts, and is one segment of an
+            import path. It is unique in its parent. In a create, an empty handle asks
+            the Core to make one from the name.
+        """
+        @index sorted
+        @search
     }
     project project.Key? {
         @doc value     """
@@ -72,6 +81,7 @@ Folder struct {
 
 Where filter Folder {
     key
+    handle
     name
     parents  Key[]         {
         @doc value "matches the folders that any of the given folders hold."

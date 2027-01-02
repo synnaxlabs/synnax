@@ -27,7 +27,7 @@ const run = (...actions: Nav.Action[]) => {
     reducer: rootReducer,
     middleware: (getDefault) => getDefault().concat(Nav.MIDDLEWARE),
   });
-  actions.forEach((action) => store.dispatch(action));
+  for (const action of actions) store.dispatch(action);
   const windowState = () => {
     const win = store.getState()[Nav.SLICE_NAME].windows[MAIN_WINDOW];
     if (win == null) throw new Error("no main window state");

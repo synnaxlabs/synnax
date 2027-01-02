@@ -1,0 +1,89 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"context"
+	"sync/atomic"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Recorded data", func() {
+	It("Should fail the plan of a delete when storage cannot tell of its data", func(
+		ctx SpecContext,
+	) {
+		// The clocks have keys that name no channel.
+		var clocks atomic.Uint32
+		clocks.Store(1 << 19)
+		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname: "data",
+			Version: "0.0.0",
+			KVFS:    vfs.NewMem(),
+			TSFS:    xfs.NewMem(),
+			ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				last := clocks.Add(uint32(n))
+				return lo.RangeFrom(last-uint32(n), n), nil
+			},
+		}))
+		stop := StartRun(store.Run)
+		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		c := core{Layer: MustOpenContext(layer.Open(ctx, node)), db: node.DB}
+		p := c.createProject(ctx, "Stand 3")
+		feed := c.createGroup(ctx, group.Group{
+			Name:   "feed",
+			Scope:  resource.TypeChannel,
+			Parent: new(p.ResourceID()),
+		})
+		c.createChannel(ctx, "spare", telem.Float32T, feed, &p.Key, nil)
+
+		tree := session.NewTree(
+			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, p.ResourceID(),
+		)
+		files := contents(append(
+			MustSucceed(tree.Files(resource.TypeChannel)), MustSucceed(tree.Header()),
+		))
+		unit := session.Unit{
+			Path: standFolder, Project: &p.Key, Files: files, Commit: firstCommit,
+		}
+		first := MustSucceed(c.Applier.Read(ctx, unit))
+		c.write(ctx, func(tx gorp.Tx) error {
+			_, err := c.Applier.Apply(ctx, tx, first, session.UnitOptions{})
+			return err
+		})
+		unit.Base, unit.BaseFiles = new(firstCommit), files
+		unit.Files = map[string]string{
+			standFolder + "/project.json": files[standFolder+"/project.json"],
+		}
+		read := MustSucceed(c.Applier.Read(ctx, unit))
+		tx := c.db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		// Storage answers no question once its engine is closed.
+		stop()
+		Expect(store.TS.Close(ctx)).To(Succeed())
+		Expect(c.Applier.Plan(ctx, tx, read, session.UnitOptions{})).
+			Error().To(MatchError(cesium.ErrDBClosed))
+	})
+})

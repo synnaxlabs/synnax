@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 
@@ -207,8 +208,9 @@ Bus struct {
     rack        rack.Key      {
         @doc value "is the key of the rack whose Driver opens the bus."
     }
-    name        string        {
-        @doc value "is a human-readable name for the bus."
+    name        resource.Name {
+        @doc value           "is a human-readable name for the bus."
+        @validate min_length 1
     }
     adapter     Adapter       {
         @doc value "is the CAN adapter that the Driver opens to reach the bus."
@@ -239,6 +241,7 @@ Bus struct {
         is a CAN bus that a rack's Driver reaches through a CAN adapter.
     """
     @go entry      "can_bus"
+    @go imex
     @go marshal
     @go migrate
     @resource type "can_bus"

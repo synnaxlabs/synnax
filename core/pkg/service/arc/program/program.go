@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,11 +19,9 @@ import (
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/synnaxlabs/x/zyn"
 )
 
 const (
@@ -136,17 +134,9 @@ func NewModule(cfg ModuleConfig) (node.Factory, error) {
 
 func (m *module) ModuleName() string { return moduleName }
 
-var exitSchema = zyn.Object(map[string]zyn.Schema{
-	"message": zyn.String(),
-	"variant": zyn.String(),
-})
-
 func (m *module) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != exitName {
 		return nil, query.ErrNotFound
-	}
-	if err := exitSchema.Validate(cfg.Node.Inputs.ValueMap()); err != nil {
-		return nil, errors.Wrap(err, "program.exit inputs")
 	}
 	return &exitNode{State: cfg.State, exit: m.exit}, nil
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -62,30 +62,40 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o.AttachClosables(s.Out)
 	// A deferral also runs after a read that panics.
 	o.Signal = append(o.Signal, signal.DeferErr(s.iter.Close))
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case req, ok := <-s.In.Outlet():
-				if !ok {
-					return nil
-				}
-				seqNum := s.seqNum
-				s.seqNum++
-				ok, err := s.exec(ctx, req, seqNum)
-				if sendErr := signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
-					Variant: ResponseVariantAck,
-					Command: req.Command,
-					SeqNum:  seqNum,
-					Ack:     ok,
-					Error:   err,
-				}); sendErr != nil {
-					return sendErr
-				}
+	sCtx.Go(s.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner. It closes the storage iterator before its output.
+func (s *storage) Run(ctx context.Context) (err error) {
+	defer s.Out.Close()
+	// serve fails only when ctx ends, so a failed close leads.
+	defer func() { err = errors.Combine(s.iter.Close(), err) }()
+	return s.serve(ctx)
+}
+
+func (s *storage) serve(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case req, ok := <-s.In.Outlet():
+			if !ok {
+				return nil
+			}
+			seqNum := s.seqNum
+			s.seqNum++
+			ok, err := s.exec(ctx, req, seqNum)
+			if sendErr := signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+				Variant: ResponseVariantAck,
+				Command: req.Command,
+				SeqNum:  seqNum,
+				Ack:     ok,
+				Error:   err,
+			}); sendErr != nil {
+				return sendErr
 			}
 		}
-	}, o.Signal...)
+	}
 }
 
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
@@ -137,13 +147,7 @@ func (s *Service) open(
 	ctx context.Context,
 	cfg Config,
 ) (*units.Reader, channel.Keys, error) {
-	rp := s.resolver.Load()
-	if rp == nil || *rp == nil {
-		return nil, nil, errors.New(
-			"cannot open an iterator: no channel resolver configured",
-		)
-	}
-	records, err := (*rp).Resolve(ctx, cfg.Keys)
+	records, err := s.cfg.Resolver.Resolve(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -163,7 +167,7 @@ func (s *Service) open(
 		}
 		timed = append(timed, key)
 	}
-	reader := units.NewReader(*rp)
+	reader := units.NewReader(s.cfg.Resolver)
 	if err = reader.Set(cfg.Units, records); err != nil {
 		return nil, nil, err
 	}

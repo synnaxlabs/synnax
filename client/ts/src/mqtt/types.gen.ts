@@ -99,7 +99,11 @@ export interface ChannelWriteCommand extends z.infer<typeof channelWriteCommandZ
 
 const createWriteCommandZSchema = z.object({
   type: z.literal("create"),
-  /** name is the name of the command channel to create. */
+  /**
+   * name is the path of the command channel that a deploy creates, such as
+   * engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives
+   * the channel its default name.
+   */
   name: z.string().min(1, "Name is required"),
 });
 type CreateWriteCommandZSchema = typeof createWriteCommandZSchema;
@@ -159,7 +163,11 @@ export interface ChannelEdgeCommand extends z.infer<typeof channelEdgeCommandZ> 
 
 const createEdgeCommandZSchema = z.object({
   type: z.literal("create"),
-  /** name is the name of the command channel to create. */
+  /**
+   * name is the path of the command channel that a deploy creates, such as
+   * engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives
+   * the channel its default name.
+   */
   name: z.string().min(1, "Name is required"),
 });
 type CreateEdgeCommandZSchema = typeof createEdgeCommandZSchema;

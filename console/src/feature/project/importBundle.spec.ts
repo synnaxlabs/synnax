@@ -20,7 +20,7 @@ const client: Synnax = createTestClient();
 
 /** Exports the project as a bundle and returns its zip bytes. */
 const exportBundle = async (key: project.Key): Promise<Uint8Array<ArrayBuffer>> => {
-  const stream = await client.projects.export(key, { encoding: "JSON" });
+  const { stream } = await client.projects.export(key, { encoding: "JSON" });
   return new Uint8Array(await new Response(stream).arrayBuffer());
 };
 
