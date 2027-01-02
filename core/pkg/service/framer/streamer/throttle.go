@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/signal"
@@ -28,6 +29,8 @@ type throttle struct {
 	rate           telem.Rate
 	// applied is the Applied of the buffered responses, which all carry the same total.
 	applied int
+	// update is the KeyUpdate of the buffered responses.
+	update *framer.StreamerKeyUpdate
 }
 
 func newThrottle(cfg Config) responseSegment {
@@ -83,7 +86,12 @@ func (t *throttle) send(ctx context.Context, fr *frame.Frame, aligned bool) erro
 	if err := signal.SendUnderContext(
 		ctx,
 		t.Out.Inlet(),
-		Response{Frame: *fr, Aligned: aligned, Applied: t.applied},
+		Response{
+			Frame:     *fr,
+			Aligned:   aligned,
+			Applied:   t.applied,
+			KeyUpdate: t.update,
+		},
 	); err != nil {
 		return err
 	}
@@ -120,7 +128,7 @@ func (t *throttle) handle(
 		if err := t.flush(ctx); err != nil {
 			return false, err
 		}
-		t.applied = res.Applied
+		t.applied, t.update = res.Applied, res.KeyUpdate
 	}
 	if res.Aligned {
 		t.calculated = t.calculated.Extend(res.Frame)

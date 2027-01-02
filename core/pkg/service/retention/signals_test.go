@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,5 +74,15 @@ var _ = Describe("Signals", func() {
 			return rules.NewWriter(tx).Delete(ctx, r.Key)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{r.Key}))
+	})
+
+	It("Should fail to open when it cannot publish", func(ctx SpecContext) {
+		env := svctestutil.OpenSignals(ctx)
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: env.Node.DB}))
+		env.Run()
+		Expect(retention.OpenService(ctx, retention.ServiceConfig{
+			DB:      env.Node.DB,
+			Signals: env.Provider,
+		})).Error().To(MatchError(ContainSubstring("after Run")))
 	})
 })

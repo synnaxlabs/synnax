@@ -41,6 +41,7 @@ const useChannelMatches: Tree.UseMatches = (query) => {
       ? null
       : {
           searchTerm: query.term,
+          byPoint: true,
           limit: query.limit,
           where: { or: [{ projects: [open] }, { global: true }] },
         },

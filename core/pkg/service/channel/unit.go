@@ -30,6 +30,9 @@ const (
 	// UnlabeledUnit is the entry of Channel.Units for the samples from before the
 	// channel had a unit, or for the first unit of a channel created with one.
 	UnlabeledUnit UnitKey = 0
+	// ignoredUnit is the unit that a program from before the first unit of a channel
+	// names for it. The program reads the numbers as it did then.
+	ignoredUnit = UnitKey(telem.UnknownUnit)
 	// maxUnit is the highest key that Channel.Units can have. It never has
 	// telem.NamedUnit or telem.UnknownUnit: two repairs can lose two units.
 	maxUnit = UnitKey(telem.NamedUnit) - 1
@@ -62,8 +65,8 @@ type UnitMove struct {
 	New string
 	// Healed is nil, unless the numbers move to another channel in a heal. It then maps
 	// each entry of Channel.Units of the deleted channel to the one that names the same
-	// unit in the other channel, or to telem.UnknownUnit for none, and Key is an entry
-	// of the other channel.
+	// unit in the other channel, or to ignoredUnit for none, and Key is an entry of the
+	// other channel.
 	Healed map[UnitKey]UnitKey
 }
 
@@ -79,12 +82,12 @@ func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
 		}
 		return pinUnit(uses, key, m.Key)
 	}
-	if m.Healed == nil || uses[at].Unit == UnitKey(telem.UnknownUnit) {
+	if m.Healed == nil || uses[at].Unit == ignoredUnit {
 		return uses
 	}
 	to, ok := m.Healed[uses[at].Unit]
 	if !ok {
-		to = UnitKey(telem.UnknownUnit)
+		to = ignoredUnit
 	}
 	uses = slices.Clone(uses)
 	uses[at].Unit = to
@@ -198,14 +201,15 @@ func labelChange(prev, next Channel) (UnitLabel, bool) {
 }
 
 // unitMoveOf returns the move of the numbers beside a channel when it changes from prev
-// to next. It returns the zero move and false when those numbers stay in the same
-// entry, or were in none, as with the first unit of a channel.
+// to next. It returns the zero move and false when those numbers stay in the same unit,
+// or were in none, as with the first unit of a channel.
 func unitMoveOf(prev, next Channel) (UnitMove, bool) {
-	from, to := unitEntry(prev), unitEntry(next)
-	if from == to || next.Units[from] == "" {
+	from := unitEntry(prev)
+	move := UnitMove{Key: from, Old: next.Units[from], New: unitText(next)}
+	if move.Old == "" || move.Old == move.New {
 		return UnitMove{}, false
 	}
-	return UnitMove{Key: from, Old: next.Units[from], New: next.Units[to]}, true
+	return move, true
 }
 
 // unitsChanged runs the hooks of the Service for a change of the units of a channel
@@ -270,7 +274,7 @@ func (w Writer) healedUnits(ctx context.Context, dead, next Channel) (UnitMove, 
 	for _, key := range slices.Sorted(maps.Keys(dead.Units)) {
 		text := dead.Units[key]
 		if !known || text == "" {
-			healed[key] = UnitKey(telem.UnknownUnit)
+			healed[key] = ignoredUnit
 			continue
 		}
 		if _, ok := next.Distribution().FindUnit(text); !ok {
@@ -339,10 +343,9 @@ func (s *Service) UnitMoves(
 	}
 	moves := make(map[Key]UnitMove)
 	for _, c := range channels {
-		if first := channel.FirstUnit(c.Units); first != unitEntry(c) {
-			moves[c.Key()] = UnitMove{
-				Key: first, Old: c.Units[first], New: unitText(c),
-			}
+		first := channel.FirstUnit(c.Units)
+		if from, to := c.Units[first], unitText(c); from != to {
+			moves[c.Key()] = UnitMove{Key: first, Old: from, New: to}
 		}
 	}
 	return moves, nil
@@ -420,7 +423,7 @@ func ParseUnit(text string) (string, error) {
 // left. The key comes from the text. So when an older copy of a channel takes the place
 // of the record, its next unit does not get the key of samples in another unit. The
 // first unit of a channel has a lower key than each later one, and a new unit is never
-// the first one while another has text. The TypeScript client follows the same rule.
+// the first one while another has text.
 func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
 	low, high := UnlabeledUnit+1, minLaterUnit-1
 	for key, other := range units {

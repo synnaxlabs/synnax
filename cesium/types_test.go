@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -349,19 +348,7 @@ var _ = Describe("Data type changes", func() {
 					Reduction:     limitTo(4, telem.AggregationMinMax),
 					AutoChunkSize: 1,
 				}))
-				var got []telem.Series
-				if backward {
-					Expect(i.SeekLast(ctx)).To(BeTrue())
-					for i.Prev(ctx, cesium.AutoSpan) {
-						got = slices.Concat(i.Value().Get(data).Series, got)
-					}
-				} else {
-					Expect(i.SeekFirst(ctx)).To(BeTrue())
-					for i.Next(ctx, cesium.AutoSpan) {
-						got = append(got, i.Value().Get(data).Series...)
-					}
-				}
-				Expect(i.Error()).To(Succeed())
+				got := readAuto(ctx, i, data, backward)
 				for _, want := range []telem.Series{before, points} {
 					var merged []byte
 					for _, sr := range got {

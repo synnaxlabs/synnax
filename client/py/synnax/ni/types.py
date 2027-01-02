@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -29,7 +29,7 @@ from synnax.ni.types_gen import (
 )
 from synnax.telem import CrudeRate, Rate
 
-# Device identifiers - must match Console expectations
+# Must match the make that the Console expects.
 MAKE = "NI"
 
 

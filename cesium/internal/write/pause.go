@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -268,6 +268,9 @@ func (w *Writer) movePauses(
 	ctx context.Context,
 	fr channel.Frame,
 ) (channel.Frame, bool, error) {
+	if !w.adaptive {
+		return fr, false, nil
+	}
 	moved := false
 	for i := 0; i < len(w.groups); i++ {
 		g := w.groups[i]

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,12 @@
 package start_test
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +68,70 @@ var _ = Describe("AddFlags", func() {
 		Expect(flag).ToNot(BeNil())
 		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
 	})
+})
+
+// The Core of these specs runs in this process, so their coverage counts.
+var _ = Describe("NewCmd", func() {
+	// execute runs the start command with flags and the stdin in until it returns. Only
+	// flags configure the Core, since a value of viper.Set would win over them.
+	execute := func(ctx context.Context, in io.Reader, flags ...string) error {
+		isolateCore()
+		defer zap.ReplaceGlobals(zap.L())()
+		cmd := start.NewCmd(start.Options{WeakPasswordHashes: true})
+		cmd.SetIn(in)
+		cmd.SetErr(GinkgoWriter)
+		cmd.SetArgs(append([]string{
+			"--mem", "--insecure", "--no-driver", "--listen", "127.0.0.1:0",
+			"--password", "synnax-test-password", "--data", GinkgoT().TempDir(),
+		}, flags...))
+		return cmd.ExecuteContext(ctx)
+	}
+
+	It("Should stop a running Core with no error on the stop keyword", func(
+		ctx SpecContext,
+	) {
+		in, out := io.Pipe()
+		DeferCleanup(out.Close)
+		dir := GinkgoT().TempDir()
+		readLog := func() (string, error) {
+			content, err := fs.ReadFile(os.DirFS(dir), "synnax.log")
+			return string(content), err
+		}
+		ended := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			path := filepath.Join(dir, "synnax.log")
+			ended <- execute(ctx, in, "--log-file-path", path)
+		}()
+		Eventually(readLog).WithContext(ctx).
+			Should(ContainSubstring("Synnax is running"))
+		Expect(ended).ToNot(Receive())
+		MustSucceed(io.WriteString(out, "stop\n"))
+		Eventually(ended).WithContext(ctx).Should(Receive(Succeed()))
+		Expect(readLog()).To(ContainSubstring("Synnax has shut down"))
+	}, SpecTimeout(startTimeout))
+
+	It("Should return the error of a Core that fails", func(ctx SpecContext) {
+		taken := MustSucceed(new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0"))
+		DeferCleanup(taken.Close)
+		Expect(execute(ctx, strings.NewReader(""), "--listen", taken.Addr().String())).
+			To(MatchError(ContainSubstring("is in use by")))
+	}, SpecTimeout(startTimeout))
+
+	It("Should return the error of a config that is not valid", func(ctx SpecContext) {
+		Expect(execute(ctx, strings.NewReader(""), "--stream-part-size", "-1")).To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("stream_part_size")),
+		))
+	}, SpecTimeout(startTimeout))
+
+	It("Should return the error of a config that cannot be read", func(
+		ctx SpecContext,
+	) {
+		dir := GinkgoT().TempDir()
+		Expect(execute(ctx, strings.NewReader(""), "--license-file", dir)).
+			To(MatchError(ContainSubstring("failed to read the --license-file file")))
+	}, SpecTimeout(startTimeout))
 })
 
 var _ = Describe("GetCoreConfigFromViper", func() {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,6 @@ import {
   type Stored,
 } from "@/channel/actions";
 import { handleZ, type Key, type Payload, payloadZ } from "@/channel/types.gen";
-import { findUnit, nextUnit } from "@/channel/unit";
 import { group } from "@/group";
 import type { node } from "@/node";
 import { project } from "@/project";
@@ -74,12 +73,14 @@ const documentZ = z.object({
   handle: handleZ,
   name: z.string(),
   description: z.string(),
+  units: payloadZ.shape.units,
+  unitKey: payloadZ.shape.unitKey,
 });
 
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
- * type, calculated flag, calculation, project, group, handle, name, and
- * description.
+ * type, calculated flag, calculation, project, group, handle, name, description, units,
+ * and unit key.
  * @throws {Error} if the channel cannot hold an action, such as a set of its key.
  */
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {
@@ -99,28 +100,29 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       return { inverse: [rename({ name: prev })], targets: ["name"] };
     }
     case "set_unit": {
-      const { unit: prev = "", units = {} } = state;
+      const { unit: prev = "" } = state;
       const unit = xUnit.normalize(action.setUnit.unit);
       if (prev === unit) return actions.NO_OP_RESULT;
-      // Each stretch of samples with no unit has an entry, so a person can label it.
-      const found = unit === "" ? undefined : findUnit(units, unit);
-      const key = found ?? nextUnit(units, unit);
+      // The Core picks the entry of the unit, and sends it after this action.
       state.unit = unit;
-      state.unitKey = key;
-      state.units = { ...units, [key]: unit };
       return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
     }
     case "label_unit": {
-      const { unitKey, units = {} } = state;
+      const { unit: current = "", unitKey, units = {} } = state;
       const { key } = action.labelUnit;
       const unit = xUnit.normalize(action.labelUnit.unit);
       const prev = units[key] ?? "";
       if (prev === unit) return actions.NO_OP_RESULT;
-      if (key === unitKey) state.unit = unit;
+      // The entry has another text while the Core picks the one of a new unit.
+      if (key === unitKey && prev === current) state.unit = unit;
       state.units = { ...units, [key]: unit };
       return { inverse: [labelUnit({ key, unit: prev })], targets: ["unit"] };
     }
-    default:
-      return actions.applyField(state, action, documentZ);
+    default: {
+      const result = actions.applyField(state, action, documentZ);
+      if (actions.changesField(action, ["unit_key"]))
+        state.unit = state.units?.[state.unitKey] ?? "";
+      return result;
+    }
   }
 });

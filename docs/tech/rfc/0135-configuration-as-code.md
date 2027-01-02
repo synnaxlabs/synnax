@@ -370,8 +370,7 @@ from the Global root. For a global record, it walks from the Global root only.
 names no project matches the path in every unit. RFC 0119 §4.2 says that no lookup is
 ambiguous, and two projects that hold one path make that false. The lookup reads the
 owners of the first segment from the tier check, then walks from each. A path that two
-units hold fails and names both, as RFC 0120 §4.9 item 4 does for a channel path and a
-device path. A client names a project to get one match (Phase 6).
+units hold fails and names both. A client names a project to get one match (Phase 6).
 
 **One owner for each top-level handle**: The Core refuses a create, rename, or move that
 would give a project and the Global tier the same top-level handle for two folders of
@@ -651,14 +650,17 @@ through the commits. A path that the search cannot follow shows "Channel not fou
 a picker.
 
 A restore applies the old files as a new target through the plan, so it can conflict,
-refuse, or be canceled like any apply. Only a restore that applies makes a commit,
-"Restored X from Y", after its transaction commits. A restore that fails makes none, so
-no later push carries it. If the Core stops between the two, the restored records show
-as changes that a person can commit. A restore leaves the unit's stored commit as it
-was, and only a push moves it (§4.7). So the next pull sees the restored records as
-Console edits and keeps them. A restored record gets a new key, a channel included
-(§6.16). Running tasks change only on a deploy. Old files lift through every later
-format migration.
+refuse, or be canceled like any apply. Each line takes the old file by default, also
+over a record that only the Console changed: to drop those edits is what a restore is
+for. The plan marks each such line and counts the edits that no commit holds, and a
+person can keep any of them. The delete of recorded data still needs a pick. Only a
+restore that applies makes a commit, "Restored X from Y", in the transaction of the
+records. So a restore that fails changes no record and makes no commit, and no later
+push carries it. The Core fetches a commit that it does not hold before the transaction
+opens. A restore leaves the unit's stored commit as it was, and only a push moves it
+(§4.7). So the next pull sees the restored records as Console edits and keeps them. A
+restored record gets a new key, a channel included (§6.16). Running tasks change only on
+a deploy. Old files lift through every later format migration.
 
 At attach, the Core fetches each commit that it does not hold. It never deletes a Git
 object, so a later squash merge or a deleted branch does not lose the commit. The attach
@@ -706,7 +708,19 @@ Milestone 2 adds a Git repository to the Core.
   change back. A unit whose files the branch never held shows that instead of a number.
   The Core computes the list and stores none of it.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
-  follows. The Core shows the plan of §4.4, then applies.
+  follows. The Core shows the plan of §4.4, then applies. The plan fetches the branch,
+  and the apply takes the commit of the plan, so a push between the two changes nothing.
+  A pull never goes back: when the branch holds the unit's stored commit after the
+  commit of the pull, the person must plan again.
+- **Rights on single projects**: Git does not say whose files a folder holds. So a
+  person can pull or restore a folder that a project they can retrieve last applied from
+  or pushed to. Any other folder of a project, also one in another tree of the
+  repository, needs the retrieve of every project. An apply is a denial when a project
+  that the person cannot retrieve last applied from the folder or pushed to it, and no
+  project they can retrieve did. One gap stays: a person can apply their own project
+  from a folder that no project has now, or push it there, and then read what Git holds
+  of the folder, old commits included. Those files hold no secret value, and the stored
+  commit names the person who applied or pushed.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
   check box. When the Core already knows that Git has another change of a checked file,
   the commit fails with "pull first" and stores nothing. The records stay as they are,
@@ -890,16 +904,18 @@ stable release, and single files that v0.62 exported.
     the create's own heal takes the defaults (`core/pkg/service/channel/writer.go:521`).
     So Phase 28 adds a plan of the heals of a channel not yet created, a create option
     that hands the heal the plan's picks, and a heal from the found path when it differs
-    from the restored one. As in every heal, a schematic's command fields and a
-    graph-mode Arc's write inputs keep the old key, so the plan lists each holder that
-    keeps one, and it shows a deleted channel until a person picks one. When no
-    tombstone is at the found path, because a rename that no commit holds moved the
-    channel or a later live channel took the path and its links, the restore heals
-    nothing from that path, and the plan says so. The delete already dropped the
-    recorded data (`core/pkg/service/channel/writer.go:1183`), so the old key would
-    bring none back. A script that names the old key fails and needs the new one, and a
-    lookup by path keeps working. Reuse of the deleted key was the other option, and the
-    Core has no way to reuse one today.
+    from the restored one. These three parts wait for the design that names channels by
+    handles, and until then a restored channel heals the tombstone at its own path. As
+    in every heal, a schematic's command fields and a graph-mode Arc's write inputs keep
+    the old key, so the plan lists each holder that keeps one, and it shows a deleted
+    channel until a person picks one. When no tombstone is at the found path, because a
+    rename that no commit holds moved the channel or a later live channel took the path
+    and its links, the restore heals nothing from that path, and the plan says so. The
+    delete already dropped the recorded data
+    (`core/pkg/service/channel/writer.go:1183`), so the old key would bring none back. A
+    script that names the old key fails and needs the new one, and a lookup by path
+    keeps working. Reuse of the deleted key was the other option, and the Core has no
+    way to reuse one today.
 17. **A handle beside the name**: One text for both jobs (the design until 2026-12-28)
     made each name unique and moved files on each rename. A key in files was refused in
     2: a person cannot read or write one. Kubernetes, Terraform, Grafana, Salesforce,

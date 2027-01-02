@@ -83,6 +83,7 @@ const useActions = (item: resource.Resource, target?: Open.View): Palette.Action
 // Results mix kinds, so the icon says channel and the text says which channel.
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const ch = useChannel(item);
+  const term = Palette.useTerm();
   const kind = ch == null ? null : Channel.resolveKindName(ch.payload);
   return (
     <Search.Row
@@ -91,7 +92,13 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       handle={ch?.handle}
       description={ch?.description}
       icon={ICON}
-      folder={ch == null ? null : <Channel.Folder channel={ch} />}
+      folder={
+        ch != null && (
+          <Channel.MatchedPoint channel={ch} term={term}>
+            <Channel.Folder channel={ch} />
+          </Channel.MatchedPoint>
+        )
+      }
     >
       {kind != null && (
         <Text.Text level="small" color={9}>

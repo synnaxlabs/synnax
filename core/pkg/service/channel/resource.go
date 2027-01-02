@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,15 +11,23 @@ package channel
 
 import (
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // Resources returns the resource.Provider of channels. Searches and lists leave out
 // built-in channels. The name of a channel with no name is its handle.
 func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
+	return s.provider(s.indexes.search)
+}
+
+// provider returns the Provider of channels that searches index.
+func (s *Service) provider(
+	index *gorp.SearchIndex[Key, *Channel],
+) *resource.TableProvider[Key, *Channel] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
 		Table:      s.table,
-		Search:     s.indexes.search,
+		Search:     index,
 		ID:         ResourceID,
 		Key:        func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
 		Name:       func(c *Channel) string { return DisplayName(*c) },

@@ -376,7 +376,7 @@ var _ = Describe("Stream task", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			deleted := newTask(ctx, sift.StreamTaskType, nil)
 			setProgress(ctx, deleted, nil)
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			renameAndDelete(ctx, "renamed", deleted)
 			f = openFactory(factoryConfig())
 			Eventually(func() error {

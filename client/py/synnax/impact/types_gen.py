@@ -450,6 +450,63 @@ class UnitPlanParams(BaseModel):
     holder_picks: dict[str, Effect] = Field(default_factory=dict)
 
 
+class PullPlanRequest(BaseModel):
+    """Asks what a pull of one unit does. A pull applies the files of a unit from the
+    Git branch that the Core follows.
+
+    Attributes:
+        project: Is the project to pull. With neither a project nor a path, the pull is
+            of the Global tier.
+        path: Is the folder to pull in the tree on the branch, such as "projects/stand
+            3". Empty lets the Core find the folder of the project. With a path alone,
+            the Core finds the project that the folder belongs to.
+        commit: Is the hash of the commit to pull, which the branch must hold. Absent
+            fetches the branch and takes its head.
+        new_project: Makes a new project when the Core has none that the files belong
+            to. Without it, the apply then refuses.
+        no_base: Pulls as if the unit never applied a commit: the plan deletes nothing,
+            and each difference is a conflict.
+        picks: Are the picks for the lines of the plan.
+        holder_picks: Maps the text form of a record that holds a deleted record to the
+            pick for it.
+    """
+
+    project: project_.Key | None = None
+    path: str = ""
+    commit: str | None = Field(default=None, pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
+    new_project: bool = False
+    no_base: bool = False
+    picks: list[UnitPick] = Field(default_factory=list)
+    holder_picks: dict[str, Effect] = Field(default_factory=dict)
+
+
+class RestorePlanRequest(BaseModel):
+    """Asks what a restore of one unit does. A restore takes the records of a unit back
+    to how a commit has them.
+
+    Attributes:
+        project: Is the project to restore. Absent restores the Global tier, or with the
+            folder of a project, makes a new project.
+        folder: Is the folder of the unit at the commit from the root of the repository,
+            as the configuration of a range holds it. The Global tier can have an empty
+            one. Absent lets the Core find the folder below the one that it follows.
+        commit: Is the hash of the commit to restore. The branch does not need to hold
+            it.
+        new_project: Makes a new project for the folder of a project when the request
+            names none. Without it, the apply then refuses.
+        picks: Are the picks for the lines of the plan.
+        holder_picks: Maps the text form of a record that holds a deleted record to the
+            pick for it.
+    """
+
+    project: project_.Key | None = None
+    folder: str | None = None
+    commit: str = Field(pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
+    new_project: bool = False
+    picks: list[UnitPick] = Field(default_factory=list)
+    holder_picks: dict[str, Effect] = Field(default_factory=dict)
+
+
 class ImportApplyParams(ImportPlanParams):
     """Are the params of the apply of an import, whose body is the file, as the import
     route takes it.
@@ -594,3 +651,65 @@ class UnitApplyParams(UnitPlanParams):
     """
 
     token: str = ""
+
+
+class PullApplyRequest(PullPlanRequest):
+    """Pulls one unit. With the commit of the plan, a later commit on the branch does
+    not change what it does.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
+
+
+class RestoreApplyRequest(RestorePlanRequest):
+    """Restores one unit, and commits the files that change.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
+
+
+class PullPlan(UnitPlan):
+    """Is what the pull of one unit does.
+
+    Attributes:
+        path: Is the folder of the unit in the tree on the branch, or empty for the
+            Global tier.
+        commit: Is the hash of the commit that the pull applies.
+        base_commit: Is the commit that the unit last applied, which tells what changed
+            since. Absent for a unit that applied none, and with no_base.
+        candidates: Are the projects that the files may belong to, when the Core cannot
+            tell. To pull into one of them, name it in the request.
+    """
+
+    path: str
+    commit: str
+    base_commit: str | None = None
+    candidates: list[project_.Key] = Field(default_factory=list)
+
+
+class RestorePlan(UnitPlan):
+    """Is what the restore of one unit does.
+
+    Attributes:
+        folder: Is the folder that the Core read at the commit, from the root of the
+            repository.
+        commit: Is the hash of the commit that the restore applies.
+        base_commit: Is the commit that the unit last applied, which tells what changed
+            since. Absent for a unit that applied none.
+        lost_edits: Is how many lines take back an edit that no commit holds. To keep
+            the edits in Git, commit them first.
+        restored: Is the hash of the commit that the restore made. Absent in a plan, and
+            when no file on the branch changed.
+    """
+
+    folder: str
+    commit: str
+    base_commit: str | None = None
+    lost_edits: int = Field(ge=0, le=4294967295)
+    restored: str | None = None

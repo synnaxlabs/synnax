@@ -845,7 +845,7 @@ var _ = Describe("Upload", func() {
 		idle := func(ctx context.Context) *sift.Factory {
 			GinkgoHelper()
 			Expect(dt.Stop(ctx)).To(Succeed())
-			idle := MustOpen(sift.OpenFactory(ctx, factoryConfig()))
+			idle := MustOpenContext(sift.OpenFactory(ctx, factoryConfig()))
 			f = idle
 			return idle
 		}
@@ -964,7 +964,7 @@ var _ = Describe("Upload", func() {
 
 		It("Should return an error from a Run after Close", func(ctx SpecContext) {
 			run := idle(ctx)
-			Expect(run.Close()).To(Succeed())
+			Expect(run.Close(ctx)).To(Succeed())
 			Expect(
 				run.Run(ctx),
 			).To(MatchError(ContainSubstring("run called after close")))

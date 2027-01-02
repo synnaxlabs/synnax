@@ -279,22 +279,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if next.Expression != c.Expression {
 		w.svc.moveStamps(w.tx, c.Key)
 	}
-	var computed []Action
-	if !slices.Equal(next.Reads, c.Reads) {
-		computed = append(computed, NewSetAction(SetPayload{
-			Path:  []string{"reads"},
-			Value: next.Reads,
-		}))
-	}
-	if len(next.Units) != len(c.Units) {
-		computed = append(computed, NewSetAction(SetPayload{
-			Path:  []string{"units"},
-			Value: next.Units,
-		}))
-	}
-	if !samePrimary(next.Primary, reduced) {
-		computed = append(computed, primaryAction(next.Primary))
-	}
+	computed := computedActions(c, next, reduced)
 	// The broadcast holds the fields that acts changed, then computed, as the sender
 	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
@@ -330,6 +315,28 @@ func changes(c, next Calculation) []Action {
 		acts = append(acts, primaryAction(next.Primary))
 	}
 	return acts
+}
+
+// computedActions returns an action for each field that the compile of next changed:
+// reads and units that differ from stored, and a primary that differs from reduced.
+func computedActions(stored, next Calculation, reduced *channel.Key) []Action {
+	var computed []Action
+	if !slices.Equal(next.Reads, stored.Reads) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"reads"},
+			Value: next.Reads,
+		}))
+	}
+	if len(next.Units) != len(stored.Units) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"units"},
+			Value: next.Units,
+		}))
+	}
+	if !samePrimary(next.Primary, reduced) {
+		computed = append(computed, primaryAction(next.Primary))
+	}
+	return computed
 }
 
 // primaryAction returns the action that sets the primary input of a calculation to

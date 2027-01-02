@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -264,6 +264,30 @@ public:
     }
 };
 
+/// @brief builds a scan task over scanner with the config cfg and the cluster API api.
+std::unique_ptr<ScanTask> new_scan_task(
+    std::unique_ptr<Scanner> scanner,
+    const std::shared_ptr<task::MockContext> &ctx,
+    const synnax::task::Task &task,
+    const synnax::task::ScanConfig &cfg = scan_config(x::telem::HERTZ * 1),
+    std::unique_ptr<ClusterAPI> api = std::make_unique<MockClusterAPI>()
+) {
+    return std::make_unique<ScanTask>(
+        std::move(scanner),
+        ctx,
+        task,
+        x::breaker::Config{},
+        cfg,
+        std::move(api)
+    );
+}
+
+/// @brief starts scan_task and returns a guard that stops it.
+[[nodiscard]] x::defer::defer start(ScanTask &scan_task) {
+    scan_task.start();
+    return x::defer::defer([&scan_task] { scan_task.stop(false); });
+}
+
 /// @brief returns a task record on rack 1.
 synnax::task::Task new_rack_task() {
     synnax::task::Task task;
@@ -291,14 +315,7 @@ TEST(TestScanTask, testCustomCommandDelegation) {
     auto scanner = std::make_unique<RecordingScanner>();
     auto *scanner_ptr = scanner.get();
     const auto task = new_rack_task();
-    ScanTask scan_task(
-        std::move(scanner),
-        create_context(),
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::make_unique<MockClusterAPI>()
-    );
+    const auto scan_task = new_scan_task(std::move(scanner), create_context(), task);
     synnax::task::Command cmd{
         .task = task.key,
         .type = "custom_command",
@@ -306,7 +323,7 @@ TEST(TestScanTask, testCustomCommandDelegation) {
         .args = x::json::json{{"arg", "value"}}
     };
     cancel.start();
-    scan_task.exec(cmd, cancel);
+    scan_task->exec(cmd, cancel);
     cancel.stop();
     std::lock_guard lock(scanner_ptr->mu);
     ASSERT_EQ(scanner_ptr->commands.size(), 1);
@@ -343,11 +360,10 @@ inline std::unique_ptr<ScanTask> new_test_task(
         std::vector<x::errors::Error>{}
     );
     scanner->data = data;
-    return std::make_unique<ScanTask>(
+    return new_scan_task(
         std::move(scanner),
         ctx,
         task,
-        x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
@@ -369,8 +385,7 @@ TEST(TestScanTask, testRunningTransitions) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_TRUE(ctx->snapshot()[0].details.running);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started scan task");
@@ -402,16 +417,14 @@ TEST(TestScanTask, testStopBeforeReconfigureSendsNoStatus) {
 TEST(TestScanTask, testDisabledRefusesStart) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const auto task = new_test_task_record();
-    ScanTask scan_task(
+    const auto scan_task = new_scan_task(
         std::make_unique<MockScanner>(),
         ctx,
         task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1, true),
-        std::make_unique<MockClusterAPI>()
+        scan_config(x::telem::HERTZ * 1, true)
     );
-    exec(scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
-    EXPECT_FALSE(scan_task.running());
+    exec(*scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
+    EXPECT_FALSE(scan_task->running());
     ASSERT_EQ(ctx->snapshot().size(), 1);
     const auto s = ctx->snapshot()[0];
     EXPECT_EQ(s.variant, synnax::status::VARIANT_DISABLED);
@@ -432,18 +445,16 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
         std::vector<x::errors::Error>{}
     );
     scanner->data = {x::json::json::object_t{{"filtered", x::json::json::array()}}};
-    ScanTask scan_task(
+    const auto scan_task = new_scan_task(
         std::move(scanner),
         ctx,
         task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1, true),
-        std::make_unique<MockClusterAPI>()
+        scan_config(x::telem::HERTZ * 1, true)
     );
-    exec(scan_task, task, SCAN_CMD_TYPE, "scan_1");
-    exec(scan_task, task, synnax::task::STOP_CMD_TYPE, "stop_1");
-    exec(scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
-    EXPECT_FALSE(scan_task.running());
+    exec(*scan_task, task, SCAN_CMD_TYPE, "scan_1");
+    exec(*scan_task, task, synnax::task::STOP_CMD_TYPE, "stop_1");
+    exec(*scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
+    EXPECT_FALSE(scan_task->running());
     const auto statuses = ctx->snapshot();
     ASSERT_EQ(statuses.size(), 3);
     EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_WARNING);
@@ -493,8 +504,7 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
 
     const auto before = x::telem::Timestamp::now();
@@ -569,19 +579,16 @@ TEST(TestScanTask, PartialScanReturnsItsError) {
     auto scanner = std::make_unique<MockScanner>(std::vector{partial});
     scanner->data = {data};
     auto *scanner_ptr = scanner.get();
-    ScanTask scan_task(
+    const auto scan_task = new_scan_task(
         std::move(scanner),
         create_context(),
-        new_test_task_record(),
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::make_unique<MockClusterAPI>()
+        new_test_task_record()
     );
-    const auto res = scan_task.scan();
+    const auto res = scan_task->scan();
     ASSERT_OCCURRED_AS(res.err, PARTIAL_SCAN_ERROR);
     EXPECT_EQ(res.err.data(), "eth1: cannot open");
     EXPECT_EQ(res.data, data);
-    ASSERT_NIL(scan_task.scan().err);
+    ASSERT_NIL(scan_task->scan().err);
     EXPECT_EQ(scanner_ptr->counts, (std::vector<std::size_t>{0, 1}));
 }
 
@@ -590,17 +597,14 @@ TEST(TestScanTask, FailedScanIsNotCounted) {
     const auto failed = x::errors::Error(x::errors::INTERNAL, "scan failed");
     auto scanner = std::make_unique<MockScanner>(std::vector{failed});
     auto *scanner_ptr = scanner.get();
-    ScanTask scan_task(
+    const auto scan_task = new_scan_task(
         std::move(scanner),
         create_context(),
-        new_test_task_record(),
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::make_unique<MockClusterAPI>()
+        new_test_task_record()
     );
-    ASSERT_OCCURRED_AS(scan_task.scan().err, failed);
-    ASSERT_NIL(scan_task.scan().err);
-    ASSERT_NIL(scan_task.scan().err);
+    ASSERT_OCCURRED_AS(scan_task->scan().err, failed);
+    ASSERT_NIL(scan_task->scan().err);
+    ASSERT_NIL(scan_task->scan().err);
     EXPECT_EQ(scanner_ptr->counts, (std::vector<std::size_t>{0, 0, 1}));
 }
 
@@ -614,8 +618,7 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
         new_test_task_record(),
         {partial, partial}
     );
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
@@ -634,8 +637,7 @@ TEST(TestScanTask, CancelledScanSendsNoWarning) {
         new_test_task_record(),
         {x::errors::CANCELLED, partial}
     );
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 2, TIMEOUT, INTERVAL);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
@@ -655,8 +657,7 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
         {},
         {first, first, second}
     );
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
@@ -672,8 +673,7 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     const auto task = new_test_task_record();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(ctx, task, {partial, partial, partial});
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     exec(*scan_task, task, ANSWERED_CMD_TYPE, "answered_cmd");
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 4, TIMEOUT, INTERVAL);
@@ -688,8 +688,7 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
-    scan_task->start();
-    x::defer::defer stop([&] { scan_task->stop(false); });
+    const auto stop = start(*scan_task);
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     exec(*scan_task, task, ANSWERED_CMD_TYPE, "answered_cmd");
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
@@ -720,11 +719,10 @@ struct SignalScan {
         }
         auto scanner = std::make_unique<RecordingScanner>(names);
         this->scanner = scanner.get();
-        this->task = std::make_unique<ScanTask>(
+        this->task = new_scan_task(
             std::move(scanner),
             std::make_shared<task::MockContext>(nullptr),
             new_rack_task(),
-            x::breaker::Config{},
             scan_config(x::telem::HERTZ * 50),
             std::move(api)
         );
@@ -740,8 +738,7 @@ const synnax::channel::Channel THING_SET{
 /// @brief it should pass the frames of a channel that the scanner names to on_signal.
 TEST(TestScanTask, PassesScannerSignalsToScanner) {
     SignalScan scan({THING_SET});
-    scan.task->start();
-    x::defer::defer stop([&] { scan.task->stop(); });
+    const auto stop = start(*scan.task);
     x::telem::Frame frame(1);
     frame.emplace(THING_SET.key, x::telem::Series(std::string(R"({"key":"a"})")));
     scan.cluster_api->signals->send(std::move(frame));
@@ -768,8 +765,7 @@ TEST(TestScanTask, PassesScannerSignalsToScanner) {
 /// @brief it should open no signal stream for a scanner without signals.
 TEST(TestScanTask, OpensNoStreamWithoutSignals) {
     SignalScan scan({});
-    scan.task->start();
-    x::defer::defer stop([&] { scan.task->stop(); });
+    const auto stop = start(*scan.task);
     ASSERT_EVENTUALLY_GE(scan.scanner->scans.load(), 2);
     scan.task->stop();
     EXPECT_TRUE(scan.cluster_api->requested_channels.empty());
@@ -785,8 +781,7 @@ TEST(TestScanTask, RoutesEachSignalByChannel) {
         .data_type = x::telem::STRING_T
     };
     SignalScan scan({THING_SET, thing_delete});
-    scan.task->start();
-    x::defer::defer stop([&] { scan.task->stop(); });
+    const auto stop = start(*scan.task);
     x::telem::Frame frame(2);
     frame.emplace(thing_delete.key, x::telem::Series(std::string("b")));
     frame.emplace(THING_SET.key, x::telem::Series(std::string("a")));
@@ -804,8 +799,7 @@ TEST(TestScanTask, RoutesEachSignalByChannel) {
 /// channel, and pass the next one.
 TEST(TestScanTask, SkipsSignalOfAnotherDataType) {
     SignalScan scan({THING_SET});
-    scan.task->start();
-    x::defer::defer stop([&] { scan.task->stop(); });
+    const auto stop = start(*scan.task);
     scan.cluster_api->signals->send(
         x::telem::Frame(THING_SET.key, x::telem::Series(1.0))
     );

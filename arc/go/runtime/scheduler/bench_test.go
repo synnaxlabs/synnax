@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package scheduler_test
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"testing"
@@ -178,7 +177,7 @@ func runTickBench(b *testing.B, prog ir.IR, nodes map[string]node.Node) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {

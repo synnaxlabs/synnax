@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -98,6 +98,44 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
+// busConfig returns the config of the stores of read and write tasks, whose devices are
+// in servers.
+func busConfig(
+	cfg ServiceConfig,
+	servers *server.Service,
+) bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig] {
+	return bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		Channels:        icd.ReadChannels(cfg.Channel),
+		ICD:             cfg.ICD,
+		Make:            "tcp",
+		ReadLadder:      versions.ReadConfigLadder,
+		WriteLadder:     versions.WriteConfigLadder,
+		ReadReferences:  readConfigReferences(),
+		WriteReferences: writeConfigReferences(),
+		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+		ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
+		WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
+		DeviceID:        server.ResourceID,
+		DeviceName: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			key server.Key,
+		) (string, error) {
+			var d server.Server
+			err := servers.NewRetrieve().
+				Where(server.MatchKeys(key)).
+				Entry(&d).
+				Exec(ctx, snap)
+			return d.Name, err
+		},
+		HashDevice:      servers.Hash,
+		DeviceTables:    server.HashedTables(),
+		Instrumentation: cfg.Instrumentation,
+	}
+}
+
 // OpenService opens the TCP service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -118,41 +156,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Service, err = bus.OpenService(
-		ctx,
-		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			Channels:        icd.ReadChannels(cfg.Channel),
-			ICD:             cfg.ICD,
-			Make:            "tcp",
-			ReadLadder:      versions.ReadConfigLadder,
-			WriteLadder:     versions.WriteConfigLadder,
-			ReadReferences:  readConfigReferences(),
-			WriteReferences: writeConfigReferences(),
-			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
-			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
-			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
-			DeviceID:        server.ResourceID,
-			DeviceName: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				key server.Key,
-			) (string, error) {
-				var d server.Server
-				err := s.Servers.NewRetrieve().
-					Where(server.MatchKeys(key)).
-					Entry(&d).
-					Exec(ctx, snap)
-				return d.Name, err
-			},
-			HashDevice:      s.Servers.Hash,
-			DeviceTables:    server.HashedTables(),
-			Instrumentation: cfg.Instrumentation,
-		},
-	); !ok(
-		err,
-		s.Service,
-	) {
+		ctx, busConfig(cfg, s.Servers),
+	); !ok(err, s.Service) {
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(

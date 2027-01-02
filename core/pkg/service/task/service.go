@@ -154,6 +154,29 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Task]] {
 	return s.table.Observe()
 }
 
+// configHooks returns the hooks of each config store. A detach or retarget changes a
+// config, and a write to a record that a config hashes can change its hash, so the task
+// stores the new hash in the same transaction. The write never fails because the config
+// no longer fits the record: the task status reports it.
+func (s *Service) configHooks() config.Hooks {
+	return config.Hooks{
+		OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+			return s.NewWriter(tx).syncConfig(ctx, key)
+		},
+		OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+			// SyncConfigs does this for every task after the migrations, and says
+			// on a status what it removed.
+			if gorp.IsMigrating(tx) {
+				return nil
+			}
+			return gorp.Derive(tx, func() error {
+				_, err := s.NewWriter(tx).targetSet(ctx, key)
+				return err
+			})
+		},
+	}
+}
+
 func OpenService(
 	ctx context.Context,
 	configs ...ServiceConfig,
@@ -193,28 +216,9 @@ func OpenService(
 	}
 	disconnect := cfg.Rack.OnSuspect(s.onSuspectRack)
 	ok(nil, xio.NoFailCloserFunc(disconnect))
-	// A detach or retarget changes a config, and a write to a record that a config
-	// hashes can change its hash, so the task stores the new hash in the same
-	// transaction. The write never fails because the config no longer fits the record:
-	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
-		store.SetHooks(config.Hooks{
-			OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				return s.NewWriter(tx).syncConfig(ctx, key)
-			},
-			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				// SyncConfigs does this for every task after the migrations, and says
-				// on a status what it removed.
-				if gorp.IsMigrating(tx) {
-					return nil
-				}
-				return gorp.Derive(tx, func() error {
-					_, err := s.NewWriter(tx).targetSet(ctx, key)
-					return err
-				})
-			},
-		})
+		store.SetHooks(s.configHooks())
 	}
 	if cfg.Signals != nil {
 		if err = s.publishSignals(ctx); !ok(err, nil) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,8 +30,8 @@ type Retrieve struct {
 	filters *queryFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
-	// devices finds the channels of MatchDevices. It is nil when the Service has none.
-	devices DeviceChannelsFunc
+	// points finds the channels of MatchDevices and ByPoint.
+	points pointSource
 	// host is the node that leases each channel that is not free.
 	host node.Key
 }
@@ -45,8 +45,8 @@ type queryFilters struct{ builtin, calculated, used filterPair }
 
 // access holds the records that a filter can read, and where a path starts.
 type access struct {
-	// allowed reports whether a filter can read the folder or the device with an ID, or
-	// is nil when it can read any.
+	// allowed reports whether a filter can read the folder, the device, or the task
+	// with an ID, or is nil when it can read any.
 	allowed func(resource.ID) bool
 	// unit is the project of InUnit, or nil when a path starts in every unit.
 	unit *uuid.UUID
@@ -54,8 +54,8 @@ type access struct {
 
 // Allow limits what the filters read to the records that allowed accepts: a path that
 // MatchPaths matches passes only those folders, MatchWithin walks only those folders,
-// and MatchDevices matches the channels of only those devices. It applies whether it
-// comes before or after Where.
+// MatchDevices matches the channels of only those devices, and ByPoint matches by only
+// those devices and tasks. It applies whether it comes before or after Where.
 func (r Retrieve) Allow(allowed func(resource.ID) bool) Retrieve {
 	r.access.allowed = allowed
 	return r

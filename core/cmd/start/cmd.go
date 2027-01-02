@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -146,15 +146,15 @@ func run(cmd *cobra.Command, opts Options) (err error) {
 			cfg = cfg.Override(hosted)
 		}
 	}
-	return serve(cmd.Context(), ins, cfg, restarts)
+	return serve(cmd.Context(), cmd.InOrStdin(), ins, cfg, restarts)
 }
 
-// watchStdin returns a channel that gets a value when stdin asks the Core to stop, with
-// a keyword in place of Ctrl+C. A read from stdin cannot be interrupted, so its
-// goroutine stays until the program exits.
-func watchStdin() <-chan struct{} {
+// watchStdin returns a channel that gets a value when in asks the Core to stop, with a
+// keyword in place of Ctrl+C. A read from stdin cannot be interrupted, so its goroutine
+// stays until in ends or the program exits.
+func watchStdin(in io.Reader) <-chan struct{} {
 	c := make(chan struct{}, 1)
-	go stdin.Watch(os.Stdin, viper.GetBool(FlagStopOnStdinClose), func() {
+	go stdin.Watch(in, viper.GetBool(FlagStopOnStdinClose), func() {
 		select {
 		case c <- struct{}{}:
 		default:
@@ -163,10 +163,11 @@ func watchStdin() <-chan struct{} {
 	return c
 }
 
-// serve runs a Core with overrides that logs to ins until it fails, a person stops it,
-// or restarts gets a request.
+// serve runs a Core with overrides that logs to ins until it fails, a person stops it
+// with a signal or a keyword on in, or restarts gets a request.
 func serve(
 	ctx context.Context,
+	in io.Reader,
 	ins alamos.Instrumentation,
 	overrides CoreConfig,
 	restarts Restarts,
@@ -175,7 +176,7 @@ func serve(
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
-	stdinC := watchStdin()
+	stdinC := watchStdin(in)
 
 	cfg, err := GetCoreConfigFromViper(ins, defaultServiceConfigPath)
 	if err != nil {

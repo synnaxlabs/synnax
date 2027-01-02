@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,7 +44,7 @@ const readTimeOrNumber = (cursor: Cursor): TimeOfDay | null => {
   const time = clock?.value ?? (hour == null ? null : hour * HOUR_MS);
   if (time == null) return null;
   const isHalf = time >= HOUR_MS && time < 13 * HOUR_MS;
-  const meridiem = cursor.lookup(HALVES) ?? undefined;
+  const meridiem = cursor.lookup(HALVES);
   if (meridiem != null)
     return isHalf ? { time: inHalf(time, meridiem), meridiem } : null;
   // A time such as `09:30` is on the 24-hour clock.

@@ -365,6 +365,25 @@ a_run := fill(a_pt, a_out, 300)
 
 trig => a_run
 `),
+		Entry("a chan parameter that a function passes on", `
+func write(out chan i64, value f32) {
+    out = i64(value)
+}
+
+func report(pt chan f32, out chan i64, limit f32) {
+    write(out, pt + limit)
+}
+
+sequence fill(pt chan f32, out chan i64, limit f32) {
+    stage open {
+        report(pt, out, limit)
+    }
+}
+
+a_run := fill(a_pt, a_out, 300)
+
+trig => a_run
+`),
 		Entry("a struct parameter that the stage passes on", `
 func report(t tank) {
     t.out = i64(t.pt + t.limit)
@@ -765,6 +784,13 @@ sequence fill(t tank) {
 			"func g(x f32) f32 {\n    return x\n}\n"+
 				"func f(t tank) f32 {\n    return g(t)\n}",
 			"'t' holds a struct, use one of its fields",
+		),
+		Entry(
+			"a struct variable for a chan parameter",
+			"tank_a := tank{pt = a_pt, out = a_out, limit = 300}\n"+
+				"func g(c chan f32) f32 {\n    return c\n}\n"+
+				"func f() f32 {\n    return g(tank_a)\n}",
+			"'tank_a' holds a struct, use one of its fields",
 		),
 		Entry(
 			"a field that the struct does not have",

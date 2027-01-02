@@ -59,15 +59,9 @@ func (u *unsynced) add(tx gorp.Tx, key Key) {
 	gorp.AfterEnd(tx, func(done bool) {
 		u.mu.Lock()
 		defer u.mu.Unlock()
-		holds := u.holds[key]
-		if !holds.Contains(hold) {
-			return
-		}
-		holds.Remove(hold)
+		u.end(key, hold)
 		if done {
-			holds.Add(committed)
-		} else if len(holds) == 0 {
-			delete(u.holds, key)
+			u.put(key, committed)
 		}
 	})
 }
@@ -80,16 +74,26 @@ func (u *unsynced) put(key Key, hold uint64) {
 	u.holds[key].Add(hold)
 }
 
+// end removes hold from the holds of key. The caller holds mu.
+func (u *unsynced) end(key Key, hold uint64) {
+	holds := u.holds[key]
+	holds.Remove(hold)
+	if len(holds) == 0 {
+		delete(u.holds, key)
+	}
+}
+
 func (u *unsynced) hold(key Key) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.put(key, committed)
 }
 
+// release ends the hold of the changes to key that no open transaction made.
 func (u *unsynced) release(key Key) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	delete(u.holds, key)
+	u.end(key, committed)
 }
 
 func (u *unsynced) held() []Key {

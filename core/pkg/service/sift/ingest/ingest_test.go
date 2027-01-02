@@ -266,11 +266,11 @@ func (s sentStream) SendMsg(m any) error {
 	return s.ClientStream.SendMsg(m)
 }
 
-// openStallConn holds each open of a stream until its context ends, as a client does
-// that waits for a connection.
+// openStallConn calls onStall at each open of a stream, then holds the open until its
+// context ends, as a client does that waits for a connection.
 type openStallConn struct {
 	grpc.ClientConnInterface
-	stalled chan<- struct{}
+	onStall func()
 }
 
 func (c openStallConn) NewStream(
@@ -279,17 +279,17 @@ func (c openStallConn) NewStream(
 	_ string,
 	_ ...grpc.CallOption,
 ) (grpc.ClientStream, error) {
-	c.stalled <- struct{}{}
+	c.onStall()
 	<-ctx.Done()
 	return nil, status.FromContextError(ctx.Err()).Err()
 }
 
-// confirmStallConn holds the confirm of each stream until the context of the stream
-// ends. The confirm then fails while the contexts next to that of the stream can still
-// be open.
+// confirmStallConn calls onStall at the confirm of each stream, then holds the confirm
+// until the context of the stream ends. The confirm then fails while the contexts next
+// to that of the stream can still be open.
 type confirmStallConn struct {
 	grpc.ClientConnInterface
-	stalled chan<- struct{}
+	onStall func()
 }
 
 func (c confirmStallConn) NewStream(
@@ -313,17 +313,17 @@ func (c confirmStallConn) NewStream(
 			cancel()
 		}
 	})
-	return confirmStallStream{ClientStream: s, ctx: ctx, stalled: c.stalled}, nil
+	return confirmStallStream{ClientStream: s, ctx: ctx, onStall: c.onStall}, nil
 }
 
 type confirmStallStream struct {
 	grpc.ClientStream
 	ctx     context.Context
-	stalled chan<- struct{}
+	onStall func()
 }
 
 func (s confirmStallStream) RecvMsg(any) error {
-	s.stalled <- struct{}{}
+	s.onStall()
 	<-s.ctx.Done()
 	return status.FromContextError(s.ctx.Err()).Err()
 }
@@ -3019,42 +3019,35 @@ var _ = Describe("Engine", func() {
 
 		DescribeTable(
 			"Should say that Sift did not confirm when the stop timeout ends",
-			func(ctx SpecContext, stall func(chan<- struct{}) grpc.ClientConnInterface) {
+			func(ctx SpecContext, stall func(onStall func()) grpc.ClientConnInterface) {
 				ch := createData(ctx, telem.Float64T)
 				write(ctx, []telem.TimeStamp{at(1)}, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeriesV(1.0),
 				})
-				stalled := make(chan struct{}, 1)
 				// Contexts end in a random order, so one stop can miss the error.
 				const stops = 10
 				for range stops {
-					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
-						Conn:        stall(stalled),
-						StopTimeout: telem.Millisecond,
+					var e *ingest.Engine
+					e = open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						Conn:           stall(func() { e.Stop() }),
+						ConfirmTimeout: telem.Hour,
+						StopTimeout:    telem.Millisecond,
 					})
-					done := make(chan error, 1)
-					go func() {
-						done <- e.Upload(
-							ctx,
-							telem.TimeRange{Start: at(0), End: at(2)},
-							nil,
-						)
-					}()
-					Eventually(stalled).Should(Receive())
-					e.Stop()
-					Eventually(done).Should(Receive(
-						WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
-					))
+					Expect(e.Upload(
+						ctx,
+						telem.TimeRange{Start: at(0), End: at(2)},
+						nil,
+					)).To(WithTransform(status.Code, Equal(codes.DeadlineExceeded)))
 				}
 			},
-			Entry("while a stream opens",
-				func(stalled chan<- struct{}) grpc.ClientConnInterface {
-					return openStallConn{ClientConnInterface: conn, stalled: stalled}
+			Entry("while a stream opens", NodeTimeout(time.Minute),
+				func(onStall func()) grpc.ClientConnInterface {
+					return openStallConn{ClientConnInterface: conn, onStall: onStall}
 				},
 			),
-			Entry("while Sift confirms",
-				func(stalled chan<- struct{}) grpc.ClientConnInterface {
-					return confirmStallConn{ClientConnInterface: conn, stalled: stalled}
+			Entry("while Sift confirms", NodeTimeout(time.Minute),
+				func(onStall func()) grpc.ClientConnInterface {
+					return confirmStallConn{ClientConnInterface: conn, onStall: onStall}
 				},
 			),
 		)

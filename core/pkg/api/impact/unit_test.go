@@ -320,6 +320,70 @@ var _ = Describe("Units", func() {
 		Expect(logs(ctx)).To(BeEmpty())
 	})
 
+	Describe("The folder of another project", func() {
+		var (
+			u    user.User
+			mine project.Project
+			req  apiimpact.UnitApplyParams
+		)
+		BeforeEach(func(ctx SpecContext) {
+			mine = project.Project{Name: "Rig"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Project.NewWriter(tx).Create(ctx, &mine); err != nil {
+					return err
+				}
+				return layer.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+					Project: &proj.Key, Hash: hash, Path: folder,
+				})
+			})).To(Succeed())
+			u = createUser(ctx)
+			for _, a := range append(Writes(), access.ActionRetrieve) {
+				grant(
+					ctx, u, a, mine.ResourceID(), resource.ID{Type: resource.TypeLog},
+					resource.ID{Type: resource.TypeCommit},
+				)
+			}
+			req = apiimpact.UnitApplyParams{
+				Path: folder, Project: &mine.Key, Commit: hash,
+			}
+		})
+		// mineFiles holds the files with the name of the project mine.
+		mineFiles := func() apiimpact.UnitFiles {
+			all := files()
+			all["files/"+folder+"/project.json"] = []byte(
+				`{"type":"project","version":4,"name":"Rig"}`,
+			)
+			return all
+		}
+
+		It("Should be a denial for a subject who cannot retrieve that project", func(
+			ctx SpecContext,
+		) {
+			denied := SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(folder)),
+				Not(MatchError(ContainSubstring(proj.Key.String()))),
+			)
+			Expect(plan(AuthedCtx(ctx, u), mineFiles(), req.UnitPlanParams)).Error().
+				To(denied)
+			Expect(apply(AuthedCtx(ctx, u), mineFiles(), req)).Error().To(denied)
+			Expect(logs(ctx)).To(BeEmpty())
+		})
+
+		It("Should go to the project that a subject who sees both picks", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, u, access.ActionRetrieve, proj.ResourceID())
+			MustSucceed(apply(AuthedCtx(ctx, u), mineFiles(), req))
+			Expect(logs(ctx)).To(HaveExactElements(
+				HaveField("Project", HaveValue(Equal(mine.Key))),
+			))
+			Expect(layer.Commit.NewRetrieve().
+				Where(commit.MatchUnit(&mine.Key)).
+				Exists(ctx, db)).To(BeTrue())
+		})
+	})
+
 	Describe("Delete of a running task", func() {
 		var (
 			running task.Task
