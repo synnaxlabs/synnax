@@ -261,7 +261,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   readonly tares: Tare[];
   status?: Status<S["statusData"]>;
 
-  readonly schemas: S;
+  readonly schemas?: S;
   private readonly frame?: framer.Client;
   private readonly sender?: CommandSender;
 
@@ -297,13 +297,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     this.config = config;
     this.configHash = configHash;
     this.tares = tares;
-    this.schemas =
-      schemas ??
-      ({
-        type: z.string(),
-        config: z.unknown(),
-        statusData: z.unknown().optional(),
-      } as unknown as S);
+    this.schemas = schemas;
     this.internal = internal;
     this.status = status;
     this.frame = frameClient;
@@ -364,7 +358,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
       timer,
       name: this.name,
       rackOf: () => this.rack,
-      statusDataZ: this.schemas.statusData,
+      statusDataZ: this.schemas?.statusData,
     });
     return replies[0];
   }
@@ -482,9 +476,13 @@ interface RetrieveSchemas<S extends PayloadSchemas = PayloadSchemas> {
   schemas?: S;
 }
 
+// Zod cannot resolve the output of a shape whose field schemas are generic.
+const typedPayloadZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
+  payloadZ(schemas) as unknown as z.ZodType<Payload<S>>;
+
 const retrieveResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   retrieveResponseZ.extend({
-    tasks: payloadZ(schemas)
+    tasks: typedPayloadZ(schemas)
       .array()
       .default(() => []),
   });
@@ -496,7 +494,7 @@ const createReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
     renameIfTaken: z.boolean().optional(),
   });
 const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
-  z.object({ tasks: payloadZ(schemas).array() });
+  z.object({ tasks: typedPayloadZ(schemas).array() });
 const provisionNewReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ task: payloadZ(schemas) });
 const provisionReqZ = dispatchReqZ
@@ -540,10 +538,10 @@ const textsIn = (config: unknown): string[] => {
   return Object.values(config).flatMap(textsIn);
 };
 
-interface Parsed {
-  schema: z.ZodType;
-  tasks: WeakMap<Task, Task | undefined>;
-  deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
+interface Parsed<S extends PayloadSchemas = PayloadSchemas> {
+  schema: z.ZodType<Payload<S>>;
+  tasks: WeakMap<Task, Task<S> | undefined>;
+  deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task<S>>>;
 }
 
 /** How {@link Client.provision} deploys a task. */
@@ -788,7 +786,7 @@ export class Client extends query.Retriever<
           createRes,
         ),
     );
-    const sugared = this.sugar<S>(res.tasks as Payload<S>[], schemas);
+    const sugared = this.sugar<S>(res.tasks, schemas);
     sugared.forEach((t) => this.writeThrough(t));
     return isSingle ? sugared[0] : sugared;
   }
@@ -955,10 +953,10 @@ export class Client extends query.Retriever<
   async configure<S extends PayloadSchemas>(
     task: New<S>,
     schemas?: S,
-  ): Promise<Task<S>> {
+  ): Promise<Task<S> | Task> {
     const key = await this.save(task, schemas);
     return schemas == null
-      ? ((await this.retrieve(key)) as Task<S>)
+      ? await this.retrieve(key)
       : await this.retrieve({ key, schemas });
   }
 
@@ -1044,11 +1042,9 @@ export class Client extends query.Retriever<
   override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     rawParams:
       Key | Key[] | ((RetrieveParams | OneParams | FilterParams) & RetrieveSchemas<S>),
-  ): Promise<Task<S> | Task<S>[]> {
-    if (Array.isArray(rawParams))
-      return (await super.retrieve(rawParams)) as unknown as Task<S>[];
-    if (typeof rawParams === "string")
-      return (await super.retrieve(rawParams)) as Task<S>;
+  ): Promise<Task<S> | Task<S>[] | Task | Task[]> {
+    if (Array.isArray(rawParams)) return await super.retrieve(rawParams);
+    if (typeof rawParams === "string") return await super.retrieve(rawParams);
     const { schemas, ...params } = rawParams;
     const isSingle = z.validate(singleRetrieveParamsZ, params) || isOneParams(params);
     // Schema-parametrized retrieves validate config/status for one caller;
@@ -1064,8 +1060,9 @@ export class Client extends query.Retriever<
       util.checkForMultipleOrNoResults("task", req, sugared, isSingle);
       return isSingle ? sugared[0] : sugared;
     }
-    if (isSingle) return (await super.retrieve(params)) as Task<S>;
-    return (await super.retrieve(params)) as unknown as Task<S>[];
+    // isSingle narrows params to the overload of a single task.
+    if (isSingle) return await super.retrieve(params);
+    return await super.retrieve(params);
   }
 
   private async execRetrieve<S extends PayloadSchemas = PayloadSchemas>(
@@ -1078,7 +1075,7 @@ export class Client extends query.Retriever<
       retrieveParamsZ,
       retrieveResZ(schemas),
     );
-    return { records: this.sugar(res.tasks as Payload<S>[], schemas), seq: res.seq };
+    return { records: this.sugar(res.tasks, schemas), seq: res.seq };
   }
 
   /** Rebuilds a cached task with its cached status attached. */
@@ -1445,7 +1442,7 @@ export class Client extends query.Retriever<
         retrieveResZ(),
       );
       if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
-      const [task] = tasks as Payload[];
+      const [task] = tasks;
       const slots = (task.channelSlots ?? []).map((slot) => {
         const path = decodePath(task, slot.path);
         return [path.join(deep.SEPARATOR), { ...slot, path }] as const;
@@ -1539,26 +1536,27 @@ export class Client extends query.Retriever<
     schemas: S,
   ): query.Cached<Task<S>> | undefined {
     if (cached === undefined) return undefined;
-    let p = this.parsed.get(schemas);
+    // The map keys each entry by the schemas that built it, but cannot keep their type.
+    let p = this.parsed.get(schemas) as Parsed<S> | undefined;
     if (p == null) {
-      p = { schema: payloadZ(schemas), tasks: new WeakMap(), deleted: new WeakMap() };
+      p = {
+        schema: typedPayloadZ(schemas),
+        tasks: new WeakMap(),
+        deleted: new WeakMap(),
+      };
       this.parsed.set(schemas, p);
     }
     const { schema, tasks, deleted } = p;
     const parseOne = (t: Task): Task<S> | undefined => {
-      if (tasks.has(t)) return tasks.get(t) as Task<S> | undefined;
+      if (tasks.has(t)) return tasks.get(t);
       const result = schema.safeParse(t.payload);
-      // payloadZ types each optional schema as a union with its default, so the parsed
-      // payload narrows to the typed one here.
-      const typed = result.success
-        ? this.sugar(result.data as Payload<S>, schemas)
-        : undefined;
+      const typed = result.success ? this.sugar(result.data, schemas) : undefined;
       tasks.set(t, typed);
       return typed;
     };
     if (!query.Deleted.matches(cached)) return parseOne(cached);
     const held = deleted.get(cached);
-    if (held != null) return held as query.Deleted<Task<S>>;
+    if (held != null) return held;
     const corpse = parseOne(cached.corpse);
     if (corpse === undefined) return undefined;
     const next = new query.Deleted(corpse, cached.deletedAt);
@@ -1712,9 +1710,11 @@ export interface NewCommand {
   pinned?: boolean;
 }
 
-interface SendSyncParams<
-  StatusData extends z.ZodType,
-> extends ExecuteCommandsSyncParams<StatusData> {
+interface SendSyncParams<StatusData extends z.ZodType> extends Omit<
+  ExecuteCommandsSyncParams<StatusData>,
+  "statusDataZ"
+> {
+  statusDataZ?: StatusData;
   /** Names the tasks in the error of a timeout. */
   name: string | string[] | (() => Promise<string | string[]>);
   rackOf: RackOf;
