@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,8 +35,10 @@ import {
 import {
   awaitEditableForm,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   findChannelListItem,
   findSectionSelect,
   getAddChannelButton,
@@ -131,6 +133,28 @@ describe("Write", () => {
     await waitFor(() => expect(empty.getAttribute("aria-selected")).toBe("true"));
     expect(empty.classList.contains("lyra--status-error")).toBe(true);
     expect(await screen.findByText("Device is required")).toBeTruthy();
+  });
+
+  it("should name the entry of a channel whose name the Core refuses", async () => {
+    const speed = { ...CONTROL_ENTRY, name: "Speed", index: 0x7001 };
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: { inputs: [], outputs: [speed, CONTROL_ENTRY] },
+    });
+    const { container } = await renderWrite(
+      writeConfig([
+        EtherCAT.Task.createEntryWriteChannel(slave.key, speed),
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName: "tank..pressure",
+        },
+      ]),
+    );
+    await clickFailedDeploy(container);
+    await expectNameError(
+      "pressure",
+      /^Control 0x7000:01 command name: a folder in 'tank\.\.' has no name/i,
+    );
   });
 
   it("should not name the channels of a slave without an identifier", async () => {

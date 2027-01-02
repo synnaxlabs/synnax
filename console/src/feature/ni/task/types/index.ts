@@ -279,7 +279,8 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
-const aiName = (c: ni.AIChannel): string =>
+/** Names an analog input by its port, or by what it reads when it has none. */
+export const aiName = (c: ni.AIChannel): string =>
   "port" in c ? `ai${c.port}` : "temperature sensor";
 
 const lineName = ({ port, line }: { port: number; line: number }): string =>

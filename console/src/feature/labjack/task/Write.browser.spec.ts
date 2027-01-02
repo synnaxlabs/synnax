@@ -26,6 +26,7 @@ import {
   clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   expectRedeployTooltip,
   expectRowError,
   findChannelListItem,
@@ -424,11 +425,10 @@ describe("Write", () => {
     );
     const { container } = await renderWrite({ client, taskKey: draft.key });
     await clickFailedDeploy(container);
-    const text = await screen.findByText(
+    await expectNameError(
+      "pressure",
       /^DAC1 command name: a folder in 'tank\.\.' has no name/i,
     );
-    const name = await screen.findByText("pressure");
-    expect(name.getAttribute("aria-describedby")).toBe(text.id);
   });
 
   it("should create command and state channels, and save the task", async () => {

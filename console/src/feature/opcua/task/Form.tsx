@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,13 +20,12 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { deep, strings, TimeSpan } from "@synnaxlabs/x";
+import { deep, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Device } from "@/feature/opcua/device";
 import { CSV } from "@/feature/opcua/task/csv";
-import type { Channel } from "@/feature/opcua/task/types";
+import { type Channel, nodeLabel } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Runtime } from "@/platform/runtime";
@@ -50,6 +49,12 @@ export interface ChannelGetter<C extends Channel> {
 export interface ScalingGetter<C extends Channel> {
   (channel: deep.Path<C>): Scale.Paths;
 }
+
+const ROW_FIELDS = { nodeId: "", ...Task.Views.CHANNEL_FIELDS };
+
+// Nodes under different parents often share a name, so the ID tells them apart.
+const rowName = (channel: Channel, index: number): string =>
+  primitive.isNonZero(channel.nodeId) ? nodeLabel(channel) : `Row ${index + 1}`;
 
 interface ChannelListItemProps<C extends Channel> extends Omit<
   Task.ChannelListItemProps,
@@ -76,6 +81,7 @@ const ChannelListItem = <C extends Channel>({
   const fields = deep.widen<Channel>(path);
   const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
   Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
+  const nodeMessageID = Form.useRowMessageID(fields.nodeId);
   const [scaling, setScaling] = useState(false);
   const { path: channelPath, label, id } = getChannel(path, rest.itemKey);
   const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
@@ -108,19 +114,17 @@ const ChannelListItem = <C extends Channel>({
         />
         <Flex.Box x align="center" gap="tiny">
           <Icon.Variable color={9} />
-          <Tooltip.Dialog hide={!marked}>
-            {issue?.message}
-            <Text.Text
-              level="small"
-              weight={350}
-              color={9}
-              status={nodeStatus}
-              gap="small"
-              overflow="fade"
-            >
-              {nodeName} {opcNode}
-            </Text.Text>
-          </Tooltip.Dialog>
+          <Text.Text
+            level="small"
+            weight={350}
+            color={9}
+            status={nodeStatus}
+            gap="small"
+            overflow="fade"
+            aria-describedby={marked ? nodeMessageID : undefined}
+          >
+            {nodeName} {opcNode}
+          </Text.Text>
         </Flex.Box>
       </Flex.Box>
       <Flex.Box direction="x" align="center">
@@ -426,6 +430,7 @@ const ChannelList = <C extends Channel>({
       }
       selected={selected}
       listItem={listItem}
+      rowErrors={{ rowName, fields: ROW_FIELDS }}
       grow
       {...rest}
       {...(isPreview ? {} : haulProps)}

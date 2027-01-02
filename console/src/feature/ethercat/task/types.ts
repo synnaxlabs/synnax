@@ -281,3 +281,20 @@ export const getPortLabel = (ch: Channel): string => {
   if (!hasEntry(ch)) return "No entry";
   return ethercat.formatAddress(ch);
 };
+
+/**
+ * @returns the name of a channel in the error line of the list: its entry's name and
+ * address, or its row when it has no entry.
+ */
+export const getRowName = (
+  slaves: Pick<Slave, "key" | "pdos">[],
+  ch: Channel,
+  index: number,
+  pdoType: PDOType,
+): string => {
+  const port = getPortLabel(ch);
+  if (!hasEntry(ch)) return ch.type === "entry" ? `Row ${index + 1}` : port;
+  const slave = slaves.find(({ key }) => key === ch.device);
+  const entry = entryAt(slave?.pdos[pdoType] ?? [], ch);
+  return entry == null ? port : `${entry.name} ${port}`;
+};

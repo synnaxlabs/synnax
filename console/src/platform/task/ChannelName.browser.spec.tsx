@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -170,8 +170,9 @@ describe("ChannelName", () => {
         message: "enter a name",
       }),
     );
-    expect(await hoverTip("New channel")).toBe(
-      "Enter a nameRename the channel, then deploy the task.",
+    // The error replaces the icon and the tooltip of a new channel.
+    await waitFor(() =>
+      expect(screen.queryByRole("img", { name: "New channel" })).toBeNull(),
     );
     act(() => Text.edit(editID));
     const el = await awaitTextEditing(editID);

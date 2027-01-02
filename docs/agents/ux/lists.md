@@ -111,7 +111,10 @@
   others apart ("port0/line2: Another channel uses port0/line2 (2 more errors)"). A
   channel with no name yet goes by its row ("Row 3: Tag is required"). Warnings come
   after errors and have their own count ("1 more warning"). The line stays outside the
-  scroll area, so it also names a channel that is out of view. No item moves.
+  scroll area, so it also names a channel that is out of view. No item moves. A list
+  with a details form has the same line for the channel names. It leaves out the
+  selected channel, because the details form shows the text of its errors. The details
+  form shows the text of every other error.
 - A record table that does not fit its pane scrolls sideways, and the headings scroll
   with it. Fields never shrink to fit: a cut value can read as another value.
 - An item of a record table can open a drawer under it for fields that need more room

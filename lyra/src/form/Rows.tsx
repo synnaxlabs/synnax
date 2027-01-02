@@ -24,7 +24,14 @@ const [Context, useRows] = context.create<RowsContextValue | null>({
   displayName: "Form.RowsContext",
 });
 
-const [StatusesContext, useRowStatuses] = context.create<Input.FieldStatus[] | null>({
+interface RowStatuses {
+  /** The statuses that the line names and counts. */
+  shown: Input.FieldStatus[];
+  /** The statuses of the detailed row. */
+  detailed: Input.FieldStatus[];
+}
+
+const [StatusesContext, useRowStatuses] = context.create<RowStatuses | null>({
   defaultValue: null,
   displayName: "Form.RowStatusesContext",
 });
@@ -46,6 +53,11 @@ export interface RowsProps<E extends record.Keyed<string>> extends PropsWithChil
    * has the word that follows the name of the row, or "" for the name alone.
    */
   fields: Record<string, string>;
+  /**
+   * The key of the row whose details show beside the rows, with the text of its errors.
+   * The {@link RowErrorLine} leaves these errors out.
+   */
+  detailed?: string;
 }
 
 /**
@@ -56,14 +68,15 @@ export const Rows = <E extends record.Keyed<string>>({
   path,
   rowName,
   fields,
+  detailed,
   children,
 }: RowsProps<E>): ReactElement => {
   const id = useId();
   const list = String(path);
   const entries = useFieldValue(path);
   const all = useStatuses(path);
-  const statuses = entries.flatMap((entry, i) =>
-    Object.entries(fields).flatMap(([field, word]): Input.FieldStatus[] => {
+  const statusesOf = (entry: E, i: number): Input.FieldStatus[] =>
+    Object.entries(fields).flatMap(([field, word]) => {
       const at = `${entry.key}.${field}`;
       const status = all.find(({ key }) => key === `${list}.${at}`);
       if (status == null) return [];
@@ -71,7 +84,12 @@ export const Rows = <E extends record.Keyed<string>>({
       const row = rowName(entry, i);
       const name = word === "" ? row : `${row} ${word}`;
       return [{ id: `${id}-${at}`, name, variant, message }];
-    }),
+    });
+  const statuses: RowStatuses = { shown: [], detailed: [] };
+  entries.forEach((entry, i) =>
+    statuses[entry.key === detailed ? "detailed" : "shown"].push(
+      ...statusesOf(entry, i),
+    ),
   );
   const value: RowsContextValue = {
     messageID: (path) => {
@@ -100,5 +118,14 @@ export const RowErrorLine = (props: RowErrorLineProps): ReactElement => {
   const statuses = useRowStatuses();
   if (statuses == null)
     throw new Error("Form.RowErrorLine must be used within Form.Rows");
-  return <Input.ErrorLine {...props} statuses={statuses} />;
+  return (
+    <>
+      <Input.ErrorLine {...props} statuses={statuses.shown} />
+      {statuses.detailed.map(({ id, message }) => (
+        <span key={id} id={id} hidden>
+          {message}
+        </span>
+      ))}
+    </>
+  );
 };

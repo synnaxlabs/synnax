@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,8 +29,10 @@ import {
 import {
   awaitChannelSlots,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   findChannelListItem,
   preloadForms,
   selectFromDropdown,
@@ -385,6 +387,21 @@ describe("CounterRead ports", () => {
       ]),
     );
     expect(await screen.findByText("Another channel uses ctr0")).toBeTruthy();
+  });
+
+  it("should name the port of a channel whose name the Core refuses", async () => {
+    const dev = await createNIDevice(client, { hardware: createHardware() });
+    const { container } = await renderCounterRead(
+      createConfig([
+        createChannel("ci_frequency", 0, { device: dev.key }),
+        createChannel("ci_frequency", 1, { device: dev.key, name: "tank..pressure" }),
+      ]),
+    );
+    await clickFailedDeploy(container);
+    await expectNameError(
+      "pressure",
+      /^ctr1 name: a folder in 'tank\.\.' has no name/i,
+    );
   });
 
   it("should not mark one counter that channels on two devices use", async () => {

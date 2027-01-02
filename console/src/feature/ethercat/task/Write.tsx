@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,6 +32,7 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createWriteChannel,
   deployWriteConfigZ,
+  getRowName,
   WRITE_SCHEMAS,
   type WriteChannel,
   type WriteSchemas,
@@ -97,6 +98,7 @@ const Form: FC = () => {
     <Flex.Box y grow empty>
       <Task.Views.ListAndDetails<WriteChannel>
         path={path.config.channels}
+        rowName={(ch, i) => getRowName(slaves ?? [], ch, i, "outputs")}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}
