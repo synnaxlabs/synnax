@@ -21796,6 +21796,34 @@
       ],
       "additionalProperties": false
     },
+    "text.Style": {
+      "description": "Style is a size, a weight, and an optional color for text, with a name.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "color is the color of the text, a named color or a fixed color. When absent, the theme picks the color."
+        },
+        "name": {
+          "description": "name is the name of the text style.",
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "description": "size is the font size in pixels.",
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 120
+        },
+        "weight": {
+          "description": "weight is the font weight, as in CSS.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
     "text.Text": {
       "description": "Text is text-based Arc source code with optional parsed AST for compilation.",
       "type": "object",

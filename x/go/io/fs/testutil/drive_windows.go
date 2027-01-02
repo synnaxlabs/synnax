@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package testutil
 
 import (
+	"context"
 	"os"
 	"os/exec"
 
@@ -23,6 +24,7 @@ import (
 // on the current drive. It returns the drive, such as "Z:".
 func UseDrive(dir string) string {
 	ginkgo.GinkgoHelper()
+	ctx := ginkgo.GinkgoT().Context()
 	before := testutil.MustSucceed(os.Getwd())
 	suite, _ := ginkgo.GinkgoConfiguration()
 	first := 'Z' - rune(ginkgo.GinkgoParallelProcess()-1)
@@ -34,12 +36,12 @@ func UseDrive(dir string) string {
 			continue
 		}
 		// Another program can take the letter first, and the command then fails.
-		if exec.Command("subst", drive, dir).Run() != nil {
+		if exec.CommandContext(ctx, "subst", drive, dir).Run() != nil {
 			continue
 		}
-		ginkgo.DeferCleanup(func() {
+		ginkgo.DeferCleanup(func(ctx context.Context) {
 			gomega.Expect(os.Chdir(before)).To(gomega.Succeed())
-			gomega.Expect(exec.Command("subst", drive, "/D").Run()).
+			gomega.Expect(exec.CommandContext(ctx, "subst", drive, "/D").Run()).
 				To(gomega.Succeed())
 		})
 		gomega.Expect(os.Chdir(drive + `\`)).To(gomega.Succeed())

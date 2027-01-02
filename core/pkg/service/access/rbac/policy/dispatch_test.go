@@ -168,7 +168,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(ctx, p.Key, acts...)).To(Succeed())
 		Expect(retrieve(ctx, p.Key)).To(Equal(policy.Policy{
 			Key:     p.Key,
-			Handle:  p.Handle,
+			Handle:  "edit_ranges",
 			Name:    "edit ranges",
 			Objects: objects,
 			Actions: []access.Action{access.ActionRetrieve, access.ActionUpdate},

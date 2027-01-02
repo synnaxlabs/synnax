@@ -358,7 +358,7 @@ func (ws *Writers) openGroups(
 			continue
 		}
 		for _, opened := range slices.Backward(writers[:i]) {
-			err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))
+			err = errors.Join(err, opened.close(ctx))
 		}
 		return err
 	}
