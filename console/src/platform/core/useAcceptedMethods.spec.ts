@@ -29,14 +29,24 @@ const CORE = { host: "127.0.0.1", port: 9098 };
 describe("useAcceptedMethods", () => {
   it("should accept passwords before a Core answers", () => {
     const { result } = renderHook(() => Core.useAcceptedMethods());
-    expect(result.current).toEqual({ password: true, oidc: false });
+    expect(result.current).toEqual({
+      password: true,
+      oidc: false,
+      apiKey: true,
+      pending: true,
+    });
   });
 
   it("should report the methods of the Core", async () => {
     answerMethods(["oidc", "api_key"]);
     const { result } = renderHook(() => Core.useAcceptedMethods(CORE));
     await waitFor(() =>
-      expect(result.current).toEqual({ password: false, oidc: true }),
+      expect(result.current).toEqual({
+        password: false,
+        oidc: true,
+        apiKey: true,
+        pending: false,
+      }),
     );
   });
 

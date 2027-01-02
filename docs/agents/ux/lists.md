@@ -79,8 +79,10 @@
 - A task's channel list is a record table: one item per channel, built from
   `Task.Views.ListChannelItem`. The task supplies only its own fields.
 - The Users page of Settings is a record table with checkable items, like the range
-  explorer: the name, then a role select in place. A right click opens the menu of the
-  selected users. A "You" badge follows the current user's name.
+  explorer: the name, the username, what the user can log in with, then a role select in
+  place. A yellow "Cannot log in" badge marks a user with no login, and a gray "Invited"
+  badge a user with only an invite. A right click opens the menu of the selected users.
+  A "You" badge follows the current user's name.
 - The Labels page of the Library is a record table with checkable items, like the range
   explorer: a color swatch, then the name. Click the swatch to recolor. A right click
   opens the menu of the selected labels. You create a label from the page or from any
