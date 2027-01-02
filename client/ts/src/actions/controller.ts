@@ -1001,7 +1001,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.writing = true;
     try {
       if (origin === "stream") this.docs.mirrorSet(key, doc, seq);
-      else this.docs.set(key, doc, { seq });
+      else this.docs.set(key, doc, seq);
     } finally {
       this.writing = false;
     }

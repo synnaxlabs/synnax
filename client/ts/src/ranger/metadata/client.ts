@@ -79,21 +79,16 @@ export class Client {
     }
     // Pair.key is the bare key; the table is keyed by createPairKey, so keyed-object
     // set would mis-key entries.
-    const apply = (since?: query.Stamp) =>
-      pairs.map((p) => this.pairs.set(createPairKey(p), p, { since }));
     await query.optimistic({
-      rollbacks: apply(),
+      rollbacks: pairs.map((p) => this.pairs.set(createPairKey(p), p)),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.pairs.track(async (since) => {
-          await this.client.send(
-            "/range/metadata/create",
-            { pairs, dispatchKey: uuid.create() },
-            createReqZ,
-            createResZ,
-          );
-          apply(since);
-        }),
+        await this.client.send(
+          "/range/metadata/create",
+          { pairs, dispatchKey: uuid.create() },
+          createReqZ,
+          createResZ,
+        ),
     });
   }
 
@@ -120,15 +115,10 @@ export class Client {
    */
   async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
     const pair: Pair = { range: this.rangeKey, key, value };
-    const pairKey = createPairKey(pair);
     await query.optimistic({
-      rollbacks: [this.pairs.set(pairKey, pair)],
+      rollbacks: [this.pairs.set(createPairKey(pair), pair)],
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.pairs.track(async (since) => {
-          await this.dispatch(key, set({ path: ["value"], value }));
-          this.pairs.set(pairKey, pair, { since });
-        }),
+      commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
     });
   }
 

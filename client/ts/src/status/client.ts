@@ -304,10 +304,7 @@ export class Client extends query.Retriever<
       rollbacks: [query.partialUpdate(this.store, key, { name })],
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.store.track(async (since) => {
-          await this.dispatch(key, set({ path: ["name"], value: name }));
-          query.partialUpdate(this.store, key, { name }, { since });
-        }),
+        await this.dispatch(key, set({ path: ["name"], value: name })),
     });
   }
 

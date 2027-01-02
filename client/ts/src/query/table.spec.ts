@@ -2336,7 +2336,7 @@ describe("a fetch against a write during it", () => {
       table.ingest([doc("a")], { seq: 3 });
       const listener = vi.fn();
       table.subscribe(listener);
-      table.set("k1", doc("echo"), { seq: 5 });
+      table.set("k1", doc("echo"), 5);
       expect(listener).toHaveBeenCalledExactlyOnceWith({
         variant: "set",
         key: "k1",
@@ -2357,7 +2357,7 @@ describe("a fetch against a write during it", () => {
         table.hold({ held: () => [], skipped });
         table.ingest([doc("a")], { seq: 3 });
         await table.track(async (since) => {
-          table.set("k1", doc("echo"), { seq: 5 });
+          table.set("k1", doc("echo"), 5);
           table.ingest([doc("read")], { since, seq: read });
         });
         expect(table.get("k1")).toEqual(doc(shown));
@@ -2855,18 +2855,6 @@ describe("a set of values since a stamp", () => {
     await table.track(async (since) => {
       table.mirrorSet("k1", doc("k1", "frame"), 5);
       table.set([doc("k1", "set"), doc("k2", "set")], { since });
-    });
-    expect(table.get("k1")).toEqual(doc("k1", "frame"));
-    expect(table.get("k2")).toEqual(doc("k2", "set"));
-  });
-
-  it("should skip a set by key only when a frame wrote the key after the stamp", async () => {
-    const table = new query.Table<string, Doc>(TABLE_PARAMS);
-    table.ingest([doc("k1", "a"), doc("k2", "a")], { seq: 3 });
-    await table.track(async (since) => {
-      table.mirrorSet("k1", doc("k1", "frame"), 5);
-      table.set("k1", doc("k1", "set"), { since });
-      table.set("k2", doc("k2", "set"), { since });
     });
     expect(table.get("k1")).toEqual(doc("k1", "frame"));
     expect(table.get("k2")).toEqual(doc("k2", "set"));
