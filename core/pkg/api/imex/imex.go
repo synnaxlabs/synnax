@@ -151,8 +151,7 @@ type (
 // fails with a validation error that lists every path that matches no such channel, and
 // then writes nothing. A file of v0.62 or older holds its channel links by key. The
 // import leaves each such link that Import.DropNew drops empty, and stores a status
-// that
-// lists them all.
+// that lists them all.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
