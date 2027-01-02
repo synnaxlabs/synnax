@@ -144,6 +144,19 @@ const dragPast = async (name: HTMLElement, holder: HTMLElement): Promise<void> =
   });
 };
 
+// What opens the context menu of an item that is not under edit.
+const MENU_GESTURES: { title: string; act: (name: HTMLElement) => Promise<void> }[] = [
+  { title: "the Menu key", act: async () => await userEvent.keyboard("{ContextMenu}") },
+  {
+    title: "Shift+F10",
+    act: async () => await userEvent.keyboard("{Shift>}{F10}{/Shift}"),
+  },
+  {
+    title: "a right click",
+    act: async (name) => await userEvent.click(name, { button: "right" }),
+  },
+];
+
 const selected = (): string => window.getSelection()?.toString() ?? "";
 
 const countEditors = (): number =>
@@ -211,6 +224,20 @@ describe("Select rename", () => {
       expect(document.activeElement).toBe(name);
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+
+    it.each(MENU_GESTURES)(
+      "should go on with the edit after $title",
+      async ({ act }) => {
+        const name = await rename(trigger());
+        await userEvent.keyboard("Other");
+        await act(name);
+        expect(screen.queryByRole("menu")).toBeNull();
+        expect(document.activeElement).toBe(name);
+        expect(onRename).not.toHaveBeenCalled();
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
+      },
+    );
 
     it("should close an open list and edit the name", async () => {
       await userEvent.click(trigger());
@@ -401,6 +428,20 @@ describe("Select rename", () => {
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(onChange).toHaveBeenCalled());
     });
+
+    it.each(MENU_GESTURES)(
+      "should go on with the edit after $title",
+      async ({ act }) => {
+        const name = await rename(option("Second Item"));
+        await userEvent.keyboard("Other");
+        await act(name);
+        expect(screen.queryByRole("menu")).toBeNull();
+        expect(document.activeElement).toBe(name);
+        expect(onRename).not.toHaveBeenCalled();
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
+      },
+    );
 
     it("should save on the menu of another option and give the search the focus back", async () => {
       await rename(option("Second Item"));
