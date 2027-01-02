@@ -106,8 +106,8 @@ the role in **Settings** > **Users** there.
 
 ## Use the backups in code
 
-The list holds the backups of every linked Core. This saves the newest one of the Core
-that the link `Test cell 2` leads to:
+The list holds the backups of every linked Core, the oldest of each Core first. This
+saves the newest one of the Core that the link `Test cell 2` leads to, if there is one:
 
 <Client.Tabs unavailable={{ console: "See the steps above." }}>
 
@@ -118,9 +118,11 @@ import synnax as sy
 
 client = sy.Synnax()
 
-backups = [b for b in client.links.backups.retrieve() if b.name == "Test cell 2"]
-newest = max(backups, key=lambda b: b.time)
-client.links.backups.download(newest, "test-cell-2.tar")
+link = client.links.retrieve(name="Test cell 2", include_status=True)
+core = link.status.details.cluster
+backups = [b for b in client.links.backups.retrieve() if b.core == core]
+if backups:
+    client.links.backups.download(backups[-1], "test-cell-2.tar")
 ```
 
 </Fragment>
@@ -128,14 +130,21 @@ client.links.backups.download(newest, "test-cell-2.tar")
 <Fragment slot="typescript">
 
 ```typescript
+import { createWriteStream } from "node:fs";
+import { Writable } from "node:stream";
+
 import { Synnax } from "@synnaxlabs/client";
 
 const client = new Synnax();
 
-const all = await client.links.backups.retrieve();
-const backups = all.filter((b) => b.name === "Test cell 2");
-const newest = backups.reduce((a, b) => (b.time.after(a.time) ? b : a));
-const archive = await client.links.backups.download(newest);
+const link = await client.links.retrieve({ name: "Test cell 2", includeStatus: true });
+const core = link.status?.details.cluster;
+const backups = await client.links.backups.retrieve();
+const newest = backups.findLast((b) => b.core === core);
+if (newest != null) {
+  const archive = await client.links.backups.download(newest);
+  await archive.pipeTo(Writable.toWeb(createWriteStream("test-cell-2.tar")));
+}
 ```
 
 </Fragment>
