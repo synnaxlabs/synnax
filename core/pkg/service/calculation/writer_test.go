@@ -1287,7 +1287,7 @@ var _ = Describe("Writer", func() {
 		}
 		DescribeTable("Should write an output in the text of a person",
 			func(ctx SpecContext, expression string, want types.GomegaMatcher) {
-				label(ctx, in, "", "psi", nil)
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
 				label(ctx, createVirtual(ctx, "parts"), "", "widgets", nil)
 				out := createVirtual(ctx, "out")
 				label(ctx, out, "", "widgets", nil)
@@ -1297,17 +1297,17 @@ var _ = Describe("Writer", func() {
 			},
 			Entry("from the same text", "return parts * 2", Succeed()),
 			Entry("from a number with no unit", "return other", Succeed()),
-			Entry("from a cast to a number with no unit", "return f32(in)", Succeed()),
-			Entry("but not from psi", "return in", cannotWrite("psi")),
+			Entry("from a cast to a number with no unit", "return f32(tank)", Succeed()),
+			Entry("but not from psi", "return tank", cannotWrite("psi")),
 			Entry("but not from a product of the text",
-				"return parts * in", cannotWrite("widgets·psi")),
+				"return parts * tank", cannotWrite("widgets·psi")),
 		)
 
 		It("Should keep the results of an output that gets the text of a person", func(
 			ctx SpecContext,
 		) {
-			label(ctx, in, "", "psi", nil)
-			c := MustSucceed(output(ctx, "out", "return in"))
+			label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+			c := MustSucceed(output(ctx, "out", "return tank"))
 			var out channel.Channel
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(c.Output)).
