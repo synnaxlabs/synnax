@@ -51,6 +51,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/api/metrics"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	apinidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
@@ -78,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
@@ -286,6 +288,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiframer.PreviewDeleteRequest,
 		apiframer.DeletePreview,
 	]{}
+	t.MetricsLoadRetrieve = noop.UnaryServer[metrics.RetrieveLoadRequest, load.Load]{}
 	t.FrameDiskUsage = noop.UnaryServer[
 		apiframer.DiskUsageRequest,
 		apiframer.DiskUsage,

@@ -55,6 +55,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/api/metrics"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -84,6 +85,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -365,6 +367,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		FrameDeletePreview: unary[framer.PreviewDeleteRequest, framer.DeletePreview](
 			router,
 			"/api/v1/frame/delete/preview",
+		),
+		MetricsLoadRetrieve: unary[metrics.RetrieveLoadRequest, load.Load](
+			router,
+			"/api/v1/metrics/load/retrieve",
 		),
 		FrameDiskUsage: unary[framer.DiskUsageRequest, framer.DiskUsage](
 			router,

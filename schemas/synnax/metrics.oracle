@@ -1,0 +1,50 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/framer"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/metrics/load"
+@ts output "client/ts/src/metrics"
+
+Load struct {
+    cpu       float32           {
+        @doc value """
+            is the share of all CPUs of the computer in use, from 0 to 100, by the last
+            2 seconds.
+        """
+    }
+    memory    float32           {
+        @doc value """
+            is the share of the memory of the computer in use, from 0 to 100.
+        """
+    }
+    disk      framer.DiskSpace? {
+        @doc value """
+            is the space of the disk that holds the samples. Absent for a Core that
+            keeps its samples in memory, or that cannot read the size of its disk.
+        """
+    }
+    filling   telem.Size?       {
+        @doc value """
+            is what the disk takes in 24 hours at the rate of the last hour, or since
+            the Core started when that is less. Zero when the free space does not fall.
+            Absent with no disk, and for the first 5 minutes of a Core.
+        """
+    }
+    recording telem.Size        {
+        @doc value """
+            is how many bytes of samples the Core stores in a second, by the last 10
+            seconds. It counts copies from other Cores, and the samples before
+            compression.
+        """
+    }
+
+    @doc value "is how much of its computer a Core uses."
+}
