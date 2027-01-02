@@ -452,7 +452,7 @@ var _ = Describe("Casts", func() {
 		})
 		Expect(res.Text).To(ContainSubstring("cast_in := (a +\n        1)\n"))
 		_, diag := parser.Parse(res.Text)
-		Expect(diag).To(BeNil())
+		Expect(diag).ToNot(HaveOccurred())
 	})
 
 	It("Should give one warning for a unit and a shared series", func(ctx SpecContext) {

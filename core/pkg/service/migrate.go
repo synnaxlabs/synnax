@@ -593,8 +593,7 @@ func reportRenames(
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
 // name needs, for each name with a '-' that has a second reading, for each line that
-// was
-// only a value and can have an effect, and for each cast that channelv1.Casts warns
+// was only a value and can have an effect, and for each cast that channelv1.Casts warns
 // about (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,

@@ -158,15 +158,30 @@ func (s TextSite) reportKept(noun, holder, at string) (message, description stri
 	)
 }
 
+// kind tells apart the sites with no Name that one place can have, such as a line that
+// was only a value and that starts with a cast.
+func (s TextSite) kind() string {
+	switch {
+	case s.Unused != "":
+		return "unused"
+	case s.Rejected != "":
+		return "rejected"
+	case s.Cast != nil:
+		return "cast"
+	}
+	return ""
+}
+
 func textSiteKey(s TextSite) []byte {
 	return fmt.Appendf(
 		nil,
-		"%s%s/%s/%d:%d/%s",
+		"%s%s/%s/%d:%d/%s/%s",
 		textSitePrefix,
 		s.Holder,
 		s.Function,
 		s.Line,
 		s.Column,
+		s.kind(),
 		s.Name,
 	)
 }

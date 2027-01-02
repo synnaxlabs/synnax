@@ -21,9 +21,8 @@ import (
 type ModuleSource = func(ctx context.Context, path string) (string, error)
 
 // newStoredModules returns a function that makes a resolver of the modules of source
-// for
-// one text. Each module has the text that rewrite gives, since the analysis refuses the
-// stored text of a module that rewrite changes.
+// for one text. Each module has the text that rewrite gives, since the analysis refuses
+// the stored text of a module that rewrite changes.
 func newStoredModules(
 	renames *Renames,
 	ambient []*symbol.Symbol,

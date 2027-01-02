@@ -132,4 +132,26 @@ var _ = Describe("Lone value upgrade", func() {
 		))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
+
+	It("Should warn about a line and about the cast at its start", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
+		arcs := storeArcs(
+			ctx, n, []string{"s := stage {\n    i64 ms(10hz)\n}\n"}, nil,
+		)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
+			"s := stage {\n    i64 ms(i64(10hz)) -> unused_value()\n}\n" +
+				"\nfunc unused_value() {v i64 ms} {}\n",
+		))
+		Expect(statusDescriptions(ctx, n, "Changed a line that is only a value")).
+			To(ConsistOf(ContainSubstring("at line 2, column 5")))
+		Expect(statusDescriptions(
+			ctx, n, "Kept the number of a cast to another unit",
+		)).To(ConsistOf(ContainSubstring("i64 ms(10hz) at line 2, column 5")))
+		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+	})
 })
