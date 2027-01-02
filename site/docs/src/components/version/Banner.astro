@@ -10,6 +10,8 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { hrefOn } from "@/components/version/links";
+import { MISSING } from "@/missing";
 import { ROOT, type Version } from "@/util/version";
 
 interface Props {
@@ -17,7 +19,7 @@ interface Props {
 }
 
 const { version } = Astro.props;
-const latest = ROOT + Astro.url.pathname;
+const latest = hrefOn(ROOT, MISSING[ROOT], Astro.url);
 ---
 
 {version != null && version.status !== "latest" && (
@@ -31,7 +33,7 @@ const latest = ROOT + Astro.url.pathname;
             {version.status === "next"
                 ? "These docs describe unreleased work."
                 : `These docs describe Synnax ${version.name}.`}{" "}
-            <a href={latest} data-origin={ROOT}>
+            <a href={latest} data-origin={ROOT} data-missing={MISSING[ROOT]}>
                 Read the docs for the latest release
             </a>
             .

@@ -20,7 +20,7 @@ const BROWSER_SPECS = "src/**/*.browser.spec.tsx";
 
 const config: ViteUserConfigFn = getViteConfig(
   {
-    define: { __DOCS_VERSION__: "null" },
+    define: { __DOCS_VERSION__: "null", __DOCS_OLDER_ROUTES__: "{}" },
     test: {
       projects: [
         {
