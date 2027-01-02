@@ -129,11 +129,10 @@ var _ = Describe("NewCmd", func() {
 	}, SpecTimeout(startTimeout))
 
 	It("Should return the error of a config that is not valid", func(ctx SpecContext) {
-		Expect(execute(ctx, endedInput(), "--idempotency-ttl", "-1000000000")).
-			To(MatchError(And(
-				ContainSubstring("idempotency_ttl"),
-				Not(ContainSubstring("invalid argument")),
-			)))
+		Expect(execute(ctx, endedInput(), "--stream-part-size", "-1")).To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("stream_part_size")),
+		))
 	}, SpecTimeout(startTimeout))
 
 	It("Should return the error of a config that cannot be read", func(
