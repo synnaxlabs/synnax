@@ -15,5 +15,5 @@ import { act } from "@testing-library/react";
  */
 export const untilAsked = async (dialog: () => HTMLElement | null): Promise<void> => {
   while (dialog()?.classList.contains("lyra--visible") !== true)
-    await act(async () => await new Promise((r) => requestAnimationFrame(r)));
+    await act(async () => await new Promise<number>((r) => requestAnimationFrame(r)));
 };
