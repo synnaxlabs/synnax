@@ -210,19 +210,19 @@ const GAUGES = [
 
 const ALONE: Alone[] = [
   {
-    name: "a value",
+    name: "a readout",
     child: () =>
       readoutChild("readout", telemTest.source(-12.5), box.construct(20, 16, 120, 40)),
   },
   {
-    name: "a value wider than its box",
+    name: "a readout wider than its box",
     child: () =>
       readoutChild("readout", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
       }),
   },
   {
-    name: "a clipped value",
+    name: "a clipped readout",
     child: () =>
       readoutChild("readout", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
@@ -230,7 +230,7 @@ const ALONE: Alone[] = [
       }),
   },
   {
-    name: "a string value that overflows",
+    name: "a text readout that overflows",
     child: () => ({
       key: "string",
       type: readout.Text.TYPE,
