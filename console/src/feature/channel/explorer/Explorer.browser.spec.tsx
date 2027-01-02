@@ -32,7 +32,8 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Synnax } from "@synnaxlabs/pluto";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -43,6 +44,7 @@ import {
   readProgram,
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton, findLastButton } from "@/platform/modals/testutil";
@@ -101,6 +103,8 @@ interface RenderOptions {
   width?: number;
   /** The client the Console reads through. */
   viewer?: Client;
+  /** Renders the layout below the explorer, as a drop target. */
+  layout?: boolean;
 }
 
 /**
@@ -109,7 +113,7 @@ interface RenderOptions {
  */
 const renderExplorer = async (
   shown?: view.View,
-  { width, viewer = client }: RenderOptions = {},
+  { width, viewer = client, layout = false }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
     client,
@@ -128,6 +132,7 @@ const renderExplorer = async (
             <div style={{ width, height: 600 }}>
               <Explorer />
             </div>
+            {layout && <ProbeMosaic types={["lineplot", "view"]} />}
             <Modals.Stack />
           </Tree.Provider>
         </Task.RegistryProvider>
@@ -1107,6 +1112,32 @@ describe("channel explorer", () => {
       const preview = document.querySelector(".lyra-haul__layer .lyra-haul-preview");
       expect(preview?.textContent).toContain(zulu.name);
       expect(preview?.textContent).toContain("2");
+    });
+
+    it("should open one plot of the selected channels dropped on the layout", async () => {
+      const [a, b] = await client.channels.create([
+        { name: uniqueName("a"), dataType: DataType.FLOAT32 },
+        { name: uniqueName("b"), dataType: DataType.FLOAT32 },
+      ]);
+      const store = await renderExplorer(await createViewOf("none", [a, b]), {
+        layout: true,
+      });
+      fireEvent.click(await checkboxOf(a));
+      fireEvent.click(await checkboxOf(b));
+      await waitFor(async () => expect((await checkboxOf(b)).checked).toBe(true));
+      await userEvent.dragAndDrop(
+        within(await findLine(b)).getByText(b.name),
+        getBySelector(document, ".pluto-mosaic__leaf"),
+      );
+      const tab = await resolveFocusedTab(
+        store,
+        client,
+        (t) => t.variant === "resource" && t.resource.type === "lineplot",
+      );
+      assert(tab.variant === "resource");
+      const { channels } = await client.linePlots.retrieve(tab.resource.key);
+      expect(channels.y1).toHaveLength(2);
+      expect(channels.y1).toEqual(expect.arrayContaining([a.key, b.key]));
     });
 
     it("should open the task that a channel comes from", async () => {

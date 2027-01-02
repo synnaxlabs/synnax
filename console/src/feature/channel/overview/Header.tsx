@@ -20,6 +20,7 @@ import { type ReactElement, useState } from "react";
 import { Open } from "@/feature/channel/open";
 import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Channel } from "@/platform/channel";
+import { ChannelView } from "@/platform/channel-view";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
@@ -134,7 +135,7 @@ const FOLDER_TRIGGER_PROPS = {
   className: CSS.BE("channel-overview", "folder-trigger"),
 } as const;
 
-const VIEWS: Record<Open.View, { label: string; icon: Icon.ReactElement }> = {
+const VIEWS: Record<ChannelView.View, { label: string; icon: Icon.ReactElement }> = {
   plot: { label: "Plot", icon: <Icon.LinePlot /> },
   log: { label: "Log", icon: <Icon.Log /> },
   video: { label: "Video", icon: <Icon.Video /> },
@@ -180,7 +181,7 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
 export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
   const open = Open.use();
   const id = channel.resourceID(ch.key);
-  const view = VIEWS[Open.viewOf(ch.payload)];
+  const view = VIEWS[ChannelView.of(ch.payload)];
   return (
     <RecordPage.Header
       crumbs={<Folder ch={ch} canEdit={canEdit} />}

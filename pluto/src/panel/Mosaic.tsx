@@ -23,12 +23,14 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import type { direction } from "@synnaxlabs/x";
+import { type direction, type location, xy } from "@synnaxlabs/x";
 import {
+  type DragEvent,
   type DragEventHandler,
   memo,
   type ReactElement,
   type ReactNode,
+  useRef,
   useState,
 } from "react";
 
@@ -401,8 +403,15 @@ export const SplitTabMenuItems = (): ReactElement | null => {
 
 const EMPTY_SELECTED: panel.TabKey[] = [];
 
-/** Opens the dropped tab-create items beside the tab whose content took the drop. */
-type ContentCreate = (tabKey: panel.TabKey, tabKeys: string[]) => void;
+/**
+ * Opens the dropped tab-create items at the location of the drop in the tab whose
+ * content took it.
+ */
+type ContentCreate = (
+  tabKey: panel.TabKey,
+  tabKeys: string[],
+  location: location.Location,
+) => void;
 
 const filterYielding = (items: Haul.Item[]): Base.TabCreateHaulItem[] =>
   Base.filterTabCreateHaulItems(items).filter(({ data }) => data?.yielding === true);
@@ -424,6 +433,14 @@ const ContentDrop = ({
   disabled,
   children,
 }: ContentDropProps): ReactElement => {
+  const [mask, setMask] = useState<location.Location | null>(null);
+  const claimed = useRef(false);
+  const lastCursor = useRef<xy.XY | null>(null);
+  const locationOf = (event: DragEvent): location.Location =>
+    Base.dropLocation(
+      event.currentTarget as HTMLElement,
+      xy.construct(event.clientX, event.clientY),
+    );
   const draggingRef = Haul.useDraggingRef();
   const [isSource, setIsSource] = useState(false);
   Haul.useOnResolve(() => setIsSource(false));
@@ -431,23 +448,45 @@ const ContentDrop = ({
     type: "Panel.Mosaic.Content",
     key: tabKey,
     canDrop: ({ items }) => !disabled && !isSource && filterYielding(items).length > 0,
-    onDrop: ({ items }) => {
+    onDragOver: ({ event }) => {
+      claimed.current = true;
+      if (event != null) setMask(locationOf(event));
+    },
+    onDrop: ({ items, event }) => {
       const created = filterYielding(items);
       onCreate(
         tabKey,
         created.map(({ key }) => key),
+        event == null ? "center" : locationOf(event),
       );
       return created;
     },
   });
+  // Haul skips a dragover at an unchanged cursor. A dragover at a new cursor that this
+  // target did not claim went to a target in the content, so the mask hides.
+  const handleDragOver = (event: DragEvent): void => {
+    const cursor = xy.construct(event.screenX, event.screenY);
+    const moved = lastCursor.current == null || !xy.equals(cursor, lastCursor.current);
+    lastCursor.current = cursor;
+    claimed.current = false;
+    dropProps.onDragOver(event);
+    if (moved && !claimed.current) setMask(null);
+  };
   return (
     <div
       className={CSS.BE("panel-mosaic", "content-drop")}
       {...dropProps}
+      onDragOver={handleDragOver}
       // A native drag, such as one of selected text, hauls nothing and never resolves.
       onDragStart={() => setIsSource(draggingRef.current.items.length > 0)}
     >
       {children}
+      {dropProps["data-drag-over"] === true && mask != null && (
+        <div
+          className={CSS.cls(CSS.BE("mosaic", "mask"), CSS.BEM("mosaic", "mask", mask))}
+          data-drop-location={mask}
+        />
+      )}
     </div>
   );
 };
@@ -596,12 +635,12 @@ export const Mosaic = ({
   const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) =>
     insertDropped(tabKeys, { targetLeaf: nodeKey, location, index });
 
-  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys) =>
-    insertDropped(tabKeys, { targetTab: tabKey }),
+  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys, location) =>
+    insertDropped(tabKeys, { targetTab: tabKey, location }),
   );
   // Reads through the ref, so the memoized portals do not render again on each render.
-  const handleContentCreate: ContentCreate = (tabKey, tabKeys) =>
-    contentCreateRef.current(tabKey, tabKeys);
+  const handleContentCreate: ContentCreate = (tabKey, tabKeys, location) =>
+    contentCreateRef.current(tabKey, tabKeys, location);
 
   const menuProps = Menu.useContextMenu();
   const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (props) => {

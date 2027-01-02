@@ -155,10 +155,14 @@ export const useDragAndDrop = ({
     nodesRef.current = new Map(
       nodes.map((node) => [resource.idToString(Store.parseKey(node)), node]),
     );
-    const items = getResource(dragged).flatMap((res) => [
+    const resources = getResource(dragged);
+    const items = resources.flatMap((res) => [
       Tree.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
+    Map.groupBy(resources, ({ id }) => id.type).forEach((ofType, type) =>
+      items.push(...resolveItem(type).haulSelection(ofType, client)),
+    );
     if (tier !== undefined)
       items.push(createHaulItem(tier, resolveMoved(resource.idToString(dragged))));
     const pressed = getResource(key);

@@ -183,6 +183,13 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
 - A channel dropped on the plot area goes to Y1, on a Y axis to that axis, and on the X
   axis becomes its channel. A string, JSON, bytes, video, or UUID channel has no target,
   as the axis pickers hide these types. Both read `LinePlot.UNPLOTTABLE_DATA_TYPES`.
+- A channel drag that takes a new tab makes a plot of only the channels that search
+  opens in a plot. Both read `ChannelView.of`. A drop on an open plot still takes a
+  timestamp channel and a virtual channel with no expression.
+- The Plot item of the channel menu and a channel drag refuse the same channels, for the
+  same reason: more than 100, or channels of several projects. Both read
+  `LinePlot.plan`. For channels of one other project, the item opens the plot in that
+  project, but the drag refuses them, as its drop names a place in this one.
 
 ## Plot lines tab
 

@@ -16,7 +16,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
+import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
 import type { DragEvent, ReactElement } from "react";
 
 import { Places, Sources, Uses } from "@/feature/channel/explorer/Chips";
@@ -30,6 +30,7 @@ import { Fault } from "@/feature/channel/Fault";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
+import { LinePlot } from "@/platform/lineplot";
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
@@ -70,6 +71,7 @@ const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
 
 /** Drags the line, and every other selected channel when the line is selected. */
 const useDrag = ({ key, payload }: channel.Channel) => {
+  const client = Synnax.use();
   const { getState } = Select.useContext<EntryKey>();
   const { startDrag, onDragEnd } = Haul.useDrag({ type: PChannel.HAUL_TYPE });
   return {
@@ -80,7 +82,10 @@ const useDrag = ({ key, payload }: channel.Channel) => {
       const keys = selected.includes(key) ? selected : [key];
       startDrag({
         event,
-        items: keys.map(PChannel.createHaulItem),
+        items: [
+          ...keys.map(PChannel.createHaulItem),
+          ...(client == null ? [] : LinePlot.createHaulItems(keys, client)),
+        ],
         preview: <PChannel.HaulPreview channel={payload} count={keys.length} />,
       });
     },

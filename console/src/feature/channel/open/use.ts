@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,45 +9,23 @@
 
 import { channel, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
-import { DataType } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
 
+import { ChannelView } from "@/platform/channel-view";
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
 import { Session } from "@/session";
 
-/** A visualization that a channel can open in. */
-export type View = "plot" | "log" | "video";
-
-/**
- * Returns the visualization that a channel opens in. A video view shows a video
- * channel. A log shows the samples of a virtual channel that no calculation writes, a
- * timestamp channel, and a channel whose data type a plot cannot draw. A calculated
- * channel plots like a stored one.
- */
-export const viewOf = ({
-  virtual,
-  calculated,
-  dataType,
-}: Pick<channel.Payload, "virtual" | "calculated" | "dataType">): View => {
-  if (dataType.equals(DataType.VIDEO)) return "video";
-  const inLog =
-    dataType.equals(DataType.TIMESTAMP) ||
-    (virtual && !calculated) ||
-    PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
-  return inLog ? "log" : "plot";
-};
-
 /**
  * Returns the view in focus that a channel goes to: a log takes every channel but a
  * video, and a plot takes the channels that it can draw.
  */
 export const targetOf = (
-  view: View,
+  view: ChannelView.View,
   focused?: resource.ID,
-): Exclude<View, "video"> | undefined => {
+): Exclude<ChannelView.View, "video"> | undefined => {
   if (view === "video") return undefined;
   if (focused?.type === "log") return "log";
   return view === "plot" && focused?.type === "lineplot" ? "plot" : undefined;
@@ -82,7 +60,7 @@ export const use = (): ((
     const key = Number(item.id.key);
     handleError(async () => {
       const ch = await client.channels.retrieve(key);
-      const view = viewOf(ch);
+      const view = ChannelView.of(ch);
       const selected = getSelectedProject();
       const project = ch.project ?? selected;
       if (newView) {

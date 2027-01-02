@@ -15,7 +15,6 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel, Panel as PlutoPanel, Readout } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
-import { Open } from "@/feature/channel/open";
 import { CalculationSection } from "@/feature/channel/overview/Calculation";
 import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Details } from "@/feature/channel/overview/Details";
@@ -23,6 +22,7 @@ import { Header } from "@/feature/channel/overview/Header";
 import { Records } from "@/feature/channel/overview/Source";
 import { useSplitUses } from "@/feature/channel/overview/useSplitUses";
 import { Saved } from "@/feature/channel/saved";
+import { ChannelView } from "@/platform/channel-view";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 import type { Panel } from "@/platform/panel";
@@ -37,7 +37,7 @@ interface ChannelProps {
 /** The newest value and the last minutes of data, for a user who can read them. */
 const Newest = ({ ch }: ChannelProps): ReactElement | null => {
   const canRead = Access.useRetrieveGranted(framer.resourceID(String(ch.key)));
-  if (!canRead || Open.viewOf(ch.payload) !== "plot") return null;
+  if (!canRead || ChannelView.of(ch.payload) !== "plot") return null;
   return (
     <div className={CSS.BE("channel-overview", "newest")}>
       <Vis.InlineCanvas>

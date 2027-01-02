@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import {
   type arc,
   channel,
   DataType,
+  lineplot,
   NotFoundError,
   type project,
   query,
@@ -19,13 +20,15 @@ import {
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
+import { Access } from "@synnaxlabs/pluto";
 import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
 import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton, isModalDrawn } from "@/platform/modals/testutil";
@@ -35,6 +38,7 @@ import {
   createResource,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { getBySelector } from "@/testutil";
 
 /** Creates a virtual float channel, in project when given. */
 export const createVirtualChannel = async (
@@ -269,3 +273,28 @@ export const hostChannels = (...channels: { key: channel.Key }[]) =>
       (ch) => Tree.toResource("channel")(ch.payload),
     ),
   ]);
+
+const PLOT_GRANTED = "plot granted";
+
+const PlotGrantProbe = (): ReactElement | null =>
+  Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID)
+    ? createElement("span", null, PLOT_GRANTED)
+    : null;
+
+/** An empty layout to drop channels on. {@link findPlotLayout} finds it. */
+export const PLOT_LAYOUT = createElement(
+  Fragment,
+  null,
+  createElement(PlotGrantProbe),
+  createElement(ProbeMosaic, { types: ["lineplot"] }),
+);
+
+/**
+ * Finds the {@link PLOT_LAYOUT} once the plot grant has loaded. A channel drag carries
+ * no plot before that.
+ */
+export const findPlotLayout = async (): Promise<HTMLElement> => {
+  await screen.findByText("Create panel");
+  await screen.findByText(PLOT_GRANTED);
+  return getBySelector(document, ".console-mosaic--empty");
+};

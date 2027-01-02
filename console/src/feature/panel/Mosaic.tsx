@@ -38,6 +38,7 @@ import { useCreate } from "@/feature/panel/useCreate";
 import { Empty } from "@/platform";
 import { CSS } from "@/platform/css";
 import type { Import } from "@/platform/import";
+import { LinePlot } from "@/platform/lineplot";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
@@ -242,6 +243,15 @@ const content = Component.renderProp(Content);
 const tabName = Component.renderProp(TabName);
 const contextMenu = Component.renderProp(TabMenuItems);
 
+type ResolveDroppedTab = NonNullable<Panel.MosaicProps["resolveDroppedTab"]>;
+
+// A dropped key is a resource to open, or a line plot to create from dragged channels.
+const useResolveDroppedTab = (): ResolveDroppedTab => {
+  const resolvePlot = LinePlot.useResolveCreateHaulKey();
+  const resolveResource = PlatformPanel.useResolveHaulKey();
+  return (key) => resolvePlot(key) ?? resolveResource(key);
+};
+
 // Same principle as the no-panel state: the watermark plus a link that opens a
 // tab in the scoped panel through the mosaic's regular create flow.
 const EmptyTabContent = ({
@@ -289,7 +299,7 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const handleReopen = (tabKey: panel.TabKey) =>
     dispatch(Session.Panel.flashTab({ tabKey }));
   const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
-  const resolveDroppedTab = PlatformPanel.useResolveHaulKey();
+  const resolveDroppedTab = useResolveDroppedTab();
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -330,7 +340,7 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
   const openTabs = PlatformPanel.useOpenTabs();
-  const resolveDroppedTab = PlatformPanel.useResolveHaulKey();
+  const resolveDroppedTab = useResolveDroppedTab();
   const handleError = Status.useErrorHandler();
   const acceptsFiles = onFileDrop != null;
   const hasFiles = (items: Haul.Item[]): boolean =>

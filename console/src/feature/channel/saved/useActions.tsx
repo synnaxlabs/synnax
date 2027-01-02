@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import { Access, Ranger } from "@synnaxlabs/pluto";
 import { staticWindow, type TimeRange } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Open } from "@/feature/channel/open";
+import { ChannelView } from "@/platform/channel-view";
 import { Framer } from "@/platform/framer";
 import { LinePlot } from "@/platform/lineplot";
 import { Range } from "@/platform/range";
@@ -45,7 +45,7 @@ export const useActions = (
   const { name, project } = ch;
   const channels = [ch.key];
   const actions: Action[] = [];
-  if (canPlot && Open.viewOf(ch) === "plot")
+  if (canPlot && ChannelView.of(ch) === "plot")
     actions.push({
       key: "plot",
       name: "Plot",

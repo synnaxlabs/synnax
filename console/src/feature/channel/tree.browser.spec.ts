@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, impact, query } from "@synnaxlabs/client";
+import { channel, DataType, impact, panel, query } from "@synnaxlabs/client";
 import {
   createTestClient,
   newStoredChannel,
@@ -17,6 +17,7 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -26,7 +27,9 @@ import {
   createProgram,
   createVirtualChannel,
   expectGone,
+  findPlotLayout,
   hostChannels,
+  PLOT_LAYOUT,
   programText,
   readProgram,
   waitForDelete,
@@ -104,11 +107,15 @@ const renderCalculationTree = async (output: channel.Channel) =>
     },
   });
 
-const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
+const renderChannelTree = async (
+  host: ReturnType<typeof hostChannels>,
+  extra?: ReactElement,
+) =>
   await renderLiveTree({
     client,
     root: HOST_ID,
     items: { ...Channel.TREE_ITEMS, ...host },
+    extra,
   });
 
 describe("channel/tree", () => {
@@ -125,6 +132,52 @@ describe("channel/tree", () => {
       expect(items).toHaveLength(1);
       expect(items[0].type).toBe("channel");
       expect(items[0].key).toBe(ch.key);
+    });
+  });
+
+  describe("drag into the layout", () => {
+    it("should open a plot of a channel dropped on the layout", async () => {
+      const ch = await createChannel();
+      const { store } = await renderChannelTree(hostChannels(ch), PLOT_LAYOUT);
+      const layout = await findPlotLayout();
+      await userEvent.dragAndDrop(await findTreeRow(ch.name), layout);
+      const tab = await resolveFocusedTab(store, client);
+      if (tab?.variant !== "resource") throw new Error("no plot tab");
+      expect(tab.resource.type).toEqual("lineplot");
+      const plot = await client.linePlots.retrieve(tab.resource.key);
+      expect(plot.channels.y1).toEqual([ch.key]);
+    });
+
+    it("should open one plot of every selected channel", async () => {
+      const a = await createChannel();
+      const b = await createChannel();
+      const { store } = await renderChannelTree(hostChannels(a, b), PLOT_LAYOUT);
+      const layout = await findPlotLayout();
+      fireEvent.click(await findTreeRow(a.name));
+      fireEvent.click(await findTreeRow(b.name), { ctrlKey: true });
+      await userEvent.dragAndDrop(await findTreeRow(b.name), layout);
+      const tab = await resolveFocusedTab(store, client);
+      if (tab?.variant !== "resource") throw new Error("no plot tab");
+      const plot = await client.linePlots.retrieve(tab.resource.key);
+      expect(plot.channels.y1).toHaveLength(2);
+      expect(plot.channels.y1).toEqual(expect.arrayContaining([a.key, b.key]));
+      const pan = await client.panels.retrieve(
+        Session.Panel.selectSelected(store.getState())!,
+      );
+      expect(panel.tabs(pan.root)).toHaveLength(1);
+    });
+
+    it("should open no plot of a channel a plot cannot draw", async () => {
+      const ch = await createChannel({ dataType: DataType.STRING, virtual: true });
+      const { store } = await renderChannelTree(hostChannels(ch), PLOT_LAYOUT);
+      const layout = await findPlotLayout();
+      await userEvent.dragAndDrop(await findTreeRow(ch.name), layout);
+      await expect(
+        waitFor(
+          () => expect(Session.Panel.selectSelected(store.getState())).toBeDefined(),
+          { timeout: 500 },
+        ),
+      ).rejects.toThrow();
     });
   });
 

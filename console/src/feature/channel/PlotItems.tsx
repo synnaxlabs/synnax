@@ -12,19 +12,14 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Open } from "@/feature/channel/open";
+import { ChannelView } from "@/platform/channel-view";
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
 import { Session } from "@/session";
-
-/** One plot with more lines than this is slow to read and to draw. */
-const MAX_LINES = 100;
-const TOO_MANY = `One plot shows up to ${MAX_LINES} channels`;
 
 export interface PlotItemsProps {
   channels: channel.Channel[];
@@ -50,18 +45,11 @@ export const PlotItems = ({
   const openProject = Session.Project.useSelectOptionalSelected();
   if (!canPlot) return null;
   const [first] = channels;
-  // The Core refuses a view that shows channels of a project other than its own.
-  const projects = unique.unique(channels.flatMap((ch) => ch.project ?? []));
-  const [project] = projects;
-  const canAdd = projects.every((key) => key === openProject);
-  const refusal =
-    projects.length > 1 ? "Select channels of one project to show them" : undefined;
-  const keysIn = (view: Open.View): channel.Key[] =>
-    channels.filter((ch) => Open.viewOf(ch.payload) === view).map(({ key }) => key);
-  const plotted = keysIn("plot");
-  if (plotted.length > 0) {
-    const tooMany = plotted.length > MAX_LINES;
-    const reason = refusal ?? (tooMany ? TOO_MANY : undefined);
+  const payloads = channels.map(({ payload }) => payload);
+  const { project, refusal } = ChannelView.inOneProject(payloads);
+  const canAdd = refusal == null && (project == null || project === openProject);
+  const { plotted, refusal: reason } = LinePlot.plan(payloads);
+  if (plotted.length > 0)
     return (
       <>
         {!newHidden && (
@@ -76,13 +64,13 @@ export const PlotItems = ({
             Plot
           </Menu.Item>
         )}
-        {!tooMany && canAdd && (
+        {reason == null && canAdd && (
           <LinePlot.AddToPlot
             isAdded={({ channels: { y1 } }) => plotted.every((key) => y1.includes(key))}
             refuse={({ channels: { y1, y2, y3, y4 } }) =>
               new Set([...y1, ...plotted]).size + y2.length + y3.length + y4.length >
-              MAX_LINES
-                ? TOO_MANY
+              LinePlot.MAX_LINES
+                ? LinePlot.TOO_MANY
                 : undefined
             }
             onAdd={(plot) =>
@@ -96,9 +84,8 @@ export const PlotItems = ({
         )}
       </>
     );
-  }
   if (newHidden) return null;
-  const logged = keysIn("log");
+  const logged = payloads.filter((ch) => ChannelView.of(ch) === "log");
   if (logged.length > 0)
     return (
       <Menu.Item
@@ -107,7 +94,7 @@ export const PlotItems = ({
         tooltip={refusal}
         tooltipLocation="right"
         onClick={() =>
-          createLog({ project, channels: logged.map((key) => ({ channel: key })) })
+          createLog({ project, channels: logged.map(({ key }) => ({ channel: key })) })
         }
       >
         <Icon.Log />

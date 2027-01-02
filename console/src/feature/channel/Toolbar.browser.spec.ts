@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,10 +11,15 @@ import { type channel, DataType, group, project } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { createElement, Fragment } from "react";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { createVirtualChannel } from "@/feature/channel/testutil";
+import {
+  createVirtualChannel,
+  findPlotLayout,
+  PLOT_LAYOUT,
+} from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
 import { Group as PlatformGroup } from "@/platform/group";
 import { findLastEnabledButton } from "@/platform/modals/testutil";
@@ -63,15 +68,24 @@ interface RenderOptions {
   /** The keys of the toolbars whose Global section is open. */
   globalOpen?: string[];
   subject?: typeof client;
+  /** Renders the layout beside the toolbar, as a drop target. */
+  layout?: boolean;
 }
 
 const renderChannelToolbar = async ({
   open,
   globalOpen = [],
   subject = client,
+  layout = false,
 }: RenderOptions = {}): Promise<TestStore> => {
   const selected = open ?? (await createProject());
-  const { store } = await renderToolbar(Channel.TOOLBAR.content, {
+  const content = createElement(
+    Fragment,
+    null,
+    Channel.TOOLBAR.content,
+    layout && PLOT_LAYOUT,
+  );
+  const { store } = await renderToolbar(content, {
     client: subject,
     items: ITEMS,
     contextMenus: PlatformGroup.TREE_CONTEXT_MENUS,
@@ -434,6 +448,26 @@ describe("channel/Toolbar moves between parts", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("channel/Toolbar drags into the layout", () => {
+  it("should open a plot of a Global channel in the open project", async () => {
+    const open = await createProject();
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+    });
+    const store = await renderChannelToolbar({ open, ...GLOBAL_OPEN, layout: true });
+    const layout = await findPlotLayout();
+    const row = await findTreeRow(ch.name, await findGlobal());
+    dragOnto(row, layout);
+    const tab = await resolveFocusedTab(store, client);
+    assert(tab.variant === "resource");
+    const plot = await client.linePlots.retrieve(tab.resource.key);
+    expect(plot.channels.y1).toEqual([ch.key]);
+    expect(plot.project).toBe(open.key);
+    expect(await projectOf(ch)).toBeUndefined();
   });
 });
 

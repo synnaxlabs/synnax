@@ -81,6 +81,14 @@ export interface HaulItems {
   (resource: Resource, client: Synnax): Haul.Item[];
 }
 
+/**
+ * Returns what a drag carries for all its resources of one type together, in addition
+ * to the items of each resource.
+ */
+export interface HaulSelection {
+  (resources: Resource[], client: Synnax): Haul.Item[];
+}
+
 export interface HaulPreviewProps {
   /** The resource the drag started on. */
   resource: Resource;
@@ -120,6 +128,7 @@ export interface Item extends FC<ItemProps> {
   /** Renders its children with the handler that moves dropped items into the node. */
   OnDrop: FC<OnDropProps>;
   haulItems: HaulItems;
+  haulSelection: HaulSelection;
   /** Whether a drag can take the item out of the tree, which needs no update grant. */
   portable: boolean;
   haulPreview: HaulPreview;
@@ -210,6 +219,7 @@ export interface CreateItemParams {
   /** Returns the drop handler, for a drop that needs a hook, such as a dialog. */
   useDrop?: () => Drop;
   haulItems?: HaulItems;
+  haulSelection?: HaulSelection;
   /** The name of the resource type, which the default drag preview shows. */
   typeName?: string;
   /** Overrides the default drag preview: the icon, the name, and the type name. */
@@ -233,6 +243,7 @@ export const createItem = ({
   drop,
   useDrop,
   haulItems,
+  haulSelection,
   typeName,
   haulPreview,
   ContextMenu,
@@ -288,8 +299,9 @@ export const createItem = ({
   item.drop = drop;
   item.OnDrop = OnDrop;
   item.haulItems = haulItems ?? (() => []);
+  item.haulSelection = haulSelection ?? (() => []);
   // A folder only moves within the tree.
-  item.portable = haulItems != null && !folder;
+  item.portable = (haulItems ?? haulSelection) != null && !folder;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
   item.Menu = Menu;

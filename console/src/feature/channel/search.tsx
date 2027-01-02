@@ -23,6 +23,7 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Preview } from "@/feature/channel/Preview";
 import { useSettled } from "@/feature/channel/useSettled";
+import { ChannelView } from "@/platform/channel-view";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -37,11 +38,11 @@ const ICON = <Icon.Channel />;
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   Channel.useResult({ key: Number(item.id.key) }).data;
 
-const viewOf = (ch?: channel.Channel): Open.View =>
-  ch == null ? "plot" : Open.viewOf(ch.payload);
+const viewOf = (ch?: channel.Channel): ChannelView.View =>
+  ch == null ? "plot" : ChannelView.of(ch.payload);
 
 /** Returns the focused view that Enter adds the channel to, if any. */
-const useTarget = (item: resource.Resource): Open.View | undefined => {
+const useTarget = (item: resource.Resource): ChannelView.View | undefined => {
   const ch = useChannel(item);
   const focused = Panel.useFocusedResource();
   const editable = Access.useUpdateGranted(focused ?? item.id);
@@ -54,7 +55,10 @@ const useTarget = (item: resource.Resource): Open.View | undefined => {
  * Enter adds the channel to the target, or opens the page of the channel when there is
  * none. Cmd+Enter always creates a view.
  */
-const useActions = (item: resource.Resource, target?: Open.View): Palette.Action[] => {
+const useActions = (
+  item: resource.Resource,
+  target?: ChannelView.View,
+): Palette.Action[] => {
   const ch = useChannel(item);
   const open = Open.use();
   const plan = Impact.useDialog();
@@ -178,7 +182,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
       >
         {ch != null && (
           <div className={CSS.B("channel-pane")}>
-            {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
+            {ChannelView.of(ch.payload) === "plot" && <Preview channel={ch.key} />}
             <Facts channel={ch} />
           </div>
         )}
