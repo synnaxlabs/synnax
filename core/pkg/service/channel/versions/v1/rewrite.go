@@ -1077,8 +1077,7 @@ func (w Rewriter) parseBody(
 }
 
 // typeReturns gives the type t of a calculation to each literal that it returns, as its
-// compile does, and to the statement. With `return sensor` before it, `return 10 / 4s`
-// is 2.5.
+// compile does, and to the statement: `return 10 / 4s` after `return sensor` is 2.5.
 func typeReturns(ctx acontext.Context[parser.IBlockContext], t types.Type) {
 	for node, typ := range ctx.TypeMap {
 		parent, returned := node.GetParent().(parser.IReturnStatementContext)

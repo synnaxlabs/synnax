@@ -108,8 +108,7 @@ func (w *unitWriter) casts() []text.Edit {
 			w.value(value)
 		}
 	}
-	// A wrap can hold others. The outer one opens first. Of two around the same text,
-	// it was added last.
+	// The outer of two wraps opens first. Around the same text, it was added last.
 	slices.Reverse(w.wraps)
 	slices.SortStableFunc(w.wraps, func(a, b wrap) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
@@ -152,8 +151,7 @@ func (w *unitWriter) value(node parser.IExpressionContext) {
 	w.read(node, in)
 	statement, _ := node.GetParent().(parser.IReturnStatementContext)
 	if unit := w.ctx.TypeMap[statement].Unit; unit != nil && len(w.wraps) > before {
-		// A literal that a calculation returns has its unit, which a cast now takes
-		// off.
+		// A literal that a calculation returns has its unit. A cast now takes it off.
 		w.cast(node, node, unit)
 	}
 }
@@ -279,9 +277,8 @@ func (w *unitWriter) cast(node, last antlr.ParserRuleContext, unit *types.Unit) 
 	w.wraps = append(w.wraps, wrap{start, end, open, ")"})
 }
 
-// compounds writes `a *= b` as `a = a * b` where the product had no unit, so that it
-// has
-// a place for the cast. A cast of b alone would stop its conversion to the unit of a.
+// compounds writes `a *= b` as `a = a * b` where a cast has to go around the product. A
+// cast of b alone would stop its conversion to the unit of a.
 func (w *unitWriter) compounds() []text.Edit {
 	var edits []text.Edit
 	for node := range w.ctx.TypeMap {
