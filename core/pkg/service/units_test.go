@@ -585,6 +585,7 @@ var _ = Describe("Units on screens", func() {
 		plot.Axes.Y2.ManualBounds = lineplot.ManualBounds{Upper: true}
 		sch.Key, tbl.Key, plot.Key = uuid.New(), uuid.New(), uuid.New()
 		sch.Name, tbl.Name, plot.Name = "two", "two", "two"
+		sch.Handle, tbl.Handle, plot.Handle = "", "", ""
 		inTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
