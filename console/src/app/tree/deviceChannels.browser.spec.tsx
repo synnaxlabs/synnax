@@ -46,6 +46,7 @@ import { createServer } from "@/feature/tcp/testutil";
 import { createSocket } from "@/feature/udp/testutil";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import { Channel } from "@/platform/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { findTreeRow, openTreeRowContextMenu } from "@/platform/tree/testutil";
@@ -269,6 +270,27 @@ describe("channels of a device", () => {
         `AIN10${tenth.name}`,
       ]),
     );
+  });
+
+  it("should mark a calculated channel right of its name", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const calculated = await createTestCalculatedChannel(client);
+    const plain = await newStoredChannel(client);
+    await createReadTask(on, device, [
+      { port: "AIN0", channel: calculated },
+      { port: "AIN1", channel: plain },
+    ]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    const line = await findTreeRow(calculated.name);
+    const icon = await within(line).findByLabelText("Calculated");
+    const name = within(line).getByText(calculated.name);
+    expect(
+      name.compareDocumentPosition(icon) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const other = await findTreeRow(plain.name);
+    expect(within(other).queryByLabelText("Calculated")).toBeNull();
   });
 
   it("should make only the name of a channel stand out, and dim an old value", async () => {

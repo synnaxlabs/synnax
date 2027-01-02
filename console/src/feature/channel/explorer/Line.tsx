@@ -11,6 +11,7 @@ import "@/feature/channel/explorer/Line.css";
 
 import { channel, impact, type view } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -53,6 +54,16 @@ const Kind = ({ channel: { payload } }: KindProps): ReactElement => {
     </Tooltip.Dialog>
   );
 };
+
+/** Marks a calculated channel, in the place of the source of another channel. */
+const Calculated = (): ReactElement => (
+  <Tooltip.Dialog location="left">
+    <Text.Text level="small">Calculated</Text.Text>
+    <span className={CSS.BE(B, "icon")}>
+      <Icon.Calculation color={9} aria-label="Calculated" />
+    </span>
+  </Tooltip.Dialog>
+);
 
 const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
   const { key, name, builtin } = ch;
@@ -145,6 +156,7 @@ const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => 
       </span>
       <Fault calculation={ch.payload.calculation} location="left" />
       <Uses itemKey={key} channel={ch} />
+      {ch.calculated && <Calculated />}
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
       <Places places={places} short={grouping === "device"} highlight={highlight} />
       {most == null ? (

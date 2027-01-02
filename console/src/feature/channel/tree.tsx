@@ -229,6 +229,9 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
       )}
       {place != null && Channel.isLongAddress(address) && <Place place={place} />}
       <Fault calculation={calculation} location="right" />
+      {kind?.calculated === true && (
+        <Icon.Calculation color={9} aria-label="Calculated" />
+      )}
       {place != null && <Newest channel={params.key} />}
       {inToolbar && <End channel={params.key} points={resource.points} />}
       {!inToolbar && place == null && kind?.virtual === true && (

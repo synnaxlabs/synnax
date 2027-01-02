@@ -23,7 +23,7 @@ describe("resolveIcon", () => {
     [
       "a calculated channel",
       { dataType: DataType.FLOAT32, calculated: true, virtual: true },
-      Icon.Calculation,
+      Icon.Decimal,
     ],
     ["a float channel", { dataType: DataType.FLOAT32 }, Icon.Decimal],
     ["an integer channel", { dataType: DataType.INT32 }, Icon.Binary],

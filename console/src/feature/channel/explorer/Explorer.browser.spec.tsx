@@ -43,6 +43,7 @@ import {
   readProgram,
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton, findLastButton } from "@/platform/modals/testutil";
@@ -1372,6 +1373,23 @@ describe("channel explorer", () => {
         expect(line.querySelector(".lyra-icon--calculation")).not.toBeNull(),
       );
       expect(line.querySelector(".lyra-icon--status-concentric")).toBeNull();
+    });
+
+    it("should show the data type icon left of a calculated channel's name and the calculation icon right of it", async () => {
+      const output = await createTestCalculatedChannel(client);
+      await renderExplorer(await createView("none", { key: { in: [output.key] } }));
+      const line = await findLine(output);
+      const calculated = await within(line).findByLabelText("Calculated");
+      const kind = line.querySelector(".lyra-icon");
+      assertDefined(kind);
+      expect(kind.classList.contains("lyra-icon--calculation")).toBe(false);
+      const name = within(line).getByText(output.name);
+      expect(
+        kind.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        name.compareDocumentPosition(calculated) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
   });
 

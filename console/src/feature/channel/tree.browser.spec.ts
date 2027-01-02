@@ -347,6 +347,31 @@ describe("channel/tree", () => {
       );
     });
 
+    it("should show the data type icon left of a calculated channel's name and the calculation icon right of it", async () => {
+      const calc = await createTestCalculatedChannel(client);
+      await renderChannelTree(hostChannels(calc));
+      const row = await findTreeRow(calc.name);
+      const name = within(row).getByText(calc.name);
+      const calculated = await within(row).findByLabelText("Calculated");
+      const kind = row.querySelector(".lyra-icon");
+      assertDefined(kind);
+      expect(kind).not.toBe(calculated);
+      expect(kind.classList.contains("lyra-icon--calculation")).toBe(false);
+      expect(
+        kind.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        name.compareDocumentPosition(calculated) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("should not show the calculation icon for a channel that is not calculated", async () => {
+      const ch = await createChannel();
+      await renderChannelTree(hostChannels(ch));
+      const row = await findTreeRow(ch.name);
+      expect(within(row).queryByLabelText("Calculated")).toBeNull();
+    });
+
     it("should show the message and description of a calculation's status", async () => {
       const { output, description } = await createFailedCalculation(client);
       await renderChannelTree(hostChannels(output));
