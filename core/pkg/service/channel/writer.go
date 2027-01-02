@@ -193,7 +193,7 @@ func (w Writer) unitsEdited(
 	acts = lo.Filter(acts, func(a Action, _ int) bool {
 		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
 	})
-	first, moved := prev, false
+	whole := Change{Prev: prev, Next: next}
 	for _, act := range acts {
 		edited, err := Reduce(prev, act)
 		if err != nil {
@@ -209,15 +209,13 @@ func (w Writer) unitsEdited(
 		if err = w.unitsChanged(ctx, prev, step); err != nil {
 			return err
 		}
-		_, left := unitMoveOf(prev, step)
-		moved = moved || left
 		prev = step
 	}
 	f := w.svc.cfg.CheckUnit
-	if f == nil || next.Unit == first.Unit && next.UnitText() == first.UnitText() {
+	if f == nil || len(acts) == 0 {
 		return nil
 	}
-	return validate.PathedError(f(ctx, w.tx, first, next, moved, w.deploys), "unit")
+	return validate.PathedError(f(ctx, w.tx, whole, !w.deploys.IsZero()), "unit")
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it

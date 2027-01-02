@@ -51,8 +51,6 @@ var _ = Describe("Unit", func() {
 		firstPSI channel.UnitKey = 7483
 		// laterBar is the key of a unit after the first one.
 		laterBar channel.UnitKey = 55294
-		// laterNone is the key of the samples with no unit after the first one.
-		laterNone channel.UnitKey = 41535
 		// laterNone is the key of the first stretch with no unit after a unit.
 		laterNone channel.UnitKey = 41535
 	)

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -355,6 +356,36 @@ var _ = Describe("AffectedPrograms", func() {
 					Expect(moves(other, false)).To(BeEmpty())
 				},
 			)
+
+			It("Should not return another task that sets the unit", func(
+				ctx SpecContext,
+			) {
+				pressure := MustSucceed(scaletestutil.Create(ctx, db, svc.Scale, "V"))
+				Expect(scaletestutil.Set(
+					ctx, db, svc.Scale, pressure, "psi", "scaled_unit",
+				)).To(Succeed())
+				other := task.Task{
+					Name: newName(),
+					Type: read.Type,
+					Config: msgpack.EncodedJSON{
+						"device": read.Config["device"],
+						"channels": []any{map[string]any{
+							"key": "a", "type": "analog", "port": "AIN1",
+							"channel": whole.Key(), "scale": pressure,
+						}},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.TaskProvision.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+					task.ResourceID(read.Key), other.ResourceID())
+				Expect(MustSucceed(apiSvc.AffectedPrograms(
+					AuthedCtx(ctx, reader), request(),
+				)).Programs).ToNot(ContainElement(
+					HaveField("Record", other.ResourceID()),
+				))
+			})
 
 			It("Should return the Arcs that skip samples in the new unit", func(
 				ctx SpecContext,

@@ -10,10 +10,12 @@
 package provision
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -30,9 +32,10 @@ import (
 
 // stateUnits sets the Unit of each of slots to the unit that the task gives the samples
 // of its channel, or to an empty string when the task does not know it. The scale of a
-// slot decides before its port does, except for raw readings. A disabled slot writes no
+// slot decides before its port does, except for raw readings. A disabled input writes
+// no
 // samples, so it states no unit. A task has one writer, so two slots that share a
-// channel in two units state none.
+// channel in two units state none, and a disabled one follows those that are on.
 func (s *Service) stateUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -50,7 +53,7 @@ func (s *Service) stateUnits(
 	shared := make(map[channel.Key]string, len(slots))
 	for i := range slots {
 		slot := &slots[i]
-		if slot.Disabled {
+		if slot.Disabled && !slot.Command {
 			slot.Unit = ""
 			continue
 		}
@@ -68,7 +71,7 @@ func (s *Service) stateUnits(
 			text = ""
 		}
 		slot.Unit = text
-		if slot.Channel == 0 {
+		if slot.Channel == 0 || slot.Disabled {
 			continue
 		}
 		if other, ok := shared[slot.Channel]; ok && other != slot.Unit {
@@ -99,106 +102,266 @@ func (s *Service) stated(
 	return t, slots, errors.Skip(err, validate.ErrValidation)
 }
 
-// StatedUnit returns the unit that the task with key gives the samples of the channel
-// with key ch, or an empty string when its config does not say.
-func (s *Service) StatedUnit(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key task.Key,
-	ch channel.Key,
-) (string, error) {
-	_, slots, err := s.stated(ctx, snap, key)
-	held, _ := lo.Find(slots, func(s config.Slot) bool { return s.Channel == ch })
-	return held.Unit, err
+// UnitTasksError is the validation error of a new unit for a channel that a task sets
+// to another unit, or that tasks use without stating a unit that the new one converts
+// to.
+type UnitTasksError struct {
+	// Sources holds the tasks whose scale or input sets the unit of the channel.
+	Sources []resource.ID
+	// Running holds the running tasks that write the channel. Each stores its samples
+	// in the old unit until it starts again.
+	Running []resource.ID
+	// Outputs holds the tasks that send the values of the channel out of Synnax.
+	Outputs []resource.ID
 }
 
-// TakesUnit reports whether an output that states a unit, or an empty string, takes the
-// commands of its channel after the unit of the channel becomes text. Commands with no
-// unit are numbers that it sends as they are. moved reports whether the commands leave
-// a unit, so that their numbers change. The Core refuses a unit that an output does not
-// take.
-func TakesUnit(stated, text string, moved bool) bool {
-	if stated == "" {
-		return !moved
+// Error implements error.
+func (e UnitTasksError) Error() string { return e.Describe(resource.ID.String) }
+
+// Unwrap returns validate.ErrValidation.
+func (e UnitTasksError) Unwrap() error { return validate.ErrValidation }
+
+// Describe returns the message of e with the name that name gives each task.
+func (e UnitTasksError) Describe(name func(resource.ID) string) string {
+	list := func(ids []resource.ID) string {
+		return strings.Join(lo.Map(ids, func(id resource.ID, _ int) string {
+			return name(id)
+		}), ", ")
 	}
-	return text == "" || unit.Converts(text, stated)
+	var parts []string
+	if len(e.Sources) > 0 {
+		parts = append(parts, "Change the unit in the scale or the input of each task "+
+			"that sets it, then deploy the task: "+list(e.Sources)+".")
+	}
+	if len(e.Running) > 0 {
+		parts = append(parts, "Stop each running task that writes the channel, "+
+			"change the unit, and start it again: "+list(e.Running)+".")
+	}
+	if len(e.Outputs) > 0 {
+		parts = append(parts, "Remove the channel from each task that sends it out, "+
+			"since the task cannot use the new unit: "+list(e.Outputs)+".")
+	}
+	return strings.Join(parts, " ")
+}
+
+// refusal is why a task refuses another unit of a channel.
+type refusal uint8
+
+const (
+	// refusalNone is for a task that takes the unit.
+	refusalNone refusal = iota
+	// refusalSource is for a task that writes the channel and states another unit.
+	refusalSource
+	// refusalRunning is for a running task that writes the channel and states no unit.
+	refusalRunning
+	// refusalOutput is for a task that sends out commands that it would get wrong.
+	refusalOutput
+)
+
+// unitUse is how a task uses a channel whose unit changes.
+type unitUse struct {
+	task   task.Task
+	change channel.Change
+	// reads is true when the task sends the samples of the channel out, and false when
+	// it writes them.
+	reads bool
+	// stated is the unit that the task states for the channel, or an empty string.
+	stated  string
+	refusal refusal
+}
+
+// unitUses returns each use by a task of a channel whose unit changes. deploy is
+// whether a deploy makes the changes.
+func (s *Service) unitUses(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	changes channel.Changes,
+	deploy bool,
+) ([]unitUse, error) {
+	changes = lo.Filter(changes, func(c channel.Change, _ int) bool {
+		return c.Prev.Unit != c.Next.Unit || c.Prev.UnitText() != c.Next.UnitText()
+	})
+	holders, err := s.cfg.Channel.Uses(ctx, snap, changes.Keys())
+	if err != nil {
+		return nil, err
+	}
+	type stating struct {
+		task  task.Task
+		slots []config.Slot
+	}
+	var (
+		uses    []unitUse
+		loaded  = make(map[resource.ID]stating)
+		configs = config.NewHolders()
+	)
+	for i, c := range changes {
+		for _, h := range holders[i] {
+			id, ok := configs.TaskOf(h.Holder)
+			if !ok {
+				continue
+			}
+			t, ok := loaded[id]
+			if !ok {
+				key, err := uuid.Parse(id.Key)
+				if err != nil {
+					return nil, err
+				}
+				if t.task, t.slots, err = s.stated(ctx, snap, key); err != nil {
+					return nil, err
+				}
+				loaded[id] = t
+			}
+			if slices.Contains(s.cfg.AnyUnit, t.task.Type) {
+				continue
+			}
+			held, _ := lo.Find(t.slots, func(s config.Slot) bool {
+				return s.Channel == c.Next.Key()
+			})
+			use := unitUse{
+				task: t.task, change: c, stated: held.Unit,
+				reads: h.Direction == channel.DirectionRead,
+			}
+			if use.refusal, err = s.refusalOf(ctx, snap, use, deploy); err != nil {
+				return nil, err
+			}
+			uses = append(uses, use)
+		}
+	}
+	return uses, nil
+}
+
+// refusalOf returns why the task of u refuses the change of its channel.
+func (s *Service) refusalOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	u unitUse,
+	deploy bool,
+) (refusal, error) {
+	next := u.change.Next
+	text := next.UnitText()
+	switch {
+	case u.reads && u.stated == "":
+		// The task sends the numbers as they are, and a first unit changes none.
+		if u.change.Moves() {
+			return refusalOutput, nil
+		}
+	case u.reads:
+		// The task would skip every later command.
+		if text != "" && !unit.Converts(text, u.stated) {
+			return refusalOutput, nil
+		}
+	case u.stated != "":
+		// The task of a deploy states the unit too, and the last deploy decides.
+		if text != u.stated && !deploy {
+			return refusalSource, nil
+		}
+	case !next.Virtual && next.Unit != u.change.Prev.Unit && text != "":
+		// The task stores its samples in the old unit until it starts again. No unit
+		// is fine, since that converts no sample.
+		running, err := task.Running(ctx, snap, s.cfg.Status, []task.Key{u.task.Key})
+		if len(running) > 0 {
+			return refusalRunning, err
+		}
+		return refusalNone, err
+	}
+	return refusalNone, nil
+}
+
+// CheckUnit returns a UnitTasksError when a task refuses the unit that c gives its
+// channel. deploy is whether the deploy of a task that states the unit makes c.
+func (s *Service) CheckUnit(
+	ctx context.Context,
+	tx gorp.Tx,
+	c channel.Change,
+	deploy bool,
+) error {
+	uses, err := s.unitUses(ctx, tx, channel.Changes{c}, deploy)
+	if err != nil {
+		return err
+	}
+	refused := make(map[refusal][]resource.ID)
+	for _, u := range uses {
+		if u.refusal != refusalNone {
+			refused[u.refusal] = append(refused[u.refusal], u.task.ResourceID())
+		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	return UnitTasksError{
+		Sources: refused[refusalSource],
+		Running: refused[refusalRunning],
+		Outputs: refused[refusalOutput],
+	}
 }
 
 // AffectedBy returns the tasks that send commands in other numbers after changes, and
-// those that make the Core refuse them. A task converts each command from the unit of
-// its channel to the one that it states, so the first unit of the channel or a
-// corrected one changes what it sends. A later unit that converts changes nothing.
+// those that make the Core refuse them, as CheckUnit does. A task converts each command
+// from the unit of its channel to the one that it states, so the first unit of the
+// channel or a corrected one changes what it sends. A later unit that converts changes
+// nothing. deploy is whether deploys make the changes.
 func (s *Service) AffectedBy(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	changes channel.Changes,
+	deploy bool,
 ) ([]channel.AffectedProgram, error) {
-	changes = lo.Filter(changes, func(c channel.Change, _ int) bool {
-		return c.Moves() || c.Prev.UnitText() != c.Next.UnitText()
-	})
-	uses, err := s.cfg.Channel.Uses(ctx, snap, changes.Keys())
+	uses, err := s.unitUses(ctx, snap, changes, deploy)
 	if err != nil {
 		return nil, err
 	}
-	holders := config.NewHolders()
-	outputs := lo.FilterMap(lo.Flatten(uses), func(u channel.Use, _ int) (
-		resource.ID, bool,
-	) {
-		id, ok := holders.TaskOf(u.Holder)
-		return id, ok && u.Direction == channel.DirectionRead
-	})
 	var affected []channel.AffectedProgram
-	for _, id := range lo.Uniq(outputs) {
-		key, err := uuid.Parse(id.Key)
-		if err != nil {
-			return nil, err
+	for _, u := range uses {
+		c := channel.ProgramChange{
+			Message: u.describe(), Blocking: u.refusal != refusalNone,
 		}
-		t, slots, err := s.stated(ctx, snap, key)
-		if err != nil {
-			return nil, err
+		if c.Message == "" {
+			continue
 		}
-		var found []channel.ProgramChange
-		for _, slot := range slots {
-			c, ok := changes.Of(slot.Channel)
-			if !ok || !slot.Command {
-				continue
-			}
-			if !TakesUnit(slot.Unit, c.Next.UnitText(), c.Moves()) {
-				found = append(found, channel.ProgramChange{
-					Message:  describeRefusal(c.Prev.UnitText(), slot.Unit),
-					Blocking: true,
-				})
-				continue
-			}
-			before := describeCommands(c.Prev.UnitText(), slot.Unit)
-			message := describeCommands(c.Next.UnitText(), slot.Unit)
-			if c.Moves() || message == before {
-				continue
-			}
-			if message == "" {
-				message = before + " until this change"
-			}
-			found = append(found, channel.ProgramChange{Message: message})
-		}
-		if len(found) > 0 {
+		id := u.task.ResourceID()
+		i := slices.IndexFunc(affected, func(p channel.AffectedProgram) bool {
+			return p.Record == id
+		})
+		if i < 0 {
+			i = len(affected)
 			affected = append(affected, channel.AffectedProgram{
-				Record: id, Name: t.Name, Changes: lo.Uniq(found),
+				Record: id, Name: u.task.Name,
 			})
+		}
+		if !slices.Contains(affected[i].Changes, c) {
+			affected[i].Changes = append(affected[i].Changes, c)
 		}
 	}
 	return affected, nil
 }
 
-// describeRefusal returns why an output that states a unit, or an empty string, does
-// not take the commands of a channel that leaves the unit has.
-func describeRefusal(has, stated string) string {
-	if stated == "" {
-		return "sends the numbers as they are, so its channel must stay in " + has
+// describe returns what the change does to the task of u, or an empty string when it
+// changes no number.
+func (u unitUse) describe() string {
+	prev, next := u.change.Prev.UnitText(), u.change.Next.UnitText()
+	switch {
+	case u.refusal == refusalSource:
+		return "sets the unit of its channel to " + u.stated + ", in its scale or input"
+	case u.refusal == refusalRunning:
+		return "writes its channel now, so it must stop before the unit changes"
+	case u.refusal == refusalOutput && u.stated == "":
+		return "sends the numbers as they are, so its channel must stay in " +
+			cmp.Or(prev, "no unit")
+	case u.refusal == refusalOutput:
+		return fmt.Sprintf(
+			"takes commands in %s, so its channel needs a unit that converts to %s",
+			u.stated, u.stated,
+		)
 	}
-	return fmt.Sprintf(
-		"takes commands in %s, so its channel needs a unit that converts to %s",
-		stated, stated,
-	)
+	before, after := describeCommands(prev, u.stated), describeCommands(next, u.stated)
+	switch {
+	case !u.reads || u.change.Moves() || before == after:
+		return ""
+	case after == "":
+		return before + " until this change"
+	default:
+		return after
+	}
 }
 
 // describeCommands returns what a task that states a unit does with commands in has, or

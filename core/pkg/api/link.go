@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,11 +18,11 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -122,7 +122,8 @@ type linkDescriber struct {
 	holders  *taskconfig.Holders
 }
 
-// describe rewrites the gorp.RestrictError, gorp.OwnerError, or service.UnitTasksError
+// describe rewrites the gorp.RestrictError, gorp.OwnerError, or
+// provision.UnitTasksError
 // in err, alone or under a validate.PathError, to name the records involved. It returns
 // nil when err holds none of them.
 func (d linkDescriber) describe(ctx context.Context, err error) error {
@@ -140,7 +141,7 @@ func (d linkDescriber) describe(ctx context.Context, err error) error {
 	if owner, ok := errors.AsType[gorp.OwnerError](err); ok {
 		return d.describeOwner(ctx, owner)
 	}
-	if tasks, ok := errors.AsType[service.UnitTasksError](err); ok {
+	if tasks, ok := errors.AsType[provision.UnitTasksError](err); ok {
 		return d.describeUnitTasks(ctx, tasks)
 	}
 	return nil
@@ -148,7 +149,7 @@ func (d linkDescriber) describe(ctx context.Context, err error) error {
 
 func (d linkDescriber) describeUnitTasks(
 	ctx context.Context,
-	err service.UnitTasksError,
+	err provision.UnitTasksError,
 ) error {
 	names, nameErr := d.names(
 		ctx, slices.Concat(err.Sources, err.Running, err.Outputs)...,
