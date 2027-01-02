@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import {
   DisconnectedError,
   type group,
   type ranger,
+  status,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { useClock } from "@synnaxlabs/lyra/hooks";
@@ -25,12 +26,20 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type Channel as PChannel, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { DataType, type TimeRange } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { DataType, errors, type TimeRange } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
-import { loadLoss, loadSource, pauseAfter } from "@/platform/framer/deletion/data";
+import {
+  type Growth,
+  growthOf,
+  loadLoss,
+  loadSource,
+  type Loss,
+  pauseAfter,
+  takenOf,
+} from "@/platform/framer/deletion/data";
 import { MARKS } from "@/platform/framer/deletion/marks";
 import { Outcome } from "@/platform/framer/deletion/Outcome";
 import {
@@ -71,6 +80,34 @@ const NO_KEYS: channel.Key[] = [];
 
 /** What to do after a delete that failed on its way. */
 const PARTIAL = "Some of it may be gone. Delete it again to take the rest.";
+
+/** What the user must look at before the delete goes on. */
+const describeGrowth = (growth: Growth, shown: string): string => {
+  if (growth === "range") return "Another range now loses data";
+  if (growth === "kept") return "A range no longer keeps all of its data";
+  return `There is more to delete than the ${shown} you saw`;
+};
+
+const CHECK_FAILED = "Failed to check what will be deleted";
+
+/** Why the last press of the delete button deleted nothing. */
+interface Stop {
+  /** The delete that the user asked for. */
+  of: string;
+  status: Pick<Status.SummaryProps, "variant" | "message" | "description">;
+  /** Whether the user was asked about a larger size, now or before. */
+  askedSize: boolean;
+}
+
+const readLoss = async (
+  ...args: Parameters<typeof loadLoss>
+): Promise<{ loss: Loss } | { error: Error }> => {
+  try {
+    return { loss: await loadLoss(...args) };
+  } catch (e) {
+    return { error: errors.fromUnknown(e) };
+  }
+};
 
 /** @returns the channels that the dialog starts with, once the choices load. */
 const startingKeys = (
@@ -131,20 +168,31 @@ const DeleteData = ({
   );
   const timeRange = timeRangeOf(time, range?.timeRange);
   const valid = timeRange?.isValid === true;
+  const target =
+    selection == null || !valid ? null : `${selection} ${SavedData.timeKey(timeRange)}`;
   const loss = SavedData.useLoaded(
-    selection == null || !valid ? null : `${selection} ${SavedData.timeKey(timeRange)}`,
+    target,
     async () => await loadLoss(client!, channels, timeRange!),
     { version, refresh },
   );
-  const taken = keepRanges ? loss.value?.outsideRanges : loss.value?.all;
+  const taken = loss.value == null ? undefined : takenOf(loss.value, keepRanges);
   const size =
     taken == null || taken.size.isZero ? undefined : taken.size.toString("semantic");
 
   const held = source.value?.ranges ?? [];
   const drawn = useDrawnRanges(held.map(({ key }) => key)) ?? [];
 
-  const handleDelete = (): void => {
-    if (timeRange == null) return;
+  const asked = `${target} ${keepRanges}`;
+  const [checking, setChecking] = useState<string>();
+  const [stop, setStop] = useState<Stop>();
+  // What stopped one delete says nothing of it once the user chose another.
+  if (stop != null && stop.of !== asked) setStop(undefined);
+  const stopped = stop?.of === asked ? stop : undefined;
+  const check = useRef<AbortController>(null);
+  // A delete that the user changes or leaves during its check must not go on.
+  useEffect(() => () => check.current?.abort(), [asked]);
+
+  const remove = (timeRange: TimeRange, size: string): void => {
     const name = root == null ? "" : Channel.nameChoices(root, channels);
     const failed = { message: "Failed to delete saved data", name };
     close();
@@ -164,6 +212,42 @@ const DeleteData = ({
         message: `Deleted ${size} of saved data`,
       });
     }, failed);
+  };
+
+  /** Deletes what the user saw, or shows them what the delete takes now. */
+  const handleDelete = async (): Promise<void> => {
+    const shown = loss.value;
+    if (client == null || timeRange == null || shown == null || size == null) return;
+    check.current?.abort();
+    const controller = new AbortController();
+    check.current = controller;
+    setChecking(asked);
+    const askedSize = stopped?.askedSize === true;
+    const res = await readLoss(client, channels, timeRange);
+    setChecking(undefined);
+    if (controller.signal.aborted) return;
+    if ("error" in res) {
+      const { description } = status.fromException(res.error, CHECK_FAILED);
+      const failure = { variant: "error", message: CHECK_FAILED, description } as const;
+      return setStop({ of: asked, status: failure, askedSize });
+    }
+    const now = takenOf(res.loss, keepRanges).size;
+    const growth = growthOf(shown, res.loss, keepRanges);
+    // New data can come in faster than the user reads, so its size asks only once.
+    if (!now.isZero && (growth == null || (growth === "size" && askedSize)))
+      return remove(timeRange, now.toString("semantic"));
+    loss.update(res.loss);
+    source.retry();
+    if (growth == null) return setStop(undefined);
+    setStop({
+      of: asked,
+      askedSize: askedSize || growth === "size",
+      status: {
+        variant: "warning",
+        message: describeGrowth(growth, size),
+        description: "Check it, then delete again. This cannot be undone.",
+      },
+    });
   };
 
   const { value: saved } = source;
@@ -247,9 +331,13 @@ const DeleteData = ({
       />
       <Modal.Footer>
         <Nav.Bar.Start>
-          <Text.Text level="small" color={9} className={CSS.BE(B, "permanent")}>
-            This cannot be undone.
-          </Text.Text>
+          {stopped == null ? (
+            <Text.Text level="small" color={9} className={CSS.BE(B, "permanent")}>
+              This cannot be undone.
+            </Text.Text>
+          ) : (
+            <Status.Summary level="small" center={false} {...stopped.status} />
+          )}
         </Nav.Bar.Start>
         <Nav.Bar.End x gap="medium">
           <Button.Button variant="outlined" onClick={() => close()}>
@@ -257,9 +345,13 @@ const DeleteData = ({
           </Button.Button>
           <Button.Button
             variant="filled"
-            status="error"
+            status={checking === asked ? "loading" : "error"}
             disabled={!loss.current || size == null}
-            onClick={handleDelete}
+            onClick={({ detail }) => {
+              // The second click of a double click can come after the check, and would
+              // answer a question that the user has not read.
+              if (detail <= 1) void handleDelete();
+            }}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >

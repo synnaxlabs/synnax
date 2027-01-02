@@ -129,6 +129,11 @@ export interface Loaded<T> {
   retry: () => void;
 }
 
+export interface UpdatableLoaded<T> extends Loaded<T> {
+  /** Takes a newer answer for the key now, which the caller read itself. */
+  update: (value: T) => void;
+}
+
 interface Answer<T> {
   key: string;
   version?: string;
@@ -158,6 +163,19 @@ const answer = async <T>(
     return { ...end(), error: errors.fromUnknown(e) };
   }
 };
+
+/** @returns the answer for a value that came now, without a load. */
+const answerNow = <T>(
+  key: string,
+  version: string | undefined,
+  value: T,
+): Omit<Answer<T>, "took"> => ({
+  key,
+  version,
+  at: performance.now(),
+  value,
+  last: value,
+});
 
 /** Adds to a failed answer what stays of the one before it. */
 const keep = <T>(failed: Answer<T>, prev?: Answer<T>): Answer<T> => {
@@ -189,7 +207,7 @@ export const useLoaded = <T>(
   key: string | null,
   load: () => Promise<T>,
   { refresh, version, revision }: LoadOptions = {},
-): Loaded<T> => {
+): UpdatableLoaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(
@@ -207,6 +225,11 @@ export const useLoaded = <T>(
     [key, attempt, version, revision],
   );
   const retry = () => setAttempt((n) => n + 1);
+  const update = (value: T) => {
+    if (key == null) return;
+    const next = answerNow(key, version, value);
+    setState((prev) => (prev?.key === key ? { ...next, took: prev.took } : prev));
+  };
   let delay: number | undefined;
   if (refresh instanceof TimeSpan) delay = refresh.milliseconds;
   else if (state != null)
@@ -217,7 +240,7 @@ export const useLoaded = <T>(
     const timer = setTimeout(() => setAttempt((n) => n + 1), Math.max(0, delay - age));
     return () => clearTimeout(timer);
   }, [state, delay]);
-  if (key == null || state == null) return { current: false, retry };
+  if (key == null || state == null) return { current: false, retry, update };
   const mine = state.key === key;
   return {
     value: state.value,
@@ -225,5 +248,6 @@ export const useLoaded = <T>(
     current: mine && (state.error == null || state.value !== undefined),
     error: mine ? state.error : undefined,
     retry,
+    update,
   };
 };

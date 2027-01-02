@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,6 +74,47 @@ export interface Loss {
   all: framer.DeletePreview;
   outsideRanges: framer.DeletePreview;
 }
+
+/** @returns what the delete takes of a loss. */
+export const takenOf = (loss: Loss, keepRanges: boolean): framer.DeletePreview =>
+  keepRanges ? loss.outsideRanges : loss.all;
+
+/** How much a size can change before the user must see it. Live data always grows. */
+const SLACK = 0.1;
+
+/** What a delete takes now that it did not take when the user saw it. */
+export type Growth = "range" | "kept" | "size";
+
+/**
+ * @returns why the user must look again before a delete that showed them shown, or
+ * undefined when now takes about the same.
+ */
+export const growthOf = (
+  shown: Loss,
+  now: Loss,
+  keepRanges: boolean,
+): Growth | undefined => {
+  const [before, after] = [shown, now].map((l) =>
+    takenOf(l, keepRanges).size.valueOf(),
+  );
+  if (keepRanges) {
+    const sizes = new Map(now.all.ranges.map(({ key, size }) => [key, size.valueOf()]));
+    const shrank = shown.all.ranges.some(
+      ({ key, size }) => (sizes.get(key) ?? 0) < size.valueOf() * (1 - SLACK),
+    );
+    const fewer = now.all.hiddenRanges < shown.all.hiddenRanges;
+    // The data of a range that went can still be in another range.
+    if ((shrank || fewer) && after > before) return "kept";
+  } else {
+    const seen = new Set(shown.all.ranges.map(({ key }) => key));
+    if (
+      now.all.ranges.some(({ key }) => !seen.has(key)) ||
+      now.all.hiddenRanges > shown.all.hiddenRanges
+    )
+      return "range";
+  }
+  return after - before > before * SLACK ? "size" : undefined;
+};
 
 export const loadLoss = async (
   client: Synnax,

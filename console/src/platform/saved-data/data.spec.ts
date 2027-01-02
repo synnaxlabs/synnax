@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan } from "@synnaxlabs/x";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { SavedData } from "@/platform/saved-data";
@@ -141,6 +141,30 @@ describe("useLoaded", () => {
     rerender({ revision: "2" });
     await waitFor(() => expect(result.current.error?.message).toBe("no answer"));
     expect(result.current).toMatchObject({ value: 1, current: true });
+  });
+
+  it("should take a newer answer that the caller read", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result } = renderHook(() => SavedData.useLoaded("a", load));
+    await waitFor(() => expect(result.current.value).toBe(1));
+    act(() => result.current.update(2));
+    expect(result.current).toMatchObject({ value: 2, last: 2, current: true });
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("should not take a newer answer for a key that is not the key now", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ key }) => SavedData.useLoaded(key, load),
+      { initialProps: { key: "a" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    const { update } = result.current;
+    load.mockResolvedValueOnce(5);
+    rerender({ key: "b" });
+    await waitFor(() => expect(result.current.value).toBe(5));
+    act(() => update(2));
+    expect(result.current).toMatchObject({ value: 5, last: 5, current: true });
   });
 
   it("should not keep the answer when the load for a new version fails", async () => {

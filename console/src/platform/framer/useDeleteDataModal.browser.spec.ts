@@ -11,8 +11,9 @@ import {
   AccessDeniedError,
   channel,
   DataType,
-  type framer,
+  framer,
   type ranger,
+  type SynnaxParams,
 } from "@synnaxlabs/client";
 import {
   createRequestHold,
@@ -505,6 +506,293 @@ describe("useDeleteDataModal", () => {
       await waitFor(() =>
         expect(screen.queryByText("Failed to read the saved data")).toBeNull(),
       );
+    });
+  });
+
+  describe("when the user confirms", () => {
+    const PREVIEW = "/frame/delete/preview";
+    const DELETE = /\/frame\/delete(\/outside-ranges)?$/;
+    // No refresh in a spec, so the dialog learns of new data only when it checks.
+    const refresh = () => TimeSpan.HOUR;
+
+    /** Opens the dialog on all time, with a hold on each read of a delete preview. */
+    const setup = async (init: { range?: [number, number]; hidden?: boolean } = {}) => {
+      const data = await createWritten();
+      const range =
+        init.range == null
+          ? undefined
+          : await createTestRange(client, { timeRange: data.between(...init.range) });
+      const hold = createRequestHold((t) => t.endsWith(PREVIEW));
+      const asked = vi.fn();
+      const answered = vi.fn();
+      const deleted = vi.fn();
+      const params = {
+        middleware: [
+          async (ctx, next) => {
+            if (DELETE.test(ctx.target)) deleted();
+            if (!ctx.target.endsWith(PREVIEW)) return await next(ctx);
+            asked();
+            const res = await next(ctx);
+            answered();
+            return res;
+          },
+          hold.middleware,
+        ],
+      } satisfies Partial<SynnaxParams>;
+      const viewer =
+        init.hidden === true
+          ? await createTestClientWithGrants(
+              client,
+              {
+                retrieve: [channel.TYPE_RESOURCE_ID],
+                delete: [framer.TYPE_RESOURCE_ID],
+              },
+              params,
+            )
+          : createTestClient(params);
+      await open({ channels: [data.ch.key], refresh }, { client: viewer });
+      await chooseTime("All time");
+      await findSizedDelete();
+      /** Clicks delete with its check held, and waits until the check is sent. */
+      const clickHeld = async (): Promise<void> => {
+        const button = await findSizedDelete();
+        hold.engage();
+        asked.mockClear();
+        answered.mockClear();
+        fireEvent.click(button);
+        await waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+      };
+      /** Lets the held check end, and what comes after it run. */
+      const settle = async (): Promise<void> => {
+        hold.release();
+        await waitFor(() => expect(answered).toHaveBeenCalledTimes(2));
+        // A delete would go out in the tasks after the answers.
+        await client.channels.retrieve([data.ch.key]);
+        await act(async () => {});
+      };
+      return { ...data, viewer, range, hold, deleted, clickHeld, settle };
+    };
+
+    /** Writes samples from another client, one each second. */
+    const write = async (
+      { ch, at }: Pick<TestSavedData, "ch" | "at">,
+      from: number,
+      count: number,
+    ): Promise<void> => {
+      const seconds = Array.from({ length: count }, (_, i) => from + i);
+      await client.write(at(from), { time: seconds.map(at), [ch.key]: seconds });
+    };
+
+    const clickDelete = async (): Promise<void> => {
+      fireEvent.click(await findSizedDelete());
+    };
+
+    it("should read the sizes again before it deletes", async () => {
+      const { ch, deleted, clickHeld, settle } = await setup();
+      await clickHeld();
+      expect(isDisabled(findButton(/^Delete/))).toBe(true);
+      expect(deleted).not.toHaveBeenCalled();
+      await settle();
+      await waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+      await expectSamples(ch, []);
+    });
+
+    it("should show the new size and ask once more when much data came in", async () => {
+      const { deleted, ...data } = await setup();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(
+        await screen.findByText("There is more to delete than the 160 B you saw"),
+      ).toBeTruthy();
+      await waitFor(() => findButton("Delete 320 B"));
+      expect(deleted).not.toHaveBeenCalled();
+      // A writer that never stops must not make the dialog ask forever.
+      await write(data, 21, 20);
+      await clickDelete();
+      await expectSamples(data.ch, []);
+    });
+
+    it("should delete at once when little data came in", async () => {
+      const { deleted, ...data } = await setup();
+      await write(data, 11, 1);
+      await clickDelete();
+      await expectSamples(data.ch, []);
+      expect(deleted).toHaveBeenCalledOnce();
+    });
+
+    it("should ask once more when a range that the user did not see loses data", async () => {
+      const { ch, between, hold, deleted } = await setup();
+      const button = await findSizedDelete();
+      // The dialog follows the ranges, so the hold keeps the new one off the screen.
+      hold.engage();
+      const range = await createTestRange(client, { timeRange: between(3, 5) });
+      fireEvent.click(button);
+      hold.release();
+      expect(await screen.findByText("Another range now loses data")).toBeTruthy();
+      await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+      expect(deleted).not.toHaveBeenCalled();
+      await clickDelete();
+      await expectSamples(ch, []);
+    });
+
+    it("should ask once more when a range no longer keeps its data", async () => {
+      const { ch, range, hold, deleted } = await setup({ range: [3, 5] });
+      if (range == null) throw new Error("the setup made no range");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+      const button = await waitFor(() => findButton("Delete 128 B"));
+      hold.engage();
+      await client.ranges.delete(range.key);
+      fireEvent.click(button);
+      hold.release();
+      expect(
+        await screen.findByText("A range no longer keeps all of its data"),
+      ).toBeTruthy();
+      await waitFor(() => findButton("Delete 160 B"));
+      expect(deleted).not.toHaveBeenCalled();
+      expect(await samplesOf(ch)).toHaveLength(10);
+    });
+
+    it("should read the timeline again when it asks once more", async () => {
+      const { viewer, ...data } = await setup();
+      const send = spyOnSend(viewer);
+      onTestFinished(() => send.mockRestore());
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      // The bars go to the end of the data, so only their read asks for the new time.
+      const end = data.at(20).valueOf();
+      await waitFor(() => {
+        const reads = requestsTo(
+          send,
+          "/frame/disk-usage",
+        ) as framer.DiskUsageRequest[];
+        const times = reads.flatMap(({ timeRanges }) => timeRanges);
+        expect(times.some((tr) => tr.end.valueOf() > end)).toBe(true);
+      });
+    });
+
+    it("should not take the second click of a double click as the answer", async () => {
+      const { deleted, ...data } = await setup();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      fireEvent.click(await findSizedDelete(), { detail: 2 });
+      await client.channels.retrieve([data.ch.key]);
+      await act(async () => {});
+      expect(deleted).not.toHaveBeenCalled();
+      expect(isDisabled(findButton("Delete 320 B"))).toBe(false);
+      fireEvent.click(findButton("Delete 320 B"), { detail: 1 });
+      await expectSamples(data.ch, []);
+    });
+
+    it("should forget what it asked when the user chooses another time", async () => {
+      const { deleted, ...data } = await setup();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      await chooseTime("Between");
+      await chooseTime("All time");
+      await waitFor(() => findButton("Delete 320 B"));
+      expect(screen.getByText("This cannot be undone.")).toBeTruthy();
+      await write(data, 21, 20);
+      await clickDelete();
+      expect(
+        await screen.findByText("There is more to delete than the 320 B you saw"),
+      ).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+    });
+
+    it("should ask about a larger size also after it asked about a range", async () => {
+      const { hold, deleted, ...data } = await setup();
+      const button = await findSizedDelete();
+      hold.engage();
+      await createTestRange(client, { timeRange: data.between(3, 5) });
+      fireEvent.click(button);
+      hold.release();
+      expect(await screen.findByText("Another range now loses data")).toBeTruthy();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+      await write(data, 21, 20);
+      await clickDelete();
+      await expectSamples(data.ch, []);
+    });
+
+    it("should ask once more when a range that the user cannot see loses data", async () => {
+      const { ch, between, deleted } = await setup({ hidden: true });
+      await createTestRange(client, { timeRange: between(3, 5) });
+      await clickDelete();
+      expect(await screen.findByText("Another range now loses data")).toBeTruthy();
+      expect(screen.getByText("1 range that you cannot see")).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+      await clickDelete();
+      await expectSamples(ch, []);
+    });
+
+    it("should ask once more when a range that the user cannot see is gone", async () => {
+      const { ch, range, deleted } = await setup({ range: [3, 5], hidden: true });
+      if (range == null) throw new Error("the setup made no range");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+      await waitFor(() => findButton("Delete 128 B"));
+      await client.ranges.delete(range.key);
+      await clickDelete();
+      expect(
+        await screen.findByText("A range no longer keeps all of its data"),
+      ).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+      expect(await samplesOf(ch)).toHaveLength(10);
+    });
+
+    it("should say that nothing is left when someone else deleted the data", async () => {
+      const { ch, deleted } = await setup();
+      await client.delete(ch.key, TimeRange.MAX);
+      await clickDelete();
+      expect(
+        await screen.findByText("Nothing to delete. No saved data at this time."),
+      ).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+    });
+
+    it("should delete nothing when the user cancels during the check", async () => {
+      const { ch, deleted, clickHeld, settle } = await setup();
+      await clickHeld();
+      fireEvent.click(findButton("Cancel"));
+      await waitFor(() =>
+        expect(screen.queryByText("This cannot be undone.")).toBeNull(),
+      );
+      await settle();
+      expect(deleted).not.toHaveBeenCalled();
+      expect(await samplesOf(ch)).toHaveLength(10);
+    });
+
+    it("should delete nothing when the user changes the time during the check", async () => {
+      const { ch, deleted, clickHeld, settle } = await setup();
+      await clickHeld();
+      await chooseTime("Between");
+      await settle();
+      expect(deleted).not.toHaveBeenCalled();
+      expect(screen.getByText("This cannot be undone.")).toBeTruthy();
+      expect(await samplesOf(ch)).toHaveLength(10);
+    });
+
+    it("should say why the check failed, and check again on the next click", async () => {
+      const { ch, viewer, deleted } = await setup();
+      let fails = true;
+      failRequests(
+        viewer,
+        (t) => fails && t === PREVIEW,
+        new Error("the disk is gone"),
+      );
+      await clickDelete();
+      expect(
+        await screen.findByText("Failed to check what will be deleted"),
+      ).toBeTruthy();
+      expect(screen.getByText("The disk is gone")).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+      fails = false;
+      await clickDelete();
+      await expectSamples(ch, []);
     });
   });
 
