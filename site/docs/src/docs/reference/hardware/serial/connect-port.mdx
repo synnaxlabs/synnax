@@ -197,7 +197,7 @@ To get the status of a port, pass `include_status=True` in Python or
 
 <Problem.List>
 
-<Problem.Item message={"failed to open serial port <port>: No such file or directory"}>
+<Problem.Item message={"Failed to open serial port <port>: No such file or directory"}>
 <Problem.Cause>
 
 The port does not exist on the computer that runs the Driver.
@@ -212,7 +212,7 @@ restart.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"failed to open serial port <port>: Permission denied"}>
+<Problem.Item message={"Failed to open serial port <port>: Permission denied"}>
 <Problem.Cause>
 
 The user that runs the Driver has no access to the port.
@@ -226,7 +226,7 @@ On Linux, add the user that runs the Driver to the `dialout` group, then log in 
 </Problem.Item>
 
 <Problem.Item
-  message={"failed to open serial port <port>: the port is in use by another program"}
+  message={"Failed to open serial port <port>: the port is in use by another program"}
 >
 <Problem.Cause>
 
@@ -259,7 +259,7 @@ port of one device.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"another task has device <key> open with other settings"}>
+<Problem.Item message={"Another task has device <key> open with other settings"}>
 <Problem.Cause>
 
 You changed the line settings of the device while a task on it ran.

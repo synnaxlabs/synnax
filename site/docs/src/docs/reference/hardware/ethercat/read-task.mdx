@@ -383,7 +383,7 @@ find the entry by its name.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Data type ... does not fit entry ...", "data type ... is ... but entry ... holds ..."]}>
+<Problem.Item message={["Data type ... does not fit entry ...", "Data type ... is ... but entry ... holds ..."]}>
 <Problem.Cause>
 
 The data type of the channel has a different size from the entry. The Console shows the
@@ -397,7 +397,7 @@ Select a number type of the same size, such as `int16` for a 16-bit entry.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel ... is ..., but a calibrated channel must be float32 or float64"}>
+<Problem.Item message={"Channel ... is ..., but a calibrated channel must be float32 or float64"}>
 <Problem.Cause>
 
 A calibrated channel writes float values, but its Synnax channel holds integers.
@@ -411,7 +411,7 @@ use a `float32` or `float64` channel.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["More than one channel uses entry ...", "another channel already uses entry ..."]}>
+<Problem.Item message={["More than one channel uses entry ...", "Another channel already uses entry ..."]}>
 <Problem.Cause>
 
 Two channels of the task use the same entry.

@@ -537,7 +537,7 @@ Deploy the task again. The Core then changes the channel to `float64`.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Channel ... has a scale, but its data type is ...", "channel ... of data type ... cannot take scaled values"]}>
+<Problem.Item message={["Channel ... has a scale, but its data type is ...", "Channel ... of data type ... cannot take scaled values"]}>
 <Problem.Cause>
 
 The input has a scale, but its channel does not hold numbers.
@@ -565,7 +565,7 @@ channel. You can also set `channel` to the key of a `float64` channel, or leave 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Channel ... cannot take the raw readings of ...", "channel ... cannot take raw readings", "so its raw readings have no time"]}>
+<Problem.Item message={["Channel ... cannot take the raw readings of ...", "Channel ... cannot take raw readings", "so its raw readings have no time"]}>
 <Problem.Cause>
 
 The task already writes to the raw channel, the raw channel does not have a data type
@@ -580,7 +580,7 @@ is virtual, use a virtual one.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Channel ... saves its raw readings, but its data type is ...", "channel ... has no raw readings, because it does not hold numbers"]}>
+<Problem.Item message={["Channel ... saves its raw readings, but its data type is ...", "Channel ... has no raw readings, because it does not hold numbers"]}>
 <Problem.Cause>
 
 The input does not read numbers, so it has no raw readings.
