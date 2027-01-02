@@ -182,12 +182,23 @@ var _ = Describe("Copies", func() {
 			access.ActionCreate,
 			resource.ID{Type: resource.TypeProject},
 			resource.ID{Type: resource.TypeModbusServer},
+			resource.ID{Type: resource.TypeStatus},
+		)
+		// A new device changes its rack, and a rename changes the status of a device.
+		grant(
+			ctx,
+			u,
+			access.ActionUpdate,
+			resource.ID{Type: resource.TypeRack},
+			resource.ID{Type: resource.TypeStatus},
 		)
 		picked := params(confirmPLC, matchMod())
 		p := MustSucceed(plan(AuthedCtx(ctx, u), picked))
 		req := apiimpact.CopyApplyParams{CopyPlanParams: picked, Token: p.Token}
-		Expect(apply(AuthedCtx(ctx, u), req)).Error().
-			To(MatchError(access.ErrDenied))
+		Expect(apply(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("cannot update "+found.ResourceID().String())),
+		))
 		grant(ctx, u, access.ActionUpdate, found.ResourceID())
 		made := MustSucceed(apply(AuthedCtx(ctx, u), req)).Project
 		Expect(made.Name).To(Equal("Stand 3"))

@@ -19,6 +19,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -81,6 +83,17 @@ var _ = Describe("Copier with devices", func() {
 		})
 		return d
 	}
+	createCertificate := func(ctx SpecContext, on core) certificate.Key {
+		GinkgoHelper()
+		pem, key := certtestutil.NewPair()
+		cert := certificate.Certificate{Variant: certificate.StoredCertificate{
+			Base: certificate.Base{Name: "Plant"}, Pem: pem,
+		}}
+		on.write(ctx, func(tx gorp.Tx) error {
+			return on.Certificate.NewWriter(tx).Create(ctx, &cert, []byte(key))
+		})
+		return cert.Base().Key
+	}
 	createSecret := func(ctx SpecContext, on core) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
@@ -117,7 +130,10 @@ var _ = Describe("Copier with devices", func() {
 			Project: &p.Key,
 			Address: net.Address{Host: "fridge.example.com"},
 			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
-				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				},
+				ClientCertificate: new(createCertificate(ctx, from)),
 			}}},
 			Auth: auth.Auth{Variant: auth.BasicAuth{
 				Username: "operator", Password: new(createSecret(ctx, from)),
@@ -269,16 +285,20 @@ var _ = Describe("Copier with devices", func() {
 			To(HaveValue(ContainSubstring("lab.example.com")))
 	})
 
-	It("Should list a secret with no match, and link the one with its name", func(
-		ctx SpecContext,
-	) {
-		unmatched := ConsistOf(impact.UnmatchedLink{
-			Field: "auth.password", Type: resource.TypeSecret, Name: "API password",
-		})
+	It("Should list a secret and a certificate with no match, and link those with "+
+		"their names", func(ctx SpecContext) {
+		unmatched := ConsistOf(
+			impact.UnmatchedLink{
+				Field: "auth.password", Type: resource.TypeSecret, Name: "API password",
+			},
+			SatisfyAll(
+				HaveField("Type", resource.TypeCertificate), HaveField("Name", "Plant"),
+			),
+		)
 		Expect(lineAt(MustSucceed(plan(ctx)), apiFile).Unmatched).To(unmatched)
 		Expect(lineAt(MustSucceed(plan(ctx, confirm(apiFile))), apiFile).Unmatched).
 			To(unmatched)
-		key := createSecret(ctx, to)
+		key, cert := createSecret(ctx, to), createCertificate(ctx, to)
 		Expect(lineAt(MustSucceed(plan(ctx)), apiFile).Unmatched).To(BeEmpty())
 		MustSucceed(create(ctx, confirm(apiFile)))
 		var s httpserver.Server
@@ -287,6 +307,9 @@ var _ = Describe("Copier with devices", func() {
 			Exec(ctx, to.db)).To(Succeed())
 		basic, ok := s.Auth.Variant.(auth.BasicAuth)
 		Expect(MustBeOK(basic, ok).Password).To(HaveValue(Equal(key)))
+		secured, ok := s.Transport.Variant.(tls.TLSTransport)
+		Expect(MustBeOK(secured, ok).TLS.ClientCertificate).
+			To(HaveValue(Equal(cert)))
 	})
 
 	Describe("racks", func() {
@@ -443,6 +466,83 @@ var _ = Describe("Copier with devices", func() {
 		})
 	})
 
+	Describe("global devices", func() {
+		const globalPLC = "devices/skid/plc.json"
+		// makeGlobal moves each file of the project whose path starts with prefix to
+		// the
+		// global files.
+		makeGlobal := func(prefix string) {
+			for path, text := range maps.Clone(files) {
+				if at := strings.TrimPrefix(path, root); at != path &&
+					strings.HasPrefix(at, prefix) {
+					delete(files, path)
+					files[at] = text
+				}
+			}
+		}
+
+		It("Should link the one with its name in any folder, with no line", func(
+			ctx SpecContext,
+		) {
+			makeGlobal("devices/skid/")
+			plc := modbustestutil.NewServer(embeddedRack)
+			plc.Name = "PLC"
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Modbus.Servers.NewWriter(tx).Create(ctx, &plc)
+			})
+			made := MustSucceed(create(ctx))
+			Expect(serversOf(ctx)).To(ConsistOf(SatisfyAll(
+				HaveField("Key", plc.Key), HaveField("Project", BeNil()),
+			)))
+			Expect(taskOf(ctx, "Read").Config["device"]).To(Equal(plc.Key.String()))
+			Expect(lo.Map(made.Lines, func(l impact.UnitLine, _ int) string {
+				return l.Path
+			})).ToNot(ContainElement(BeElementOf(globalPLC, plcTask)))
+		})
+
+		It("Should refuse a pick for the one that the Core has", func(ctx SpecContext) {
+			makeGlobal("devices/skid/")
+			plc := modbustestutil.NewServer(embeddedRack)
+			plc.Name = "PLC"
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Modbus.Servers.NewWriter(tx).Create(ctx, &plc)
+			})
+			Expect(plan(ctx, confirm(globalPLC))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(globalPLC)),
+				MatchError(
+					ContainSubstring("this Core has a global device with this name"),
+				),
+			))
+		})
+
+		It("Should make a confirmed one in the project when the Core lacks it", func(
+			ctx SpecContext,
+		) {
+			makeGlobal("devices/skid/")
+			Expect(lineAt(MustSucceed(plan(ctx)), globalPLC).Choice).
+				To(HaveValue(Equal(impact.UnitChoiceKeep)))
+			made := MustSucceed(create(ctx, confirm(globalPLC)))
+			Expect(serversOf(ctx)).To(ConsistOf(
+				HaveField("Project", HaveValue(Equal(made.Project.Key))),
+			))
+		})
+
+		It("Should not offer a device that another file names", func(ctx SpecContext) {
+			second := root + "devices/mod 2.json"
+			files[second] = strings.Replace(files[modFile], "Mod 1", "Mod 2", 1)
+			makeGlobal("devices/mod 1.json")
+			named := createModule(ctx, to, "Mod 1", "98", nil)
+			free := createModule(ctx, to, "Module found", "99", nil)
+			Expect(lineAt(MustSucceed(plan(ctx)), second).Devices).
+				To(ConsistOf(free.ResourceID()))
+			Expect(plan(ctx, match(second, named.ResourceID()))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("with no file has this key")),
+			))
+		})
+	})
+
 	DescribeTable("Should refuse picks with", func(
 		ctx SpecContext, picks []impact.CopyPick, message string,
 	) {
@@ -454,8 +554,8 @@ var _ = Describe("Copier with devices", func() {
 		Entry("the file of another type", []impact.CopyPick{confirm(plcTask)},
 			`no file of a device is at "`+plcTask+`"`),
 		Entry("a path with no file", []impact.CopyPick{{
-			UnitPick: impact.UnitPick{Path: root + "devices/new.json"},
-			File:     new("{}"),
+			Path: root + "devices/new.json",
+			File: new("{}"),
 		}}, `no file of a device is at "`+root+`devices/new.json"`),
 		Entry("one path twice", []impact.CopyPick{confirm(plcFile), confirm(plcFile)},
 			`"`+plcFile+`" has more than one pick`),

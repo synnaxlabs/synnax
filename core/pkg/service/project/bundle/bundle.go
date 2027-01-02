@@ -401,8 +401,7 @@ func (s *Service) decodeMembers(
 // a tree that it left empty, one that lists each Arc to deploy, and one that lists each
 // task that starts with the Driver, or whose auto start it turned off. A tree makes
 // only the devices that a person picked, and a status lists each other one. Import
-// fails with
-// an impact.PlanChangedError when the token of b is not that of its plan.
+// fails with an impact.PlanChangedError when the token of b is not that of its plan.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -417,6 +416,15 @@ func (s *Service) Import(
 	if b.layout != nil {
 		return s.importLegacy(ctx, tx, b)
 	}
+	return s.importMembers(ctx, tx, b)
+}
+
+// importMembers recreates a project from the members of a bundle with a manifest.
+func (s *Service) importMembers(
+	ctx context.Context,
+	tx gorp.Tx,
+	b Bundle,
+) (project.Project, error) {
 	proj := project.Project{Name: b.name}
 	if err := s.cfg.Project.NewWriter(tx).
 		WithRenameIfTaken(b.RenameIfTaken).

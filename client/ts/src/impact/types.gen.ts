@@ -874,7 +874,8 @@ const copyPlanZSchema = z.object({
   /**
    * lines are the devices of the files, and each other record with a link to a record
    * that the Core does not have, sorted by path. A path starts at the root of the
-   * files. The apply leaves out a device with no pick, and the links to it stay empty.
+   * files. The apply leaves out a device with no pick. A link to it stays empty, unless
+   * the Core has a global device with its name.
    */
   lines: unitLineZ.array().default(() => []),
   /**

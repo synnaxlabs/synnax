@@ -27,8 +27,7 @@ import (
 )
 
 // withPicked returns files with the file of each of picks that holds one in place of
-// its
-// own.
+// its own.
 func withPicked(files map[string]string, picks []impact.CopyPick) map[string]string {
 	out := maps.Clone(files)
 	for _, p := range picks {
@@ -235,9 +234,6 @@ func (w *copyWriter) deviceLine(rec fileRecord) (impact.UnitLine, error) {
 		at []string,
 		name imex.Name,
 	) (imex.Name, bool, error) {
-		if resource.IsDevice(link.Type) {
-			return name, true, nil
-		}
 		found, err := w.recs.named(link.Type, name.Text)
 		if err == nil && len(found) == 0 {
 			l.Unmatched = append(l.Unmatched, impact.UnmatchedLink{

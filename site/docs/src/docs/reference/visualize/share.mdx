@@ -207,6 +207,8 @@ const copy = await client.tree.applyCopy(bundle, { ...picked, token });
   after the file and moves it into the project.
 - **A device with no pick** stays out. The links to it stay empty, unless this Core has
   a global device with its name.
+- **A global device that this Core has too** needs no pick, and the plan has no line for
+  it. A task links to the one on this Core.
 
 A line also lists each secret and certificate that this Core does not have. The apply
 fails when the plan is no longer the same.

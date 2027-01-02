@@ -396,8 +396,8 @@ type CopyOptions struct {
 // Copy is what CreateProject made.
 type Copy struct {
 	// Lines are the devices of the files, and each other record with a link to a record
-	// that this Core does not have, sorted by path. A file whose device this Core has
-	// outside every project, with the same name, has no line.
+	// that this Core does not have, sorted by path. A global device of the files has no
+	// line when this Core has a global device with its name.
 	Lines []impact.UnitLine
 	// Project is the new project.
 	Project project.Project
@@ -464,22 +464,21 @@ type Unmatched struct {
 // when it has another name here. Any other becomes a record of the new project. A
 // record or a folder gets a free name when a global one holds its name, but an Arc, a
 // channel, and their folders do not, since the text of an Arc or of a calculation names
-// them. CreateProject makes only the devices that a person picked. It writes the file
-// of
-// a found device to the global device that the person picked for it, and moves that
-// device into the project. CreateProject returns a validation error that lists every
-// channel link whose
+// them. CreateProject makes only the devices that a person picked, and a pick for a
+// global device that this Core has is a validation error. It writes the file of a found
+// device to the global device that the person picked for it, and moves that device into
+// the project. That device takes the name in its file, so a taken name is a validation
+// error. CreateProject returns a validation error that lists every channel link whose
 // path matches no channel of files or of this Core. A new channel has no samples. A
 // link to a secret, to a device that the copy leaves out, or to another record that no
 // copy brings stays empty when this Core has no such record, and the Copy lists it. A
-// tab of a panel with such a
-// link is left out. No new Arc has a task, so none can start before a person deploys
-// it, and the Copy lists each Arc whose file has one as a link to a rack. A new task
-// keeps auto start, unless a task that this Core had before starts on one of its
-// devices. CreateProject makes the retention rules of the project and of its folders
-// and channels, and lists each one that it leaves out: one that names a label that this
-// Core does not have, one whose samples the subject cannot delete, and that of the
-// whole Core.
+// tab of a panel with such a link is left out. No new Arc has a task, so none can start
+// before a person deploys it, and the Copy lists each Arc whose file has one as a link
+// to a rack. A new task keeps auto start, unless a task that this Core had before
+// starts on one of its devices. CreateProject makes the retention rules of the project
+// and of its folders and channels, and lists each one that it leaves out: one that
+// names a label that this Core does not have, one whose samples the subject cannot
+// delete, and that of the whole Core.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -533,42 +532,51 @@ func (c *Copier) createProject(
 	if err != nil {
 		return Copy{}, err
 	}
-	recs := slices.Concat(missing, files.records)
-	for _, t := range projectTypes {
-		ofType := lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
-		if resource.IsDevice(t) {
-			err = w.createDevices(t, ofType)
-		} else {
-			err = w.create(ofType)
-		}
-		if err != nil {
-			return Copy{}, err
-		}
-		if err = w.complete(t); err != nil {
-			return Copy{}, err
-		}
-		if t != resource.TypeChannel {
-			continue
-		}
-		if err = w.checkChannels(recs); err != nil {
-			return Copy{}, err
-		}
-		calcs := partsOf(ofType)
-		order, err := w.calculationOrder(calcs)
-		if err != nil {
-			return Copy{}, err
-		}
-		if err = w.create(lo.Map(order, func(at, _ int) fileRecord {
-			return calcs[at]
-		})); err != nil {
-			return Copy{}, err
-		}
+	if err = w.createRecords(slices.Concat(missing, files.records)); err != nil {
+		return Copy{}, err
 	}
 	if err = w.createRules(files); err != nil {
 		return Copy{}, err
 	}
 	w.sortLines()
 	return w.out, nil
+}
+
+// createRecords makes the records of recs type by type, so that each one finds the
+// records that its links name.
+func (w *copyWriter) createRecords(recs []fileRecord) error {
+	for _, t := range projectTypes {
+		ofType := lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
+		var err error
+		if resource.IsDevice(t) {
+			err = w.createDevices(t, ofType)
+		} else {
+			err = w.create(ofType)
+		}
+		if err != nil {
+			return err
+		}
+		if err = w.complete(t); err != nil {
+			return err
+		}
+		if t != resource.TypeChannel {
+			continue
+		}
+		if err = w.checkChannels(recs); err != nil {
+			return err
+		}
+		calcs := partsOf(ofType)
+		order, err := w.calculationOrder(calcs)
+		if err != nil {
+			return err
+		}
+		if err = w.create(lo.Map(order, func(at, _ int) fileRecord {
+			return calcs[at]
+		})); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyWriter writes the records of one copy.
@@ -587,8 +595,7 @@ type copyWriter struct {
 }
 
 // leave leaves out a link that names no record of this Core, and lists it, unless a
-// copy makes each record of its type. It does not list the link of a device to another
-// one, such as its chassis, since the scan of the device keeps it.
+// copy makes each record of its type.
 func (w *copyWriter) leave(
 	rec fileRecord,
 	t resource.Type,
@@ -601,9 +608,6 @@ func (w *copyWriter) leave(
 		!resource.IsDevice(t) {
 		return false, nil
 	}
-	if resource.IsDevice(rec.typ) && resource.IsDevice(t) {
-		return true, nil
-	}
 	if err := w.listUnmatched(rec, t, at, name); err != nil {
 		return false, err
 	}
@@ -615,7 +619,7 @@ func (w *copyWriter) leave(
 
 // missing returns the records of carried that this Core does not have. A link of a file
 // to any other one names the record of this Core. missing notes each one that this Core
-// has with other contents.
+// has with other contents, and returns a validation error for each pick for one.
 func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 	stored := NewTree(
 		w.ctx,
@@ -626,7 +630,10 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 		w.opts.retrievable,
 		resource.ID{},
 	)
-	var out []fileRecord
+	var (
+		out   []fileRecord
+		wrong []error
+	)
 	for _, rec := range carried {
 		id, ok, err := stored.find(rec)
 		if err != nil {
@@ -640,6 +647,14 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 		if resource.IsDevice(rec.typ) {
 			w.used.Add(id)
 		}
+		if _, ok := w.picks[rec.file]; ok {
+			wrong = append(wrong, rec.at(errors.Wrap(
+				validate.ErrValidation,
+				"this Core has a global device with this name, and the copy uses it, so "+
+					"a pick has no effect",
+			)))
+			continue
+		}
 		same, err := stored.holds(id, rec)
 		if err != nil {
 			return nil, rec.at(err)
@@ -650,7 +665,7 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 			})
 		}
 	}
-	return out, nil
+	return out, errors.Join(wrong...)
 }
 
 // find returns the stored record in the place of rec. ok is false when there is none

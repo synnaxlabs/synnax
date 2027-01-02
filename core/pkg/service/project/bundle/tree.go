@@ -75,8 +75,7 @@ func (s *Service) importTree(
 // copyStatuses returns the statuses that tell what differs in made from its files: each
 // Arc to deploy, each empty link, each device left out, each task with auto start in
 // its file, each global item that this Core has with other contents, and each retention
-// rule
-// left out.
+// rule left out.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	arcs, empty := lo.FilterReject(
@@ -114,17 +113,7 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 	if devices := lo.Filter(made.Lines, func(l impact.UnitLine, _ int) bool {
 		return *l.Choice == impact.UnitChoiceKeep
 	}); len(devices) > 0 {
-		out = append(out, status.Status[any]{
-			Name:    made.Project.Name,
-			Variant: status.VariantWarning,
-			Message: "Imported without some devices",
-			Description: listed(
-				"The import left out the devices below. Set up each one that a task "+
-					"needs on this Core.",
-				devices,
-				func(l impact.UnitLine) string { return "- `" + l.Path + "`" },
-			),
-		})
+		out = append(out, devicesStatus(made.Project.Name, devices))
 	}
 	if len(made.Starting) > 0 {
 		out = append(out, startingStatus(made))
@@ -156,6 +145,22 @@ func listed[T any](intro string, items []T, line func(T) string) string {
 		lines = append(lines, line(item))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// devicesStatus returns the status that lists left, the lines of the devices that the
+// copy to the project with name left out.
+func devicesStatus(name string, left []impact.UnitLine) status.Status[any] {
+	return status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Imported without some devices",
+		Description: listed(
+			"The import left out the devices below. Set up each one that a task needs on "+
+				"this Core.",
+			left,
+			func(l impact.UnitLine) string { return "- `" + l.Path + "`" },
+		),
+	}
 }
 
 // startingStatus returns the status that lists each new task whose file has auto start

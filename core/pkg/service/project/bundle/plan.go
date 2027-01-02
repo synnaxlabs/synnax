@@ -12,9 +12,9 @@ package bundle
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"slices"
 
-	"github.com/go-json-experiment/json"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"

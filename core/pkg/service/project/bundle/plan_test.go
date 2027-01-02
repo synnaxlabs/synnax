@@ -60,15 +60,14 @@ var _ = Describe("Plan", func() {
 			return l.Modbus.Servers.NewWriter(tx).Create(ctx, &plc)
 		})).To(Succeed())
 		files = Contents(MustSucceed(l.Bundle.Export(ctx, core, p.Key, readAll)))
-		// A device has a unique name, so the copy can hold PLC only once the first one
-		// is gone.
+		// The specs count the servers, so none is left from Stand 3.
 		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Modbus.Servers.NewWriter(tx).Delete(ctx, plc.Key)
 		})).To(Succeed())
 	})
-	confirmed := []impact.CopyPick{{UnitPick: impact.UnitPick{
+	confirmed := []impact.CopyPick{{
 		Path: plcFile, Choice: new(impact.UnitChoiceApply),
-	}}}
+	}}
 	decode := func(ctx SpecContext, picks ...impact.CopyPick) bundle.Bundle {
 		GinkgoHelper()
 		b := MustSucceed(l.Bundle.DecodePicked(

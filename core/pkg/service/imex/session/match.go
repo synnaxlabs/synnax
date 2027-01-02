@@ -63,11 +63,10 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 			return nil, rec.at(err)
 		}
 	}
-	r.filePath = strings.TrimPrefix(strings.TrimPrefix(rec.file, unit.folder), "/")
-	r.path = r.filePath
-	if rec.entry != nil {
-		r.path += "#" + rec.env.Name
+	inUnit := func(at string) string {
+		return strings.TrimPrefix(strings.TrimPrefix(at, unit.folder), "/")
 	}
+	r.filePath, r.path = inUnit(rec.file), inUnit(rec.linePath())
 	var err error
 	if r.content, err = contentOf(rec.typ, r.text, r.beside); err != nil {
 		return nil, rec.at(err)
