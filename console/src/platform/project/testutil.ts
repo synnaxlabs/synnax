@@ -45,9 +45,9 @@ export const createInEachScope = async (
 const SCOPES = ["own", "other", "global"] as const;
 
 /**
- * Searches the open picker for the records of {@link createInEachScope}. The picker of a
- * record in the project offers the one of the project and the global one, which it marks.
- * The picker of a global record offers the global one, with no mark.
+ * Searches the open picker for the records of {@link createInEachScope}. The picker of
+ * a record in the project offers the one of the project and the global one, which it
+ * marks. The picker of a global record offers the global one, with no mark.
  * @param edited - Where the edited record is. In the project when absent.
  */
 export const expectScopedOptions = async (
