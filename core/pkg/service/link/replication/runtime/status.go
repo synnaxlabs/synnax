@@ -16,7 +16,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
@@ -32,9 +34,9 @@ import (
 // with key are.
 func statusKey(key link.Key) status.Key { return "replication:" + key.String() }
 
-// problem is what keeps something from being copied. Its texts are for a person. The
+// problem is what a person must know of the copies. Its texts are for a person. The
 // variant of its status is an error when some data is not copied until a person acts,
-// and a warning when that goes on by itself.
+// and a warning when all data is copied or the copy goes on by itself.
 type problem struct{ message, description string }
 
 // backState says how a read-back goes. The zero value is no read-back.
@@ -46,16 +48,15 @@ type backState struct {
 	retries bool
 }
 
-// status returns the variant and the texts of a status that says only b.
-func (b backState) status() (status.Variant, problem) {
-	if b.misses {
-		variant := status.VariantError
-		if b.retries {
-			variant = status.VariantWarning
-		}
-		return variant, problem{"Some samples are not back", b.text}
+// status returns the variant and the message of a status that says only b.
+func (b backState) status() (status.Variant, string) {
+	switch {
+	case b.misses && b.retries:
+		return status.VariantWarning, "Some samples are not back"
+	case b.misses:
+		return status.VariantError, "Some samples are not back"
 	}
-	return status.VariantSuccess, problem{"Read samples back", b.text}
+	return status.VariantSuccess, "Read samples back"
 }
 
 // shown is what a status says, without its time and the name of its link.
@@ -128,8 +129,8 @@ func (r *reporter) end() {
 	ctx := context.Background()
 	if p, ok := r.progress.of(r.link); ok {
 		if back := p.backState(); back.text != "" {
-			variant, text := back.status()
-			r.set(ctx, variant, text, p.details())
+			variant, message := back.status()
+			r.set(ctx, variant, problem{message, back.text}, p.details())
 			return
 		}
 	}
@@ -169,7 +170,8 @@ func (r *reporter) fail(ctx context.Context, err error) {
 
 // wait shows err, which stops the copies until a new try works.
 func (r *reporter) wait(ctx context.Context, err error) {
-	r.stop(ctx, status.VariantWarning, waiting(err))
+	variant, p := waiting(err)
+	r.stop(ctx, variant, p)
 }
 
 // stop shows p while nothing is copied, with how far the copies got before.
@@ -182,15 +184,23 @@ func (r *reporter) stop(ctx context.Context, variant status.Variant, p problem) 
 	r.set(ctx, variant, p, details)
 }
 
-func waiting(err error) problem {
+// waiting returns the variant and the problem of err, which stops every copy.
+func waiting(err error) (status.Variant, problem) {
 	if link.IsDisconnected(err) {
-		return problem{
+		return status.VariantWarning, problem{
 			"The link is not connected",
 			"The copies go on by themselves when it is connected again. Settings shows " +
 				"why it is not.",
 		}
 	}
-	return problem{
+	if errors.Is(err, access.ErrDenied) {
+		return status.VariantError, problem{
+			"The user of the link cannot copy",
+			"Nothing is copied until the other Core gives that user access. This Core " +
+				"then goes on by itself. The error is: " + err.Error(),
+		}
+	}
+	return status.VariantWarning, problem{
 		"Cannot copy now",
 		"This Core tries again by itself. The error is: " + err.Error(),
 	}
@@ -209,13 +219,8 @@ func (r *reporter) show(
 	details := to.progress.details()
 	details.Ranges = uint32(rs.Waiting)
 	back := to.progress.backState()
-	if variant, p, ok := worst(to, s, rs); ok {
+	if variant, p, ok := worst(to, s, rs, back); ok {
 		p.description = joinTexts(p.description, back.text)
-		r.set(ctx, variant, p, details)
-		return
-	}
-	if back.misses {
-		variant, p := back.status()
 		r.set(ctx, variant, p, details)
 		return
 	}
@@ -244,27 +249,34 @@ func (r *reporter) show(
 
 // worst returns the problem that a person must see first, with its variant, and false
 // when there is none. It says what waits on this Core because of it: a retention rule
-// deletes no sample here that the other Core still misses.
+// deletes no sample here that the other Core still misses. The caller adds the text of
+// back.
 func worst(
 	to target,
 	s engine.State,
 	rs ranges.State,
+	back backState,
 ) (status.Variant, problem, bool) {
 	// Nothing is copied meanwhile, so this hides the rest.
 	if err := cmp.Or(s.Err, to.failure); err != nil {
-		return status.VariantWarning, waiting(err), true
+		variant, p := waiting(err)
+		return variant, p, true
 	}
 	if p, ok := blocked(to, s, rs); ok {
 		return status.VariantError, p, true
 	}
-	p, ok := slowed(to, s, rs)
-	return status.VariantWarning, p, ok
+	variant, message := back.status()
+	if variant == status.VariantError {
+		return variant, problem{message: message}, true
+	}
+	if p, ok := slowed(to, s, rs); ok {
+		return status.VariantWarning, p, true
+	}
+	return variant, problem{message: message}, back.misses
 }
 
 // isRecent reports whether what the engine saw last at the time at still counts.
-func isRecent(
-	at telem.TimeStamp,
-) bool {
+func isRecent(at telem.TimeStamp) bool {
 	return at != 0 && telem.Since(at) < problemAge
 }
 
@@ -287,7 +299,7 @@ func blocked(to target, s engine.State, rs ranges.State) (problem, bool) {
 			"The license of " + to.there + " allows no more channels. Copy fewer " +
 				"channels, or activate a license there that allows more. " + holds,
 		}, true
-	case len(to.taken) > 0:
+	case lo.SomeBy(to.taken, func(t takenPath) bool { return t.isMissing }):
 		return taken(to), true
 	case rs.Refused > 0:
 		return problem{"Some ranges are not copied", rs.Problem}, true
@@ -317,6 +329,8 @@ func slowed(to target, s engine.State, rs ranges.State) (problem, bool) {
 			"Live samples are more than 2 s late, so some of them wait and go later. " +
 				"Copy fewer channels, or fewer samples of some of them.",
 		}, true
+	case len(to.taken) > 0:
+		return taken(to), true
 	case to.namesNothing:
 		return problem{
 			"The policies name nothing to copy",
@@ -347,14 +361,16 @@ func refusedUnits(to target, refused map[channel.Key]string) problem {
 	return p
 }
 
-// taken names the first of the taken paths, as one folder can stop hundreds of
-// channels.
+// taken names one of the taken paths, as one folder can stop hundreds of channels. A
+// path that keeps samples here comes first.
 func taken(to target) problem {
 	verb := " are"
 	if len(to.taken) == 1 {
 		verb = " is"
 	}
-	first := to.taken[0]
+	first := lo.FindOrElse(
+		to.taken, to.taken[0], func(t takenPath) bool { return t.isMissing },
+	)
 	text := fmt.Sprintf(
 		"`%s` (%s): %s", first.path, count(len(first.channels), "channel"),
 		first.reason,
@@ -362,9 +378,11 @@ func taken(to target) problem {
 	if more := len(to.taken) - 1; more > 0 {
 		text += " " + count(more, "more path") + " cannot be used."
 	}
+	if first.isMissing {
+		text += " " + holds
+	}
 	return problem{
-		count(len(to.taken), "path") + verb + " not free on " + to.there,
-		text + " " + holds,
+		count(len(to.taken), "path") + verb + " not free on " + to.there, text,
 	}
 }
 

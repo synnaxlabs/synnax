@@ -251,6 +251,35 @@ var _ = Describe("Read back", func() {
 		Expect(here.Stored(ctx, keys[0])[:3]).To(Equal([]int64{1, 2, 0}))
 	})
 
+	It("Should show samples that are not back before a warning", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1, 2)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		here.apply(ctx, only(to, channel.ResourceID(keys[1])))
+		deleteChannel(ctx, here.Core, keys[1])
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "The policies name nothing to copy"),
+			))
+		here.lose(ctx, keys[:1])
+		w := MustOpen(here.openWriter(ctx, keys[:1]))
+		MustSucceed(w.Write(secondsFrame(w, keys[:1], 1)))
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Some samples are not back"),
+				describes("Samples of 1 channel are not back"),
+			))
+	})
+
 	It("Should name the channels whose time a writer holds", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01", "p_02")
 		here.store(ctx, keys[:1], 1, 2)

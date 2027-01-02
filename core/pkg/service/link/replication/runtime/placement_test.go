@@ -107,12 +107,12 @@ var _ = Describe("Placement", func() {
 		here.store(ctx, added, 1)
 		return added
 	}
-	// statusIs waits until the status of the link with key is an error with message,
-	// and its
-	// description holds each of whys.
-	statusIs := func(
+	// statusWith waits until the status of the link with key has variant and message,
+	// and its description holds each of whys.
+	statusWith := func(
 		ctx context.Context,
 		key link.Key,
+		variant status.Variant,
 		message string,
 		whys ...string,
 	) {
@@ -120,7 +120,7 @@ var _ = Describe("Placement", func() {
 		Eventually(here.statusOf).WithArguments(ctx, key).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantError),
+				HaveField("Variant", variant),
 				HaveField("Message", message),
 				HaveField("Description", SatisfyAll(lo.Map(
 					whys,
@@ -129,6 +129,16 @@ var _ = Describe("Placement", func() {
 					},
 				)...)),
 			))
+	}
+	// statusIs is statusWith for an error.
+	statusIs := func(
+		ctx context.Context,
+		key link.Key,
+		message string,
+		whys ...string,
+	) {
+		GinkgoHelper()
+		statusWith(ctx, key, status.VariantError, message, whys...)
 	}
 
 	It("Should copy samples to the paths that the channels have here", func(
@@ -427,8 +437,8 @@ var _ = Describe("Placement", func() {
 			here.arrive(ctx, other, keys, 1, 5)
 			Expect(pathOf(ctx, keys[0])).To(Equal("p_01"))
 			Expect(pathOf(ctx, keys[1])).To(Equal("p_02"))
-			statusIs(
-				ctx, line, "2 paths are not free on Core B",
+			statusWith(
+				ctx, line, status.VariantWarning, "2 paths are not free on Core B",
 				"1 more path cannot be used.",
 				"Until then the copy has the name p_0",
 			)
@@ -558,10 +568,32 @@ var _ = Describe("Placement", func() {
 			}))
 			return err
 		})).To(Succeed())
-		statusIs(ctx, weak, "2 paths are not free on Weak", "Weak refused it")
+		statusWith(
+			ctx, weak, status.VariantWarning, "2 paths are not free on Weak",
+			"Weak refused it",
+		)
 		here.store(ctx, keys, 10)
 		here.arrive(ctx, other, keys, 1, 2, 3, 10)
 		Expect(pathOf(ctx, keys[0])).To(Equal("ambient"))
+	})
+
+	It("Should show an error while the user of the link has no access there", func(
+		ctx SpecContext,
+	) {
+		as := other.CreateUser(ctx)
+		weak := here.LinkAs(ctx, other, "Weak", as)
+		here.apply(ctx, wholeCore(weak))
+		statusIs(ctx, weak, "The user of the link cannot copy")
+		for _, typ := range []resource.Type{
+			resource.TypeProject, resource.TypeGroup,
+			resource.TypeChannel, resource.TypeFramer,
+		} {
+			MustSucceed(rbactestutil.Grant(
+				ctx, other.DB, other.RBAC, other.User, as, access.AllActions,
+				resource.ID{Type: typ},
+			))
+		}
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 	})
 
 	It("Should copy as many channels as the license there allows", func(

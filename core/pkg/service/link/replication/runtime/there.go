@@ -379,7 +379,15 @@ func (t *there) tryCopies(
 	if err := t.update(ctx, p, held.copies); err != nil {
 		return err
 	}
-	return t.create(ctx, p)
+	if err := t.create(ctx, p); err != nil {
+		return err
+	}
+	for i, at := range p.taken {
+		p.taken[i].isMissing = lo.SomeBy(at.channels, func(ch channel.Key) bool {
+			return !lo.HasKey(held.copies, ch)
+		})
+	}
+	return nil
 }
 
 // create makes what p plans. What the other Core refuses goes to the taken paths of p,

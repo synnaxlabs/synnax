@@ -177,6 +177,9 @@ type placement struct {
 
 // takenPath is a path on the other Core that a copy needs and cannot have.
 type takenPath struct {
+	// isMissing is true when one of channels has no copy there, so that its samples
+	// wait. Otherwise only a name or a description there is old.
+	isMissing bool
 	// path has the name of its project first. It is that of a folder when the folder
 	// cannot be there.
 	path string
