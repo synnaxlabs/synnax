@@ -102,7 +102,7 @@ const useRight = ({ key, status }: link.Link): UseRightReturn => {
     };
   }, [client]);
   if (right != null) return { right, problem: null, isReading: false };
-  const late = isLate ? "No answer yet." : null;
+  const late = isLate ? "It has not answered yet. You can still save." : null;
   const problem = (readError ?? openError)?.message ?? late;
   return { right, problem, isReading: isConnected && problem == null };
 };
