@@ -67,7 +67,13 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
     await session.hold(100);
     const { meta } = await session.finish();
     expect(meta.frames).toBe(6);
-    expect(await readdir(path.join(dir, "frames"))).toHaveLength(6);
+    const frames = await readdir(path.join(dir, "frames"));
+    expect(frames).toHaveLength(6);
+    // A PNG ends with an IEND chunk, so a frame cut short has none.
+    for (const frame of frames) {
+      const data = await readFile(path.join(dir, "frames", frame));
+      expect(data.subarray(-8).toString("latin1")).toContain("IEND");
+    }
     expect(existsSync(path.join(dir, "timeline.json"))).toBe(true);
   });
 

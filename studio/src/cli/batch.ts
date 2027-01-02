@@ -28,7 +28,7 @@ import {
   THEMES,
 } from "@/cli/common";
 import { entryHash, versionOf } from "@/cli/hash";
-import { loadTimeline, runRender, STUDIO_PORT } from "@/cli/pipeline";
+import { loadTimeline, runRender, STUDIO_PORT, withCompositor } from "@/cli/pipeline";
 import { eachTheme, schedule } from "@/cli/schedule";
 import { type Entry, stillsDir, videoName } from "@/manifest";
 
@@ -131,6 +131,7 @@ const capture = async ({
 const produceVideo = async (
   entry: Entry,
   port: number,
+  compositor: string,
   opts: Options,
 ): Promise<void> => {
   const p = paths(entry);
@@ -140,6 +141,7 @@ const produceVideo = async (
     const captureDir = p.captureDir(theme);
     await capture({ ...opts, entry, theme, port, outDir: captureDir });
     await runRender({
+      compositor,
       timeline: await loadTimeline(captureDir),
       captureDir,
       outputLocation: rendered(theme),
@@ -198,9 +200,10 @@ const produceStills = async (
 const produceEntry = async (
   entry: Entry,
   port: number,
+  compositor: string,
   opts: Options,
 ): Promise<void> => {
-  if (entry.stills == null) await produceVideo(entry, port, opts);
+  if (entry.stills == null) await produceVideo(entry, port, compositor, opts);
   else await produceStills(entry, entry.stills.regions, port, opts);
   const stamp: Stamp = {
     hash: await entryHash(entry, opts.draft, ROOT),
@@ -277,12 +280,19 @@ const main = async (): Promise<void> => {
       console.log(`${entry.id}: unchanged, skipping`);
     else stale.push(entry);
   }
-  const { finished, failed } = await schedule(
-    stale,
-    slots,
-    async (entry, port) => await produceEntry(entry, port, opts),
-  );
   const skipped = entries.length - stale.length;
+  if (stale.length === 0) {
+    finish(`0 produced, ${skipped} skipped`, []);
+    return;
+  }
+  const { finished, failed } = await withCompositor(
+    async (compositor) =>
+      await schedule(
+        stale,
+        slots,
+        async (entry, port) => await produceEntry(entry, port, compositor, opts),
+      ),
+  );
   finish(`${finished.length} produced, ${skipped} skipped`, failed);
 };
 
