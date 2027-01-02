@@ -11,15 +11,18 @@ import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
+import { kindButton } from "./channel-dialog";
+
 /** NAME is the calculated channel the shots create and edit. */
 const NAME = "cpu_calc";
 
 /** A point in the empty panel with no control under it, for the end of a shot. */
 export const PARK = { x: 1180, y: 680 };
 
-/** Locators and actions for the calculated channel modal. */
+/** Locators and actions for the calculated channel modal and the editor in it. */
 export interface Modal {
   modal: Locator;
+  /** The expression editor, in the modal or on the page of a channel. */
   editor: Locator;
   /** zoom frames the modal, which is too large for its fit to zoom. */
   zoom: () => Promise<void>;
@@ -56,7 +59,7 @@ export const setup = async (session: capture.CaptureSession): Promise<Modal> => 
   await session.moveTo({ x: 800, y: 450 });
 
   const modal = page.locator(capture.MODAL);
-  const editor = modal.locator(".console-calculated-editor").first();
+  const editor = page.locator(".console-calculated-editor").first();
   return {
     modal,
     editor,
@@ -82,7 +85,7 @@ export const setup = async (session: capture.CaptureSession): Promise<Modal> => 
 };
 
 /**
- * create clicks the create calculated channel button in the Channels toolbar, enters
+ * create clicks the create button in the Channels toolbar, picks Calculated, enters
  * NAME and an expression, and clicks Create. It returns the new channel's toolbar item.
  */
 export const create = async (
@@ -90,13 +93,12 @@ export const create = async (
   m: Modal,
 ): Promise<Locator> => {
   const { page } = session;
-  // The calculated action sits between the search and create actions of the toolbar.
-  const action = page.locator(".console-nav__drawer .console-toolbar__action").nth(1);
-  await session.moveTo(action);
-  await session.hold(300);
-  await session.click(action);
+  await capture.clickToolbarCreate(session);
   const name = m.modal.getByPlaceholder("Name").first();
   await session.waitFor(name);
+  await session.hold(300);
+  await session.click(kindButton(m.modal.first(), "Calculated"));
+  await session.waitFor(m.editor);
   await m.zoom();
   await session.hold(300);
 

@@ -15,13 +15,15 @@ import (
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiimex.ServiceConfig {
 		return apiimex.ServiceConfig{
-			ImEx:    &imex.Service{},
-			Channel: &channel.Service{},
+			ImEx:     &imex.Service{},
+			Channel:  &channel.Service{},
+			Resource: &resource.Service{},
 		}
 	}
 
@@ -47,6 +49,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiimex.ServiceConfig) { c.Channel = nil },
 				"channel: must be non-nil",
 			),
+			Entry(
+				"resource",
+				func(c *apiimex.ServiceConfig) { c.Resource = nil },
+				"resource: must be non-nil",
+			),
 		)
 	})
 
@@ -56,6 +63,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := apiimex.ServiceConfig{}.Override(cfg)
 			Expect(merged.ImEx).To(BeIdenticalTo(cfg.ImEx))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
+			Expect(merged.Resource).To(BeIdenticalTo(cfg.Resource))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -63,6 +71,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := cfg.Override(apiimex.ServiceConfig{})
 			Expect(merged.ImEx).To(BeIdenticalTo(cfg.ImEx))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
+			Expect(merged.Resource).To(BeIdenticalTo(cfg.Resource))
 		})
 	})
 })

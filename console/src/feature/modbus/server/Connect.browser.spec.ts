@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, status, type task, TimeSpan } from "@synnaxlabs/client";
+import { modbus, status, TimeSpan } from "@synnaxlabs/client";
 import {
   createListPortsReply,
   createRunningRack,
@@ -21,9 +21,10 @@ import { describe, expect, it } from "vitest";
 import { Modbus } from "@/feature/modbus";
 import { expectNarrowPort } from "@/platform/address/testutil";
 import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
-import { openSection } from "@/testutil";
+import { getBySelector, openSection, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -32,19 +33,11 @@ const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 /** Creates a running rack with a Modbus scan task. */
 const createScanRack = async () => {
   const rack = await createRunningRack(client, "modbus");
-  const scan = await rack.createTask({
-    name: uniqueName("modbus_scan"),
+  const scan = await createScanTask(client, {
     type: Modbus.Device.SCAN_TYPE,
-    config: {},
+    rack: rack.key,
   });
   return { rack, scan };
-};
-
-/** Passes the next connection test on the scan task, then submits the form. */
-const testAndSubmit = async (scan: task.Task): Promise<task.Command> => {
-  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-  pressSubmit();
-  return await answered;
 };
 
 describe("Modbus.Server.useConnectModal", () => {
@@ -129,7 +122,7 @@ describe("Modbus.Server.useConnectModal", () => {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.modbus.servers.retrieve({ key });
@@ -175,7 +168,7 @@ describe("Modbus.Server.useConnectModal", () => {
       modbus.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -192,7 +185,7 @@ describe("Modbus.Server.useConnectModal", () => {
     await screen.findByDisplayValue(server.name);
     await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.connection.timeout).toBe(TimeSpan.milliseconds(500).nanoseconds);
@@ -232,7 +225,8 @@ describe("Modbus.Server.useConnectModal", () => {
     await answered;
   });
 
-  it("should show the request counters that the Driver reports", async () => {
+  it("should end with the request counters of the Driver, all in view", async () => {
+    await resizePage(1280, 800);
     const { server } = await createServer();
     await client.statuses.set(
       status.create<typeof modbus.server.statusDetailsZ>({
@@ -262,6 +256,12 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(await screen.findByText("41")).toBeTruthy();
     expect(screen.getByText("4.5 ms")).toBeTruthy();
     expect(screen.getByText("12.0 ms")).toBeTruthy();
+    const body = getBySelector(document, ".lyra-modal__body");
+    const headers = [...body.querySelectorAll(".lyra-form-section__header")];
+    expect(headers.at(-1)?.textContent).toBe("Diagnostics");
+    expect(screen.getByText("12.0 ms").getBoundingClientRect().bottom).toBeLessThan(
+      body.getBoundingClientRect().bottom,
+    );
   });
 
   it("should show request counters that arrive while the form is open", async () => {
@@ -308,7 +308,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "tested.local" },
     });
-    const cmd = await testAndSubmit(scan);
+    const cmd = await submitAndPassTest(client, scan);
     expect(cmd.args).toMatchObject({
       serverConnection: {
         transport: "tcp",
@@ -387,7 +387,7 @@ describe("Modbus.Server.useConnectModal", () => {
     const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
     commitFieldInput(input, "70000");
     await waitFor(() => expect(input.value).toBe("65535"));
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.connection).toMatchObject({ address: { port: 65535 } });
@@ -402,7 +402,7 @@ describe("Modbus.Server.useConnectModal", () => {
     );
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("1502"), "");
     expect(screen.getByPlaceholderText("502")).toBeTruthy();
-    await testAndSubmit(scan);
+    await submitAndPassTest(client, scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.connection).toMatchObject({

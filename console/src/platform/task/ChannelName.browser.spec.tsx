@@ -116,6 +116,43 @@ describe("ChannelName", () => {
     );
   });
 
+  it("should show the folder of a new channel after its name", async () => {
+    await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+      />,
+      { values: { config: { name: "engine.ox.tank" } } },
+    );
+    const name = await screen.findByText("tank");
+    const folder = screen.getByText("engine.ox");
+    expect(name.compareDocumentPosition(folder)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(getComputedStyle(folder).color).not.toBe(getComputedStyle(name).color);
+  });
+
+  it.each([
+    { typed: "pump", expected: "engine.ox.pump", rule: "keep the folder" },
+    { typed: "valves.pump", expected: "valves.pump", rule: "take the typed folder" },
+  ])("should $rule of a new channel in a rename to $typed", async (rename) => {
+    const editID = Task.getChannelNameID(rename.typed);
+    const { form } = await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
+      { values: { config: { name: "engine.ox.tank" } } },
+    );
+    act(() => Text.edit(editID));
+    const el = await awaitTextEditing(editID);
+    act(() => commitTextEdit(el, rename.typed));
+    await waitFor(() =>
+      expect(form.current?.get(path.config.name).value).toBe(rename.expected),
+    );
+  });
+
   it("should mark a refused name until the user types another", async () => {
     const editID = Task.getChannelNameID("refused");
     const { form } = await renderInTaskForm(

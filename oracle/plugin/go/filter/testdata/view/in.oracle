@@ -1,0 +1,40 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/filter"
+
+@go output "core/pkg/service/view"
+
+Type enum {
+    first = "first"
+}
+
+Base struct {
+    key  uuid   {
+        @key
+    }
+    name string {
+        @index sorted
+    }
+    seen Type[]
+}
+
+View union on type Type extends Base {
+    first {
+        size int32
+    }
+
+    @retrieve
+}
+
+Where filter View {
+    name
+    type
+    seen
+}

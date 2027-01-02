@@ -42,18 +42,6 @@ export const freePorts = ({ banks, used }: Ports): PortBank[] =>
     }))
     .filter(({ numbers }) => numbers.length > 0);
 
-/** Names the ports of a bank in short form, such as "FIO1, 4–7". */
-export const formatBank = ({ prefix, numbers }: PortBank): string => {
-  const spans: [number, number][] = [];
-  for (const n of numbers.toSorted((a, b) => a - b)) {
-    const last = spans.at(-1);
-    if (last != null && n === last[1] + 1) last[1] = n;
-    else spans.push([n, n]);
-  }
-  const parts = spans.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`));
-  return `${prefix}${parts.join(", ")}`;
-};
-
 /** Returns the names of the ports that a task config uses, or null for a bad config. */
 export interface ReadPorts {
   (config: unknown): string[] | null;

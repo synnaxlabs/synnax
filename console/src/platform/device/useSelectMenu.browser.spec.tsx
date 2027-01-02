@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,6 +36,7 @@ import {
   commitTextEdit,
   createTestClientWithGrants,
   findDialogTriggerByText,
+  searchList,
   SHORTCUT_OS,
 } from "@/testutil";
 
@@ -144,11 +145,11 @@ const openMenu = async (target: HTMLElement): Promise<HTMLElement> => {
   return await screen.findByRole("menu");
 };
 
+// Until the search answers, the list can unmount a row of its first page, and an event
+// on that row is lost.
 const findOption = async (name: string): Promise<HTMLElement> => {
-  fireEvent.change(await screen.findByPlaceholderText(/Search/), {
-    target: { value: name },
-  });
-  return await screen.findByRole("option", { name: new RegExp(name) });
+  await searchList(client, "Search spec devices...", name);
+  return screen.getByRole("option", { name: new RegExp(name) });
 };
 
 describe("Device.Select menu", () => {
@@ -230,7 +231,17 @@ describe("Device.Select menu", () => {
     expect(onLoad).toHaveBeenLastCalledWith(undefined);
   });
 
-  it("should open the menu of a device in the list, and close the list when an item acts", async () => {
+  it("should close the list when an item of its menu acts", async () => {
+    const dev = await createTestDevice(client);
+    await renderSelect(dev.key);
+    fireEvent.click(await findDialogTriggerByText(dev.name));
+    const menu = await openMenu(await findOption(dev.name));
+    // An item that opens a dialog closes the list in any case.
+    fireEvent.click(await within(menu).findByText("Copy"));
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+  });
+
+  it("should delete a device from its menu in the list", async () => {
     const [chosen, other] = await Promise.all([
       createTestDevice(client),
       createTestDevice(client),

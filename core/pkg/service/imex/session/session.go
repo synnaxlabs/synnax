@@ -83,7 +83,7 @@ func ProjectOf(
 	if err != nil {
 		return uuid.Nil(), err
 	}
-	if (!opts.Tree && !group.InProject(resource.Type(typ))) ||
+	if (!opts.Tree && group.ScopeOf(resource.Type(typ)) != resource.TypeProject) ||
 		opts.Parent.Type != resource.TypeProject {
 		return uuid.Nil(), nil
 	}

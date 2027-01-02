@@ -88,10 +88,9 @@ export const HTTP: Server = {
     await session.press("ControlOrMeta+a");
     await session.type("8081");
     await session.hold(300);
-    await session.click(
-      fieldItem(modal, "Health check").getByText("Custom", { exact: true }),
-      { text: true },
-    );
+    await session.click(modal.getByRole("button", { name: /^Health check/ }), {
+      text: true,
+    });
     await session.hold(400);
     await session.click(fieldItem(modal, "Request").locator("input").first());
     await session.type("/health");
@@ -232,7 +231,7 @@ export const connectServerScript =
     { palette = false }: { palette?: boolean } = {},
   ) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    // The serial, TCP, and UDP dialogs save a device untested, so they need no server.
+    // The test of a UDP socket or a CAN bus passes with no device.
     const sim = "server" in server ? await fixtures.simulator(server.server) : null;
     try {
       const { page } = session;

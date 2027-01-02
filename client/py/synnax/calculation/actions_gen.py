@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from synnax import channel as channel_
 from synnax.calculation.types_gen import Calculation
 from x import patch
 
@@ -54,6 +55,14 @@ class SetExpressionPayload(BaseModel):
     expression: str = Field(min_length=1)
 
 
+class FollowUnitPayload(BaseModel):
+    """Takes the numbers of the calculation for the channel to be in the unit that the
+    channel has, in place of the one that units names.
+    """
+
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+
+
 class CreateAction(BaseModel):
     type: Literal["create"] = "create"
     create: CreatePayload
@@ -84,6 +93,11 @@ class SetExpressionAction(BaseModel):
     set_expression: SetExpressionPayload
 
 
+class FollowUnitAction(BaseModel):
+    type: Literal["follow_unit"] = "follow_unit"
+    follow_unit: FollowUnitPayload
+
+
 # Action is a discriminated union for all Calculation mutations.
 Action = Annotated[
     CreateAction
@@ -91,7 +105,8 @@ Action = Annotated[
     | RemoveAction
     | InsertAction
     | MoveAction
-    | SetExpressionAction,
+    | SetExpressionAction
+    | FollowUnitAction,
     Field(discriminator="type"),
 ]
 
@@ -118,3 +133,7 @@ def move(payload: MovePayload) -> MoveAction:
 
 def set_expression(payload: SetExpressionPayload) -> SetExpressionAction:
     return SetExpressionAction(set_expression=payload)
+
+
+def follow_unit(payload: FollowUnitPayload) -> FollowUnitAction:
+    return FollowUnitAction(follow_unit=payload)

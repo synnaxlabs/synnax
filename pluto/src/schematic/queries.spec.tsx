@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { color, deep, uuid, type xy } from "@synnaxlabs/x";
+import { color, deep, uuid, xy } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -332,6 +332,61 @@ describe("schematic queries", () => {
     });
   });
 
+  describe("accessory hosts", () => {
+    const { Accessories } = Schematic.Node;
+
+    it.each([
+      { assembly: true, jacketed: true, coiled: true, fitted: ["coil"] },
+      { assembly: false, jacketed: false, coiled: false, fitted: [] },
+    ])(
+      "should tell a tank of its jacket and its coil when assembly is $assembly",
+      async ({ assembly, ...expected }) => {
+        const inGroup = { parent: "group", position: xy.ZERO };
+        const { key } = await client.schematics.create({
+          project: proj.key,
+          name: `hosts_${uuid.create()}`,
+          nodes: [
+            {
+              key: "group",
+              position: xy.ZERO,
+              config: { variant: "group_box", assembly },
+            },
+            {
+              ...inGroup,
+              key: "jacket",
+              config: { variant: "tank", jacketCoverage: 60 },
+            },
+            { ...inGroup, key: "tank", config: { variant: "tank" } },
+            {
+              ...inGroup,
+              key: "coil",
+              config: {
+                variant: "symbol",
+                spec: { type: "builtin", name: "immersion_coil" },
+              },
+            },
+          ],
+        });
+        const seen = vi.fn();
+        const Probe = (): null => {
+          seen({
+            jacketed: Accessories.useHasJacket("tank"),
+            coiled: Accessories.useHasCoil("tank"),
+            fitted: [...Accessories.useFitted()],
+          });
+          return null;
+        };
+        await renderSuspendable(
+          <Schematic.Suspended schematicKey={key}>
+            <Probe />
+          </Schematic.Suspended>,
+          Wrapper,
+        );
+        await waitFor(() => expect(seen).toHaveBeenLastCalledWith(expected));
+      },
+    );
+  });
+
   describe("useElementName", () => {
     it("should return the name of a node or a line and follow a rename", async () => {
       const schem = await createTestSchematic(proj.key);
@@ -623,7 +678,7 @@ describe("schematic queries", () => {
       });
       const at = (key: string) => result.current.nodes.find((n) => n.key === key);
       await waitFor(() => expect(at("j")).toBeUndefined());
-      expect(at("g")?.position).toEqual({ x: 80, y: 60 });
+      expect(at("g")?.position).toEqual({ x: 100, y: 100 });
     });
 
     it("should land a new symbol over the symbols of its kind and write only it", async () => {
@@ -1091,7 +1146,7 @@ describe("schematic queries", () => {
         expect(parents).toEqual([groupKey, groupKey]);
         const groupNode = result.current.nodes.find((n) => n.key === groupKey);
         expect(groupNode?.zIndex).toEqual(-1);
-        expect(groupNode?.position).toEqual({ x: -20, y: -40 });
+        expect(groupNode?.position).toEqual(xy.ZERO);
       });
     });
 

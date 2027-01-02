@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -298,6 +298,8 @@ describe("actions.Controller", () => {
         prime(docs, "k", { a: 5 });
         const changed = vi.fn();
         docs.subscribe(changed, "k");
+        const edited = vi.fn();
+        controller.onEdit(edited, "k");
         const error = await controller
           .dispatch("k", [set("a", 101)])
           .catch((e: unknown) => e);
@@ -306,6 +308,7 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 5 } });
         expect(controller.hasUndo("k")).toBe(false);
         expect(controller.hasPending("k")).toBe(false);
+        expect(edited).not.toHaveBeenCalled();
         expect(send).not.toHaveBeenCalled();
       });
 
@@ -4595,6 +4598,90 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("onEdit", () => {
+    const setA = (value: number): Action => ({ type: "set", key: "a", value });
+
+    it("should give the actions of a dispatch, once the doc holds them", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const seen: unknown[] = [];
+      controller.onEdit((actions) => seen.push([actions, docs.get("k")]), "k");
+      await controller.dispatch("k", [setA(1)]);
+      expect(seen).toEqual([[[setA(1)], { values: { a: 1 } }]]);
+    });
+
+    it("should give the actions that the preprocess and the encode return", async () => {
+      const { docs, controller } = setupStore({
+        encode: (_, acts) =>
+          acts.map((a) => (a.type === "set" ? { ...a, key: a.key.toLowerCase() } : a)),
+      });
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const preprocess = (_: Doc, acts: Action[]): Action[] => [
+        ...acts,
+        { type: "set", key: "B", value: 2 },
+      ];
+      await controller.dispatch("k", [setA(1)], { preprocess });
+      await controller.dispatch("k", [setA(3)], { preprocess: () => [] });
+      expect(cb.mock.calls).toEqual([[[setA(1), { type: "set", key: "b", value: 2 }]]]);
+    });
+
+    it("should give each add to a transaction, and not its commit", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const tx = controller.transaction("k");
+      tx.add(setA(1));
+      tx.add(setA(2));
+      await tx.commit();
+      expect(cb.mock.calls).toEqual([[[setA(1)]], [[setA(2)]]]);
+    });
+
+    it("should not fire for an undo, a redo, or an unrecorded dispatch", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [setA(1)]);
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      await controller.undo("k");
+      await controller.redo("k");
+      await controller.dispatch("k", [setA(3)], { unrecorded: true });
+      expect(docs.get("k")).toEqual({ values: { a: 3 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for a change from another writer", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      void controller.listener("docs_dispatch", frameZ).onChange([
+        {
+          key: "k",
+          dispatchKey: "remote-1",
+          seq: 1,
+          actions: [{ type: "set", key: "a", value: 4 }],
+        },
+      ]);
+      expect(docs.get("k")).toEqual({ values: { a: 4 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for another doc, or after the destructor", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      prime(docs, "other", { a: 0 });
+      const cb = vi.fn();
+      const off = controller.onEdit(cb, "k");
+      await controller.dispatch("other", [setA(1)]);
+      off();
+      await controller.dispatch("k", [setA(1)]);
+      expect(cb).not.toHaveBeenCalled();
+    });
+  });
+
   describe("listener", () => {
     it("applies broadcast frames from the channel to the controller", () => {
       const { docs, controller } = setupStore();
@@ -5045,6 +5132,72 @@ describe("actions.Controller", () => {
           await receive(1, many(1));
           expect(errors.map(({ message }) => message)).toEqual(["not prepared"]);
           expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+        });
+
+        it("runs only for the docs with a large frame in a batch", async () => {
+          const { docs, controller, listener } = setup();
+          prime(docs, "k", { a: 0 });
+          prime(docs, "other", { a: 0 });
+          const seen: unknown[] = [];
+          for (const key of ["k", "other"])
+            controller.onPrepare(async (next) => {
+              seen.push([key, next]);
+              await Promise.resolve();
+            }, key);
+          await listener.onChange([
+            { key: "other", dispatchKey: "r-1", seq: 1, actions: [set("a", 1)] },
+            { key: "k", dispatchKey: "r-2", seq: 2, actions: many(1) },
+            { key: "k", dispatchKey: "r-3", seq: 3, actions: [set("a", 2)] },
+          ]);
+          expect(seen).toEqual([["k", { values: { a: 2, ...values(1) } }]]);
+          expect(docs.get("k")).toBe((seen as [string, unknown][])[0][1]);
+          expect(docs.get("other")).toEqual({ values: { a: 1 } });
+        });
+
+        it("does not run while this client has an unconfirmed edit", async () => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, receive } = setup({ send });
+          prime(docs, "k", { a: 0 });
+          const handler = vi.fn(async () => await Promise.resolve());
+          controller.onPrepare(handler, "k");
+          const dispatched = controller.dispatch("k", [set("a", 5)]);
+          await receive(1, many(1));
+          expect(docs.get("k")).toEqual({ values: { ...values(1), a: 5 } });
+          expect(handler).not.toHaveBeenCalled();
+          calls[0].resolve();
+          await dispatched;
+          await receive(2, [set("a", 5)], calls[0].dispatchKey);
+          await receive(3, many(2));
+          expect(handler).toHaveBeenCalledOnce();
+        });
+
+        it("does not run for the echo of a large edit of this client", async () => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, receive } = setup({ send });
+          prime(docs, "k", { a: 0 });
+          const handler = vi.fn(async () => await Promise.resolve());
+          controller.onPrepare(handler, "k");
+          const dispatched = controller.dispatch("k", many(1));
+          calls[0].resolve();
+          await dispatched;
+          await receive(1, many(1), calls[0].dispatchKey);
+          expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+          expect(handler).not.toHaveBeenCalled();
+        });
+
+        it("does not run for an echo that comes after its edit settled", async () => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, epochs, receive } = setup({ send });
+          prime(docs, "k", { a: 0 });
+          const handler = vi.fn(async () => await Promise.resolve());
+          controller.onPrepare(handler, "k");
+          const dispatched = controller.dispatch("k", many(1));
+          epochs.notify(2);
+          calls[0].resolve();
+          await dispatched;
+          expect(controller.hasPending("k")).toBe(false);
+          await receive(1, many(1), calls[0].dispatchKey);
+          expect(handler).not.toHaveBeenCalled();
         });
 
         it("does not run for a small frame, for another doc, or once removed", async () => {

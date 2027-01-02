@@ -18,6 +18,14 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
+// The first load transforms every module, which can take longer than the time limit of
+// a test. Later loads reuse the transforms, also after a module reset.
+await Promise.all([
+  import("@synnaxlabs/pluto/ether"),
+  import("@/platform/vis"),
+  import("@/testutil"),
+]);
+
 // The handoff is chosen once at load, so each run needs fresh modules.
 const renderCanvas = async (
   engine: "web" | "tauri",

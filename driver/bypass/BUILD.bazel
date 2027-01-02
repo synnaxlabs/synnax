@@ -50,6 +50,7 @@ cc_test(
         "//driver/bypass",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "//x/cpp/unit",
         "@googletest//:gtest_main",
     ],
 )

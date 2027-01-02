@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -152,6 +152,12 @@ const createTreeNodes = <N extends BrowserNode>(
     leaf ? { key } : { key, children: createTreeNodes(children?.get(key) ?? []) },
   );
 
+const collectKeys = (nodes: Tree.Node[] | undefined, keys: Set<string>): void =>
+  nodes?.forEach(({ key, children }) => {
+    keys.add(key);
+    collectKeys(children, keys);
+  });
+
 export interface BrowserProps<N extends BrowserNode> {
   /** Loads the nodes under parent, or the first ones without it. */
   browse: (client: Client, parent?: N) => Promise<BrowseResult<N>>;
@@ -201,8 +207,11 @@ export const Browser = <N extends BrowserNode>({
   const [failure, setFailure] = useState<status.Status | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
-  // The nodes that came with their children, so opening one loads nothing.
+  // The nodes whose children loaded. Opening one again loads nothing, since a new load
+  // would drop the nodes under its children while they stay open.
   const loadedRef = useRef<ReadonlySet<string>>(new Set());
+  // The nodes whose children are loading, so opening one again does not load twice.
+  const pendingRef = useRef(new Set<string>());
   // Counts the refreshes, so a reply to a browse from before the last one is dropped.
   const refreshesRef = useRef(0);
   const client = Synnax.use();
@@ -212,6 +221,11 @@ export const Browser = <N extends BrowserNode>({
     if (client == null) return;
     const refreshes = refreshesRef.current;
     if (parent == null) setFailure(null);
+    const pending = pendingRef.current;
+    if (parent != null) {
+      if (pending.has(parent.key)) return;
+      pending.add(parent.key);
+    }
     handleError(async () => {
       let result: BrowseResult<N> | null = null;
       let error: status.Status | null = null;
@@ -220,6 +234,7 @@ export const Browser = <N extends BrowserNode>({
       } catch (e) {
         error = status.fromException(e, failureMessage);
       }
+      if (parent != null) pending.delete(parent.key);
       if (refreshes !== refreshesRef.current) return;
       // A failed child marks its node and leaves the rest of the tree alone.
       if (parent != null)
@@ -243,16 +258,55 @@ export const Browser = <N extends BrowserNode>({
           message: `Some ${noun}s are missing`,
           description: result.warning,
         });
-      store.setItem(result.nodes);
-      if (result.children != null)
-        for (const nodes of result.children.values()) store.setItem(nodes);
-      const additions = createTreeNodes(result.nodes, result.children);
+      let additions = createTreeNodes(result.nodes, result.children);
       if (parent == null) {
+        store.setItem(result.nodes);
+        if (result.children != null)
+          for (const nodes of result.children.values()) store.setItem(nodes);
         loadedRef.current = new Set(result.children?.keys());
         setLoading(false);
         setTreeNodes(additions);
         return;
       }
+      // Only a node with a warning loads again. A child that is already there keeps
+      // what is under it, since the user can have it open. A warning leaves the
+      // parent unloaded, so opening it again tries the missing children again.
+      const previous = new Map(
+        Tree.findNode({ tree: treeNodesRef.current, key: parent.key })?.children?.map(
+          (child) => [child.key, child],
+        ),
+      );
+      const kept = new Set<string>();
+      const replaced = new Set<string>();
+      additions = additions.map((node) => {
+        const old = previous.get(node.key);
+        if (old == null) return node;
+        const loaded =
+          loadedRef.current.has(old.key) || (old.children?.length ?? 0) > 0;
+        if (node.children != null && old.children != null && loaded) {
+          kept.add(node.key);
+          return { ...node, children: old.children };
+        }
+        collectKeys([old], replaced);
+        return node;
+      });
+      // A kept child keeps its mark, and the entries under it stay in step with the
+      // tree.
+      store.setItem(
+        result.nodes.map((node) =>
+          kept.has(node.key)
+            ? { ...node, error: store.getItem(node.key)?.error }
+            : node,
+        ),
+      );
+      if (result.children != null)
+        for (const [key, nodes] of result.children)
+          if (!kept.has(key)) store.setItem(nodes);
+      loadedRef.current = new Set([
+        ...[...loadedRef.current].filter((key) => !replaced.has(key)),
+        ...(result.warning == null ? [parent.key] : []),
+        ...[...(result.children?.keys() ?? [])].filter((key) => !kept.has(key)),
+      ]);
       // A new load of a node above can drop the parent before its children load.
       const tree = Tree.setNode({
         tree: treeNodesRef.current,
@@ -275,6 +329,7 @@ export const Browser = <N extends BrowserNode>({
   const { shape, clearExpanded, selected, expanded } = treeProps;
   const refresh = () => {
     refreshesRef.current++;
+    pendingRef.current = new Set();
     setLoading(true);
     load();
     clearExpanded();

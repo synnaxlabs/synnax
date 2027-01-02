@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,7 +74,9 @@ export abstract class Retriever<
   /**
    * Calls handler with the record that a large edit from another client makes, before
    * the cache holds it. A view can then do its slow reads of the record ahead of the
-   * change. Small edits do not call it. Returns a destructor that unsubscribes.
+   * change. Small edits do not call it, and neither does an edit that arrives while
+   * this client has an unconfirmed edit of the record. Returns a destructor that
+   * unsubscribes.
    * @internal
    */
   onPrepare(handler: PrepareHandler<V>, key: K): destructor.Destructor {
@@ -92,11 +94,22 @@ export abstract class Retriever<
   }
 
   /**
-   * Subscribes to changes in the undo and redo stacks of the record. Returns a
-   * destructor that unsubscribes.
+   * Subscribes to changes in the undo and redo stacks of the record. The callback runs
+   * before the cached record changes. Returns a destructor that unsubscribes.
    */
   onUndoStateChange(callback: () => void, key?: K): destructor.Destructor {
     return this.dispatcher.onUndoStateChange(callback, key);
+  }
+
+  /**
+   * Subscribes to the edits that this client makes to the record: a dispatch, or an add
+   * to a transaction. The callback gets the actions that the edit applied, once the
+   * cached record holds them. An undo, a redo, an unrecorded or refused dispatch, and a
+   * change from another writer are not edits. Returns a destructor that unsubscribes.
+   * @internal
+   */
+  onEdit(callback: (actions: A[]) => void, key: K): destructor.Destructor {
+    return this.dispatcher.onEdit(callback, key);
   }
 
   /**
