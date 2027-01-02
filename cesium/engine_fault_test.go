@@ -68,11 +68,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				handled.Unlock()
 			}),
 		))
-		var runCtx context.Context
-		runCtx, cancel = context.WithCancel(context.Background())
-		DeferCleanup(cancel)
-		ran = make(chan error, 1)
-		go func() { ran <- db.Run(runCtx) }()
+		cancel, ran = runDB(db)
 	}
 	// shut stops Run and closes the DB, and returns the errors of both.
 	shut := func(ctx context.Context) error {
