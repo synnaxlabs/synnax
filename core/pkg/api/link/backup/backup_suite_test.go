@@ -10,6 +10,7 @@
 package backup_test
 
 import (
+	"context"
 	"path"
 	"testing"
 	"uuid"
@@ -18,10 +19,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	apicore "github.com/synnaxlabs/synnax/pkg/api/core"
 	apibackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -44,7 +48,9 @@ var (
 	svc    *service.Layer
 	stored *storage.Layer
 	apiSvc *apibackup.Service
-	logs   *observer.ObservedLogs
+	// coreSvc makes the backups of this Core itself.
+	coreSvc *apicore.Service
+	logs    *observer.ObservedLogs
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -62,6 +68,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Backup: svc.LinkBackup,
 		RBAC:   svc.RBAC,
 	}))
+	coreSvc = MustSucceed(apicore.NewService(apicore.ServiceConfig{
+		DB: db, Core: svc.Core, RBAC: svc.RBAC,
+	}))
 })
 
 // keep stores a file with the given name and data as a backup of key.
@@ -71,6 +80,24 @@ func keep(key uuid.UUID, name, data string) {
 		stored.Folder(path.Join("linked-backups", key.String())),
 	)
 	Expect(xfs.WriteFile(folder, name, []byte(data))).To(Succeed())
+}
+
+// createWithRole creates a user that holds the built-in role with the given name.
+func createWithRole(ctx context.Context, name string) user.User {
+	GinkgoHelper()
+	var r role.Role
+	Expect(svc.RBAC.Role.NewRetrieve().
+		Where(role.MatchNames(name)).
+		Entry(&r).
+		Exec(ctx, db)).To(Succeed())
+	var u user.User
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		u, err = svc.User.NewWriter(tx).Create(ctx, user.User{
+			Name: "user-" + uuid.New().String(), Role: r.Key,
+		})
+		return err
+	})).To(Succeed())
+	return u
 }
 
 // kept returns the number of backups that this Core keeps of key.

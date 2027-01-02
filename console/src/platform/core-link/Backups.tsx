@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, DisconnectedError, type link } from "@synnaxlabs/client";
+import { DisconnectedError, link } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -136,8 +136,8 @@ const BackupsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const client = Synnax.use();
   const { getItem } = List.useUtilContext<string, Line>();
   const lines = getItem?.(keys) ?? [];
-  const canSave = Access.useCreateGranted(core.BACKUP_RESOURCE_ID);
-  const canDelete = Access.useDeleteGranted(core.BACKUP_RESOURCE_ID);
+  const canSave = Access.useCreateGranted(link.backup.RESOURCE_ID);
+  const canDelete = Access.useDeleteGranted(link.backup.RESOURCE_ID);
   const download = Runtime.useDownload();
   const handleError = Status.useErrorHandler();
   const refresh = useRefreshAll();

@@ -35,6 +35,11 @@ import (
 	"go.uber.org/zap"
 )
 
+// ResourceKey is the key of the built-in resource that access control checks for the
+// backups that this Core keeps of linked Cores. It is not the key for the backups of
+// this Core itself: a right to back up this Core opens no backup of another.
+const ResourceKey = "link_backup"
+
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {
 	// DB is the database that holds the links.

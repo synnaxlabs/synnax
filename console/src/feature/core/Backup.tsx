@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, DisconnectedError } from "@synnaxlabs/client";
+import { core, DisconnectedError, link } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -68,4 +68,4 @@ const OpenLinkedBackups = (): ReactElement | null => {
 
 /** Leads to the backups of linked Cores. Shows nothing while this Core has none. */
 export const LinkedBackups = (): ReactElement | null =>
-  Access.useRetrieveGranted(core.BACKUP_RESOURCE_ID) ? <OpenLinkedBackups /> : null;
+  Access.useRetrieveGranted(link.backup.RESOURCE_ID) ? <OpenLinkedBackups /> : null;

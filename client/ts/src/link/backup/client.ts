@@ -12,6 +12,13 @@ import { array } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type Backup, backupZ, type Key, keyZ } from "@/link/backup/types.gen";
+import type { resource } from "@/resource";
+
+/**
+ * The right to each backup that the Core keeps of a linked Core: retrieve to list them,
+ * create to download one, and delete to delete one.
+ */
+export const RESOURCE_ID: resource.ID = { type: "builtin", key: "link_backup" };
 
 const RETRIEVE_ENDPOINT = "/link/backup/retrieve";
 const DOWNLOAD_ENDPOINT = "/link/backup/download";

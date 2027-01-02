@@ -36,7 +36,7 @@ var _ = Describe("Service", func() {
 		secondFile = "1700003600_0.63.0_Core A.tar"
 	)
 	var (
-		backups = resource.ID{Type: resource.TypeBuiltin, Key: "backup"}
+		backups = resource.ID{Type: resource.TypeBuiltin, Key: "link_backup"}
 		u       user.User
 		first   backup.Key
 		second  backup.Key
@@ -168,6 +168,50 @@ var _ = Describe("Service", func() {
 			})).Error().To(Denied(u, access.ActionDelete, backups))
 			Expect(kept(first.Core)).To(Equal(2))
 		})
+	})
+
+	DescribeTable("Should give a role with backups this Core, and no other",
+		func(ctx SpecContext, name string) {
+			caller := AuthedCtx(ctx, createWithRole(ctx, name))
+			MustSucceed(coreSvc.Backup(caller, struct{}{}))
+			Expect(apiSvc.Download(caller, first)).Error().
+				To(MatchError(access.ErrDenied))
+			Expect(apiSvc.Delete(caller, apibackup.DeleteRequest{
+				Backups: []backup.Key{first},
+			})).Error().To(MatchError(access.ErrDenied))
+			Expect(kept(first.Core)).To(Equal(2))
+		},
+		Entry("when it only views", "Viewer with backups"),
+		Entry("when it manages", "Managing Core with backups"),
+	)
+
+	DescribeTable("Should refuse a download and a delete to each role but Owner",
+		func(ctx SpecContext, name string) {
+			caller := AuthedCtx(ctx, createWithRole(ctx, name))
+			Expect(apiSvc.Download(caller, first)).Error().
+				To(MatchError(access.ErrDenied))
+			Expect(apiSvc.Delete(caller, apibackup.DeleteRequest{
+				Backups: []backup.Key{first},
+			})).Error().To(MatchError(access.ErrDenied))
+			Expect(coreSvc.Backup(caller, struct{}{})).Error().
+				To(MatchError(access.ErrDenied))
+		},
+		Entry("Viewer", "Viewer"),
+		Entry("Operator", "Operator"),
+		Entry("Driver", "Driver"),
+		Entry("Engineer", "Engineer"),
+	)
+
+	It("Should let an Owner do all", func(ctx SpecContext) {
+		caller := AuthedCtx(ctx, createWithRole(ctx, "Owner"))
+		MustSucceed(coreSvc.Backup(caller, struct{}{}))
+		Expect(MustSucceed(apiSvc.Retrieve(caller, struct{}{})).Backups).
+			To(ContainElement(HaveField("Key", first)))
+		MustSucceed(apiSvc.Download(caller, first))
+		MustSucceed(apiSvc.Delete(caller, apibackup.DeleteRequest{
+			Backups: []backup.Key{first},
+		}))
+		Expect(kept(first.Core)).To(Equal(1))
 	})
 })
 

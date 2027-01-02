@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, type link, user } from "@synnaxlabs/client";
+import { link, user } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -97,7 +97,7 @@ const Delete = ({
   const canDeleteUser = Access.useDeleteGranted(
     scope?.user == null ? [] : user.resourceID(scope.user.key),
   );
-  const canDeleteBackups = Access.useDeleteGranted(core.BACKUP_RESOURCE_ID);
+  const canDeleteBackups = Access.useDeleteGranted(link.backup.RESOURCE_ID);
   const isBusy = removing === "loading";
   Modals.useBusy(isBusy);
   const deletesUser =
