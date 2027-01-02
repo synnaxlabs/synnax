@@ -14,10 +14,11 @@ import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { strings } from "@synnaxlabs/x";
+import { errors, strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
+import { useBusy } from "@/platform/modals/Modal";
 import type { Session } from "@/session";
 
 /** An action offered in place of a name, such as an import from a file. */
@@ -34,12 +35,17 @@ export interface RenameParams {
   allowEmpty?: boolean;
   initialValue?: string;
   label?: string;
+  /** Says what the value does, in one line under the field. */
+  description?: string;
   title?: string;
   icon?: Icon.ReactElement;
   alternative?: RenameAlternative;
   /** Returns why the prompt cannot save a name, or undefined when it can. The prompt
    * shows the reason and stays open. */
   validate?: (name: string) => string | undefined;
+  /** Saves the name before the prompt closes. The prompt shows the message of an error
+   * and stays open. */
+  save?: (name: string) => Promise<void>;
 }
 
 const Rename = ({
@@ -50,18 +56,35 @@ const Rename = ({
   initialValue = "",
   icon,
   alternative,
+  description,
   validate,
+  save,
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
   const trimmed = strings.trimSpace(name);
   const blank = trimmed === "";
+  const [saving, setSaving] = useState(false);
+  useBusy(saving);
+  const handleSave = async (save: (value: string) => Promise<void>) => {
+    setSaving(true);
+    let reason: string | undefined;
+    try {
+      await save(trimmed);
+    } catch (e) {
+      reason = errors.fromUnknown(e).message;
+    }
+    setSaving(false);
+    if (reason == null) close(trimmed);
+    else setError(reason);
+  };
   const handleClick = () => {
     if (!blank) {
       const reason = validate?.(trimmed);
-      if (reason == null) return close(trimmed);
-      return setError(reason);
+      if (reason != null) return setError(reason);
+      if (save == null) return close(trimmed);
+      return void handleSave(save);
     }
     if (allowEmpty) return close();
     setError(`${label} is required`);
@@ -73,7 +96,7 @@ const Rename = ({
         <Input.Item
           label={label}
           required={!allowEmpty}
-          helpText={error}
+          helpText={error ?? description}
           status={error != null ? "error" : "success"}
           padHelpText
         >
@@ -109,7 +132,7 @@ const Rename = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             status="success"
-            disabled={!allowEmpty && blank}
+            disabled={saving || (!allowEmpty && blank)}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}

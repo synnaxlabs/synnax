@@ -69,15 +69,17 @@ type ProgramChange struct {
 	Line uint32 `json:"line" msgpack:"line"`
 	// Message is what changes, such as that 50psi is 3.44738 bar.
 	Message string `json:"message" msgpack:"message"`
-	// Refused is true when the program does not compile with the change, or when the
-	// Core refuses the change because of the program.
+	// Refused is true when the program does not compile with the change.
 	Refused bool `json:"refused" msgpack:"refused"`
+	// Blocking is true when the Core refuses the change because of the program.
+	Blocking bool `json:"blocking" msgpack:"blocking"`
 }
 
-// AffectedProgram is a record whose program takes other numbers, loses samples, or does
-// not compile, after a change of a channel.
+// AffectedProgram is a record that takes other numbers, loses samples or commands, or
+// does not compile, after a change of a channel.
 type AffectedProgram struct {
-	// Record is the Arc, or the channel that the calculation writes.
+	// Record is the Arc, the channel that the calculation writes, or the task that
+	// sends out commands.
 	Record resource.ID `json:"record" msgpack:"record"`
 	// Name is the name of the record.
 	Name string `json:"name" msgpack:"name"`

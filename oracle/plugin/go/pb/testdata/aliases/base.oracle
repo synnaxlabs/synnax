@@ -1,0 +1,46 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/base"
+@pb
+
+Key = uuid
+
+Data = record
+
+Small = uint8
+
+Port Small
+
+Size enum {
+    small = "small"
+    large = "large"
+}
+
+Labeled struct {
+    label string
+}
+
+Valve struct extends Labeled {
+    open bool
+}
+
+Credentials struct {
+    username string
+}
+
+Code uint32
+
+Member struct {
+    key string
+}
+
+Edge union on variant {
+    pipe Labeled
+}

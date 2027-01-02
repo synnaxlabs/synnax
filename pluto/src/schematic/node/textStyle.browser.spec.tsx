@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,10 +25,8 @@ import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 import type { text as aetherText } from "@/text/aether";
 import { pickStyle } from "@/text/testutil";
 import type { Properties } from "@/vis/properties";
-import { scale } from "@/vis/scale/aether";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value as aetherValue } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -36,16 +34,11 @@ const client = createTestClient();
 const looks = new Map<string, aetherText.Look>();
 
 const REGISTRY = {
-  ...stalenessTest.createRegistry(aetherValue.Value.TYPE, aetherValue.Value.z, (s) =>
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) =>
     looks.set("value", s.look),
   ),
-  ...stalenessTest.createRegistry(
-    stringValue.StringValue.TYPE,
-    stringValue.StringValue.z,
-    (s) => looks.set("string value", s.look),
-  ),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) =>
-    looks.set("scale", s.look),
+  ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z, (s) =>
+    looks.set("string value", s.look),
   ),
 };
 
@@ -88,6 +81,7 @@ const LABEL = { text: SHOWN };
 
 const root = deep.path<schematic.NodeConfig>();
 const labeled = deep.path<schematic.TankNodeConfig>();
+const styled = deep.path<schematic.TextBoxNodeConfig>();
 
 const ENTRIES: Array<[string, Entry]> = [
   [
@@ -105,7 +99,7 @@ const ENTRIES: Array<[string, Entry]> = [
     {
       config: Node.createConfig({ variant: "text_box", value: SHOWN }),
       field: "Style",
-      path: labeled.textStyle,
+      path: styled.textStyle,
       drawn: inPage,
     },
   ],
@@ -124,28 +118,8 @@ const ENTRIES: Array<[string, Entry]> = [
       config: Node.createConfig({ variant: "readout" }),
       tab: "style",
       field: "Style",
-      path: labeled.textStyle,
+      path: styled.textStyle,
       drawn: onCanvas("value"),
-    },
-  ],
-  [
-    "the numbers of a scale",
-    {
-      config: Node.createConfig({ variant: "scale" }),
-      tab: "style",
-      field: "Text style",
-      path: labeled.textStyle,
-      drawn: onCanvas("scale"),
-    },
-  ],
-  [
-    "the numbers of the scale in a tank",
-    {
-      config: Node.createConfig({ variant: "tank", channel: 1, scaleVisible: true }),
-      tab: "fill",
-      field: "Text style",
-      path: labeled.textStyle,
-      drawn: onCanvas("scale"),
     },
   ],
 ];

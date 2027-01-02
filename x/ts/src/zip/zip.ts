@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Zip, ZipPassThrough } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 
 import { errors } from "@/errors";
 
@@ -19,18 +19,30 @@ export interface Source {
   read: () => Promise<Uint8Array<ArrayBuffer> | Blob>;
 }
 
+/** Options for {@link create}. */
+export interface CreateOptions {
+  /** Whether to compress each file. */
+  compressed?: boolean;
+}
+
+// The first time that a zip can hold. It is a local time, since fflate writes one.
+const MODIFIED = new Date(1980, 0, 1);
+
 const toBytes = async (
   data: Uint8Array<ArrayBuffer> | Blob,
 ): Promise<Uint8Array<ArrayBuffer>> =>
-  data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+  ArrayBuffer.isView(data) ? data : new Uint8Array(await data.arrayBuffer());
 
 /**
  * Zips the source files into a byte stream. Files are read one at a time into a
  * streaming zip, so peak memory holds one file's bytes beside the chunks the consumer
- * has not drained. Entries are stored uncompressed. A source whose read fails errors
- * the stream.
+ * has not drained. A source whose read fails errors the stream. No entry holds the time
+ * of the call, so equal files in the same order give equal bytes.
  */
-export const create = (files: Source[]): ReadableStream<Uint8Array> =>
+export const create = (
+  files: Source[],
+  { compressed = false }: CreateOptions = {},
+): ReadableStream<Uint8Array> =>
   new ReadableStream({
     start(controller) {
       const zip = new Zip((err, chunk, final) => {
@@ -40,7 +52,10 @@ export const create = (files: Source[]): ReadableStream<Uint8Array> =>
       });
       const write = async (): Promise<void> => {
         for (const file of files) {
-          const entry = new ZipPassThrough(file.path);
+          const entry = compressed
+            ? new ZipDeflate(file.path)
+            : new ZipPassThrough(file.path);
+          entry.mtime = MODIFIED;
           zip.add(entry);
           entry.push(await toBytes(await file.read()), true);
         }

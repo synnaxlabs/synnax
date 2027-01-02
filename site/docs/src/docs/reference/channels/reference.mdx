@@ -298,12 +298,28 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.Item
   message={
+    "Change the unit in the scale or the input of each task that sets it, then deploy the task: <tasks>."
+  }
+>
+  <Problem.Cause>
+    Each deploy of a task in the message sets the unit of the channel, so the next one
+    would undo your change.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the unit in the [scale or the input](/reference/hardware/scales#units), then
+    deploy the task. If the old unit was wrong, pick **It was always** when the Console
+    asks.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
     "Stop each running task that writes the channel, change the unit, and start it again: <tasks>."
   }
 >
   <Problem.Cause>
-    A running task sends its samples in the unit that the channel had when the task
-    started.
+    A running task that does not say the unit of its values, such as a Modbus read with
+    no scale, sends its samples in the unit that the channel had when the task started.
   </Problem.Cause>
   <Problem.Fix>
     Stop each task in the message, change the unit, and start the tasks again. A
@@ -314,12 +330,14 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.Item
   message={
-    "Remove the channel from each task that sends it out, since the task would send the numbers of the new unit: <tasks>."
+    "Remove the channel from each task that sends it out, since the task cannot use the new unit: <tasks>."
   }
 >
   <Problem.Cause>
-    A write task sends the numbers of the channel to a device. After the change, the
-    device would get bar where it takes psi.
+    A write task that does not say the unit of its output, such as a Modbus write, sends
+    the numbers of the channel as they are. After the change, the device would get bar
+    where it takes psi. The message also names a task whose output takes a unit that the
+    new one does not convert to, such as an output in V when you give the channel psi.
   </Problem.Cause>
   <Problem.Fix>
     Remove the channel from each task in the message, or create a channel in the new

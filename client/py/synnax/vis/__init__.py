@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -8,9 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.vis.types_gen import (
+    BoundedTelemConfig,
     ButtonConfig,
     ButtonMode,
     CommandConfig,
+    GaugeConfig,
     NumericTelemConfig,
     ReadoutConfig,
     SelectConfig,
@@ -20,9 +22,11 @@ from synnax.vis.types_gen import (
 )
 
 __all__ = [
+    "BoundedTelemConfig",
     "ButtonConfig",
     "ButtonMode",
     "CommandConfig",
+    "GaugeConfig",
     "NumericTelemConfig",
     "ReadoutConfig",
     "SelectConfig",

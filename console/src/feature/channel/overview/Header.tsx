@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,12 +117,9 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
       status={draft?.message != null ? "error" : "success"}
     >
       <Channel.DescriptionInput
-        variant="text"
-        placeholder="Add a description"
         value={draft?.text ?? stored}
         onChange={handleChange}
         onlyChangeOnBlur
-        className={CSS.BE("channel-overview", "description")}
       />
     </Input.Item>
   );

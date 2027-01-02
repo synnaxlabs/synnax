@@ -331,7 +331,7 @@ var _ = Describe("Units of channels", func() {
 		func(ctx SpecContext, raw string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
 			if diag != nil {
-				Expect(*diag).To(BeEmpty())
+				Expect(diag).To(HaveNoDiagnostics())
 			}
 		},
 		Entry("a literal in the unit of the channel", "p_psi > 50psi -> out_bool"),
@@ -374,7 +374,7 @@ var _ = Describe("Units of channels", func() {
 	DescribeTable("Should not warn about a factor that",
 		func(ctx SpecContext, raw string) {
 			if diag := diagnose(ctx, raw); diag != nil {
-				Expect(*diag).To(BeEmpty())
+				Expect(diag).To(HaveNoDiagnostics())
 			}
 		},
 		Entry("is not the one between the units", "p_psi * 2.0 -> p_bar"),

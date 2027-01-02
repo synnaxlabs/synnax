@@ -13,10 +13,11 @@ import { type channel, channel as clientChannel, impact } from "@synnaxlabs/clie
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel } from "@synnaxlabs/pluto";
-import { type deep, type optional, primitive, strings } from "@synnaxlabs/x";
+import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
+import { type deep, type optional, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { usePlannedChannelName } from "@/platform/task/channelSlots";
@@ -41,8 +42,8 @@ export interface ChannelNameProps extends optional.Optional<
   /** Holds the key of the channel. The Core names a new channel by its path. */
   path: deep.Target<channel.Key>;
   /**
-   * Holds the name that the user gives the channel, shown until the channel resolves.
-   * Without it, or while it is empty, the name is the one that the Core plans.
+   * Holds the name that the user gives the channel, with its folder, shown until the
+   * channel resolves. Without a name in it, the name is the one that the Core plans.
    */
   namePath?: deep.Target<string | undefined>;
   /** Leads the name. A new or missing channel shows its state icon in its place. */
@@ -95,19 +96,38 @@ interface TypedProps extends Omit<NameProps, "name" | "onRename"> {
   unnamed: string;
 }
 
-/** The name that the form carries, or else the planned one. A rename stores it. */
+/**
+ * The name that the form carries, or else the planned one, then the folder. A rename
+ * keeps the folder, unless the new name has its own.
+ */
 const Typed = ({ namePath, planned, unnamed, ...rest }: TypedProps) => {
   // Use optional values here because for some reason, the namePath is not always
   // populated.
   const field = Form.useField(namePath, { optional: true });
-  const name = primitive.isNonZero(field?.value) ? field.value : planned;
+  const { folder, name: typed } = Channel.splitPath(field?.value ?? "");
+  const name =
+    typed === "" && planned != null ? Channel.splitPath(planned).name : typed;
+  const handleRename = (next: string): void =>
+    field?.onChange(next.includes(Channel.SEPARATOR) ? next : folder + next);
   return (
-    <Name
-      {...rest}
-      {...(name == null && UNNAMED)}
-      name={name ?? unnamed}
-      onRename={field?.onChange}
-    />
+    <>
+      <Name
+        {...rest}
+        {...(name === "" && UNNAMED)}
+        name={name === "" ? unnamed : name}
+        onRename={field == null ? undefined : handleRename}
+      />
+      {folder !== "" && (
+        <Text.Text
+          level="small"
+          color={9}
+          overflow="fade"
+          className={CSS.BE("task", "channel-folder")}
+        >
+          {folder.slice(0, -1)}
+        </Text.Text>
+      )}
+    </>
   );
 };
 
@@ -146,7 +166,7 @@ const Resolved = ({
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
   const plan = Impact.useDialog();
-  const result = Channel.useResultName({ key: channel });
+  const result = PChannel.useResultName({ key: channel });
   if (result.variant === "success") {
     const names = [result.data];
     const handleRename = canRename

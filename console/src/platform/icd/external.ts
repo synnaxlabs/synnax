@@ -23,6 +23,7 @@ export * from "@/platform/icd/inferred";
 export * from "@/platform/icd/LastPayload";
 export * from "@/platform/icd/Match";
 export * from "@/platform/icd/MessageFormatField";
+export type { Move } from "@/platform/icd/MoveToFolder";
 export * from "@/platform/icd/number";
 export * from "@/platform/icd/OpenInEditor";
 export * from "@/platform/icd/OpenValues";
