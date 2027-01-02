@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -400,10 +400,14 @@ var _ = Describe("ReadPull", func() {
 
 	Describe("The branch", func() {
 		DescribeTable("Should refuse a commit that it does not hold",
-			func(ctx SpecContext, other func(context.Context, git.Hash) git.Hash) {
-				e.follow(ctx, "")
-				head := e.push(ctx, "main", "", tree(nil))
-				Expect(pull(ctx, unit.Pull{Commit: other(ctx, head)})).Error().To(
+			func(
+				ctx SpecContext,
+				other func(context.Context, testutil.Repository) git.Hash,
+			) {
+				repository := testutil.NewRepository()
+				repository.Commit(tree(nil))
+				e.connect(ctx, repository, "")
+				Expect(pull(ctx, unit.Pull{Commit: other(ctx, repository)})).Error().To(
 					SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(`is not on the branch "main"`)),
@@ -411,19 +415,63 @@ var _ = Describe("ReadPull", func() {
 					),
 				)
 			},
-			Entry("on another branch", func(ctx context.Context, _ git.Hash) git.Hash {
+			Entry("in the Core", func(
+				ctx context.Context, _ testutil.Repository,
+			) git.Hash {
 				return e.push(ctx, "stand_3", "", tree(files{channels: "1"}))
 			}),
 			Entry("on a branch from its head", func(
-				ctx context.Context, head git.Hash,
+				_ context.Context, r testutil.Repository,
 			) git.Hash {
-				Expect(e.push(ctx, "stand_3", "", tree(nil))).To(Equal(head))
-				return e.push(ctx, "stand_3", head, tree(files{channels: "1"}))
+				other := r.CommitLost(files{channels: "1"})
+				r.Git(nil, "branch", "stand_3", other)
+				return other
 			}),
-			Entry("on no branch", func(context.Context, git.Hash) git.Hash {
+			Entry("on no branch", func(context.Context, testutil.Repository) git.Hash {
 				return "2175161a62710248f09740f07840553b47c89acf"
 			}),
 		)
+
+		It("Should fetch a commit that came after the last fetch", func(
+			ctx SpecContext,
+		) {
+			repository := testutil.NewRepository()
+			repository.Commit(tree(nil))
+			e.connect(ctx, repository, "")
+			MustSucceed(pull(ctx, unit.Pull{}))
+			later := repository.Commit(files{channels: "1"})
+			repository.Commit(files{channels: "2"})
+			Expect(pull(ctx, unit.Pull{Commit: later})).To(SatisfyAll(
+				HaveField("Commit", later),
+				HaveField("Files", tree(files{channels: "1"})),
+			))
+		})
+
+		It("Should fetch when the branch got a commit that the Core holds", func(
+			ctx SpecContext,
+		) {
+			p := create(ctx, "Rig")
+			repository := testutil.NewRepository()
+			repository.GiveAnyCommit()
+			repository.Commit(tree(files{rig + "/project.json": named("Rig")}))
+			later := repository.CommitLost(files{rig + "/a.json": "1"})
+			e.connect(ctx, repository, "")
+			e.apply(ctx, p, later, rig)
+			Expect(pull(ctx, unit.Pull{Project: p})).To(HaveField("Base", new(later)))
+			repository.Git(nil, "update-ref", "HEAD", later)
+			Expect(pull(ctx, unit.Pull{Project: p, Commit: later})).
+				To(HaveField("Commit", later))
+		})
+
+		It("Should fail when the host refuses a commit that the Core lacks", func(
+			ctx SpecContext,
+		) {
+			e.follow(ctx, "")
+			e.push(ctx, "main", "", tree(nil))
+			Expect(pull(ctx, unit.Pull{
+				Commit: "2175161a62710248f09740f07840553b47c89acf",
+			})).Error().To(MatchError(ContainSubstring("127.0.0.1:9")))
+		})
 
 		It("Should not go back past the last commit of the unit", func(
 			ctx SpecContext,

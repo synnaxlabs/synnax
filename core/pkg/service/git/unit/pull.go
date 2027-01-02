@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,8 +56,9 @@ type Pulled struct {
 
 // ReadPull returns the unit that p applies: its files on the branch that the Core
 // follows, and those of its last commit as the base. It can wait for the Git host, so
-// call it with no open transaction or snapshot. With a commit in p, it waits only for a
-// last commit that the Core lacks.
+// call it with no open transaction or snapshot. With a commit in p, it waits only when
+// the branch of the last fetch does not hold the commit, or the Core lacks the last
+// commit of the unit.
 //
 // ReadPull returns an error wrapping query.ErrNotFound when the Core has no remote, no
 // project of p, or no last commit of the unit and cannot fetch it, and when the branch
@@ -122,7 +123,9 @@ func (s *Service) ReadPull(
 }
 
 // followPull returns the branch that p pulls from. It fetches the branch when p names
-// no commit.
+// no commit, or one that the branch of the last fetch does not hold, because a person
+// can
+// name a commit that came after it.
 func (s *Service) followPull(ctx context.Context, p Pull) (remote.Followed, error) {
 	if p.Commit == "" {
 		f, err := s.cfg.Remote.Fetch(ctx)
@@ -140,8 +143,18 @@ func (s *Service) followPull(ctx context.Context, p Pull) (remote.Followed, erro
 	if err != nil || f.Theirs == p.Commit {
 		return f, err
 	}
-	ok, err := holds(ctx, s.cfg.Git.NewReader(s.cfg.DB), f.Theirs, p.Commit)
+	r := s.cfg.Git.NewReader(s.cfg.DB)
+	ok, err := holds(ctx, r, f.Theirs, p.Commit)
 	if err != nil {
+		return remote.Followed{}, err
+	}
+	if ok {
+		return f, nil
+	}
+	if f, err = s.cfg.Remote.Fetch(ctx); err != nil {
+		return remote.Followed{}, err
+	}
+	if ok, err = holds(ctx, r, f.Theirs, p.Commit); err != nil {
 		return remote.Followed{}, err
 	}
 	if !ok {
