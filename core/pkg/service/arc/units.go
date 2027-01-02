@@ -136,14 +136,14 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 	return nil
 }
 
-// unitView is how an analysis reads the units of channels.
+// unitView is how an analysis reads the units of channels, and what it reports.
 type unitView struct {
 	// changes are changes of channels that the store does not have.
 	changes channel.Changes
 	// reported is true when the analysis reports each conversion between units.
 	reported bool
-	// refusals is true when only the reasons count why an Arc that compiles now would
-	// not compile.
+	// refusals is true to report only why an Arc that compiles now would not compile,
+	// and not the numbers that it takes another way.
 	refusals bool
 }
 

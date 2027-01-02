@@ -35,9 +35,9 @@ type UnitText struct {
 	// goes with the first one whose numbers it can show, so a control names its command
 	// channel first: a wrong number on a screen is safer than a wrong command.
 	Channels []channel.Key
-	// Given is whether the text comes from a channel, as on an axis, and not from a
-	// person. An empty one then becomes the first unit of its channel, and one that
-	// names a unit goes once nobody knows that unit.
+	// Given is whether a channel gives the text until a person picks another, as on an
+	// axis. An empty one then becomes the first unit of its channel, and one that names
+	// the unit of its channel goes once nobody knows that unit.
 	Given bool
 }
 
@@ -149,7 +149,7 @@ func (c UnitsConfig[K, E, A]) Export(
 			if fits, _ := show(now, t.Text); now == "" || !fits {
 				continue
 			}
-			_, moved := channel.FirstMove(channels[key])
+			_, moved := channel.MoveFromFirst(channels[key])
 			return now, t.Text == "" || moved && !unit.Converts(now, t.Text)
 		}
 		return "", false
@@ -176,7 +176,7 @@ func (c UnitsConfig[K, E, A]) Import(
 	labels := make(map[channel.Key]channel.UnitChange, len(channels))
 	moves := make(map[channel.Key]channel.UnitChange)
 	for key, ch := range channels {
-		move, moved := channel.FirstMove(ch)
+		move, moved := channel.MoveFromFirst(ch)
 		labels[key] = channel.UnitChange{New: move.Old}
 		if moved {
 			moves[key] = move

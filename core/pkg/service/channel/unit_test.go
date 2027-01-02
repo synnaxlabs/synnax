@@ -880,7 +880,7 @@ var _ = Describe("Unit", func() {
 			for _, c := range MustSucceed(
 				stored(ctx, db, none, first, later, moved, cleared, labeled),
 			) {
-				if move, ok := channel.FirstMove(c); ok {
+				if move, ok := channel.MoveFromFirst(c); ok {
 					moves[c.Key()] = move
 				}
 			}

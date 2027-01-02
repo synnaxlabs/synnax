@@ -304,10 +304,10 @@ func (w Writer) unitsChanged(
 	return nil
 }
 
-// FirstMove returns the move of the numbers beside c from its first unit to the one of
-// UnitOf, and false when both are the same. It keeps the numbers of a record that names
-// no unit and can be older than the move, such as one from a file.
-func FirstMove(c Channel) (UnitChange, bool) {
+// MoveFromFirst returns the move of the numbers beside c from its first unit to the one
+// of UnitOf, in one step, and false when both are the same. It keeps the numbers of a
+// record that names no unit and can be older than each move, such as one from a file.
+func MoveFromFirst(c Channel) (UnitChange, bool) {
 	key := channel.FirstUnit(c.Units)
 	move := UnitChange{Moved: true, Key: key, Old: c.Units[key], New: unitText(c)}
 	return move, move.Old != move.New

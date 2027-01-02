@@ -48,10 +48,9 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 // Identity reports whether c leaves every value as it is.
 func (c Conversion) Identity() bool { return c == Conversion{up: 1, down: 1} }
 
-// Between returns the conversion of values in the unit that from names into the one
-// that
-// to names. It returns false when a text names no unit that Synnax knows, and when the
-// two measure different quantities.
+// Between returns the conversion of values from the unit that the text from names to
+// the unit that the text to names. It returns false when a text names no unit that
+// Synnax knows, and when the two measure different quantities.
 func Between(from, to string) (Conversion, bool) {
 	f, okF := Find(from)
 	t, okT := Find(to)

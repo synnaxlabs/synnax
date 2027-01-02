@@ -47,8 +47,7 @@ import (
 
 // unitsSet returns the units that each batch of rec sets, in order. unitOf returns
 // false for an action that sets none. It leaves out a batch with no unit, such as the
-// one of a
-// heal, which sends the whole record with its new channels.
+// one of a heal, which sends the whole record with its new channels.
 func unitsSet[K comparable, A any](
 	rec *Recorder[K, A],
 	unitOf func(A) (any, bool),
