@@ -262,14 +262,18 @@ import { contactHref } from "@/components/contact/link";
         }
     }
 
-    .nav-dropdown-wrap:hover .product-dropdown,
-    .nav-dropdown-wrap:focus-within .product-dropdown {
+    .nav-dropdown-wrap:is(:hover, :focus-within):not([data-closed]) .product-dropdown {
         visibility: visible;
         opacity: 1;
         transform: translateX(-50%);
         transition:
             opacity 0.15s cubic-bezier(0.16, 1, 0.3, 1),
             transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Escape closes the menu at once. */
+    .nav-dropdown-wrap[data-closed] .product-dropdown {
+        transition: none;
     }
 
     .product-grid {
@@ -410,6 +414,8 @@ import { contactHref } from "@/components/contact/link";
 
 <script>
     import { start } from "@/components/header";
+    import { start as startProductMenu } from "@/components/productMenu";
 
     start();
+    startProductMenu();
 </script>
