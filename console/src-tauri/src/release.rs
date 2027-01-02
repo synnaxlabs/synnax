@@ -225,14 +225,14 @@ mod tests {
             "windows-x86_64": platform("nsis", Some("a")),
             "windows-x86_64-nsis": platform("nsis", Some("a")),
             "windows-x86_64-msi": platform("msi", Some("b")),
-            "linux-x86_64": platform("placeholder", None),
         }});
         let of = |signature| statements(&manifest, signature, "ml_dsa_signature");
         assert_eq!(of("nsis"), "a\na");
         assert_eq!(of("msi"), "b");
-        assert_eq!(of("placeholder"), "");
         assert_eq!(statements(&manifest, "nsis", "ed25519_signature"), "");
-        for manifest in [json!({"platforms": {}}), json!({})] {
+        // A release that predates the statements.
+        let old = json!({"platforms": {"windows-x86_64": platform("nsis", None)}});
+        for manifest in [old, json!({"platforms": {}}), json!({})] {
             assert_eq!(statements(&manifest, "nsis", "ml_dsa_signature"), "");
         }
     }
