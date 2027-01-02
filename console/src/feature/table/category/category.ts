@@ -62,6 +62,7 @@ const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   redline: "redline",
   mode: "control",
   onClickDelay: "control",
+  confirmRequired: "control",
   step: "control",
 };
 

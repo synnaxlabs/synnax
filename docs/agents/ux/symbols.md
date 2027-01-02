@@ -426,6 +426,10 @@
   it, another takes control, or 5 seconds pass. After that, it is the value that the
   command channel reports.
 - A sent value never shows as the state.
+- A button with **Confirm** on, on a schematic or in a table, asks in a small dialog
+  beside it, with **Cancel** and **Send**. Only **Send** writes. No button in the dialog
+  has the focus when it opens, so a held Enter sends nothing. A momentary button never
+  asks, because its hold is the actuation.
 
 ## The wait for a device
 

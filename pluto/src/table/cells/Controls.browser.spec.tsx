@@ -50,6 +50,7 @@ import {
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { untilAsked } from "@/vis/command/testutil";
 import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
@@ -409,6 +410,45 @@ describe("Cell.Button", () => {
       release();
     });
     expect(s.sent()).toEqual([1, 0]);
+  });
+});
+
+describe("Cell.Button confirm", () => {
+  const PURGE = { variant: "button", label: "Purge", confirmRequired: true } as const;
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const dialog = (s: Setup) => s.queryByRole("dialog");
+  const ask = async (s: Setup): Promise<void> => {
+    await click(s.getByRole("button", { name: "Purge" }));
+    await untilAsked(() => dialog(s));
+  };
+
+  it.each([
+    ["fire", [1]],
+    ["pulse", [1, 0]],
+  ] as const)("should send in %s mode only after the confirm", async (mode, values) => {
+    const s = await setup({ ...PURGE, mode });
+    await ask(s);
+    expect(dialog(s)?.getAttribute("aria-label")).toBe('Send "Purge"?');
+    expect(s.sent()).toEqual([]);
+    await click(s.getByRole("button", { name: "Send" }));
+    await expect.poll(s.sent).toEqual(values);
+    expect(dialog(s)).toBeNull();
+  });
+
+  it("should send nothing after Cancel", async () => {
+    const s = await setup(PURGE);
+    await ask(s);
+    await click(s.getByRole("button", { name: "Cancel" }));
+    expect(dialog(s)).toBeNull();
+    expect(s.sent()).toEqual([]);
+  });
+
+  it("should not ask while another has control", async () => {
+    const s = await setup(PURGE, { held: [SEQUENCE] });
+    await click(s.getByRole("button", { name: "Purge" }));
+    expect(dialog(s)).toBeNull();
+    expect(s.sent()).toEqual([]);
   });
 });
 
@@ -1045,6 +1085,21 @@ describe("the wait of a control cell for its device", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("should count from Send for a button that asks, and not from the press", async () => {
+    const s = await setupWait({ ...BUTTON, confirmRequired: true }, { values: OFF });
+    await click(s.getByRole("button", { name: "Purge" }));
+    await untilAsked(() => s.queryByRole("dialog"));
+    await s.advance(10_000);
+    expect(s.light()).toBeNull();
+    expect(s.badge()).toBeNull();
+    await click(s.getByRole("button", { name: "Send" }));
+    expect(s.sent()).toEqual([1]);
+    await s.advance(199);
+    expect(s.light()).toBeNull();
+    await s.advance(1);
+    expect(s.light()).not.toBeNull();
   });
 
   describe.each(SENDS)("%s", (_, config, send) => {

@@ -70,6 +70,7 @@ var (
 		StateChannel:     channel.Key(7),
 		Mode:             vis.ButtonMode("fire"),
 		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		ConfirmRequired:  true,
 	}
 	fullyPopulatedSettableConfig = vis.SettableConfig{
 		CommandChannel: channel.Key(2),

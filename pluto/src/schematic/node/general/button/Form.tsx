@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,9 +47,14 @@ const ButtonTelemForm = (): ReactElement => {
             <Button.SelectMode value={value} onChange={onChange} />
           )}
         </Base.Field>
-        {/* The delay gates single-shot actuation (fire, pulse). Momentary's
-            hold is the actuation, so the field is hidden there. */}
-        {mode !== "momentary" && <Command.DelayField />}
+        {/* The delay and the confirm gate single-shot actuation (fire, pulse).
+            Momentary's hold is the actuation, so the fields are hidden there. */}
+        {mode !== "momentary" && (
+          <>
+            <Command.DelayField />
+            <Command.ConfirmField />
+          </>
+        )}
       </Base.Section>
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />

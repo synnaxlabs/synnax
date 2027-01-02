@@ -56,6 +56,11 @@ export interface UsePressProps {
   /** onClickDelay is how long a person holds the button before it sends. */
   onClickDelay?: CrudeTimeSpan;
   disabled?: boolean;
+  /**
+   * confirmRequired sends a pulse on its click, not on its press, so that a confirm can
+   * open first. It does nothing to a momentary button.
+   */
+  confirmRequired?: boolean;
   /** onClick sends the one value of a fire button. */
   onClick?: MouseEventHandler<HTMLButtonElement>;
   /** onMouseDown sends the press of a momentary button, or a pulse. */
@@ -76,6 +81,7 @@ export const usePress = ({
   mode,
   onClickDelay = 0,
   disabled = false,
+  confirmRequired = false,
   onClick,
   onMouseDown,
   onMouseUp,
@@ -96,7 +102,7 @@ export const usePress = ({
   if (mode === "fire") return { onClickDelay: delay, onClick };
   // The delay of a Lyra button gates only its click. A pulse with no delay sends on the
   // press.
-  return delay.isZero
+  return delay.isZero && !confirmRequired
     ? { onClickDelay: delay, onMouseDown: primaryOnly(onMouseDown) }
     : { onClickDelay: delay, onClick: onMouseDown };
 };

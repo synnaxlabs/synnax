@@ -211,6 +211,7 @@ describe("Category", () => {
         commandChannel: 1,
         stateChannel: 3,
         onClickDelay: 500,
+        confirmRequired: true,
       });
       const target = create("button", {
         commandChannel: 2,
@@ -223,6 +224,7 @@ describe("Category", () => {
         stateChannel: 4,
         label: "Open",
         onClickDelay: 500,
+        confirmRequired: true,
       });
     });
 

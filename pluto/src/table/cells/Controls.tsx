@@ -293,6 +293,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
     stalenessTimeout,
     mode,
     onClickDelay,
+    confirmRequired,
     label,
   } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
@@ -351,6 +352,9 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
         {...handlers}
         mode={mode}
         onClickDelay={onClickDelay}
+        confirmRequired={confirmRequired}
+        name={label || CONTROL_NAMES.button}
+        canAsk={guard(() => {})}
         fillColor={fillColor}
         size="small"
         full="x"

@@ -218,8 +218,11 @@ state channel always shows inactive. A click writes `1`, unless the last value o
 command channel is at least 0.9 and less than 1.1. Then the click opens the menu.
 
 If the **Delay** field of a symbol is set, you must press and hold the symbol for that
-duration, such as `500ms`, before it writes. **Momentary** buttons have no delay. Set
-the fields in the [control tab](/reference/visualize/schematics#control-tab).
+duration, such as `500ms`, before it writes. If **Confirm** is on for a button, a click
+opens a confirm, and the button writes only after you click **Send**. Click **Cancel**,
+press Esc, or click outside to write nothing. With a delay too, hold the button first.
+**Momentary** buttons have no delay and no confirm. Set the fields in the
+[control tab](/reference/visualize/schematics#control-tab).
 
 <Divider.Divider x />
 

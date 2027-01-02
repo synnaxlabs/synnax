@@ -396,6 +396,8 @@ func (bcc *ButtonCellConfig) Patch(c patch.Cursor) error {
 		})
 	case "enumeration":
 		return patch.OptionalValue(&bcc.ButtonConfig.Enumeration, c.Next())
+	case "confirm_required":
+		return patch.Value(&bcc.ButtonConfig.ConfirmRequired, c.Next())
 	case "label":
 		return patch.Value(&bcc.Label, c.Next())
 	default:

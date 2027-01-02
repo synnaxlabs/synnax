@@ -260,6 +260,9 @@ type ButtonConfig struct {
 	// Enumeration is the enumeration whose entries color the state that the device
 	// reports. Absent reads 0 as off and any other value as on.
 	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
+	// ConfirmRequired is true when a press asks for a confirm before the button writes.
+	// A momentary button never asks.
+	ConfirmRequired bool `json:"confirm_required" msgpack:"confirm_required"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

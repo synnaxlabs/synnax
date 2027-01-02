@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,15 @@ import { size as nodeSize } from "@/schematic/node/common/size";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
 
-interface ButtonProps extends Partial<
-  Pick<schematic.ButtonNodeConfig, "orientation" | "size" | "mode" | "onClickDelay">
-> {
+interface ButtonProps
+  extends
+    Pick<BaseButton.ButtonProps, "canAsk" | "onAskingChange">,
+    Partial<
+      Pick<
+        schematic.ButtonNodeConfig,
+        "orientation" | "size" | "mode" | "onClickDelay" | "confirmRequired"
+      >
+    > {
   label?: schematic.ButtonNodeConfig["label"];
   /** text is what the button reads. */
   text?: string;
@@ -51,6 +57,9 @@ export const Button = ({
   size = "medium",
   mode = "fire",
   onClickDelay,
+  confirmRequired,
+  canAsk,
+  onAskingChange,
   disabled = false,
   state,
   waiting = false,
@@ -74,6 +83,10 @@ export const Button = ({
         fillColor={fillColor}
         mode={mode}
         onClickDelay={onClickDelay}
+        confirmRequired={confirmRequired}
+        name={text}
+        canAsk={canAsk}
+        onAskingChange={onAskingChange}
         onClick={onClick}
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}

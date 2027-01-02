@@ -102,6 +102,7 @@ var _ = Describe("Codec", func() {
 				StateChannel:     channel.Key(7),
 				Mode:             v0.ButtonMode("fire"),
 				Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				ConfirmRequired:  true,
 			}),
 			Entry("zero values", v0.ButtonConfig{
 				CommandChannel:   channel.Key(0),
@@ -111,6 +112,7 @@ var _ = Describe("Codec", func() {
 				StateChannel:     channel.Key(0),
 				Mode:             v0.ButtonMode(""),
 				Enumeration:      nil,
+				ConfirmRequired:  false,
 			}),
 		)
 	})
@@ -442,6 +444,7 @@ func BenchmarkEncodeDecodeButtonConfig(b *testing.B) {
 		StateChannel:     channel.Key(7),
 		Mode:             v0.ButtonMode("fire"),
 		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		ConfirmRequired:  true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -779,6 +782,7 @@ func FuzzDecodeButtonConfig(f *testing.F) {
 			StateChannel:     channel.Key(7),
 			Mode:             v0.ButtonMode("fire"),
 			Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			ConfirmRequired:  true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -795,6 +799,7 @@ func FuzzDecodeButtonConfig(f *testing.F) {
 			StateChannel:     channel.Key(0),
 			Mode:             v0.ButtonMode(""),
 			Enumeration:      nil,
+			ConfirmRequired:  false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

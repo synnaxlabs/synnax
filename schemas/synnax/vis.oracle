@@ -159,16 +159,22 @@ StalenessConfig struct {
 }
 
 ButtonConfig struct extends SettableConfig {
-    mode        ButtonMode = ButtonModeFire {
+    mode             ButtonMode = ButtonModeFire {
         @doc value "is the actuation behavior of the button."
     }
-    enumeration enumeration.Key? {
+    enumeration      enumeration.Key? {
         @doc value     """
             is the enumeration whose entries color the state that the device reports.
             Absent reads 0 as off and any other value as on.
         """
         @ref kind      use
         @ref on_delete restrict
+    }
+    confirm_required bool = false {
+        @doc value """
+            is true when a press asks for a confirm before the button writes. A
+            momentary button never asks.
+        """
     }
 
     @doc value  """

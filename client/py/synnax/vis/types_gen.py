@@ -145,10 +145,13 @@ class ButtonConfig(SettableConfig):
         mode: Is the actuation behavior of the button.
         enumeration: Is the enumeration whose entries color the state that the device
             reports. Absent reads 0 as off and any other value as on.
+        confirm_required: Is true when a press asks for a confirm before the button
+            writes. A momentary button never asks.
     """
 
     mode: ButtonMode = "fire"
     enumeration: enumeration_.Key | None = None
+    confirm_required: bool = False
 
 
 class SetpointConfig(SettableConfig):

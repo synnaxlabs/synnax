@@ -93,8 +93,14 @@ export const ButtonForm = (props: FormProps): ReactElement => {
             <Button.SelectMode value={value} onChange={onChange} />
           )}
         </Form.Field>
-        {/* A momentary button acts for as long as it is held, so it has no delay. */}
-        {mode !== "momentary" && <Command.DelayField />}
+        {/* A momentary button acts for as long as it is held, so it has no delay and no
+            confirm. */}
+        {mode !== "momentary" && (
+          <>
+            <Command.DelayField />
+            <Command.ConfirmField />
+          </>
+        )}
       </Form.Section>
       <Form.Section title="Staleness">
         <Staleness.TimeoutField />

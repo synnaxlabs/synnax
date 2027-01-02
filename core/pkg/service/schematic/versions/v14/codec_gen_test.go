@@ -137,8 +137,9 @@ var (
 		StateChannel:     channel.Key(27),
 		Mode:             vis.ButtonMode("fire"),
 		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
+		ConfirmRequired:  true,
 		Size:             v14.ComponentSize("tiny"),
-		Control:          v14.ControlStateConfig{Hidden: true},
+		Control:          v14.ControlStateConfig{Hidden: false},
 	}
 	fullyPopulatedGaugeSymbolConfig = v14.GaugeSymbolConfig{
 		Label: v14.LabelConfig{
@@ -545,6 +546,7 @@ var _ = Describe("Codec", func() {
 				StateChannel:     channel.Key(0),
 				Mode:             vis.ButtonMode(""),
 				Enumeration:      nil,
+				ConfirmRequired:  false,
 				Size:             v14.ComponentSize(""),
 				Control:          v14.ControlStateConfig{Hidden: false},
 			}),
@@ -2452,6 +2454,7 @@ func FuzzDecodeButtonSymbolConfig(f *testing.F) {
 			StateChannel:     channel.Key(0),
 			Mode:             vis.ButtonMode(""),
 			Enumeration:      nil,
+			ConfirmRequired:  false,
 			Size:             v14.ComponentSize(""),
 			Control:          v14.ControlStateConfig{Hidden: false},
 		}

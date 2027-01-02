@@ -444,6 +444,7 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 | Control | Command    | Step        | Setpoint                 | Adds a button on each side of the field that changes the number by this much.                         |
 | Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
 | Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
+| Control | Actuation  | Confirm     | Button                   | Asks the operator to click **Send** before the button writes. Not on **Momentary**.                   |
 | Control | Staleness  | Timeout     | All                      | How long with no new state before the cell shows the stale indicator. Default 30 s.                   |
 | Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
 | Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |

@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { primitive } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -20,6 +20,7 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Tooltip } from "@/schematic/tooltip";
 import { control as aetherControl } from "@/telem/control/aether";
 import { Button } from "@/vis/button";
 import { Diagram } from "@/vis/diagram";
@@ -74,6 +75,9 @@ export const Symbol = ({
   const unapplied = wait === "unapplied";
   // A person styles a button before it has a channel, so its colors show meanwhile.
   const { editable } = Diagram.useContext();
+  const [asking, setAsking] = useState(false);
+  // The tooltip opens below the button too, where it would cover the confirm.
+  Tooltip.useHidden(asking);
   const text = label.text || name;
   const report = Problem.useReport(nodeKey, {
     name: text,
@@ -120,6 +124,10 @@ export const Symbol = ({
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...handlers}
+        // The guard comes before the confirm, so a person never answers one that cannot
+        // send.
+        canAsk={() => !editable && guard(() => {})()}
+        onAskingChange={setAsking}
         {...rest}
         state={reports ? reported : undefined}
         waiting={wait === "waiting"}

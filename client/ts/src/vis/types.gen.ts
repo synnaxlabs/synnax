@@ -123,6 +123,7 @@ export interface SelectConfig extends z.infer<typeof selectConfigZ> {}
 const buttonConfigZSchema = settableConfigZ.extend({
   mode: buttonModeZ.default("fire"),
   enumeration: zod.nullToUndefined(enumeration.keyZ),
+  confirmRequired: z.boolean().default(false),
 });
 type ButtonConfigZSchema = typeof buttonConfigZSchema;
 export interface ButtonConfigZ extends ButtonConfigZSchema {}

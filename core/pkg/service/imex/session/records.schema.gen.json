@@ -17317,6 +17317,11 @@
             "integer"
           ]
         },
+        "confirm_required": {
+          "description": "confirm_required is true when a press asks for a confirm before the button writes. A momentary button never asks.",
+          "type": "boolean",
+          "default": false
+        },
         "control": {
           "$ref": "#/$defs/schematic.ControlStateConfig",
           "description": "control is the control state display configuration."
@@ -21063,6 +21068,11 @@
             "string",
             "integer"
           ]
+        },
+        "confirm_required": {
+          "description": "confirm_required is true when a press asks for a confirm before the button writes. A momentary button never asks.",
+          "type": "boolean",
+          "default": false
         },
         "enumeration": {
           "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",

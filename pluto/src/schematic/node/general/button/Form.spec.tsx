@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CreatePromptStub } from "@/enumeration/testutil";
@@ -78,6 +78,38 @@ describe("ButtonForm", () => {
     );
     expect(await findByRole("button", { name: "Enumeration" })).toBeDefined();
     expect(getByText("Staleness")).toBeDefined();
+  });
+});
+
+describe("ButtonForm confirm", () => {
+  const Base = createSynnaxWrapper({ client: null });
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Base>
+      <CreatePromptStub>{children}</CreatePromptStub>
+    </Base>
+  );
+
+  const renderControl = (
+    config: Partial<schematic.ButtonNodeConfig> = {},
+  ): RenderFormResult =>
+    renderForm(
+      <Button.spec.Form tab="control" onTabChange={vi.fn()} />,
+      Node.createConfig({ variant: "button", ...config }),
+      schematic.buttonNodeConfigZ,
+      Wrapper,
+    );
+
+  it("should be off until a user turns it on", async () => {
+    const { getByLabelText, value } = renderControl();
+    expect(value(path.confirmRequired)).toBe(false);
+    fireEvent.click(getByLabelText("Confirm"));
+    await waitFor(() => expect(value(path.confirmRequired)).toBe(true));
+  });
+
+  it("should not offer it for a momentary button", () => {
+    const { queryByText } = renderControl({ mode: "momentary" });
+    expect(queryByText("Mode")).not.toBeNull();
+    expect(queryByText("Confirm")).toBeNull();
   });
 });
 

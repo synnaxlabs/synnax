@@ -1301,6 +1301,8 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "enumeration":
 		return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.Enumeration, c.Next())
+	case "confirm_required":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.ConfirmRequired, c.Next())
 	case "size":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.Size, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.Size = def.ButtonSymbolConfig.Size
