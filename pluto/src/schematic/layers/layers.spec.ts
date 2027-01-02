@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -315,6 +315,22 @@ describe("Layers", () => {
       const { next } = drop(doc, { moving: ["a", "c"], target: "b", zone: "before" });
       expect(next.nodes.some((n) => n.key === "g")).toBe(false);
       expect(treeOf(next).map((b) => b.key)).toEqual(["c", "a", "b", LINES]);
+    });
+
+    it("should keep a container that the move leaves empty", () => {
+      const withContainer = createDoc([
+        createContainer("t"),
+        createSymbol("a", { zIndex: 16, parent: "t" }),
+        createSymbol("b", { zIndex: 32, x: 50 }),
+      ]);
+      const { actions, next } = drop(withContainer, {
+        moving: ["a"],
+        target: "b",
+        zone: "before",
+      });
+      expect(actions.some((a) => a.type === "remove_node")).toBe(false);
+      expect(next.nodes.some((n) => n.key === "t")).toBe(true);
+      expect(next.nodes.find((n) => n.key === "a")?.parent).toBeUndefined();
     });
 
     it("should move a group with its members", () => {
