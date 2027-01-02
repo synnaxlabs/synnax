@@ -143,6 +143,8 @@ type Resolution struct {
 	Stored set.Set[channel.Key]
 	// HasRules is false when the link has no rule.
 	HasRules bool
+	// NamesNothing is true when the link has rules, but all their targets are deleted.
+	NamesNothing bool
 }
 
 // Resolve returns what the rules of the link with the given key copy, as seen by snap.
@@ -160,8 +162,9 @@ func (s *Service) Resolve(
 		return Resolution{}, err
 	}
 	res := Resolution{
-		Stored:   set.New(channel.KeysFromChannels(channels)...),
-		HasRules: len(stored) > 0,
+		Stored:       set.New(channel.KeysFromChannels(channels)...),
+		HasRules:     len(stored) > 0,
+		NamesNothing: len(stored) > 0 && lo.EveryBy(stored, copiesNothing),
 	}
 	rules := newByTarget(stored)
 	for i, ch := range channels {

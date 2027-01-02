@@ -84,6 +84,7 @@ var _ = Describe("Resolve", func() {
 			create(ctx, cloud, resource.ID{}, every())
 			res := MustSucceed(svc.Resolve(ctx, tx, plant))
 			Expect(res.HasRules).To(BeFalse())
+			Expect(res.NamesNothing).To(BeFalse())
 			Expect(res.Copied).To(BeEmpty())
 			Expect(res.Stored.Contains(global)).To(BeTrue())
 		})
@@ -162,6 +163,26 @@ var _ = Describe("Resolve", func() {
 				},
 			})).To(Succeed())
 			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig, inMotor, inEngine))
+		})
+
+		It("Should leave out an entry of except that moved to another target", func(
+			ctx SpecContext,
+		) {
+			tanks := createFolder(ctx, tx, "Tank farm", nil)
+			inTanks := createChannel(ctx, tx, &tanks)
+			r := replication.Rule{
+				Link: plant, Samples: every(),
+				Targets: []resource.ID{
+					group.ResourceID(rig), group.ResourceID(tanks),
+				},
+				Except: []resource.ID{group.ResourceID(motor)},
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+			Expect(core.Group.NewWriter(tx).
+				SetParent(ctx, new(group.ResourceID(tanks)), motor)).To(Succeed())
+			Expect(copied(ctx)).To(Equal(map[channel.Key]replication.Samples{
+				inRig: every(), inTanks: every(),
+			}))
 		})
 
 		It("Should ignore an entry of except that a move put around the target", func(

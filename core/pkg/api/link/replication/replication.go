@@ -210,7 +210,8 @@ func (s *Service) enforceStored(
 
 // enforceRead returns an error that wraps access.ErrDenied when the subject of ctx
 // cannot retrieve the samples that one of rules copies: those of each channel that it
-// names alone, or those of every channel otherwise, since any channel can join later.
+// names alone, or those of every channel otherwise, since any channel can join later. A
+// rule that has lost its last target copies none, so it needs no right.
 func (s *Service) enforceRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -223,8 +224,7 @@ func (s *Service) enforceRead(
 			isChannel := func(id resource.ID) bool {
 				return id.Type == resource.TypeChannel
 			}
-			if r.Everything || len(r.Targets) == 0 ||
-				!lo.EveryBy(r.Targets, isChannel) {
+			if r.Everything || !lo.EveryBy(r.Targets, isChannel) {
 				return []resource.ID{{Type: resource.TypeFramer}}
 			}
 			return lo.Map(r.Targets, func(id resource.ID, _ int) resource.ID {

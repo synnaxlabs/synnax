@@ -310,7 +310,11 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Apply", func() {
-		var rule replication.Rule
+		var (
+			rule replication.Rule
+			// taken is a folder that another rule of the link copies.
+			taken group.Key
+		)
 		BeforeEach(func(ctx SpecContext) {
 			rule = replication.Rule{
 				Link:    plant,
@@ -318,6 +322,11 @@ var _ = Describe("Writer", func() {
 				Samples: every(),
 			}
 			Expect(writer.Create(ctx, &rule)).To(Succeed())
+			taken = createFolder(ctx, tx, "Tank farm", nil)
+			Expect(writer.Create(ctx, &replication.Rule{
+				Link: plant, Everything: true, Samples: every(),
+				Targets: []resource.ID{group.ResourceID(taken)},
+			})).To(Succeed())
 		})
 
 		It("Should change the samples and the parts left out", func(ctx SpecContext) {
@@ -358,6 +367,18 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
+		It("Should refuse a target that the rule already leaves out", func(
+			ctx SpecContext,
+		) {
+			rule.Except = []resource.ID{group.ResourceID(inner)}
+			Expect(writer.Apply(ctx, rule.Key, set("except", rule.Except))).
+				To(Succeed())
+			Expect(writer.Apply(ctx, rule.Key, set("targets", []resource.ID{
+				group.ResourceID(rig), group.ResourceID(inner),
+			}))).To(beInvalid("except.0: must not be a target of the policy"))
+			Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
+		})
+
 		DescribeTable("Should refuse an edit and keep the rule",
 			func(ctx SpecContext, edit func() replication.Action, message string) {
 				Expect(writer.Apply(ctx, rule.Key, edit())).To(beInvalid(message))
@@ -375,6 +396,14 @@ var _ = Describe("Writer", func() {
 					group.ResourceID(rig), group.ResourceID(uuid.New()),
 				})
 			}, "targets.1"),
+			Entry("to a target of another rule", func() replication.Action {
+				return set("targets", []resource.ID{
+					group.ResourceID(rig), group.ResourceID(taken),
+				})
+			}, "targets.1: the link already has a policy for this target"),
+			Entry("to everything, which another rule has", func() replication.Action {
+				return set("everything", true)
+			}, "everything: the link already has a policy for everything"),
 			Entry("of the link", func() replication.Action {
 				return set("link", cloud)
 			}, "link"),
@@ -497,7 +526,13 @@ var _ = Describe("Writer", func() {
 				left := retrieve(ctx, r.Key)
 				Expect(left.Targets).To(BeEmpty())
 				Expect(left.Everything).To(BeFalse())
-				Expect(MustSucceed(svc.Resolve(ctx, tx, plant)).Copied).To(BeEmpty())
+				res := MustSucceed(svc.Resolve(ctx, tx, plant))
+				Expect(res.Copied).To(BeEmpty())
+				Expect(res.HasRules).To(BeTrue())
+				Expect(res.NamesNothing).To(BeTrue())
+				Expect(svc.Resources().Retrieve(
+					ctx, tx, []resource.ID{replication.ResourceID(r.Key)},
+				)).To(HaveExactElements(HaveField("Name", "Nothing")))
 				Expect(svc.Covers(ctx, tx, plant, ch)).To(BeEmpty())
 				samples := reduced(10, telem.AggregationAverage)
 				Expect(writer.Apply(ctx, r.Key, set("samples", samples))).
@@ -505,8 +540,9 @@ var _ = Describe("Writer", func() {
 				Expect(writer.Apply(
 					ctx, r.Key, set("targets", []resource.ID{group.ResourceID(rig)}),
 				)).To(Succeed())
-				Expect(MustSucceed(svc.Resolve(ctx, tx, plant)).Copied).
-					ToNot(BeEmpty())
+				res = MustSucceed(svc.Resolve(ctx, tx, plant))
+				Expect(res.Copied).ToNot(BeEmpty())
+				Expect(res.NamesNothing).To(BeFalse())
 			},
 			Entry("a channel",
 				func(ctx SpecContext) resource.ID {

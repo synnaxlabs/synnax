@@ -309,15 +309,13 @@ func checkExcept(
 	}
 	targets := set.New(r.Targets...)
 	for i, id := range r.Except {
-		if had.Contains(id) {
-			continue
-		}
 		p, ok := parts[id]
 		switch {
+		case targets.Contains(id):
+			return refuse(i, "must not be a target of the policy")
+		case had.Contains(id):
 		case !ok:
 			return refuse(i, "does not exist")
-		case slices.Contains(r.Targets, id):
-			return refuse(i, "must not be a target of the policy")
 		case !r.Everything && !slices.ContainsFunc(p.holders, targets.Contains):
 			return refuse(i, "must be inside a target of the policy")
 		case id.Type == resource.TypeGroup && p.scope != resource.TypeChannel:

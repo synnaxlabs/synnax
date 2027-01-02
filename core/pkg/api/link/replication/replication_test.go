@@ -210,6 +210,20 @@ var _ = Describe("Service", func() {
 			Expect(rulesOf(ctx, line)).To(HaveLen(1))
 		})
 
+		It("Should need the samples of each channel that a rule names", func(
+			ctx SpecContext,
+		) {
+			first := channel.ResourceID(createChannel(ctx))
+			second := channel.ResourceID(createChannel(ctx))
+			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(),
+				link.ResourceID(line), first, second, samplesOf(first))
+			Expect(createAs(AuthedCtx(ctx, u), first, second)).Error().
+				To(Denied(u, access.ActionRetrieve, samplesOf(second)))
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), samplesOf(second))
+			MustSucceed(createAs(AuthedCtx(ctx, u), first, second))
+		})
+
 		It("Should refuse a user who cannot retrieve a target", func(ctx SpecContext) {
 			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),
@@ -393,6 +407,21 @@ var _ = Describe("Service", func() {
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
 			MustSucceed(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
 				Keys: []replication.Key{r.Key, uuid.New()},
+			}))
+			Expect(rulesOf(ctx, line)).To(BeEmpty())
+		})
+
+		It("Should need no samples for a rule that has lost its last target", func(
+			ctx SpecContext,
+		) {
+			key := createChannel(ctx)
+			r := store(ctx, line, channel.ResourceID(key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Delete(ctx, key, false)
+			})).To(Succeed())
+			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
+			MustSucceed(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
+				Keys: []replication.Key{r.Key},
 			}))
 			Expect(rulesOf(ctx, line)).To(BeEmpty())
 		})

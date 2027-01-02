@@ -2214,6 +2214,31 @@ var _ = Describe("Copy", func() {
 			}).WithTimeout(20 * time.Second).Should(Equal([]string{"idle", "fire"}))
 		})
 
+		DescribeTable("Should warn when all that the policies name is deleted",
+			func(ctx SpecContext, names ...string) {
+				tanks := group.Group{Name: "Tanks", Scope: resource.TypeChannel}
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return here.Group.NewWriter(tx).Create(ctx, &tanks)
+				})).To(Succeed())
+				here.channels(ctx, &tanks.Key, names...)
+				here.apply(ctx, only(line, group.ResourceID(tanks.Key)))
+				Eventually(here.statusOf).WithArguments(ctx, line).
+					WithTimeout(10 * time.Second).
+					Should(HaveField("Variant", status.VariantSuccess))
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return here.Group.NewWriter(tx).Delete(ctx, tanks.Key)
+				})).To(Succeed())
+				Eventually(here.statusOf).WithArguments(ctx, line).
+					WithTimeout(10 * time.Second).
+					Should(SatisfyAll(
+						HaveField("Variant", status.VariantWarning),
+						HaveField("Message", "The policies name nothing to copy"),
+					))
+			},
+			Entry("a folder with a channel", "p_01"),
+			Entry("an empty folder"),
+		)
+
 		It(
 			"Should say that there is nothing to copy until there is",
 			func(ctx SpecContext) {
