@@ -60,7 +60,8 @@ function Get-WindowText([int]$id) {
         $window.Current.Name
         $window.FindAll("Descendants", $all) | ForEach-Object { $_.Current.Name }
     }
-    ($texts | Where-Object { $_ } | Select-Object -Unique) -join " | "
+    # An error in GitHub Actions shows only its first line.
+    ($texts | Where-Object { $_ } | Select-Object -Unique) -join " | " -replace "\s+", " "
 }
 
 function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
