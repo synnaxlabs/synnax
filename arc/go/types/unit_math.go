@@ -318,7 +318,37 @@ func factorsIn(text string, isArc bool) []factor {
 		return []factor{{unit: unit.Unit{Symbol: text}, power: 1}}
 	}
 	var factors []factor
-	for i, side := range strings.Split(superscripts.Replace(sides), "/") {
+	for _, f := range split(sides) {
+		if over, under, ok := strings.Cut(f.unit.Symbol, quotientBar); ok {
+			for _, inner := range factorsIn(over+"/"+under, isArc) {
+				factors = append(factors, factor{inner.unit, inner.power * f.power})
+			}
+			continue
+		}
+		u, ok := unit.Find(f.unit.Symbol)
+		if force, isForce := unit.Find(f.unit.Symbol + "f"); isForce &&
+			whole.Kind == unit.KindTorque {
+			// The lb in ft·lb is a force.
+			u = force
+		}
+		if !ok && isArc {
+			u, ok = own[f.unit.Symbol]
+		}
+		if !ok {
+			u.Symbol = f.unit.Symbol
+		}
+		factors = append(factors, factor{u, f.power})
+	}
+	if ratio, ok := ratioOf(factors); ok {
+		return []factor{{unit: ratio, power: 1}}
+	}
+	return factors
+}
+
+// split returns the powers of the symbols in text.
+func split(text string) []factor {
+	var factors []factor
+	for i, side := range strings.Split(superscripts.Replace(text), "/") {
 		if inner, ok := strings.CutPrefix(side, "("); ok && i > 0 {
 			side = strings.TrimSuffix(inner, ")")
 		}
@@ -328,33 +358,11 @@ func factorsIn(text string, isArc bool) []factor {
 			if err != nil {
 				name, power = part, 1
 			}
-			power = lo.Ternary(i > 0, -power, power)
-			if name == "" || name == "1" {
-				continue
+			if name != "" && name != "1" {
+				power = lo.Ternary(i > 0, -power, power)
+				factors = append(factors, factor{unit.Unit{Symbol: name}, power})
 			}
-			if over, under, ok := strings.Cut(name, quotientBar); ok {
-				for _, f := range factorsIn(over+"/"+under, isArc) {
-					factors = append(factors, factor{f.unit, f.power * power})
-				}
-				continue
-			}
-			u, ok := unit.Find(name)
-			if force, isForce := unit.Find(name + "f"); isForce &&
-				whole.Kind == unit.KindTorque {
-				// The lb in ft·lb is a force.
-				u = force
-			}
-			if !ok && isArc {
-				u, ok = own[name]
-			}
-			if !ok {
-				u.Symbol = name
-			}
-			factors = append(factors, factor{u, power})
 		}
-	}
-	if ratio, ok := ratioOf(factors); ok {
-		return []factor{{unit: ratio, power: 1}}
 	}
 	return factors
 }
