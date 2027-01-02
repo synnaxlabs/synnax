@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,7 +35,6 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -1190,6 +1189,20 @@ func (r Registry) Points(
 	snap gorp.Snapshot,
 	holder gorp.Target,
 ) (map[channel.Key][]Point, error) {
+	points, err := r.pointsOf(ctx, snap, holder)
+	if points == nil || err != nil {
+		return nil, err
+	}
+	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+}
+
+// pointsOf returns the points of the task whose config record holder is, in the order
+// of the config, or nil when holder is not a config record.
+func (r Registry) pointsOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	holder gorp.Target,
+) ([]Point, error) {
 	t, ok := strings.CutSuffix(holder.Table, tableSuffix)
 	if !ok {
 		return nil, nil
@@ -1202,23 +1215,20 @@ func (r Registry) Points(
 	if err != nil {
 		return nil, err
 	}
-	points, err := s.Points(ctx, snap, key)
-	if err != nil {
-		return nil, err
-	}
-	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+	return s.Points(ctx, snap, key)
 }
 
-// DeviceChannels returns the keys of the channels that tasks read or write on any of
-// devices, as snap sees the configs that db holds, once each. It counts the points that
-// a task skips.
-func (r Registry) DeviceChannels(
+// DevicePoints returns the points that have a channel on any of devices, as snap sees
+// the configs that db holds: by device, then in the order of each config. It counts the
+// points that a task skips. It reads only the config records that keep accepts.
+func (r Registry) DevicePoints(
 	ctx context.Context,
 	db *gorp.DB,
 	snap gorp.Snapshot,
 	devices []resource.ID,
-) (channel.Keys, error) {
-	keys := make(set.Set[channel.Key])
+	keep func(holder gorp.Target) bool,
+) ([]channel.Point, error) {
+	var found []channel.Point
 	for _, device := range devices {
 		holders, err := db.Uses(
 			ctx,
@@ -1229,20 +1239,26 @@ func (r Registry) DeviceChannels(
 			return nil, err
 		}
 		for _, holder := range holders {
-			points, err := r.Points(ctx, snap, holder)
+			if !keep(holder) {
+				continue
+			}
+			points, err := r.pointsOf(ctx, snap, holder)
 			if err != nil {
 				return nil, err
 			}
-			for key, at := range points {
-				if key != 0 && slices.ContainsFunc(at, func(p Point) bool {
-					return p.Device == device
-				}) {
-					keys.Add(key)
+			for _, p := range points {
+				if p.Channel != 0 && p.Device == device {
+					found = append(found, channel.Point{
+						Device:  device,
+						Address: p.Address,
+						Names:   p.Names,
+						Channel: p.Channel,
+					})
 				}
 			}
 		}
 	}
-	return keys.Slice(), nil
+	return found, nil
 }
 
 // Types returns the task types the registry routes, in no particular order.

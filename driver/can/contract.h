@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,6 +59,15 @@ inline std::vector<Frame> read(
         EXPECT_NIL(port.read(batch, 10 * x::telem::MILLISECOND));
         frames.insert(frames.end(), batch.frames.begin(), batch.frames.end());
     }
+    return frames;
+}
+
+/// @returns the first count frames that port reads within TIMEOUT, and any frame that
+/// comes within QUIET after them.
+inline std::vector<Frame> read_until_quiet(Port &port, const std::size_t count = 1) {
+    auto frames = read(port, count);
+    const auto extra = read(port, 1, QUIET);
+    frames.insert(frames.end(), extra.begin(), extra.end());
     return frames;
 }
 
@@ -192,7 +201,7 @@ TYPED_TEST_P(Contract, ReadsFrameThatItSendsOnce) {
     ASSERT_NIL(port->write(testutil::data_frame(0x124, {1}), TIMEOUT));
     ASSERT_NIL(port->write(testutil::data_frame(0x123, {2}), TIMEOUT));
     EXPECT_EQ(
-        payloads(read(*port, 2, QUIET)),
+        payloads(read_until_quiet(*port)),
         (std::vector<std::vector<std::uint8_t>>{{2}})
     );
 }
@@ -214,7 +223,7 @@ TYPED_TEST_P(Contract, ReadsOnlyFramesOfItsFilters) {
     for (const std::uint32_t id: {0x120, 0x18FEF100, 0x18FEF101})
         send(id, true);
     std::vector<std::pair<std::uint32_t, bool>> got;
-    for (const auto &f: read(*reader, 4, QUIET))
+    for (const auto &f: read_until_quiet(*reader, 3))
         got.emplace_back(f.id, f.extended);
     EXPECT_EQ(
         got,
@@ -236,7 +245,7 @@ TYPED_TEST_P(Contract, LeavesOutRemoteFrames) {
     ASSERT_NIL(writer->write(remote, TIMEOUT));
     ASSERT_NIL(writer->write(testutil::data_frame(0x123, {3}), TIMEOUT));
     EXPECT_EQ(
-        payloads(read(*reader, 2, QUIET)),
+        payloads(read_until_quiet(*reader)),
         (std::vector<std::vector<std::uint8_t>>{{3}})
     );
 }
@@ -264,7 +273,7 @@ TYPED_TEST_P(Contract, ReadsFramesOfFiltersSetOnOpenPort) {
     ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
     ASSERT_NIL(writer->write(testutil::data_frame(0x124, {2}), TIMEOUT));
     EXPECT_EQ(
-        payloads(read(*reader, 2, QUIET)),
+        payloads(read_until_quiet(*reader)),
         (std::vector<std::vector<std::uint8_t>>{{2}})
     );
 }

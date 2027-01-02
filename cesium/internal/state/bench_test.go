@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -87,7 +87,7 @@ func commitReplay(b *testing.B, n uint32) {
 // runBench runs s until b ends.
 func runBench(b *testing.B, s *state.State) {
 	b.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(b.Context())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
 	b.Cleanup(func() {
@@ -107,7 +107,7 @@ func commitWriter(b *testing.B, n uint32) {
 		b.Fatal(err)
 	}
 	runBench(b, s)
-	w, err := s.OpenWriter(context.Background(), clockWriter(int64(n+1)*10, false, 5))
+	w, err := s.OpenWriter(b.Context(), clockWriter(int64(n+1)*10, false, 5))
 	if err != nil {
 		b.Fatal(err)
 	}

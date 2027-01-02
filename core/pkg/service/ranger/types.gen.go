@@ -16,6 +16,7 @@ import (
 	"encoding/json/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -82,6 +83,15 @@ const (
 	// CommitMissingAttachWarningType means that the range records the commit of a unit,
 	// but the Core does not hold it, so nobody can open that version from the range.
 	CommitMissingAttachWarningType AttachWarningType = "commit_missing"
+	// ModifiedAttachWarningType means that the records of a unit differ from its commit
+	// in the range.
+	ModifiedAttachWarningType AttachWarningType = "modified"
+	// NotComparedAttachWarningType means that the Core could not tell whether the
+	// records of a unit differ from its commit in the range.
+	NotComparedAttachWarningType AttachWarningType = "not_compared"
+	// ChangedSinceDeployAttachWarningType means that tasks of a unit run an older
+	// config than the one in the Core.
+	ChangedSinceDeployAttachWarningType AttachWarningType = "changed_since_deploy"
 )
 
 // AttachWarningVariant is implemented by every AttachWarning variant.
@@ -111,7 +121,39 @@ type CommitMissingAttachWarning struct {
 
 func (CommitMissingAttachWarning) isAttachWarningVariant() {}
 
-// AttachWarning is a part of the configuration that an attach could not record or keep.
+// ModifiedAttachWarning means that the records of a unit differ from its commit in the
+// range.
+type ModifiedAttachWarning struct {
+	// Project is the project that is the unit. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+}
+
+func (ModifiedAttachWarning) isAttachWarningVariant() {}
+
+// NotComparedAttachWarning means that the Core could not tell whether the records of a
+// unit differ from its commit in the range.
+type NotComparedAttachWarning struct {
+	// Project is the project that is the unit. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Reason says why the Core did not compare the unit and what to do now.
+	Reason string `json:"reason" msgpack:"reason"`
+}
+
+func (NotComparedAttachWarning) isAttachWarningVariant() {}
+
+// ChangedSinceDeployAttachWarning means that tasks of a unit run an older config than
+// the one in the Core.
+type ChangedSinceDeployAttachWarning struct {
+	// Project is the project that is the unit. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Tasks are the running tasks that a new deploy would change.
+	Tasks []task.Key `json:"tasks" msgpack:"tasks"`
+}
+
+func (ChangedSinceDeployAttachWarning) isAttachWarningVariant() {}
+
+// AttachWarning is a way in which the commits that an attach recorded are not the whole
+// configuration of the Core at that time.
 type AttachWarning struct {
 	Variant AttachWarningVariant
 }
@@ -131,6 +173,21 @@ func (u AttachWarning) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type AttachWarningType `json:"type"`
 			CommitMissingAttachWarning
 		}{Type: CommitMissingAttachWarningType, CommitMissingAttachWarning: v})
+	case ModifiedAttachWarning:
+		return json.MarshalEncode(enc, struct {
+			Type AttachWarningType `json:"type"`
+			ModifiedAttachWarning
+		}{Type: ModifiedAttachWarningType, ModifiedAttachWarning: v})
+	case NotComparedAttachWarning:
+		return json.MarshalEncode(enc, struct {
+			Type AttachWarningType `json:"type"`
+			NotComparedAttachWarning
+		}{Type: NotComparedAttachWarningType, NotComparedAttachWarning: v})
+	case ChangedSinceDeployAttachWarning:
+		return json.MarshalEncode(enc, struct {
+			Type AttachWarningType `json:"type"`
+			ChangedSinceDeployAttachWarning
+		}{Type: ChangedSinceDeployAttachWarningType, ChangedSinceDeployAttachWarning: v})
 	default:
 		return errors.Newf("AttachWarning: unknown variant %T", v)
 	}
@@ -174,6 +231,33 @@ func (u *AttachWarning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CommitMissingAttachWarning
+	case ModifiedAttachWarningType:
+		var v struct {
+			Type AttachWarningType `json:"type"`
+			ModifiedAttachWarning
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ModifiedAttachWarning
+	case NotComparedAttachWarningType:
+		var v struct {
+			Type AttachWarningType `json:"type"`
+			NotComparedAttachWarning
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.NotComparedAttachWarning
+	case ChangedSinceDeployAttachWarningType:
+		var v struct {
+			Type AttachWarningType `json:"type"`
+			ChangedSinceDeployAttachWarning
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ChangedSinceDeployAttachWarning
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -191,6 +275,12 @@ func (u AttachWarning) Type() AttachWarningType {
 		return NoCommitAttachWarningType
 	case CommitMissingAttachWarning:
 		return CommitMissingAttachWarningType
+	case ModifiedAttachWarning:
+		return ModifiedAttachWarningType
+	case NotComparedAttachWarning:
+		return NotComparedAttachWarningType
+	case ChangedSinceDeployAttachWarning:
+		return ChangedSinceDeployAttachWarningType
 	}
 	return ""
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,9 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -60,6 +62,32 @@ device::ConnectionConfig rtu(const testutil::Slave &slave, const std::uint8_t un
     return cfg;
 }
 
+/// @brief a symbolic link at a new temporary path, removed when it goes out of scope.
+struct PortLink {
+    /// @brief the path of the link.
+    const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                       ("modbus-rtu-" + x::uuid::create().to_string());
+
+    PortLink() = default;
+    PortLink(const PortLink &) = delete;
+    PortLink &operator=(const PortLink &) = delete;
+    ~PortLink() { std::filesystem::remove(this->path); }
+
+    /// @brief points the link at port, in place of any port it named before.
+    void point_to(const std::string &port) const {
+        std::filesystem::remove(this->path);
+        std::filesystem::create_symlink(port, this->path);
+    }
+
+    /// @returns the connection of a unit on slave through the link.
+    [[nodiscard]] device::ConnectionConfig
+    connection(const testutil::Slave &slave, const std::uint8_t unit_id) const {
+        auto cfg = rtu(slave, unit_id);
+        cfg.serial.port = this->path.string();
+        return cfg;
+    }
+};
+
 /// @returns a server on a unit of the serial slave.
 ::synnax::modbus::server::Server rtu_server(
     const testutil::Slave &slave,
@@ -83,26 +111,41 @@ test_command(const synnax::task::Task &t, const device::ConnectionConfig &cfg) {
     };
 }
 
+/// @brief a scanner of a new scan task, and the context that it reports to.
+struct ScanHarness {
+    std::shared_ptr<task::MockContext> ctx = scan_context();
+    synnax::task::Task task{.key = x::uuid::create()};
+    Scanner scanner;
+
+    explicit ScanHarness(
+        std::shared_ptr<device::Manager> devices = std::make_shared<device::Manager>()
+    ):
+        scanner(this->ctx, this->task, std::move(devices)) {}
+
+    /// @returns the one status of a connection test of cfg.
+    synnax::task::Status test(const device::ConnectionConfig &cfg) {
+        auto cmd = test_command(this->task, cfg);
+        EXPECT_TRUE(this->scanner.exec(cmd, this->task, this->ctx));
+        const auto statuses = this->ctx->snapshot();
+        EXPECT_EQ(statuses.size(), 1);
+        return statuses.empty() ? synnax::task::Status{} : statuses.front();
+    }
+};
+
 /// @brief expects that a scanner of a server on unit 1 of slave accepts cfg in a
 /// connection test and in the checks after the server takes cfg.
 void expect_scanner_accepts(
     const testutil::Slave &slave,
     const device::ConnectionConfig &cfg
 ) {
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    ScanHarness scan;
     auto server = rtu_server(slave, "server", 1);
-    scanner.check({server});
+    scan.scanner.check({server});
 
-    auto cmd = test_command(t, cfg);
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->snapshot().size(), 1);
-    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
-    scanner.check({server});
+    EXPECT_EQ(scan.test(cfg).variant, synnax::status::VARIANT_SUCCESS);
+    scan.scanner.check({server});
     server.connection = testutil::to_server(cfg);
-    const auto scanned = scanner.check({server});
+    const auto scanned = scan.scanner.check({server});
     ASSERT_EQ(scanned.size(), 1);
     EXPECT_EQ(scanned[0].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(scanned[0].message, "Server connected");
@@ -189,15 +232,11 @@ TEST(RTU, SharesPortAmongUnits) {
 TEST(RTU, LocksPortToOneConnection) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    const auto link = std::filesystem::temp_directory_path() /
-                      ("modbus-rtu-" + x::uuid::create().to_string());
+    const PortLink link;
     device::Manager manager;
     device::Manager other;
-    auto link_cfg = rtu(slave, 1);
-    link_cfg.serial.port = link.string();
-    auto by_link = ASSERT_NIL_P(other.acquire(link_cfg));
-    std::filesystem::create_symlink(slave.serial_port(), link);
-    x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
+    auto by_link = ASSERT_NIL_P(other.acquire(link.connection(slave, 1)));
+    link.point_to(slave.serial_port());
     auto by_path = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
 
     uint16_t reg = 0;
@@ -214,16 +253,13 @@ TEST(RTU, LocksPortToOneConnection) {
 TEST(RTU, RefusesPortBeforeChangingLineSettings) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    const auto link = std::filesystem::temp_directory_path() /
-                      ("modbus-rtu-" + x::uuid::create().to_string());
+    const PortLink link;
     device::Manager manager;
     device::Manager other;
-    auto link_cfg = rtu(slave, 1);
-    link_cfg.serial.port = link.string();
+    auto link_cfg = link.connection(slave, 1);
     link_cfg.serial.baud_rate = 9600;
     auto by_link = ASSERT_NIL_P(other.acquire(link_cfg));
-    std::filesystem::create_symlink(slave.serial_port(), link);
-    x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
+    link.point_to(slave.serial_port());
     auto by_path = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
     uint16_t reg = 0;
     ASSERT_NIL(by_path->read_registers(device::HoldingRegister, 0, 1, &reg));
@@ -394,25 +430,21 @@ TEST(RTU, RecoversAfterUnplug) {
     cfg.holding_registers[0] = static_cast<uint16_t>(1234);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    const auto link = std::filesystem::temp_directory_path() /
-                      ("modbus-rtu-" + x::uuid::create().to_string());
-    std::filesystem::create_symlink(slave.serial_port(), link);
-    x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
+    const PortLink link;
+    link.point_to(slave.serial_port());
     device::Manager manager;
-    auto link_cfg = rtu(slave, 1);
-    link_cfg.serial.port = link.string();
-    auto dev = ASSERT_NIL_P(manager.acquire(link_cfg));
+    auto dev = ASSERT_NIL_P(manager.acquire(link.connection(slave, 1)));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(device::HoldingRegister, 0, 1, &reg));
 
     slave.stop();
-    std::filesystem::remove(link);
+    std::filesystem::remove(link.path);
     const auto err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
     EXPECT_EQ(err.data(), modbus_strerror(ENOENT));
 
     ASSERT_NIL(slave.start());
-    std::filesystem::create_symlink(slave.serial_port(), link);
+    link.point_to(slave.serial_port());
     reg = 0;
     ASSERT_NIL(dev->read_registers(device::HoldingRegister, 0, 1, &reg));
     EXPECT_EQ(reg, 1234);
@@ -425,13 +457,10 @@ TEST(RTU, SharesConnectionAfterPortMoves) {
     ASSERT_NIL(slave.start());
     testutil::Slave moved(serial_slave());
     ASSERT_NIL(moved.start());
-    const auto link = std::filesystem::temp_directory_path() /
-                      ("modbus-rtu-" + x::uuid::create().to_string());
-    std::filesystem::create_symlink(slave.serial_port(), link);
-    x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
+    const PortLink link;
+    link.point_to(slave.serial_port());
     device::Manager manager;
-    auto link_cfg = rtu(slave, 1);
-    link_cfg.serial.port = link.string();
+    const auto link_cfg = link.connection(slave, 1);
     auto first = ASSERT_NIL_P(manager.acquire(link_cfg));
     uint16_t reg = 0;
     ASSERT_NIL(first->read_registers(device::HoldingRegister, 0, 1, &reg));
@@ -441,8 +470,7 @@ TEST(RTU, SharesConnectionAfterPortMoves) {
         first->read_registers(device::HoldingRegister, 0, 1, &reg),
         device::UNREACHABLE
     );
-    std::filesystem::remove(link);
-    std::filesystem::create_symlink(moved.serial_port(), link);
+    link.point_to(moved.serial_port());
     ASSERT_NIL(first->read_registers(device::HoldingRegister, 0, 1, &reg));
     auto second = ASSERT_NIL_P(manager.acquire(link_cfg));
     ASSERT_NIL(second->read_registers(device::HoldingRegister, 0, 1, &reg));
@@ -460,14 +488,10 @@ TEST(RTU, KeepsPathOnPortWhenLinkMoves) {
     after_cfg.holding_registers[0] = static_cast<uint16_t>(2);
     testutil::Slave after(after_cfg);
     ASSERT_NIL(after.start());
-    const auto link = std::filesystem::temp_directory_path() /
-                      ("modbus-rtu-" + x::uuid::create().to_string());
-    std::filesystem::create_symlink(before.serial_port(), link);
-    x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
+    const PortLink link;
+    link.point_to(before.serial_port());
     device::Manager manager;
-    auto link_cfg = rtu(before, 1);
-    link_cfg.serial.port = link.string();
-    auto linked = ASSERT_NIL_P(manager.acquire(link_cfg));
+    auto linked = ASSERT_NIL_P(manager.acquire(link.connection(before, 1)));
     auto direct = ASSERT_NIL_P(manager.acquire(rtu(before, 1)));
     uint16_t reg = 0;
     ASSERT_NIL(linked->read_registers(device::HoldingRegister, 0, 1, &reg));
@@ -476,8 +500,7 @@ TEST(RTU, KeepsPathOnPortWhenLinkMoves) {
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
     EXPECT_EQ(err.data(), "serial port is in use by another connection");
 
-    std::filesystem::remove(link);
-    std::filesystem::create_symlink(after.serial_port(), link);
+    link.point_to(after.serial_port());
     ASSERT_NIL(linked->read_registers(device::HoldingRegister, 0, 1, &reg));
     EXPECT_EQ(reg, 2);
     ASSERT_NIL(direct->read_registers(device::HoldingRegister, 0, 1, &reg));
@@ -500,16 +523,10 @@ TEST(RTU, MissingPortIsUnreachable) {
 TEST(RTU, ScannerTestsConnection) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    auto cmd = test_command(t, rtu(slave, 1));
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->snapshot().size(), 1);
-    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->snapshot()[0].message, "Connected to device");
+    ScanHarness scan;
+    const auto status = scan.test(rtu(slave, 1));
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Connected to device");
 }
 
 /// @brief it should accept new line settings for a serial port that only the scanner
@@ -527,13 +544,9 @@ TEST(RTU, ScannerAcceptsNewLineSettings) {
 TEST(RTU, ScannerAcceptsNewPathToPort) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    const auto link = std::filesystem::temp_directory_path() /
-                      ("modbus-rtu-" + x::uuid::create().to_string());
-    std::filesystem::create_symlink(slave.serial_port(), link);
-    x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
-    auto cfg = rtu(slave, 1);
-    cfg.serial.port = link.string();
-    expect_scanner_accepts(slave, cfg);
+    const PortLink link;
+    link.point_to(slave.serial_port());
+    expect_scanner_accepts(slave, link.connection(slave, 1));
 }
 
 /// @brief it should wait for a scan's probe of a serial port to end before it tests the
@@ -543,24 +556,18 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
     slave_cfg.silent_units = {4};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    ScanHarness scan;
     auto silent = rtu(slave, 4);
     silent.timeout = x::telem::MILLISECOND * 500;
     const auto server = testutil::to_server(silent, 0, "silent");
-    std::thread scanning([&] { scanner.check({server}); });
+    std::thread scanning([&] { scan.scanner.check({server}); });
     x::defer::defer join([&scanning] { scanning.join(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     auto cfg = rtu(slave, 1);
     cfg.serial.baud_rate = 9600;
 
-    auto cmd = test_command(t, cfg);
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->snapshot().size(), 1);
-    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS)
-        << ctx->snapshot()[0].description;
+    const auto status = scan.test(cfg);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
 }
 
 /// @brief it should fail a connection test at new line settings for a serial port that
@@ -568,22 +575,17 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
 TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
     auto manager = std::make_shared<device::Manager>();
     const auto held = ASSERT_NIL_P(manager->acquire(rtu(slave, 1)));
-    Scanner scanner(ctx, t, manager);
+    ScanHarness scan(manager);
     auto cfg = rtu(slave, 1);
     cfg.serial.baud_rate = 9600;
 
-    auto cmd = test_command(t, cfg);
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->snapshot().size(), 1);
-    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to connect to device");
+    const auto status = scan.test(cfg);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to device");
     EXPECT_EQ(
-        ctx->snapshot()[0].description,
+        status.description,
         "serial port " + slave.serial_port() +
             " is open at 19200 8E1, but this device uses 9600 8E1"
     );
@@ -594,9 +596,7 @@ TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
 TEST(RTU, ScannerKeepsPortForFirstServer) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    ScanHarness scan;
     auto slow = rtu(slave, 2);
     slow.serial.baud_rate = 9600;
     const std::vector servers{
@@ -609,8 +609,8 @@ TEST(RTU, ScannerKeepsPortForFirstServer) {
     };
 
     std::string first;
-    for (int scan = 0; scan < 2; scan++) {
-        const auto scanned = scanner.check(servers);
+    for (int round = 0; round < 2; round++) {
+        const auto scanned = scan.scanner.check(servers);
         ASSERT_EQ(scanned.size(), 2);
         for (const auto &status: scanned)
             if (status.variant == synnax::status::VARIANT_SUCCESS) {
@@ -637,12 +637,10 @@ TEST(RTU, ScannerChecksEachUnit) {
     cfg.silent_units = {4};
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    ScanHarness scan;
     auto silent = rtu(slave, 4);
     silent.timeout = SILENT_TIMEOUT;
-    const auto scanned = scanner.check({
+    const auto scanned = scan.scanner.check({
         rtu_server(slave, "live", 1),
         testutil::to_server(silent, 0, "silent"),
     });

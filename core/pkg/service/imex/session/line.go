@@ -119,7 +119,7 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		made  = make(map[*match]*unitLine)
 	)
 	for _, c := range slices.Concat(m.matches, m.deleted(), rules) {
-		l, ok := lineOf(c)
+		l, ok := lineOf(c, w.request.Restore)
 		if !ok {
 			continue
 		}
@@ -161,12 +161,17 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 	return errors.Join(wrong...)
 }
 
-// lineOf returns the line of c with its default choice. ok is false when the files and
-// the Core hold the same, or neither holds the record.
-func lineOf(c *match) (l *unitLine, ok bool) {
+// lineOf returns the line of c with its default choice, which keeps a change that only
+// the Core made unless restore is set. ok is false when the files and the Core hold the
+// same, or neither holds the record.
+func lineOf(c *match, restore bool) (l *unitLine, ok bool) {
 	t, b, s := c.target, c.base, c.core
 	if t == nil && (b == nil || s == nil) {
 		return nil, false
+	}
+	coreChoice := impact.UnitChoiceKeep
+	if restore {
+		coreChoice = impact.UnitChoiceApply
 	}
 	l = &unitLine{match: c}
 	l.Side, l.Choice = impact.UnitSideFiles, new(impact.UnitChoiceApply)
@@ -184,7 +189,7 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 		l.Change = impact.UnitChangeCreate
 		if b != nil {
 			// Someone deleted the record, or left it out of an earlier apply.
-			l.Side, l.Choice = impact.UnitSideBoth, new(impact.UnitChoiceKeep)
+			l.Side, l.Choice = impact.UnitSideBoth, &coreChoice
 		}
 	case t.same(s):
 		return nil, false
@@ -198,7 +203,7 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 		}
 	}
 	if t.same(b) {
-		l.Side, l.Choice = impact.UnitSideCore, new(impact.UnitChoiceKeep)
+		l.Side, l.Choice = impact.UnitSideCore, &coreChoice
 	}
 	l.Path, l.Type = t.path, t.typ
 	for _, f := range c.fits {
@@ -481,14 +486,17 @@ func (w *unitApply) runningOf(tasks []task.Key) ([]resource.ID, error) {
 // finish stores the commit of the unit and returns the result, with its lines sorted
 // and its token.
 func (w *unitApply) finish() (UnitResult, error) {
-	if err := w.services.Commit.NewWriter(w.tx).Set(w.ctx, &commit.Commit{
-		Project: w.opts.project,
-		Hash:    w.unit.Commit,
-		Path:    w.unit.Path,
-		User:    w.request.User,
-	}); err != nil {
-		return UnitResult{}, err
+	if !w.request.Restore {
+		if err := w.services.Commit.NewWriter(w.tx).Set(w.ctx, &commit.Commit{
+			Project: w.opts.project,
+			Hash:    w.unit.Commit,
+			Path:    w.unit.Path,
+			User:    w.request.User,
+		}); err != nil {
+			return UnitResult{}, err
+		}
 	}
+	w.res.Owner = w.opts.project
 	slices.SortStableFunc(w.lines, func(a, b *unitLine) int {
 		return cmp.Compare(a.Path, b.Path)
 	})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package cmd_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -106,12 +107,12 @@ var _ = Describe("check command flag paths", func() {
 	AfterEach(func() { cleanup() })
 
 	Describe("with a well-formed schema", func() {
-		BeforeEach(func() {
+		BeforeEach(func(ctx SpecContext) {
 			var repoDir string
 			repoDir, cleanup = setupMiniRepo(map[string]string{
 				"user.oracle": "User struct {\n    key  uuid\n    name string\n}\n",
 			})
-			releaseMiniRepo(repoDir)
+			releaseMiniRepo(ctx, repoDir)
 		})
 
 		It("rejects an invalid --format value", func() {
@@ -196,9 +197,9 @@ var _ = Describe("check against the shipped release", func() {
 
 	AfterEach(func() { cleanup() })
 
-	git := func(args ...string) {
+	git := func(ctx context.Context, args ...string) {
 		GinkgoHelper()
-		proc := exec.Command("git", append([]string{
+		proc := exec.CommandContext(ctx, "git", append([]string{
 			"-c", "user.name=Test", "-c", "user.email=test@example.com",
 			"-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
 			// Checkouts keep LF, as the Synnax repository's .gitattributes forces.
@@ -226,11 +227,11 @@ var _ = Describe("check against the shipped release", func() {
 		)).To(Succeed())
 	}
 
-	commit := func(bodies ...string) {
+	commit := func(ctx context.Context, bodies ...string) {
 		GinkgoHelper()
 		writeChain(bodies...)
-		git("add", "-A")
-		git("commit", "-q", "-m", "commit")
+		git(ctx, "add", "-A")
+		git(ctx, "commit", "-q", "-m", "commit")
 	}
 
 	shipped := func(tag string) string {
@@ -256,24 +257,28 @@ var _ = Describe("check against the shipped release", func() {
 	})
 
 	Describe("in a Git repository", func() {
-		BeforeEach(func() {
+		BeforeEach(func(ctx SpecContext) {
 			repoDir, cleanup = setupMiniRepo(map[string]string{
 				"synnax/versions/channel/v0.oracle": channel,
 			})
 			Expect(os.RemoveAll(filepath.Join(repoDir, ".git"))).To(Succeed())
-			git("init", "-q", "-b", "main")
-			commit(channel)
+			git(ctx, "init", "-q", "-b", "main")
+			commit(ctx, channel)
 		})
 
-		It("Should fail when HEAD descends only from release candidates", func() {
-			git("tag", "core/v0.1.0-rc.1")
+		It("Should fail when HEAD descends only from release candidates", func(
+			ctx SpecContext,
+		) {
+			git(ctx, "tag", "core/v0.1.0-rc.1")
 			Expect(
 				fail("check", "--gates=versions"),
 			).To(printOnce("HEAD descends from no stable Core release tag"))
 		})
 
-		It("Should fail a stored shape that changes after a release", func() {
-			git("tag", "core/v0.1.0")
+		It("Should fail a stored shape that changes after a release", func(
+			ctx SpecContext,
+		) {
+			git(ctx, "tag", "core/v0.1.0")
 			succeed("check", "--gates=versions")
 			writeChain(keyedChannel)
 			Expect(failGate(check.FailureCodes["versions"], "--gates=versions")).To(
@@ -281,8 +286,10 @@ var _ = Describe("check against the shipped release", func() {
 			)
 		})
 
-		It("Should fail a release whose version files are all gone", func() {
-			git("tag", "core/v0.1.0")
+		It("Should fail a release whose version files are all gone", func(
+			ctx SpecContext,
+		) {
+			git(ctx, "tag", "core/v0.1.0")
 			Expect(os.RemoveAll(filepath.Join(repoDir, "schemas/synnax/versions"))).
 				To(Succeed())
 			Expect(failGate(check.FailureCodes["versions"], "--gates=versions")).To(
@@ -290,24 +297,26 @@ var _ = Describe("check against the shipped release", func() {
 			)
 		})
 
-		It("Should compare main with the newest patch on its newest train", func() {
-			git("tag", "core/v0.1.0")
-			git("checkout", "-q", "-b", "release/0.1")
-			commit(channel, keyedChannel)
-			git("tag", "core/v0.1.1")
-			git("checkout", "-q", "main")
+		It("Should compare main with the newest patch on its newest train", func(
+			ctx SpecContext,
+		) {
+			git(ctx, "tag", "core/v0.1.0")
+			git(ctx, "checkout", "-q", "-b", "release/0.1")
+			commit(ctx, channel, keyedChannel)
+			git(ctx, "tag", "core/v0.1.1")
+			git(ctx, "checkout", "-q", "main")
 			Expect(failGate(check.FailureCodes["versions"], "--gates=versions")).To(
 				ContainSubstring(shipped("core/v0.1.1")),
 			)
 		})
 
 		It("Should compare a release branch with the newest patch on its train",
-			func() {
-				git("tag", "core/v0.1.0")
-				git("branch", "release/0.1")
-				commit(channel, keyedChannel)
-				git("tag", "core/v0.2.0")
-				git("checkout", "-q", "release/0.1")
+			func(ctx SpecContext) {
+				git(ctx, "tag", "core/v0.1.0")
+				git(ctx, "branch", "release/0.1")
+				commit(ctx, channel, keyedChannel)
+				git(ctx, "tag", "core/v0.2.0")
+				git(ctx, "checkout", "-q", "release/0.1")
 				succeed("check", "--gates=versions")
 			},
 		)

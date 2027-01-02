@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	telemOp "github.com/synnaxlabs/x/telem/op"
+	telemop "github.com/synnaxlabs/x/telem/op"
 )
 
 // Host is the runtime host-side support for operators: a node factory for
@@ -72,7 +72,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 
 type binary struct {
 	*node.State
-	op     telemOp.Binary
+	op     telemop.Binary
 	lhsIdx int
 	rhsIdx int
 }
@@ -106,7 +106,7 @@ func (n *binary) Next(ctx node.Context) {
 
 type unary struct {
 	*node.State
-	op       telemOp.Unary
+	op       telemop.Unary
 	inputIdx int
 }
 

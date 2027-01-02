@@ -46,8 +46,7 @@ const isStopped = ({ changes }: Programs[number]): boolean =>
 
 const BLOCKED = {
   message: "Cannot deploy with these units",
-  description:
-    "Synnax refuses this deploy, because an output does not take the new unit of its channel.",
+  description: "Synnax refuses this deploy because of what is in red.",
 };
 
 /** @returns a note on the programs that will not start again, or null when all will. */
