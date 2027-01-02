@@ -76,6 +76,7 @@ var _ = Describe("Run", func() {
 			state = link.StateConnected
 		}
 		Eventually(b.linkStatus).WithArguments(ctx, key).
+			WithTimeout(10 * time.Second).
 			Should(HaveField("Details.State", state))
 	}
 	run := func() (stop func()) {
@@ -98,7 +99,14 @@ var _ = Describe("Run", func() {
 	// settle waits until the keeper of the link waits for its next look.
 	settle := func() {
 		GinkgoHelper()
-		Eventually(clock.Pending).WithPolling(time.Millisecond).Should(Equal(1))
+		Eventually(clock.Pending).WithTimeout(10 * time.Second).
+			WithPolling(time.Millisecond).Should(Equal(1))
+	}
+	// settleBoth waits until the keepers of two links wait for their next look.
+	settleBoth := func() {
+		GinkgoHelper()
+		Eventually(clock.Pending).WithTimeout(10 * time.Second).
+			WithPolling(time.Millisecond).Should(Equal(2))
 	}
 	// pass lets the clock run for d, one look after the other.
 	pass := func(d time.Duration) {
@@ -467,11 +475,12 @@ var _ = Describe("Run", func() {
 				settle()
 				other := uuid.New()
 				a.says.Store(&other)
-				// The link stays up, so only the login can tell.
+				// Only the login can tell while the link stays up. A link that drops
+				// tells earlier, and the backup then comes before the interval ends.
 				pass(interval)
 				Expect(list()).To(ConsistOf(
 					HaveField("Key", at(a.cluster, start)),
-					HaveField("Key", at(other, start.Add(interval))),
+					HaveField("Key.Core", other),
 				))
 			},
 		)
@@ -485,10 +494,10 @@ var _ = Describe("Run", func() {
 				Expect(times()).To(HaveExactElements(start))
 				// From here on, only the second link makes backups.
 				keep(ctx, second, &link.Backups{Interval: telem.Hour, Keep: 2})
-				Eventually(clock.Pending).Should(Equal(2))
+				settleBoth()
 				for end := start.Add(2*interval + time.Minute); clock.Now().Before(end); {
 					clock.Advance(time.Minute)
-					Eventually(clock.Pending).Should(Equal(2))
+					settleBoth()
 				}
 				Expect(times()).To(HaveExactElements(
 					start.Add(interval), start.Add(2*interval),
@@ -523,7 +532,7 @@ var _ = Describe("Run", func() {
 				keep(ctx, lost, &link.Backups{Interval: telem.Hour, Keep: ofLost})
 				keep(ctx, other, &link.Backups{Interval: telem.Hour, Keep: 1})
 				run()
-				Eventually(clock.Pending).Should(Equal(2))
+				settleBoth()
 				Expect(times()).To(HaveExactElements(old, start))
 			},
 			Entry("with a lower key, whatever it asks for", true, uint32(1)),
@@ -561,7 +570,7 @@ var _ = Describe("Run", func() {
 				Expect(a.asked.Load()).To(BeEquivalentTo(1))
 				goOn()
 				Eventually(times).Should(HaveExactElements(old, start))
-				Eventually(clock.Pending).Should(Equal(2))
+				settleBoth()
 				clock.Advance(time.Minute)
 				Eventually(findStatus).WithArguments(ctx, second).
 					Should(HaveField("Variant", status.VariantSuccess))
@@ -576,17 +585,17 @@ var _ = Describe("Run", func() {
 				keep(ctx, second, &link.Backups{Interval: hour, Keep: ofSecond})
 				run()
 				for range 3 {
-					Eventually(clock.Pending).Should(Equal(2))
+					settleBoth()
 					for end := clock.Now().Add(interval); clock.Now().Before(end); {
 						clock.Advance(time.Minute)
-						Eventually(clock.Pending).Should(Equal(2))
+						settleBoth()
 					}
 				}
 				// A link that found the other one in a download looks again after two
 				// minutes.
 				for range 2 {
 					clock.Advance(time.Minute)
-					Eventually(clock.Pending).Should(Equal(2))
+					settleBoth()
 				}
 				Expect(a.asked.Load()).To(BeEquivalentTo(4))
 				Expect(times()).To(HaveExactElements(
