@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package remote_test
 import (
 	"context"
 	"io"
+	stdnet "net"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,11 +20,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/link/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -31,7 +33,7 @@ import (
 
 var _ = Describe("Core", func() {
 	var (
-		here, there testutil.Core
+		here, there served
 		as          user.Key
 		core        *remote.Core
 	)
@@ -45,18 +47,28 @@ var _ = Describe("Core", func() {
 		Expect(there.Auth.NewRetrieve().
 			Where(auth.MatchSubjects(user.ResourceID(as))).
 			Entries(&found).
-			Exec(ctx, there.DB)).To(Succeed())
+			Exec(ctx, there.db)).To(Succeed())
 		return found
 	}
 	BeforeEach(func(ctx SpecContext) {
-		here, there = testutil.Serve(ctx, "Core B"), testutil.Serve(ctx, "Core A")
-		as = there.CreateUser(ctx)
-		core = open(here.LinkAs(ctx, there, "Core A", as))
+		here, there = serve(ctx, "Core B"), serve(ctx, "Core A")
+		var apiKey string
+		as, apiKey = there.createUser(ctx)
+		key := here.linkTo(ctx, there.address, apiKey)
+		Eventually(func() error {
+			session, err := here.Link.Session(ctx, key)
+			if err != nil {
+				return err
+			}
+			session.Close()
+			return nil
+		}).WithTimeout(10 * time.Second).Should(Succeed())
+		core = open(key)
 	})
 
 	It("Should return the identity of the other Core", func(ctx SpecContext) {
 		Expect(core.Identity(ctx)).To(Equal(remote.Identity{
-			ClusterKey: there.ClusterKey, StoreKey: there.Core.StoreKey(),
+			ClusterKey: there.clusterKey, StoreKey: there.Core.StoreKey(),
 		}))
 		Expect(there.Core.StoreKey()).ToNot(Equal(here.Core.StoreKey()))
 	})
@@ -65,8 +77,8 @@ var _ = Describe("Core", func() {
 		ctx SpecContext,
 	) {
 		before := len(sessions(ctx))
-		Expect(core.Identity(ctx)).To(HaveField("ClusterKey", there.ClusterKey))
-		Expect(core.Identity(ctx)).To(HaveField("ClusterKey", there.ClusterKey))
+		Expect(core.Identity(ctx)).To(HaveField("ClusterKey", there.clusterKey))
+		Expect(core.Identity(ctx)).To(HaveField("ClusterKey", there.clusterKey))
 		Expect(sessions(ctx)).To(HaveLen(before + 1))
 		core.Close()
 		Eventually(sessions).WithArguments(ctx).Should(HaveLen(before))
@@ -84,7 +96,7 @@ var _ = Describe("Core", func() {
 		// A Core has channels for its own metrics.
 		held := HaveField("Channels", Not(BeEmpty()))
 		Expect(retrieve(ctx)).To(held)
-		Expect(there.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		Expect(there.db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := there.Auth.NewWriter(tx)
 			for _, s := range sessions(ctx) {
 				if err := w.Delete(ctx, s.Key); err != nil {
@@ -117,10 +129,16 @@ var _ = Describe("Core", func() {
 			Keys       channel.Keys      `json:"keys"`
 			TimeRanges []telem.TimeRange `json:"time_ranges"`
 		}
-		keys := there.CreateChannels(ctx, 1)
+		ch := channel.Channel{
+			Name: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
+		}
+		Expect(there.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return there.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
 		body := MustSucceed(core.Download(
 			ctx, "/api/v1/frame/read", "text/csv", request{
-				Keys: keys, TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				Keys:       channel.Keys{ch.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			},
 		))
 		Expect(io.ReadAll(body)).ToNot(BeEmpty())
@@ -128,7 +146,10 @@ var _ = Describe("Core", func() {
 	})
 
 	It("Should return link.ErrDown while the link is down", func(ctx SpecContext) {
-		down := open(here.LinkDown(ctx, "Core C"))
+		closed := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
+		address := MustSucceed(net.Parse(closed.Addr().String()))
+		Expect(closed.Close()).To(Succeed())
+		down := open(here.linkTo(ctx, address, "no key"))
 		Expect(down.Identity(ctx)).Error().To(MatchError(link.ErrDown))
 		Expect(down.Stream[struct{}, struct{}](
 			ctx, "/api/v1/frame/stream", json.Codec,
