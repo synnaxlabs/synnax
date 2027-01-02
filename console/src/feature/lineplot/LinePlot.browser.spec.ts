@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  xy,
 } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -35,6 +36,7 @@ import {
   ContentInPointer,
   createPreloadedState,
   createStubRegistry,
+  dragSelect,
   openPlotMenu,
   openRangeStripMenu,
   pickNamedColor,
@@ -192,7 +194,7 @@ describe("LinePlot context menu", () => {
   it("should download the selected region with the plotted channels", async () => {
     const data = await createDataChannel();
     const name = uniqueName("plot");
-    await renderLinePlot(ContentInPointer, {
+    const { key, result, store } = await renderLinePlot(ContentInPointer, {
       linePlot: { name, channels: { y1: [data.key] } },
       additionalRegistry: createStubRegistry({
         x1Bounds: {
@@ -200,12 +202,22 @@ describe("LinePlot context menu", () => {
           upper: Number(TIME_RANGE.end.valueOf()),
         },
       }),
-      preloadedState: (key) =>
-        createPreloadedState(key, {
-          selection: { box: box.construct({ x: 0.25, y: 0.25 }, { x: 0.5, y: 0.5 }) },
-        }),
+      preloadedState: (key) => createPreloadedState(key),
     });
-    openPlotMenu();
+    const mask = box.construct(
+      getBySelector(result.container, ".pluto-viewport-mask__container"),
+    );
+    const center = box.center(mask);
+    dragSelect(
+      result.container,
+      xy.translate(center, { x: -box.width(mask) / 4, y: -box.height(mask) / 4 }),
+      xy.translate(center, { x: box.width(mask) / 4, y: box.height(mask) / 4 }),
+    );
+    await waitFor(() => {
+      const state = documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key);
+      expect(box.areaIsZero(state?.selection.box ?? box.ZERO)).toBe(false);
+    });
+    openPlotMenu(center);
     fireEvent.click(await screen.findByText("Download region"));
     await findDownloadDialog();
     fireEvent.click(await screen.findByText("Show selected"));
@@ -297,6 +309,24 @@ describe("LinePlot legend menu", () => {
     const menu = await openEntryMenu(data.name);
     expect(within(menu).getByText(`Menu of channel ${data.key}`)).toBeDefined();
     expect(within(menu).queryByText("Isolate in this range")).toBeNull();
+  });
+
+  it("should keep the selection of the plot on a right click on a channel", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    const canvas = box.construct(
+      getBySelector(document, ".pluto-viewport-mask__container"),
+    );
+    const center = box.center(canvas);
+    const quarter = { x: box.width(canvas) / 4, y: box.height(canvas) / 4 };
+    dragSelect(
+      document.body,
+      xy.translate(center, xy.scale(quarter, -1)),
+      xy.translate(center, quarter),
+    );
+    const selection = getBySelector(document, ".pluto-viewport-mask__selection");
+    await waitFor(() => expect(selection.clientWidth).toBeGreaterThan(0));
+    await openEntryMenu(data.name);
+    expect(selection.clientWidth).toBeGreaterThan(0);
   });
 
   it("should put the items of the plot first on a channel in relative time", async () => {

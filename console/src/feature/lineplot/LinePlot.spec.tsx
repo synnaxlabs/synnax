@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,25 +8,32 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, lineplot } from "@synnaxlabs/client";
-import { canvas } from "@synnaxlabs/pluto/ether";
+import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { canvas, type lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
+import { box, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
   client,
   ContentInPointer,
   createPreloadedState,
+  createStubRegistry,
+  dragSelect,
+  openPlotMenu,
+  openRangeStripMenu,
   renderLinePlot,
   STUB_REGISTRY,
+  type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { installMissingGPU } from "@/testutil";
+import { getBySelector, installMissingGPU } from "@/testutil";
 
 const { Content } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
 
@@ -131,6 +138,123 @@ describe("LinePlot tab content", () => {
         documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.measure.mode;
       press("Digit2", "2");
       await expect.poll(mode).toBe("one");
+    });
+  });
+
+  describe("selection menu", () => {
+    const CREATE_RANGE = "Create range from selection";
+    const INSIDE = { x: 50, y: 50 };
+    const OUTSIDE = { x: 90, y: 90 };
+    const pointer = ({ x, y }: xy.XY) => ({
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+      clientX: x,
+      clientY: y,
+    });
+
+    // jsdom has no Popover API, which the menu uses to show itself. The menu hides
+    // itself on unmount, after each spec, so the stubs stay until the suite ends.
+    beforeAll(() => {
+      HTMLElement.prototype.showPopover = () => {};
+      HTMLElement.prototype.hidePopover = () => {};
+    });
+
+    afterAll(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+      Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
+    });
+
+    // select renders a plot and drags a selection from 20 to 80 on a 100 pixel canvas.
+    const select = async (answers: WorkerAnswers = {}) => {
+      const { key, result, store } = await renderLinePlot(ContentInPointer, {
+        additionalRegistry: createStubRegistry(answers),
+      });
+      const viewport = getBySelector(result.container, ".pluto-line-plot__viewport");
+      viewport.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
+      const state = () =>
+        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key);
+      const selected = () => !box.areaIsZero(state()?.selection.box ?? box.ZERO);
+      dragSelect(result.container, { x: 20, y: 20 }, { x: 80, y: 80 });
+      await waitFor(() => expect(selected()).toBe(true));
+      const click = (at: xy.XY) => {
+        fireEvent.pointerDown(viewport, pointer(at));
+        fireEvent.pointerUp(viewport, pointer(at));
+      };
+      return { state, selected, click };
+    };
+
+    const expectNoSelectionItems = () => {
+      expect(screen.getByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
+    };
+
+    // A worker that is busy with a heavy plot answers long after the menu opens.
+    const never = async () => await new Promise<never>(() => {});
+
+    const CHANGE: pLineplot.BreaksChange = {
+      openBreaks: [5],
+      viewport: box.DECIMAL,
+      held: [],
+      selection: box.construct({ x: 0.2, y: 0.2 }, { x: 0.8, y: 0.8 }),
+    };
+
+    it("should offer the selection on a right click inside it", async () => {
+      await select();
+      openPlotMenu(INSIDE);
+      expect(screen.getByText(CREATE_RANGE)).toBeDefined();
+    });
+
+    it("should clear the selection on a right click outside it", async () => {
+      const { selected } = await select();
+      openPlotMenu(OUTSIDE);
+      expectNoSelectionItems();
+      await waitFor(() => expect(selected()).toBe(false));
+    });
+
+    it("should clear the selection on a right click outside the plot area", async () => {
+      const { selected } = await select();
+      openPlotMenu({ x: 50, y: 110 });
+      expectNoSelectionItems();
+      await waitFor(() => expect(selected()).toBe(false));
+    });
+
+    it("should keep the selection on a right click on the range strip", async () => {
+      await select();
+      openRangeStripMenu();
+      openPlotMenu(INSIDE);
+      expect(screen.getByText(CREATE_RANGE)).toBeDefined();
+    });
+
+    it("should not offer the selection after a right click outside it while the worker is busy", async () => {
+      await select({ getPersistedView: never });
+      openPlotMenu(OUTSIDE);
+      expectNoSelectionItems();
+    });
+
+    it("should not offer the selection after a click while the worker is busy", async () => {
+      const { click } = await select({ getPersistedView: never });
+      click(INSIDE);
+      openPlotMenu(INSIDE);
+      expectNoSelectionItems();
+    });
+
+    it("should not offer the selection while a click waits for the pick of a break", async () => {
+      const { click } = await select({ breakChange: CHANGE, pick: never });
+      click(INSIDE);
+      openPlotMenu(INSIDE);
+      expectNoSelectionItems();
+    });
+
+    it("should still offer the selection after a click that opens a break", async () => {
+      const { click, state } = await select({
+        breakChange: CHANGE,
+        pick: () => ({ variant: "break", lower: 5 }),
+      });
+      click(INSIDE);
+      await waitFor(() => expect(state()?.breaks.open).toEqual([5]));
+      openPlotMenu(INSIDE);
+      expect(screen.getByText(CREATE_RANGE)).toBeDefined();
     });
   });
 });

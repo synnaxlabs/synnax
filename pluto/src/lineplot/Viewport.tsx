@@ -55,6 +55,7 @@ export const Viewport = ({
     setViewport,
     openView,
     setViewportElement,
+    frameRef,
     closeBreaks,
     selectBound,
     pointerRef,
@@ -79,6 +80,7 @@ export const Viewport = ({
   const maskProps = Base.use({
     onChange: handleChange,
     selectBound,
+    frameRef,
     initial: initialBox,
     ref,
     ...rest,

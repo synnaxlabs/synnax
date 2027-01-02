@@ -29,6 +29,7 @@ import { Filtered, useFilter } from "@/menu/filter";
 import {
   CLOSES_ATTRIBUTE,
   CONTEXT_MENU_CLASS,
+  CONTEXT_MENU_CONTAINER,
   CONTEXT_OPEN_ATTRIBUTE,
   CONTEXT_SELECTED,
   CONTEXT_TARGET,
@@ -82,8 +83,6 @@ const INITIAL_STATE: ContextMenuState = {
   keys: [],
   target: null,
 };
-
-const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
 
 // A click on one of these chooses it: a menu item that opens no submenu, or an element
 // that closes the menu.

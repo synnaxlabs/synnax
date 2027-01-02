@@ -9,6 +9,7 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useStateRef } from "@synnaxlabs/lyra/hooks";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { findParent } from "@synnaxlabs/lyra/util";
 import { bounds, box, type dimensions, location, scale, xy } from "@synnaxlabs/x";
@@ -66,6 +67,8 @@ export interface UseRefValue {
    * space of view, or clears the mask when selection is zero.
    */
   sync: (view: box.Box, selection?: box.Box) => void;
+  /** Returns whether the viewport shows a mask now. */
+  masked: () => boolean;
 }
 
 export interface UseProps {
@@ -85,6 +88,12 @@ export interface UseProps {
    * drag commits once it resolves. It must not reject: it handles its own errors.
    */
   selectBound?: (x: number) => Promise<bounds.Bounds>;
+  /**
+   * The element around the canvas that opens the same context menu. A right click in it
+   * but outside the mask clears the selection, except on a part that has its own menu.
+   * Defaults to the canvas.
+   */
+  frameRef?: RefObject<HTMLElement | null>;
 }
 
 export interface UseReturn {
@@ -283,6 +292,9 @@ const buttonsOf = (gestures: Gestures): number[] =>
       : [],
   );
 
+// Matches the elements that have a context menu of their own.
+const MENU_OWNERS = `.${Menu.CONTEXT_TARGET}, .${Menu.CONTEXT_MENU_CONTAINER}`;
+
 const D = box.construct(0, 0, 1, 1, location.TOP_LEFT);
 
 const DEFAULT_THRESHOLD = { width: 30, height: 50 };
@@ -303,6 +315,7 @@ export const use = ({
   threshold = DEFAULT_THRESHOLD,
   ref,
   selectBound,
+  frameRef,
 }: UseProps): UseReturn => {
   const defaultMode = modeOf(gestures, LEFT_BUTTON, NO_MODIFIERS) ?? "zoom";
   const modifiers = Cursor.useModifiersRef();
@@ -366,6 +379,7 @@ export const use = ({
     // This prevents clicks from being registered as a drag
     if (isClick_ && !isContext && !panned) {
       generationRef.current++;
+      setMaskBox(box.ZERO);
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
@@ -473,9 +487,8 @@ export const use = ({
     onChange?.({ box: next, mode, stage, cursor });
   };
 
-  const cancel = (): void => {
-    setDragButton(null);
-    dragBoundRef.current = null;
+  // clearSelection leaves a drag in progress running.
+  const clearSelection = (): void => {
     generationRef.current++;
     setMaskBox(box.ZERO);
     onChange?.({
@@ -485,6 +498,36 @@ export const use = ({
       cursor: xy.ZERO,
     });
   };
+
+  const cancel = (): void => {
+    setDragButton(null);
+    dragBoundRef.current = null;
+    clearSelection();
+  };
+
+  // A right click outside the mask clears the selection before a menu opens, so the
+  // menu offers the selection only to a right click on it. The listener captures on the
+  // window, so it runs before the handlers that open the menu. macOS and Linux open the
+  // menu on the press, so a right drag can be in progress.
+  useEffect(() => {
+    const handler = (e: MouseEvent): void => {
+      const canvas = canvasRef.current;
+      const mask = maskBoxRef.current;
+      if (canvas == null || box.areaIsZero(mask)) return;
+      const frame = frameRef?.current ?? canvas;
+      if (!(e.target instanceof Element) || !frame.contains(e.target)) return;
+      const owner = e.target.closest(MENU_OWNERS);
+      if (owner != null && owner !== frame && frame.contains(owner)) return;
+      const canvasBox = box.construct(canvas);
+      const at = xy.translate(xy.construct(e), {
+        x: -box.left(canvasBox),
+        y: -box.top(canvasBox),
+      });
+      if (!box.contains(mask, at)) clearSelection();
+    };
+    window.addEventListener("contextmenu", handler, { capture: true });
+    return () => window.removeEventListener("contextmenu", handler, { capture: true });
+  }, [onChange, frameRef]);
 
   Cursor.useVirtualDrag({
     ref: canvasRef,
@@ -550,6 +593,7 @@ export const use = ({
         const pixels = constructScale(view, canvasBox).reverse().box(selection);
         setMaskBox(toMask(pixels, canvasBox));
       },
+      masked: () => !box.areaIsZero(maskBoxRef.current),
     }),
     [onChange],
   );

@@ -21,7 +21,7 @@ import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Channel, LinePlot, Panel, Synnax } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, box, deep, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, box, deep, id, TimeStamp, xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -31,6 +31,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { vi } from "vitest";
 import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
@@ -69,9 +70,13 @@ export interface WorkerAnswers {
   /** The values of x1 that the plot reads for each span of the home view. */
   x1Bounds?: bounds.Bounds;
   /** Gives the view to store for a viewport. Defaults to its positions. */
-  getPersistedView?: (viewport: box.Box) => pLineplot.PersistedView;
+  getPersistedView?: (
+    viewport: box.Box,
+  ) => pLineplot.PersistedView | Promise<pLineplot.PersistedView>;
   /** What the plot gives for a break action. With it, the plot has a closed break. */
   breakChange?: pLineplot.BreaksChange;
+  /** What the plot drew under the last press. Defaults to nothing. */
+  pick?: () => pLineplot.Picked | null | Promise<pLineplot.Picked | null>;
   /** The range that the strip of x1 reads as under the pointer. */
   hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
   /** What the channel of each line lost, as the sweep of a drawn plot finds it. */
@@ -82,6 +87,8 @@ const plotMethodsZ = {
   getXBounds: pLineplot.linePlotMethodsZ.getXBounds,
   getPersistedView: pLineplot.linePlotMethodsZ.getPersistedView,
   getBreakChange: pLineplot.linePlotMethodsZ.getBreakChange,
+  getSeams: pLineplot.linePlotMethodsZ.getSeams,
+  pick: pLineplot.linePlotMethodsZ.pick,
 };
 
 // linePlotStub stubs the worker of a plot.
@@ -93,6 +100,7 @@ const linePlotStub = ({
     y: box.yBounds(viewport),
   }),
   breakChange,
+  pick = () => null,
 }: WorkerAnswers = {}): aether.ComponentConstructor =>
   class
     extends aether.Composite<
@@ -114,11 +122,17 @@ const linePlotStub = ({
     getXBounds(): Record<string, bounds.Bounds> {
       return x1Bounds == null ? {} : { x1: x1Bounds };
     }
-    getPersistedView(viewport: box.Box): pLineplot.PersistedView {
-      return getPersistedView(viewport);
+    async getPersistedView(viewport: box.Box): Promise<pLineplot.PersistedView> {
+      return await getPersistedView(viewport);
     }
     getBreakChange(): pLineplot.BreaksChange | null {
       return breakChange ?? null;
+    }
+    getSeams(): number[] {
+      return [];
+    }
+    async pick(): Promise<pLineplot.Picked | null> {
+      return await pick();
     }
   };
 
@@ -271,9 +285,12 @@ export const createChannelIn = async (unit: string): Promise<channel.Channel> =>
     unit,
   });
 
-/** Opens the context menu of the plot that renderLinePlot rendered. */
-export const openPlotMenu = (): void => {
-  fireEvent.contextMenu(getBySelector(document.body, ".pluto-line-plot"));
+/** Opens the context menu of the plot that renderLinePlot rendered, at a point. */
+export const openPlotMenu = (at: xy.XY = xy.ZERO): void => {
+  fireEvent.contextMenu(getBySelector(document.body, ".pluto-line-plot"), {
+    clientX: at.x,
+    clientY: at.y,
+  });
 };
 
 /** Opens the context menu of the range strip of the plot that renderLinePlot drew. */
@@ -290,6 +307,34 @@ export const pickNamedColor = async (
   if (swatch == null) throw new Error("no color swatch rendered");
   fireEvent.click(swatch);
   fireEvent.click(await screen.findByRole("button", { name }));
+};
+
+/**
+ * Drags a selection with Alt held across the viewport of the plot in container. A drag
+ * sends its moves once per frame, so the frames run on fake timers.
+ */
+export const dragSelect = (container: HTMLElement, from: xy.XY, to: xy.XY): void => {
+  const mask = container.querySelector<HTMLElement>(".pluto-viewport-mask__container");
+  if (mask == null) throw new Error("no viewport rendered");
+  const pointer = (at: xy.XY, button: number) => ({
+    pointerId: 1,
+    isPrimary: true,
+    button,
+    altKey: true,
+    clientX: at.x,
+    clientY: at.y,
+  });
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    fireEvent.pointerDown(mask, pointer(from, 0));
+    fireEvent.pointerMove(mask, pointer(to, -1));
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    fireEvent.pointerUp(mask, pointer(to, 0));
+  } finally {
+    vi.useRealTimers();
+  }
 };
 
 /**

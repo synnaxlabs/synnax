@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -271,6 +271,8 @@ interface ContextMenuContentProps {
   editable: boolean;
   breaks: pLineplot.BreakCounts;
   breaksHidden: boolean;
+  /** Whether the plot showed a selection box when the menu opened. */
+  selected: boolean;
   /** The items of a plot on a relative x axis, in place of those of a selection. */
   compareItems?: ReactElement;
 }
@@ -281,6 +283,7 @@ const ContextMenuContent = ({
   editable,
   breaks,
   breaksHidden,
+  selected,
   compareItems,
 }: ContextMenuContentProps): ReactElement => {
   const name = Base.useName({});
@@ -323,7 +326,7 @@ const ContextMenuContent = ({
       )}
       {!breaksHidden && <BreaksMenuItems breaks={breaks} linePlotRef={linePlotRef} />}
       {compareItems}
-      {compareItems == null && !box.areaIsZero(selection) && (
+      {compareItems == null && selected && !box.areaIsZero(selection) && (
         <>
           <Menu.CopyItem
             itemKey="iso"
@@ -486,8 +489,12 @@ const Internal = (): ReactElement => {
   const menuProps = Menu.useContextMenu();
   // The pointer leaves the plot for the menu, so the menu keeps the line it opened on.
   const [menuHovered, setMenuHovered] = useState<Base.Hovered | null>(null);
+  // The stored selection can outlast its box, as the plot stores a view only once its
+  // worker answers. So the menu offers the selection only while the box shows.
+  const [menuSelected, setMenuSelected] = useState(false);
   const handleContextMenu: Menu.ContextMenuOpen = (e) => {
     setMenuHovered(hoveredRef.current);
+    setMenuSelected(linePlotRef.current?.hasSelection() ?? false);
     menuProps.open(e);
   };
   const [hasAnnotations, setHasAnnotations] = useState(false);
@@ -554,6 +561,7 @@ const Internal = (): ReactElement => {
         editable={hasUpdatePermission}
         breaks={breaks}
         breaksHidden={breaksHidden}
+        selected={entryKey == null && menuSelected}
         compareItems={compareItems}
       />
     );

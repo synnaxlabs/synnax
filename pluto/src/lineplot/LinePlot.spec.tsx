@@ -1337,7 +1337,7 @@ describe("LinePlot", () => {
       const onHold = vi.fn();
       const sync = vi.fn();
       const onZoomedChange = vi.fn();
-      const viewportRef = { current: { reset: vi.fn(), sync } };
+      const viewportRef = { current: { reset: vi.fn(), sync, masked: () => false } };
       const ref = createRef<LinePlot.FrameRef>();
       const Wrapper = wrapper;
       const frame = ({ children }: PropsWithChildren): ReactElement => (
@@ -1556,7 +1556,7 @@ describe("LinePlot", () => {
       const onBreakCountsChange = vi.fn();
       const onOpenBreaksChange = vi.fn<(change: LinePlot.OpenBreaksChange) => void>();
       const sync = vi.fn<(view: box.Box, selection?: box.Box) => void>();
-      const viewportRef = { current: { reset: vi.fn(), sync } };
+      const viewportRef = { current: { reset: vi.fn(), sync, masked: () => false } };
       const ref = createRef<LinePlot.FrameRef>();
       const lines = [0, DAY].map((start) => ({
         x: telemTest.seriesSpec([start, start + MINUTE]),

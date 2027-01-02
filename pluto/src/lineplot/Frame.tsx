@@ -14,7 +14,11 @@ import type {
   lineplot as lineplotClient,
 } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { useEffectCompare, useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import {
+  useCombinedRefs,
+  useEffectCompare,
+  useSyncedRef,
+} from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
@@ -77,6 +81,8 @@ export interface ContextValue {
   pointerRef: RefCallback<HTMLElement>;
   viewportElement: HTMLElement | null;
   setViewportElement: (element: HTMLElement | null) => void;
+  /** The root element of the plot, which holds the axes and the title too. */
+  frameRef: RefObject<HTMLDivElement | null>;
   addViewportHandler: (handler: Viewport.UseHandler) => destructor.Destructor;
   /**
    * Zooms the x axis to the decimal bounds x, shows the full y range, and pauses the
@@ -187,6 +193,11 @@ export interface FrameRef {
    * that view, as the space of a viewport lasts only as long as the plot is mounted.
    */
   getPersistedView: (viewport: box.Box) => Promise<lineplot.PersistedView>;
+  /**
+   * Returns whether the plot shows a selection box now. onViewportChange can report the
+   * end of a selection later, as a click first asks the plot what it hit.
+   */
+  hasSelection: () => boolean;
   /** Zooms to x, in decimal space, like ContextValue.toggleZoom. */
   toggleZoom: ContextValue["toggleZoom"];
   /** Opens or closes every break of x1, with the same times kept in view. */
@@ -324,6 +335,8 @@ export const Frame = ({
   );
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const combinedRef = useCombinedRefs(regionRef, frameRef);
   // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
   const shownBreaks = breaksHidden ? NO_BREAKS : breaks;
   const pointerRef = Canvas.usePointer(path, tracksPointer);
@@ -614,6 +627,7 @@ export const Frame = ({
       getXBounds: methods.getXBounds,
       getXPositions: methods.getXPositions,
       getPersistedView: methods.getPersistedView,
+      hasSelection: () => viewportRef?.current?.masked() ?? false,
       toggleZoom: (key, x) => toggleZoomRef.current(key, x),
       setAllBreaks: (open) => setAllBreaksRef.current(open),
     }),
@@ -631,6 +645,7 @@ export const Frame = ({
     pointerRef,
     viewportElement,
     setViewportElement,
+    frameRef,
     addViewportHandler,
     toggleZoom,
     zoomedKey,
@@ -648,7 +663,7 @@ export const Frame = ({
     <div
       className={CSS.B("line-plot")}
       style={frameStyle}
-      ref={regionRef}
+      ref={combinedRef}
       onPointerDown={handlePointerDown}
       {...rest}
     >
