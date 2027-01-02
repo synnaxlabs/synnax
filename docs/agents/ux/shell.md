@@ -217,7 +217,10 @@
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
 - A channel can also be found by a device and a port together, such as "daq left ain2".
-  A device name alone does not list its channels: the Devices toolbar does that.
+  A port matches only as typed or by its start, since a port one digit off is another
+  sensor. Ports that match as well come in port order. A device name alone does not list
+  its channels: the Devices toolbar does that.
+- When room runs out, the name of the device fades before the port.
 - A command MAY have up to three other words that find it, such as "preferences" for
   "Open settings". A person chooses them one command at a time, from what people type,
   and never by a rule that gives each verb its synonyms. A match on the name comes
