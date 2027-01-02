@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, type SynnaxParams, type user } from "@synnaxlabs/client";
+import { link, status, type SynnaxParams, type user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestUser,
   testClientParams,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
-import { TimeSpan, uuid } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -72,11 +72,20 @@ const roleOf = async ({ key }: user.User): Promise<string> => {
 const backupsOf = async ({ key }: link.Link): Promise<link.Backups | undefined> =>
   (await client.links.retrieve({ key })).backups ?? undefined;
 
-const open = async (of: link.Link, stored = 0, knows = false) => {
+interface OpenOptions {
+  stored?: number;
+  sharers?: link.Link[];
+  knows?: boolean;
+}
+
+const open = async (
+  of: link.Link,
+  { stored = 0, sharers = [], knows = false }: OpenOptions = {},
+) => {
   const { host, port } = testCoreAddress();
   const { result } = await renderModalOpener(
     CoreLink.useKeepBackupsModal,
-    [{ link: of, stored }],
+    [{ link: of, stored, sharers }],
     {
       client,
       preloadedState: knows
@@ -156,6 +165,9 @@ describe("CoreLink.useKeepBackupsModal", () => {
     const { live } = await createLive("Viewer with backups");
     await open(live);
     await screen.findByText(/makes the first one at once/);
+    await waitFor(() =>
+      expect(findButton("Keep backups").className).not.toContain("disabled"),
+    );
     fireEvent.click(findButton("Keep backups"));
     await waitFor(async () => expect(await backupsOf(live)).toEqual(DAILY));
     expect(screen.queryByText(/may not make backups/)).toBeNull();
@@ -165,12 +177,56 @@ describe("CoreLink.useKeepBackupsModal", () => {
     const name = uniqueName("Hall");
     onTestFinished(async () => await deleteMade(client, [name]));
     const idle = await createIdleLink(client, name);
-    await open({ ...idle, backups: DAILY }, 7);
+    await open({ ...idle, backups: DAILY }, { stored: 7 });
     expect(screen.queryByText(/^Save deletes/)).toBeNull();
     type(/Keep the last/, "5");
     await screen.findByText("Save deletes the 2 oldest backups.");
     type(/Keep the last/, "6");
     await screen.findByText("Save deletes the oldest backup.");
+  });
+
+  it.each([
+    { title: "another link keeps them", cluster: uuid.create() },
+    { title: "another link never said where it leads", cluster: undefined },
+  ])("should not say that Save deletes backups while $title", async ({ cluster }) => {
+    const names = [uniqueName("Hall"), uniqueName("Hall_spare")];
+    onTestFinished(async () => await deleteMade(client, names));
+    const [idle, spare] = await Promise.all(
+      names.map(async (name) => await createIdleLink(client, name)),
+    );
+    const details = link.statusDetailsZ.parse({
+      link: spare.key,
+      state: "disconnected",
+      cluster,
+    });
+    const sharer: link.Link = {
+      ...spare,
+      backups: DAILY,
+      status: status.create<typeof link.statusDetailsZ>({
+        key: spare.key,
+        name: spare.name,
+        variant: "info",
+        message: "Disconnected",
+        time: TimeStamp.now(),
+        details,
+      }),
+    };
+    await open({ ...idle, backups: DAILY }, { stored: 9, sharers: [sharer] });
+    type(/Keep the last/, "5");
+    await vi.waitFor(() =>
+      expect(screen.queryByText("Save deletes the 4 oldest backups.")).toBeNull(),
+    );
+    if (cluster == null) expect(screen.queryByText(/^Save deletes/)).toBeNull();
+    else await screen.findByText("Save deletes the 2 oldest backups.");
+  });
+
+  it("should not save before it knows whether it needs a login", async () => {
+    const { live } = await createLive("Viewer");
+    await open(live);
+    const save = findButton("Keep backups");
+    expect(save.className).toContain("disabled");
+    await screen.findByText(/may not make backups of .* yet. An Owner of/);
+    expect(findButton("Keep backups").className).not.toContain("disabled");
   });
 
   it("should stop the backups and say what stays", async () => {
@@ -181,7 +237,7 @@ describe("CoreLink.useKeepBackupsModal", () => {
     );
     const kept = await client.links.retrieve({ key: live.key, includeStatus: true });
     assert(kept.backups != null);
-    await open(kept, 2);
+    await open(kept, { stored: 2 });
     const stays = new RegExp(`The user ${holder.name} on ${live.name} can still`);
     // The dialog learns what the user may do from the other Core, and does not show it.
     // A waitFor looks again at each change of the page, and these clicks change it.

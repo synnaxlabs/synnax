@@ -45,7 +45,7 @@ const { useUpdate: useRemove } = Flux.createUpdate<RemoveParams>({
 
 /** Says what goes on this Core, and whether the other one can still log in to it. */
 const describeHere = (
-  { link: { name, route, backups }, secret, user }: Scope,
+  { link: { name, route, backups }, secret, sharer, user }: Scope,
   hereName: string,
   deletesUser: boolean,
 ): string => {
@@ -54,7 +54,12 @@ const describeHere = (
     deleted.push(`the user ${user.name} with its API keys`);
   if (secret != null) deleted.push(`the secret ${secret.name}`);
   const sentences: string[] = [];
-  if (backups != null) sentences.push(`${hereName} makes no more backups of ${name}.`);
+  if (backups != null)
+    sentences.push(
+      sharer == null
+        ? `${hereName} makes no more backups of ${name}.`
+        : `${hereName} still keeps backups of ${name} over the link ${sharer.name}.`,
+    );
   if (user != null)
     sentences.push(
       deletesUser

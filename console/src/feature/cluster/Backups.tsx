@@ -35,6 +35,8 @@ const lastText = ({ status }: Kept, now: TimeStamp): string => {
 
 interface HereActionsProps {
   link: link.Link;
+  /** The links of this Core. */
+  links: link.Link[];
   kept?: Kept;
 }
 
@@ -46,7 +48,7 @@ const useStored = (of: link.Link, kept?: Kept): number => {
 };
 
 /** Opens the dialog of the backups that this Core keeps. */
-const Edit = ({ link: of, kept }: HereActionsProps): ReactElement | null => {
+const Edit = ({ link: of, links, kept }: HereActionsProps): ReactElement | null => {
   const canEdit = Access.useUpdateGranted(link.resourceID(of.key));
   const open = CoreLink.useKeepBackupsModal();
   const stored = useStored(of, kept);
@@ -55,7 +57,9 @@ const Edit = ({ link: of, kept }: HereActionsProps): ReactElement | null => {
     <Button.Button
       variant="outlined"
       size="small"
-      onClick={() => open({ link: of, stored })}
+      onClick={() =>
+        open({ link: of, stored, sharers: CoreLink.findSharers(links, of, true) })
+      }
     >
       {kept == null ? "Keep backups" : "Edit"}
     </Button.Button>
@@ -112,7 +116,7 @@ export const Backups = ({
       </Text.Text>
       {of != null && !isKeptHere && (
         <Fact name={`On ${hereName}`} value="None">
-          <Edit link={of} />
+          <Edit link={of} links={links} />
         </Fact>
       )}
       {kept.map((k) => {
@@ -122,7 +126,7 @@ export const Backups = ({
         return (
           <Flex.Box y key={`${on.key}/${k.link}`} gap="small">
             <Fact name={`On ${on.name}`} value={keptText(backups)}>
-              {by != null && <Edit link={by} kept={k} />}
+              {by != null && <Edit link={by} links={links} kept={k} />}
             </Fact>
             <Fact name="Last one" value={lastText(k, now)}>
               {by != null && <ShowAll link={by} />}

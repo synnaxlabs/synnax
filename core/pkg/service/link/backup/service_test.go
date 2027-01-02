@@ -125,6 +125,8 @@ var _ = Describe("OpenService", func() {
 			"storage: must be non-nil"),
 		Entry("link service", func(c *backup.ServiceConfig) { c.Link = nil },
 			"link: must be non-nil"),
+		Entry("core service", func(c *backup.ServiceConfig) { c.Core = nil },
+			"core: must be non-nil"),
 		Entry("status service", func(c *backup.ServiceConfig) { c.Status = nil },
 			"status: must be non-nil"),
 	)

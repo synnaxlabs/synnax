@@ -13,14 +13,10 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/feature/core";
-import { CoreLink } from "@/platform/core-link";
-import { createBackup, deleteMade } from "@/platform/core-link/testutil";
-import { Modals } from "@/platform/modals";
 import {
   CONNECTION_PARAMS,
   createCore,
@@ -28,7 +24,6 @@ import {
 } from "@/session/core/testutil";
 import {
   captureBrowserDownloads,
-  clickAndSettle,
   createConnectedConsoleWrapper,
   createStatusConsoleWrapper,
   renderWithConsole,
@@ -95,29 +90,6 @@ describe("Core.Settings", () => {
     expect(anchors[0].download).toMatch(/^synnax-backup-\d{4}-\d\d-\d\d\.tar$/);
     // The first field of a tar archive is the name of its first entry.
     expect(await blobs[0].slice(0, 3).text()).toBe("kv/");
-  });
-
-  it("should lead to the backups of other Cores", async () => {
-    const client = createTestClient();
-    const name = uniqueName("Hall");
-    onTestFinished(async () => await deleteMade(client, [name]));
-    const { all } = await createBackup(client, name);
-    const core = createCore("Local");
-    const { wrapper } = await createStatusConsoleWrapper({
-      client,
-      status: CONNECTED,
-      preloadedState: createCoreState([core], core.key),
-    });
-    render(
-      <>
-        <Core.Settings />
-        <Modals.Stack />
-      </>,
-      { wrapper },
-    );
-    await screen.findByText("Backups of other Cores");
-    await clickAndSettle(CoreLink.showBackupsLabel(all.length));
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(all.length));
   });
 
   it("should show no backup to a user who may not create one", async () => {

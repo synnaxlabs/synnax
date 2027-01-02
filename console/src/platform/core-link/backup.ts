@@ -30,6 +30,24 @@ const WITH_BACKUPS: Record<string, string> = {
   Engineer: "Managing Core with backups",
 };
 
+/**
+ * Finds the other links that also keep backups of the Core that a link leads to. Two
+ * links can lead to one Core, whose backups they then share. A link that never
+ * connected can lead to it too, so it counts when mayLead is set.
+ */
+export const findSharers = (
+  links: link.Link[],
+  { key, status }: link.Link,
+  mayLead = false,
+): link.Link[] => {
+  const cluster = status?.details.cluster;
+  return links.filter((other) => {
+    if (other.key === key || other.backups == null) return false;
+    const leadsTo = other.status?.details.cluster;
+    return leadsTo == null ? mayLead : leadsTo === cluster;
+  });
+};
+
 /** Whether this Core may make backups of a linked one. */
 export interface Right {
   /** The user of this Core on the other one. */

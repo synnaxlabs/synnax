@@ -11,12 +11,15 @@ import {
   AccessDeniedError,
   type impact,
   link,
+  NotFoundError,
   resource,
   secret,
   type Synnax,
   user,
 } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
+
+import { CoreLink } from "@/platform/core-link";
 
 /** What the delete of a link touches on this Core. */
 export interface Scope {
@@ -27,7 +30,9 @@ export interface Scope {
   user?: user.User;
   /** Whether a person can log in as the user, with a password or a provider account. */
   isUserPersonal: boolean;
-  /** The backups of the other Core here, which stay without the link. */
+  /** Another link that still keeps backups of the other Core, which it needs. */
+  sharer?: link.Link;
+  /** The backups of the other Core here that no link needs without this one. */
   backups: link.backup.Backup[];
 }
 
@@ -101,17 +106,21 @@ const retrieveBackups = async (
 
 /** Reads what the delete of the link with the key touches. It changes nothing. */
 export const retrieveScope = async (client: Synnax, key: link.Key): Promise<Scope> => {
-  const deleted = await client.links.retrieve({ key, includeStatus: true });
+  const links = await client.links.retrieve({ includeStatus: true });
+  const deleted = links.find((l) => l.key === key);
+  if (deleted == null) throw new NotFoundError(`link ${key} not found`);
+  const [sharer] = CoreLink.findSharers(links, deleted);
   const [stored, keepsSecret, backups, userScope] = await Promise.all([
     unlessDenied(client.secrets.retrieve(deleted.secret)),
     isSecretShared(client, deleted),
-    retrieveBackups(client, deleted),
+    sharer == null ? retrieveBackups(client, deleted) : [],
     retrieveUser(client, deleted),
   ]);
   return {
     link: deleted,
     secret: keepsSecret ? undefined : stored,
     backups,
+    sharer,
     ...userScope,
   };
 };

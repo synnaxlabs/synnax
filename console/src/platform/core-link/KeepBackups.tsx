@@ -54,46 +54,63 @@ const SHORTEST = { lower: TimeSpan.hours(1) };
 const KEEP_INPUT_PROPS = { bounds: { lower: 1, upper: 10001 } };
 const DEFAULT: link.Backups = { interval: TimeSpan.days(1), keep: 7 };
 
+interface UseRightReturn {
+  /** Null until the other Core says it. */
+  right: Right | null;
+  /** Why the other Core did not say it. */
+  error: Error | null;
+  /** Whether the answer can still come. */
+  isReading: boolean;
+}
+
 /**
- * Reads whether this Core may make backups of a linked one, or null until that Core
- * says it. A Core that is away cannot, and then the status of the backups tells.
+ * Reads whether this Core may make backups of a linked one. A Core that is away cannot
+ * say it, and then the status of the backups tells.
  */
-const useRight = ({ key, status }: link.Link): Right | null => {
-  const { client } = useLinkedClient(key, status?.details.state === "connected");
+const useRight = ({ key, status }: link.Link): UseRightReturn => {
+  const isConnected = status?.details.state === "connected";
+  const { client, error: openError } = useLinkedClient(key, isConnected);
   const [right, setRight] = useState<Right | null>(null);
+  const [readError, setReadError] = useState<Error | null>(null);
   useEffect(() => {
     if (client == null) return;
     let isStale = false;
     retrieveRight(client).then(
       (next) => {
-        if (!isStale) setRight(next);
+        if (isStale) return;
+        setRight(next);
+        setReadError(null);
       },
       (e: unknown) => {
-        if (!isStale) console.error("failed to read the right to make backups", e);
+        if (!isStale) setReadError(errors.fromUnknown(e));
       },
     );
     return () => {
       isStale = true;
     };
   }, [client]);
-  return right;
+  const error = right == null ? (readError ?? openError) : null;
+  return { right, error, isReading: isConnected && right == null && error == null };
 };
 
 interface KeepBackupsParams {
   link: link.Link;
   /** How many backups of the linked Core this Core has. */
   stored: number;
+  /** The other links that keep, or can keep, backups of the same Core. */
+  sharers: link.Link[];
 }
 
 const KeepBackups = ({
   link: target,
   stored,
+  sharers,
   close,
 }: Modals.ContentProps<KeepBackupsParams, void>): ReactElement => {
   const { key, name, route, backups } = target;
   const here = Synnax.use();
   const hereName = useHereName();
-  const right = useRight(target);
+  const { right, error: rightError, isReading } = useRight(target);
   const cores = Session.Core.useSelectMany();
   const known = route.type === "dial" ? findKnown(cores, route) : undefined;
   const isSaved = useHasSavedLogin(known);
@@ -125,7 +142,7 @@ const KeepBackups = ({
     }
   };
   const handleSave = async (): Promise<void> => {
-    if (!form.validate()) return;
+    if (isReading || !form.validate()) return;
     const { login, ...value } = form.value();
     const next = { interval: TimeSpan.days(value.interval), keep: value.keep };
     await submit(async () => {
@@ -169,7 +186,11 @@ const KeepBackups = ({
     if (isSure === true)
       await submit(async () => await keepBackups({ here, key, backups: null }));
   };
-  const surplus = stored - keep;
+  // Of several links to one Core, the largest number holds, and nothing goes while one
+  // of them has not said where it leads.
+  const isCertain = sharers.every(({ status }) => status?.details.cluster != null);
+  const most = Math.max(keep, ...sharers.map((l) => l.backups?.keep ?? 0));
+  const surplus = isCertain ? stored - most : 0;
   return (
     <Device.ConnectFrame>
       <Modal.Header icon={<Icon.Core />}>{`Back up ${name}`}</Modal.Header>
@@ -230,6 +251,12 @@ const KeepBackups = ({
               Stop backups
             </Button.Button>
           )}
+          {variant === "success" && rightError != null && (
+            <Status.Summary variant="warning" center={false}>
+              {`${name} does not say whether ${hereName} may make backups of it`}
+              <Status.Description el="span">{rightError.message}</Status.Description>
+            </Status.Summary>
+          )}
           {variant !== "success" && (
             <Status.Summary variant={variant} center={false}>
               {message != null && (
@@ -249,7 +276,7 @@ const KeepBackups = ({
           </Button.Button>
           <Button.Button
             variant="filled"
-            status={isBusy ? "loading" : undefined}
+            status={isBusy || isReading ? "loading" : undefined}
             onClick={() => void handleSave()}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,6 +58,7 @@ const xSubpaths = Object.entries(xExports)
 const DESKTOP_SPECS = "src/**/*.desktop.spec.{ts,tsx}";
 const BROWSER_SPECS = "src/**/*.browser.spec.{ts,tsx}";
 const DESKTOP_BROWSER_SPECS = "src/**/*.desktop.browser.spec.{ts,tsx}";
+const SERIAL_BROWSER_SPECS = "src/**/*.serial.browser.spec.{ts,tsx}";
 const SAMPLE_SPEC = "src/feature/project/sample.desktop.browser.spec.ts";
 const JSDOM = { environment: "jsdom", setupFiles: ["src/testutil/setuptests.ts"] };
 
@@ -133,25 +134,29 @@ const plutoAssets = (): Plugin => {
 
 interface BrowserProjectProps {
   name: string;
+  prefix?: string;
   include?: string[];
   exclude?: string[];
   desktop?: boolean;
   webkit?: boolean;
+  serial?: boolean;
 }
 
 /**
  * @returns a project that runs its specs in Chromium and WebKit. A desktop project
- * builds the specs as Synnax Desktop, and its browsers carry a `desktop-` prefix. With
- * `webkit` false, the project runs Chromium alone, as `<name>-chromium`.
+ * builds the specs as Synnax Desktop. The names of its browsers start with `prefix`.
+ * With `webkit` false, the project runs Chromium alone, as `<name>-chromium`. A serial
+ * project plays one spec file at a time, after the other projects.
  */
 const browserProject = ({
   name,
+  prefix = "",
   include = [BROWSER_SPECS],
   exclude = [],
   desktop = false,
   webkit = true,
+  serial = false,
 }: BrowserProjectProps): TestProjectInlineConfiguration => {
-  const prefix = desktop ? "desktop-" : "";
   // A CI runner has 4 CPUs. Browser pages starve jsdom workers that run beside them, so
   // their timers fire seconds late and their specs time out. In CI the browser specs
   // run in a group after the jsdom specs. The group's maxWorkers caps the pages of all
@@ -161,6 +166,11 @@ const browserProject = ({
   // --maxWorkers=2.
   const ci = process.env.CI === "true";
   const pages = ci ? { maxWorkers: 2 } : {};
+  // The CLI wins over the maxWorkers of a project, but not over that of an instance.
+  const one = serial ? { maxWorkers: 1 } : {};
+  let order = {};
+  if (serial) order = { sequence: { groupOrder: 2 } };
+  else if (ci) order = { sequence: { groupOrder: 1 } };
   return {
     extends: true,
     define: { DESKTOP: desktop },
@@ -181,7 +191,7 @@ const browserProject = ({
       setupFiles: ["src/testutil/browser.ts"],
       include,
       exclude,
-      ...(ci ? { sequence: { groupOrder: 1 } } : {}),
+      ...order,
       browser: {
         enabled: true,
         headless: true,
@@ -189,8 +199,8 @@ const browserProject = ({
         // V8 coverage reads only Chromium, so `cov` leaves out WebKit.
         instances: webkit
           ? [
-              { browser: "chromium", name: `${prefix}chromium`, ...pages },
-              { browser: "webkit", name: `${prefix}webkit` },
+              { browser: "chromium", name: `${prefix}chromium`, ...pages, ...one },
+              { browser: "webkit", name: `${prefix}webkit`, ...one },
             ]
           : [{ browser: "chromium", name: `${name}-chromium`, ...pages }],
       },
@@ -410,12 +420,24 @@ export default defineConfig({
         define: { DESKTOP: true },
         test: { ...JSDOM, name: "desktop", include: [DESKTOP_SPECS] },
       },
-      browserProject({ name: "browser", exclude: [DESKTOP_BROWSER_SPECS] }),
+      browserProject({
+        name: "browser",
+        exclude: [DESKTOP_BROWSER_SPECS, SERIAL_BROWSER_SPECS],
+      }),
       browserProject({
         name: "desktop-browser",
+        prefix: "desktop-",
         include: [DESKTOP_BROWSER_SPECS],
         exclude: [SAMPLE_SPEC],
         desktop: true,
+      }),
+      // A Core keeps the backups of one linked Core together, so specs that make or
+      // delete some change what the others see.
+      browserProject({
+        name: "serial-browser",
+        prefix: "serial-",
+        include: [SERIAL_BROWSER_SPECS],
+        serial: true,
       }),
       // The product creates the sample project with fixed keys, so two browsers on one
       // Core collide. Its spec runs in Chromium alone.
