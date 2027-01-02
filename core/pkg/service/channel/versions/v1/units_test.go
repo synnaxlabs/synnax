@@ -118,7 +118,8 @@ var _ = Describe("Units in Casts", func() {
 		func(ctx SpecContext, lines, expected string, number float64) {
 			res := rewrite(ctx, body(lines))
 			Expect(res).To(Equal(body(expected)))
-			Expect(call(ctx, res)).To(BeNumerically("~", number, number*1e-6))
+			Expect(call(ctx, res)).
+				To(BeNumerically("~", number, math.Abs(number)*1e-6))
 			Expect(rewrite(ctx, res)).To(Equal(res))
 		},
 		Entry("a product", "return v * i", "return f64(v * i)", 14.0),
@@ -246,6 +247,45 @@ var _ = Describe("Units in Casts", func() {
 		Entry("the base of a power in a product of literals in a comparison",
 			"if d > 9.0 * 1ft ^ 2 { return 1 }\n    return 2",
 			"if d > 9.0 * f64(f64 m(1ft) ^ 2) { return 1 }\n    return 2", 1.0),
+		Entry("the base of a power that a variable takes",
+			"q f64 m := 2.0 * 1ft ^ 2\n    return f64(q)",
+			"q f64 m := 2.0 * f64(f64 m(1ft) ^ 2)\n    return f64(q)", 0.18580608),
+		Entry("the base of a power that a cast with a unit takes",
+			"return f64(f64 m(1ft ^ 2))",
+			"return f64(f64 m(f64(f64 m(1ft) ^ 2)))", 0.09290304),
+		Entry("the base of a power beside an integer in a cast",
+			"return f64(f64 m(1ft ^ 2 * 1m))",
+			"return f64(f64 m(f64(f64 m(1ft) ^ 2) * 1m))", 0.09290304),
+		Entry("the base of a power that a compound sum takes",
+			"p += 1bar ^ 2\n    return f64(p)",
+			"p += f64(f64 psi(1bar) ^ 2)\n    return f64(p)", 217.3594537),
+		Entry("the base of a power after a product that has no unit",
+			"return d * 2ft * 1in ^ 2",
+			"return f64(d * 2ft) * f64(f64 m(1in) ^ 2)", 7/0.3048*2*0.00064516),
+		Entry("the base of a power after a unit that it does not convert to",
+			"a := 10h * 1bar ^ 2 * p\n    return f64(a)",
+			"a := f64(10h * f64(1bar ^ 2) * p)\n    return f64(a)", 70.0),
+		Entry("the base of a power after a quotient with a unit of its own",
+			"q f64 m := 2ft / 0.5 + 4m ^ 2 - 4mm * 10\n    return f64(q)",
+			"q f64 m := 2ft / 0.5 + f64(f64 ft(4m) ^ 2) - 4mm * 10\n    return f64(q)",
+			53.67263832),
+		Entry("the base of a power after a literal in a larger unit",
+			"q f64 mm := 4ft + 2ft ^ 2\n    return f64(q)",
+			"q f64 mm := f64 mm(4ft) + f64(f64 mm(2ft) ^ 2)\n    return f64(q)",
+			372831.36),
+		Entry("a quotient in a sum that no declared unit takes",
+			"n i64 := 5\n    a := n * 2bar + 2 / 3kPa\n    return f64(a)",
+			"n i64 := 5\n    a := n * 2bar + i64(2 / 3kPa)\n    return f64(a)", 10.0),
+		Entry("a product of literals beside a number",
+			"q f64 m := x - 2in * 1.5ft\n    return f64(q)",
+			"q f64 m := x - f64(2in * 1.5ft)\n    return f64(q)", -29.0),
+		Entry("the base of a power in a series with a declared unit",
+			"t series f64 mm := [d, 4ft ^ 2]\n    return f64(t[1])",
+			"t series f64 mm := [d, f64(f64 mm(4ft) ^ 2)]\n    return f64(t[1])",
+			1486448.64),
+		Entry("the base of a power in a series with no declared unit",
+			"t := [d, 4ft ^ 2]\n    return f64(t[1])",
+			"t := [d, f64(f64 m(4ft) ^ 2)]\n    return f64(t[1])", 1.48644864),
 		Entry("a compound product",
 			"p *= 2s\n    return f64(p)", "p = f64(p * 2s)\n    return f64(p)", 14.0),
 		Entry("a compound quotient",
@@ -307,6 +347,16 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a factor", "q f64 psi := p * 2 / 3\n    return f64(q)"),
 		Entry("a cast with no unit", "return f64((p * 2s))"),
 		Entry("a series ratio", "t series f64 := s / 1psi * 2\n    return t[0]"),
+	)
+
+	It(
+		"Should keep the unit of a returned power",
+		func(ctx SpecContext) {
+			program := body("return f64(g())") + "\nfunc g() f64 m { return "
+			res := rewrite(ctx, program+"2ft ^ 2 }")
+			Expect(res).To(Equal(program + "f64(2ft ^ 2) }"))
+			Expect(call(ctx, res)).To(Equal(4.0))
+		},
 	)
 
 	It("Should cast to the number type of a calculation", func(ctx SpecContext) {

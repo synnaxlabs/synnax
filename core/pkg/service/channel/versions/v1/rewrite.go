@@ -931,8 +931,8 @@ type Analysis struct {
 	Diagnostics *diagnostics.Diagnostics
 	// Casts is each cast of the text.
 	Casts []expression.Cast
-	// Types is the type of each node that has one.
-	Types map[antlr.ParserRuleContext]types.Type
+	// ctx holds the type of each node and the constraints.
+	ctx acontext.Context[antlr.ParserRuleContext]
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -948,17 +948,13 @@ func (w Rewriter) Analyze(
 		return Analysis{}, false, err
 	}
 	p.analyze()
-	nodes := make(map[antlr.ParserRuleContext]types.Type, len(p.ctx.TypeMap))
-	for node, typ := range p.ctx.TypeMap {
-		nodes[node] = p.ctx.Constraints.ApplySubstitutions(typ)
-	}
 	return Analysis{
 		Scope:       p.scope,
 		AST:         p.ctx.AST,
 		Shift:       p.shift,
 		Diagnostics: p.ctx.Diagnostics,
 		Casts:       expression.Casts(p.ctx),
-		Types:       nodes,
+		ctx:         p.ctx,
 	}, true, nil
 }
 
