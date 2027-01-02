@@ -364,9 +364,9 @@ func factorsIn(text string, isArc bool) []factor {
 	return factors
 }
 
-// written returns the factors of text that a person wrote. Math never leaves one kind
-// of unit above and below the line, so text with both names a ratio: mV/(V·psi) is mV/V
-// over psi. Only the one unit above the line can start it.
+// written returns the factors of text that a person wrote. Math cancels units of one
+// kind, so text that has one alone above the line, and another below it, names a ratio:
+// mV/(V·psi) is mV/V over psi.
 func written(text string, isArc bool) []factor {
 	factors := factorsIn(text, isArc)
 	for i := 1; i < len(factors) && factors[i].power < 0; i++ {
