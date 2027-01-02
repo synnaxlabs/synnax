@@ -635,21 +635,25 @@ var _ = Describe("Engine", func() {
 		}
 	}
 
-	// expireLate expires the samples before end here once the first writer of late
-	// samples opens. That writer goes on once the live sender wants to handle it.
-	expireLate := func(ctx context.Context, end int64) {
+	// leaveLate deletes the sample at deleted here and expires those before end, once
+	// the first writer of late samples opens. That writer goes on once the live sender
+	// wants to make the delete there.
+	leaveLate := func(ctx context.Context, deleted, end int64) {
 		closed := make(chan struct{})
 		onClose := sync.OnceFunc(func() { close(closed) })
-		expire := sync.OnceFunc(func() {
+		leave := sync.OnceFunc(func() {
 			defer GinkgoRecover()
 			line.set(func() { line.onLiveClose = onClose })
+			Expect(from.Framer.DeleteTimeRange(
+				ctx, keys, at(deleted).Range(at(deleted+1)),
+			)).To(Succeed())
 			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(0).Range(at(end)))).
 				To(Succeed())
-			Eventually(closed).Should(BeClosed())
+			Eventually(closed).WithTimeout(10 * time.Second).Should(BeClosed())
 			// The live sender does not take this frame while it waits for the part.
 			store(ctx, svcframer.WriterModePersistStream, 70)
 		})
-		line.set(func() { line.onLate = func(channel.Keys) { expire() } })
+		line.set(func() { line.onLate = func(channel.Keys) { leave() } })
 	}
 
 	It("Should write what it replaces though a delete waits for the part", func(
@@ -658,9 +662,9 @@ var _ = Describe("Engine", func() {
 		values := lo.RangeFrom[int64](10, 41)
 		oweOld(ctx, values...)
 		cfg.Asked.Add(keys...)
-		expireLate(ctx, 60)
+		leaveLate(ctx, 10, 60)
 		start(ctx)
-		arrive(ctx, append(values, 70)...)
+		arrive(ctx, append(values[1:], 70)...)
 	})
 
 	DescribeTable("Should keep there what leaves this Core while it replaces a copy",
@@ -2117,16 +2121,16 @@ var _ = Describe("Engine", func() {
 				store(ctx, svcframer.WriterModePersistStream, 18)
 				start(ctx)
 				arrive(ctx, before...)
-				expireLate(ctx, 18)
+				leaveLate(ctx, 18, 18)
 				remove(ctx, keys, 10, 11)
 				arrive(ctx, after...)
 			},
 			Entry("as averages", telem.AggregationAverage,
 				[]point{{10, 11}, {14, 14}, {18, 18}},
-				[]point{{11, 12}, {14, 14}, {18, 18}, {70, 70}}),
+				[]point{{11, 12}, {14, 14}, {70, 70}}),
 			Entry("as first samples", telem.AggregationDecimate,
 				[]point{{10, 10}, {14, 14}, {18, 18}},
-				[]point{{11, 11}, {14, 14}, {18, 18}, {70, 70}}),
+				[]point{{11, 11}, {14, 14}, {70, 70}}),
 		)
 
 		DescribeTable("Should send each value once when they do not fit in memory",

@@ -391,7 +391,8 @@ func (s *slotSender) tryWrite(ctx context.Context, batches []batch) (bool, error
 				// The copies can hold values between those of two batches.
 				w.Break()
 				if err := each(b.frames, func(fr framer.Frame) error {
-					if err := s.wait(ctx)(); err != nil {
+					// The copies can have lost what fr holds, and this Core too.
+					if err := s.frames.giveWay(ctx, s.deleting); err != nil {
 						return err
 					}
 					return w.Write(ctx, fr)
