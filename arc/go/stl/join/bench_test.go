@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package join_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/synnaxlabs/arc/graph"
@@ -23,7 +22,7 @@ import (
 // liveJoin returns a live join node of two float64 inputs, with its program's state.
 func liveJoin(b *testing.B) (node.Node, *node.ProgramState) {
 	b.Helper()
-	ctx := context.Background()
+	ctx := b.Context()
 	inputs := floats(2)
 	root := NewGraphRoot(nil, *join.Symbol(inputs, []bool{false, false}, 0))
 	analyzed, diagnostics := graph.Analyze(ctx, joinGraph(inputs), root)
@@ -61,7 +60,7 @@ func BenchmarkLive(b *testing.B) {
 		heldStamp      = telem.NewSeriesV[telem.TimeStamp](0)
 		emitted        int
 		nodeCtx        = node.Context{
-			Context:         context.Background(),
+			Context:         b.Context(),
 			MarkChanged:     func(int) { emitted++ },
 			MarkSelfChanged: func() {},
 			SetDeadline:     func(telem.TimeSpan) {},
