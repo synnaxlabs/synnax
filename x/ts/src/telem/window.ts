@@ -12,11 +12,12 @@ import * as z from "zod";
 import {
   type CrudeTimeRange,
   type CrudeTimeSpan,
+  type CrudeTimeStamp,
   numericTimeSpanZ,
   stringTimeRangeZ,
   TimeRange,
   TimeSpan,
-  type TimeStamp,
+  TimeStamp,
 } from "@/telem/time";
 
 /** A rolling window that ends at the newest sample. */
@@ -50,7 +51,8 @@ export const dynamicWindow = (span: CrudeTimeSpan): DynamicWindow => ({
 });
 
 /** @returns the time range the window covers when a dynamic window ends at end. */
-export const resolveWindow = (window: Window, end: TimeStamp): TimeRange => {
-  if (window.variant === "dynamic") return new TimeRange(end.sub(window.timeSpan), end);
+export const resolveWindow = (window: Window, end: CrudeTimeStamp): TimeRange => {
+  if (window.variant === "dynamic")
+    return new TimeRange(new TimeStamp(end).sub(window.timeSpan), end);
   return new TimeRange(window.timeRange);
 };

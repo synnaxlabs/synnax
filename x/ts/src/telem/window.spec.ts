@@ -74,6 +74,11 @@ describe("dynamicWindow", () => {
 });
 
 describe("resolveWindow", () => {
+  it("should take a crude end", () => {
+    const tr = resolveWindow(dynamicWindow(4), 10n);
+    expect(tr.equals(new TimeRange(6n, 10n))).toBe(true);
+  });
+
   const now = new TimeStamp(10_000n);
 
   it("should end a dynamic window now", () => {

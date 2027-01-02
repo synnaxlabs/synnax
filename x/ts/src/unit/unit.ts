@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@/telem";
+import { type CrudeDataType, DataType } from "@/telem";
 import { UNITS } from "@/unit/constants.gen";
 import type { Unit } from "@/unit/types.gen";
 
@@ -79,10 +79,15 @@ export const normalize = (text: string): string => find(text)?.symbol ?? text.tr
  * @returns whether samples of the data type can have a unit. Every number type can.
  * Text, a boolean, and a timestamp measure nothing.
  */
-export const measures = (dataType: DataType): boolean =>
-  dataType.isNumeric &&
-  !dataType.equals(DataType.TIMESTAMP) &&
-  !dataType.equals(DataType.BOOLEAN);
+export const measures = (crudeDataType: CrudeDataType): boolean => {
+  const dataType =
+    crudeDataType instanceof DataType ? crudeDataType : new DataType(crudeDataType);
+  return (
+    dataType.isNumeric &&
+    !dataType.equals(DataType.TIMESTAMP) &&
+    !dataType.equals(DataType.BOOLEAN)
+  );
+};
 
 const meanings = (unit: Unit): Unit[] => [unit, ...(LOOSE.get(unit.symbol) ?? [])];
 

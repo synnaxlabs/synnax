@@ -54,9 +54,9 @@ export type DateComponents = z.infer<typeof dateComponentsZ>;
 
 const remainder = <T extends TimeStamp | TimeSpan>(
   value: T,
-  divisor: TimeSpan | TimeStamp,
+  divisor: CrudeTimeSpan,
 ): T => {
-  const ts = new TimeStamp(divisor);
+  const span = new TimeSpan(divisor);
   if (
     ![
       TimeSpan.DAY,
@@ -66,12 +66,12 @@ const remainder = <T extends TimeStamp | TimeSpan>(
       TimeSpan.MILLISECOND,
       TimeSpan.MICROSECOND,
       TimeSpan.NANOSECOND,
-    ].some((s) => s.equals(ts))
+    ].some((s) => s.equals(span))
   )
     throw new Error(
       "Invalid argument for remainder. Must be an even TimeSpan or Timestamp",
     );
-  const v = value.valueOf() % ts.valueOf();
+  const v = value.valueOf() % span.valueOf();
   return (value instanceof TimeStamp ? new TimeStamp(v) : new TimeSpan(v)) as T;
 };
 
@@ -516,7 +516,7 @@ export class TimeStamp
    *
    * @example TimeStamp.now().remainder(TimeSpan.DAY) // => today's time of day
    */
-  remainder(divisor: TimeSpan | TimeStamp): TimeStamp {
+  remainder(divisor: CrudeTimeSpan): TimeStamp {
     return remainder(this, divisor);
   }
 
@@ -553,7 +553,7 @@ export class TimeStamp
   }
 
   /** @returns a copy truncated down to a multiple of span. */
-  truncate(span: TimeSpan | TimeStamp): TimeStamp {
+  truncate(span: CrudeTimeSpan): TimeStamp {
     return this.sub(this.remainder(span));
   }
 
@@ -561,10 +561,11 @@ export class TimeStamp
    * @returns the format that suits the span's magnitude: "date" at 30 days and up,
    * "dateTime" at 1 day, "time" at 1 hour, and "preciseTime" below that.
    */
-  formatBySpan(span: TimeSpan): TimestampFormat {
-    if (span.greaterThanOrEqual(TimeSpan.days(30))) return "date";
-    if (span.greaterThanOrEqual(TimeSpan.DAY)) return "dateTime";
-    if (span.greaterThanOrEqual(TimeSpan.HOUR)) return "time";
+  formatBySpan(span: CrudeTimeSpan): TimestampFormat {
+    const magnitude = new TimeSpan(span);
+    if (magnitude.greaterThanOrEqual(TimeSpan.days(30))) return "date";
+    if (magnitude.greaterThanOrEqual(TimeSpan.DAY)) return "dateTime";
+    if (magnitude.greaterThanOrEqual(TimeSpan.HOUR)) return "time";
     return "preciseTime";
   }
 
@@ -822,13 +823,14 @@ export class TimeSpan
   }
 
   /** @returns the remainder of this span divided by divisor. */
-  remainder(divisor: TimeSpan): TimeSpan {
+  remainder(divisor: CrudeTimeSpan): TimeSpan {
     return remainder(this, divisor);
   }
 
   /** @returns a copy truncated down to a multiple of span. */
-  truncate(span: TimeSpan): TimeSpan {
-    return new TimeSpan((this.valueOf() / span.valueOf()) * span.valueOf());
+  truncate(span: CrudeTimeSpan): TimeSpan {
+    const unit = nanosecondsOf(span);
+    return new TimeSpan((this.valueOf() / unit) * unit);
   }
 
   /**
@@ -1250,12 +1252,14 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   }
 
   /** @returns True if the TimeRange is equal to the given TimeRange. */
-  equals(other: TimeRange, delta: TimeSpan = TimeSpan.ZERO): boolean {
-    let startDist = this.start.valueOf() - other.start.valueOf();
-    let endDist = this.end.valueOf() - other.end.valueOf();
+  equals(other: CrudeTimeRange, delta: CrudeTimeSpan = TimeSpan.ZERO): boolean {
+    const { start, end } = toTimeRange(other);
+    const max = nanosecondsOf(delta);
+    let startDist = this.start.valueOf() - start.valueOf();
+    let endDist = this.end.valueOf() - end.valueOf();
     if (startDist < 0n) startDist = -startDist;
     if (endDist < 0n) endDist = -endDist;
-    return startDist <= delta.valueOf() && endDist <= delta.valueOf();
+    return startDist <= max && endDist <= max;
   }
 
   /** @returns A string representation of the TimeRange. */
@@ -1274,16 +1278,17 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * @param delta - The minimum shared span. Defaults to zero.
    * @returns True if the two TimeRanges share at least delta of time.
    */
-  overlapsWith(other: TimeRange, delta: TimeSpan = TimeSpan.ZERO): boolean {
+  overlapsWith(other: CrudeTimeRange, delta: CrudeTimeSpan = TimeSpan.ZERO): boolean {
+    const range = toTimeRange(other);
     const a0 = this.start.valueOf();
     const a1 = this.end.valueOf();
-    const b0 = other.start.valueOf();
-    const b1 = other.end.valueOf();
+    const b0 = range.start.valueOf();
+    const b1 = range.end.valueOf();
     const aStart = a0 <= a1 ? a0 : a1;
     const aEnd = a0 <= a1 ? a1 : a0;
     const bStart = b0 <= b1 ? b0 : b1;
     const bEnd = b0 <= b1 ? b1 : b0;
-    const min = delta.valueOf();
+    const min = nanosecondsOf(delta);
     if (aStart === bStart && aEnd === bEnd) return aEnd - aStart >= min;
     if (bEnd === aStart || aEnd === bStart) return false;
     // The shared span stays within TimeStamp.MIN and TimeStamp.MAX.
@@ -1303,12 +1308,13 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * @returns True if the TimeRange contains the given TimeRange or TimeStamp. A range
    * that ends at this range's end is inside it, and a timestamp at the end is not.
    */
-  contains(other: TimeRange | CrudeTimeStamp): boolean {
-    if (other instanceof TimeRange)
+  contains(other: CrudeTimeRange | CrudeTimeStamp): boolean {
+    if (typeof other === "object" && "start" in other) {
+      const { start, end } = toTimeRange(other);
       return (
-        other.start.valueOf() >= this.start.valueOf() &&
-        other.end.valueOf() <= this.end.valueOf()
+        start.valueOf() >= this.start.valueOf() && end.valueOf() <= this.end.valueOf()
       );
+    }
     const ts =
       other instanceof TimeStamp ? other.valueOf() : new TimeStamp(other).valueOf();
     return this.start.valueOf() <= ts && ts < this.end.valueOf();
@@ -1324,12 +1330,13 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * const bounded = range.boundBy(other);
    * console.log(bounded); // TimeRange(1500, 2000)
    */
-  boundBy(other: TimeRange): TimeRange {
+  boundBy(other: CrudeTimeRange): TimeRange {
     const next = new TimeRange(this.start, this.end);
-    if (other.start.after(this.start)) next.start = other.start;
-    if (other.start.after(this.end)) next.end = other.start;
-    if (other.end.before(this.end)) next.end = other.end;
-    if (other.end.before(this.start)) next.start = other.end;
+    const { start, end } = toTimeRange(other);
+    if (start.after(this.start)) next.start = start;
+    if (start.after(this.end)) next.end = start;
+    if (end.before(this.end)) next.end = end;
+    if (end.before(this.start)) next.start = end;
     return next;
   }
 
@@ -1394,6 +1401,14 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     );
   }
 }
+
+// Loops over cached samples call the methods that use these, so a value that is already
+// specific is not built again.
+const toTimeRange = (tr: CrudeTimeRange): TimeRange =>
+  tr instanceof TimeRange ? tr : new TimeRange(tr);
+
+const nanosecondsOf = (span: CrudeTimeSpan): bigint =>
+  span instanceof TimeSpan ? span.valueOf() : new TimeSpan(span).valueOf();
 
 export type CrudeTimeStamp =
   | bigint
