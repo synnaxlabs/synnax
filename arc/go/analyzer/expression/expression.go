@@ -531,7 +531,7 @@ func checkOperators(
 		}
 		unit, from := types.OperatorUnit(ctx.Config, op, left.Unit, right.Unit)
 		if from != nil {
-			CheckCancelledUnits(ctx, chain, from)
+			CheckCancelledUnits(ctx, chain, from, unit)
 			checkReadings(i, from)
 		}
 		left.Unit = unit

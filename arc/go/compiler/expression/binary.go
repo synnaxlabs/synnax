@@ -245,7 +245,7 @@ func EmitScalarArithmetic[N antlr.ParserRuleContext](
 }
 
 // EmitOperatorUnit returns the unit of the result of op, of type t, on the stack for
-// operands in a and b. It converts the result to a plain number when a and b cancel.
+// operands in a and b. It converts the result when units of a and b cancel.
 func EmitOperatorUnit[N antlr.ParserRuleContext](
 	ctx context.Context[N],
 	op string,
@@ -256,9 +256,8 @@ func EmitOperatorUnit[N antlr.ParserRuleContext](
 	if from == nil {
 		return unit, nil
 	}
-	return nil, EmitCast(
-		ctx, types.WithUnit(t, from), types.WithUnit(t, types.PlainNumber()),
-	)
+	to := lo.CoalesceOrEmpty(unit, types.PlainNumber())
+	return unit, EmitCast(ctx, types.WithUnit(t, from), types.WithUnit(t, to))
 }
 
 // arithmeticOperators maps the token of each arithmetic operator to its text.

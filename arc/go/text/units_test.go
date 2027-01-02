@@ -493,15 +493,6 @@ var _ = Describe("Units of channels", func() {
 			"p_psi -> strip() -> out_bar"),
 	)
 
-	It("Should report no conversion to a unit per ratio", func(ctx SpecContext) {
-		diag := diagnose(
-			ctx,
-			"f64(amp / (16mA / 100pct)) -> out",
-			symbol.WithConversionsReported(),
-		)
-		Expect(diag).To(HaveNoDiagnostics())
-	})
-
 	DescribeTable("Should report a value that converts when asked",
 		func(ctx SpecContext, raw, message string, fixes ...string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
@@ -548,6 +539,9 @@ var _ = Describe("Units of channels", func() {
 			"p_bar > p_psi -> out_bool", "p_psi converts from psi to bar"),
 		Entry("a product with units that cancel", "plain * 2hz * 5ms -> out",
 			"plain * 2hz * 5ms converts from Hz·ms to a plain number"),
+		Entry("a quotient with units of one kind that cancel",
+			"f64(amp / (16mA / 100pct)) -> out",
+			"amp / (16mA / 100pct) converts from A·%/mA to %"),
 		Entry("a write of a channel",
 			"p_psi -> p_bar", "p_psi converts from psi to bar"),
 		Entry("a write of an expression",

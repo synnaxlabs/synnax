@@ -31,7 +31,7 @@ var _ = Describe("Units of a calculation", func() {
 		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
 		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
-		"bridge": "mV/V",
+		"bridge": "mV/V", "p_gauge": "psig",
 	}
 	// write returns what source writes to the channel out, which has the unit unit.
 	write := func(ctx SpecContext, source, unit string) float64 {
@@ -225,6 +225,29 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("a variable between the two", `
 			func f(r f64 mV/V, t f64 s) f64 mV/V { x := r * t return x / 2000ms }
 			f(bridge, t_s)`),
+	)
+
+	DescribeTable("Should give one number for each order of the factors",
+		func(ctx SpecContext, unit string, expected float64, sources ...string) {
+			for _, source := range sources {
+				for _, out := range []string{"", unit} {
+					Expect(write(ctx, source+" -> out", out)).
+						To(BeNumerically("~", expected, 1e-12*expected), source+" "+out)
+				}
+			}
+		},
+		Entry("a filter", "psi", 1250.0,
+			"p_psi * t_s / 2000ms", "t_s * p_psi / 2000ms", "t_s / 2000ms * p_psi",
+			"p_psi / 2000ms * t_s"),
+		Entry("a filter of a gauge pressure", "psig", 1250.0,
+			"p_gauge * t_s / 2000ms", "t_s / 2000ms * p_gauge"),
+		Entry("a filter of a percent", "%", 1250.0,
+			"50pct * t_s / 2000ms", "t_s / 2000ms * 50pct"),
+		Entry("a volume from a flow", "L", 50*50/60.0, "q_lpm * t_s", "t_s * q_lpm"),
+		Entry("a distance from a speed", "km", 50*50/3600.0,
+			"d_km / 1h * t_s", "d_km * t_s / 1h", "t_s / 1h * d_km"),
+		Entry("a rate times a time", "psi", 100000.0,
+			"p_psi * 1khz * 2s", "1khz * p_psi * 2s", "1khz * 2s * p_psi"),
 	)
 
 	DescribeTable("Should give a plain number when units cancel",

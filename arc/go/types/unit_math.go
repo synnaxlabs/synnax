@@ -184,8 +184,9 @@ func OperandUnit(op string, a, b *Unit) *Unit {
 
 // OperatorUnit returns the unit of a value in a and a value in b with the arithmetic
 // operator op between them. Only the operands of "*" and "/" can measure two things.
-// When their units cancel, the result is a plain number. from is then the unit, such as
-// Hz·ms, that the number converts from, or nil for the size of 1.
+// Units of one kind above and below the line cancel, and when all units cancel, the
+// result is a plain number. from is then the unit, such as Hz·ms or psi·s/ms, that the
+// number converts from, or nil when it keeps its size.
 func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 	power := 1.0
 	switch op {
@@ -202,12 +203,25 @@ func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 		a, b = common, common
 	}
 	factors := multiply(multiply(nil, a, 1), b, power)
-	unit = newUnit(factors)
-	if unit != nil && unit.Scale != 0 && unit.Dimensions.IsZero() &&
-		!isNumbered(factors) {
-		return nil, unit
+	whole := newUnit(factors)
+	if whole == nil || whole.Scale == 0 {
+		return whole, nil
 	}
-	return unit, nil
+	from = &Unit{
+		Dimensions: whole.Dimensions, Scale: whole.Scale, Name: nameOf(factors),
+	}
+	if whole.Dimensions.IsZero() && !isNumbered(factors) {
+		return nil, from
+	}
+	unit = newUnit(cancel(factors))
+	if unit.Scale == 0 {
+		// A unit that counts from an offset, such as °C, does not scale.
+		return whole, nil
+	}
+	if math.Abs(from.Scale/unit.Scale-1) < sizeTolerance {
+		return unit, nil
+	}
+	return unit, from
 }
 
 // PlainNumber returns the unit of a number whose units cancel. It is the unit of no
@@ -275,6 +289,32 @@ func multiply(factors []factor, u *Unit, power float64) []factor {
 		factors[i].power += f.power * power
 	}
 	return factors
+}
+
+// cancel returns factors without the units of one kind that stand above and below the
+// line, such as the s and the ms of psi·s/ms. A frequency counts as one over a time.
+func cancel(factors []factor) []factor {
+	measures := func(f factor) (unit.Kind, float64) {
+		if f.unit.Kind == unit.KindFrequency {
+			return unit.KindTime, -f.power
+		}
+		return f.unit.Kind, f.power
+	}
+	kept := slices.Clone(factors)
+	for i := range kept {
+		for j := range i {
+			a, b := &kept[i], &kept[j]
+			kindA, powerA := measures(*a)
+			kindB, powerB := measures(*b)
+			if kindA == "" || kindA != kindB || powerA*powerB >= 0 {
+				continue
+			}
+			shared := min(math.Abs(powerA), math.Abs(powerB))
+			a.power -= math.Copysign(shared, a.power)
+			b.power -= math.Copysign(shared, b.power)
+		}
+	}
+	return kept
 }
 
 var (
@@ -509,6 +549,9 @@ func measure(factors []factor) (d Dimensions, size float64, ok bool) {
 func nameOf(factors []factor) string {
 	var top, bottom []string
 	for _, f := range factors {
+		if f.power == 0 {
+			continue
+		}
 		n := math.Abs(f.power)
 		exponent := "^" + strconv.FormatFloat(n, 'g', -1, 64)
 		name := f.unit.Symbol
