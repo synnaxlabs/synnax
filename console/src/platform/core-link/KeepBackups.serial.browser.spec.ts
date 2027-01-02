@@ -256,7 +256,7 @@ describe("CoreLink.useKeepBackupsModal", () => {
     await open(leadTo(hall, uuid.create(), "connected"));
     await screen.findByText(new RegExp(`^${hall.name} does not say whether`));
     // The client sends the read again for several seconds before it gives up.
-    screen.getByText("It has not answered yet. You can still save.");
+    screen.getByText("No answer yet.");
     expect(findButton("Save").className).not.toContain("disabled");
   });
 
