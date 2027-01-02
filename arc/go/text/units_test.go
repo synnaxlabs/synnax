@@ -395,6 +395,15 @@ var _ = Describe("Units of channels", func() {
 			"p_psi -> strip() -> out_bar"),
 	)
 
+	It("Should report no conversion to a unit per ratio", func(ctx SpecContext) {
+		diag := diagnose(
+			ctx,
+			"f64(amp / (16mA / 100pct)) -> out",
+			symbol.WithConversionsReported(),
+		)
+		Expect(diag).To(HaveNoDiagnostics())
+	})
+
 	DescribeTable("Should report a value that converts when asked",
 		func(ctx SpecContext, raw, message string, fixes ...string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())

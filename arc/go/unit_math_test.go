@@ -143,9 +143,10 @@ var _ = Describe("Units of a calculation", func() {
 			import math
 			func f(l f64 cm) f64 m {
 				peak $= math.abs(l)
+				peak += 1m
 				return peak
 			}
-			f(l_m) -> out`, "m", 50.0),
+			f(l_m) -> out`, "m", 51.0),
 		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",
