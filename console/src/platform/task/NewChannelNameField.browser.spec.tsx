@@ -56,13 +56,23 @@ describe("NewChannelNameField", () => {
   it.each([
     ["the typed name", "tank", "tank_2"],
     ["a typed name with a space at each end", " tank ", "tank_2"],
-    ["a typed name with a space after its folder", "engine. tank", "engine.tank_2"],
   ])("should say when a deploy numbers %s", async (_, typed, planned) => {
     const key = planChannelNames(client, [[path.config.channel, planned]]);
     const input = await renderField(typed, { key });
     expect(await screen.findByText(`Saves as ${planned}`)).toBeTruthy();
     type(input, "oil");
     await waitFor(() => expect(screen.queryByText(`Saves as ${planned}`)).toBeNull());
+  });
+
+  it("should say when a deploy numbers a typed name with a space after its folder", async () => {
+    const folder = await client.groups.create({
+      name: uniqueName("engine"),
+      scope: "channel",
+    });
+    const planned = `${folder.name}.tank_2`;
+    const key = planChannelNames(client, [[path.config.channel, planned]]);
+    await renderField(`${folder.name}. tank`, { key });
+    expect(await screen.findByText(`Saves as ${planned}`)).toBeTruthy();
   });
 
   it("should show the default name while the user typed none", async () => {
