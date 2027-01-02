@@ -79,7 +79,8 @@ type fileRecord struct {
 func (r fileRecord) at(err error) error { return inFile(r.pathed(err), r.file) }
 
 // inFile returns err, an error of the file or folder at p, with p before each message.
-// A path error becomes text, because a client gets no text from around one.
+// The path of an error that is no refusal of a value becomes text, so that a client
+// still reads the error as what it is, such as a denial.
 func inFile(err error, p string) error {
 	if members := errors.UnwrapMulti(err); members != nil {
 		return errors.Join(lo.Map(members, func(m error, _ int) error {
@@ -87,18 +88,10 @@ func inFile(err error, p string) error {
 		})...)
 	}
 	pathed, ok := errors.AsType[validate.PathError](err)
-	if !ok {
-		return errors.Wrap(err, p)
-	}
-	if !errors.Is(pathed.Err, validate.ErrValidation) {
+	if ok && !errors.Is(pathed.Err, validate.ErrValidation) {
 		return errors.Wrapf(pathed.Err, "%s: %s", p, strings.Join(pathed.Path, "."))
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		"%s: %s",
-		p,
-		errors.MessageWithout(pathed, validate.ErrValidation),
-	)
+	return errors.Wrap(err, p)
 }
 
 // pathed returns err, an error of the record, with the path of its entry.
