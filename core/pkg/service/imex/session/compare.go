@@ -45,9 +45,9 @@ type Compared struct {
 	// Edited are the records of File that the tree does not hold as the Core does,
 	// retention rules included. A channel stands for its calculation too.
 	Edited []resource.ID
-	// Deleted are the records that the tree holds and the Core does not, each one as
-	// impact.UnitLine.Path names it, such as "channels/channels.json#feed_pt". It can
-	// also have a second copy of a record.
+	// Deleted are the records that the tree holds and the Core does not, retention
+	// rules included, each one as impact.UnitLine.Path names it, such as
+	// "channels/channels.json#feed_pt". It can also have a second copy of a record.
 	Deleted []string
 	// Write holds the texts that make the tree have the records of the Core, by their
 	// paths: the file, the text beside it, and the names of the folders above it. The
@@ -339,7 +339,7 @@ func (c *comparer) compareFile(
 	if out.Equal {
 		return out, nil
 	}
-	out.Edited = editedOf(f, ours, held)
+	out.Edited = c.editedOf(f)
 	out.Write = map[string]string{out.Path: c.texts[f.Path]}
 	if text, ok := c.texts[c.besideArc(f.Path)]; ok {
 		out.Write[c.besideArc(out.Path)] = text
@@ -364,17 +364,19 @@ func (c *comparer) compareFile(
 	return out, nil
 }
 
-// editedOf returns the ones of ours, the records of f, that held does not have, and
-// their retention rules that held does not have.
-func editedOf(f TreeFile, ours, held []*unitRecord) []resource.ID {
+// editedOf returns the records of f, a file of the Core, that the tree does not hold as
+// the Core does, retention rules included.
+func (c *comparer) editedOf(f TreeFile) []resource.ID {
+	ours := c.ours.records[f.Path]
 	setIDs(unitRecords{records: ours}, map[string][]resource.ID{f.Path: f.Records})
 	var edited []resource.ID
 	for _, r := range ours {
-		if !slices.ContainsFunc(held, r.same) {
+		theirs := c.theirs.places[r.place()]
+		if !slices.ContainsFunc(theirs, r.same) {
 			edited = append(edited, r.id)
 		}
-		if r.rule != nil && !slices.ContainsFunc(held, func(h *unitRecord) bool {
-			return h.place() == r.place() && r.rule.same(h.rule)
+		if r.rule != nil && !slices.ContainsFunc(theirs, func(t *unitRecord) bool {
+			return r.rule.same(t.rule)
 		}) {
 			edited = append(edited, r.rule.id)
 		}
@@ -383,7 +385,8 @@ func editedOf(f TreeFile, ours, held []*unitRecord) []resource.ID {
 }
 
 // deletedFrom returns the paths from the folder of the unit of the records that the
-// file of the tree at p has and that no file of the Core in ours has.
+// file of the tree at p has and that no file of the Core in ours has, retention rules
+// included.
 func (c *comparer) deletedFrom(p string) []string {
 	var paths []string
 	for _, r := range c.theirs.records[p] {

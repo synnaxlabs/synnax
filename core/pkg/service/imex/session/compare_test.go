@@ -618,6 +618,24 @@ var _ = Describe("Applier.Compare", func() {
 			),
 		)
 
+		It("Should name the rule of a channel with a new name", func(ctx SpecContext) {
+			rule := createRule(ctx, new(feed.ResourceID()))
+			tree = texts(ctx)
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Channel.NewWriter(tx).
+					Rename(ctx, feed.Key(), "purge_pt", false)
+			})
+			Expect(changed(ctx)[channels]).To(SatisfyAll(
+				HaveField("Edited", HaveExactElements(
+					feed.ResourceID(), rule.ResourceID(),
+				)),
+				HaveField("Deleted", HaveExactElements(
+					"channels/lines/channels.json#feed_pt",
+					"channels/lines/channels.json:retention#feed_pt",
+				)),
+			))
+		})
+
 		It("Should find the rule of the whole Core", func(ctx SpecContext) {
 			units, folder = session.Units{Global: true}, ""
 			tree = texts(ctx)
