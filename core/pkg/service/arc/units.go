@@ -43,7 +43,8 @@ const (
 	// of whole numbers in another unit.
 	decimalsChange = "cuts the fraction of each converted sample until its next deploy"
 	// moduleChange is programChange for a module.
-	moduleChange = "the module converts other numbers, or exports one in another unit"
+	moduleChange = "the module, or a module that it imports, converts other numbers, or " +
+		"exports one in another unit"
 )
 
 // AdoptUnits makes each Arc that uses a channel of labels which gets its first unit

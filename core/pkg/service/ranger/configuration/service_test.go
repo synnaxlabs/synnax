@@ -11,23 +11,18 @@ package configuration_test
 
 import (
 	"context"
-	"encoding/pem"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
-	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
-	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,7 +38,7 @@ func createProject(ctx context.Context, name string) *project.Key {
 	GinkgoHelper()
 	p := project.Project{Name: name}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return projectSvc.NewWriter(tx).Create(ctx, &p)
+		return l.Project.NewWriter(tx).Create(ctx, &p)
 	})).To(Succeed())
 	return &p.Key
 }
@@ -52,7 +47,7 @@ func createRange(ctx context.Context) ranger.Key {
 	GinkgoHelper()
 	r := ranger.Range{Name: "Hot fire", TimeRange: telem.NewRangeSeconds(1, 5)}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return rangerSvc.NewWriter(tx).Create(ctx, &r)
+		return l.Ranger.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())
 	return r.Key
 }
@@ -60,7 +55,7 @@ func createRange(ctx context.Context) ranger.Key {
 func setCommit(ctx context.Context, c commit.Commit) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return commitSvc.NewWriter(tx).Set(ctx, &c)
+		return l.Commit.NewWriter(tx).Set(ctx, &c)
 	})).To(Succeed())
 }
 
@@ -68,39 +63,7 @@ func setCommit(ctx context.Context, c commit.Commit) {
 // folder.
 func follow(ctx context.Context, s testutil.HTTPS, folder string) {
 	GinkgoHelper()
-	token := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Git token"},
-	}}
-	authority := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Git host"},
-		Pem: string(pem.EncodeToMemory(&pem.Block{
-			Type:  "CERTIFICATE",
-			Bytes: s.Certificate().Raw,
-		})),
-	}}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return errors.Combine(
-			secretSvc.NewWriter(tx).Create(ctx, &token, []byte(testutil.Password)),
-			certSvc.NewWriter(tx).Create(ctx, &authority, nil),
-		)
-	})).To(Succeed())
-	r := remote.Remote{
-		URL:    s.Repository().String(),
-		Branch: "main",
-		Folder: folder,
-		Auth: remote.Auth{Variant: remote.TokenAuth{
-			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
-				Variant: tls.CertificateAuthorityServerTrust{
-					Certificate: authority.Base().Key,
-				},
-			}},
-			Username: testutil.Username,
-			Token:    token.Base().Key,
-		}},
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return remoteSvc.NewWriter(tx).Create(ctx, &r)
-	})).To(Succeed())
+	layer.FollowGit(ctx, db, l, s, folder)
 }
 
 // attach prepares and attaches the configuration to the range with key.
@@ -127,7 +90,7 @@ func attachPrepared(
 func configurationOf(ctx context.Context, key ranger.Key) *ranger.Configuration {
 	GinkgoHelper()
 	var r ranger.Range
-	Expect(rangerSvc.NewRetrieve().
+	Expect(l.Ranger.NewRetrieve().
 		Where(ranger.MatchKeys(key)).
 		Entry(&r).
 		Exec(ctx, db)).To(Succeed())
@@ -141,14 +104,18 @@ func noCommit(p *project.Key) ranger.AttachWarning {
 var _ = Describe("ServiceConfig", func() {
 	full := func() configuration.ServiceConfig {
 		return configuration.ServiceConfig{
-			DB:       db,
-			Ranger:   rangerSvc,
-			Project:  projectSvc,
-			Commit:   commitSvc,
-			Git:      gitSvc,
-			Remote:   remoteSvc,
-			MaxFetch: time.Second,
-			Clock:    clock,
+			DB:         db,
+			Ranger:     l.Ranger,
+			Project:    l.Project,
+			Commit:     l.Commit,
+			Git:        l.Git,
+			Remote:     l.GitRemote,
+			Unit:       l.GitUnit,
+			Task:       l.Task,
+			Status:     l.Status,
+			MaxPrepare: time.Minute,
+			MaxFetch:   time.Second,
+			Clock:      clock,
 		}
 	}
 	Describe("Validate", func() {
@@ -193,6 +160,26 @@ var _ = Describe("ServiceConfig", func() {
 				"remote: must be non-nil",
 			),
 			Entry(
+				"unit",
+				func(c *configuration.ServiceConfig) { c.Unit = nil },
+				"unit: must be non-nil",
+			),
+			Entry(
+				"task",
+				func(c *configuration.ServiceConfig) { c.Task = nil },
+				"task: must be non-nil",
+			),
+			Entry(
+				"status",
+				func(c *configuration.ServiceConfig) { c.Status = nil },
+				"status: must be non-nil",
+			),
+			Entry(
+				"time in total",
+				func(c *configuration.ServiceConfig) { c.MaxPrepare = 0 },
+				"max_prepare: must be positive",
+			),
+			Entry(
 				"time for the Git host",
 				func(c *configuration.ServiceConfig) { c.MaxFetch = 0 },
 				"max_fetch: must be positive",
@@ -222,11 +209,14 @@ var _ = Describe("NewService", func() {
 	It("Should read the system clock by default", func(ctx SpecContext) {
 		defaulted := MustSucceed(configuration.NewService(configuration.ServiceConfig{
 			DB:      db,
-			Ranger:  rangerSvc,
-			Project: projectSvc,
-			Commit:  commitSvc,
-			Git:     gitSvc,
-			Remote:  remoteSvc,
+			Ranger:  l.Ranger,
+			Project: l.Project,
+			Commit:  l.Commit,
+			Git:     l.Git,
+			Remote:  l.GitRemote,
+			Unit:    l.GitUnit,
+			Task:    l.Task,
+			Status:  l.Status,
 		}))
 		setCommit(ctx, commit.Commit{Hash: hashA})
 		key := createRange(ctx)
@@ -352,7 +342,7 @@ var _ = Describe("Attach", func() {
 		key := createRange(ctx)
 		Expect(attach(ctx, key)).To(ConsistOf(noCommit(nil)))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return projectSvc.NewWriter(tx).Delete(ctx, *stand3)
+			return l.Project.NewWriter(tx).Delete(ctx, *stand3)
 		})).To(Succeed())
 		Expect(configurationOf(ctx, key).Commits).To(Equal([]ranger.UnitCommit{
 			{Project: stand3, Hash: hashB},

@@ -115,6 +115,11 @@ const unitPickZSchema = z.object({
   from: z.string().optional(),
   /** rack is the rack of a new record that needs one. */
   rack: rack.keyZ.optional(),
+  /**
+   * device is the device that the file is, one of the devices of its line. The apply
+   * writes the file to that device and moves a global one into the unit.
+   */
+  device: resource.idZ.optional(),
 });
 type UnitPickZSchema = typeof unitPickZSchema;
 export interface UnitPickZ extends UnitPickZSchema {}
@@ -438,7 +443,10 @@ const unitLineZSchema = z.object({
   side: unitSideZ,
   /** record is the record that changes. Absent for a new one. */
   record: resource.idZ.optional(),
-  /** from is the path that the record has now, for a rename. */
+  /**
+   * from is the path that the record has now, for a rename. That of a global device
+   * that the apply moves into the unit is its path among the global records.
+   */
   from: z.string().optional(),
   /** before is the file of the record now. Absent for a new one. */
   before: z.string().optional(),
@@ -465,15 +473,30 @@ const unitLineZSchema = z.object({
    */
   racks: rack.keyZ.array().default(() => []),
   /**
-   * unmatched are the secrets and the certificates that the file of a device names and
-   * that the Core does not have. An apply does not set such a link: a new device has
-   * none, and a stored device keeps the one that it has, if any.
+   * devices are the devices that the file of a found device can be, when it has none
+   * yet: each device of its type that the unit holds with no file, and each global one.
+   */
+  devices: resource.idZ.array().default(() => []),
+  /**
+   * waitsFor are the paths of the devices that the record uses and that the apply
+   * leaves out. The apply then leaves out the record too.
+   */
+  waitsFor: z
+    .string()
+    .array()
+    .default(() => []),
+  /**
+   * unmatched are the links of the file to records that the Core does not have: the
+   * secrets and the certificates of a device, and the records that an apply leaves out
+   * of the tabs of a panel. An apply does not set such a link. A new device has none, a
+   * stored device keeps the one that it has, if any, and a panel has no such tab.
    */
   unmatched: unmatchedLinkZ.array().default(() => []),
   /**
    * choice is what the apply does: the pick, or else the default. Absent when a person
-   * must pick, and then the apply fails: one of racks, the delete of a channel with
-   * recorded data, or a line with shortened above zero.
+   * must pick, and then the apply fails: one of racks, the device of a file that has
+   * none yet, the delete of a channel with recorded data, or a line with shortened
+   * above zero.
    */
   choice: unitChoiceZ.optional(),
   /**
@@ -527,6 +550,91 @@ export interface UnitPlanParamsZ extends UnitPlanParamsZSchema {}
  */
 export const unitPlanParamsZ: UnitPlanParamsZ = unitPlanParamsZSchema;
 export interface UnitPlanParams extends z.infer<typeof unitPlanParamsZ> {}
+const pullPlanRequestZSchema = z.object({
+  /**
+   * project is the project to pull. With neither a project nor a path, the pull is of
+   * the Global tier.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * path is the folder to pull in the tree on the branch, such as "projects/stand 3".
+   * Empty lets the Core find the folder of the project. With a path alone, the Core
+   * finds the project that the folder belongs to.
+   */
+  path: z.string().default(""),
+  /**
+   * commit is the hash of the commit to pull, which the branch must hold. Absent
+   * fetches the branch and takes its head.
+   */
+  commit: z
+    .string()
+    .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/u, "must be a full commit hash")
+    .optional(),
+  /**
+   * newProject makes a new project when the Core has none that the files belong to.
+   * Without it, the apply then refuses.
+   */
+  newProject: z.boolean().default(false),
+  /**
+   * noBase pulls as if the unit never applied a commit: the plan deletes nothing, and
+   * each difference is a conflict.
+   */
+  noBase: z.boolean().default(false),
+  /** picks are the picks for the lines of the plan. */
+  picks: unitPickZ.array().default(() => []),
+  /**
+   * holderPicks maps the text form of a record that holds a deleted record to the pick
+   * for it.
+   */
+  holderPicks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
+});
+type PullPlanRequestZSchema = typeof pullPlanRequestZSchema;
+export interface PullPlanRequestZ extends PullPlanRequestZSchema {}
+/**
+ * PullPlanRequest asks what a pull of one unit does. A pull applies the files of a unit
+ * from the Git branch that the Core follows.
+ */
+export const pullPlanRequestZ: PullPlanRequestZ = pullPlanRequestZSchema;
+export interface PullPlanRequest extends z.infer<typeof pullPlanRequestZ> {}
+const restorePlanRequestZSchema = z.object({
+  /**
+   * project is the project to restore. Absent restores the Global tier, or with the
+   * folder of a project, makes a new project.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * folder is the folder of the unit at the commit from the root of the repository, as
+   * the configuration of a range holds it. The Global tier can have an empty one.
+   * Absent lets the Core find the folder below the one that it follows.
+   */
+  folder: z.string().optional(),
+  /**
+   * commit is the hash of the commit to restore. The branch does not need to hold it.
+   */
+  commit: z
+    .string()
+    .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/u, "must be a full commit hash"),
+  /**
+   * newProject makes a new project for the folder of a project when the request names
+   * none. Without it, the apply then refuses.
+   */
+  newProject: z.boolean().default(false),
+  /** picks are the picks for the lines of the plan. */
+  picks: unitPickZ.array().default(() => []),
+  /**
+   * holderPicks maps the text form of a record that holds a deleted record to the pick
+   * for it.
+   */
+  holderPicks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
+});
+type RestorePlanRequestZSchema = typeof restorePlanRequestZSchema;
+export interface RestorePlanRequestZ extends RestorePlanRequestZSchema {}
+/**
+ * RestorePlanRequest asks what a restore of one unit does. A restore takes the records
+ * of a unit back to how a commit has them.
+ */
+export const restorePlanRequestZ: RestorePlanRequestZ = restorePlanRequestZSchema;
+export interface RestorePlanRequest extends z.infer<typeof restorePlanRequestZ> {}
 
 const importApplyParamsZSchema = importPlanParamsZ.extend({
   token: z.string().default(""),
@@ -753,3 +861,42 @@ type UnitApplyParamsZSchema = typeof unitApplyParamsZSchema;
 export interface UnitApplyParamsZ extends UnitApplyParamsZSchema {}
 export const unitApplyParamsZ: UnitApplyParamsZ = unitApplyParamsZSchema;
 export interface UnitApplyParams extends z.infer<typeof unitApplyParamsZ> {}
+
+const pullApplyRequestZSchema = pullPlanRequestZ.extend({
+  token: z.string().default(""),
+});
+type PullApplyRequestZSchema = typeof pullApplyRequestZSchema;
+export interface PullApplyRequestZ extends PullApplyRequestZSchema {}
+export const pullApplyRequestZ: PullApplyRequestZ = pullApplyRequestZSchema;
+export interface PullApplyRequest extends z.infer<typeof pullApplyRequestZ> {}
+
+const restoreApplyRequestZSchema = restorePlanRequestZ.extend({
+  token: z.string().default(""),
+});
+type RestoreApplyRequestZSchema = typeof restoreApplyRequestZSchema;
+export interface RestoreApplyRequestZ extends RestoreApplyRequestZSchema {}
+export const restoreApplyRequestZ: RestoreApplyRequestZ = restoreApplyRequestZSchema;
+export interface RestoreApplyRequest extends z.infer<typeof restoreApplyRequestZ> {}
+
+const pullPlanZSchema = unitPlanZ.extend({
+  path: z.string(),
+  commit: z.string(),
+  baseCommit: z.string().optional(),
+  candidates: project.keyZ.array().default(() => []),
+});
+type PullPlanZSchema = typeof pullPlanZSchema;
+export interface PullPlanZ extends PullPlanZSchema {}
+export const pullPlanZ: PullPlanZ = pullPlanZSchema;
+export interface PullPlan extends z.infer<typeof pullPlanZ> {}
+
+const restorePlanZSchema = unitPlanZ.extend({
+  folder: z.string(),
+  commit: z.string(),
+  baseCommit: z.string().optional(),
+  lostEdits: z.uint32(),
+  restored: z.string().optional(),
+});
+type RestorePlanZSchema = typeof restorePlanZSchema;
+export interface RestorePlanZ extends RestorePlanZSchema {}
+export const restorePlanZ: RestorePlanZ = restorePlanZSchema;
+export interface RestorePlan extends z.infer<typeof restorePlanZ> {}

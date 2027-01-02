@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,25 @@ type SearchIndex[K Key, E Entry[K]] struct {
 	// below it, or is nil.
 	text, secondary func(e E) []string
 	store           *index.Search[*txState, K]
+	// more finds matches in text that the index does not hold, or is nil.
+	more MoreMatchesFunc[K]
+}
+
+// MoreMatchesFunc returns the entries that match term in text that a SearchIndex does
+// not hold, as snap sees them.
+type MoreMatchesFunc[K Key] func(
+	ctx context.Context,
+	snap Snapshot,
+	term string,
+) (search.Result[K], error)
+
+// Extend returns a view of s that also finds the entries that more matches in full, as
+// search.Result.Join adds them. The view holds no entries of its own. It is for Search
+// and Filter, not for TableConfig.Indexes.
+func (s *SearchIndex[K, E]) Extend(more MoreMatchesFunc[K]) *SearchIndex[K, E] {
+	view := *s
+	view.more = more
+	return &view
 }
 
 // NewSearchIndex constructs a SearchIndex over the text that text returns for each
@@ -100,7 +119,15 @@ func (s *SearchIndex[K, E]) Search(
 	if err := s.store.Wait(ctx); err != nil {
 		return search.Result[K]{}, err
 	}
-	return s.store.Get(scopeOf(snap), q)
+	res, err := s.store.Get(scopeOf(snap), q)
+	if err != nil || s.more == nil {
+		return res, err
+	}
+	more, err := s.more(ctx, snap, q.Term)
+	if err != nil {
+		return search.Result[K]{}, err
+	}
+	return res.Join(q, more), nil
 }
 
 // tiers returns the tiers of the entries that match term, as Search reads them before
@@ -117,7 +144,15 @@ func (s *SearchIndex[K, E]) tiers(
 	if err := s.store.Wait(ctx); err != nil {
 		return search.Tiers[K]{}, err
 	}
-	return s.store.Tiers(scopeOf(snap), term)
+	tiers, err := s.store.Tiers(scopeOf(snap), term)
+	if err != nil || s.more == nil {
+		return tiers, err
+	}
+	more, err := s.more(ctx, snap, term)
+	if err != nil {
+		return search.Tiers[K]{}, err
+	}
+	return tiers.Join(more), nil
 }
 
 // Filter returns a Filter matching the entries that Search returns for term. Under And,

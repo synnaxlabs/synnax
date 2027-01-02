@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package gorp_test
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"time"
 
@@ -459,6 +460,81 @@ var _ = Describe("SearchIndex", func() {
 					Where(renaming))).To(Equal([]int32{2, 4}))
 			},
 		)
+	})
+
+	Describe("Extend", func() {
+		const term = "pressure port"
+		var (
+			asked []string
+			read  gorp.Snapshot
+		)
+		// extended also matches the entry with ID 3, "valve", at "pressure port".
+		extended := func() *gorp.SearchIndex[int32, *indexedEntry] {
+			more := search.New[int32]()
+			more.Set(3, term)
+			return idx.Extend(func(
+				_ context.Context,
+				snap gorp.Snapshot,
+				term string,
+			) (search.Result[int32], error) {
+				asked, read = append(asked, term), snap
+				return more.Search(search.Query[int32]{Term: term}), nil
+			})
+		}
+		BeforeEach(func() { asked, read = nil, nil })
+
+		It("Should find the entries that only the other text matches in full", func(
+			ctx SpecContext,
+		) {
+			Expect(find(ctx, db, term)).ToNot(ContainElement(int32(3)))
+			Expect(MustSucceed(
+				extended().Search(ctx, db, search.Query[int32]{Term: term}),
+			).Keys).To(Equal([]int32{3}))
+			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
+				Where(extended().Filter(term)))).To(Equal([]int32{3}))
+			Expect(asked).To(Equal([]string{term, term}))
+		})
+
+		It(
+			"Should keep the matches that the other filters refuse out of a filter",
+			func(
+				ctx SpecContext,
+			) {
+				Expect(retrieveIDs(ctx, db, table.NewRetrieve().
+					Where(extended().Filter(term)).
+					Where(notID(3)))).
+					To(Equal(find(ctx, db, term)))
+			},
+		)
+
+		It("Should leave the index it extends as it is", func(ctx SpecContext) {
+			before := find(ctx, db, term)
+			extended()
+			Expect(find(ctx, db, term)).To(Equal(before))
+			Expect(asked).To(BeEmpty())
+		})
+
+		It("Should pass the snapshot that the search reads", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			MustSucceed(extended().Search(ctx, tx, search.Query[int32]{Term: term}))
+			Expect(read).To(BeIdenticalTo(gorp.Snapshot(tx)))
+			retrieveIDs(ctx, tx, table.NewRetrieve().Where(extended().Filter(term)))
+			Expect(read).To(BeIdenticalTo(gorp.Snapshot(tx)))
+		})
+
+		It("Should return the error of the other text", func(ctx SpecContext) {
+			failed := errors.New("no other text")
+			failing := idx.Extend(func(
+				context.Context, gorp.Snapshot, string,
+			) (search.Result[int32], error) {
+				return search.Result[int32]{}, failed
+			})
+			Expect(failing.Search(ctx, db, search.Query[int32]{Term: term})).Error().
+				To(MatchError(failed))
+			var res []*indexedEntry
+			Expect(table.NewRetrieve().Where(failing.Filter(term)).Entries(&res).
+				Exec(ctx, db)).To(MatchError(failed))
+		})
 	})
 
 	Describe("Populate failure", func() {

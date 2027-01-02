@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -630,6 +630,9 @@ var _ = Describe("Type", func() {
 				Expect(t.String()).To(Equal(expected))
 			},
 			Entry("unconstrained", types.Variable("T", nil), "unknown"),
+			Entry("the unit of a variable",
+				types.WithUnitOf(types.F64(), types.Variable("T", nil)),
+				"f64 in the unit of the input"),
 			Entry("numeric constraint", func() types.Type {
 				c := types.NumericConstraint()
 				return types.Variable("N", &c)

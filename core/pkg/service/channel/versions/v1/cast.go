@@ -109,7 +109,9 @@ const sharedNote = "The result of the cast was the same series as its operand, s
 // number of the rate. Each Result has the casts to warn about in Casts: the ones that
 // dropped a unit, the ones whose new text makes a copy of a series that the text
 // writes, and the ones that it keeps because it cannot replace them or cannot read the
-// type of the operand. It runs after the dash pass.
+// type of the operand. Before that, it writes a cast around each operator that gave no
+// unit in a v0.62 Core and can give one now, as in `f64(volts * amps)`. It runs after
+// the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -153,11 +155,7 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 }
 
 func (c Casts) rewrite(ctx context.Context, src Source) (Result, error) {
-	r := Rewriter{Ambient: c.Ambient}
-	if c.Modules != nil {
-		r.Modules = c.Modules()
-	}
-	a, ok, err := r.Analyze(ctx, src, names{renames: c.Renames})
+	src, a, ok, err := c.dropUnit(ctx, src)
 	if err != nil || !ok {
 		return Result{Text: src.Text}, err
 	}

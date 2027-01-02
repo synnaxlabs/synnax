@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,11 +26,11 @@ var _ = Describe("Check: a refused Seal that a delete logs again, at a switch be
 	"the delete's entry is durable", func() {
 	It("Should list the segment once, log its Seal once, and apply each entry once "+
 		"the log makes them durable",
-		func() {
+		func(ctx SpecContext) {
 			a := &appended{}
 			s := MustSucceed(state.Open(config(a), sample()))
 			run(s)
-			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 				Clock: 5,
 				Start: 40,
@@ -66,12 +66,12 @@ var _ = Describe("Check: a refused Seal that goes back to the log at once", func
 	// retried opens the state, empties segment 3 of key 6 while a writer holds it,
 	// and gives the log the Seal of the writer, which the log refuses once. It returns
 	// the state, the log, and the Seal.
-	retried := func() (*state.State, *appended, log.Seal) {
+	retried := func(ctx context.Context) (*state.State, *appended, log.Seal) {
 		GinkgoHelper()
 		a := &appended{}
 		s := MustSucceed(state.Open(config(a), sample()))
 		run(s)
-		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 			Clock: 5,
 			Start: 40,
@@ -101,8 +101,8 @@ var _ = Describe("Check: a refused Seal that goes back to the log at once", func
 	}
 
 	It("Should not log the Seal again at a switch before its entry is durable",
-		func() {
-			s, a, seal := retried()
+		func(ctx SpecContext) {
+			s, a, seal := retried(ctx)
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(HaveExactElements(seal))
@@ -110,8 +110,8 @@ var _ = Describe("Check: a refused Seal that goes back to the log at once", func
 		})
 
 	It("Should not log the Seal again with a delete that is durable before its entry",
-		func() {
-			s, a, seal := retried()
+		func(ctx SpecContext) {
+			s, a, seal := retried(ctx)
 			Expect(s.Durable(11, []log.Record{
 				&log.Tombstone{Key: 6, Start: 0, End: 35},
 			})).To(Succeed())

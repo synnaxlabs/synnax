@@ -225,10 +225,10 @@ interface Measured {
 /** measure reads the box of each part of a node element, of its readout, and of its
  * placed icon, relative to the node's top left, in diagram units. */
 const measure = (nodeEl: HTMLElement): Measured => {
-  const nodeRect = nodeEl.getBoundingClientRect();
-  if (nodeEl.offsetWidth === 0) return { parts: [] };
-  const scale = nodeRect.width / nodeEl.offsetWidth;
   const out: Measured = { parts: [] };
+  if (nodeEl.offsetWidth === 0) return out;
+  const nodeRect = nodeEl.getBoundingClientRect();
+  const scale = nodeRect.width / nodeEl.offsetWidth;
   for (const el of nodeEl.querySelectorAll(`${PART}, ${READOUT}, ${ICON}`)) {
     const b = boxIn(nodeRect, el, scale);
     if (box.width(b) === 0 || box.height(b) === 0) continue;

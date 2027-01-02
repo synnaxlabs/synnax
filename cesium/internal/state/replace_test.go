@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"fmt"
 	"slices"
 
@@ -394,10 +393,10 @@ var _ = Describe("Replace", func() {
 	DescribeTable(
 		"Should refuse the Create of a segment that a writer made, when it differs "+
 			"from the segment",
-		func(edit func(r *log.Create)) {
+		func(ctx SpecContext, edit func(r *log.Create)) {
 			a.s, a.seq = s, 10
 			run(s)
-			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 				Clock: 5,
 				Start: 100,
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4, Unit: 2}},
@@ -424,10 +423,10 @@ var _ = Describe("Replace", func() {
 
 	DescribeTable(
 		"Should refuse a Replace by a segment that a writer made",
-		func(closed bool) {
+		func(ctx SpecContext, closed bool) {
 			a.s, a.seq = s, 10
 			run(s)
-			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 				Clock: 5,
 				Start: 100,
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},

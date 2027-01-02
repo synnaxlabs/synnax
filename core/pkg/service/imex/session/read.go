@@ -127,6 +127,7 @@ var uniqueTypes = set.New(
 	resource.TypeScale,
 	resource.TypeSecret,
 	resource.TypeTask,
+	resource.TypeTextStyle,
 )
 
 // place returns text that is equal for two records that take one place in the Core, so
@@ -151,21 +152,14 @@ func (r fileRecord) place() string {
 // name or folder starts with a dot, and each file that is not JSON and not the text of
 // a record, such as a README. The error names every file that it cannot read. readFiles
 // does not look for the records that the links name. lift brings each record to the
-// form that an export writes today. A nil lift means that an export of this Core wrote
-// files.
+// form that an export writes today. A nil lift means that this Core wrote files, which
+// can then hold the retention rule of a folder with no channel.
 func readFiles(
 	registry *imex.Service,
 	files map[string]string,
 	lift *lifter,
 ) ([]unitFiles, error) {
-	r := fileReader{
-		registry: registry,
-		lift:     lift,
-		files:    files,
-		units:    map[string]*unitFiles{"": {}},
-		folders:  make(map[string]string),
-	}
-	paths := slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
+	r, paths := newFileReader(registry, files, lift)
 	if err := r.each(paths, r.readNames); err != nil {
 		return nil, err
 	}
@@ -176,7 +170,11 @@ func readFiles(
 	for _, folder := range slices.Sorted(maps.Keys(r.units)) {
 		units = append(units, *r.units[folder])
 	}
-	return units, errors.Join(checkPlaces(units), checkFolderRules(units))
+	err := checkPlaces(units)
+	if lift != nil {
+		err = errors.Join(err, checkFolderRules(units))
+	}
+	return units, err
 }
 
 // isHidden reports whether the name of the file at p, or of a folder above it, starts
@@ -194,6 +192,22 @@ type fileReader struct {
 	units    map[string]*unitFiles
 	// folders holds the true name of each folder that has a file with one.
 	folders map[string]string
+}
+
+// newFileReader returns a reader of files, and the sorted paths of those to read. Read
+// the names of every path before the records.
+func newFileReader(
+	registry *imex.Service,
+	files map[string]string,
+	lift *lifter,
+) (r *fileReader, paths []string) {
+	return &fileReader{
+		registry: registry,
+		lift:     lift,
+		files:    files,
+		units:    map[string]*unitFiles{"": {}},
+		folders:  make(map[string]string),
+	}, slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
 }
 
 // each calls read with each of paths and joins the errors, each with its path.

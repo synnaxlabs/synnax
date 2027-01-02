@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -72,7 +72,7 @@ var _ = Describe("Security headers", func() {
 				ctx,
 				http.MethodGet,
 				scheme+"://"+xnet.HostPort(s.Addresses()[0], 0)+"/",
-				nil,
+				http.NoBody,
 			)),
 		)).Header
 	}

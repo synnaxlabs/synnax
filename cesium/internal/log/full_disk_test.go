@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ var _ = Describe("Full disk", func() {
 			// The sync errors start after the setup, so every run key fills the log.
 			Expect(fs.Arm(fault.Config{SyncErrorRate: []float64{0, 0.03}[k%2]})).
 				To(Succeed())
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			ran := make(chan error, 1)
 			go func() { ran <- l.Run(ctx) }()

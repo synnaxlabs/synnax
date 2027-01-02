@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,16 +53,19 @@ func (t *Table) registerBuiltins() {
 			Form:          PrimitiveForm{Name: name},
 		})
 	}
-	t.Types = append(t.Types, Type{
-		Name:          "Array",
-		QualifiedName: "Array",
-		Form:          BuiltinGenericForm{Name: "Array", Arity: 1},
-	})
-	t.Types = append(t.Types, Type{
-		Name:          "Map",
-		QualifiedName: "Map",
-		Form:          BuiltinGenericForm{Name: "Map", Arity: 2},
-	})
+	t.Types = append(
+		t.Types,
+		Type{
+			Name:          "Array",
+			QualifiedName: "Array",
+			Form:          BuiltinGenericForm{Name: "Array", Arity: 1},
+		},
+		Type{
+			Name:          "Map",
+			QualifiedName: "Map",
+			Form:          BuiltinGenericForm{Name: "Map", Arity: 2},
+		},
+	)
 }
 
 func (t *Table) Get(qualifiedName string) (Type, bool) {

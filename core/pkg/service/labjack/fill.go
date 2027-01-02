@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -41,6 +42,26 @@ func lineOf(port string) string {
 		return port
 	}
 	return "DIO" + strconv.Itoa(first+n)
+}
+
+// namesOf returns the other names of port: the terminal of a DIO line, or the DIO line
+// of a digital terminal.
+func namesOf(port string) []string {
+	if line := lineOf(port); line != port {
+		return []string{line}
+	}
+	number, isLine := strings.CutPrefix(port, "DIO")
+	line, err := strconv.Atoi(number)
+	if !isLine || err != nil || line < 0 {
+		return nil
+	}
+	terminal, first := "", -1
+	for name, start := range terminals {
+		if start <= line && start > first {
+			terminal, first = name, start
+		}
+	}
+	return []string{terminal + strconv.Itoa(line-first)}
 }
 
 // portFiller gives the entries of the stored tasks the channels that the port maps of

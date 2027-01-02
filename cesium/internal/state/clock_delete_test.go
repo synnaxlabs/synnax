@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,6 @@
 package state_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -39,8 +37,14 @@ var _ = Describe("The free parts of a clock delete", func() {
 	data := state.WriterKey{Key: 7, DataType: 4}
 	DescribeTable(
 		"Should leave the reach of a writer claim of the clock out of the free parts",
-		func(keys []state.WriterKey, bounded, idle bool, free []telem.TimeRange) {
-			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+		func(
+			ctx SpecContext,
+			keys []state.WriterKey,
+			bounded,
+			idle bool,
+			free []telem.TimeRange,
+		) {
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 				Keys:    keys,
 				Clock:   5,
 				Start:   35,

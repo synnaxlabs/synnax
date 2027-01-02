@@ -42,9 +42,9 @@ stand must not reach the others.
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
   devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
-  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
-  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
-  that the Driver finds.
+  scales, text styles, custom symbols, ICDs, labels, roles, policies, certificates, and
+  secret names. Not ranges, statuses, recorded data, users, API keys, secret values, or
+  hardware facts that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -157,9 +157,9 @@ projects/stand_3/panels/operations.json
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
-  built-in color stays global. Built-in roles and policies are not in the tree, since
-  the Core refuses a change to them
-  (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
+  built-in color stays global. Built-in enumerations and text styles work the same way.
+  Built-in roles and policies are not in the tree, since the Core refuses a change to
+  them (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
@@ -201,6 +201,7 @@ field, as `calculation_version` does:
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
 | Enumerations, scales, named colors, custom symbols, ICDs     | One project, or Global |
+| Text styles                                                  | One project, or Global |
 | Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
@@ -347,8 +348,7 @@ from the Global root. For a global record, it walks from the Global root only.
 names no project matches the path in every unit. RFC 0119 §4.2 says that no lookup is
 ambiguous, and two projects that hold one path make that false. The lookup reads the
 owners of the first segment from the tier check, then walks from each. A path that two
-units hold fails and names both, as RFC 0120 §4.9 item 4 does for a channel path and a
-device path. A client names a project to get one match (Phase 6).
+units hold fails and names both. A client names a project to get one match (Phase 6).
 
 **One owner for each top-level handle**: The Core refuses a create, rename, or move that
 would give a project and the Global tier the same top-level handle for two folders of
@@ -606,15 +606,20 @@ off. The import lists the tasks of both kinds.
 A person attaches the commit of every unit to a range. The range stores the time of the
 attach and, for each unit, its project, its commit, and its folder from the root of the
 repository, since the tree can move later. On a Core that follows no repository, the
-folder starts at the root of the tree. A second attach replaces the first, and an attach
-fails when no unit has a commit. The range keeps the commit of a project that is deleted
-later. A reader sees only the commits of projects that they can retrieve.
+folder starts at the root of the tree. The range also stores whether the records of the
+unit differed from its commit, as they do before a push. The value is absent when the
+Core did not compare them, and the Console then shows "not checked". A second attach
+replaces the first, and an attach fails when no unit has a commit. The range keeps the
+commit of a project that is deleted later. A reader sees only the commits of projects
+that they can retrieve.
 
-At attach, the Core warns when a deployed task or Arc program differs from its commit.
-It also warns for each unit that has no stored commit, or whose records differ from it,
-as they do before a push. An attach waits at most 4 s for the Git host, because the
-Python client gives up on a request after 5 s. A Core that follows no repository has
-nowhere to fetch a commit from, so it does not warn of one that it lacks.
+At attach, the Core warns for each unit that has no stored commit, whose records differ
+from it, or that the Core could not compare. It also names the running tasks, Arc
+programs included, that a new deploy would change. A person waits for the attach, so the
+fetch and the compares take about 4 s together, and at most 3 s of that is for the Git
+host. A unit that the Core had no time left for counts as not compared, and so does one
+that applies a commit during the attach. A Core that follows no repository has nowhere
+to fetch a commit from, so it warns of no missing commit and compares nothing.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -622,14 +627,17 @@ through the commits. A path that the search cannot follow shows "Channel not fou
 a picker.
 
 A restore applies the old files as a new target through the plan, so it can conflict,
-refuse, or be canceled like any apply. Only a restore that applies makes a commit,
-"Restored X from Y", after its transaction commits. A restore that fails makes none, so
-no later push carries it. If the Core stops between the two, the restored records show
-as changes that a person can commit. A restore leaves the unit's stored commit as it
-was, and only a push moves it (§4.7). So the next pull sees the restored records as
-Console edits and keeps them. A restored record gets a new key, a channel included
-(§6.16). Running tasks change only on a deploy. Old files lift through every later
-format migration.
+refuse, or be canceled like any apply. Each line takes the old file by default, also
+over a record that only the Console changed: to drop those edits is what a restore is
+for. The plan marks each such line and counts the edits that no commit holds, and a
+person can keep any of them. The delete of recorded data still needs a pick. Only a
+restore that applies makes a commit, "Restored X from Y", in the transaction of the
+records. So a restore that fails changes no record and makes no commit, and no later
+push carries it. The Core fetches a commit that it does not hold before the transaction
+opens. A restore leaves the unit's stored commit as it was, and only a push moves it
+(§4.7). So the next pull sees the restored records as Console edits and keeps them. A
+restored record gets a new key, a channel included (§6.16). Running tasks change only on
+a deploy. Old files lift through every later format migration.
 
 At attach, the Core fetches each commit that it does not hold. It never deletes a Git
 object, so a later squash merge or a deleted branch does not lose the commit. The attach
@@ -677,15 +685,29 @@ Milestone 2 adds a Git repository to the Core.
   change back. A unit whose files the branch never held shows that instead of a number.
   The Core computes the list and stores none of it.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
-  follows. The Core shows the plan of §4.4, then applies.
+  follows. The Core shows the plan of §4.4, then applies. The plan fetches the branch,
+  and the apply takes the commit of the plan, so a push between the two changes nothing.
+  A pull never goes back: when the branch holds the unit's stored commit after the
+  commit of the pull, the person must plan again.
+- **Rights on single projects**: Git does not say whose files a folder holds. So a
+  person can pull or restore a folder that a project they can retrieve last applied from
+  or pushed to. Any other folder of a project, also one in another tree of the
+  repository, needs the retrieve of every project. An apply is a denial when a project
+  that the person cannot retrieve last applied from the folder or pushed to it, and no
+  project they can retrieve did. One gap stays: a person can apply their own project
+  from a folder that no project has now, or push it there, and then read what Git holds
+  of the folder, old commits included. Those files hold no secret value, and the stored
+  commit names the person who applied or pushed.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
-  check box. A commit names the signed-in Synnax user as its author. A push is a
-  separate action. When the branch is protected, the commit goes to a new branch, and
-  the Console shows the link to open a pull request. When the remote refuses a push
-  because its branch moved, the Core fetches and makes a merge commit if the two sides
-  changed different files. If both changed one file, the push goes to a new branch, as
-  for a protected branch, and the Core's copy of the followed branch returns to the head
-  of the remote's.
+  check box. When the Core already knows that Git has another change of a checked file,
+  the commit fails with "pull first" and stores nothing. The records stay as they are,
+  and the pull shows both changes. A commit names the signed-in Synnax user as its
+  author. A push is a separate action. When the branch is protected, the commit goes to
+  a new branch, and the Console shows the link to open a pull request. When the remote
+  refuses a push because its branch moved, the Core fetches and makes a merge commit if
+  the two sides changed different files. If both changed one file, as when the branch
+  moved after the last fetch, the push goes to a new branch, as for a protected branch,
+  and the Core's copy of the followed branch returns to the head of the remote's.
 - **The stored commit after a push**: When a push reaches the branch that the Core
   follows, the pushed commit becomes the unit's stored commit, if the branch held no
   other change to the unit since the stored one. For a unit with no stored commit, this
@@ -709,8 +731,9 @@ name a project, then a channel can sit in one. So no release between them holds 
 that a client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark
 of §4.0 and the fold in `Claims`. Phase 2 also keys Arc names and module lookups by
 project. Phase 12 also writes calculations and `folder.json`, and Phase 15 writes
-`project.json` and `synnax.json`. Scales and retention rules (RFC 0144) are newer than
-this plan. A PR for each puts them in the tree files after Phase 21.
+`project.json` and `synnax.json`. Scales, retention rules (RFC 0144), and text styles
+(RFC 0147) are newer than this plan. A PR for each puts them in the tree files after
+Phase 21.
 
 Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so no
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before
@@ -752,7 +775,7 @@ stable release, and single files that v0.62 exported.
 | 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `core/pkg/service/commit`, `core/pkg/api`, `schemas/synnax`, `client/ts`, `client/py`, `console/src`                                                                   | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `schemas/synnax`, `core/pkg/service/git`, `core/pkg/api`, `client/ts`, `client/py`, `console/src`                                                                                              | 23                           |
-| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
+| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23, 26                   |
 | 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 | 29    | Give projects, access, and credentials a handle           | `oracle/plugin/go/query`, `schemas/synnax`, `core/pkg/service/group`, `core/pkg/service`                                                                                                       | 10                           |
 | 30    | Give tasks, devices, views, items, and folders a handle   | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 29                           |
@@ -781,8 +804,8 @@ stable release, and single files that v0.62 exported.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
-   device. Views and panels have the field today.
+   channels, enumerations, named colors, scales, text styles, custom symbols, ICDs, and
+   every typed device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.
@@ -831,8 +854,9 @@ stable release, and single files that v0.62 exported.
     applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
     by its project, with a fixed key for the Global unit, as built-in records use. It
     holds the commit hash, the unit's path in the tree at that commit, the user, and the
-    time, and it deletes with its project. The path is there because a changed handle
-    moves the folder of the project, and the base is in the old one. A field on the
+    time, and it deletes with its project. The path is there because a person can move
+    the folder in Git, and a changed handle moves the folder of the project. The base is
+    then in the old one. A commit from the Core (§4.7) keeps the folder. A field on the
     project was the other option, but the Global unit has no record, so the fact would
     have two homes. AVEVA System Platform keeps a DeployedVersion on each instance for
     the same job.
@@ -858,16 +882,18 @@ stable release, and single files that v0.62 exported.
     the create's own heal takes the defaults (`core/pkg/service/channel/writer.go:521`).
     So Phase 28 adds a plan of the heals of a channel not yet created, a create option
     that hands the heal the plan's picks, and a heal from the found path when it differs
-    from the restored one. As in every heal, a schematic's command fields and a
-    graph-mode Arc's write inputs keep the old key, so the plan lists each holder that
-    keeps one, and it shows a deleted channel until a person picks one. When no
-    tombstone is at the found path, because a rename that no commit holds moved the
-    channel or a later live channel took the path and its links, the restore heals
-    nothing from that path, and the plan says so. The delete already dropped the
-    recorded data (`core/pkg/service/channel/writer.go:1183`), so the old key would
-    bring none back. A script that names the old key fails and needs the new one, and a
-    lookup by path keeps working. Reuse of the deleted key was the other option, and the
-    Core has no way to reuse one today.
+    from the restored one. These three parts wait for the design that names channels by
+    handles, and until then a restored channel heals the tombstone at its own path. As
+    in every heal, a schematic's command fields and a graph-mode Arc's write inputs keep
+    the old key, so the plan lists each holder that keeps one, and it shows a deleted
+    channel until a person picks one. When no tombstone is at the found path, because a
+    rename that no commit holds moved the channel or a later live channel took the path
+    and its links, the restore heals nothing from that path, and the plan says so. The
+    delete already dropped the recorded data
+    (`core/pkg/service/channel/writer.go:1183`), so the old key would bring none back. A
+    script that names the old key fails and needs the new one, and a lookup by path
+    keeps working. Reuse of the deleted key was the other option, and the Core has no
+    way to reuse one today.
 17. **A handle beside the name**: One text for both jobs (the design until 2026-12-28)
     made each name unique and moved files on each rename. A key in files was refused in
     2: a person cannot read or write one. Kubernetes, Terraform, Grafana, Salesforce,
