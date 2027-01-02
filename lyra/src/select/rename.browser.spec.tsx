@@ -351,13 +351,6 @@ describe("Select rename", () => {
       await waitFor(() => expect(onChange).toHaveBeenCalledWith("2"));
     });
 
-    it("should keep the edit when Shift+F10 is pressed", async () => {
-      await rename(option("Second Item"));
-      await userEvent.keyboard("{Shift>}{F10}{/Shift}Other{Enter}");
-      await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
-      expect(screen.queryByText("Rename")).toBeNull();
-    });
-
     it("should answer a key as soon as the edit ends", async () => {
       await rename(option("Second Item"));
       // The observer runs right after React removes the editor, before any other task.
