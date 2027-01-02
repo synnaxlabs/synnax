@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,12 @@
 package start_test
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +67,55 @@ var _ = Describe("AddFlags", func() {
 		flag := cmd.Flags().Lookup(start.FlagIdempotencyTTL)
 		Expect(flag).ToNot(BeNil())
 		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
+	})
+})
+
+// The Core of these specs runs in this process, so their coverage counts.
+var _ = Describe("NewCmd", func() {
+	// execute runs the start command with flags until it returns. The Core reads input
+	// as its stdin, and never the stdin of the specs.
+	execute := func(ctx context.Context, input string, flags ...string) error {
+		GinkgoHelper()
+		configureCore()
+		in, out := MustSucceed2(os.Pipe())
+		former := os.Stdin
+		os.Stdin = in
+		DeferCleanup(func() {
+			os.Stdin = former
+			Expect(in.Close()).To(Succeed())
+		})
+		MustSucceed(io.WriteString(out, input))
+		Expect(out.Close()).To(Succeed())
+		cmd := start.NewCmd(start.Options{WeakPasswordHashes: true})
+		cmd.SetErr(GinkgoWriter)
+		cmd.SetArgs(append([]string{
+			"--mem", "--insecure", "--no-driver", "--listen", "127.0.0.1:0",
+			"--password", "synnax-test-password",
+		}, flags...))
+		return cmd.ExecuteContext(ctx)
+	}
+
+	It("Should end with no error after the stop keyword", func(ctx SpecContext) {
+		Expect(execute(ctx, "stop\n")).To(Succeed())
+	}, SpecTimeout(startTimeout))
+
+	It("Should return the error of a Core that fails", func(ctx SpecContext) {
+		taken := MustSucceed(new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0"))
+		DeferCleanup(taken.Close)
+		Expect(execute(ctx, "", "--listen", taken.Addr().String())).
+			To(MatchError(ContainSubstring("is in use by")))
+	}, SpecTimeout(startTimeout))
+
+	It("Should return the error of a flag that is not valid", func(ctx SpecContext) {
+		Expect(execute(ctx, "", "--idempotency-ttl", "-1s")).
+			To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should return the error of a config that cannot be read", func(
+		ctx SpecContext,
+	) {
+		Expect(execute(ctx, "", "--license-file", GinkgoT().TempDir())).
+			To(MatchError(ContainSubstring("failed to read the --")))
 	})
 })
 
