@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -568,7 +568,11 @@ func (p *progress) state() State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	added, changed := p.owedLocked()
-	return State{Waiting: len(added) + len(changed), Problem: p.problemLocked()}
+	return State{
+		Waiting: len(added) + len(changed),
+		Problem: p.problemLocked(),
+		Refused: len(p.refused),
+	}
 }
 
 // problemLocked says what stops ranges. p.mu must be held.

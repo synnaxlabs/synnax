@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,7 +81,7 @@ func (w *worker) readBack(
 		}
 		back := backState{text: "The samples to read back wait for the link."}
 		if !link.IsDisconnected(err) {
-			back = backState{misses: true, text: fmt.Sprintf(
+			back = backState{misses: true, retries: true, text: fmt.Sprintf(
 				"Failed to read samples back: %s. It tries again.", w.nameErr(ctx, err),
 			)}
 		}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -251,6 +251,8 @@ type State struct {
 	// Problem says in full sentences what stops ranges, and what a person can do. It is
 	// empty when nothing does. A link with no connection is no problem here.
 	Problem string
+	// Refused is how many ranges the other Core refused. Each waits for a person.
+	Refused int
 }
 
 // State returns how far the ranges to the Core with cluster key there are.

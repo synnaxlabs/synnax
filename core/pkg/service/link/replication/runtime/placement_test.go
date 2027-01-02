@@ -107,7 +107,8 @@ var _ = Describe("Placement", func() {
 		here.store(ctx, added, 1)
 		return added
 	}
-	// statusIs waits until the status of the link with key warns with message, and its
+	// statusIs waits until the status of the link with key is an error with message,
+	// and its
 	// description holds each of whys.
 	statusIs := func(
 		ctx context.Context,
@@ -119,7 +120,7 @@ var _ = Describe("Placement", func() {
 		Eventually(here.statusOf).WithArguments(ctx, key).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				HaveField("Message", message),
 				HaveField("Description", SatisfyAll(lo.Map(
 					whys,

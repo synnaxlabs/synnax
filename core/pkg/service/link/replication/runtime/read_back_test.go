@@ -266,7 +266,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Some samples are not back"),
 				describes("Samples of 1 channel are not back"),
 			))
@@ -290,7 +290,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				describes("Samples of 1 channel are not back"),
 				describes("leaves out 1 channel whose copy holds"),
 			))
@@ -300,7 +300,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Some samples are not back"),
 				HaveField("Description", HavePrefix("Samples of 1 channel")),
 			))
@@ -356,8 +356,11 @@ var _ = Describe("Read back", func() {
 		source.readBack(ctx, to, all)
 		Eventually(source.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes(
-				"The samples to read back wait for free disk space on this Core.",
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				describes(
+					"The samples to read back wait for free disk space on this Core.",
+				),
 			))
 		Expect(source.Stored(ctx, keys[0])).To(BeEmpty())
 		setFree(testutil.DiskSize)
@@ -459,7 +462,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				describes(
 					"The read-back leaves out 1 channel whose copy holds, or once "+
 						"held, averages, minimums, or maximums.",
@@ -692,7 +695,7 @@ var _ = Describe("Read back", func() {
 		)
 		isBack := describes("The samples of this copy are back.")
 		misses := SatisfyAll(
-			HaveField("Variant", status.VariantWarning),
+			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Some samples are not back"),
 			describes("Samples of 1 channel are not back"),
 			HaveField("Details.ReadsBack", BeFalse()),

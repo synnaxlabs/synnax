@@ -1055,6 +1055,7 @@ var _ = Describe("Ranges", func() {
 					"The other Core refused No start: ",
 				)),
 				HaveField("Waiting", 1),
+				HaveField("Refused", 1),
 			))
 			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
 				Should(HaveField("Added", Equal([]ranger.Key{bad.Key})))
