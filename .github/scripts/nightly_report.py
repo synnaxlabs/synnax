@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -32,9 +32,15 @@ Slack payload goes to stdout.
 import argparse
 import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+# python3 -I leaves the folder of the script out of the path.
+sys.path.insert(0, str(Path(__file__).parent))
+
+from agent_progress import read_posted, waiting_line
 
 # Slack splits a message of more than about 4,000 characters into several posts.
 MAX_LENGTH = 3_500
@@ -117,27 +123,6 @@ def _escape(text: str) -> str:
 
 def _line(pr: PR) -> str:
     return f"• <{pr.url}|#{pr.number}> {_escape(pr.title)} — {pr.theme}"
-
-
-def waiting_line(links: list[str]) -> str:
-    """Returns the line that links the open review/human PRs an earlier post of the run
-    listed."""
-    verb = "waits" if len(links) == 1 else "wait"
-    return f"{len(links)} more from an earlier post still {verb}: {', '.join(links)}"
-
-
-def read_posted(directory: Path | None) -> set[int]:
-    """Returns the PR numbers that the earlier posts of the run listed, from the JSON
-    lists of numbers in the directory. A missing or bad file lists none."""
-    posted: set[int] = set()
-    for path in sorted(directory.rglob("*.json")) if directory else []:
-        try:
-            raw = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(raw, list):
-            posted.update(n for n in raw if isinstance(n, int))
-    return posted
 
 
 def listed(prs: list[PR], text: str) -> list[int]:

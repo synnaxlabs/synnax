@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -51,6 +51,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+# python3 -I leaves the folder of the script out of the path.
+sys.path.insert(0, str(Path(__file__).parent))
+
+import gh
 
 # Of 999 merge groups from 2026-11-18 to 2026-12-02, the slowest got its first Actions
 # check suite 12 minutes after its first check suite. The queue waits 120 minutes.
@@ -329,27 +334,19 @@ def sweep(
     rerun_gates(read, rerun, repo, entries, now, emit)
 
 
-def _gh(*args: str, retry: bool, token: str | None = None) -> str:
-    cmd = [str(Path(__file__).parent / "gh_api.sh")] if retry else ["gh", "api"]
-    env = {**os.environ, "GH_TOKEN": token} if token else None
-    return subprocess.run(
-        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True, env=env
-    ).stdout
-
-
 def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     rerun_token = os.environ["RERUN_TOKEN"]
     shas = Path(os.environ["RELAY_ALERT_SHAS"])
 
     def read(*args: str) -> str:
-        return _gh(*args, retry=True)
+        return gh.api(*args, retry=True)
 
     def write(*args: str) -> str:
-        return _gh(*args, retry=False)
+        return gh.api(*args, retry=False)
 
     def rerun(*args: str) -> str:
-        return _gh(*args, retry=False, token=rerun_token)
+        return gh.api(*args, retry=False, token=rerun_token)
 
     def emit(line: str, act: bool, sha: str | None) -> None:
         print(line, file=sys.stdout if act else sys.stderr, flush=True)
