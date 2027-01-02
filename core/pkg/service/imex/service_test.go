@@ -779,24 +779,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable(
-		"NameOf",
-		func(name, file, expected string) {
-			Expect(imex.NameOf(imex.Envelope{Name: name}, file)).To(Equal(expected))
-		},
-		Entry("Should use the name of the envelope", "Fridge", "door.json", "Fridge"),
-		Entry("Should trim the name of the envelope", " Fridge\t", "", "Fridge"),
-		Entry(
-			"Should use the base of the file when nameless",
-			"",
-			"a/door.json",
-			"door",
-		),
-		Entry("Should take a blank name as nameless", "  ", "door.json", "door"),
-		Entry("Should trim the base of the file", "", " door .json", "door"),
-		Entry("Should be empty with no name and no file", "", "", ""),
-	)
-
 	Describe("Decode", func() {
 		It(
 			"Should persist nothing until the returned Write runs",

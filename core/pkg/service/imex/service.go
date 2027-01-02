@@ -199,18 +199,10 @@ func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
 	return importer, typ, nil
 }
 
-// NameOf returns the name of the record that the import of envelope makes: its name, or
-// the extension-stripped base of file when it has none, with no whitespace at the ends.
-func NameOf(envelope Envelope, file string) string {
-	return lo.CoalesceOrEmpty(
-		strings.TrimSpace(envelope.Name),
-		strings.TrimSpace(filename.Stem(file)),
-	)
-}
-
 // Decode routes envelope to its Importer, which decodes and migrates it with no
-// transaction, and returns the Write that persists it. The record gets the name of
-// NameOf. It returns a validation error scoped to "type" when nothing is registered,
+// transaction, and returns the Write that persists it. It removes the whitespace at the
+// ends of the name. A nameless envelope takes the extension-stripped base of file as
+// its name. It returns a validation error scoped to "type" when nothing is registered,
 // and to "name" when the envelope is still nameless after the fallback.
 func (s *Service) Decode(
 	ctx context.Context,
@@ -222,7 +214,10 @@ func (s *Service) Decode(
 		return nil, err
 	}
 	envelope.Type = typ
-	envelope.Name = NameOf(envelope, file)
+	envelope.Name = lo.CoalesceOrEmpty(
+		strings.TrimSpace(envelope.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	if envelope.Name == "" {
 		return nil, newFieldError("name", "name must be a non-empty string")
 	}
