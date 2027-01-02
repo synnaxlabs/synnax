@@ -107,10 +107,11 @@
 - A write task names two channel columns, Command and State
   (`Task.Views.LIST_WRITE_CHANNEL_COLUMNS`). The enabled switch follows the state name.
 - One line of text by "Add channel" shows the first error of a task's channel list. It
-  names the channel by its port, gives the message, and counts the others apart
-  ("port0/line2: Another channel uses port0/line2 (2 more errors)"). Warnings come after
-  errors and have their own count ("1 more warning"). The line stays outside the scroll
-  area, so it also names a channel that is out of view. No item moves.
+  names the channel by its port, register, or tag, gives the message, and counts the
+  others apart ("port0/line2: Another channel uses port0/line2 (2 more errors)"). A
+  channel with no name yet goes by its row ("Row 3: Tag is required"). Warnings come
+  after errors and have their own count ("1 more warning"). The line stays outside the
+  scroll area, so it also names a channel that is out of view. No item moves.
 - A record table that does not fit its pane scrolls sideways, and the headings scroll
   with it. Fields never shrink to fit: a cut value can read as another value.
 - An item of a record table can open a drawer under it for fields that need more room

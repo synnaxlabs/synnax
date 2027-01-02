@@ -721,6 +721,16 @@ export const clickFailedDeploy = async (container: HTMLElement): Promise<void> =
   await act(async () => {});
 };
 
+/** Expects the line under a channel list to show the text and to describe the field. */
+export const expectRowError = async (
+  field: Element | null,
+  text: string,
+): Promise<void> => {
+  const { id } = await screen.findByText(text, { ignore: "[hidden]" });
+  expect(field?.getAttribute("aria-invalid")).toBe("true");
+  expect(field?.getAttribute("aria-describedby")).toBe(id);
+};
+
 /** Matches the toast of a start that failed. */
 export const START_FAILURE = expect.objectContaining({
   message: "Failed to start task",

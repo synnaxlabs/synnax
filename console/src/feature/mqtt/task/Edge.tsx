@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -91,66 +91,61 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   };
 
   return (
-    <Select.Item {...props}>
-      {/* A list item centers its content, so the row aligns in a box of its own. */}
-      <Flex.Box x justify="between" align="start" full="x">
-        <PForm.Field
-          path={path.channel}
-          showLabel={false}
-          padHelpText={false}
-          onChange={handleChannelChange}
-        >
-          {renderSelectChannel}
-        </PForm.Field>
-        <PForm.TextField
-          path={path.name}
-          showLabel={false}
-          padHelpText={false}
-          inputProps={NAME_INPUT_PROPS}
-          grow
-        />
-        <SparkplugTypeField
-          path={path.tagType}
-          showLabel={false}
-          padHelpText={false}
-          className={CSS.B("field-data-type")}
-        />
-        {/* As tall as the name, whose error shows under it and moves nothing. */}
-        <Flex.Box
-          x
-          align="center"
-          size="medium"
-          grow
-          justify="end"
-          className={CSS.BE("mqtt-tag", "command")}
-        >
-          {command.type === "none" ? (
-            <Text.Text level="small" color={9}>
-              No command channel
-            </Text.Text>
-          ) : (
-            <>
-              <Task.ChannelName
-                channel={command.type === "channel" ? command.channel : 0}
-                path={commandPath}
-                namePath={
-                  command.type === "create"
-                    ? deep.variant(path.command, "type", "create").name
-                    : undefined
-                }
-                skipped={tag.disabled}
-                id={Task.getChannelNameID(itemKey, "cmd")}
-              />
-              <Task.ChannelSelectButton
-                path={commandPath}
-                fieldPath={path.command}
-                onPick={handleCommandPick}
-                aria-label="Command channel"
-              />
-            </>
-          )}
-          <Task.EnabledCheckbox path={path.disabled} />
-        </Flex.Box>
+    <Select.Item {...props} justify="between" align="center" x>
+      <PForm.Field
+        path={path.channel}
+        showLabel={false}
+        showHelpText={false}
+        onChange={handleChannelChange}
+      >
+        {renderSelectChannel}
+      </PForm.Field>
+      <PForm.TextField
+        path={path.name}
+        showLabel={false}
+        showHelpText={false}
+        inputProps={NAME_INPUT_PROPS}
+        grow
+      />
+      <SparkplugTypeField
+        path={path.tagType}
+        showLabel={false}
+        showHelpText={false}
+        className={CSS.B("field-data-type")}
+      />
+      <Flex.Box
+        x
+        align="center"
+        grow
+        justify="end"
+        className={CSS.BE("mqtt-tag", "command")}
+      >
+        {command.type === "none" ? (
+          <Text.Text level="small" color={9}>
+            No command channel
+          </Text.Text>
+        ) : (
+          <>
+            <Task.ChannelName
+              channel={command.type === "channel" ? command.channel : 0}
+              path={commandPath}
+              namePath={
+                command.type === "create"
+                  ? deep.variant(path.command, "type", "create").name
+                  : undefined
+              }
+              skipped={tag.disabled}
+              id={Task.getChannelNameID(itemKey, "cmd")}
+            />
+            <Task.ChannelSelectButton
+              path={commandPath}
+              fieldPath={path.command}
+              onPick={handleCommandPick}
+              aria-label="Command channel"
+            />
+          </>
+        )}
+        <Task.EnabledCheckbox path={path.disabled} />
       </Flex.Box>
     </Select.Item>
   );
@@ -229,6 +224,19 @@ const HEADER = <Task.Views.Header title="Tags" />;
 
 const EMPTY_CONTENT = <Empty.Action message="No tags in task" />;
 
+/** Names a tag by its name, or by its row while it has none. */
+const ROW_ERRORS: Task.RowErrors<EdgeTag> = {
+  rowName: ({ name }, i) => (name === "" ? `Row ${i + 1}` : name),
+  fields: {
+    channel: "channel",
+    name: "name",
+    tagType: "type",
+    command: "command channel",
+    "command.channel": "command channel",
+    "command.name": "command name",
+  },
+};
+
 const Content = () => (
   <Task.Views.List<EdgeTag>
     path={root.config.tags}
@@ -239,6 +247,7 @@ const Content = () => (
     listItem={listItem}
     contextMenuItems={contextMenuItems}
     foreignNames
+    rowErrors={ROW_ERRORS}
   />
 );
 

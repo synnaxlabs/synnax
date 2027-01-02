@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,7 @@ import {
 import { createWriteChannelOn } from "@/feature/labjack/task/createChannelOn";
 import { Port } from "@/feature/labjack/task/port";
 import { PortPicker } from "@/feature/labjack/task/PortPicker";
+import { terminalOf } from "@/feature/labjack/task/ports";
 import { PortsView } from "@/feature/labjack/task/PortsView";
 import { SelectWriteChannelType } from "@/feature/labjack/task/SelectWriteChannelType";
 import {
@@ -67,6 +68,8 @@ const COLUMNS: List.Column[] = [
   { name: "Port", width: "22rem", field: true },
   { name: "Scale", width: "22rem", field: true },
 ];
+
+const ROW_FIELDS = { type: "type", port: "" };
 
 const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const { model } = device;
@@ -230,6 +233,10 @@ const ChannelList = ({ device }: ChannelListProps) => {
       createChannel={createChannel}
       listItem={listItem}
       columns={COLUMNS}
+      rowErrors={{
+        rowName: ({ port }) => terminalOf(model, port),
+        fields: ROW_FIELDS,
+      }}
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}

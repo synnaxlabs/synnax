@@ -19,12 +19,12 @@ import {
   createBrowsedController,
   createController,
   createItem,
-  expectTagError,
 } from "@/feature/logix/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
   deployAndAwaitTask,
+  expectRowError,
   pickChannel,
   preloadForms,
   renderTaskFormTab,
@@ -174,7 +174,7 @@ describe("Logix write task form", () => {
     const { container } = await renderWrite(draft.key);
     await clickFailedDeploy(container);
     const [first, second] = screen.getAllByLabelText<HTMLInputElement>("Tag");
-    await expectTagError(second, "Another channel writes the same tag");
+    await expectRowError(second, `${tag}: Another channel writes the same tag`);
     expect(first.getAttribute("aria-invalid")).not.toBe("true");
   });
 });

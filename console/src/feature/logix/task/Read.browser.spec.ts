@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,7 +33,6 @@ import {
   createController,
   createItem,
   createStructure,
-  expectTagError,
 } from "@/feature/logix/testutil";
 import {
   createScale,
@@ -51,6 +50,7 @@ import {
   createTaskReadOnlyClient,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  expectRowError,
   pickChannel,
   preloadForms,
   renderTaskFormTab,
@@ -319,7 +319,7 @@ describe("Logix read task form", () => {
     const draft = await createDraft(client, controller.key, [createChannel("")]);
     const { container } = await renderRead(draft.key);
     await clickFailedDeploy(container);
-    await expectTagError(screen.getByLabelText("Tag"), "Tag is required");
+    await expectRowError(screen.getByLabelText("Tag"), "Row 1: Tag is required");
   });
 
   it("should save the scale of a number tag, and offer none for a boolean", async () => {
