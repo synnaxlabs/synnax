@@ -12,8 +12,10 @@ import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -172,6 +174,7 @@ Line struct {
             key, the line's y-axis and y-channel, and the x1 channel, so the Core and
             the Console derive the same key for the same line.
         """
+        @go imex   omit
     }
     y_axis       YAxisKey    {
         @doc value "is the y-axis the line is drawn against."
@@ -245,12 +248,19 @@ LinePlot struct {
         @doc value "is the unique identifier for this line plot."
         @key
     }
-    name     string       {
-        @doc value         "is a human-readable name for the line plot."
-        @index sibling     group project
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+        @index sibling group project
+        @search
+    }
+    name     resource.Name {
+        @doc value     "is a human-readable name for the line plot."
+        @index sibling group project
         @index sorted
         @search
-        @validate required
     }
     title    Title = {} {
         @doc value "is the plot title configuration."
@@ -270,22 +280,22 @@ LinePlot struct {
     axes     Axes = {} {
         @doc value "bundles per-axis configuration."
     }
-    lines    Line[]       {
+    lines    Line[]        {
         @doc value """
             holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
         """
     }
-    rules    Rule[]       {
+    rules    Rule[]        {
         @doc value "holds the rules drawn over the plot."
     }
-    group    group.Key?   {
+    group    group.Key?    {
         @doc value     "is the group the line plot sits in, if any."
         @group scope   project
         @ref kind      place
         @ref on_delete detach
     }
-    project  project.Key? {
+    project  project.Key?  {
         @doc value     "is the project that holds the line plot."
         @ref kind      place
         @ref on_delete cascade
@@ -634,7 +644,7 @@ LinePlot struct {
         zoom and pan capabilities.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "lineplot"
@@ -643,6 +653,7 @@ LinePlot struct {
 
 Where filter LinePlot {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the line plots in any of the given groups."
     }

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { query } from "@/query";
@@ -22,7 +23,7 @@ const client = createTestClient();
 const { username, password } = TEST_CREDENTIALS;
 
 const signedInKey = async () => {
-  const [p] = await client.auth.passwords.retrieve({ usernames: [username] });
+  const p = mustAt(await client.auth.passwords.retrieve({ usernames: [username] }), 0);
   return p.subject.key;
 };
 

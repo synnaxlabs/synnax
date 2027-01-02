@@ -1,0 +1,113 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@cpp output "x/cpp/unit"
+
+Kind enum {
+    pressure    = "pressure"
+    temperature = "temperature"
+}
+
+Code uint32
+
+Word string
+
+Words Word[]
+
+Label = string
+
+Group = Kind
+
+Point struct {
+    x int8
+    y uint16
+
+    @cpp name "Dot"
+}
+
+Range struct {
+    lower float32
+    upper float32 = -0.5
+}
+
+Unit struct {
+    symbol  string
+    kind    Kind
+    factor  float64
+    offset  float64  = 0.0
+    aliases string[] = []
+    default bool     = false
+    code    Code     = 1
+    range   Range
+    steps   Range[]  = []
+}
+
+Units const Unit[] = [
+    {
+        symbol = "psi",
+        kind = pressure,
+        factor = 6894.757293168362,
+        aliases = ["lbf/in²", "lb/in²"],
+        default = true,
+        code = 7,
+        range = { lower = 0.0, upper = 1.5 },
+        steps = [{ lower = 1.0 }, { lower = 2.0, upper = 3.0 }]
+    },
+    {
+        symbol = "°C",
+        kind = temperature,
+        factor = 0.000000001,
+        offset = 273.15,
+        range = { lower = -1.0 }
+    }
+] {
+    @doc value "holds each unit."
+}
+
+Names const string[] = ["a", "say \"b\""]
+
+Bytes const uint8[] = [1, 2]
+
+Signed const int32[] = [-1, 2]
+
+Offsets const int8[] = [-1]
+
+Steps const int16[] = [-300]
+
+Ports const uint16[] = [502]
+
+Sizes const uint32[] = [4294967295]
+
+Ratios const float32[] = [0.5]
+
+Factors const float64[] = [0.1]
+
+Flags const bool[] = [true, false]
+
+Kinds const Kind[] = [pressure]
+
+UsedCodes const Code[] = [7]
+
+Synonyms const Words = ["c"]
+
+Labels const Label[] = ["d"]
+
+Groups const Group[] = [temperature]
+
+Points const Point[] = [{ x = -1, y = 2 }]
+
+Pairs const Words[] = [["a", "b"], []]
+
+Empty const string[] = []
+
+Switch const string[] = ["on"]
+
+Hidden const string[] = ["a"] {
+    @cpp omit
+}

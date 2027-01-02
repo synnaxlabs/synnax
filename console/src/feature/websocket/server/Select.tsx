@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,9 +36,9 @@ const SelectList = Device.createTypedList<
 
 // A server holds its whole URL, so it is always configured.
 const SOURCE: Device.SelectSource = {
-  type: "websocket_server",
   typeName: "WebSocket server",
   List: SelectList,
+  resourceID: websocket.server.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.websocket.servers.retrieve({ key });
     return { rack, configured: true };

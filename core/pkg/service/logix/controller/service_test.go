@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,12 +20,15 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -49,6 +52,7 @@ var _ = Describe("Service", func() {
 			Rack:   rackSvc,
 		}))
 
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		Expect(enableLogix(ctx, tx, rackSvc)).To(Succeed())
 	})
@@ -83,6 +87,45 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return c
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[controller.Key, *controller.Controller] {
+		return svctestutil.Handles[controller.Key, *controller.Controller]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *controller.Controller {
+				r := newController(rackSvc.EmbeddedKey)
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *controller.Controller) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *controller.Controller, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key controller.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, controller.NewSetAction(
+					controller.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*controller.Controller, error) {
+				match, err := controller.MatchWhere(controller.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []controller.Controller
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
@@ -340,12 +383,16 @@ var _ = Describe("Service", func() {
 			Entry("path", []string{"path"}, "1,3"),
 		)
 
-		It("Should not change with a rename", func(ctx SpecContext) {
-			c := create(ctx)
-			before := hash(ctx, &c.Key)
-			apply(ctx, c.Key, []string{"name"}, "Renamed")
-			Expect(hash(ctx, &c.Key)).To(Equal(before))
-		})
+		DescribeTable("Should not change with an edit to",
+			func(ctx SpecContext, field string) {
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
+				apply(ctx, c.Key, []string{field}, "renamed")
+				Expect(hash(ctx, &c.Key)).To(Equal(before))
+			},
+			Entry("the name", "name"),
+			Entry("the handle", "handle"),
+		)
 
 		It(
 			"Should not change when the controller moves to a group",
@@ -362,6 +409,20 @@ var _ = Describe("Service", func() {
 					Entry(&g).
 					Exec(ctx, tx)).To(Succeed())
 				apply(ctx, c.Key, []string{"group"}, g.Key)
+				Expect(hash(ctx, &c.Key)).To(Equal(before))
+			},
+		)
+
+		It(
+			"Should not change when the controller moves to a project",
+			func(ctx SpecContext) {
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
+				p := project.Project{Key: uuid.New(), Name: "Plant"}
+				Expect(gorp.NewCreate[project.Key, *project.Project]().
+					Entry(&p).
+					Exec(ctx, tx)).To(Succeed())
+				apply(ctx, c.Key, []string{"project"}, p.Key)
 				Expect(hash(ctx, &c.Key)).To(Equal(before))
 			},
 		)

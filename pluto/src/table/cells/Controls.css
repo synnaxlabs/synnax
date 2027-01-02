@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -46,6 +46,8 @@
 
 .pluto-table__control--switch {
     --pluto-table-control-min: 5rem;
+
+    position: relative;
 }
 
 .pluto-table__control--setpoint,
@@ -59,11 +61,20 @@
     :is(.pluto-command-field__control, .pluto-command-field__set) {
     --pluto-table-field-height: min(
         var(--pluto-height),
-        100cqh - 2 * (var(--pluto-focus-ring-offset) + 1px)
+        100cqh - 2 * (var(--pluto-focus-ring-offset) + var(--pluto-border-width))
     );
 
     height: var(--pluto-table-field-height);
     min-height: var(--pluto-table-field-height);
+}
+
+/* On the track of the switch, which is in the middle of the control. */
+.pluto-table__switch-light {
+    --pluto-command-light-radius: 1.25rem;
+
+    inset: calc(50% - 1.25rem) calc(50% - 2.5rem);
+    width: 5rem;
+    height: 2.5rem;
 }
 
 /* The knob is a lighter shade of the track, as it is on a switch with no color. A light
@@ -76,16 +87,40 @@
     );
 }
 
-/* The cell sizes it, to match the box that the canvas draws a number in. */
+/* A control and its bar sit in the middle of the cell as one. */
+.pluto-table__control--barred {
+    position: relative;
+    margin-bottom: 5px;
+}
+
+.pluto-table__control-bar {
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+}
+
+/* The cell sizes it, to match the box that the canvas draws a number in. That box
+   starts at the side of the cell, past its padding. */
 .pluto-table__control-state {
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: center;
+    margin-left: -1rem;
 
     & > * {
         min-width: 0;
     }
+}
+
+.pluto-table__control-state--named {
+    gap: 5px;
+    padding-left: 1.5rem;
+}
+
+.pluto-table__check {
+    flex: none;
+    width: 13px;
+    height: 13px;
 }
 
 .pluto-table__field {

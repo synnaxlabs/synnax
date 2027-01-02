@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,9 +46,9 @@ const SelectList = Device.createTypedList<
  * connection, so it is always configured.
  */
 export const TYPED_SOURCE: Device.SelectSource = {
-  type: "modbus_server",
   typeName: "Modbus server",
   List: SelectList,
+  resourceID: modbus.server.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.modbus.servers.retrieve({ key });
     return { rack, configured: true };

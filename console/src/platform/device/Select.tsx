@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import {
   type RetrieveSelected,
   useHandleChange,
 } from "@/platform/device/useHandleChange";
+import { useSelectMenu } from "@/platform/device/useSelectMenu";
 
 const root = deep.path<{ config: { device: string } }>();
 
@@ -70,6 +71,8 @@ export interface SelectListProps extends Pick<
   | "emptyContent"
   | "icon"
   | "triggerProps"
+  | "menu"
+  | "closeOnMenuItem"
 > {
   /** What the select calls a device, such as "connection". */
   resourceName?: string;
@@ -77,12 +80,15 @@ export interface SelectListProps extends Pick<
 
 /** Where a select lists and reads its devices. */
 export interface SelectSource {
-  /** The resource type of the devices. The select takes a dropped device of it. */
-  type: resource.Type;
   /** What a device is called in a drag preview, such as "Modbus server". */
   typeName: string;
   /** Lists the devices to select from. */
   List: ComponentType<SelectListProps>;
+  /**
+   * Returns the ID of a device. Its type gives the select its menu and the devices it
+   * takes as a drop.
+   */
+  resourceID: (key: string) => resource.ID;
   /** Reads the rack and configured state of the selected device. */
   retrieve: RetrieveSelected;
 }
@@ -124,6 +130,7 @@ export const Select = ({
 }: SelectProps) => {
   const canConnect = Access.useCreateGranted(connect?.resource ?? SCOPE_RESOURCE_ID);
   const handleChange = useHandleChange(onConfigure, path, source.retrieve);
+  const menu = useSelectMenu(source.resourceID);
   const [visible, setVisible] = useState(false);
   const facts = [source.typeName];
   const renderHaulPreview = (entry: unknown): ReactElement => (
@@ -166,9 +173,12 @@ export const Select = ({
           icon,
           triggerProps: {
             variant,
-            haulType: preview === true ? undefined : source.type,
+            menu,
+            haulType: preview === true ? undefined : source.resourceID("").type,
             renderHaulPreview,
           },
+          menu,
+          closeOnMenuItem: true,
         };
         return <source.List {...shared} />;
       }}

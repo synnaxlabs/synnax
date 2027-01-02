@@ -1,0 +1,120 @@
+{
+  "version": 3,
+  "type": "channel",
+  "channels": [
+    {
+      "name": "plant_1",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_10",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_11",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_12",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_13",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_14",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_15",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_16",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_17",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_18",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_2",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_3",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_4",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_5",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_6",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_7",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_8",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "plant_9",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "site_power",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    }
+  ]
+}

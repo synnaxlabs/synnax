@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ export interface PartProps {
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const plan = Impact.useDialog();
+  const nameRef = RecordPage.useNameRef();
   const handleError = Status.useErrorHandler();
   // The refused text stays in the input, so the user can correct it.
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
@@ -73,6 +74,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         level="h1"
         placeholder="Name"
         aria-label="Name"
+        ref={nameRef}
         value={refused?.name ?? ch.name}
         onChange={handleChange}
         disabled={!canEdit}
@@ -113,12 +115,9 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
       status={draft?.message != null ? "error" : "success"}
     >
       <Channel.DescriptionInput
-        variant="text"
-        placeholder="Add a description"
         value={draft?.text ?? stored}
         onChange={handleChange}
         onlyChangeOnBlur
-        className={CSS.BE("channel-overview", "description")}
       />
     </Input.Item>
   );

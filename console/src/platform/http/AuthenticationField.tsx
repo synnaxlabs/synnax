@@ -102,7 +102,7 @@ export const AuthenticationField = ({
         <>
           <Secret.Field
             path={type === "api_key_header" ? header.key : query.key}
-            label="Key"
+            label="API key"
             defaultName={`${name} API key`}
             {...secretProps}
           />

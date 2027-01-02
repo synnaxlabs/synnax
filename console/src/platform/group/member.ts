@@ -32,12 +32,18 @@ export interface CreateItemsProps {
   group: group.Key;
 }
 
+export interface SummaryProps {
+  group: group.Key;
+}
+
 /** Lists the records of one type that sit in a group. */
 export interface Member {
   type: group.MemberType;
   children: (client: Synnax, group: group.Key) => Tree.Source;
   /** The items of a group's menu that create records of the type in the group. */
   CreateItems?: FC<CreateItemsProps>;
+  /** What the line of a group says about the records in it, after its name. */
+  Summary?: FC<SummaryProps>;
 }
 
 interface GroupedQuery {

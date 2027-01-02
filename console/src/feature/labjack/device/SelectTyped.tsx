@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,9 +35,9 @@ const SelectList = Device.createTypedList<
 
 /** Lists and reads LabJack devices from the typed device table. */
 export const TYPED_SOURCE: Device.SelectSource = {
-  type: "labjack_device",
   typeName: "LabJack device",
   List: SelectList,
+  resourceID: labjack.device.resourceID,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.labjack.devices.retrieve({ key });
     return { rack, configured: identifier !== "" };

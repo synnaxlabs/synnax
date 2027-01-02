@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,9 +32,7 @@ const ListItem = (props: List.ItemRenderProps<ni.device.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("ni-device-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {name}
-        </Text.Text>
+        <Select.ItemName itemKey={itemKey}>{name}</Select.ItemName>
         <Text.Text el="span" level="small" color={9} overflow="fade">
           {model}
         </Text.Text>
@@ -109,9 +107,9 @@ export const SelectSingle = ({
 
 /** Lists and reads NI devices from the typed device table. */
 export const TYPED_SOURCE: Device.SelectSource = {
-  type: "ni_device",
   typeName: "NI device",
   List: SelectSingle,
+  resourceID: ni.device.resourceID,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ni.devices.retrieve({ key });
     return { rack, configured: identifier != null };

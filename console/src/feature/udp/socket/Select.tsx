@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ import { udp } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -40,13 +39,12 @@ const ListItem = (props: List.ItemRenderProps<udp.socket.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("udp-socket-select", "item-text")}>
-        <Text.Text
-          el="span"
-          overflow="fade"
+        <LSelect.ItemName
+          itemKey={itemKey}
           className={CSS.BE("udp-socket-select", "item-name")}
         >
           {item.name}
-        </Text.Text>
+        </LSelect.ItemName>
         <Location.Location
           value={formatLocation(item)}
           format={NETWORK.location}
@@ -103,9 +101,9 @@ const retrieve: Device.SelectSource["retrieve"] = async (client, key) => {
 };
 
 const SOURCE: Device.SelectSource = {
-  type: "udp_socket",
   typeName: "UDP socket",
   List: SelectList,
+  resourceID: udp.socket.resourceID,
   retrieve,
 };
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,9 +37,9 @@ const SelectList = Device.createTypedList<
  * connection, so it is always configured.
  */
 export const TYPED_SOURCE: Device.SelectSource = {
-  type: "opcua_server",
   typeName: "OPC UA server",
   List: SelectList,
+  resourceID: opcua.server.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.opcua.servers.retrieve({ key });
     return { rack, configured: true };

@@ -116,7 +116,9 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
     m = Machine()
     argv = ["agent_boot.py", "--host", "core.example"]
     monkeypatch.setattr(agent_boot, "__file__", str(tmp_path / "agent_boot.py"))
-    monkeypatch.setattr(agent_boot, "sys", SimpleNamespace(platform="linux", argv=argv))
+    monkeypatch.setattr(
+        agent_boot, "sys", SimpleNamespace(executable="python", argv=argv)
+    )
     monkeypatch.setattr(agent_boot.subprocess, "run", m.run)
     monkeypatch.setattr(agent_boot.boto3, "client", lambda *a, **k: Store())
     monkeypatch.setattr(
@@ -137,12 +139,8 @@ class TestMain:
         assert agent.read_text() == SOURCE.format(COMMIT, "agent.py")
         assert machine.commands == [
             [
-                str(tmp_path / "uv"),
-                "run",
-                "--project",
-                str(tmp_path),
-                "--locked",
-                "--no-dev",
+                "python",
+                str(tmp_path / "launch.py"),
                 str(agent),
                 "--host",
                 "core.example",
@@ -165,12 +163,3 @@ class TestMain:
         assert capsys.readouterr().out == (
             "update failed: PermissionError: AccessDenied\n"
         )
-
-    def test_should_run_the_windows_uv_on_windows(
-        self, machine: Machine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(
-            agent_boot, "sys", SimpleNamespace(platform="win32", argv=[])
-        )
-        agent_boot.main()
-        assert machine.commands[0][0] == str(tmp_path / "uv.exe")

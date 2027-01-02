@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status as LyraStatus } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location, Status, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -45,9 +44,7 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("ethercat-slave-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {item.name}
-        </Text.Text>
+        <Select.ItemName itemKey={props.itemKey}>{item.name}</Select.ItemName>
         {slot != null && (
           <Location.Location
             value={formatLocation("", slot)}
@@ -83,8 +80,8 @@ export interface SelectListProps extends Device.SelectListProps {
 export const SelectList = ({
   value,
   onChange,
-  resourceName = "EtherCAT slave",
   triggerProps,
+  resourceName = "EtherCAT slave",
   master,
   ...rest
 }: SelectListProps): ReactElement => {
@@ -170,9 +167,9 @@ const TaskSelectList = ({
 
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
-  type: TYPE,
   typeName: "EtherCAT slave",
   List: TaskSelectList,
+  resourceID: ethercat.slave.resourceID,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
     return { rack, configured: identifier !== "" };

@@ -149,6 +149,15 @@ var _ = Describe("Service", func() {
 			To(MatchError(ContainSubstring("db: must be non-nil")))
 	})
 	Describe("Create", func() {
+		It("Should refuse a name with a space at an end", func(ctx SpecContext) {
+			sub := subject()
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.NewWriter(tx).
+				Create(ctx, sub, "laptop ", apikey.Expiry{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("name: Name must contain text")),
+			))
+		})
 		It("Should return a key that starts with syk_", func(ctx SpecContext) {
 			sub := subject()
 			k, token := create(ctx, svc, sub, "ci")

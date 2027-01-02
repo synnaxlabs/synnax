@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
+from synnax import resource
 from synnax.access import role as role_
 from synnax.resource import ID
 from x import filter, validate
@@ -56,7 +57,7 @@ class User(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     root_user: bool = False
     role: Annotated[role_.Key, AfterValidator(validate.non_nil_uuid)]
     disabled: bool = False
@@ -115,7 +116,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):
