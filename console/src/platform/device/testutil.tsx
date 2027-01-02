@@ -438,7 +438,7 @@ export interface RenderWithDeviceFormOptions extends Pick<
   /** Renders the form read-only with "preview". Defaults to "normal". */
   mode?: Form.Mode;
   client?: Synnax | null;
-  /** The project of the record that the form edits. Every record is usable if absent. */
+  /** The project of the record that the form edits. Defaults to a global record. */
   project?: project.Key;
 }
 
