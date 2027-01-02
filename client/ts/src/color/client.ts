@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -192,6 +192,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     return {
       endpoint: "/color/delete",
       payload,
+      table: this.store,
       apply: () => this.store.delete(payload.keys),
     };
   }
@@ -207,6 +208,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     return {
       endpoint: "/color/dispatch",
       payload: { key, actions: [set({ path: ["position"], value: position })] },
+      table: this.store,
       apply: () => {
         const prev = this.store.get(key)?.position;
         query.partialUpdate(this.store, key, { position });

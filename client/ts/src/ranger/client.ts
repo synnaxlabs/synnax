@@ -450,23 +450,22 @@ export class Client extends query.Retriever<
     const news = array.toArray(ranges);
     const keys = news.flatMap(({ key }) => (key == null ? [] : [key]));
     // A label change or a child streamed during the request is newer than the reply.
-    const res = this.sugarMany(
-      await this.dispatcher.create(
-        keys,
-        async (dispatchKey) => await this.writer.create(news, dispatchKey),
-      ),
-    ).map((r) => {
-      const cached = this.store.get(r.key);
-      return cached == null
-        ? r
-        : this.sugarOne({
-            ...r.payload,
-            labels: cached.labels,
-            hasChildren: r.hasChildren || cached.hasChildren,
-            configuration: cached.configuration,
-          });
-    });
-    this.store.set(res);
+    const res = await this.dispatcher.create(
+      keys,
+      async (dispatchKey) =>
+        this.sugarMany(await this.writer.create(news, dispatchKey)).map((r) => {
+          const cached = this.store.get(r.key);
+          return cached == null
+            ? r
+            : this.sugarOne({
+                ...r.payload,
+                labels: cached.labels,
+                hasChildren: r.hasChildren || cached.hasChildren,
+                configuration: cached.configuration,
+              });
+        }),
+      (created) => created,
+    );
     return single ? res[0] : res;
   }
 
@@ -561,6 +560,9 @@ export class Client extends query.Retriever<
         ? p
         : this.sugarOne({ ...p.payload, configuration: range.configuration }),
     );
+    // A reread for the attach of another client can land before the answer, so the
+    // client reads the range once more.
+    if (this.store.has(key)) this.store.refetch([key]);
     return warnings;
   }
 
@@ -594,13 +596,12 @@ export class Client extends query.Retriever<
   /** Deletes the ranges and every range nested in them. */
   async delete(key: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keys = array.toArray(key);
-    const drop = () => [this.store.delete(keys)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => this.store.delete(keys),
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.writer.delete(keys),
     });
-    drop();
   }
 
   override async retrieve(params: Key | Name | OneParams): Promise<Range>;

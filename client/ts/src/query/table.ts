@@ -339,6 +339,15 @@ export class Table<
   // Locally deleted keys whose delete the change stream has not delivered. The Core
   // committed every set the stream delivers for them before that delete.
   private readonly pendingDeletes = new Set<Key>();
+  /**
+   * By key, the stamp of the removal by a fetch that missed it, while that is the last
+   * write of the key, and the stamp of the write before it.
+   */
+  private readonly missed = new Map<Key, { stamp: Stamp; prior: Stamp }>();
+  /** By key, the stamp of a stream delete that arrived while a fetch was in flight. */
+  private readonly streamDeletes = new Map<Key, Stamp>();
+  /** Set while {@link rewrite} runs, with the keys it wrote so far. */
+  private rewriting: { since: Stamp; written: Set<Key> } | null = null;
   private readonly broadSubscribers = new Set<TableSubscriber<Key, Value>>();
   private readonly batchSubscribers = new Set<BatchSubscriber<Key, Value>>();
   private readonly keyedSubscribers = new Map<Key, Set<TableSubscriber<Key, Value>>>();
@@ -477,6 +486,7 @@ export class Table<
     discovered: boolean,
   ): void {
     this.entries.set(key, value);
+    this.missed.delete(key);
     const meta = this.meta.get(key);
     if (meta == null)
       this.meta.set(key, { touch: ++this.touchSeq, discovered, origin });
@@ -490,6 +500,7 @@ export class Table<
 
   private applyDelete(key: Key): void {
     this.entries.delete(key);
+    this.missed.delete(key);
     this.unsequencedStamps.delete(key);
     this.sequencedStamps.delete(key);
     this.seqs.delete(key);
@@ -730,19 +741,22 @@ export class Table<
     valueOrOptions?: state.SetArg<Value | undefined> | Pick<IngestOptions, "since">,
     seq?: number,
   ): destructor.Destructor {
-    if (typeof keyOrValues !== "object")
+    if (typeof keyOrValues !== "object") {
+      const key = keyOrValues as Key;
+      if (!this.rewrites(key)) return destructor.NOOP;
       return this.setKey(
-        keyOrValues as Key,
+        key,
         valueOrOptions as state.SetArg<Value | undefined>,
         "local",
         seq,
       );
+    }
     const since = (valueOrOptions as Pick<IngestOptions, "since"> | undefined)?.since;
-    const values = array.toArray(keyOrValues);
+    const values = array.toArray(keyOrValues).filter(({ key }) => this.rewrites(key));
     return this.relay(
       since == null
         ? values
-        : values.filter(({ key }) => !this.writtenSince(key, since)),
+        : values.filter(({ key }) => !this.supersededSince(key, since)),
       "local",
     );
   }
@@ -846,6 +860,33 @@ export class Table<
     return held != null && seq <= held.floor;
   }
 
+  // Returns whether the change stream or this client wrote the key after the stamp. The
+  // removal by a fetch that missed the key does not count: it can have read the Core
+  // before the Core committed the key.
+  private supersededSince(key: Key, since: Stamp): boolean {
+    const missed = this.missed.get(key);
+    if (missed == null || this.unsequencedStamps.get(key) !== missed.stamp)
+      return this.writtenSince(key, since);
+    return this.resetSeq > since || missed.prior > since;
+  }
+
+  // Removes the keys that a fetch missed.
+  private removeMissed(keys: Key[]): void {
+    this.batch(() => {
+      const priors = keys.map((key) =>
+        Math.max(
+          this.unsequencedStamps.get(key) ?? 0,
+          this.sequencedStamps.get(key) ?? 0,
+        ),
+      );
+      this.remove(keys, "confirmed");
+      keys.forEach((key, i) => {
+        const stamp = this.unsequencedStamps.get(key);
+        if (stamp != null) this.missed.set(key, { stamp, prior: priors[i] });
+      });
+    });
+  }
+
   // Returns the stamp of the write that kept out the read of the key by a fetch that
   // started at since, when each holder learns of it. A reconcile, or a fetch of an
   // entry that a write with no seq replaced after its last read, also reports a write
@@ -890,10 +931,53 @@ export class Table<
       this.dropped.forEach((stamp, key) => {
         if (stamp <= oldest) this.dropped.delete(key);
       });
+      this.streamDeletes.forEach((stamp, key) => {
+        if (stamp <= oldest) this.streamDeletes.delete(key);
+      });
       this.unheldWrites.forEach(({ stamp }, key) => {
         if (stamp <= oldest) this.unheldWrites.delete(key);
       });
     }
+  }
+
+  /**
+   * Runs a write again after the Core committed it, since a fetch that read the Core
+   * before the commit can have replaced it. A set in write skips a key that the change
+   * stream or this client wrote or deleted after the stamp. A delete skips only a key
+   * whose delete the change stream delivered after the stamp, since a record that the
+   * table holds then came back later. Several writes of one key in write all apply.
+   * @param since - A stamp that {@link track} gave after the first run of write, and
+   * still holds.
+   */
+  rewrite(since: Stamp, write: () => void): void {
+    this.batch(() => {
+      this.rewriting = { since, written: new Set() };
+      try {
+        write();
+      } finally {
+        this.rewriting = null;
+      }
+    });
+  }
+
+  // Returns whether a set of the key may run. Only a rewrite skips keys.
+  private rewrites(key: Key): boolean {
+    if (this.rewriting == null) return true;
+    const { since, written } = this.rewriting;
+    if (!written.has(key) && this.supersededSince(key, since)) return false;
+    written.add(key);
+    return true;
+  }
+
+  // Returns whether a rewrite may delete the key. A set that the stream delivered with
+  // no delete before it, such as the late echo of a create, is older than the delete.
+  private mayDelete(key: Key): boolean {
+    if (this.rewriting == null) return true;
+    const { since, written } = this.rewriting;
+    if (this.resetSeq > since || (this.streamDeletes.get(key) ?? 0) > since)
+      return false;
+    written.add(key);
+    return true;
   }
 
   /**
@@ -1084,7 +1168,7 @@ export class Table<
       keys.filter((key) => this.entries.has(key)),
       since,
     );
-    if (vanished.length > 0) this.remove(vanished, "confirmed");
+    if (vanished.length > 0) this.removeMissed(vanished);
   }
 
   /** Returns every entry in the table, or every entry the filter accepts. */
@@ -1165,7 +1249,7 @@ export class Table<
               since,
             );
             this.batch(() => {
-              if (vanished.length > 0) this.remove(vanished, "confirmed");
+              if (vanished.length > 0) this.removeMissed(vanished);
               if (fetched.length > 0)
                 this.ingest(fetched, { mode: "set", since, changed: true, seq });
             });
@@ -1228,6 +1312,8 @@ export class Table<
   mirrorDelete(keys: Key[]): void {
     keys.forEach((key) => this.pendingDeletes.delete(key));
     this.remove(keys, "confirmed");
+    if (this.inFlight.length > 0)
+      keys.forEach((key) => this.streamDeletes.set(key, ++this.writeSeq));
   }
 
   /**
@@ -1246,7 +1332,7 @@ export class Table<
     key: Key | Key[] | ((value: Value, key: Key) => boolean),
     removal: Removal,
   ): destructor.Destructor {
-    const toDelete: Array<{ key: Key; value?: Value }> = [];
+    let toDelete: Array<{ key: Key; value?: Value }> = [];
     const absent = new Map<Key, Stamp>();
 
     if (typeof key === "function")
@@ -1255,6 +1341,8 @@ export class Table<
       });
     else
       array.toArray(key).forEach((k) => toDelete.push({ key: k, value: this.base(k) }));
+    if (removal === "local")
+      toDelete = toDelete.filter(({ key: k }) => this.mayDelete(k));
 
     this.batch(() =>
       toDelete.forEach(({ key: k, value }) => {
@@ -1407,7 +1495,7 @@ export class Table<
       // deleted, and a fetch after the caller regains access holds it again.
       const forgotten = this.vanished(denied, since);
       this.batch(() => {
-        if (vanished.length > 0) this.remove(vanished, "confirmed");
+        if (vanished.length > 0) this.removeMissed(vanished);
         if (forgotten.length > 0) this.remove(forgotten, "evict");
         if (values.length > 0)
           this.ingestRecords(values, { mode: "set", since, changed, seq }, reconcile);
@@ -1427,6 +1515,8 @@ export class Table<
     this.entries.clear();
     this.tombstones.clear();
     this.pendingDeletes.clear();
+    this.missed.clear();
+    this.streamDeletes.clear();
     this.unsequencedStamps.clear();
     this.sequencedStamps.clear();
     this.seqs.clear();

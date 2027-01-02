@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -342,15 +342,17 @@ export class Client<
             ),
         })
       )[spec.records];
-    const created =
-      spec.createUnkeyed === true
-        ? await commit()
-        : await this.dispatcher.create(
-            records.map(({ key }) => key),
-            commit,
-          );
-    this.store.set(created.map(strip));
-    return created;
+    if (spec.createUnkeyed !== true)
+      return await this.dispatcher.create(
+        records.map(({ key }) => key),
+        commit,
+        (created) => created.map(strip),
+      );
+    return await this.store.track(async (since) => {
+      const created = await commit();
+      this.store.set(created.map(strip), { since });
+      return created;
+    });
   }
 
   /**

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Series } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { connection } from "@/connection";
+import { framer } from "@/framer";
 import { AccessDeniedError, InvalidLicenseError } from "@/index";
 import { label } from "@/label";
 import { license } from "@/license";
 import { query } from "@/query";
-import { createTestClient, createTestClientWithPolicy } from "@/testutil";
+import {
+  createStreamedCache,
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -24,6 +30,7 @@ const ACTIVATED: license.Info = { state: "ok", warning: "", fingerprint: ["a"] }
 const createClient = (
   info: license.Info,
   send = vi.fn().mockResolvedValue(info),
+  cache = new query.Cache({ openStreamer: null }),
 ): license.Client =>
   new license.Client({
     unary: { send, use: vi.fn() },
@@ -32,7 +39,7 @@ const createClient = (
       onChange: () => () => {},
       retryNow: vi.fn(),
     },
-    cache: new query.Cache({ openStreamer: null }),
+    cache,
   });
 
 describe("license", () => {
@@ -98,6 +105,31 @@ describe("license", () => {
       await licenses.deactivate("8f0f3c52-4c6a-4d6c-9a33-2e4b6a1f7d10");
       expect(licenses.watch().getCached()).toEqual(missing);
     });
+
+    it.each(["activate", "deactivate"] as const)(
+      "should keep a later license that another client sets before %s returns",
+      async (method) => {
+        const theirs: license.Info = { ...ACTIVATED, warning: "expires soon" };
+        const { cache, push } = createStreamedCache();
+        const send = vi.fn().mockResolvedValue(ACTIVATED);
+        const licenses = createClient(ACTIVATED, send, cache);
+        await cache.ensureStreaming();
+        await licenses.retrieve();
+        const cached = () => licenses.watch().getCached();
+        send.mockImplementation(async (target: string) => {
+          if (target === license.RETRIEVE_ENDPOINT) return theirs;
+          await push(
+            new framer.Frame({
+              [license.SET_CHANNEL_NAME]: new Series([license.RESOURCE_ID.key]),
+            }),
+          );
+          await expect.poll(cached).toEqual(theirs);
+          return ACTIVATED;
+        });
+        await licenses[method]("8f0f3c52-4c6a-4d6c-9a33-2e4b6a1f7d10");
+        await expect.poll(cached).toEqual(theirs);
+      },
+    );
 
     it("should notify subscribers of an activated license", async () => {
       const licenses = createClient(ACTIVATED);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,14 @@ describe("batch.Client", () => {
     ).rejects.toThrow(new Error("cannot apply"));
     expect(rollback).toHaveBeenCalledOnce();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("should run the cache write of a request that names no table once", async () => {
+    const send = vi.fn().mockResolvedValue({ responses: [{}] });
+    const apply = vi.fn(() => () => {});
+    const client = new batch.Client({ send, use: vi.fn() });
+    await client.send([{ endpoint: "/a", payload: {}, apply }]);
+    expect(apply).toHaveBeenCalledOnce();
   });
 
   it("should write every response after the commit when one write throws", async () => {

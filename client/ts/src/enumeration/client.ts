@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -206,27 +206,20 @@ export class Client extends query.Retriever<
     const keys = parsed.map(({ key }) => key);
     const req = this.dispatcher.createRequest(
       "/enumeration/create",
-      keys,
+      parsed,
       (dispatchKey) => ({ enumerations: parsed, dispatchKey, renameIfTaken }),
+      (res) => zod.parse(createResZ, res, { label: "create response" }).enumerations,
     );
     return {
       ...req,
       apply: () => {
         // The uses land first, so a query that asks for them lists each new record.
         const unuse = this.uses.created(keys);
-        const unset = this.store.set(parsed);
         const untrack = req.apply();
         return () => {
           untrack();
-          unset();
           unuse();
         };
-      },
-      applyResponse: (res) => {
-        req.applyResponse(res);
-        this.store.set(
-          zod.parse(createResZ, res, { label: "create response" }).enumerations,
-        );
       },
     };
   }
@@ -275,9 +268,9 @@ export class Client extends query.Retriever<
    * The Core then changes nothing.
    */
   async replace(from: Key, to: Key, opts: query.WriteOptions = {}): Promise<void> {
-    const drop = () => [this.store.delete([from])];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => this.store.delete([from]),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.unary.send(
@@ -287,7 +280,6 @@ export class Client extends query.Retriever<
           emptyZ,
         ),
     });
-    drop();
   }
 
   /** Builds a batch entry that deletes the enumerations. */
@@ -296,6 +288,7 @@ export class Client extends query.Retriever<
     return {
       endpoint: "/enumeration/delete",
       payload,
+      table: this.store,
       apply: () => this.store.delete(payload.keys),
     };
   }

@@ -647,10 +647,17 @@ export class Client extends query.Retriever<
   ): Promise<Channel | Channel[]> {
     const { retrieveIfNameExists = false } = options;
     const single = !Array.isArray(channels);
-    const created = this.sugar(
-      await this.writer.create(array.toArray(channels), retrieveIfNameExists),
-    );
-    this.store.set(created.map((ch) => this.sugar(stripComposed(ch.payload))));
+    const created = await this.store.track(async (since) => {
+      const answer = this.sugar(
+        await this.writer.create(array.toArray(channels), retrieveIfNameExists),
+      );
+      const stored = answer.map((ch) => this.sugar(stripComposed(ch.payload)));
+      // An existing channel can lack a change that streamed in while the cache did not
+      // hold it. The ingest then fetches the channel again.
+      if (retrieveIfNameExists) this.store.ingest(stored, { since, changed: true });
+      else this.store.set(stored, { since });
+      return answer;
+    });
     return single ? created[0] : created;
   }
 
@@ -884,16 +891,21 @@ export class Client extends query.Retriever<
     const names = refs.filter((l): l is Name => typeof l === "string");
     if (names.length > 0) {
       const project = await this.projectKey(opts.project);
-      this.store.delete(await this.writer.delete({ keys, names, project }));
+      await query.trackWrites([this.store], async (rewrite) => {
+        const deleted = await this.writer.delete({ keys, names, project });
+        rewrite(() => this.store.delete(deleted));
+      });
       return;
     }
-    const drop = () => [this.store.delete(keys)];
-    const deleted = await query.optimistic({
-      rollbacks: drop(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () => await this.writer.delete({ keys }),
+    const rollback = this.store.delete(keys);
+    await query.trackWrites([this.store], async (rewrite) => {
+      const deleted = await query.optimistic({
+        rollbacks: [rollback],
+        onOptimistic: opts.onOptimistic,
+        commit: async () => await this.writer.delete({ keys }),
+      });
+      rewrite(() => this.store.delete(deleted));
     });
-    this.store.delete(deleted);
   }
 
   /**

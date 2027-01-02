@@ -163,6 +163,8 @@ const set = (key: string, value: number): Action => ({ type: "set", key, value }
 
 type Fetched = Doc & { key: string };
 
+const noDocs = (): never[] => [];
+
 /**
  * A fetch that answers or fails only when the spec says, to hold a read in flight. The
  * nth fetch resolves through calls[n] and rejects through fails[n].
@@ -4056,9 +4058,13 @@ describe("actions.Controller", () => {
       prime(docs, "j", { a: 0 });
       prime(docs, "k", { a: 0 });
       let dispatchKey = "";
-      await controller.create(["j", "k"], async (key) => {
-        dispatchKey = key;
-      });
+      await controller.create(
+        ["j", "k"],
+        async (key) => {
+          dispatchKey = key;
+        },
+        noDocs,
+      );
       await vi.advanceTimersByTimeAsync(11_000);
       const create: Action = { type: "create", doc: { values: { a: 0 } } };
       controller.applyRemote("j", 1, dispatchKey, [create]);
@@ -4174,10 +4180,14 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
       let dispatchKey = "";
-      const res = await controller.create(["k"], async (key) => {
-        dispatchKey = key;
-        return "created";
-      });
+      const res = await controller.create(
+        ["k"],
+        async (key) => {
+          dispatchKey = key;
+          return "created";
+        },
+        noDocs,
+      );
       expect(res).toBe("created");
       await controller.dispatch("k", [set("a", 5)]);
       controller.applyRemote("k", 1, dispatchKey, [
@@ -4215,9 +4225,13 @@ describe("actions.Controller", () => {
       docs.set("k", { name: "local", rules: [{ key: "a", position: 1 }] });
       const { rules } = docs.get("k") ?? {};
       let dispatchKey = "";
-      await controller.create(["k"], async (key) => {
-        dispatchKey = key;
-      });
+      await controller.create(
+        ["k"],
+        async (key) => {
+          dispatchKey = key;
+        },
+        noDocs,
+      );
       controller.applyRemote("k", 1, dispatchKey, [
         { type: "create", plot: { name: "core", rules: [{ key: "a", position: 1 }] } },
       ]);
@@ -4229,7 +4243,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore({ fetch: async () => [] });
       prime(docs, "k", { a: 0 });
       const created = Promise.withResolvers<string>();
-      const done = controller.create(["k"], async () => await created.promise);
+      const done = controller.create(["k"], async () => await created.promise, noDocs);
       const dispatched = controller.dispatch("k", [set("a", 1)]);
       await docs.reconcile();
       created.resolve("created");
@@ -4245,7 +4259,7 @@ describe("actions.Controller", () => {
       });
       prime(docs, "k", { a: 0 });
       const created = Promise.withResolvers<string>();
-      const done = controller.create(["k"], async () => await created.promise);
+      const done = controller.create(["k"], async () => await created.promise, noDocs);
       const dispatched = controller.dispatch("k", [set("a", 1)]);
       const reconciled = docs.reconcile();
       created.resolve("created");
@@ -4256,13 +4270,99 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.values).toEqual({ a: 1 });
     });
 
+    describe("an answer that comes after later changes of the doc", () => {
+      const created = { key: "k", values: { a: 1 } };
+      /** Creates "k", and holds the answer of the Core until the spec releases it. */
+      const holdCreate = ({ docs, controller }: ReturnType<typeof setupStore>) => {
+        const answer = Promise.withResolvers<Fetched[]>();
+        let dispatchKey = "";
+        const done = controller.createDocs([created], {}, async (key) => {
+          dispatchKey = key;
+          return await answer.promise;
+        });
+        const echo = () =>
+          controller.applyRemote("k", 1, dispatchKey, [
+            { type: "create", doc: created },
+          ]);
+        const finish = async () => {
+          answer.resolve([created]);
+          await done;
+          return docs.get("k")?.values;
+        };
+        return { echo, finish };
+      };
+
+      it("keeps a foreign change that comes after the echo", async () => {
+        const store = setupStore();
+        const { echo, finish } = holdCreate(store);
+        await Promise.resolve();
+        echo();
+        store.controller.applyRemote("k", 2, "foreign", [set("b", 2)]);
+        expect(await finish()).toEqual({ a: 1, b: 2 });
+      });
+
+      it("keeps the doc deleted when another client deletes it after the echo", async () => {
+        const store = setupStore();
+        const { echo, finish } = holdCreate(store);
+        await Promise.resolve();
+        echo();
+        store.docs.mirrorDelete(["k"]);
+        expect(await finish()).toBeUndefined();
+      });
+
+      it("keeps a foreign change of a doc that was not cached", async () => {
+        const { docs, controller } = setupStore();
+        await controller.create(
+          ["k"],
+          async (dispatchKey) => {
+            controller.applyRemote("k", 1, dispatchKey, [
+              { type: "create", doc: created },
+            ]);
+            controller.applyRemote("k", 2, "foreign", [set("b", 2)]);
+          },
+          () => [created],
+        );
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 });
+      });
+
+      it("keeps a foreign change that comes before the answer of a batch", async () => {
+        const { docs, controller } = setupStore();
+        const req = controller.createRequest(
+          "/c",
+          [{ key: "k", values: { a: 0 } }],
+          (dispatchKey) => ({ dispatchKey }),
+          () => [created],
+        );
+        const commit = vi.fn(async () => {
+          controller.applyRemote("k", 1, req.payload.dispatchKey, [
+            { type: "create", doc: created },
+          ]);
+          controller.applyRemote("k", 2, "foreign", [set("b", 2)]);
+          return { responses: [{}] };
+        });
+        await new batch.Client({ send: commit as never, use: vi.fn() }).send([req]);
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 });
+      });
+
+      it("holds the answer when the echo has not come", async () => {
+        const { docs, controller } = setupStore();
+        const docsOf = () => [created];
+        await controller.create(["k"], async () => {}, docsOf);
+        expect(docs.get("k")?.values).toEqual({ a: 1 });
+      });
+    });
+
     it("removes the pending create and rethrows when the send fails", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
       await expect(
-        controller.create(["k"], async () => {
-          throw new Error("boom");
-        }),
+        controller.create(
+          ["k"],
+          async () => {
+            throw new Error("boom");
+          },
+          noDocs,
+        ),
       ).rejects.toThrow("boom");
       expect(controller.hasPending("k")).toBe(false);
     });
@@ -4273,9 +4373,13 @@ describe("actions.Controller", () => {
         size: 5,
         limit: 4,
       });
-      const create = controller.create(["k"], async () => {
-        throw cause;
-      });
+      const create = controller.create(
+        ["k"],
+        async () => {
+          throw cause;
+        },
+        noDocs,
+      );
       await expect(create).rejects.toBeInstanceOf(TooLargeError);
       await expect(create).rejects.toMatchObject({
         message: "the change is larger than the Core takes in one request",
@@ -4286,7 +4390,7 @@ describe("actions.Controller", () => {
     it("skips keys whose doc is not cached", async () => {
       const { controller } = setupStore();
       const create = vi.fn(async () => "created");
-      expect(await controller.create(["missing"], create)).toBe("created");
+      expect(await controller.create(["missing"], create, noDocs)).toBe("created");
       expect(create).toHaveBeenCalledTimes(1);
       expect(controller.hasPending("missing")).toBe(false);
     });
@@ -4295,7 +4399,7 @@ describe("actions.Controller", () => {
       const { docs, controller, send } = setupStore();
       prime(docs, "k", { a: 0 });
       const created = Promise.withResolvers<string>();
-      const done = controller.create(["k"], async () => await created.promise);
+      const done = controller.create(["k"], async () => await created.promise, noDocs);
       const dispatched = controller.dispatch("k", [set("a", 1)]);
       expect(docs.get("k")?.values).toEqual({ a: 1 });
       expect(send).not.toHaveBeenCalled();
@@ -4313,7 +4417,7 @@ describe("actions.Controller", () => {
       });
       prime(docs, "k", { a: 0 });
       const created = Promise.withResolvers<string>();
-      const done = controller.create(["k"], async () => await created.promise);
+      const done = controller.create(["k"], async () => await created.promise, noDocs);
       const dispatched = controller.dispatch("k", [set("a", 1)]);
       created.reject(new Error("create failed"));
       await expect(done).rejects.toThrow("create failed");
@@ -4335,7 +4439,11 @@ describe("actions.Controller", () => {
       });
       prime(docs, "k", { a: 0 });
       const created = Promise.withResolvers<string>();
-      const done = controller.create(["k", "k"], async () => await created.promise);
+      const done = controller.create(
+        ["k", "k"],
+        async () => await created.promise,
+        noDocs,
+      );
       const first = controller.dispatch("k", [set("a", 1)]);
       created.resolve("created");
       await done;
@@ -4362,11 +4470,12 @@ describe("actions.Controller", () => {
 
   describe("createRequest", () => {
     const payload = (dispatchKey: string) => ({ dispatchKey });
+    const primed = { key: "k", values: { a: 0 } };
 
     it("holds the create pending until its echo arrives", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      const req = controller.createRequest("/c", ["k"], payload);
+      const req = controller.createRequest("/c", [primed], payload, noDocs);
       await createBatch([]).send([req]);
       expect(controller.hasPending("k")).toBe(true);
       controller.applyRemote("k", 1, req.payload.dispatchKey, [
@@ -4379,16 +4488,16 @@ describe("actions.Controller", () => {
     it("keeps a doc through a reconcile that runs before the batch commits", async () => {
       const { docs, controller } = setupStore({ fetch: async () => [] });
       prime(docs, "k", { a: 0 });
-      const req = controller.createRequest("/c", ["k"], payload);
+      const req = controller.createRequest("/c", [primed], payload, noDocs);
       req.apply();
       await docs.reconcile();
-      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+      expect(docs.get("k")).toEqual(primed);
     });
 
     it("removes the pending create when the batch fails", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      const req = controller.createRequest("/c", ["k"], payload);
+      const req = controller.createRequest("/c", [primed], payload, noDocs);
       await expect(createBatch().send([req])).rejects.toThrow("boom");
       expect(controller.hasPending("k")).toBe(false);
     });
@@ -4400,7 +4509,9 @@ describe("actions.Controller", () => {
       const commit = vi.fn();
       commit.mockReturnValueOnce(committed.promise);
       const client = new batch.Client({ send: commit, use: vi.fn() });
-      const done = client.send([controller.createRequest("/c", ["k"], payload)]);
+      const done = client.send([
+        controller.createRequest("/c", [primed], payload, noDocs),
+      ]);
       const dispatched = controller.dispatch("k", [set("a", 1)]);
       expect(docs.get("k")?.values).toEqual({ a: 1 });
       expect(send).not.toHaveBeenCalled();
@@ -4443,7 +4554,6 @@ describe("actions.Controller", () => {
       const req = controller.request("/e", "k", [set("a", 1)], resZ);
       req.apply?.();
       controller.applyRemote("k", 1, req.payload.dispatchKey, [set("a", 1)]);
-      req.apply?.();
       req.applyResponse?.({ actions: [] });
       expect(controller.hasPending("k")).toBe(false);
       expect(docs.get("k")).toEqual({ values: { a: 1 } });
@@ -4471,7 +4581,6 @@ describe("actions.Controller", () => {
       const req = controller.request("/e", "k", [set("a", 1)], resZ);
       req.apply?.();
       prime(docs, "k", { a: 1 });
-      req.apply?.();
       req.applyResponse?.({ actions: [] });
       expect(controller.hasPending("k")).toBe(false);
       expect(docs.get("k")).toEqual({ values: { a: 1 } });

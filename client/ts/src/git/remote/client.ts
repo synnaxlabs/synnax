@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,14 +107,16 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Re
    * @throws {AccessDeniedError} if the caller may not create a remote.
    */
   async create(remote: New): Promise<Remote> {
-    const res = await this.unary.send(
-      "/git/remote/create",
-      { remotes: [remote] },
-      createReqZ,
-      createResZ,
-    );
-    this.store.set(res.remotes);
-    return res.remotes[0];
+    return await this.store.track(async (since) => {
+      const res = await this.unary.send(
+        "/git/remote/create",
+        { remotes: [remote] },
+        createReqZ,
+        createResZ,
+      );
+      this.store.set(res.remotes, { since });
+      return res.remotes[0];
+    });
   }
 
   /**

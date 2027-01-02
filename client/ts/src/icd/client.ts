@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -204,27 +204,22 @@ export class Client extends query.Retriever<
   ): batch.Request<z.infer<typeof createReqZ>> {
     const parsed = array.toArray(icds).map((i) => zod.parse(icdZ, i, { label: "icd" }));
     const keys = parsed.map(({ key }) => key);
-    const req = this.dispatcher.createRequest("/icd/create", keys, (dispatchKey) => ({
-      icds: parsed,
-      dispatchKey,
-      renameIfTaken,
-    }));
+    const req = this.dispatcher.createRequest(
+      "/icd/create",
+      parsed,
+      (dispatchKey) => ({ icds: parsed, dispatchKey, renameIfTaken }),
+      (res) => zod.parse(createResZ, res, { label: "create response" }).icds,
+    );
     return {
       ...req,
       apply: () => {
         // The uses land first, so a query that asks for them lists each new ICD.
         const unuse = this.uses.created(keys);
-        const unset = this.store.set(parsed);
         const untrack = req.apply();
         return () => {
           untrack();
-          unset();
           unuse();
         };
-      },
-      applyResponse: (res) => {
-        req.applyResponse(res);
-        this.store.set(zod.parse(createResZ, res, { label: "create response" }).icds);
       },
     };
   }
@@ -321,8 +316,8 @@ export class Client extends query.Retriever<
           importReqZ,
           importResZ,
         ),
+      ({ icd }) => [icd],
     );
-    this.store.set([res.icd]);
     return res.icd;
   }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,7 +35,7 @@ const unary: UnaryClient = {
   },
 };
 
-const createStreamedClient = async (recordCap?: number) => {
+const createStreamedClient = async (recordCap?: number, core = unary) => {
   const stream = new PushStreamer();
   const cache = new query.Cache({
     openStreamer: async () => stream,
@@ -53,9 +53,9 @@ const createStreamedClient = async (recordCap?: number) => {
     retrieveTopLevel: async () => [],
     lookUpProject: async () => "",
   });
-  const statuses = new status.Client({ unary, cache });
+  const statuses = new status.Client({ unary: core, cache });
   const tasks = new task.Client({
-    unary,
+    unary: core,
     framer: frames,
     cache,
     channels: cache.createTable({ name: "channels" }),
@@ -132,6 +132,42 @@ describe("task.Client", () => {
         }),
       );
       await expect.poll(cachedMessage).toBe("Task configured");
+    });
+  });
+
+  describe("create", () => {
+    it("should keep a status that streams in before the answer", async () => {
+      const key = "4e2b9d71-0c3a-4f58-8d6e-7a1b2c3d4e5f";
+      const now = TimeStamp.now();
+      const answered = {
+        key,
+        handle: "task",
+        name: "Task",
+        type: "test",
+        config: {},
+        configHash: "",
+        internal: false,
+        tares: [],
+        status: createStatus(key, "Task not deployed", now),
+      };
+      const { stream, tasks, statuses } = await createStreamedClient(undefined, {
+        ...unary,
+        send: async (_, __, ___, resZ) => {
+          stream.push(
+            new framer.Frame({
+              [status.SET_CHANNEL_NAME]: new Series([
+                createStatus(key, "Task configured", now.add(TimeSpan.SECOND)),
+              ]),
+            }),
+          );
+          await expect
+            .poll(() => statuses.ownedBy(task.resourceID(key))?.message)
+            .toBe("Task configured");
+          return resZ.parse({ tasks: [answered] });
+        },
+      });
+      await tasks.create({ key, name: "Task", type: "test", config: {} });
+      expect(cachedStatusMessage(tasks, key)).toBe("Task configured");
     });
   });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, uuid } from "@synnaxlabs/x";
+import { array, destructor, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -79,9 +79,12 @@ export class Client {
     }
     // Pair.key is the bare key; the table is keyed by createPairKey, so keyed-object
     // set would mis-key entries.
-    const apply = () => pairs.map((p) => this.pairs.set(createPairKey(p), p));
-    await query.optimistic({
-      rollbacks: apply(),
+    await query.optimisticWrite({
+      tables: [this.pairs],
+      write: () => {
+        const rollbacks = pairs.map((p) => this.pairs.set(createPairKey(p), p));
+        return () => destructor.unwind(...rollbacks);
+      },
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.client.send(
@@ -91,7 +94,6 @@ export class Client {
           createResZ,
         ),
     });
-    apply();
   }
 
   /**
@@ -117,24 +119,22 @@ export class Client {
    */
   async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
     const pair: Pair = { range: this.rangeKey, key, value };
-    const apply = () => [this.pairs.set(createPairKey(pair), pair)];
-    await query.optimistic({
-      rollbacks: apply(),
+    await query.optimisticWrite({
+      tables: [this.pairs],
+      write: () => this.pairs.set(createPairKey(pair), pair),
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
     });
-    apply();
   }
 
   async delete(key: string | string[], opts: query.WriteOptions = {}): Promise<void> {
     const keys = array.toArray(key);
-    const drop = () => [
-      this.pairs.delete(
-        keys.map((k) => createPairKey({ range: this.rangeKey, key: k })),
-      ),
-    ];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.pairs],
+      write: () =>
+        this.pairs.delete(
+          keys.map((k) => createPairKey({ range: this.rangeKey, key: k })),
+        ),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.client.send(
@@ -144,6 +144,5 @@ export class Client {
           z.unknown(),
         ),
     });
-    drop();
   }
 }

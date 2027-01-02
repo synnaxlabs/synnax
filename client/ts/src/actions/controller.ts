@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -616,6 +616,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * epoch in which it settled.
    */
   private readonly unechoed = new Map<Key, Map<string, number>>();
+  /** By the dispatch key of each create in flight, the docs whose echo came. */
+  private readonly creates = new Map<string, Set<Key>>();
   /** Docs to fetch again once they hold no pending entry. */
   private readonly stale = new Set<Key>();
   private readonly rebases = new Map<Key, Rebase<State, Action>>();
@@ -1445,8 +1447,14 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   // Dispatches to these keys wait for the create. Even if it fails, the Core can
-  // accept the waiting edits when the document already exists.
-  private holdCreate(keys: Key[], dispatchKey: string): (accepted: boolean) => void {
+  // accept the waiting edits when the document already exists. The returned function
+  // takes what gives the docs that the Core created, or null when the create failed.
+  private holdCreate(
+    keys: Key[],
+    dispatchKey: string,
+  ): (created: (() => Array<query.Keyed<Key, State>>) | null) => void {
+    const echoed = new Set<Key>();
+    this.creates.set(dispatchKey, echoed);
     const held: Array<() => void> = [];
     for (const key of keys) {
       if (this.queues.has(key)) continue;
@@ -1465,11 +1473,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       );
       return true;
     });
-    return (accepted) => {
+    return (created) => {
+      this.creates.delete(dispatchKey);
       for (const key of tracked)
-        if (accepted) this.accept(key, dispatchKey, []);
+        if (created != null) this.accept(key, dispatchKey, []);
         else this.discard(key, [dispatchKey]);
       held.forEach((drain) => drain());
+      if (created == null) return;
+      // The echo gave the store the created doc, and later frames can have changed or
+      // deleted it since.
+      this.docs.set(
+        created().filter(
+          ({ key }) => !echoed.has(key) || this.docs.status(key) === "unknown",
+        ),
+      );
     };
   }
 
@@ -1484,28 +1501,35 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * Sends a create for the given keys. The cached docs among them hold their create as
    * pending, so its echo does not revert edits made before the echo arrives. Dispatches
    * to the keys during the send wait for it, then go out in order.
+   * @param docsOf - Returns the created docs from what the send returns. The store then
+   * holds them, unless the change stream gave it the same docs or later ones.
    * @returns what the send returns.
    * @throws {TooLargeError} if the client, the Core or a proxy refuses the create
    * because of its size.
    * @throws {Error} if the send fails. The waiting dispatches still go out after it.
    */
-  async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
+  async create<T>(
+    keys: Key[],
+    send: (dispatchKey: string) => Promise<T>,
+    docsOf: (res: T) => Array<query.Keyed<Key, State>>,
+  ): Promise<T> {
     const dispatchKey = id.create();
     const finish = this.holdCreate(keys, dispatchKey);
     let res: T;
     try {
       res = await send(dispatchKey);
     } catch (e) {
-      finish(false);
+      finish(null);
       throw asTooLarge(e, "change");
     }
-    finish(true);
+    finish(() => docsOf(res));
     return res;
   }
 
   /**
    * Creates the docs, as {@link create} sends a create. The store holds the docs before
-   * the send and drops them when it fails, then holds the docs that the Core returns.
+   * the send and drops them when it fails, then holds the docs that the Core returns,
+   * unless the change stream gave it the same docs or later ones.
    * @param send - Sends the create with the dispatch key, and returns the created docs.
    * @param rollbacks - Undo other changes made for the create when the send fails.
    * @returns the docs that the Core returns.
@@ -1516,47 +1540,47 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     send: (dispatchKey: string) => Promise<Array<query.Keyed<Key, State>>>,
     rollbacks: destructor.Destructor[] = [],
   ): Promise<Array<query.Keyed<Key, State>>> {
-    const created = await query.optimistic({
+    return await query.optimistic({
       rollbacks: [...rollbacks, this.docs.set(docs)],
       onOptimistic: () => onOptimistic?.(docs),
       commit: async () =>
         await this.create(
           docs.map(({ key }) => key),
           send,
+          (created) => created,
         ),
     });
-    this.docs.set(created);
-    return created;
   }
 
   /**
-   * Builds a batch request that creates the docs with the keys, as {@link create} sends
-   * a create: the cached docs among them hold the create as pending, and dispatches to
-   * the keys wait for the batch.
+   * Builds a batch request that creates the docs, as {@link createDocs} does.
+   * Dispatches to the docs wait for the batch.
    * @param payload - Returns the payload of the endpoint for the dispatch key.
+   * @param docsOf - Returns the created docs from the response, as in {@link create}.
    */
   createRequest<P>(
     endpoint: string,
-    keys: Key[],
+    docs: Array<query.Keyed<Key, State>>,
     payload: (dispatchKey: string) => P,
-  ): Required<batch.Request<P>> {
+    docsOf: (res: unknown) => Array<query.Keyed<Key, State>>,
+  ): Required<Omit<batch.Request<P>, "table">> {
     const dispatchKey = id.create();
-    let applied = false;
-    let finish: (accepted: boolean) => void = destructor.NOOP;
+    let finish: ReturnType<typeof this.holdCreate> = destructor.NOOP;
     return {
       endpoint,
       payload: payload(dispatchKey),
       apply: () => {
-        // The batch applies again when it commits. Only the first apply holds.
-        if (applied) return destructor.NOOP;
-        applied = true;
-        finish = this.holdCreate(keys, dispatchKey);
+        const unset = this.docs.set(docs);
+        finish = this.holdCreate(
+          docs.map(({ key }) => key),
+          dispatchKey,
+        );
         return () => {
-          applied = false;
-          finish(false);
+          finish(null);
+          unset();
         };
       },
-      applyResponse: () => finish(true),
+      applyResponse: (res) => finish(() => docsOf(res)),
     };
   }
 
@@ -1572,27 +1596,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     actions: A[],
     resZ: z.ZodType<{ actions: Action[] }>,
-  ): Required<batch.Request<Required<DispatchPayload<Key, A>>>> {
+  ): Required<Omit<batch.Request<Required<DispatchPayload<Key, A>>>, "table">> {
     const entry = this.createPending(id.create(), [...actions]);
-    let applied = false;
     return {
       endpoint,
       payload: { key, dispatchKey: entry.dispatchKey, actions },
       apply: () => {
-        // The batch applies again when it commits, after the echo may have settled.
-        // Only the first apply tracks, so a doc cached mid-batch never waits on an
-        // echo that already passed.
-        if (applied) return destructor.NOOP;
-        applied = true;
         const current = this.docs.get(key);
         if (current == null) return destructor.NOOP;
         entry.epoch = this.epoch;
         entry.misses = this.misses;
         this.track(key, current, entry, this.params.reduce(current, actions).next);
-        return () => {
-          applied = false;
-          this.discard(key, [entry.dispatchKey]);
-        };
+        return () => this.discard(key, [entry.dispatchKey]);
       },
       applyResponse: (res) => {
         const added = zod.parse(resZ, res, { label: "dispatch response" }).actions;
@@ -1841,6 +1856,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
     this.confirm(key, dispatchKey);
+    this.creates.get(dispatchKey)?.add(key);
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;

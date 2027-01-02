@@ -4137,3 +4137,105 @@ describe("written", () => {
     expect(written).not.toHaveBeenCalled();
   });
 });
+
+describe("a write that runs again after its commit", () => {
+  const doc = (value: string) => ({ key: "k1", value });
+  const createTable = () =>
+    new query.Table<string, { key: string; value: string }>({
+      name: "docs",
+      onError: vi.fn(),
+    });
+
+  // Writes the doc, runs during with the stamp held, then writes the doc again.
+  const writeAround = async (
+    table: ReturnType<typeof createTable>,
+    during: () => void | Promise<void>,
+  ) => {
+    table.set(doc("ours"));
+    await table.track(async (since) => {
+      await during();
+      table.rewrite(since, () => table.set(doc("ours")));
+    });
+  };
+
+  it("should replace an older read that landed in between", async () => {
+    const table = createTable();
+    await writeAround(table, () => {
+      table.ingest(doc("old"), { mode: "set" });
+      expect(table.get("k1")).toEqual(doc("old"));
+    });
+    expect(table.get("k1")).toEqual(doc("ours"));
+  });
+
+  it("should restore a key that an older read missed", async () => {
+    const table = createTable();
+    await writeAround(table, async () => {
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+      expect(table.get("k1")).toBeUndefined();
+    });
+    expect(table.get("k1")).toEqual(doc("ours"));
+  });
+
+  it("should keep a delete from the stream after an older read missed the key", async () => {
+    const table = createTable();
+    await writeAround(table, async () => {
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+      table.mirrorDelete(["k1"]);
+    });
+    expect(table.get("k1")).toBeUndefined();
+  });
+
+  it("should keep a delete that a read found after a set from the stream", async () => {
+    const table = createTable();
+    await writeAround(table, async () => {
+      table.mirrorSet("k1", doc("theirs"), 2);
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+    });
+    expect(table.get("k1")).toBeUndefined();
+  });
+
+  it.each([undefined, 2])(
+    "should keep a set from the stream with seq %s",
+    async (seq) => {
+      const table = createTable();
+      await writeAround(table, () => table.mirrorSet("k1", doc("theirs"), seq));
+      expect(table.get("k1")).toEqual(doc("theirs"));
+    },
+  );
+
+  it("should keep a later write of this client", async () => {
+    const table = createTable();
+    await writeAround(table, () => {
+      table.set("k1", doc("later"));
+    });
+    expect(table.get("k1")).toEqual(doc("later"));
+  });
+
+  it("should delete a key that the stream set with no delete before it", async () => {
+    const table = createTable();
+    table.set(doc("ours"));
+    await table.track(async (since) => {
+      table.mirrorSet("k1", doc("ours"), 1);
+      table.rewrite(since, () => table.delete("k1"));
+    });
+    expect(table.get("k1")).toBeUndefined();
+  });
+
+  it("should write nothing after a reset", async () => {
+    const table = createTable();
+    await writeAround(table, () => table.reset());
+    expect(table.get("k1")).toBeUndefined();
+  });
+
+  it("should apply every write of one key", async () => {
+    const table = createTable();
+    table.set(doc("a"));
+    await table.track(async (since) => {
+      table.rewrite(since, () => {
+        table.set("k1", doc("b"));
+        table.set("k1", (p) => p && { ...p, value: `${p.value}c` });
+      });
+    });
+    expect(table.get("k1")).toEqual(doc("bc"));
+  });
+});

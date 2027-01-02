@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import {
   caseconv,
   type CrudeTimeSpan,
   deep,
-  type destructor,
+  destructor,
   errors,
   filter,
   id,
@@ -778,18 +778,26 @@ export class Client extends query.Retriever<
     const createReq = createReqZ(schemas);
     const createRes = createResZ(schemas);
     const keys = tasks.flatMap(({ key }) => (key == null ? [] : [key]));
-    const res = await this.dispatcher.create(
-      keys,
-      async (dispatchKey) =>
-        await this.cfg.unary.send(
-          "/task/create",
-          { tasks, dispatchKey, renameIfTaken },
-          createReq,
-          createRes,
-        ),
-    );
-    const sugared = this.sugar<S>(res.tasks as Payload<S>[], schemas);
-    sugared.forEach((t) => this.writeThrough(t));
+    const { store: statuses } = this.cfg.statuses;
+    // A status streamed during the request is newer than the reply.
+    const sugared = await statuses.track(async (since) => {
+      const created = await this.dispatcher.create(
+        keys,
+        async (dispatchKey) => {
+          const res = await this.cfg.unary.send(
+            "/task/create",
+            { tasks, dispatchKey, renameIfTaken },
+            createReq,
+            createRes,
+          );
+          return this.sugar<S>(res.tasks as Payload<S>[], schemas);
+        },
+        (created) => created,
+      );
+      for (const { status } of created)
+        if (status != null) statuses.ingest(status, { since });
+      return created;
+    });
     return isSingle ? sugared[0] : sugared;
   }
 
@@ -811,9 +819,12 @@ export class Client extends query.Retriever<
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keysArr = array.toArray(keys);
-    const drop = () => this.dropLocal(keysArr);
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store, this.cfg.statuses.store],
+      write: () => {
+        const rollbacks = this.dropLocal(keysArr);
+        return () => destructor.unwind(...rollbacks);
+      },
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -823,7 +834,6 @@ export class Client extends query.Retriever<
           emptyResZ,
         ),
     });
-    drop();
   }
 
   /**
@@ -1374,11 +1384,6 @@ export class Client extends query.Retriever<
   private latestStatusOf(key: Key): Status | undefined {
     const parsed = defaultStatusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(key)));
     return parsed.success ? parsed.data : undefined;
-  }
-
-  private writeThrough(task: Task): void {
-    this.store.set(task);
-    if (task.status != null) this.cfg.statuses.store.set(task.status);
   }
 
   private hydrate(

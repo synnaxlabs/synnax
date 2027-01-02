@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { destructor, errors } from "@synnaxlabs/x";
+import { destructor, errors, unique } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { query } from "@/query";
@@ -26,6 +26,12 @@ export interface Request<P = unknown> {
    * Returns a rollback.
    */
   apply?: () => destructor.Destructor;
+  /**
+   * The table that apply writes. With it, apply runs again after the batch commits,
+   * since a fetch that read the Core before the commit can have replaced the first
+   * write. The second run keeps a change or delete that came in the meantime.
+   */
+  table?: query.Rewritable;
   /** Writes the response of the Core to the client cache, after the batch commits. */
   applyResponse?: (res: unknown) => void;
 }
@@ -74,8 +80,8 @@ export class Client {
   /**
    * Runs the requests in order in one transaction. The first failure fails the whole
    * batch, and nothing commits. The cache writes of the requests apply before the batch
-   * runs, apply again when it commits, and roll back when it fails. Then each request
-   * writes its response to the cache.
+   * runs, and roll back when it fails. When it commits, each request that names its
+   * table applies again, and each request writes its response to the cache.
    * @returns one response per request, in order.
    * @throws {ValidationError} if a request targets an endpoint the batch does not
    * accept, or if a request is invalid.
@@ -84,36 +90,45 @@ export class Client {
    */
   async send(requests: Request[], opts: query.WriteOptions = {}): Promise<unknown[]> {
     const wire = requests.map(({ endpoint, payload }) => ({ endpoint, payload }));
-    const res = await query.optimistic({
-      rollbacks: applyAll(requests),
-      onOptimistic: opts.onOptimistic,
-      commit: async () => {
+    const rollbacks = applyAll(requests);
+    const tables = unique.unique(
+      requests.flatMap(({ table }) => (table == null ? [] : [table])),
+    );
+    return await query.trackWrites(tables, async (rewrite) => {
+      const res = await query.optimistic({
+        rollbacks,
+        onOptimistic: opts.onOptimistic,
+        commit: async () => {
+          try {
+            return await this.unary.send(
+              "/batch",
+              { requests: wire },
+              sendReqZ,
+              sendResZ,
+            );
+          } catch (e) {
+            throw withoutPosition(e);
+          }
+        },
+      });
+      // The batch committed, so every request writes its response, and a request that
+      // holds something in its cache write releases it, even when another one throws.
+      let failure: unknown;
+      const attempt = (write: () => void): void => {
         try {
-          return await this.unary.send(
-            "/batch",
-            { requests: wire },
-            sendReqZ,
-            sendResZ,
-          );
+          write();
         } catch (e) {
-          throw withoutPosition(e);
+          failure ??= e;
         }
-      },
+      };
+      rewrite(() => {
+        for (const { table, apply } of requests)
+          if (table != null) attempt(() => apply?.());
+      });
+      for (const [i, { applyResponse }] of requests.entries())
+        attempt(() => applyResponse?.(res.responses[i]));
+      if (failure != null) throw errors.fromUnknown(failure);
+      return res.responses;
     });
-    // The batch committed, so every request writes its response, and a request that
-    // holds something in its cache write releases it, even when another one throws.
-    let failure: unknown;
-    const attempt = (write: () => void): void => {
-      try {
-        write();
-      } catch (e) {
-        failure ??= e;
-      }
-    };
-    for (const { apply } of requests) attempt(() => apply?.());
-    for (const [i, { applyResponse }] of requests.entries())
-      attempt(() => applyResponse?.(res.responses[i]));
-    if (failure != null) throw errors.fromUnknown(failure);
-    return res.responses;
   }
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -216,6 +216,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
     return {
       endpoint: "/arc/folder/create",
       payload,
+      table: this.store,
       apply: () => this.store.set({ key, handle: handle ?? "", name, parent, project }),
     };
   }
@@ -227,15 +228,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
    */
   async create(params: CreateParams): Promise<Folder> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const {
-      folders: [folder],
-    } = await query.optimistic({
+    return await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
-        await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),
+        await this.store.track(async (since) => {
+          const {
+            folders: [folder],
+          } = await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ);
+          this.store.set(folder, { since });
+          return folder;
+        }),
     });
-    this.store.set(folder);
-    return folder;
   }
 
   /**
@@ -262,8 +265,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
   /** Deletes the empty folders with keys. */
   async delete(keys: Key | Key[]): Promise<void> {
     const payload = { keys: array.toArray(keys) };
-    await this.cfg.unary.send("/arc/folder/delete", payload, deleteReqZ, emptyResZ);
-    this.store.delete(payload.keys);
+    await query.trackWrites([this.store], async (rewrite) => {
+      await this.cfg.unary.send("/arc/folder/delete", payload, deleteReqZ, emptyResZ);
+      rewrite(() => this.store.delete(payload.keys));
+    });
   }
 
   /**
@@ -276,11 +281,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
         ? {
             endpoint: "/arc/dispatch",
             payload: { key, actions: [setFolder({ folder: to.key })] },
+            table: this.cfg.arcs,
             apply: () => query.partialUpdate(this.cfg.arcs, key, { folder: to.key }),
           }
         : {
             endpoint: "/arc/folder/dispatch",
             payload: { key, actions: [set({ path: ["parent"], value: to.key })] },
+            table: this.store,
             apply: () => query.partialUpdate(this.store, key, { parent: to.key }),
           },
     );

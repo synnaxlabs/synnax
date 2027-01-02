@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -233,19 +233,22 @@ export class Client extends query.Retriever<
   ): Promise<Status<DetailsSchema> | Status<DetailsSchema>[]> {
     const isMany = Array.isArray(statuses);
     const { endpoint, payload, apply } = this.setRequest(statuses, opts);
-    const res = await query.optimistic({
+    const created = await query.optimistic({
       rollbacks: [apply()],
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.cfg.unary.send(
-          endpoint,
-          payload,
-          setReqZ(opts.detailsSchema),
-          setResZ(opts.detailsSchema),
-        ),
+        await this.store.track(async (since) => {
+          const res = await this.cfg.unary.send(
+            endpoint,
+            payload,
+            setReqZ(opts.detailsSchema),
+            setResZ(opts.detailsSchema),
+          );
+          const created = res.statuses as Status<DetailsSchema>[];
+          this.store.set(created, { since });
+          return created;
+        }),
     });
-    const created = res.statuses as Status<DetailsSchema>[];
-    this.store.set(created);
     return isMany ? created : created[0];
   }
 
@@ -279,6 +282,7 @@ export class Client extends query.Retriever<
           ReturnType<typeof setReqZ<DetailsSchema>>
         >["statuses"],
       },
+      table: this.store,
       apply: () => this.store.set(predicted.filter((status) => status != null)),
     };
   }
@@ -297,14 +301,13 @@ export class Client extends query.Retriever<
   }
 
   async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
-    const rename = () => [query.partialUpdate(this.store, key, { name })];
-    await query.optimistic({
-      rollbacks: rename(),
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => query.partialUpdate(this.store, key, { name }),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.dispatch(key, set({ path: ["name"], value: name })),
     });
-    rename();
   }
 
   /**
@@ -334,6 +337,7 @@ export class Client extends query.Retriever<
         dispatchKey: uuid.create(),
         actions: [set({ path: ["labels"], value: labels })],
       },
+      table: this.store,
       apply: () => this.relabel(key, () => labels),
     };
   }

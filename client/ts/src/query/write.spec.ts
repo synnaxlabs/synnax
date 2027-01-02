@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,43 +65,90 @@ describe("optimistic", () => {
 });
 
 describe("optimisticDelete", () => {
+  interface Doc {
+    key: string;
+    value: string;
+  }
+  const DOC: Doc = { key: "k1", value: "ours" };
+  const BACK: Doc = { key: "k1", value: "theirs" };
+
+  const openTable = () => {
+    const table = new query.Table<string, Doc>({ name: "docs", onError: vi.fn() });
+    table.set(DOC);
+    return table;
+  };
+
   it("deletes the keys before and after the commit", async () => {
-    const order: string[] = [];
-    const table = {
-      delete: (keys: number[]) => {
-        order.push(`delete ${keys.join(",")}`);
-        return () => order.push("restore");
-      },
-    };
+    const table = openTable();
+    const drop = vi.spyOn(table, "delete");
     const result = await query.optimisticDelete({
       table,
-      keys: 1,
+      keys: "k1",
       commit: async (keys) => {
-        order.push(`commit ${keys.join(",")}`);
-        return "committed";
+        expect(table.get("k1")).toBeUndefined();
+        expect(drop).toHaveBeenCalledTimes(1);
+        return keys;
       },
     });
-    expect(result).toEqual("committed");
-    expect(order).toEqual(["delete 1", "commit 1", "delete 1"]);
+    expect(result).toEqual(["k1"]);
+    expect(drop).toHaveBeenCalledTimes(2);
+    expect(table.get("k1")).toBeUndefined();
+  });
+
+  it("keeps a record that came back before the answer, and its later sets", async () => {
+    const table = openTable();
+    await query.optimisticDelete({
+      table,
+      keys: "k1",
+      commit: async () => {
+        table.mirrorDelete(["k1"]);
+        table.mirrorSet("k1", BACK);
+      },
+    });
+    expect(table.get("k1")).toEqual(BACK);
+    table.mirrorSet("k1", { ...BACK, value: "later" });
+    expect(table.get("k1")?.value).toEqual("later");
   });
 
   it("restores the records and rethrows when commit fails", async () => {
-    const order: string[] = [];
-    const table = {
-      delete: (keys: number[]) => {
-        order.push(`delete ${keys.join(",")}`);
-        return () => order.push("restore");
-      },
-    };
+    const table = openTable();
     await expect(
       query.optimisticDelete({
         table,
-        keys: [1, 2],
+        keys: ["k1", "k2"],
         commit: async () => {
           throw new Error("send failed");
         },
       }),
     ).rejects.toThrow("send failed");
-    expect(order).toEqual(["delete 1,2", "restore"]);
+    expect(table.get("k1")).toEqual(DOC);
+  });
+});
+
+describe("optimisticWrite", () => {
+  it("judges each table it writes by the changes of that table", async () => {
+    const open = () => {
+      const table = new query.Table<string, { key: string }>({
+        name: "docs",
+        onError: vi.fn(),
+      });
+      table.set({ key: "k1" });
+      return table;
+    };
+    const [changed, quiet] = [open(), open()];
+    await query.optimisticWrite({
+      tables: [changed, quiet],
+      write: () => {
+        changed.delete("k1");
+        quiet.delete("k1");
+        return () => {};
+      },
+      commit: async () => {
+        changed.mirrorDelete(["k1"]);
+        changed.mirrorSet("k1", { key: "k1" });
+      },
+    });
+    expect(changed.get("k1")).toEqual({ key: "k1" });
+    expect(quiet.get("k1")).toBeUndefined();
   });
 });

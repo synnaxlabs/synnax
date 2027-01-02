@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -176,13 +176,19 @@ export class Client extends query.Retriever<
     opts: query.NameOptions = {},
   ): Promise<Certificate | Certificate[]> {
     const isMany = Array.isArray(certificates);
-    const res = await this.cfg.unary.send(
-      "/certificate/create",
-      { certificates: array.toArray(certificates), renameIfTaken: opts.renameIfTaken },
-      createReqZ,
-      createResZ,
-    );
-    this.store.set(res.certificates);
+    const res = await this.store.track(async (since) => {
+      const res = await this.cfg.unary.send(
+        "/certificate/create",
+        {
+          certificates: array.toArray(certificates),
+          renameIfTaken: opts.renameIfTaken,
+        },
+        createReqZ,
+        createResZ,
+      );
+      this.store.set(res.certificates, { since });
+      return res;
+    });
     return isMany ? res.certificates : res.certificates[0];
   }
 
