@@ -522,8 +522,8 @@ still compile when `dp` gets psi.
 
 One reading converts between °C, °F, and K, as on a screen, so a channel in °C compares
 with `300K`. The list gives the zero of each. The result of math does not convert,
-because nothing tells a temperature from a difference: 10 °C is 50 °F, and a rise of
-10 °C is a rise of 18 °F.
+because nothing tells a temperature from a difference: 10 °C is 50 °F, and a rise of 10
+°C is a rise of 18 °F.
 
 A write in text converts to the unit of the channel, as a write to a variable does:
 `p_psi -> p_bar` writes bar. When one of them has no unit, the number goes in as it is.
