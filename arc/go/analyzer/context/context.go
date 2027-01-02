@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -172,10 +172,11 @@ func (c Context[AST]) WithTypeHint(hint types.Type) Context[AST] {
 	return c
 }
 
-// WithConfig returns a new context carrying the given parse settings. The original
-// context is not mutated.
+// WithConfig returns a new context carrying the given parse settings. The constraints,
+// which both contexts share, take them too.
 func (c Context[AST]) WithConfig(cfg parser.Config) Context[AST] {
 	c.Config = cfg
+	c.Constraints.LateUnits = cfg.UnitlessProducts
 	return c
 }
 

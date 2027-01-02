@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,11 +70,10 @@ func checkAdditiveScaleSafety[AST antlr.ParserRuleContext](
 }
 
 // CheckAssignmentScaleSafety warns when a value that converts to the unit of an
-// integer target can overflow it. sourceValue is the value, when it is a constant.
+// integer target can overflow it.
 func CheckAssignmentScaleSafety[AST antlr.ParserRuleContext](
 	ctx context.Context[AST],
 	sourceType, targetType types.Type,
-	sourceValue *float64,
 ) {
 	sourceType, targetType = sourceType.Unwrap(), targetType.Unwrap()
 	if sourceType.Unit == nil || targetType.Unit == nil {
@@ -94,40 +93,16 @@ func CheckAssignmentScaleSafety[AST antlr.ParserRuleContext](
 	// Calculate scale conversion factor: value_in_target = value_in_source * factor
 	scaleFactor := sourceType.Unit.Scale / targetType.Unit.Scale
 
-	if scaleFactor > 1.0 {
-		maxVal := targetType.IntegerMaxValue()
-
-		// If even a value of 1 would overflow, definitely warn
-		if scaleFactor > float64(maxVal) {
-			ctx.Diagnostics.Add(codes.UnitPrecisionLoss.Atf(
-				ctx.AST,
-				"unit conversion from %s to %s may overflow %s (scale factor: %.2e, max: %d)",
-				sourceType.Unit.Name,
-				targetType.Unit.Name,
-				targetType.Kind.String(),
-				scaleFactor,
-				maxVal,
-			))
-			return
-		}
-
-		// If source value is known, check if it specifically overflows
-		if sourceValue != nil {
-			convertedValue := *sourceValue * scaleFactor
-			minVal := targetType.IntegerMinValue()
-			if convertedValue > float64(maxVal) || convertedValue < float64(minVal) {
-				ctx.Diagnostics.Add(codes.UnitPrecisionLoss.Atf(
-					ctx.AST,
-					"value %.2g %s converts to %.2e %s, which overflows %s (range: %d to %d)",
-					*sourceValue,
-					sourceType.Unit.Name,
-					convertedValue,
-					targetType.Unit.Name,
-					targetType.Kind.String(),
-					minVal,
-					maxVal,
-				))
-			}
-		}
+	// If even a value of 1 would overflow, warn
+	if maxVal := targetType.IntegerMaxValue(); scaleFactor > float64(maxVal) {
+		ctx.Diagnostics.Add(codes.UnitPrecisionLoss.Atf(
+			ctx.AST,
+			"unit conversion from %s to %s may overflow %s (scale factor: %.2e, max: %d)",
+			sourceType.Unit.Name,
+			targetType.Unit.Name,
+			types.WithUnit(targetType, nil),
+			scaleFactor,
+			maxVal,
+		))
 	}
 }

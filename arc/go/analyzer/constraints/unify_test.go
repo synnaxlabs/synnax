@@ -86,6 +86,79 @@ var _ = Describe("Type Unification", func() {
 			Expect(system.Unify()).To(Succeed())
 			Expect(system.ApplySubstitutions(tv)).To(Equal(types.F64()))
 		})
+
+		Context("Literals in generic variables", func() {
+			var (
+				numeric = types.NumericConstraint()
+				generic = types.Variable("generic", &numeric)
+				outer   = types.Variable("outer", &numeric)
+				integer = types.IntegerConstraint()
+				float   = types.FloatConstraint()
+				literal = func(name string, c *types.Type, u *types.Unit) types.Type {
+					return types.WithUnit(types.Variable(name, c), u)
+				}
+			)
+
+			DescribeTable("Should keep the unit of the literal",
+				func(constraint *types.Type, unit *types.Unit, literalFirst bool) {
+					system := constraints.New()
+					lit := literal("lit", constraint, unit)
+					system.AddLiteral(lit)
+					left, right := generic, lit
+					if literalFirst {
+						left, right = lit, generic
+					}
+					Expect(system.AddEquality(left, right, nil, "test")).To(Succeed())
+					Expect(system.AddEquality(generic, outer, nil, "test")).
+						To(Succeed())
+					Expect(system.AddCompatible(outer, bar, nil, "test")).To(Succeed())
+					Expect(system.Unify()).To(Succeed())
+					Expect(system.ApplySubstitutions(generic)).
+						To(Equal(types.WithUnit(types.F64(), unit)))
+					Expect(system.ApplySubstitutions(outer)).
+						To(Equal(types.WithUnit(types.F64(), unit)))
+				},
+				Entry("for an integer", &integer, psi.Unit, false),
+				Entry("for an integer before the variable", &integer, psi.Unit, true),
+				Entry("for an integer with no unit", &integer, nil, false),
+				Entry("for a float", &float, psi.Unit, false),
+				Entry("for a float with no unit", &float, nil, false),
+			)
+
+			It("Should take the unit of a later use with LateUnits", func() {
+				system := constraints.New()
+				system.LateUnits = true
+				lit := literal("lit", &integer, nil)
+				system.AddLiteral(lit)
+				Expect(system.AddEquality(generic, lit, nil, "test")).To(Succeed())
+				Expect(system.AddCompatible(generic, bar, nil, "test")).To(Succeed())
+				Expect(system.Unify()).To(Succeed())
+				Expect(system.ApplySubstitutions(generic)).To(Equal(bar))
+			})
+
+			DescribeTable("Should keep the unit of a calculation with the literal",
+				func(constraint *types.Type, literalFirst bool) {
+					system := constraints.New()
+					a := literal("a", constraint, psi.Unit)
+					b := literal("b", constraint, bar.Unit)
+					system.AddLiteral(a)
+					system.AddLiteral(b)
+					Expect(system.AddCompatible(a, b, nil, "test")).To(Succeed())
+					product := types.OperatorUnit("*", psi.Unit, bar.Unit)
+					left, right := generic, types.WithUnit(a, product)
+					if literalFirst {
+						left, right = right, left
+					}
+					Expect(system.AddEquality(left, right, nil, "test")).To(Succeed())
+					Expect(system.Unify()).To(Succeed())
+					Expect(system.ApplySubstitutions(generic).Unit).To(Equal(product))
+				},
+				Entry("for integers", &integer, true),
+				Entry("for integers after the variable", &integer, false),
+				Entry("for floats", &float, true),
+				Entry("for floats after the variable", &float, false),
+			)
+		})
 	})
 
 	Describe("Defaults", func() {

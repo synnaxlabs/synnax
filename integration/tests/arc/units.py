@@ -29,6 +29,8 @@ limit -> units_limit_bar
 
 units_distance / 2h -> units_speed
 units_volts * units_amps -> units_power
+math.abs(-2km) / units_time -> units_call_speed
+math.abs(-2) * units_amps -> units_call_amps
 
 func body(v f64 psi) {
     units_body_bar = v
@@ -84,10 +86,16 @@ FACTORS = {
     "units_distance": ("km", 10.0),
     "units_volts": ("V", 200.0),
     "units_amps": ("A", 5.0),
+    "units_time": ("s", 4.0),
 }
 """The unit of each input of a product or a quotient, and the number to write."""
 
-RESULTS = {"units_speed": ("m/s", 10_000 / 7200), "units_power": ("kW", 1.0)}
+RESULTS = {
+    "units_speed": ("m/s", 10_000 / 7200),
+    "units_power": ("kW", 1.0),
+    "units_call_speed": ("m/s", 500.0),
+    "units_call_amps": ("A", 10.0),
+}
 """The unit of each output that takes a product or a quotient of units, and its
 number."""
 
@@ -104,7 +112,9 @@ class Units(ArcCase):
     3. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
     4. A distance in km over a time in h reaches a channel in m/s, and V times A reaches
        a channel in kW.
-    5. A program keeps the unit of a channel that moves to another one: its plain
+    5. A whole number in a call keeps its own unit: 2 km over a time in s reaches a
+       channel in m/s. With no unit, it leaves the unit of the other factor as it is.
+    6. A program keeps the unit of a channel that moves to another one: its plain
        numbers stay in the old unit in a comparison, in a write, and for a channel of
        whole numbers.
     """

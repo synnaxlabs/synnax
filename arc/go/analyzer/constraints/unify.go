@@ -274,23 +274,40 @@ func (s *System) numericYields(a, b types.Type) bool {
 		s.openNumerics.Contains(b.Name)
 }
 
+func isInteger(t types.Type) bool {
+	return t.Constraint != nil && t.Constraint.Kind == types.KindIntegerConstant
+}
+
+// isGeneric reports whether t is a generic numeric variable: one that does not stand
+// for an open series element.
+func (s *System) isGeneric(t types.Type) bool {
+	return t.Constraint != nil && t.Constraint.Kind == types.KindNumericConstant &&
+		!s.openNumerics.Contains(t.Name)
+}
+
 // integerIntoGeneric returns the integer literal and the generic numeric variable
-// among a and b, when they are one of each. A generic numeric variable is one that
-// does not stand for an open series element.
+// among a and b, when they are one of each.
 func (s *System) integerIntoGeneric(a, b types.Type) (types.Type, types.Type, bool) {
-	isKind := func(t types.Type, k types.Kind) bool {
-		return t.Constraint != nil && t.Constraint.Kind == k
-	}
-	isGeneric := func(t types.Type) bool {
-		return isKind(t, types.KindNumericConstant) && !s.openNumerics.Contains(t.Name)
-	}
-	if isKind(a, types.KindIntegerConstant) && isGeneric(b) {
+	if isInteger(a) && s.isGeneric(b) {
 		return a, b, true
 	}
-	if isKind(b, types.KindIntegerConstant) && isGeneric(a) {
+	if isInteger(b) && s.isGeneric(a) {
 		return b, a, true
 	}
 	return types.Type{}, types.Type{}, false
+}
+
+// fixUnit binds the generic numeric variable to a variable that keeps unit, even none,
+// as a literal does, and returns that variable. Its number type stays open.
+func (s *System) fixUnit(generic types.Type, unit *types.Unit) types.Type {
+	if s.LateUnits || s.literals.Contains(generic.Name) {
+		return generic
+	}
+	fixed := types.WithUnit(generic, unit)
+	fixed.Name += "_literal"
+	s.AddLiteral(fixed)
+	s.Substitutions[generic.Name] = fixed
+	return fixed
 }
 
 // openIntegerTarget returns the one of a and b that is the open element of an empty
@@ -299,9 +316,6 @@ func (s *System) openIntegerTarget(a, b types.Type) (types.Type, bool) {
 	isOpen := func(t types.Type) bool {
 		_, hasDefault := s.Defaults[t.Name]
 		return t.Constraint == nil && hasDefault
-	}
-	isInteger := func(t types.Type) bool {
-		return t.Constraint != nil && t.Constraint.Kind == types.KindIntegerConstant
 	}
 	if isOpen(a) && isInteger(b) {
 		return a, true
@@ -323,7 +337,7 @@ func (s *System) unifyTypeVariableWithVisited(
 	if s.literals.Contains(tv.Name) {
 		other = types.WithUnit(other, nil)
 	}
-	if existing, exists := s.Substitutions[tv.Name]; exists {
+	if existing, exists := s.substitution(tv, other); exists {
 		return s.unifySubstituted(tv, existing, other, source, visiting)
 	}
 	if other.Kind == types.KindVariable {
@@ -347,6 +361,18 @@ func (s *System) unifyTypeVariableWithVisited(
 	}
 	s.Substitutions[tv.Name] = other
 	return nil
+}
+
+// substitution returns the substitution of the variable tv, which meets other. For a
+// generic other, a variable in place of tv takes the unit of tv, which can be that of a
+// calculation with a literal.
+func (s *System) substitution(tv, other types.Type) (types.Type, bool) {
+	t, exists := s.Substitutions[tv.Name]
+	if t.Kind == types.KindVariable && tv.Unit != nil && s.isGeneric(other) &&
+		!s.LateUnits {
+		t = types.WithUnit(t, tv.Unit)
+	}
+	return t, exists
 }
 
 // unifySubstituted unifies other with the existing substitution of tv. In a compatible
@@ -379,7 +405,7 @@ func (s *System) unifyVariables(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
-	if otherSub, exists := s.Substitutions[other.Name]; exists {
+	if otherSub, exists := s.substitution(other, tv); exists {
 		return s.unifyTypeVariableWithVisited(tv, otherSub, source, visiting)
 	}
 	// An integer literal makes an empty series numeric, not integer, so on every write
@@ -393,15 +419,17 @@ func (s *System) unifyVariables(
 	// An integer literal takes a generic numeric variable's type, so a later float
 	// still widens it. With no float, the variable defaults to i64.
 	if lit, generic, ok := s.integerIntoGeneric(tv, other); ok {
-		if _, set := s.Defaults[generic.Name]; !set {
-			s.Defaults[generic.Name] = types.I64()
-		}
+		generic = s.fixUnit(generic, lit.Unit)
+		s.AddDefault(generic, types.I64())
 		s.Substitutions[lit.Name] = generic
 		return nil
 	}
 	if s.otherYieldsTo(tv, other) {
 		s.Substitutions[other.Name] = tv
 		return nil
+	}
+	if s.literals.Contains(tv.Name) && s.isGeneric(other) {
+		other = s.fixUnit(other, tv.Unit)
 	}
 	if (other.Constraint != nil && tv.Constraint == nil) || tv.Name != other.Name {
 		s.Substitutions[tv.Name] = other

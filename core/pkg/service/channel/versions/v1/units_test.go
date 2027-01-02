@@ -168,6 +168,12 @@ var _ = Describe("Units in Casts", func() {
 			"return r * 2s / 3pct", "return f64(f64(r * 2s) / 3pct)", 14.0/3),
 		Entry("a sum of a percent and a rate times a time span",
 			"return f64(r * 2s + 5pct)", "return f64(f64(r * 2s) + 5pct)", 19.0),
+		Entry("a power of a literal in a sum with a later unit",
+			"return f64(i64 m(2ft ^ 2 * -4 + 10m / -4))",
+			"return f64(i64 m(i64(2ft ^ 2) * -4 + 10m / -4))", -18.0),
+		Entry("a product of literals in an empty series",
+			"ys := []\n    ys = [10mV * 4.0]\n    return f64(ys[0] * 4.0V)",
+			"ys := []\n    ys = [10mV * 4.0]\n    return f64(ys[0] * 4.0V)", 160.0),
 		Entry("a chain of literals in a cast",
 			"return f64(2ft * 3m / 1s)",
 			"return f64(f64(f64 m(2ft) * 3m) / 1s)", 1.8288),
@@ -541,10 +547,25 @@ var _ = Describe("Units in Casts", func() {
 		Expect(call(ctx, "func f(x f64) f64 "+res)).To(Equal(2.5))
 	})
 
-	It("Should cast in a flow", func(ctx SpecContext) {
-		Expect(rewrite(ctx, "f64 m(sensor) * 2s -> sensor")).
-			To(Equal("f64(f64 m(sensor) * 2s) -> sensor"))
-	})
+	DescribeTable("Should cast in a flow",
+		func(ctx SpecContext, source, expected string) {
+			const functions = "import math\n" +
+				"func scale() {v f64 mV} f64 { return f64(v) * 2 }\n" +
+				"func number() {b bool} f64 { if b { return 1 } return 0 }\n"
+			Expect(rewrite(ctx, functions+source+" -> sensor")).
+				To(Equal(functions + expected + " -> sensor"))
+		},
+		Entry("a product", "f64 m(sensor) * 2s", "f64(f64 m(sensor) * 2s)"),
+		Entry("a literal that took its unit after a generic function",
+			"10 * 7V ^ 2 -> math.max() -> scale()",
+			"10 * f64(f64 mV(7V) ^ 2) -> math.max() -> scale()"),
+		Entry("a literal that took no unit from the other input of a function",
+			"2 * 4V ^ 1 -> ge(b=4kV) -> number()",
+			"2 * i64(4V ^ 1) -> ge(b=4kV) -> number()"),
+		Entry("a literal in the unit of the other literal of an input",
+			"5V * 2.0 -> ge(b=3kV * 7mV ^ 1) -> number()",
+			"5V * 2.0 -> ge(b=3kV * f64(f64 kV(7mV) ^ 1)) -> number()"),
+	)
 
 	It("Should cast a flow into a plain variable", func(ctx SpecContext) {
 		src := func(value string) string {
