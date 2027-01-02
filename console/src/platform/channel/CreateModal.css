@@ -25,11 +25,11 @@ kind stay under the pointer when the kind changes. */
 
     /* The body is shorter than its content while the dialog grows. A line that shrank to
     fit would move the lines below it a second time. In a short window, the expression
-    gives up its height before the body scrolls: all else, with the margins of the dialog,
-    takes 85rem. */
+    gives up its height before the body scrolls: all else, with the help text of an
+    operation and the margins of the dialog, takes 89rem. */
     .console-channel-create__expression {
         flex-shrink: 0;
-        height: clamp(18rem, 100vh - 85rem, 30rem);
+        height: clamp(18rem, 100vh - 89rem, 30rem);
     }
 
     /* A help text that always shows fills the gap below its field. This adds 2rem, so the
@@ -50,7 +50,12 @@ kind stay under the pointer when the kind changes. */
 
     .console-operations {
         flex-shrink: 0;
-        height: 13rem;
+
+        /* The help text of the window and the reset channel is longer than the gap that
+        it draws in, so these fields keep a whole gap below it. */
+        & > :not(:first-child) {
+            padding-bottom: var(--pluto-field-gap);
+        }
 
         /* The window holds a seconds value; the reset channel holds channel names
         and takes the width the window doesn't need. */

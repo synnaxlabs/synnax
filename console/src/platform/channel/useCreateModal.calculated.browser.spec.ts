@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -327,6 +327,61 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       expect(await client.channels.retrieve({ where: { name: { eq: name } } })).toEqual(
         [],
       );
+    });
+  });
+
+  describe("layout", () => {
+    /** @returns the space between the lowest of the elements and the item below. */
+    const gapBetween = (above: NodeListOf<Element>, item: string): number =>
+      getInputItem(item).getBoundingClientRect().top -
+      Math.max(...Array.from(above, (el) => el.getBoundingClientRect().bottom));
+
+    const pickMin = async (): Promise<void> => {
+      fireEvent.click(screen.getByText("Min"));
+      await screen.findByText("Reset channel");
+    };
+
+    const open = async (width: number): Promise<void> => {
+      await resizePage(width, 810);
+      await openModal();
+    };
+
+    it.each([1080, 600])(
+      "should keep one gap above the primary input with and without help text at %i px",
+      async (width) => {
+        await open(width);
+        const row = getBySelector(document, ".console-operations");
+        const gap = gapBetween(
+          row.querySelectorAll(".lyra-select-btns"),
+          "Primary input",
+        );
+        expect(gap).toBeGreaterThan(0);
+        await pickMin();
+        expect(
+          gapBetween(row.querySelectorAll(".lyra-input-help-text"), "Primary input"),
+        ).toBeCloseTo(gap, 0);
+      },
+    );
+
+    it.each([1080, 600])(
+      "should hold the operation buttons still at %i px",
+      async (width) => {
+        await open(width);
+        const top = (): number => screen.getByText("Min").getBoundingClientRect().top;
+        const initial = top();
+        await pickMin();
+        expect(top()).toBe(initial);
+        fireEvent.click(screen.getByText("Derivative"));
+        await waitFor(() => expect(screen.queryByText("Reset channel")).toBeNull());
+        expect(top()).toBe(initial);
+      },
+    );
+
+    it("should show every field of a windowed operation with no scroll at 1080 px", async () => {
+      await open(1080);
+      await pickMin();
+      const body = getBySelector(document, ".lyra-modal__body");
+      expect(body.scrollHeight).toBe(body.clientHeight);
     });
   });
 
