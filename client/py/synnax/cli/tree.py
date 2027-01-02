@@ -443,6 +443,8 @@ def _notes(client: Synnax, line: tree.Line) -> str:
         notes.append(f"uses the device of {paths}, which the apply leaves out")
     elif line.change == "create" and line.type in _FOUND:
         notes.append(_device_note(client, line))
+    elif line.change == "create" and line.side != "files" and line.choice == "apply":
+        notes.append("the Core does not have it now. To leave it out: --keep PATH")
     elif line.change == "create" and line.side != "files":
         notes.append("the Core no longer has it. To make it again: --take PATH")
     elif line.side == "core":

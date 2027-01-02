@@ -158,6 +158,11 @@ class TestTreeOutput:
                 "again: --take PATH\n",
             ),
             (
+                {"change": "create", "side": "both"},
+                "  create  logs/events.json  the Core does not have it now. To leave "
+                "it out: --keep PATH\n",
+            ),
+            (
                 {"change": "delete", "side": "both"},
                 "  delete  logs/events.json  CONFLICT: also changed in the Core. To "
                 "leave it: --keep PATH\n",
