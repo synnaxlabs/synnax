@@ -35,6 +35,24 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Windows itself can hold a program for a moment after an install, such as to read its
+; icon. The template then finds a holder that it cannot stop, and aborts. This waits for
+; up to 10 seconds, and only for such a holder: the template can stop an open Console.
+!macro WaitForWindows folder
+  ${For} $R9 1 100
+    StrCpy $3 0
+    !insertmacro RestartManager_StartSession $R0
+    ${If} $R0 != ""
+      !insertmacro RestartManager_RegisterFile $R0 "${folder}\${MAINBINARYNAME}.exe"
+      ; $3 is the reason why only a restart can free the program, 0 if there is none.
+      System::Call 'RSTRTMGR::RmGetList(p R0, *i .r1, *i .r2, p 0, *i .r3) i .r0'
+      !insertmacro RestartManager_EndSession $R0
+    ${EndIf}
+    ${IfThen} $3 = 0 ${|} ${ExitFor} ${|}
+    Sleep 100
+  ${Next}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; A silent install shows no window, so the function did not run yet.
   ${If} ${Silent}
@@ -56,6 +74,12 @@ FunctionEnd
       Abort "$(unableToUninstall)"
     ${EndIf}
   ${EndIf}
+
+  !insertmacro WaitForWindows $INSTDIR
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro WaitForWindows $INSTDIR
 !macroend
 
 ; The old install goes last, because a person can cancel the new one.
@@ -65,6 +89,7 @@ FunctionEnd
     !insertmacro RenameOldShortcut "$DESKTOP"
     DeleteRegKey HKCU "${OLD_ENTRY}"
   ${ElseIf} $OldFolder != ""
+    !insertmacro WaitForWindows $OldFolder
     ; With _? the uninstaller stays in its folder, so ExecWait waits for its end.
     ExecWait '"$OldFolder\uninstall.exe" /S _?=$OldFolder'
     ${IfNot} ${FileExists} "$OldFolder\${MAINBINARYNAME}.exe"
