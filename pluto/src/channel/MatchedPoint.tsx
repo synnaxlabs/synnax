@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, resource } from "@synnaxlabs/client";
+import { Text } from "@synnaxlabs/lyra/text";
 import { search } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactNode } from "react";
 
@@ -15,18 +16,24 @@ import { Aside, type AsideProps } from "@/channel/Aside";
 import { useResult } from "@/channel/queries";
 import { Resource } from "@/resource";
 
-const countMatched = (text: string, term: string): number =>
-  search.words(text, term, { typos: false }).filter(({ matched }) => matched > 0)
-    .length;
+interface Point {
+  device: string;
+  address: string;
+}
 
-// The Core also takes the other names of a port, so a text can match in part.
-const findClosest = (texts: string[], term: string): string | undefined => {
-  let closest: string | undefined;
+const countMatched = ({ device, address }: Point, term: string): number =>
+  search
+    .words(`${device} ${address}`, term, { typos: false })
+    .filter(({ matched }) => matched > 0).length;
+
+// The Core also takes the other names of a port, so a point can match in part.
+const findClosest = (points: Point[], term: string): Point | undefined => {
+  let closest: Point | undefined;
   let most = 0;
-  for (const text of texts) {
-    const count = countMatched(text, term);
+  for (const point of points) {
+    const count = countMatched(point, term);
     if (count <= most) continue;
-    closest = text;
+    closest = point;
     most = count;
   }
   return closest;
@@ -44,16 +51,28 @@ const ReadPoint = ({
   const { data: devices } = Resource.useResultMultiple(
     ids.length === 0 ? null : { ids },
   );
-  const texts = points.flatMap(({ device: id, address }) => {
+  const named = points.flatMap(({ device: id, address }) => {
     const device =
       id == null ? undefined : devices?.find((d) => resource.idsEqual(d.id, id));
-    return device == null ? [] : [`${device.name} ${address}`];
+    return device == null ? [] : [{ device: device.name, address }];
   });
-  const closest = findClosest(texts, term);
+  const closest = findClosest(named, term);
   if (closest == null) return children;
+  // The device gives up its room first, so a cut label still names the port.
   return (
-    <Aside highlight={term} {...rest}>
-      {closest}
+    <Aside gap="tiny" {...rest}>
+      <Text.Text el="span" color="inherit" overflow="fade" highlight={term}>
+        {closest.device}
+      </Text.Text>{" "}
+      <Text.Text
+        el="span"
+        color="inherit"
+        overflow="nowrap"
+        shrink={0}
+        highlight={term}
+      >
+        {closest.address}
+      </Text.Text>
     </Aside>
   );
 };

@@ -13,7 +13,7 @@ import {
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { render, screen } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/channel";
@@ -39,8 +39,8 @@ describe("Channel.MatchedPoint", () => {
 
   it("should show the device and the port that the term matches, with the words marked", async () => {
     const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
-    await renderPoint(channel, `${device.name} ain2`);
-    await screen.findByText(`${device.name} AIN2`);
+    const container = await renderPoint(channel, `${device.name} ain2`);
+    await waitFor(() => expect(container.textContent).toBe(`${device.name} AIN2`));
   });
 
   it("should show the point that matches the most words of a channel with many", async () => {
@@ -54,8 +54,8 @@ describe("Channel.MatchedPoint", () => {
         channels: [{ type: "analog", key: "0", channel: channel.key, port: "AIN3" }],
       },
     });
-    await renderPoint(channel, `${device.name} ain3`);
-    await screen.findByText(`${device.name} AIN3`);
+    const container = await renderPoint(channel, `${device.name} ain3`);
+    await waitFor(() => expect(container.textContent).toBe(`${device.name} AIN3`));
   });
 
   it.each([

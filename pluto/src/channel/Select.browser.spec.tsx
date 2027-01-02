@@ -483,6 +483,27 @@ describe("Channel select", () => {
       await fillInPage(page.getByPlaceholder(/search/i), `ain2 ${name}`);
       const option = page.getByRole("option");
       await expect.element(option).toHaveTextContent(`${ch.name}${name} AIN2`);
+      const point = option.element().querySelector(`.${FOLDER_CLASS}`);
+      const colors = [point, ...(point?.children ?? [])].map(
+        (el) => el && computed(el, "color"),
+      );
+      expect(new Set(colors).size).toBe(1);
+    });
+
+    it("should cut the device before the port in a narrow place", async () => {
+      const client = createTestClient();
+      const name = uniqueName("a_very_long_name_of_a_device");
+      const { channel: ch } = await newPortChannel(client, name, "AIN2");
+      const c = await render(
+        <div style={{ display: "flex", width: 120 }} data-testid="place">
+          <Channel.MatchedPoint channel={ch} term={`${name} ain2`} />
+        </div>,
+        { wrapper: createSynnaxWrapper({ client }) },
+      );
+      const port = c.getByText("AIN2", { exact: true });
+      await expect.element(port).toBeVisible();
+      const edge = c.getByTestId("place").element().getBoundingClientRect().right;
+      expect(port.element().getBoundingClientRect().right).toBeLessThanOrEqual(edge);
     });
   });
 
