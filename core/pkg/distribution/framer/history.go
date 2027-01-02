@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,6 @@
 package framer
 
 import (
-	"context"
-
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/observe"
@@ -48,11 +46,9 @@ const (
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored
 // on this Core. Changes to channels stored on other Cores never arrive. Storage calls
 // handlers after it releases its locks. The returned function unregisters the handler.
-func (s *Service) OnHistoryChange(
-	handler func(context.Context, HistoryChange),
-) observe.Disconnect {
-	return s.cfg.TS.OnHistoryChange(func(ctx context.Context, c cesium.HistoryChange) {
-		handler(ctx, HistoryChange{
+func (s *Service) OnHistoryChange(handler func(HistoryChange)) observe.Disconnect {
+	return s.cfg.TS.OnHistoryChange(func(c cesium.HistoryChange) {
+		handler(HistoryChange{
 			Key:       channel.Key(c.Key),
 			TimeRange: c.TimeRange,
 			Kind:      c.Kind,

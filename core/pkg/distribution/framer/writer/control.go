@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -252,7 +252,7 @@ func (cs *controls) notify(transfers []transfer) {
 		func(t transfer) bool { return !t.Occurred() },
 	)
 	if len(transfers) > 0 {
-		cs.updates.Notify(context.Background(), ControlUpdate{Transfers: transfers})
+		cs.updates.Notify(ControlUpdate{Transfers: transfers})
 	}
 }
 

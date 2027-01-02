@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -362,7 +362,7 @@ var _ = Describe("Table", func() {
 				Expect(table.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 				var changes []gorp.EntryChange[int32, *entry]
 				table.Observe().
-					OnChange(func(ctx context.Context, r gorp.TxReader[int32, *entry]) {
+					OnChange(func(r gorp.TxReader[int32, *entry]) {
 						for ch := range r {
 							changes = append(changes, ch)
 						}

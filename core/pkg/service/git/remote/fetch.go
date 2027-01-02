@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,7 +58,7 @@ type refusal struct {
 func (s *Service) Run(ctx context.Context) error {
 	changed := make(chan struct{}, 1)
 	stopObserving := s.table.Observe().OnChange(
-		func(context.Context, gorp.TxReader[Key, *Remote]) {
+		func(gorp.TxReader[Key, *Remote]) {
 			select {
 			case changed <- struct{}{}:
 			default:

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,9 +71,7 @@ type Service struct {
 type updates struct{ framer *framer.Service }
 
 // OnChange implements observe.Observable.
-func (u updates) OnChange(
-	handler func(context.Context, Update),
-) observe.Disconnect {
+func (u updates) OnChange(handler func(Update)) observe.Disconnect {
 	return u.framer.OnControlUpdate(handler)
 }
 

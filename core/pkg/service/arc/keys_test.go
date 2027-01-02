@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package arc_test
 
 import (
-	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -123,7 +122,7 @@ var _ = Describe("Compile keys", Ordered, func() {
 				sets    = make(set.Set[uint64])
 				creates = make(map[uint64]arc.Arc)
 			)
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				for _, ch := range c.Changes {
 					if ch.Record.Table == "arc" &&
 						ch.Record.Key == gorp.FormatKey(key) &&
@@ -135,7 +134,7 @@ var _ = Describe("Compile keys", Ordered, func() {
 				}
 			}))
 			DeferCleanup(svc.OnAction(
-				func(_ context.Context, b actions.Scoped[arc.Key, arc.Action]) {
+				func(b actions.Scoped[arc.Key, arc.Action]) {
 					if b.Key != key {
 						return
 					}
@@ -365,7 +364,7 @@ sequence main() {
 		key := deploy(ctx, a.Base().Key)
 		compiled := configHash(ctx, key)()
 		var writes atomic.Int32
-		stop := db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		stop := db.Observe().OnChange(func(c gorp.Commit) {
 			for _, ch := range c.Changes {
 				if ch.Record.Table == string(resource.TypeArc) &&
 					ch.Record.Key == a.Base().Key.String() {

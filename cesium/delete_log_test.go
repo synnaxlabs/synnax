@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,7 +65,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...))
 		stop = StartRun(db.Run)
-		db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
+		db.OnHistoryChange(func(c cesium.HistoryChange) {
 			changesMu.Lock()
 			defer changesMu.Unlock()
 			changes = append(changes, c)

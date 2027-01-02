@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,7 +66,7 @@ var _ = Describe("Table", func() {
 		It("Should return the folder that a commit creates", func(ctx SpecContext) {
 			var names []string
 			DeferCleanup(
-				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+				db.Observe().OnChange(func(c gorp.Commit) {
 					for ch := range table.Changes(c) {
 						names = append(names, ch.Value.Name)
 					}
@@ -81,7 +81,6 @@ var _ = Describe("Table", func() {
 		It("Should notify observers of a created folder", func(ctx SpecContext) {
 			var names []string
 			DeferCleanup(table.Observe().OnChange(func(
-				_ context.Context,
 				r gorp.TxReader[folder.Key, *folder.Folder],
 			) {
 				for ch := range r {

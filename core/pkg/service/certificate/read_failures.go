@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package certificate
 
 import (
-	"context"
 	"sync"
 
 	"github.com/synnaxlabs/gorp"
@@ -47,7 +46,7 @@ func (r *readFailures) remove(key Key) {
 }
 
 // followCommit forgets the failure of each certificate that c deletes.
-func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
+func (s *Service) followCommit(c gorp.Commit) {
 	for ch := range s.table.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
 			s.failures.remove(ch.Key)

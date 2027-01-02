@@ -2485,7 +2485,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		cfg.L.Error("failed to report the channel limit", zap.Error(err))
 	}
 	ok(nil, xio.NoFailCloserFunc(l.License.OnChange(
-		func(context.Context, string) { l.Channel.RecheckLimit() },
+		func(string) { l.Channel.RecheckLimit() },
 	)))
 	return l, nil
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -635,7 +635,6 @@ var _ = Describe("Service", func() {
 		It("Should report a committed cluster", func(ctx SpecContext) {
 			changed := make(chan cluster.Cluster, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
-				_ context.Context,
 				r gorp.TxReader[cluster.Key, *cluster.Cluster],
 			) {
 				for ch := range r {

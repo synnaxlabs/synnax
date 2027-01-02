@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -195,10 +195,7 @@ func (s *Service) moveStamps(tx gorp.Tx, keys ...Key) {
 
 // moveCascadeStamps moves the write stamp of each calculation that a commit deletes by
 // a cascade, such as the delete of its output, which runs no code of the service.
-func (s *Service) moveCascadeStamps(
-	_ context.Context,
-	changes gorp.TxReader[Key, *Calculation],
-) {
+func (s *Service) moveCascadeStamps(changes gorp.TxReader[Key, *Calculation]) {
 	for c := range changes {
 		if c.Kind == gorp.ChangeDelete && c.Derived {
 			s.written.Move(c.Key)

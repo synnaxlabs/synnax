@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -223,14 +223,14 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 // subscribe subscribes g to the changes to channels, folders, and calculations.
 func (g *Graph) subscribe() {
 	disconnectChannels := g.cfg.Channel.Observe().OnChange(
-		func(_ context.Context, r Changes) {
+		func(r Changes) {
 			for ch := range r {
 				g.changed.Add(ch.Key, changeOf(ch))
 			}
 		},
 	)
 	disconnectFolders := g.cfg.DB.Observe().OnChange(
-		func(_ context.Context, c gorp.Commit) {
+		func(c gorp.Commit) {
 			for chg := range g.cfg.Group.Changes(c) {
 				if chg.Kind == gorp.ChangeUpdate &&
 					chg.Value.Scope == resource.TypeChannel {
@@ -506,7 +506,7 @@ func keepDeletedName(waiting, added channelChange) channelChange {
 
 // observeCalculations hands the output of each calculation that commit changes to the
 // Graph, which inspects the output again with its stored calculation.
-func (g *Graph) observeCalculations(_ context.Context, commit gorp.Commit) {
+func (g *Graph) observeCalculations(commit gorp.Commit) {
 	g.outputs.Lock()
 	defer g.outputs.Unlock()
 	for c := range g.cfg.Calculation.Changes(commit) {
@@ -657,7 +657,7 @@ func (g *Graph) reconcile(ctx context.Context, apply func(*pass) error) {
 		g.cfg.L.Error("failed to apply calculated channel changes", zap.Error(err))
 		return
 	}
-	g.obs.Notify(ctx, entryChanges(p.batch))
+	g.obs.Notify(entryChanges(p.batch))
 	// Each data type has its own transaction, so one that fails leaves the others.
 	for key, nd := range p.retyped {
 		if err = g.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {

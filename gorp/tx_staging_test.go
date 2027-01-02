@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,7 +47,7 @@ var _ = Describe("Transactions that stage in turn", func() {
 			wrote := false
 			written := make(chan error, 1)
 			DeferCleanup(
-				db.Observe().OnChange(func(ctx context.Context, _ gorp.Commit) {
+				db.Observe().OnChange(func(_ gorp.Commit) {
 					if wrote {
 						return
 					}

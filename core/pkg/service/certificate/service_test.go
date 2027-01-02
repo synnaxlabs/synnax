@@ -733,7 +733,7 @@ var _ = Describe("Service", func() {
 				deleted := e.create(ctx, stored("Deleted", pemText), nil)
 				var changes []gorp.EntryChange[certificate.Key, *certificate.Certificate]
 				DeferCleanup(
-					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+					e.db.Observe().OnChange(func(c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
 							changes = append(changes, ch)
 						}
@@ -774,7 +774,6 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx, telem.Hour)
 				var kinds []gorp.ChangeKind
 				DeferCleanup(e.svc.Observe().OnChange(func(
-					_ context.Context,
 					r gorp.TxReader[certificate.Key, *certificate.Certificate],
 				) {
 					for ch := range r {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,7 +129,7 @@ type partLoadChanges struct {
 	list []cesium.HistoryChange
 }
 
-func (c *partLoadChanges) add(_ context.Context, change cesium.HistoryChange) {
+func (c *partLoadChanges) add(change cesium.HistoryChange) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.list = append(c.list, change)

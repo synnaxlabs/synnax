@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ var _ = Describe("Observable", func() {
 			sub.InFrom(inlet)
 
 			var received atomic.Int64
-			sub.OnChange(func(_ context.Context, v int) {
+			sub.OnChange(func(v int) {
 				received.Store(int64(v))
 			})
 
@@ -51,8 +51,8 @@ var _ = Describe("Observable", func() {
 			sub.InFrom(inlet)
 
 			var count atomic.Int64
-			sub.OnChange(func(_ context.Context, _ int) { count.Add(1) })
-			sub.OnChange(func(_ context.Context, _ int) { count.Add(1) })
+			sub.OnChange(func(_ int) { count.Add(1) })
+			sub.OnChange(func(_ int) { count.Add(1) })
 
 			ctx, cancel := signal.Isolated()
 			defer cancel()

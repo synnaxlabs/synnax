@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ type groupWriter struct {
 	st *state.Writer
 	// history reports the time range of a commit before the newest data of a key, and
 	// of the samples that a take back takes out of view.
-	history func(context.Context, store.HistoryChange)
+	history func(store.HistoryChange)
 	// clock is the key of the clock, and keys holds the clock first when the writer
 	// writes it.
 	clock channel.Key
@@ -1488,7 +1488,7 @@ func (w *groupWriter) commitVisible(
 				w.withheld = append(w.withheld, lk.ch.Key)
 			}
 		}
-		if err = w.commitBatch(ctx); err != nil {
+		if err = w.commitBatch(); err != nil {
 			return false, false, err
 		}
 		committed, w.withheld = true, w.withheld[:skipped]
@@ -1506,13 +1506,13 @@ func (w *groupWriter) commitVisible(
 }
 
 // commitBatch commits the ready ranges of the keys of batch.
-func (w *groupWriter) commitBatch(ctx context.Context) error {
+func (w *groupWriter) commitBatch() error {
 	var err error
 	if w.stamps != nil {
 		err = w.checkStamps()
 	}
 	if err == nil && !w.unstored {
-		err = w.commitRanges(ctx)
+		err = w.commitRanges()
 	}
 	if err != nil {
 		w.putBack()
@@ -1565,7 +1565,7 @@ func (w *groupWriter) fillBatch(clock *groupKey, skip *skips) bool {
 // within one write. The state takes the records of a key only in the order of its
 // bytes. The state makes all of the records visible or none, and the entry takes them
 // only once it does.
-func (w *groupWriter) commitRanges(ctx context.Context) error {
+func (w *groupWriter) commitRanges() error {
 	w.records = w.records[:0]
 	for _, lk := range w.batch {
 		// The keys of a write share its ranges, so the record of a range mostly follows
@@ -1609,7 +1609,7 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
 		}
-		w.history(ctx, store.HistoryChange{
+		w.history(store.HistoryChange{
 			Key:       b.Key,
 			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
 			Kind:      store.HistoryAdded,
@@ -2105,7 +2105,7 @@ func (w *groupWriter) syncWith(ctx context.Context, wait, release bool) error {
 		return err
 	}
 	if err != nil {
-		err = w.takeBackAll(ctx, err, false)
+		err = w.takeBackAll(err, false)
 		err = errors.Join(err, closeAll(w.sealed))
 		w.sealed = w.sealed[:0]
 		return err
@@ -2121,7 +2121,7 @@ func (w *groupWriter) syncWith(ctx context.Context, wait, release bool) error {
 	} else {
 		f.fly(w.e)
 	}
-	return w.land(ctx, f)
+	return w.land(f)
 }
 
 // awaitStamps waits until no sync of w is in progress, then for the stamps of its
@@ -2204,7 +2204,7 @@ func (f *flight) fly(e *store.Engine) {
 
 // land ends f. After a failure, it takes back the samples that no durable record
 // covers, as sync does. It closes the files of the sealed segments of f.
-func (w *groupWriter) land(ctx context.Context, f *flight) (err error) {
+func (w *groupWriter) land(f *flight) (err error) {
 	defer close(f.done)
 	w.flight = nil
 	last := &f.entries[len(f.entries)-1]
@@ -2219,17 +2219,17 @@ func (w *groupWriter) land(ctx context.Context, f *flight) (err error) {
 				lk.dirty = true
 			}
 		}
-		err = w.takeBackAll(ctx, f.syncErr, true)
+		err = w.takeBackAll(f.syncErr, true)
 	case errors.Is(f.logErr, log.ErrSyncFailed):
 		// The log may hold the entry, so the records since stay out of it.
 		w.resetEntry()
 		taken, takeErr := w.st.TakeBackUnknown()
-		w.reportTaken(ctx, taken, f.logErr, true)
+		w.reportTaken(taken, f.logErr, true)
 		err = errors.Join(markTaken(f.logErr, taken, true), takeErr)
 		w.takeBacks, w.takeBackErr = w.takeBacks+1, err
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
-		err = w.takeBackAll(ctx, f.logErr, true)
+		err = w.takeBackAll(f.logErr, true)
 	}
 	return errors.Join(err, closeAll(f.sealed))
 }
@@ -2260,10 +2260,10 @@ func syncHandles(e *store.Engine, hs []keyedHandle) error {
 // durable record covers, and logs the Seals of their segments. It reports the samples
 // that it took as caused by cause, to the error handler too when lost is true, and
 // returns cause, marked as markTaken marks it, with the errors of the take back.
-func (w *groupWriter) takeBackAll(ctx context.Context, cause error, lost bool) error {
+func (w *groupWriter) takeBackAll(cause error, lost bool) error {
 	w.resetEntry()
 	seals, taken, err := w.st.TakeBack()
-	w.reportTaken(ctx, taken, cause, lost)
+	w.reportTaken(taken, cause, lost)
 	for i := range seals {
 		w.entry.Add(&seals[i])
 	}
@@ -2286,14 +2286,9 @@ func markTaken(cause error, taken []state.Taken, lost bool) error {
 // When lost is true, a failed file or log sync lost the samples, which readers may have
 // seen, so it also reports them to the error handler in one error, with an error of
 // each key that wraps cause and is marked with ErrSamplesTakenBack.
-func (w *groupWriter) reportTaken(
-	ctx context.Context,
-	taken []state.Taken,
-	cause error,
-	lost bool,
-) {
+func (w *groupWriter) reportTaken(taken []state.Taken, cause error, lost bool) {
 	for _, t := range taken {
-		w.history(ctx, store.HistoryChange{
+		w.history(store.HistoryChange{
 			Key:       t.Key,
 			TimeRange: t.TimeRange,
 			Kind:      store.HistoryLost,

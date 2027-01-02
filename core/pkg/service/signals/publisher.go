@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -348,7 +348,7 @@ var _ io.Closer = (*observed)(nil)
 
 // write gives the request of changes to the writer. Before the writer opens, it holds
 // the request. It never blocks while the writer is not open.
-func (o *observed) write(_ context.Context, changes []Change) {
+func (o *observed) write(changes []Change) {
 	req, ok := o.encode(changes)
 	if !ok {
 		return

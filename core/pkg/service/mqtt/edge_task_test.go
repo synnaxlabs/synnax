@@ -1117,7 +1117,7 @@ var _ = Describe("Edge task", func() {
 			// The writer of a command closes at once, so its control state is brief.
 			subjects := make(chan control.Subject, 10)
 			DeferCleanup(framerSvc.OnControlUpdate(
-				func(_ context.Context, u framer.ControlUpdate) {
+				func(u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To != nil && t.To.Resource == cmdData[0].Key() {
 							subjects <- t.To.Subject

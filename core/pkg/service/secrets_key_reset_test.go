@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,10 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -28,8 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -119,23 +114,7 @@ var _ = Describe("Secrets key reset", func() {
 	}
 
 	BeforeEach(func(ctx SpecContext) {
-		store = DeferClose(hookkv.New())
-		db := gorp.Wrap(store)
-		StartRun(db.Run)
-		clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
-			ErrorHandler: func(err error) { panic(err) },
-		}))
-		ts := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
-			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
-				keys, err := clocks.Take(ctx, n)
-				return keys.Uint32(), err
-			},
-		})).TS
-		ts.SetRecordedClocks(nil)
-		n = testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: store, TS: ts, Gorp: db},
-		})
-		clocks.Bind(n.Channel)
+		n, store = newHookedNode(ctx)
 		l := MustSucceed(openLayer(ctx, oldKey, false, root))
 		var rootUser user.User
 		Expect(l.User.NewRetrieve().

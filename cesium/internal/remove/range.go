@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,7 +34,7 @@ import (
 func DeleteTimeRanges(
 	ctx context.Context,
 	e *store.Engine,
-	notify func(context.Context, store.HistoryChange),
+	notify func(store.HistoryChange),
 	keys, clocks []channel.Key,
 	times []telem.TimeRange,
 ) error {
@@ -53,7 +53,7 @@ func DeleteTimeRanges(
 	for {
 		changes, older, err := deleteNewest(ctx, e, keys, clocks, times)
 		for _, c := range changes {
-			notify(ctx, c)
+			notify(c)
 		}
 		if err != nil || len(older) == 0 {
 			return err

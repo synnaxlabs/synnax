@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -216,7 +216,7 @@ var _ = Describe("Run", func() {
 		// early counts the transactions after which the Core holds a file but not the
 		// commit, and broken those after which it holds the commit but not its files.
 		var early, broken atomic.Int64
-		DeferCleanup(e.db.Observe().OnChange(func(ctx context.Context, _ gorp.Commit) {
+		DeferCleanup(e.db.Observe().OnChange(func(_ gorp.Commit) {
 			reader := e.git.NewReader(e.db)
 			missing, err := reader.Missing(ctx, head, blob)
 			if err == nil && slices.Equal(missing, []git.Hash{head}) {

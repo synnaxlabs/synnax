@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -229,8 +229,8 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should return a writer until its release", func(ctx SpecContext) {
-			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
-			other := s.OpenWriter(ctx, login, control.Subject{Name: "Notebook"})
+			release := s.OpenWriter(login, control.Subject{Name: "Script"})
+			other := s.OpenWriter(login, control.Subject{Name: "Notebook"})
 			Expect(current(ctx)).To(Equal([]installation.Activity{
 				writerNamed("Notebook", epoch), writerNamed("Script", epoch),
 			}))
@@ -245,9 +245,9 @@ var _ = Describe("Service", func() {
 			script := func(started telem.TimeStamp) []installation.Activity {
 				return []installation.Activity{writerNamed("Script", started)}
 			}
-			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
+			release := s.OpenWriter(login, control.Subject{Name: "Script"})
 			clock.Advance(time.Second)
-			defer s.OpenWriter(ctx, login, control.Subject{Name: "Script"})()
+			defer s.OpenWriter(login, control.Subject{Name: "Script"})()
 			Expect(current(ctx)).To(Equal(script(epoch)))
 			release()
 			Expect(current(ctx)).To(Equal(script(epoch + telem.SecondTS)))
@@ -367,7 +367,7 @@ var _ = Describe("Service", func() {
 			setRunning(ctx, t, true)
 			tank := taskNamed("Read tank", epoch+telem.SecondTS)
 			Expect(next(reports)).To(Equal([]installation.Activity{tank}))
-			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
+			release := s.OpenWriter(login, control.Subject{Name: "Script"})
 			Expect(next(reports)).To(Equal([]installation.Activity{
 				tank, writerNamed("Script", epoch+telem.SecondTS),
 			}))
@@ -446,7 +446,7 @@ var _ = Describe("Service", func() {
 			Expect(next(reports)).To(BeEmpty())
 			By("Logging the next series")
 			kvDB.failing.Store(true)
-			defer s.OpenWriter(ctx, login, control.Subject{Name: "Script"})()
+			defer s.OpenWriter(login, control.Subject{Name: "Script"})()
 			Eventually(clock.Pending).Should(Equal(1))
 			clock.Advance(time.Second)
 			Eventually(logs.Len).Should(Equal(2))
@@ -457,7 +457,7 @@ var _ = Describe("Service", func() {
 			Eventually(reports).Should(Receive())
 			Eventually(clock.Pending).Should(Equal(1))
 			for range 5 {
-				defer s.OpenWriter(ctx, login, control.Subject{Name: "Script"})()
+				defer s.OpenWriter(login, control.Subject{Name: "Script"})()
 			}
 			clock.Advance(time.Second)
 			Eventually(reports).Should(Receive(HaveLen(1)))

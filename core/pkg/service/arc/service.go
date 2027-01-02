@@ -411,7 +411,6 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 			observe.Translator[gorp.TxReader[channel.Key, *channel.Channel], struct{}]{
 				Observable: s.cfg.Channel.Observe(),
 				Translate: func(
-					context.Context,
 					gorp.TxReader[channel.Key, *channel.Channel],
 				) (struct{}, bool) {
 					return struct{}{}, true
@@ -424,7 +423,6 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 			observe.Translator[gorp.TxReader[folder.Key, *folder.Folder], struct{}]{
 				Observable: s.folders.Observe(),
 				Translate: func(
-					context.Context,
 					gorp.TxReader[folder.Key, *folder.Folder],
 				) (struct{}, bool) {
 					return struct{}{}, true
@@ -448,10 +446,7 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 
 // channelFolderUpdated reports whether c updates a channel folder. A rename or a move
 // of a folder changes the channel that each path through it names.
-func (s *Service) channelFolderUpdated(
-	_ context.Context,
-	c gorp.Commit,
-) (struct{}, bool) {
+func (s *Service) channelFolderUpdated(c gorp.Commit) (struct{}, bool) {
 	for chg := range s.cfg.Group.Changes(c) {
 		if chg.Kind == gorp.ChangeUpdate && chg.Value.Scope == resource.TypeChannel {
 			return struct{}{}, true
@@ -462,7 +457,7 @@ func (s *Service) channelFolderUpdated(
 
 // moduleChanged reports whether any change in r touches a module, whose importers'
 // diagnostics may now differ.
-func moduleChanged(_ context.Context, r gorp.TxReader[Key, *Arc]) (struct{}, bool) {
+func moduleChanged(r gorp.TxReader[Key, *Arc]) (struct{}, bool) {
 	for c := range r {
 		if c.Kind == gorp.ChangeDelete || c.Value.Type() == TypeModule {
 			return struct{}{}, true
@@ -473,7 +468,7 @@ func moduleChanged(_ context.Context, r gorp.TxReader[Key, *Arc]) (struct{}, boo
 
 // unitsChanged reports whether c makes an Arc or a calculation ignore the unit of a
 // channel, or stop ignoring it.
-func unitsChanged(_ context.Context, c gorp.Commit) (struct{}, bool) {
+func unitsChanged(c gorp.Commit) (struct{}, bool) {
 	// The links to the channels that a program reads and writes have a tag.
 	isUnit := func(l gorp.Link) bool {
 		return l.Target.Table == string(resource.TypeChannel) && l.Tag == 0
@@ -490,7 +485,7 @@ func unitsChanged(_ context.Context, c gorp.Commit) (struct{}, bool) {
 
 // projectChanged reports whether c moves an Arc into or out of a project, which changes
 // the modules that its text sees.
-func projectChanged(_ context.Context, c gorp.Commit) (struct{}, bool) {
+func projectChanged(c gorp.Commit) (struct{}, bool) {
 	toProject := func(l gorp.Link) bool {
 		return l.Target.Table == string(resource.TypeProject)
 	}
@@ -1576,7 +1571,7 @@ func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 // transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not
 // commit on its own goroutine. The returned Disconnect removes the handler.
 func (s *Service) OnAction(
-	handler func(context.Context, actions.Scoped[Key, Action]),
+	handler func(actions.Scoped[Key, Action]),
 ) observe.Disconnect {
 	return s.state.OnChange(handler)
 }

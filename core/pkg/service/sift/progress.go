@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,10 +120,7 @@ func (r *progressRegistry) drop(key task.Key) {
 // A delete or a loss of the newest samples also moves positions back, to the end of
 // what storage still holds, since storage reports no write after that end. The end is
 // read here, as a later read can see a write that came after the change.
-func (r *progressRegistry) onHistoryChange(
-	_ context.Context,
-	c framer.HistoryChange,
-) {
+func (r *progressRegistry) onHistoryChange(c framer.HistoryChange) {
 	end := telem.TimeStampMax
 	if c.Kind != framer.HistoryAdded {
 		end = r.cfg.Channel.End(c.Key)

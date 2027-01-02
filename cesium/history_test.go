@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,7 +28,7 @@ func observeHistory(db *cesium.DB) <-chan cesium.HistoryChange {
 	GinkgoHelper()
 	changes := make(chan cesium.HistoryChange, 100)
 	DeferCleanup(db.OnHistoryChange(
-		func(_ context.Context, c cesium.HistoryChange) {
+		func(c cesium.HistoryChange) {
 			select {
 			case changes <- c:
 			default:
@@ -45,10 +45,6 @@ func historyChange(
 ) cesium.HistoryChange {
 	return cesium.HistoryChange{Key: key, TimeRange: start.Range(end), Kind: kind}
 }
-
-// historyTag is the key of a context value that a spec reads back in a history
-// handler.
-type historyTag struct{}
 
 var _ = Describe("History", func() {
 	for fsName, openFS := range FileSystems {
@@ -208,41 +204,6 @@ var _ = Describe("History", func() {
 						),
 					))
 					Expect(changes).ToNot(Receive())
-				},
-			)
-
-			It(
-				"Should pass the context of the commit and the delete to the handler",
-				func(ctx SpecContext) {
-					key := GenerateChannelKey()
-					for _, start := range []telem.TimeStamp{20, 30} {
-						Expect(writeSeries(
-							ctx, db,
-							key,
-							start*telem.SecondTS,
-							telem.NewSeriesSecondsTSV(start, start+1),
-							index(key),
-						)).To(Succeed())
-					}
-					tags := make(chan any, 10)
-					DeferCleanup(db.OnHistoryChange(
-						func(hctx context.Context, _ cesium.HistoryChange) {
-							tags <- hctx.Value(historyTag{})
-						},
-					))
-					Expect(db.DeleteTimeRange(
-						context.WithValue(ctx, historyTag{}, "delete"),
-						[]cesium.ChannelKey{key},
-						nil,
-						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
-					)).To(Succeed())
-					Expect(tags).To(Receive(Equal("delete")))
-					w := openWriter(ctx, key)
-					writeAndCommit(
-						context.WithValue(ctx, historyTag{}, "commit"),
-						w, key, 10, 11,
-					)
-					Expect(tags).To(Receive(Equal("commit")))
 				},
 			)
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -88,12 +88,12 @@ func (b brokers) tlsID(
 // secret, which a broker may use. It returns a function that stops the calls.
 func (b brokers) observeCredentials(onChange func()) observe.Disconnect {
 	stopCerts := b.certs.Observe().OnChange(
-		func(context.Context, gorp.TxReader[certificate.Key, *certificate.Certificate]) {
+		func(gorp.TxReader[certificate.Key, *certificate.Certificate]) {
 			onChange()
 		},
 	)
 	stopSecrets := b.secrets.Observe().OnChange(
-		func(context.Context, gorp.TxReader[secret.Key, *secret.Secret]) { onChange() },
+		func(gorp.TxReader[secret.Key, *secret.Secret]) { onChange() },
 	)
 	return func() {
 		stopCerts()

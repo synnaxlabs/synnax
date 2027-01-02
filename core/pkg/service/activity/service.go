@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -177,7 +177,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // subject of the writer. A writer of a Driver, which logs in as a rack, belongs to a
 // task, so OpenWriter does not add it.
 func (s *Service) OpenWriter(
-	ctx context.Context,
 	login resource.ID,
 	subject control.Subject,
 ) (release func()) {
@@ -190,12 +189,12 @@ func (s *Service) OpenWriter(
 	s.mu.next++
 	s.mu.writers[key] = writer{subject: subject, opened: opened}
 	s.mu.Unlock()
-	s.writersChanged.Notify(ctx, struct{}{})
+	s.writersChanged.Notify(struct{}{})
 	return func() {
 		s.mu.Lock()
 		delete(s.mu.writers, key)
 		s.mu.Unlock()
-		s.writersChanged.Notify(ctx, struct{}{})
+		s.writersChanged.Notify(struct{}{})
 	}
 }
 
@@ -319,15 +318,14 @@ func (s *Service) Watch(
 	}
 	signal()
 	disconnectWriters := s.writersChanged.OnChange(
-		func(context.Context, struct{}) { signal() },
+		func(struct{}) { signal() },
 	)
 	defer disconnectWriters()
 	disconnectTasks := s.cfg.Task.Observe().OnChange(
-		func(context.Context, gorp.TxReader[task.Key, *task.Task]) { signal() },
+		func(gorp.TxReader[task.Key, *task.Task]) { signal() },
 	)
 	defer disconnectTasks()
 	disconnectStatuses := s.cfg.Status.Observe().OnChange(func(
-		_ context.Context,
 		r gorp.TxReader[status.Key, *status.Status[any]],
 	) {
 		for c := range r {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -779,7 +779,6 @@ var _ = Describe("Create", func() {
 			grantAll(ctx, u, createNeeds(t)...)
 			var keys []string
 			DeferCleanup(svc.Task.OnAction(func(
-				_ context.Context,
 				f actions.Scoped[task.Key, task.Action],
 			) {
 				keys = append(keys, f.DispatchKey)

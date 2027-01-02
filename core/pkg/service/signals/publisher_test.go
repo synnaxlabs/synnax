@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,9 +89,9 @@ var _ = Describe("Publisher", Serial, func() {
 		requests.Close()
 		confluence.Drain(responses)
 	})
-	It("Should correctly propagate a change", func(ctx SpecContext) {
+	It("Should correctly propagate a change", func() {
 		uid := uuid.New()
-		obs.Notify(ctx, []signals.Change{{Sample: uid[:]}})
+		obs.Notify([]signals.Change{{Sample: uid[:]}})
 		var streamRes framer.StreamerResponse
 		Eventually(responses.Outlet(), time.Second*5).Should(Receive(&streamRes))
 		Expect(streamRes.Frame.KeysSlice()).To(ConsistOf(cfg.SetChannel.Key()))
@@ -100,9 +100,9 @@ var _ = Describe("Publisher", Serial, func() {
 	})
 	It(
 		"Should propagate a deleted change to the delete channel",
-		func(ctx SpecContext) {
+		func() {
 			uid := uuid.New()
-			obs.Notify(ctx, []signals.Change{{Sample: uid[:], Deleted: true}})
+			obs.Notify([]signals.Change{{Sample: uid[:], Deleted: true}})
 			var streamRes framer.StreamerResponse
 			Eventually(responses.Outlet(), time.Second*5).Should(Receive(&streamRes))
 			Expect(streamRes.Frame.KeysSlice()).To(ConsistOf(cfg.DeleteChannel.Key()))
@@ -111,8 +111,8 @@ var _ = Describe("Publisher", Serial, func() {
 	)
 	It(
 		"Should not send an empty frame if an empty list of changes is provided",
-		func(ctx SpecContext) {
-			obs.Notify(ctx, []signals.Change{})
+		func() {
+			obs.Notify([]signals.Change{})
 			Expect(responses.Outlet()).ToNot(Receive())
 		},
 	)
@@ -168,9 +168,9 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		return obs, retrieveChannel(ctx, name), closer
 	}
 
-	notify := func(ctx context.Context, obs observe.Observer[[]signals.Change], v uint64) {
+	notify := func(obs observe.Observer[[]signals.Change], v uint64) {
 		GinkgoHelper()
-		obs.Notify(ctx, []signals.Change{{Sample: telem.NewSeriesV(v).Data}})
+		obs.Notify([]signals.Change{{Sample: telem.NewSeriesV(v).Data}})
 	}
 
 	// receive returns the values of the frames that responses gives until it holds n.
@@ -203,7 +203,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		expected := make([]uint64, count)
 		for i := range expected {
 			expected[i] = uint64(i)
-			notify(ctx, obs, expected[i])
+			notify(obs, expected[i])
 		}
 		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
 		StartRun(sigs.Run)
@@ -214,7 +214,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		obs, _, closer := publish(ctx)
 		DeferClose(closer)
 		for i := range 1000 {
-			notify(ctx, obs, uint64(i))
+			notify(obs, uint64(i))
 		}
 		StartRun(sigs.Run)
 	})
@@ -224,21 +224,21 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		obs, set, closer := publish(ctx)
 		DeferClose(closer)
 		responses := openStreamer(ctx, set.Key())
-		notify(ctx, obs, 7)
+		notify(obs, 7)
 		Expect(receive(responses, 1)).To(Equal([]uint64{7}))
 	})
 
 	It("Should stop a pipeline closed before Run", func(ctx SpecContext) {
 		obs, set, closer := publish(ctx)
-		notify(ctx, obs, 1)
+		notify(obs, 1)
 		Expect(closer.Close()).To(Succeed())
 		Expect(closer.Close()).To(Succeed())
-		notify(ctx, obs, 2)
+		notify(obs, 2)
 		live, liveSet, liveCloser := publish(ctx)
 		DeferClose(liveCloser)
 		responses := openStreamer(ctx, set.Key(), liveSet.Key())
 		StartRun(sigs.Run)
-		notify(ctx, live, 3)
+		notify(live, 3)
 		Expect(receive(responses, 1)).To(Equal([]uint64{3}))
 	})
 
@@ -246,11 +246,11 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		StartRun(sigs.Run)
 		obs, set, closer := publish(ctx)
 		responses := openStreamer(ctx, set.Key())
-		notify(ctx, obs, 1)
+		notify(obs, 1)
 		Expect(receive(responses, 1)).To(Equal([]uint64{1}))
 		Expect(closer.Close()).To(Succeed())
 		Expect(closer.Close()).To(Succeed())
-		notify(ctx, obs, 2)
+		notify(obs, 2)
 		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
 	})
 
@@ -259,14 +259,14 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 	) {
 		_, healthySet, healthyCloser := publish(ctx)
 		obs, set, closer := publish(ctx)
-		notify(ctx, obs, 1)
+		notify(obs, 1)
 		deleteChannel(ctx, set.Key())
 		Expect(sigs.Run(ctx)).To(SatisfyAll(
 			MatchError(query.ErrNotFound),
 			MatchError(ContainSubstring(set.Name)),
 			Not(MatchError(ContainSubstring(healthySet.Name))),
 		))
-		notify(ctx, obs, 2)
+		notify(obs, 2)
 		Expect(closer.Close()).To(Succeed())
 		Expect(healthyCloser.Close()).To(Succeed())
 	})
@@ -296,7 +296,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 			MatchError(ContainSubstring(name)),
 		)))
 		for i := range 1000 {
-			notify(ctx, healthy, uint64(i))
+			notify(healthy, uint64(i))
 		}
 		Expect(closer.Close()).To(Succeed())
 		Expect(healthyCloser.Close()).To(Succeed())
@@ -306,7 +306,7 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		stop := StartRun(sigs.Run)
 		obs, _, closer := publish(ctx)
 		stop()
-		notify(ctx, obs, 1)
+		notify(obs, 1)
 		Expect(closer.Close()).To(Succeed())
 		Expect(closer.Close()).To(Succeed())
 	})
@@ -317,9 +317,9 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		obs, set, closer := publish(ctx)
 		DeferClose(closer)
 		responses := openStreamer(ctx, set.Key())
-		notify(ctx, obs, 1)
+		notify(obs, 1)
 		Expect(sigs.Close()).To(Succeed())
-		notify(ctx, obs, 2)
+		notify(obs, 2)
 		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
 			Observable: observe.New[[]signals.Change](),
 			SetChannel: channel.Channel{Name: nextName(), DataType: telem.Uint64T},
@@ -335,10 +335,10 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		obs, set, closer := publish(ctx)
 		DeferClose(closer)
 		responses := openStreamer(ctx, set.Key())
-		notify(ctx, obs, 1)
+		notify(obs, 1)
 		Expect(receive(responses, 1)).To(Equal([]uint64{1}))
 		Expect(sigs.Close()).To(Succeed())
-		notify(ctx, obs, 2)
+		notify(obs, 2)
 		Consistently(responses.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
 		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
 			Observable: observe.New[[]signals.Change](),
@@ -352,8 +352,8 @@ var _ = Describe("Publisher lifetime", Serial, func() {
 		during, _, duringCloser := publish(ctx)
 		stop()
 		for i := range 2 * 1000 {
-			notify(ctx, before, uint64(i))
-			notify(ctx, during, uint64(i))
+			notify(before, uint64(i))
+			notify(during, uint64(i))
 		}
 		Expect(sigs.PublishFromObservable(ctx, signals.ObservablePublisherConfig{
 			Observable: observe.New[[]signals.Change](),

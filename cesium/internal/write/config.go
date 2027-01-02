@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -269,7 +269,7 @@ type Writers struct {
 	// ClockKeys returns new clock keys. It is nil without WithClockKeys.
 	ClockKeys func(ctx context.Context, n int) ([]channel.Key, error)
 	// History gets each change of the stored samples that a writer makes.
-	History func(context.Context, store.HistoryChange)
+	History func(store.HistoryChange)
 	Guard   *SkipGuard
 	// opened counts the writers that opened.
 	opened atomic.Uint64

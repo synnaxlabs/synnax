@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -167,7 +167,7 @@ func announced(r Range) Range {
 // transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not
 // commit on its own goroutine. The returned Disconnect removes the handler.
 func (s *Service) OnAction(
-	handler func(context.Context, actions.Scoped[Key, Action]),
+	handler func(actions.Scoped[Key, Action]),
 ) observe.Disconnect {
 	return s.state.OnChange(handler)
 }
