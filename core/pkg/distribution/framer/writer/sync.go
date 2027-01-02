@@ -118,16 +118,22 @@ func (s *session) syncOn(ctx context.Context, due <-chan struct{}) {
 	}
 }
 
-// maybeSync syncs the Cesium writer on every commit unless syncsLater. It then wakes
-// the background sync at most once each persist interval, and does not wait for it: at
+// maybeSync syncs the Cesium writer and waits, unless syncsLater. It then leaves the
+// sync to the background.
+func (s *session) maybeSync(ctx context.Context) error {
+	return s.syncCommits(ctx, !s.syncsLater())
+}
+
+// syncCommits syncs the Cesium writer. With wait, it returns once its commits are
+// durable. Without, it wakes the background sync at most once each persist interval: at
 // once when the interval has passed since the last wake, else when it passes. It first
 // returns the error of a failed background sync. A sync of a writer of data against
 // stored stamps ends with the error of ctx when ctx ends first.
-func (s *session) maybeSync(ctx context.Context) error {
+func (s *session) syncCommits(ctx context.Context, wait bool) error {
 	if err := s.syncer.takeErr(); err != nil {
 		return err
 	}
-	if s.syncsLater() {
+	if !wait {
 		s.syncer.schedule(s.cfg.AutoIndexPersistInterval.Duration())
 		return nil
 	}

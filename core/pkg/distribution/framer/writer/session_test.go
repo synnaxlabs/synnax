@@ -354,23 +354,6 @@ func failedCommit(name string, err types.GomegaMatcher) storeStep {
 	}}
 }
 
-// laterFailedCommit commits until a sync in the background fails, whose error err the
-// next commit returns.
-func laterFailedCommit(name string, err types.GomegaMatcher) storeStep {
-	return storeStep{text: "commit " + name + " until it fails", call: func(
-		_ context.Context,
-		s *storeSpec,
-	) {
-		GinkgoHelper()
-		var got error
-		Eventually(func() bool {
-			_, _, got = s.commit(name)
-			return got != nil
-		}, callLimit).Should(BeTrue())
-		Expect(got).To(err)
-	}}
-}
-
 // failedClose closes a writer, and expects err.
 func failedClose(name string, err types.GomegaMatcher) storeStep {
 	return storeStep{text: "close " + name, call: func(
@@ -602,13 +585,6 @@ func failedSpan(
 		w := s.opened[name]
 		w.doomed = true
 		Expect(w.Write(pairs(w.Writer, keys, times...))).Error().To(err)
-	}}
-}
-
-// advanceStep moves the time that the sessions read.
-func advanceStep(span telem.TimeSpan) storeStep {
-	return storeStep{text: "advance", call: func(_ context.Context, s *storeSpec) {
-		s.clock.Advance(span.Duration())
 	}}
 }
 

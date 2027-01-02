@@ -93,7 +93,8 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // since the disk was full. It is always false when Sync is false.
 func (w *Writer) Unsaved() bool { return w.unsaved }
 
-// Commit commits all writes since the last commit and returns the end of the commit.
+// Commit commits all writes since the last commit and returns the end of the commit. It
+// returns once every commit of the writer is durable, auto commits included.
 // authorized is false if the writer lacks control of a channel with samples to commit,
 // and the end is then zero. authorized is also false if a write since the last commit
 // was refused for no control. When the refused write landed in no channel of a group,

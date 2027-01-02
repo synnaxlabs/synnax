@@ -92,8 +92,7 @@ type Config struct {
 	Start telem.TimeStamp
 	// AutoIndexPersistInterval is the least time between two syncs of auto commits. To
 	// sync every auto commit, so that no committed sample is lost, set it to
-	// AlwaysIndexPersistOnAutoCommit. A writer that does not auto commit syncs every
-	// commit.
+	// AlwaysIndexPersistOnAutoCommit. A call to Commit always syncs.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan

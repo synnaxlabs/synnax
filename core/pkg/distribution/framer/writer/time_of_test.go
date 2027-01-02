@@ -448,7 +448,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 	DescribeTable(
 		"Should take committed data out of view, and leave the source to the "+
 			"next session, when a failed close of the source lost its stamps",
-		func(ctx SpecContext, mode writer.Mode, syncs, again bool) {
+		func(ctx SpecContext, mode writer.Mode, commits, again bool) {
 			steps := []storeStep{
 				openStep(autoHourly(persistOnly(src))),
 				writeStep("src", 10, keyA).holds("A 10"),
@@ -469,15 +469,8 @@ var _ = Describe("Data at the stamps of a source", func() {
 					spanStep("again", groupA, 10, 11).holds("A 10 11"),
 				)
 			}
-			if syncs {
-				steps = append(
-					steps,
-					advanceStep(2*telem.Hour),
-					laterFailedCommit("d", tookBack),
-				)
-			} else {
-				// It has nothing left to commit, and no sync has met the loss.
-				steps = append(steps, commitStep("d", after(11), true))
+			if commits {
+				steps = append(steps, failedCommit("d", tookBack))
 			}
 			steps = append(steps, failedClose("d", tookBack))
 			if again {
@@ -486,10 +479,10 @@ var _ = Describe("Data at the stamps of a source", func() {
 			s.play(ctx, s.visible, append(steps, goesOn(source, "B 20")...)...)
 		},
 		Entry("at the close", writer.ModePersistStream, false, false),
-		Entry("at a commit that syncs", writer.ModePersistStream, true, false),
+		Entry("at a commit", writer.ModePersistStream, true, false),
 		Entry("at the close of a session that only persists",
 			writer.ModePersistOnly, false, false),
-		Entry("at a commit that syncs of a session that only persists",
+		Entry("at a commit of a session that only persists",
 			writer.ModePersistOnly, true, false),
 		Entry("after a new session wrote the stamps again",
 			writer.ModePersistStream, false, true),
