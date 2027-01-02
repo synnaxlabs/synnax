@@ -237,6 +237,15 @@ describe("control/aether/Colors", () => {
     expect([first.color(), second.color()]).toEqual([OTHER, OTHER]);
   });
 
+  it("should take crude overrides", () => {
+    const { colors } = setup();
+    const handler = vi.fn();
+    colors.setOverrides({ valve: OTHER });
+    colors.onChange(handler);
+    colors.setOverrides({ valve: color.construct(OTHER) });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("should notify subscribers once when the overrides change", () => {
     const { colors } = setup();
     const handler = vi.fn();

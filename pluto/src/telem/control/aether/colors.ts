@@ -110,7 +110,7 @@ export class Colors extends aether.Composite<typeof colorsStateZ, InternalState>
   }
 
   /** Replaces the picked colors, which are filed by {@link colorKey}. */
-  setOverrides(overrides: Record<string, color.Color>): void {
+  setOverrides(overrides: Record<string, color.Crude>): void {
     const entries = Object.entries(overrides);
     if (
       entries.length === this.overrides.size &&

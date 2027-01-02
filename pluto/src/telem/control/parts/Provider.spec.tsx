@@ -13,7 +13,7 @@ import {
   newStoredChannel,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { DataType, uuid } from "@synnaxlabs/x";
+import { color, DataType, uuid } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
 import {
   Provider,
+  type ProviderProps,
   useActions,
   type UseActionsReturn,
   usePart,
@@ -83,6 +84,7 @@ describe("telem/control/parts/Provider", { timeout: 30_000 }, () => {
     ch: channel.Channel,
     openWriter?: control.OpenWriter,
     other?: channel.Channel,
+    colors?: ProviderProps["colors"],
   ): Promise<Mounted> => {
     const controllers: control.Controller[] = [];
     class TestController extends control.Controller {
@@ -104,7 +106,7 @@ describe("telem/control/parts/Provider", { timeout: 30_000 }, () => {
         <WorkerClient>
           <Control.Colors>
             <Control.Controller name="Engine" source={source} authority={1}>
-              <Provider>{children}</Provider>
+              <Provider colors={colors}>{children}</Provider>
             </Control.Controller>
           </Control.Colors>
         </WorkerClient>
@@ -150,6 +152,14 @@ describe("telem/control/parts/Provider", { timeout: 30_000 }, () => {
     const key = await holdElsewhere(ch.key);
     const { name } = await client.users.current.retrieve();
     await expect.poll(holder).toMatchObject({ key, name, person: true, mine: false });
+  });
+
+  it("should give a holder the color picked for it as a hex string", async () => {
+    const ch = await createStored();
+    const picked = { [source.key]: "#010203" };
+    const { holder } = await mount(ch, undefined, undefined, picked);
+    const key = await holdElsewhere(ch.key);
+    await expect.poll(holder).toMatchObject({ key, color: color.construct("#010203") });
   });
 
   // The control state can name the new writer before the reply to its open does.

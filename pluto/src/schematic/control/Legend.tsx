@@ -13,7 +13,7 @@ import { Color } from "@synnaxlabs/lyra/color";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type color, location, type state, type sticky } from "@synnaxlabs/x";
+import { color, location, record, type state, type sticky } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
@@ -137,7 +137,7 @@ export interface LegendProps extends Omit<
   position?: sticky.XY;
   onPositionChange?: (position: sticky.XY) => void;
   /** colors holds the colors that a person picked, by the color key of the holder. */
-  colors?: Record<string, color.Color>;
+  colors?: Record<string, color.Crude>;
   onColorsChange?: (colors: Record<string, color.Color>) => void;
 }
 
@@ -149,11 +149,12 @@ export interface LegendProps extends Omit<
 export const Legend = ({
   position,
   onPositionChange,
-  colors = {},
+  colors: crudeColors = {},
   onColorsChange,
   className,
   ...rest
 }: LegendProps): ReactElement | null => {
+  const colors = record.map(crudeColors, (c) => color.construct(c));
   const groups = Control.Parts.useRead((s) => s.getGroups()) ?? [];
   const [pickerVisible, setPickerVisible] = useState(false);
   if (groups.length === 0) return null;
