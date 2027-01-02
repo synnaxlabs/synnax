@@ -309,7 +309,7 @@ func cancel(factors []factor) []factor {
 			a, b := &kept[i], &kept[j]
 			kindA, powerA := measures(*a)
 			kindB, powerB := measures(*b)
-			if kindA == "" || kindA != kindB || powerA*powerB >= 0 {
+			if kindA != kindB || powerA*powerB >= 0 {
 				continue
 			}
 			shared := min(math.Abs(powerA), math.Abs(powerB))
