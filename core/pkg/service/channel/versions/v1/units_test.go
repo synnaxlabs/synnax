@@ -658,6 +658,12 @@ var _ = Describe("Units in Casts", func() {
 			"2um -> math.max() -> math.derivative() -> twice() -> total",
 			"2um -> math.max() -> no_unit() -> math.derivative() -> twice() -> total",
 			"\nfunc no_unit() {v f64 um} f64 { return f64(v) }\n"),
+		Entry("but not before a derivative of a derivative",
+			"2um -> math.max() -> math.derivative() -> math.max() -> "+
+				"math.derivative() -> total",
+			"2um -> math.max() -> no_unit() -> math.derivative() -> math.max() -> "+
+				"math.derivative() -> total",
+			"\nfunc no_unit() {v f64 um} f64 { return f64(v) }\n"),
 		Entry("only when it has one",
 			"sensor -> math.derivative() -> math.avg() -> twice() -> total",
 			"sensor -> math.derivative() -> math.avg() -> twice() -> total", ""),

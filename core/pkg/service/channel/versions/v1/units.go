@@ -363,6 +363,8 @@ func (w *unitWriter) rates() []text.Edit {
 			continue // A rate goes into another unit. The edit below takes it off.
 		}
 	}
+	// With the edits, the rate that flows into a second derivative has no unit.
+	solved.LateUnits = true
 	for _, c := range w.ctx.Constraints.Constraints {
 		fn, ok := c.Source.(parser.IFunctionContext)
 		if !ok {
