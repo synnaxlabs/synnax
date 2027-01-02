@@ -104,8 +104,8 @@ func (c *tokenCache) of(content string) contentTokens {
 	return c.contentTokens
 }
 
-// inText reports whether pos is where no name can be: in a unit, in a comment, or in the
-// text of a string outside the placeholders of a format string.
+// inText reports whether pos is where no name can be: in a unit, in a comment, or in
+// the text of a string, outside the placeholders of a format string.
 func (d *document) inText(pos protocol.Position) bool {
 	if tokens, i := d.identifierAt(pos); i >= 0 && text.IsUnit(tokens, i) {
 		return true
