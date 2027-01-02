@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -185,6 +185,40 @@ describe("LinePlot legend", () => {
     expect(await screen.findByRole("button", { name: shared.name })).toBeTruthy();
     expect(await screen.findByRole("button", { name: own.name })).toBeTruthy();
     expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+  });
+});
+
+describe("LinePlot controls", () => {
+  it("should wrap its buttons over the whole width of a narrow pane", async () => {
+    const { result } = await renderLinePlot(ContentInPointer, {
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    await screen.findByRole("button", { name: "Show tooltip on hover" });
+    const buttons = () =>
+      within(screen.getByRole("toolbar"))
+        .getAllByRole("button")
+        .map((b) => b.getBoundingClientRect());
+    const lines = () => new Set(buttons().map(({ top }) => Math.round(top))).size;
+    expect(lines()).toBe(1);
+    const left = Math.min(...buttons().map((b) => b.left));
+    const { right } = screen.getByRole("toolbar").getBoundingClientRect();
+    const container = getBySelector<HTMLElement>(
+      result.container,
+      ".console-line-plot__container",
+    );
+    const { paddingLeft, paddingRight } = getComputedStyle(container);
+    const padding = parseFloat(paddingLeft) + parseFloat(paddingRight);
+    // One line fits exactly.
+    container.style.width = `${Math.ceil(right - left + padding)}px`;
+    expect(lines()).toBe(1);
+    container.style.width = `${Math.ceil((right - left) / 2 + padding)}px`;
+    expect(lines()).toBeGreaterThan(1);
+    const pane = container.getBoundingClientRect();
+    buttons().forEach((b) => {
+      expect(b.left).toBeGreaterThanOrEqual(pane.left);
+      expect(b.right).toBeLessThanOrEqual(pane.right);
+    });
   });
 });
 

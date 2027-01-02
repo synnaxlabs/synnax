@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -94,7 +94,7 @@ export const Controls = ({
 
   return (
     <Vis.Controls>
-      <Flex.Box x gap="small">
+      <Flex.Box x gap="small" wrap justify="end">
         <Viewport.SelectMode
           value={mode}
           onChange={handleModeChange}

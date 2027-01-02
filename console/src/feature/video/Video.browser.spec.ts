@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -180,6 +180,18 @@ describe("Video tab content", () => {
       expect(time.getBoundingClientRect().left).toBeGreaterThan(bar.left);
       expect(time.scrollWidth).toBe(time.offsetWidth);
       expect(note.scrollWidth).toBeGreaterThan(note.offsetWidth);
+    });
+
+    it("should keep the controls on one line in a narrow tile", async () => {
+      const controls = await open(200, "gap");
+      await pause(controls);
+      const middles = Array.from(screen.getByRole("toolbar").children, (el) =>
+        el.getBoundingClientRect(),
+      )
+        .filter(({ width }) => width > 0)
+        .map(({ top, height }) => top + height / 2);
+      expect(middles.length).toBeGreaterThan(2);
+      middles.forEach((middle) => expect(middle).toBeCloseTo(middles[0]));
     });
 
     it("should cut the time before it covers a button", async () => {

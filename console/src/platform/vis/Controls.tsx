@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,11 +22,14 @@ export interface ControlsProps extends Flex.BoxProps {}
  * at any depth inside Controls; its siblings still fade. */
 export const CONTROLS_PINNED_CLASS = CSS.BM("controls", "pinned");
 
+/** The view toolbar of a visualization. Its buttons wrap in a narrow pane. */
 export const Controls = ({ className, ...rest }: ControlsProps): ReactElement => (
   <Flex.Box
     role="toolbar"
     className={CSS.cls(CSS.B("controls"), className)}
     gap="small"
+    wrap
+    justify="end"
     onDoubleClick={stopPropagation}
     {...rest}
   />
