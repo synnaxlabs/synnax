@@ -106,6 +106,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	TakeUnits func(context.Context, map[channel.Key][]channel.UnitKey) error
+	// BeforeStore gets times and the channels here that may get samples in them, before
+	// Run stores any.
+	//
+	// [REQUIRED]
+	BeforeStore func(telem.TimeRange, channel.Keys)
 	// Deletes holds the deletes here whose samples do not come back, except those that
 	// it says the other Core keeps.
 	//
@@ -152,6 +157,7 @@ func (c Config) Override(other Config) Config {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.TakeUnits = override.Nil(c.TakeUnits, other.TakeUnits)
+	c.BeforeStore = override.Nil(c.BeforeStore, other.BeforeStore)
 	c.Deletes = override.Slice(c.Deletes, other.Deletes)
 	c.Name = override.String(c.Name, other.Name)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
@@ -170,6 +176,7 @@ func (c Config) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("copies", c.Copies)
 	v.NotNil("take_units", c.TakeUnits)
+	v.NotNil("before_store", c.BeforeStore)
 	v.NotEmptySlice("deletes", c.Deletes)
 	v.NotEmptyString("name", c.Name)
 	v.Ternary(
@@ -483,10 +490,13 @@ func (r *run) write(
 		return err
 	}
 	from := make(map[channel.Key]telem.TimeStamp)
-	for _, copies := range reads {
+	for tr, copies := range reads {
 		for _, key := range copies {
 			from[key] = part.Start
 		}
+		r.cfg.BeforeStore(tr, lo.Map(copies, func(key channel.Key, _ int) channel.Key {
+			return r.here[key].Key
+		}))
 	}
 	read := lo.Filter(keys, func(key channel.Key, _ int) bool {
 		return lo.HasKey(from, r.cfg.Copies[key].Key)

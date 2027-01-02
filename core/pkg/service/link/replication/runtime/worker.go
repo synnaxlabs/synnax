@@ -305,6 +305,7 @@ func (w *worker) newEngine(
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
 		Asked:           to.progress.asked,
+		AskFirst:        to.progress.askFirst,
 		Crosses:         w.crossing,
 		Positions:       to.progress.start(),
 		Start:           to.destination.From,

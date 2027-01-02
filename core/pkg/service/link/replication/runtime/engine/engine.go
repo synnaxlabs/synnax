@@ -121,6 +121,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Asked *Asked
+	// AskFirst holds the times for which the Engine asks what the other Core holds
+	// before it sends late samples of copies of every sample. For the others it asks
+	// only once that Core refused them.
+	//
+	// [REQUIRED]
+	AskFirst *AskFirst
 	// Crosses returns those of keys, channels here, whose copies must lose what is
 	// deleted here. The Engine calls it right before each delete on the other Core. For
 	// the other channels it only looks again for what this Core stores after a delete.
@@ -212,6 +218,7 @@ func (c Config) Override(other Config) Config {
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.Asked = override.Nil(c.Asked, other.Asked)
+	c.AskFirst = override.Nil(c.AskFirst, other.AskFirst)
 	c.Crosses = override.Nil(c.Crosses, other.Crosses)
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.GiveUnits = override.Nil(c.GiveUnits, other.GiveUnits)
@@ -236,6 +243,7 @@ func (c Config) Validate() error {
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
 	v.NotNil("asked", c.Asked)
+	v.NotNil("ask_first", c.AskFirst)
 	v.NotNil("crosses", c.Crosses)
 	v.NotNil("copies", c.Copies)
 	v.NotNil("give_units", c.GiveUnits)
