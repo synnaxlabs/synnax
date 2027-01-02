@@ -16,7 +16,7 @@ import {
 import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { assert, describe, expect, it, onTestFinished } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CoreLink } from "@/platform/core-link";
 import {
@@ -25,7 +25,11 @@ import {
   createLinkToItself,
   deleteMade,
 } from "@/platform/core-link/testutil";
-import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  findLastButton,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
 
 const client = createTestClient();
@@ -36,9 +40,10 @@ const type = (name: string | RegExp, value: string): void => {
   fireEvent.blur(input);
 };
 
-const typeLogin = (): void => {
+const typeLogin = async (): Promise<void> => {
   const { username, password } = testClientParams();
   assert(username != null && password != null);
+  await screen.findByRole("textbox", { name: /Username/ });
   type(/Username/, username);
   fireEvent.change(screen.getByLabelText(/Password/), { target: { value: password } });
 };
@@ -85,7 +90,7 @@ describe("CoreLink.useKeepBackupsModal", () => {
     const { live, holder } = await createLive("Viewer");
     await open(live);
     await screen.findByText(/may not make backups of .* yet. An Owner of/);
-    typeLogin();
+    await typeLogin();
     type(/Keep the last/, "3");
     fireEvent.click(findButton("Keep backups"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -98,7 +103,7 @@ describe("CoreLink.useKeepBackupsModal", () => {
     await open(live);
     await screen.findByText(/may not make backups of .* yet. An Owner of/);
     await client.links.delete(live.key);
-    typeLogin();
+    await typeLogin();
     fireEvent.click(findButton("Keep backups"));
     await screen.findByText(/not found/);
     expect(await roleOf(holder)).toBe("Viewer");
@@ -134,9 +139,15 @@ describe("CoreLink.useKeepBackupsModal", () => {
     const kept = await client.links.retrieve({ key: live.key, includeStatus: true });
     assert(kept.backups != null);
     await open(kept, 2);
-    await waitFor(() => {
+    const stays = new RegExp(`The user ${holder.name} on ${live.name} can still`);
+    // The dialog learns what the user may do from the other Core, and does not show it.
+    // A waitFor looks again at each change of the page, and these clicks change it.
+    await vi.waitFor(async () => {
       fireEvent.click(findButton("Stop backups"));
-      screen.getByText(new RegExp(`The user ${holder.name} on ${live.name} can still`));
+      await screen.findByText(`Stop the backups of ${live.name}?`);
+      if (screen.queryByText(stays) != null) return;
+      fireEvent.click(findLastButton("Cancel"));
+      throw new Error("the dialog does not know the user yet");
     });
     screen.getByText(/The 2 backups that it has stay\./);
     const [, sure] = screen.getAllByRole("button", { name: /Stop backups/ });

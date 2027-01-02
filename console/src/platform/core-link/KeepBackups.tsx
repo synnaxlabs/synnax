@@ -68,7 +68,9 @@ const useRight = ({ key, status }: link.Link): Right | null => {
       (next) => {
         if (!isStale) setRight(next);
       },
-      (e: unknown) => console.error("failed to read the right to make backups", e),
+      (e: unknown) => {
+        if (!isStale) console.error("failed to read the right to make backups", e);
+      },
     );
     return () => {
       isStale = true;

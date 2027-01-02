@@ -21,7 +21,7 @@ import {
   deleteMade,
 } from "@/platform/core-link/testutil";
 import { findLastButton, renderModalOpener } from "@/platform/modals/testutil";
-import { clickAndSettle, openContextMenu } from "@/testutil";
+import { clickAndSettle } from "@/testutil";
 
 const client = createTestClient();
 
@@ -61,9 +61,8 @@ describe("CoreLink.useBackupsModal", () => {
     await open({ cluster, name });
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(all.length));
     const [first] = screen.getAllByRole("option");
-    const label = first.getAttribute("aria-label");
-    assert(label != null);
-    await openContextMenu(label);
+    fireEvent.contextMenu(first);
+    await screen.findByText("Save backup");
     await clickAndSettle("Delete");
     await screen.findByText(/Are you sure you want to delete/);
     fireEvent.click(findLastButton("Delete"));
