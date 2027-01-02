@@ -596,12 +596,7 @@ func (n *edgeNode) endSession() {
 func (e *edgeSession) publishDeath(client *session) {
 	pub, err := e.death()
 	if err == nil {
-		// The session ends stateTimeout after its context, which also ends this
-		// publish.
-		token := client.Publish(
-			context.Background(), pub.Topic, pub.QoS, pub.Retained, pub.Payload,
-		)
-		err = waitTimeout(token, stateTimeout)
+		err = waitTimeout(client.publishLast(pub), stateTimeout)
 	}
 	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))

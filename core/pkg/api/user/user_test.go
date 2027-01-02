@@ -21,14 +21,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
@@ -197,17 +199,32 @@ var _ = Describe("Service", func() {
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
 		) {
-			rec := &Recorder[user.Key, user.Action]{}
-			DeferCleanup(userSvc.Actions().OnChange(rec.Record))
-			MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
+			node := testutil.NewNode(ctx)
+			creds := auth.Credentials{
+				Username: "signals-root",
+				Password: "synnax-password",
+			}
+			svc := layer.Start(ctx, node, service.LayerConfig{RootCredentials: creds})
+			api := MustSucceed(apiuser.NewService(apiuser.ServiceConfig{
+				DB:   node.DB,
+				RBAC: svc.RBAC,
+				User: svc.User,
+				Auth: svc.Auth,
+			}))
+			create := BindCreate(NewBinder(node.DB, svc), api.Create, api.Replay())
+			var creator user.User
+			Expect(svc.User.NewRetrieve().
+				Where(user.MatchRootUser(true)).
+				Entry(&creator).
+				Exec(ctx, node.DB)).To(Succeed())
+			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_user_action_set")
+			res := MustSucceed(create(AuthedCtx(ctx, creator), apiuser.CreateRequest{
 				Users: []user.User{
-					{Name: "Ada", Role: rbacSvc.Builtin.ViewerKey},
+					{Name: "Ada", Role: svc.RBAC.Builtin.ViewerKey},
 				},
 				DispatchKey: "dk-create",
 			}))
-			frames := rec.Snapshot()
-			Expect(frames).To(HaveLen(1))
-			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+			Expect(next(res.Users[0].Key)).To(Equal("dk-create"))
 		})
 		It("Should keep a key the caller gives", func(ctx SpecContext) {
 			key := uuid.New()

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,7 +78,9 @@ func StartServer(
 	opts ...grpc.ServerOption,
 ) address.Address {
 	ginkgo.GinkgoHelper()
-	lis := testutil.MustSucceed(net.Listen("tcp", "localhost:0"))
+	lis := testutil.MustSucceed(new(net.ListenConfig).Listen(
+		ginkgo.GinkgoT().Context(), "tcp", "localhost:0",
+	))
 	addr := address.Address(lis.Addr().String())
 	var began atomic.Bool
 	srv := grpc.NewServer(

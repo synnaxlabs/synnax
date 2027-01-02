@@ -1157,9 +1157,11 @@ func reportStopped(ctx context.Context, t task.Task) {
 	})).To(Succeed())
 }
 
-// streamCommands sends each command written to the task command channel on the returned
-// channel. It returns once the stream is live.
-func streamCommands(ctx SpecContext) <-chan task.Command {
+// streamCommands sends each command for one of the tasks with keys that is written to
+// the task command channel on the returned channel. It drops the commands for other
+// tasks, such as a stop that an earlier spec cancelled but still wrote. It returns once
+// the stream is live.
+func streamCommands(ctx SpecContext, keys ...task.Key) <-chan task.Command {
 	GinkgoHelper()
 	streamer := MustSucceed(svc.Framer.NewStreamer(ctx, framer.StreamerConfig{
 		Keys:        channel.Keys{svc.Task.CommandChannelKey()},
@@ -1180,7 +1182,9 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 				for sample := range series.Samples() {
 					var cmd task.Command
 					Expect(json.Unmarshal(sample, &cmd)).To(Succeed())
-					commands <- cmd
+					if slices.Contains(keys, cmd.Task) {
+						commands <- cmd
+					}
 				}
 			}
 		}
@@ -1253,7 +1257,7 @@ var _ = Describe("Delete", func() {
 			Start:          telem.Now(),
 			ControlSubject: testSubject,
 		}))
-		commands := streamCommands(ctx)
+		commands := streamCommands(ctx, t.Key)
 		driver := make(chan struct{})
 		go func() {
 			defer GinkgoRecover()
@@ -1279,7 +1283,7 @@ var _ = Describe("Delete", func() {
 		func(ctx SpecContext) {
 			t := createRunningTask(ctx, true)
 			grantAll(ctx, u, deleteNeeds(t)...)
-			commands := streamCommands(ctx)
+			commands := streamCommands(ctx, t.Key)
 			driver := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()
@@ -1307,7 +1311,7 @@ var _ = Describe("Delete", func() {
 			keys[i] = t.Key
 			grantAll(ctx, u, deleteNeeds(t)...)
 		}
-		commands := streamCommands(ctx)
+		commands := streamCommands(ctx, keys...)
 		clock := &timetestutil.Clock{}
 		done := make(chan error, 1)
 		go func() {
@@ -1335,9 +1339,9 @@ var _ = Describe("Delete", func() {
 	})
 	It("Should stop only the requested task", func(ctx SpecContext) {
 		target := createRunningTask(ctx, true)
-		createRunningTask(ctx, true)
+		other := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(target)...)
-		commands := streamCommands(ctx)
+		commands := streamCommands(ctx, target.Key, other.Key)
 		// The clock moves only once the command arrives, so the timeout cannot end the
 		// stop before it sends the command.
 		const timeout = time.Second
@@ -1381,7 +1385,7 @@ var _ = Describe("Delete", func() {
 		func(ctx SpecContext, create func(SpecContext) task.Task) {
 			t := create(ctx)
 			grantAll(ctx, u, deleteNeeds(t)...)
-			commands := streamCommands(ctx)
+			commands := streamCommands(ctx, t.Key)
 			Expect(deleteOn(&timetestutil.Clock{}, 10*time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().ToNot(HaveOccurred())
@@ -1410,7 +1414,7 @@ var _ = Describe("Delete", func() {
 	It("Should not stop a task the caller cannot delete", func(ctx SpecContext) {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)[1:]...)
-		commands := streamCommands(ctx)
+		commands := streamCommands(ctx, t.Key)
 		Expect(deleteOn(&timetestutil.Clock{}, time.Second)(
 			AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 		)).Error().To(denied(u, access.ActionDelete, t.ResourceID()))
