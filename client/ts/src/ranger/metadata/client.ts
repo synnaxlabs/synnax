@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,9 +79,8 @@ export class Client {
     }
     // Pair.key is the bare key; the table is keyed by createPairKey, so keyed-object
     // set would mis-key entries.
-    const apply = () => pairs.map((p) => this.pairs.set(createPairKey(p), p));
     await query.optimistic({
-      rollbacks: apply(),
+      rollbacks: pairs.map((p) => this.pairs.set(createPairKey(p), p)),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.client.send(
@@ -91,7 +90,6 @@ export class Client {
           createResZ,
         ),
     });
-    apply();
   }
 
   /**
@@ -117,13 +115,11 @@ export class Client {
    */
   async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
     const pair: Pair = { range: this.rangeKey, key, value };
-    const apply = () => [this.pairs.set(createPairKey(pair), pair)];
     await query.optimistic({
-      rollbacks: apply(),
+      rollbacks: [this.pairs.set(createPairKey(pair), pair)],
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
     });
-    apply();
   }
 
   async delete(key: string | string[], opts: query.WriteOptions = {}): Promise<void> {

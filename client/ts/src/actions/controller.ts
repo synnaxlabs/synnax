@@ -1565,22 +1565,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     docsOf: (res: unknown) => Array<query.Keyed<Key, State>>,
   ): Required<batch.Request<P>> {
     const dispatchKey = id.create();
-    let applied = false;
     let finish: ReturnType<typeof this.holdCreate> = destructor.NOOP;
     return {
       endpoint,
       payload: payload(dispatchKey),
       apply: () => {
-        // The batch applies again when it commits. Only the first apply holds.
-        if (applied) return destructor.NOOP;
-        applied = true;
         const unset = this.docs.set(docs);
         finish = this.holdCreate(
           docs.map(({ key }) => key),
           dispatchKey,
         );
         return () => {
-          applied = false;
           finish(null);
           unset();
         };
@@ -1603,25 +1598,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     resZ: z.ZodType<{ actions: Action[] }>,
   ): Required<batch.Request<Required<DispatchPayload<Key, A>>>> {
     const entry = this.createPending(id.create(), [...actions]);
-    let applied = false;
     return {
       endpoint,
       payload: { key, dispatchKey: entry.dispatchKey, actions },
       apply: () => {
-        // The batch applies again when it commits, after the echo may have settled.
-        // Only the first apply tracks, so a doc cached mid-batch never waits on an
-        // echo that already passed.
-        if (applied) return destructor.NOOP;
-        applied = true;
         const current = this.docs.get(key);
         if (current == null) return destructor.NOOP;
         entry.epoch = this.epoch;
         entry.misses = this.misses;
         this.track(key, current, entry, this.params.reduce(current, actions).next);
-        return () => {
-          applied = false;
-          this.discard(key, [entry.dispatchKey]);
-        };
+        return () => this.discard(key, [entry.dispatchKey]);
       },
       applyResponse: (res) => {
         const added = zod.parse(resZ, res, { label: "dispatch response" }).actions;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -209,15 +209,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    */
   async create(params: CreateParams): Promise<Group> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const {
-      groups: [group],
-    } = await query.optimistic({
+    return await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
-        await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),
+        await this.store.track(async (since) => {
+          const {
+            groups: [group],
+          } = await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ);
+          this.store.set(group, { since });
+          return group;
+        }),
     });
-    this.store.set(group);
-    return group;
   }
 
   async rename(key: Key, name: string): Promise<void> {

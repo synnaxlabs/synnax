@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,8 +74,8 @@ export class Client {
   /**
    * Runs the requests in order in one transaction. The first failure fails the whole
    * batch, and nothing commits. The cache writes of the requests apply before the batch
-   * runs, apply again when it commits, and roll back when it fails. Then each request
-   * writes its response to the cache.
+   * runs, and roll back when it fails. When it commits, each request writes its response
+   * to the cache.
    * @returns one response per request, in order.
    * @throws {ValidationError} if a request targets an endpoint the batch does not
    * accept, or if a request is invalid.
@@ -110,7 +110,6 @@ export class Client {
         failure ??= e;
       }
     };
-    for (const { apply } of requests) attempt(() => apply?.());
     for (const [i, { applyResponse }] of requests.entries())
       attempt(() => applyResponse?.(res.responses[i]));
     if (failure != null) throw errors.fromUnknown(failure);

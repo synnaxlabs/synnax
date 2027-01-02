@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 import { framer } from "@/framer";
 import { label } from "@/label";
 import { ranger } from "@/ranger";
-import { createStreamedCache, testCoreAddress } from "@/testutil";
+import { createStreamedCache, expectLive, testCoreAddress } from "@/testutil";
 
 const createStreamedClient = async (send: Mock) => {
   const { cache, push } = createStreamedCache();
@@ -41,7 +41,10 @@ describe("ranger.Client", () => {
   describe("configuration", () => {
     const configuration: ranger.Configuration = {
       time: TimeStamp.seconds(3),
-      commits: [{ hash: "3b4f".repeat(10), path: "global" }],
+      commits: [
+        { hash: "3b4f".repeat(10), path: "global", modified: false },
+        { project: uuid.create(), hash: "22a4".repeat(10), path: "projects/stand_3" },
+      ],
     };
     const createPayload = (): ranger.Payload =>
       ranger.payloadZ.parse({
@@ -56,11 +59,15 @@ describe("ranger.Client", () => {
       const warnings: ranger.AttachWarning[] = [
         { type: "no_commit", project },
         { type: "commit_missing", hash: "3b4f".repeat(10), reason: "Try again later." },
+        { type: "modified", project },
+        { type: "not_compared", reason: "Attach the configuration again." },
+        { type: "changed_since_deploy", project, tasks: [uuid.create()] },
       ];
       const send = vi
         .fn()
         .mockResolvedValueOnce({ ranges: [range] })
-        .mockResolvedValueOnce({ range: { ...range, configuration }, warnings });
+        .mockResolvedValueOnce({ range: { ...range, configuration }, warnings })
+        .mockResolvedValue({ ranges: [{ ...range, configuration }] });
       const { ranges } = await createStreamedClient(send);
       const retrieved = await ranges.retrieve(range.key);
       expect(retrieved.configuration).toBeUndefined();
@@ -165,6 +172,36 @@ describe("ranger.Client", () => {
       );
       expect(send).not.toHaveBeenCalled();
     });
+
+    it("should keep a configuration that another client attaches before the answer", async () => {
+      const range = createPayload();
+      const theirs = { ...configuration, time: TimeStamp.seconds(4) };
+      const send = vi.fn().mockResolvedValue({ ranges: [range], seq: 1 });
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve(range.key);
+      const watch = ranges.watch(range.key);
+      const cached = () => expectLive(watch.getCached()).configuration;
+      send.mockImplementation(async (target: string) => {
+        if (target === "/range/retrieve")
+          return { ranges: [{ ...range, configuration: theirs }], seq: 2 };
+        await push(
+          new framer.Frame({
+            [ranger.ACTION_CHANNEL_NAME]: new Series([
+              {
+                key: range.key,
+                dispatchKey: "remote",
+                seq: 2,
+                actions: [ranger.configurationAttached({})],
+              },
+            ]),
+          }),
+        );
+        await expect.poll(cached).toEqual(theirs);
+        return { range: { ...range, configuration }, warnings: [] };
+      });
+      await ranges.attachConfiguration(range.key);
+      await expect.poll(cached).toEqual(theirs);
+    });
   });
 
   describe("metadata", () => {
@@ -186,6 +223,41 @@ describe("ranger.Client", () => {
       land({ pairs: [pair] });
       expect(await retrieved).toEqual([changed]);
     });
+
+    it.each(["create", "set"] as const)(
+      "should keep a pair that another client sets before a %s returns",
+      async (method) => {
+        const range = uuid.create();
+        const pair: ranger.metadata.Pair = { range, key: "operator", value: "theirs" };
+        const send = vi.fn();
+        const { ranges, push } = await createStreamedClient(send);
+        send.mockImplementation(async (target: string) => {
+          if (target === "/range/retrieve")
+            return {
+              ranges: [
+                ranger.payloadZ.parse({
+                  key: range,
+                  name: "Hot fire",
+                  timeRange: { start: TimeStamp.seconds(1), end: TimeStamp.seconds(5) },
+                }),
+              ],
+            };
+          if (target === "/range/metadata/retrieve")
+            return { pairs: [{ ...pair, value: "old" }] };
+          for (const value of ["ours", "theirs"])
+            await push(
+              new framer.Frame({
+                [ranger.metadata.SET_CHANNEL_NAME]: new Series([{ ...pair, value }]),
+              }),
+            );
+          return {};
+        });
+        const rng = await ranges.retrieve(range);
+        await ranges.metadata.retrieve(range);
+        await rng.metadata[method]("operator", "ours");
+        expect(ranges.metadata.watch(range).getCached()).toEqual([pair]);
+      },
+    );
 
     it("should read a pair that was deleted and then set again", async () => {
       const pair: ranger.metadata.Pair = {

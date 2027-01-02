@@ -263,18 +263,21 @@ export class Client extends query.Retriever<
    * bundle kind, if two member names collide, or if a member is not a symbol.
    */
   async importGroup(data: UploadBody): Promise<group.Group> {
-    const res = await sizeChecked(
-      async () =>
-        await this.cfg.file.upload(
-          "/schematic/symbol/group/import",
-          data,
-          { encoding: "ZIP" },
-          importGroupResZ,
-        ),
-      "file",
-    );
-    this.cfg.groupStore.set(res.group);
-    return res.group;
+    const { groupStore } = this.cfg;
+    return await groupStore.track(async (since) => {
+      const { group } = await sizeChecked(
+        async () =>
+          await this.cfg.file.upload(
+            "/schematic/symbol/group/import",
+            data,
+            { encoding: "ZIP" },
+            importGroupResZ,
+          ),
+        "file",
+      );
+      groupStore.set(group, { since });
+      return group;
+    });
   }
 
   /**

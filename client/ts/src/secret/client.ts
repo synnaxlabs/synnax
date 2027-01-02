@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -211,14 +211,17 @@ export class Client extends query.Retriever<
     const res = await query.optimistic({
       rollbacks: [this.uses.created(created)],
       commit: async () =>
-        await this.cfg.unary.send(
-          "/secret/create",
-          { secrets: keyed, renameIfTaken: opts.renameIfTaken },
-          createReqZ,
-          createResZ,
-        ),
+        await this.store.track(async (since) => {
+          const res = await this.cfg.unary.send(
+            "/secret/create",
+            { secrets: keyed, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          );
+          this.store.set(res.secrets, { since });
+          return res;
+        }),
     });
-    this.store.set(res.secrets);
     return isMany ? res.secrets : res.secrets[0];
   }
 
