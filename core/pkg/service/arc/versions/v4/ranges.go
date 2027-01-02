@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -61,6 +61,7 @@ func castRanges(ctx context.Context, src string) string {
 	if diag != nil {
 		return src
 	}
+	cfg.UnitlessProducts = true
 	// A stored program can name channels and modules no root here resolves, so only
 	// the arguments that resolved are typed.
 	program, diag := text.Analyze(
