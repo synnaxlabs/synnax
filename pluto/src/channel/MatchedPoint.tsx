@@ -30,6 +30,15 @@ const wordsOf = (term: string): string[] =>
 const has = (text: string, word: string): boolean =>
   search.matches(text, word, { typos: false });
 
+const lettersOf = (text: string): string => text.replace(/[^a-z]/gi, "").toLowerCase();
+
+/**
+ * @returns true if word, which address does not hold, can be another name of it, as
+ * EIO0 is for DIO8. AIN9 is no name of AIN7.
+ */
+const canName = (word: string, address: string): boolean =>
+  /[a-z]+\d/i.test(word) && lettersOf(word) !== lettersOf(address);
+
 /**
  * @returns the point that the most words of term name, or undefined when the term found
  * the channel by its names.
@@ -46,8 +55,7 @@ const findClosest = (
     // The Core finds no channel by its device alone.
     if (words.every((word) => has(device, word))) continue;
     const rest = words.filter((word) => !has(`${device} ${address}`, word));
-    // A word that nothing here holds can be another name of the port, such as EIO0.
-    if (rest.some((word) => has(names, word))) continue;
+    if (rest.some((word) => has(names, word) || !canName(word, address))) continue;
     const count = words.length - rest.length;
     if (count <= most) continue;
     closest = { device, address };

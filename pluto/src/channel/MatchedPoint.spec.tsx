@@ -85,6 +85,29 @@ describe("Channel.MatchedPoint", () => {
     );
   });
 
+  it("should show its children for a channel that matches a part of the term by its name", async () => {
+    const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
+    const { container } = render(
+      <>
+        <Channel.MatchedPoint channel={channel} term={`${device.name} ain9`}>
+          {FOLDER}
+        </Channel.MatchedPoint>
+        {", "}
+        <Channel.MatchedPoint channel={channel} term={`${device.name} valve`}>
+          {FOLDER}
+        </Channel.MatchedPoint>
+        {", "}
+        <Channel.MatchedPoint channel={channel} term={`${device.name} ain2`}>
+          {FOLDER}
+        </Channel.MatchedPoint>
+      </>,
+      { wrapper: await createAsyncSynnaxWrapper({ client }) },
+    );
+    await waitFor(() =>
+      expect(container.textContent).toBe(`${FOLDER}, ${FOLDER}, ${device.name} AIN2`),
+    );
+  });
+
   it.each([
     ["the term matches the name", (name: string) => name],
     ["there is no term", () => undefined],
