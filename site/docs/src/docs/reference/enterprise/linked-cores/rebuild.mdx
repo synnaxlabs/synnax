@@ -214,7 +214,7 @@ await client.replication.readBack(central.key);
 
 The newest samples come first. Engine can record new ones meanwhile, and the read-back
 goes on after a restart or a lost connection. To bring back only some of the samples,
-give a time range as the second argument. To end it, call `stop_read_back`
+give a time range (`time_range`, `timeRange`). To end it, call `stop_read_back`
 (`stopReadBack`).
 
 The status with the name of the link says **Reading samples back**, then **Read samples
@@ -224,15 +224,42 @@ These do not come back:
 
 - **Samples that were not copied** -> what Engine recorded after the connection was
   lost, and channels that no policy covered.
-- **Averages and extremes** -> they are not the samples of Engine, so they stay on
-  Central.
+- **Copies that do not hold every sample** -> those of a policy that copies fewer
+  samples. They stay on Central, where you can read them.
 - **What is newer than the backup** -> a channel or a range made after it is only on
   Central. You can still read it there.
 
-With a policy that copies the first sample of each group, only these samples come back.
-A retention rule on Engine deletes old samples again, so change the rule first if you
-want to keep them. During a read-back, a delete of samples on Engine can fail for up to
-2 minutes. Try it again.
+When no Core has every sample of a channel, bring back what the copies have. Engine then
+takes it for its own samples:
+
+<Client.Tabs unavailable={{ console: "Use Python or TypeScript." }}>
+
+<Fragment slot="python">
+
+```python
+client.replication.read_back(central.key, incomplete=True)
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+await client.replication.readBack(central.key, { incomplete: true });
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+If another Core has every sample, read them back from there first. What came back first
+stays, and fuller samples of the same time do not replace it.
+
+To make room on Engine after a read-back, use a retention rule, and do not delete the
+samples by hand: a delete that you make also reaches the copies on Central. A rule that
+was there before deletes old samples again, so change it first if you want to keep them.
+During a read-back, a delete of samples on Engine can fail for up to 2 minutes. Try it
+again.
 
 <Divider.Divider x />
 
@@ -268,14 +295,14 @@ Give that user the role Owner on the other Core.
 <Problem.Item message="Some samples are not back">
 <Problem.Cause>
 
-The status names the channels and why: the copies hold or held averages or extremes, or
-this Core could not read or store them.
+The status names the channels and why: their copies do not hold every sample, or this
+Core could not read or store them.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read averages and extremes on the other Core. For the other reasons, repair what the
-status names. This Core tries again by itself.
+For copies that do not hold every sample, read back with `incomplete`. For the other
+reasons, repair what the status names. This Core tries again by itself.
 
 </Problem.Fix>
 </Problem.Item>

@@ -162,8 +162,9 @@ await client.replication.setDestination({
 
 ## Copy fewer samples
 
-On a slow line, or to save disk space on Central, copy one value for each group of
-samples. This policy copies the average of each 10 samples of one channel:
+On a slow line, or to save disk space on Central, set the most samples a second that a
+policy copies. Engine keeps every sample. This policy copies one average a second of one
+channel:
 
 <Client.Tabs unavailable={{ console: "See \"Copy from the Console\"." }}>
 
@@ -175,7 +176,7 @@ from synnax import replication
 client.replication.rules.create(
     to=central,
     target=client.channels.retrieve("chamber_pressure"),
-    samples=replication.ReducedSamples(every=10, aggregation="average"),
+    samples=replication.ReducedSamples(rate=1, aggregation="average"),
 )
 ```
 
@@ -188,7 +189,7 @@ const pressure = await client.channels.retrieve("chamber_pressure");
 await client.replication.rules.create({
   link: central.key,
   target: channel.resourceID(pressure.key),
-  samples: { type: "reduced", every: 10, aggregation: "average" },
+  samples: { type: "reduced", rate: 1, aggregation: "average" },
 });
 ```
 
@@ -196,18 +197,25 @@ await client.replication.rules.create({
 
 </Client.Tabs>
 
-- **`decimate`** -> the first sample of each group.
-- **`average`** -> the average, at the time of the first sample. It is rounded down for
-  a channel of whole numbers, and it is NaN when one sample is NaN.
-- **`min_max`** -> the smallest and the largest sample. `every` must be an even number
-  above 2.
+The rate divides time into slots of equal length, the same ones for every channel. A
+rate of 0.1 gives one value for each 10 seconds. A channel that is slower than the rate
+is copied as it is.
 
-Averages and extremes show some seconds late, and the last one comes about a minute
-after the channel stops. A channel with no average, such as one of text, gives the first
-sample of each group.
+- **`decimate`** -> the first sample of each slot. It shows live on Central.
+- **`average`** -> the average of the slot, at the time of its first sample. It is
+  rounded toward zero for a channel of whole numbers, and it is NaN when one sample is
+  NaN.
+- **`min_max`** -> the smallest and the largest sample. They count as two samples, so a
+  slot is twice as long.
 
-A new setting holds from the group that is open now. What Central has already stays as
-it is.
+An average or a pair of extremes shows once its slot has ended, or once the channel is
+quiet for a while. A channel with no average, such as one of text, gives the first
+sample of each slot.
+
+A new setting holds for new samples. What Central has already stays as it is, until you
+copy everything again. Until then, older samples that reach Engine late are added there
+as they are, and the value of the slot in which you made the change can count only a
+part of its samples.
 
 <Divider.Divider x />
 
@@ -255,6 +263,8 @@ wait until Central has them. Then delete the samples on Engine.
   the call that sets `from`.
 - **A retention rule deletes samples on Engine** -> Central keeps them. The rule waits
   for samples that are not copied yet, except when the disk is full.
+- **Engine lost samples before Central got their average** -> Central keeps the value
+  that it has. An average can still count samples that you deleted on Engine.
 - **You delete a channel on Engine** -> Central keeps the copy.
 - **You delete samples or ranges on Central** -> they stay deleted there, and Engine
   loses nothing.
