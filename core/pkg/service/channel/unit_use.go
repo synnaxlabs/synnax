@@ -11,9 +11,9 @@ package channel
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
@@ -102,22 +102,15 @@ func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {
 	return gives, takes, gives != "" && takes != "" && !unit.Converts(gives, takes)
 }
 
-// FirstUnits returns the entries of labels that give a channel its first unit.
-func FirstUnits(labels map[Key]UnitChange) map[Key]UnitChange {
-	first := maps.Clone(labels)
-	maps.DeleteFunc(first, func(_ Key, l UnitChange) bool {
-		return l.Old != "" || l.New == ""
-	})
-	return first
-}
-
-// IgnoreUnits returns uses with ignoredUnit for each channel of used that is in first
-// and that uses do not name.
-func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitChange) []UnitUse {
-	for _, k := range used {
-		if _, ok := first[k]; ok {
-			uses = pinUnit(uses, k, ignoredUnit)
-		}
+// UsesAfter returns uses as a program that has them, and that reads and writes the
+// channels of used, needs them after changes.
+func UsesAfter(
+	changes map[Key]UnitChange,
+	uses []UnitUse,
+	used []Key,
+) []UnitUse {
+	for _, key := range lo.Uniq(used) {
+		uses = changes[key].Uses(uses, key)
 	}
 	return uses
 }

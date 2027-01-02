@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"uuid"
 
@@ -123,14 +124,14 @@ var _ = Describe("Heal", func() {
 		// displays retarget in a heal, and bindings keep the deleted key.
 		displays *gorp.Table[string, *healHolder]
 		bindings *gorp.Table[string, *bindingHolder]
-		// onLabels is the UnitsLabeled hook of svc.
+		// onLabels gets the labels that the UnitsChanged hook of svc gets.
 		onLabels func(
 			context.Context,
 			gorp.Tx,
 			map[channel.Key]channel.UnitChange,
 			func(gorp.Target) bool,
 		) error
-		// moved is what the UnitMoved hook of svc got.
+		// moved is the moves that the UnitsChanged hook of svc got.
 		moved []channel.UnitChange
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -142,27 +143,24 @@ var _ = Describe("Heal", func() {
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		onLabels = nil
-		cfg.UnitsLabeled = func(
+		moved = nil
+		cfg.UnitsChanged = func(
 			ctx context.Context,
 			tx gorp.Tx,
-			labels map[channel.Key]channel.UnitChange,
+			changes map[channel.Key]channel.UnitChange,
 			keep func(gorp.Target) bool,
 		) error {
-			if onLabels == nil {
+			labels := maps.Clone(changes)
+			for key, change := range changes {
+				if change.Moved {
+					moved = append(moved, change)
+					delete(labels, key)
+				}
+			}
+			if onLabels == nil || len(labels) == 0 {
 				return nil
 			}
 			return onLabels(ctx, tx, labels, keep)
-		}
-		moved = nil
-		cfg.UnitMoved = func(
-			_ context.Context,
-			_ gorp.Tx,
-			_ channel.Key,
-			move channel.UnitChange,
-			_ func(gorp.Target) bool,
-		) error {
-			moved = append(moved, move)
-			return nil
 		}
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		displays = openDisplays(ctx, db)

@@ -25,21 +25,27 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// AdoptUnits makes each calculation that uses a channel of labels which gets its first
-// unit ignore that unit when the unit would change its results. The expression has
-// numbers from before the unit, such as 50psi beside a channel in bar, and the first
-// unit of an output says what its samples are already in. A calculation that ignores
-// units also stops when a new label leaves its results the same without that. One that
-// keep accepts does not change, and nil keep accepts none.
-func (s *Service) AdoptUnits(
+// ChangeUnits makes each calculation give the same results through changes of the units
+// of channels. One that uses a channel which gets its first unit ignores that unit when
+// the unit would change its results: the expression has numbers from before the unit,
+// such as 50psi beside a channel in bar, and the first unit of an output says what its
+// samples are already in. A calculation that ignores units also stops when a new label
+// leaves its results the same without that. One that names no unit for a channel keeps
+// the unit that a move leaves, and each reader of its output converts. ChangeUnits
+// returns an error wrapping validate.ErrValidation when a calculation writes a channel
+// in a unit that does not convert to the new one, or writes whole numbers, which the
+// new unit makes fractions. A calculation that keep accepts does not change, and nil
+// keep accepts none.
+func (s *Service) ChangeUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	labels map[channel.Key]channel.UnitChange,
+	changes map[channel.Key]channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 ) error {
-	first := channel.FirstUnits(labels)
-	keys := slices.Collect(maps.Keys(labels))
-	var calcs []Calculation
+	var (
+		calcs []Calculation
+		keys  = slices.Collect(maps.Keys(changes))
+	)
 	if err := s.NewRetrieve().
 		Where(Or(MatchReads(keys...), MatchOutputs(keys...))).
 		Entries(&calcs).
@@ -52,65 +58,9 @@ func (s *Service) AdoptUnits(
 			keep(gorp.NewTarget(string(resource.TypeCalculation), c.Key)) {
 			continue
 		}
-		stored := c.Units
-		c.Units = channel.IgnoreUnits(stored, channelsOf(c), first)
-		if len(c.Units) == 0 {
-			continue
-		}
-		output, err := s.output(ctx, tx, c)
+		units, err := w.unitsAfter(ctx, c, changes)
 		if err != nil {
 			return err
-		}
-		units, err := w.settleUnits(ctx, output, c)
-		if err != nil {
-			return err
-		}
-		if slices.Equal(units, stored) {
-			continue
-		}
-		if err := w.setUnits(ctx, c.Key, units); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// KeepUnits makes each calculation that uses the channel with key, and that names no
-// unit for it, keep the unit that move leaves. So a calculation that reads the channel
-// gives the same results, and one that writes it gives the same numbers in the old
-// unit, which each reader converts. It returns an error wrapping validate.ErrValidation
-// when a calculation writes the channel in a unit that does not convert to the new one,
-// or writes whole numbers, which the new unit makes fractions. A calculation that keep
-// accepts does not change, and nil keep accepts none.
-func (s *Service) KeepUnits(
-	ctx context.Context,
-	tx gorp.Tx,
-	key channel.Key,
-	move channel.UnitChange,
-	keep func(holder gorp.Target) bool,
-) error {
-	var calcs []Calculation
-	if err := s.NewRetrieve().
-		Where(Or(MatchReads(key), MatchOutputs(key))).
-		Entries(&calcs).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	w := s.NewWriter(tx)
-	for _, c := range calcs {
-		if keep != nil &&
-			keep(gorp.NewTarget(string(resource.TypeCalculation), c.Key)) {
-			continue
-		}
-		units := move.Uses(c.Units, key)
-		if c.Output == key {
-			output, err := s.output(ctx, tx, c)
-			if err != nil {
-				return err
-			}
-			if err = checkOutput(output, units); err != nil {
-				return validate.PathedError(err, "unit")
-			}
 		}
 		if slices.Equal(units, c.Units) {
 			continue
@@ -120,6 +70,37 @@ func (s *Service) KeepUnits(
 		}
 	}
 	return nil
+}
+
+// unitsAfter returns the units that c needs after changes, as ChangeUnits does.
+func (w Writer) unitsAfter(
+	ctx context.Context,
+	c Calculation,
+	changes map[channel.Key]channel.UnitChange,
+) ([]channel.UnitUse, error) {
+	used := channelsOf(c)
+	c.Units = channel.UsesAfter(changes, c.Units, used)
+	moved := changes[c.Output].Moved
+	labeled := slices.ContainsFunc(used, func(key channel.Key) bool {
+		change, ok := changes[key]
+		return ok && !change.Moved
+	})
+	if !moved && (!labeled || len(c.Units) == 0) {
+		return c.Units, nil
+	}
+	output, err := w.svc.output(ctx, w.tx, c)
+	if err != nil {
+		return nil, err
+	}
+	if moved {
+		if err = checkOutput(output, c.Units); err != nil {
+			return nil, validate.PathedError(err, "unit")
+		}
+	}
+	if !labeled {
+		return c.Units, nil
+	}
+	return w.settleUnits(ctx, output, c)
 }
 
 // checkOutput returns an error wrapping validate.ErrValidation when output, a channel
@@ -244,7 +225,7 @@ func retypes(c Calculation, changes channel.Changes) bool {
 // Retype returned. For a corrected unit, those are the calculations that read or write
 // the channel and do something else with the new text. For another unit of the new
 // samples, or another data type, it returns the calculations that cannot take the
-// channel as they did, and the one for which KeepUnits refuses the change. The others
+// channel as they did, and the one for which ChangeUnits refuses the change. The others
 // convert those samples, or keep the unit that they had. It only counts the ones that
 // Denied refuses with allowed. It compiles calculations, so snap must not be an open
 // snapshot, which blocks every write.
@@ -309,7 +290,7 @@ func (s *Service) channelChanges(
 			continue
 		}
 		corrected = corrected || ch.Corrects()
-		// KeepUnits refuses only a move.
+		// ChangeUnits refuses only a move.
 		if !ch.Moves() {
 			found = append(found, ch.WriteChanges(c.Units)...)
 		} else if err := checkOutput(ch.Next, changes.Uses(c.Units)); err != nil {

@@ -46,21 +46,24 @@ const (
 	moduleChange = "the module converts other numbers, or exports one in another unit"
 )
 
-// AdoptUnits makes each Arc that uses a channel of labels which gets its first unit
-// ignore that unit. The Arc has numbers from before the unit, so a unit in its text,
-// such as 50psi beside a channel in bar, would change what it does. An Arc that keep
-// accepts does not change, and nil keep accepts none.
-func (s *Service) AdoptUnits(
+// ChangeUnits makes each number in the Arcs mean what it did through changes of the
+// units of channels. An Arc that uses a channel which gets its first unit ignores that
+// unit: a unit in its text, such as 50psi beside a channel in bar, would change what it
+// does. One that names no unit for a channel keeps the unit that a move leaves. An Arc
+// that keep accepts does not change, and nil keep accepts none.
+func (s *Service) ChangeUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	labels map[channel.Key]channel.UnitChange,
+	changes map[channel.Key]channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 ) error {
-	first := channel.FirstUnits(labels)
-	if len(first) == 0 {
+	changes = lo.PickBy(changes, func(_ channel.Key, c channel.UnitChange) bool {
+		return c.Moved || c.First()
+	})
+	if len(changes) == 0 {
 		return nil
 	}
-	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(first))...)
+	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(changes))...)
 	if err != nil {
 		return err
 	}
@@ -70,35 +73,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(b.Units, u.channels, first)
-		if err := w.storeUnits(ctx, b, units); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// KeepUnits makes each Arc that uses the channel with key, and that names no unit for
-// it, keep the unit that move leaves. So each number in the Arc still means what it
-// did. An Arc that keep accepts does not change, and nil keep accepts none.
-func (s *Service) KeepUnits(
-	ctx context.Context,
-	tx gorp.Tx,
-	key channel.Key,
-	move channel.UnitChange,
-	keep func(holder gorp.Target) bool,
-) error {
-	users, err := s.unitUsers(ctx, tx, key)
-	if err != nil {
-		return err
-	}
-	w := s.NewWriter(tx)
-	for _, u := range users {
-		b := u.arc.Base()
-		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
-			continue
-		}
-		units := move.Uses(b.Units, key)
+		units := channel.UsesAfter(changes, b.Units, u.channels)
 		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}

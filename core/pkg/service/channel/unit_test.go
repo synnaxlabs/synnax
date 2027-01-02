@@ -614,10 +614,10 @@ var _ = Describe("Unit", func() {
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			svc = openService(ctx, node, channel.ServiceConfig{
-				UnitsLabeled: func(
+				UnitsChanged: func(
 					ctx context.Context,
 					tx gorp.Tx,
-					given labels,
+					given map[channel.Key]channel.UnitChange,
 					keep func(holder gorp.Target) bool,
 				) error {
 					Expect(keep).To(BeNil())
@@ -626,27 +626,19 @@ var _ = Describe("Unit", func() {
 					if err != nil {
 						return err
 					}
-					// The hook sees the label in the transaction that sets it.
-					for key, label := range given {
-						Expect(stored[key]).To(Equal(label.New))
+					named := make(labels)
+					for key, change := range given {
+						// The hook sees the change in the transaction that makes it.
+						Expect(stored[key]).To(Equal(change.New))
+						if change.Moved {
+							moved = append(moved, change)
+						} else {
+							named[key] = change
+						}
 					}
-					seen = append(seen, given)
-					return hookErr
-				},
-				UnitMoved: func(
-					ctx context.Context,
-					tx gorp.Tx,
-					key channel.Key,
-					move channel.UnitChange,
-					_ func(gorp.Target) bool,
-				) error {
-					stored, err := beside(ctx, tx, key)
-					if err != nil {
-						return err
+					if len(named) > 0 {
+						seen = append(seen, named)
 					}
-					// The hook sees the change in the transaction that makes it.
-					Expect(stored[key]).To(Equal(move.New))
-					moved = append(moved, move)
 					return hookErr
 				},
 			})

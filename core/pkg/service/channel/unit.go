@@ -66,16 +66,19 @@ type UnitChange struct {
 	Healed map[UnitKey]UnitKey
 }
 
+// First returns whether c gives a channel its first unit.
+func (c UnitChange) First() bool { return !c.Moved && c.Old == "" && c.New != "" }
+
 // Uses returns uses as a program that has them needs them after c, a change of the unit
 // of the channel with key. A program that names no unit for the channel ignores its
 // first one, and keeps the one that a move leaves. After a heal, one that names a unit
 // names the same one of the other channel, or ignores units when nobody knows the unit
 // of that channel.
 func (c UnitChange) Uses(uses []UnitUse, key Key) []UnitUse {
+	if c.First() {
+		return pinUnit(uses, key, ignoredUnit)
+	}
 	if !c.Moved {
-		if c.Old == "" && c.New != "" {
-			return pinUnit(uses, key, ignoredUnit)
-		}
 		return uses
 	}
 	at := slices.IndexFunc(uses, func(u UnitUse) bool { return u.Channel == key })
@@ -148,7 +151,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	labels := make(map[Key]UnitChange)
+	changes := make(map[Key]UnitChange)
 	for _, c := range channels {
 		text, err := ParseUnit(units[c.Key()])
 		if err != nil {
@@ -162,10 +165,10 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 			return validate.PathedError(err, c.Key().String())
 		}
 		if label, ok := labelChange(c, next); ok {
-			labels[c.Key()] = label
+			changes[c.Key()] = label
 		}
 	}
-	return w.unitsLabeled(ctx, labels, nil)
+	return w.unitsChanged(ctx, changes, nil)
 }
 
 // storeUnit gives c, a stored channel, a new entry of Channel.Units for text, and
@@ -216,20 +219,14 @@ func unitMoveOf(prev, next Channel) (UnitChange, bool) {
 	return move, true
 }
 
-// unitsChanged runs the hooks of the Service for a change of the units of a channel
-// from prev to next.
-func (w Writer) unitsChanged(ctx context.Context, prev, next Channel) error {
+// unitChangeOf returns the change of the unit of the numbers beside a channel when one
+// edit of its units changes it from prev to next, and false for none. One edit never
+// both labels and moves it.
+func unitChangeOf(prev, next Channel) (UnitChange, bool) {
 	if label, ok := labelChange(prev, next); ok {
-		labels := map[Key]UnitChange{next.Key(): label}
-		if err := w.unitsLabeled(ctx, labels, nil); err != nil {
-			return err
-		}
+		return label, true
 	}
-	move, ok := unitMoveOf(prev, next)
-	if !ok || w.svc.cfg.UnitMoved == nil {
-		return nil
-	}
-	return w.svc.cfg.UnitMoved(ctx, w.tx, next.Key(), move, nil)
+	return unitMoveOf(prev, next)
 }
 
 // healUnits keeps the numbers beside each deleted channel of moves as they are when its
@@ -247,26 +244,20 @@ func (w Writer) healUnits(
 		return err
 	}
 	live := lo.KeyBy(channels, Channel.Key)
-	labels := make(map[Key]UnitChange, len(taken))
+	changes := make(map[Key]UnitChange, len(taken))
 	for _, t := range taken {
 		dead, next := Channel{Unit: t.Unit, Units: t.Units}, live[moves[t.Key]]
 		if unitText(dead) == "" {
 			if text := unitText(next); text != "" {
-				labels[t.Key] = UnitChange{New: text}
+				changes[t.Key] = UnitChange{New: text}
 			}
 			continue
 		}
-		move, err := w.healedUnits(ctx, dead, next)
-		if err != nil {
+		if changes[t.Key], err = w.healedUnits(ctx, dead, next); err != nil {
 			return err
 		}
-		if f := w.svc.cfg.UnitMoved; f != nil {
-			if err = f(ctx, w.tx, t.Key, move, keep); err != nil {
-				return err
-			}
-		}
 	}
-	return w.unitsLabeled(ctx, labels, keep)
+	return w.unitsChanged(ctx, changes, keep)
 }
 
 // healedUnits returns the move of the numbers beside dead to next. It gives next an
@@ -300,15 +291,15 @@ func (w Writer) healedUnits(
 	return move, nil
 }
 
-// unitsLabeled runs the UnitsLabeled hook of the Service for the channels of labels,
+// unitsChanged runs the UnitsChanged hook of the Service for the channels of changes,
 // except for the holders that keep accepts.
-func (w Writer) unitsLabeled(
+func (w Writer) unitsChanged(
 	ctx context.Context,
-	labels map[Key]UnitChange,
+	changes map[Key]UnitChange,
 	keep func(holder gorp.Target) bool,
 ) error {
-	if f := w.svc.cfg.UnitsLabeled; f != nil && len(labels) > 0 {
-		return f(ctx, w.tx, labels, keep)
+	if f := w.svc.cfg.UnitsChanged; f != nil && len(changes) > 0 {
+		return f(ctx, w.tx, changes, keep)
 	}
 	return nil
 }

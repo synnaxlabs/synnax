@@ -108,7 +108,7 @@ var _ = Describe("Units", func() {
 	) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, labels, keep)
+			return svc.ChangeUnits(ctx, tx, labels, keep)
 		})).To(Succeed())
 	}
 	retrieveChannel := func(ctx context.Context, name string) channel.Channel {
@@ -450,7 +450,7 @@ var _ = Describe("Units", func() {
 			}
 			const imported = "import au_names\n\nau_names.limit > "
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.AdoptUnits(ctx, tx, first(ch), nil)
+				return svc.ChangeUnits(ctx, tx, first(ch), nil)
 			})).To(Succeed())
 			Expect(wasm("au_importer_bar", imported+"50bar -> au_out")).
 				To(Equal(wasm("au_own_bar", "au_named > 50bar -> au_out")))
@@ -458,12 +458,16 @@ var _ = Describe("Units", func() {
 				To(Equal(wasm("au_own_psi", "au_named > 50psi -> au_out")))
 		})
 
-	Describe("KeepUnits", func() {
+	Describe("ChangeUnits for a move", func() {
 		keep := func(ctx context.Context, ch channel.Channel) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, ch.Key(), channel.UnitChange{
-					Moved: true, Old: ch.Units[channel.UnlabeledUnit], New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					ch.Key(): {
+						Moved: true,
+						Old:   ch.Units[channel.UnlabeledUnit],
+						New:   "kPa",
+					},
 				}, nil)
 			})).To(Succeed())
 		}
@@ -563,8 +567,8 @@ var _ = Describe("Units", func() {
 			)
 			used(ctx, key, bar.Key())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitChange{
-					Moved: true, Old: "bar", New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 				}, func(holder gorp.Target) bool {
 					return holder == gorp.NewTarget(string(resource.TypeArc), key)
 				})
@@ -598,7 +602,7 @@ var _ = Describe("Units", func() {
 		})
 	})
 
-	Describe("AdoptUnits", func() {
+	Describe("ChangeUnits for a first unit", func() {
 		var (
 			key arc.Key
 			ch  channel.Channel
@@ -630,7 +634,7 @@ var _ = Describe("Units", func() {
 		It("Should make an automation ignore the first unit of a channel it writes",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					Expect(svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					Expect(svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
 						out.Key(): {New: "psi"},
 					}, nil)).To(Succeed())
 					var a arc.Arc
@@ -737,8 +741,8 @@ var _ = Describe("Units", func() {
 				); err != nil {
 					return err
 				}
-				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitChange{
-					Moved: true, Old: "bar", New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 				}, nil)
 			})).To(Succeed())
 		}
@@ -751,7 +755,7 @@ var _ = Describe("Units", func() {
 				); err != nil {
 					return err
 				}
-				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
 					plain.Key(): {New: "psi"},
 				}, nil)
 			})).To(Succeed())
@@ -806,8 +810,8 @@ var _ = Describe("Units", func() {
 				if err := svc.NewWriter(tx).Create(ctx, &a); err != nil {
 					return err
 				}
-				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitChange{
-					Moved: true, Old: "bar", New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 				}, nil)
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
@@ -892,7 +896,7 @@ var _ = Describe("Units", func() {
 			edit(ctx, b, "export limit := au_first")
 			label(ctx, &other, "psi")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
 					plain.Key(): {New: "psi"}, other.Key(): {New: "psi"},
 				}, nil)
 			})).To(Succeed())
@@ -1010,8 +1014,8 @@ var _ = Describe("Units", func() {
 		It("Should leave the Arc when keep accepts it", func(ctx SpecContext) {
 			key := create(ctx, arc.TypeAutomation, "au_left", "au_bar > 50 -> au_out")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitChange{
-					Moved: true, Old: "bar", New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 				}, func(holder gorp.Target) bool { return holder == arcTarget(key) })
 			})).To(Succeed())
 			Expect(units(ctx, key)).To(BeEmpty())
@@ -1182,8 +1186,8 @@ var _ = Describe("Units", func() {
 			used(ctx, key, bar.Key())
 			move(ctx, bar, "kPa")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitChange{
-					Moved: true, Old: "bar", New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 				}, nil)
 			})).To(Succeed())
 			Expect(fileUnits(ctx, key)).
@@ -1574,7 +1578,7 @@ var _ = Describe("Units", func() {
 			}))
 			label(ctx, &ch, "bar")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return calculationSvc.AdoptUnits(ctx, tx, first(ch), nil)
+				return calculationSvc.ChangeUnits(ctx, tx, first(ch), nil)
 			})).To(Succeed())
 			// The fragment says that the document is the body of a function.
 			doc := document("block", output.ResourceID()) + "#eyJpc19ibG9jayI6dHJ1ZX0"
@@ -1792,8 +1796,8 @@ var _ = Describe("Units", func() {
 				used(ctx, key, ch.Key())
 				move(ctx, ch, "bar")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KeepUnits(ctx, tx, ch.Key(), channel.UnitChange{
-						Moved: true, Key: ch.Unit, Old: "psi", New: "bar",
+					return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+						ch.Key(): {Moved: true, Key: ch.Unit, Old: "psi", New: "bar"},
 					}, nil)
 				})).To(Succeed())
 				next := retrieveChannel(ctx, name)
@@ -2062,7 +2066,9 @@ var _ = Describe("Units", func() {
 			unitMove := channel.UnitChange{Moved: true, Old: "psi", New: "V"}
 			move(ctx, ch, "V")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, ch.Key(), unitMove, nil)
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					ch.Key(): unitMove,
+				}, nil)
 			})).To(Succeed())
 			volts := retrieveChannel(ctx, "mc_skipped")
 			Expect(affected(ctx, to(volts, "A"))).To(BeEmpty())

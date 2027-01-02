@@ -101,11 +101,9 @@ func (c Change) WriteChanges(uses []UnitUse) []ProgramChange {
 // uses returns uses as a program that has them needs them after c. A program from
 // before the first unit of the channel ignores it.
 func (c Change) uses(uses []UnitUse) []UnitUse {
-	if label, ok := labelChange(c.Prev, c.Next); ok && label.Old == "" {
-		return pinUnit(uses, c.Next.Key(), ignoredUnit)
-	}
+	label, _ := labelChange(c.Prev, c.Next)
 	move, _ := unitMoveOf(c.Prev, c.Next)
-	return move.Uses(uses, c.Next.Key())
+	return move.Uses(label.Uses(uses, c.Next.Key()), c.Next.Key())
 }
 
 // Changes are the changes of several channels, at most one for each.

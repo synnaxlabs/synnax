@@ -44,20 +44,36 @@ type UnitText struct {
 // UnitsConfig says where the documents of one type hold the units of channels.
 type UnitsConfig[K gorp.Key, E gorp.Entry[K], A any] struct {
 	// Type is the resource type of the documents.
+	//
+	// [REQUIRED]
 	Type resource.Type
 	// Channel holds the channels.
+	//
+	// [REQUIRED]
 	Channel *channel.Service
 	// Table holds the documents.
+	//
+	// [REQUIRED]
 	Table *gorp.Table[K, E]
 	// Actions sends the actions that change a document.
+	//
+	// [REQUIRED]
 	Actions *actions.State[K, A]
 	// Using returns a filter for the documents that use a channel of keys.
+	//
+	// [REQUIRED]
 	Using func(keys ...channel.Key) gorp.Filter[K, E]
 	// Texts returns the place of each unit in e.
+	//
+	// [REQUIRED]
 	Texts func(e E) []UnitText
 	// Set returns the action that puts text at a place.
+	//
+	// [REQUIRED]
 	Set func(at patch.Set, text string) A
 	// Reduce applies acts to e.
+	//
+	// [REQUIRED]
 	Reduce func(e E, acts ...A) error
 }
 
@@ -212,7 +228,7 @@ func (c UnitsConfig[K, E, A]) channelsOf(
 		keys = append(keys, t.Channels...)
 	}
 	err := c.Channel.NewRetrieve().
-		Where(channel.MatchKeys(lo.Uniq(keys)...)).
+		Where(channel.MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap)

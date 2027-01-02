@@ -277,28 +277,30 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
-	Describe("FirstUnits", func() {
-		It("Should return the labels with a new unit and no old one", func() {
-			labels := map[channel.Key]channel.UnitChange{
-				1: {New: "psi"}, 2: {Old: "psi", New: "bar"}, 3: {Old: "psi"},
-			}
-			Expect(channel.FirstUnits(labels)).
-				To(Equal(map[channel.Key]channel.UnitChange{1: {New: "psi"}}))
-			Expect(labels).To(HaveLen(3))
-		})
-	})
+	DescribeTable("First",
+		func(change channel.UnitChange, want bool) {
+			Expect(change.First()).To(Equal(want))
+		},
+		Entry("a label of a channel with no unit",
+			channel.UnitChange{New: "psi"}, true),
+		Entry("another label", channel.UnitChange{Old: "psi", New: "bar"}, false),
+		Entry("an empty label", channel.UnitChange{Old: "psi"}, false),
+		Entry("a move to a unit that nobody knows",
+			channel.UnitChange{Moved: true}, false),
+		Entry("a move", channel.UnitChange{Moved: true, Old: "psi", New: "bar"}, false),
+	)
 
-	Describe("IgnoreUnits", func() {
+	Describe("UsesAfter", func() {
 		first := map[channel.Key]channel.UnitChange{a: {New: "psi"}}
 
 		It("Should ignore the first unit of each channel in use once", func() {
-			Expect(channel.IgnoreUnits(nil, []channel.Key{a, b, a}, first)).
+			Expect(channel.UsesAfter(first, nil, []channel.Key{a, b, a})).
 				To(Equal([]channel.UnitUse{{Channel: a, Unit: ignored}}))
 		})
 
 		It("Should keep the other entries and not change uses", func() {
 			uses := []channel.UnitUse{{Channel: b, Unit: 1}}
-			Expect(channel.IgnoreUnits(uses, []channel.Key{a}, first)).
+			Expect(channel.UsesAfter(first, uses, []channel.Key{a})).
 				To(Equal([]channel.UnitUse{
 					{Channel: b, Unit: 1}, {Channel: a, Unit: ignored},
 				}))
@@ -307,7 +309,17 @@ var _ = Describe("Units of a program", func() {
 
 		It("Should keep the unit that the program names", func() {
 			uses := []channel.UnitUse{{Channel: a, Unit: 3}}
-			Expect(channel.IgnoreUnits(uses, []channel.Key{a}, first)).To(Equal(uses))
+			Expect(channel.UsesAfter(first, uses, []channel.Key{a})).To(Equal(uses))
+		})
+
+		It("Should change only the channels in use, and each one once", func() {
+			healed := map[channel.UnitKey]channel.UnitKey{1: 2, 2: 3}
+			changes := map[channel.Key]channel.UnitChange{
+				a: {Moved: true, Healed: healed}, b: {New: "psi"},
+			}
+			uses := []channel.UnitUse{{Channel: a, Unit: 1}}
+			Expect(channel.UsesAfter(changes, uses, []channel.Key{a, a})).
+				To(Equal([]channel.UnitUse{{Channel: a, Unit: 2}}))
 		})
 	})
 
