@@ -21,6 +21,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// dimTorque has an angle that only tells a torque from an energy and from a force times a
+// length.
+var dimTorque = Dimensions{Mass: 1, Length: 2, Time: -2, Angle: -1}
+
 // kindDimensions holds the dimensions of each kind of unit in the shared list.
 var kindDimensions = map[unit.Kind]Dimensions{
 	unit.KindPressure:              DimPressure,
@@ -31,30 +35,28 @@ var kindDimensions = map[unit.Kind]Dimensions{
 	unit.KindMassFlow:              {Mass: 1, Time: -1},
 	unit.KindVolumeFlow:            {Length: 3, Time: -1},
 	unit.KindForce:                 {Mass: 1, Length: 1, Time: -2},
-	// An angle of -1 tells a torque from an energy and from a force times a length, and
-	// makes a torque times an angular speed a power.
-	unit.KindTorque:          {Mass: 1, Length: 2, Time: -2, Angle: -1},
-	unit.KindMass:            DimMass,
-	unit.KindLength:          DimLength,
-	unit.KindArea:            {Length: 2},
-	unit.KindVolume:          {Length: 3},
-	unit.KindSpeed:           {Length: 1, Time: -1},
-	unit.KindAcceleration:    {Length: 1, Time: -2},
-	unit.KindAngle:           DimAngle,
-	unit.KindRotationalSpeed: {Angle: 1, Time: -1},
-	unit.KindTime:            DimTime,
-	unit.KindFrequency:       DimFrequency,
-	unit.KindVoltage:         DimVoltage,
-	unit.KindCurrent:         DimCurrent,
-	unit.KindResistance:      {Mass: 1, Length: 2, Time: -3, Current: -2},
-	unit.KindCharge:          {Current: 1, Time: 1},
-	unit.KindPower:           {Mass: 1, Length: 2, Time: -3},
-	unit.KindEnergy:          {Mass: 1, Length: 2, Time: -2},
-	unit.KindStrain:          DimNone,
-	unit.KindBridgeRatio:     DimNone,
-	unit.KindRatio:           DimNone,
-	unit.KindCount:           DimCount,
-	unit.KindAmountOfData:    DimData,
+	unit.KindTorque:                dimTorque,
+	unit.KindMass:                  DimMass,
+	unit.KindLength:                DimLength,
+	unit.KindArea:                  {Length: 2},
+	unit.KindVolume:                {Length: 3},
+	unit.KindSpeed:                 {Length: 1, Time: -1},
+	unit.KindAcceleration:          {Length: 1, Time: -2},
+	unit.KindAngle:                 DimAngle,
+	unit.KindRotationalSpeed:       {Angle: 1, Time: -1},
+	unit.KindTime:                  DimTime,
+	unit.KindFrequency:             DimFrequency,
+	unit.KindVoltage:               DimVoltage,
+	unit.KindCurrent:               DimCurrent,
+	unit.KindResistance:            {Mass: 1, Length: 2, Time: -3, Current: -2},
+	unit.KindCharge:                {Current: 1, Time: 1},
+	unit.KindPower:                 {Mass: 1, Length: 2, Time: -3},
+	unit.KindEnergy:                {Mass: 1, Length: 2, Time: -2},
+	unit.KindStrain:                DimNone,
+	unit.KindBridgeRatio:           DimNone,
+	unit.KindRatio:                 DimNone,
+	unit.KindCount:                 DimCount,
+	unit.KindAmountOfData:          DimData,
 }
 
 // own holds the units that the rest of Synnax refuses, because their names also mean
@@ -186,13 +188,18 @@ func sizedUnit(name string, d Dimensions, size float64) *Unit {
 	return &Unit{Dimensions: d, Scale: size, Name: name}
 }
 
-// sameDimensions reports whether a and b measure the same. An angle counts only between
-// units made of angle and time, so Hz and rpm differ, and torque times rpm is a power.
-func sameDimensions(a, b Dimensions) bool {
-	if a != (Dimensions{Angle: a.Angle, Time: a.Time}) {
-		a.Angle, b.Angle = 0, 0
+// sameDimensions reports whether a and b measure the same. Hz and rpm differ, and so do
+// mm and mm/rev, but torque times rpm is a power.
+func sameDimensions(a, b Dimensions) bool { return withoutTurns(a) == withoutTurns(b) }
+
+// withoutTurns returns d without an angle that is only a number: the mark of a torque,
+// and an angle above the line of a unit that holds more than angle and time.
+func withoutTurns(d Dimensions) Dimensions {
+	if d == dimTorque ||
+		d.Angle > 0 && d != (Dimensions{Angle: d.Angle, Time: d.Time}) {
+		d.Angle = 0
 	}
-	return a == b
+	return d
 }
 
 // factor is a unit raised to a power, such as s². Text that names no unit has a size of

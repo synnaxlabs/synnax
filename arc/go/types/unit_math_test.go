@@ -331,6 +331,13 @@ var _ = Describe("Unit math", func() {
 			}
 		})
 
+		It("Should take a power over each angular speed", func() {
+			for _, speed := range listed(unit.KindRotationalSpeed) {
+				Expect(types.UnitsIncompatible(quotient("W", speed), read("N·m"))).
+					To(BeFalse(), speed)
+			}
+		})
+
 		It("Should take a product, as an energy does", func() {
 			for _, name := range append(
 				listed(unit.KindTorque), listed(unit.KindEnergy)...,
@@ -363,6 +370,12 @@ var _ = Describe("Unit math", func() {
 		Expect(
 			types.UnitsIncompatible(quotient("rev", "min"), read("rpm")),
 		).To(BeFalse())
+	})
+
+	It("Should tell a unit per turn from the unit", func() {
+		Expect(types.UnitsIncompatible(read("mm/rev"), read("mm"))).To(BeTrue())
+		Expect(types.UnitsIncompatible(quotient("V", "rad"), read("V"))).To(BeTrue())
+		Expect(types.UnitsIncompatible(read("mm/rev"), read("in/°"))).To(BeFalse())
 	})
 
 	Describe("NamedUnit", func() {
