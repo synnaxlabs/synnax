@@ -30,7 +30,7 @@ var _ = Describe("File units", Ordered, func() {
 		file = []v3.FileUnit
 	)
 	const (
-		ignored = channel.UnitKey(telem.UnknownUnit)
+		ignored = channel.IgnoredUnit
 		// later is the key of a unit after the first one.
 		later channel.UnitKey = 55294
 	)

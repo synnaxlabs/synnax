@@ -18,7 +18,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -118,7 +117,7 @@ func (w Writer) fileUses(
 	for _, c := range channels {
 		text := texts[c.Key()]
 		if text == "" {
-			uses = pinUnit(uses, c.Key(), UnitKey(telem.UnknownUnit))
+			uses = pinUnit(uses, c.Key(), IgnoredUnit)
 			continue
 		}
 		found, ok := c.Distribution().FindUnit(text)

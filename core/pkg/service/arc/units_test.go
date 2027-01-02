@@ -50,7 +50,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	const ignored = channel.UnitKey(telem.UnknownUnit)
+	const ignored = channel.IgnoredUnit
 	var bar, plain, out channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
@@ -205,8 +205,8 @@ var _ = Describe("Units", func() {
 				Name:     name,
 				Virtual:  true,
 				DataType: t,
-				Unit:     1,
-				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				Unit:     40_000,
+				Units:    map[channel.UnitKey]string{0: "psi", 40_000: "bar"},
 			}}
 			createChannels(ctx, chs)
 			return chs[0]
@@ -240,7 +240,7 @@ var _ = Describe("Units", func() {
 				To(ConsistOf(psi(ch), channel.UnitUse{Channel: out.Key()}))
 			Expect(MustSucceed(svc.CompileProgram(ctx, follows)).ProgramUnits).
 				To(ConsistOf(
-					channel.UnitUse{Channel: ch.Key(), Unit: 1},
+					channel.UnitUse{Channel: ch.Key(), Unit: 40_000},
 					channel.UnitUse{Channel: out.Key()},
 				))
 		})
@@ -1772,7 +1772,7 @@ var _ = Describe("Units", func() {
 			Entry("the unit that it reads", "lc_kept_old",
 				func(c channel.Channel) channel.UnitKey {
 					key, _ := channel.UnitOf(c, []channel.UnitUse{{
-						Channel: c.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
+						Channel: c.Key(), Unit: channel.IgnoredUnit,
 					}})
 					return key
 				}),
@@ -1838,8 +1838,11 @@ var _ = Describe("Units", func() {
 				ctx, arc.TypeAutomation, "lc_ignoring", "lc_ignored > 50psi -> au_out",
 			)
 			used(ctx, key, ch.Key())
+			By("Giving the channel its first unit")
+			Expect(affected(ctx, labeled(ch, "bar"))).To(BeEmpty())
 			label(ctx, &ch, "bar")
 			adopt(ctx, first(ch), nil)
+			By("Correcting the unit")
 			Expect(affected(ctx, labeled(ch, "kPa"))).To(BeEmpty())
 		})
 	})

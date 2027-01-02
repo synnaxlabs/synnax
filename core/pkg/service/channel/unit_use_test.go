@@ -18,7 +18,7 @@ import (
 
 var _ = Describe("Units of a program", func() {
 	const (
-		ignored = channel.UnitKey(telem.UnknownUnit)
+		ignored = channel.IgnoredUnit
 		a       = channel.Key(1)
 		b       = channel.Key(2)
 	)
@@ -79,12 +79,20 @@ var _ = Describe("Units of a program", func() {
 			Expect(channel.IsFirstUnit(channel.Channel{Units: units}, key)).
 				To(Equal(want))
 		},
-		Entry("the entry of the samples from before a label",
-			map[channel.UnitKey]string{0: "psi", 1: "bar"}, channel.UnitKey(0), true),
-		Entry("the first entry with text",
-			map[channel.UnitKey]string{0: "", 1: "psi"}, channel.UnitKey(1), true),
+		Entry("the unit of a channel created with one",
+			map[channel.UnitKey]string{0: "psi", 40_000: "bar"}, channel.UnitKey(0),
+			true),
+		Entry("a unit without its text",
+			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(1), true),
 		Entry("a later unit",
-			map[channel.UnitKey]string{0: "psi", 1: "bar"}, channel.UnitKey(1), false),
+			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(40_000),
+			false),
+		Entry("older samples in the first unit",
+			map[channel.UnitKey]string{0: "psi", 1: "psi"}, channel.UnitKey(0), true),
+		Entry("older samples in another unit",
+			map[channel.UnitKey]string{0: "kPa", 1: "psi"}, channel.UnitKey(0), false),
+		Entry("samples with no unit",
+			map[channel.UnitKey]string{1: "psi"}, channel.UnitKey(0), true),
 		Entry("a channel with no unit", nil, channel.UnitKey(0), true),
 	)
 

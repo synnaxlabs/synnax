@@ -191,7 +191,7 @@ var _ = Describe("Files of a tree", func() {
 
 		Context("with units", func() {
 			const (
-				ignored = channel.UnitKey(telem.UnknownUnit)
+				ignored = channel.IgnoredUnit
 				raw     = "tree_a -> tree_b\n"
 			)
 			// a went from psi to bar, and b, a channel of the project, has psi.

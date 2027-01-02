@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -97,7 +97,7 @@ var _ = Describe("WithChanges", func() {
 
 	It("Should leave a channel whose unit the program ignores", func(ctx SpecContext) {
 		sym := MustSucceed(relabeled(channel.UnitUse{
-			Channel: pressure.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
+			Channel: pressure.Key(), Unit: channel.IgnoredUnit,
 		}).Resolve(ctx, pressure.Name))
 		Expect(sym.Type.Unwrap().Unit).To(BeNil())
 	})

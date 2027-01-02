@@ -716,7 +716,7 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Units", func() {
-		const ignored = channel.UnitKey(telem.UnknownUnit)
+		const ignored = channel.IgnoredUnit
 		var in channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			in = createVirtual(ctx, "in")
@@ -1027,6 +1027,15 @@ var _ = Describe("Writer", func() {
 			) {
 				label(ctx, in, "", "psi", nil)
 				c := MustSucceed(output(ctx, "written", "return in"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				By("Giving the output its first unit")
+				Expect(changes(ctx, c.Output, "bar")).To(BeEmpty())
+				label(ctx, out, "", "psi", nil)
+				By("Correcting the unit")
 				Expect(
 					changes(ctx, c.Output, "bar"),
 				).To(effect("written", otherNumbers))
@@ -1036,7 +1045,10 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				MustSucceed(output(ctx, "ignores", "return in + 50psi"))
+				By("Giving the channel its first unit")
+				Expect(changes(ctx, in.Key(), "bar")).To(BeEmpty())
 				label(ctx, in, "", "bar", nil)
+				By("Correcting the unit")
 				Expect(changes(ctx, in.Key(), "kPa")).To(BeEmpty())
 			})
 		})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,8 @@ var _ = Describe("Unit", func() {
 		firstPSI channel.UnitKey = 7483
 		// laterBar is the key of a unit after the first one.
 		laterBar channel.UnitKey = 55294
+		// laterNone is the key of the samples with no unit after the first one.
+		laterNone channel.UnitKey = 41535
 		// laterNone is the key of the first stretch with no unit after a unit.
 		laterNone channel.UnitKey = 41535
 	)
@@ -692,6 +694,10 @@ var _ = Describe("Unit", func() {
 			Entry("to a second unit after none",
 				units{0: "psi"}, []channel.Action{set(""), set("bar")},
 				[]channel.UnitMove{{Key: 0, Old: "psi", New: "bar"}}, 0),
+			Entry("but not to none and then always psi",
+				nil, []channel.Action{
+					set("psi"), set(""), label("psi"), labelOf(laterNone, "psi"),
+				}, nil, 1),
 		)
 
 		It("Should change nothing when the hook of a move fails", func(
@@ -844,9 +850,12 @@ var _ = Describe("Unit", func() {
 			// The numbers beside a channel stay in its last unit.
 			cleared := create(ctx, units{0: "psi"})
 			Expect(apply(ctx, cleared, set(""))).To(Succeed())
+			// A person labeled the samples from before the first unit.
+			labeled := create(ctx, nil)
+			Expect(apply(ctx, labeled, set("psi"), label("psi"))).To(Succeed())
 			missing := channel.Key(1<<20 | 999_999)
 			Expect(svc.UnitMoves(
-				ctx, db, none, first, later, moved, cleared, missing,
+				ctx, db, none, first, later, moved, cleared, labeled, missing,
 			)).To(Equal(map[channel.Key]channel.UnitMove{
 				moved: {Key: 0, Old: "psi", New: "bar"},
 			}))
@@ -856,7 +865,7 @@ var _ = Describe("Unit", func() {
 	Describe("UnitMove", func() {
 		const (
 			a, b    = channel.Key(1), channel.Key(2)
-			ignored = channel.UnitKey(telem.UnknownUnit)
+			ignored = channel.IgnoredUnit
 		)
 		type uses = []channel.UnitUse
 		heal := map[channel.UnitKey]channel.UnitKey{0: 9, 7: ignored}

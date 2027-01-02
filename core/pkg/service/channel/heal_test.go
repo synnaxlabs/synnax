@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -339,7 +339,7 @@ var _ = Describe("Heal", func() {
 			)
 			const (
 				laterPSI = channel.UnitKey(33329)
-				ignored  = channel.UnitKey(telem.UnknownUnit)
+				ignored  = channel.IgnoredUnit
 			)
 			var (
 				seen []labels

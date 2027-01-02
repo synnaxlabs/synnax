@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -141,7 +141,7 @@ var _ = Describe("Compile", func() {
 			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
 			if ignored {
 				record.Units = []channel.UnitUse{
-					{Channel: calc.Key(), Unit: channel.UnitKey(telem.UnknownUnit)},
+					{Channel: calc.Key(), Unit: channel.IgnoredUnit},
 				}
 			}
 			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -875,7 +875,7 @@ var _ = Describe("CompileIn", func() {
 				Replace(format)
 			before := MustSucceed(compile(ctx, expression, channel.UnitUse{
 				Channel: in.Key(),
-				Unit:    channel.UnitKey(telem.UnknownUnit),
+				Unit:    channel.IgnoredUnit,
 			}))
 			after := MustSucceed(compile(ctx, expression))
 			Expect(before.SameCode(after)).To(Equal(same))
