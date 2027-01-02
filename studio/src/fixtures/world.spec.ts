@@ -22,7 +22,7 @@ it("should run the test stand on a Core", { timeout: 60_000 }, async () => {
     expect(daq.project).toEqual(project.key);
 
     const plot = await client.linePlots.retrieve({ name: "OX Pressures" });
-    const pressures = await client.channels.retrieve({ name: ["ox_pt_1", "ox_pt_2"] });
+    const pressures = await client.channels.retrieve(["ox_pt_1", "ox_pt_2"]);
     expect(plot.channels.y1.toSorted()).toEqual(
       pressures.map(({ key }) => key).toSorted(),
     );
