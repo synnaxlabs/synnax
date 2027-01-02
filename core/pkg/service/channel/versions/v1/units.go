@@ -35,7 +35,7 @@ func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, 
 		(*unitWriter).compounds, (*unitWriter).casts,
 	} {
 		if err != nil || !ok {
-			return s, a, false, err
+			break
 		}
 		w := &unitWriter{Analysis: a}
 		w.castWriter = newCastWriter(s.Text, a.Shift, castSharing{})
@@ -44,7 +44,10 @@ func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, 
 			a, ok, err = c.analyze(ctx, s)
 		}
 	}
-	return s, a, ok, err
+	if err != nil {
+		return Source{}, Analysis{}, false, err
+	}
+	return s, a, ok, nil
 }
 
 func (c Casts) analyze(ctx context.Context, src Source) (Analysis, bool, error) {
@@ -135,6 +138,9 @@ func (w *unitWriter) value(node parser.IExpressionContext) {
 		return
 	case nil, parser.IReturnStatementContext, parser.IFlowNodeContext:
 		in = hint{}
+	case parser.IAssignmentContext:
+		_, to := w.compound(p)
+		in.unit = w.taken(node, to)
 	case interface{ Type_() parser.ITypeContext }:
 		to, err := atypes.InferFromTypeContext(p.Type_())
 		if err != nil || !to.IsValid() {
@@ -277,29 +283,37 @@ func (w *unitWriter) cast(node, last antlr.ParserRuleContext, unit *types.Unit) 
 	w.wraps = append(w.wraps, wrap{start, end, open, ")"})
 }
 
+// compound returns the operator of a compound assignment and the unit of its target. It
+// returns no operator for another assignment, or for a target that is no identifier,
+// which a v0.62 Core refused.
+func (w *unitWriter) compound(a parser.IAssignmentContext) (string, *types.Unit) {
+	if a.CompoundOp() == nil || a.IDENTIFIER() == nil {
+		return "", nil
+	}
+	scope := symbol.ScopeAt(w.Scope, a.GetStart().GetLine(), a.GetStart().GetColumn())
+	target, err := scope.Resolve(w.ctx, a.IDENTIFIER().GetText())
+	if err != nil {
+		return "", nil
+	}
+	return a.CompoundOp().GetText(), target.Type.Unwrap().Unit
+}
+
 // compounds writes `a *= b` as `a = a * b` where a cast has to go around the product. A
 // cast of b alone would stop its conversion to the unit of a.
 func (w *unitWriter) compounds() []text.Edit {
 	var edits []text.Edit
 	for node := range w.ctx.TypeMap {
 		a, ok := node.GetParent().(parser.IAssignmentContext)
-		// A v0.62 Core refused a target that is no identifier.
-		if !ok || a.CompoundOp() == nil || a.IDENTIFIER() == nil {
+		if !ok || w.unit(node) == nil {
 			continue
 		}
-		name, first := a.IDENTIFIER().GetText(), a.GetStart()
-		scope := symbol.ScopeAt(w.Scope, first.GetLine(), first.GetColumn())
-		target, err := scope.Resolve(w.ctx, name)
-		if err != nil || w.unit(node) == nil {
-			continue
-		}
-		op, to := a.CompoundOp().GetText(), target.Type.Unwrap().Unit
+		op, to := w.compound(a)
 		ratio := to != nil && !types.UnitsIncompatible(to, w.unit(node))
 		if (op != "*=" || to == nil) && (op != "/=" || ratio) {
 			continue
 		}
 		start, _ := w.span(a)
-		end := start + utf8.RuneCountInString(name)
+		end := start + utf8.RuneCountInString(a.IDENTIFIER().GetText())
 		if index := a.IndexOrSlice(); index != nil {
 			_, end = w.span(index)
 		}

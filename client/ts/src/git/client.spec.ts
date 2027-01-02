@@ -14,12 +14,86 @@ import { git } from "@/git";
 import { query } from "@/query";
 import { PushStreamer } from "@/testutil";
 
+const PROJECT = "3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11";
+const COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e";
+
+// The test Core has no Git host, so these specs answer the requests. Each request and
+// response passes its schema, as it does on the wire.
+const answering = (res: unknown) => {
+  const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
+  onTestFinished(async () => await cache.close());
+  const requests: [target: string, req: unknown][] = [];
+  const send = vi
+    .fn()
+    .mockImplementation(
+      async (target: string, req: unknown, reqZ: z.ZodType, resZ: z.ZodType) => {
+        requests.push([target, reqZ.parse(req)]);
+        return resZ.parse(res);
+      },
+    );
+  const client = new git.Client({ unary: { send, use: vi.fn() }, cache });
+  return { client, requests };
+};
+
 describe("git.Client", () => {
-  // The test Core has no Git host, so this spec answers the request.
+  describe("changes", () => {
+    it("should return the changed files of each unit", async () => {
+      const units: git.unit.Changes[] = [
+        {
+          files: [
+            {
+              path: "colors/colors.json",
+              kind: "changed",
+              records: [{ type: "color", key: PROJECT }],
+              conflict: false,
+            },
+          ],
+        },
+        {
+          project: PROJECT,
+          files: [
+            {
+              path: "projects/rig/logs/events.json",
+              kind: "removed",
+              records: [],
+              conflict: true,
+            },
+          ],
+        },
+      ];
+      const { client, requests } = answering({ units });
+      expect(await client.changes.retrieve()).toEqual(units);
+      expect(requests).toEqual([["/git/change/retrieve", undefined]]);
+    });
+  });
+
+  describe("commit", () => {
+    it.each<[string, git.CommitOptions | undefined, object]>([
+      ["the Global tier with no options", undefined, {}],
+      ["a project", { project: PROJECT }, { project: PROJECT }],
+      [
+        "the files of the paths",
+        { project: PROJECT, paths: ["projects/rig/logs/events.json"] },
+        { project: PROJECT, paths: ["projects/rig/logs/events.json"] },
+      ],
+      [
+        "no file of an empty list",
+        { project: PROJECT, paths: [] },
+        { project: PROJECT, paths: [] },
+      ],
+    ])("should commit %s", async (_, options, req) => {
+      const { client, requests } = answering({ commit: COMMIT });
+      expect(await client.commit("Change the rig", options)).toBe(COMMIT);
+      expect(requests).toEqual([
+        ["/git/commit", { message: "Change the rig", ...req }],
+      ]);
+    });
+  });
+
   describe("push", () => {
     it.each<git.remote.Push>([
       { type: "up_to_date" },
-      { type: "pushed", commit: "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e" },
+      { type: "pushed", commit: COMMIT },
       {
         type: "conflict",
         branch: "synnax/3b4fcf4924",
@@ -32,16 +106,9 @@ describe("git.Client", () => {
         message: "GH006: Protected branch.",
       },
     ])("should return a push of type $type", async (push) => {
-      const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
-      onTestFinished(async () => await cache.close());
-      const send = vi
-        .fn()
-        .mockImplementation(async (_target, _req, _reqZ, resZ: z.ZodType) =>
-          resZ.parse({ push }),
-        );
-      const client = new git.Client({ unary: { send, use: vi.fn() }, cache });
+      const { client, requests } = answering({ push });
       expect(await client.push()).toEqual(push);
-      expect(send.mock.calls[0][0]).toBe("/git/push");
+      expect(requests).toEqual([["/git/push", undefined]]);
     });
   });
 });

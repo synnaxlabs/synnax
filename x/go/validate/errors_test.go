@@ -31,6 +31,13 @@ func (e *fieldError) Error() string {
 	return e.msg
 }
 
+// hidingError is a wrapper whose message leaves out the message of its cause.
+type hidingError struct{ cause error }
+
+func (hidingError) Error() string { return "hidden" }
+
+func (e hidingError) Unwrap() error { return e.cause }
+
 var _ = Describe("Errors", func() {
 	Describe("PathedError", func() {
 		It("Should add a path to an error", func() {
@@ -219,6 +226,84 @@ var _ = Describe("Errors", func() {
 			))
 		})
 
+		It("Should send the text before a path error", func() {
+			err := errors.Wrap(errors.Wrap(
+				validate.PathedError(validate.ErrRequired, "name"), "events.json",
+			), "stand 3")
+			encoded := codec.Encode(err, false)
+			Expect(encoded).To(Equal(errors.Payload{
+				Type: "sy.validation.path",
+				Data: `{"error":{"type":"sy.validation","data":"required"},` +
+					`"path":["name"],"prefix":"stand 3: events.json"}`,
+			}))
+			decoded := codec.Decode(encoded)
+			Expect(decoded).To(MatchError("stand 3: events.json: name: required"))
+			Expect(MustBeOK(errors.AsType[validate.PathError](decoded)).Path).
+				To(Equal([]string{"name"}))
+			Expect(codec.Encode(decoded, false)).To(Equal(encoded))
+		})
+
+		It("Should send each error of a join with a path error", func() {
+			plain := func(msg string) error {
+				return errors.Wrap(validate.ErrValidation, msg)
+			}
+			err := errors.Join(
+				plain("first"),
+				errors.Wrap(validate.PathedError(plain("taken"), "name"), "a.json"),
+				errors.Wrap(validate.PathedError(plain("bad"), "rate"), "b.json"),
+				plain("last"),
+			)
+			encoded := codec.Encode(err, false)
+			Expect(encoded).To(Equal(errors.Payload{
+				Type: "sy.validation.path",
+				Data: `{"error":{"type":"sy.validation","data":"taken"},` +
+					`"path":["name"],"prefix":"a.json","others":[` +
+					`{"type":"sy.validation","data":"first"},` +
+					`{"type":"sy.validation.path","data":"{\"error\":` +
+					`{\"type\":\"sy.validation\",\"data\":\"bad\"},` +
+					`\"path\":[\"rate\"],\"prefix\":\"b.json\"}"},` +
+					`{"type":"sy.validation","data":"last"}]}`,
+			}))
+			decoded := codec.Decode(encoded)
+			Expect(decoded).To(MatchError(
+				"a.json: name: taken\nfirst\nb.json: rate: bad\nlast",
+			))
+			Expect(errors.UnwrapMulti(decoded)).To(HaveLen(4))
+			Expect(codec.Encode(decoded, false)).To(Equal(encoded))
+		})
+
+		It("Should send the text before a join inside another one", func() {
+			required := func(path string) error {
+				return validate.PathedError(validate.ErrRequired, path)
+			}
+			err := errors.Join(
+				errors.Wrap(errors.Join(required("a"), required("b")), "x.json"),
+				required("c"),
+			)
+			Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(
+				"x.json: a: required\nx.json: b: required\nc: required",
+			))
+		})
+
+		It("Should send the text before a join whose path error is not first", func() {
+			err := errors.Wrap(errors.Join(
+				errors.Wrap(validate.ErrValidation, "bad unit"),
+				validate.PathedError(validate.ErrRequired, "name"),
+			), "x.json")
+			Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(
+				"x.json: name: required\nx.json: bad unit",
+			))
+		})
+
+		It("Should not send the text that a wrapper of a join rewrites", func() {
+			err := hidingError{errors.Join(
+				validate.PathedError(validate.ErrRequired, "name"),
+				errors.Wrap(validate.ErrValidation, "key 12"),
+			)}
+			Expect(codec.Decode(codec.Encode(err, false))).
+				To(MatchError("name: required"))
+		})
+
 		It("Should send the message of each joined error", func() {
 			err := errors.Join(
 				errors.Wrap(validate.ErrValidation, "first"),
@@ -250,6 +335,62 @@ var _ = Describe("Errors", func() {
 				MatchError(validate.ErrValidation),
 				MatchError("validation error"),
 			))
+		})
+	})
+
+	Describe("Replace", func() {
+		errTarget := errors.New("key 12")
+		named := func(err error) (error, bool) {
+			if errors.Is(err, errTarget) {
+				return errors.Wrap(validate.ErrValidation, "stand_3"), true
+			}
+			return nil, false
+		}
+		DescribeTable("Should keep what is around a replaced error",
+			func(err error, msg string) {
+				replaced := validate.Replace(err, named)
+				Expect(errors.MessageWithout(replaced, validate.ErrValidation)).
+					To(Equal(msg))
+				Expect(replaced).To(MatchError(validate.ErrValidation))
+				Expect(replaced).ToNot(MatchError(errTarget))
+			},
+			Entry("alone", errTarget, "stand_3"),
+			Entry("under text", errors.Wrap(errTarget, "a.json"), "a.json: stand_3"),
+			Entry(
+				"under text and a path",
+				errors.Wrap(validate.PathedError(
+					errors.Wrap(errTarget, "tab"), "panel", "0",
+				), "a.json"),
+				"a.json: panel.0: tab: stand_3",
+			),
+			Entry(
+				"in a join",
+				errors.Wrap(errors.Join(
+					errors.New("first"),
+					validate.PathedError(errTarget, "name"),
+					errTarget,
+				), "a.json"),
+				"a.json: first\nname: stand_3\nstand_3",
+			),
+			Entry(
+				"under a wrapper that hides it",
+				errors.Wrap(hidingError{errTarget}, "a.json"),
+				"a.json: stand_3",
+			),
+		)
+
+		It("Should keep the type of a path error", func() {
+			err := validate.Replace(validate.PathedError(errTarget, "name"), named)
+			Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
+		})
+
+		It("Should return an error with nothing to replace as it is", func() {
+			err := errors.Join(
+				errors.Wrap(validate.ErrRequired, "a.json"),
+				validate.PathedError(validate.ErrRequired, "name"),
+			)
+			Expect(validate.Replace(err, named)).To(BeIdenticalTo(err))
+			Expect(validate.Replace(nil, named)).To(Succeed())
 		})
 	})
 })

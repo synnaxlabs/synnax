@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -106,7 +106,7 @@ func typesOf(folder string) []resource.Type {
 	if folder == "" {
 		return treeTypes
 	}
-	return copyTypes
+	return projectTypes
 }
 
 // readUnits returns the records of files, the files of a tree, by their units. lift is
@@ -128,21 +128,11 @@ func readUnits(
 		out[i].folder = u.folder
 		wrong = append(wrong, checkTypes(u, typesOf(u.folder)))
 		if u.folder != "" {
-			env, err := projectFile(u.name)
+			rec, err := projectRecord(u)
 			if err != nil {
 				return nil, err
 			}
-			text, err := encode(env)
-			if err != nil {
-				return nil, err
-			}
-			u.records = slices.Insert(u.records, 0, fileRecord{
-				text: text,
-				file: path.Join(u.folder, projectFilename),
-				typ:  resource.TypeProject,
-				env:  env,
-				rule: u.rule,
-			})
+			u.records = slices.Insert(u.records, 0, rec)
 		} else if u.rule != nil {
 			u.folderRules = append(u.folderRules, *u.rule)
 		}
@@ -162,6 +152,25 @@ func readUnits(
 		}
 	}
 	return out, errors.Join(wrong...)
+}
+
+// projectRecord returns the record of the project of unit.
+func projectRecord(unit unitFiles) (fileRecord, error) {
+	env, err := projectFile(unit.name)
+	if err != nil {
+		return fileRecord{}, err
+	}
+	text, err := encode(env)
+	if err != nil {
+		return fileRecord{}, err
+	}
+	return fileRecord{
+		text: text,
+		file: path.Join(unit.folder, projectFilename),
+		typ:  resource.TypeProject,
+		env:  env,
+		rule: unit.rule,
+	}, nil
 }
 
 // recordsOf returns a copy of each record and rule of the unit of units at folder. It
@@ -254,7 +263,9 @@ type unitApply struct {
 	// stored writes the files of the unit as the Core holds them before the apply.
 	stored *Tree
 	lines  []*unitLine
-	res    UnitResult
+	// unmatched holds the links that leave left out, by the file that holds them.
+	unmatched map[string][]impact.UnmatchedLink
+	res       UnitResult
 }
 
 // start makes the writer of w. For the files of a new project, it makes the project
@@ -279,8 +290,32 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 		project:     owner,
 		retrievable: w.request.Retrievable,
 		allows:      w.request.Allows,
+		leave:       w.leave,
 	})
 	return nil
+}
+
+// leave leaves out a link of a device to a secret or a certificate that the Core does
+// not have, and lists it. A person makes the two apart from the files, which hold no
+// value, so a device can come first.
+func (w *unitApply) leave(
+	rec fileRecord,
+	t resource.Type,
+	at []string,
+	name imex.Name,
+) (bool, error) {
+	if !resource.IsDevice(rec.typ) ||
+		t != resource.TypeSecret && t != resource.TypeCertificate {
+		return false, nil
+	}
+	found, err := w.recs.named(t, name.Text)
+	if err != nil || len(found) > 0 {
+		return false, err
+	}
+	w.unmatched[rec.file] = append(w.unmatched[rec.file], impact.UnmatchedLink{
+		Field: strings.Join(at, "."), Type: t, Name: name.Text,
+	})
+	return true, nil
 }
 
 // readBase returns the records of the files that the unit applied last, or none when it
@@ -321,11 +356,8 @@ func (w *unitApply) nameDefaults(sets ...*[]*unitRecord) error {
 	for _, set := range sets {
 		named := slices.Clone(*set)
 		for i, r := range named {
-			if r.typ == resource.TypeProject || !holdsDefault(r.text) {
-				continue
-			}
 			var err error
-			if named[i], err = w.nameDefaultsOf(r); err != nil {
+			if named[i], err = nameDefaults(w.cfg.ImEx, w.stored.recs, r); err != nil {
 				return r.at(err)
 			}
 		}
@@ -334,9 +366,17 @@ func (w *unitApply) nameDefaults(sets ...*[]*unitRecord) error {
 	return nil
 }
 
-// nameDefaultsOf returns a copy of r whose text names each default.
-func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
-	format, err := w.cfg.ImEx.Format(r.env)
+// nameDefaults returns a copy of r whose text names each default by its path in recs,
+// or r when it holds none.
+func nameDefaults(
+	registry *imex.Service,
+	recs *records,
+	r *unitRecord,
+) (*unitRecord, error) {
+	if r.typ == resource.TypeProject || !holdsDefault(r.text) {
+		return r, nil
+	}
+	format, err := registry.Format(r.env)
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +392,7 @@ func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
 		if !isDefault(l, name) {
 			return name, true, nil
 		}
-		name, err := w.stored.recs.nameOf(l, name.Text)
+		name, err := recs.nameOf(l, name.Text)
 		return name, name != imex.Name{}, err
 	}); err != nil {
 		return nil, err
