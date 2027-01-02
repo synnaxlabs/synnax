@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -37,19 +38,44 @@ type branch struct {
 	// writeUnsaved is true when the running write found the disk full. The response to
 	// the write takes it.
 	writeUnsaved bool
+	// synced receives the error of the sync that the last commit waits for. It is nil
+	// while no commit waits. An exec of a commit that returns no error can set it.
+	synced <-chan error
+	// committed is the response of the commit that waits for synced.
+	committed Response
 }
 
 // run serves requests until the inlet closes or ctx ends. exec runs a request and
-// returns the end of a commit, whether the request was authorized, and its error.
+// returns the end of a commit, whether the request was authorized, and its error. While
+// a commit waits for its sync, run serves the requests after it, up to the next commit
+// or end of a domain. The sync has ended once run returns.
 func (b *branch) run(
 	ctx context.Context,
 	exec func(context.Context, Request) (telem.TimeStamp, bool, error),
-) error {
+) (err error) {
+	defer func() {
+		if b.synced != nil {
+			err = errors.Combine(err, <-b.synced)
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case err := <-b.synced:
+			if err = b.respondCommit(ctx, err); err != nil {
+				return err
+			}
 		case req, ok := <-b.In.Outlet():
+			// Commits get their responses in order, since clients match them by order.
+			// A CommandEndDomain syncs too, so the commit gets the error of its sync
+			// first.
+			if b.synced != nil && (!ok || req.Command == CommandCommit ||
+				req.Command == CommandEndDomain) {
+				if err := b.respondCommit(ctx, <-b.synced); err != nil {
+					return err
+				}
+			}
 			if !ok {
 				return b.err
 			}
@@ -65,6 +91,24 @@ func (b *branch) run(
 	}
 }
 
+// respondCommit sends the response of the commit that waited for its sync, which ended
+// with err.
+func (b *branch) respondCommit(ctx context.Context, err error) error {
+	res := b.committed
+	b.synced, b.committed = nil, Response{}
+	if err != nil {
+		res.End, res.Authorized, res.Err = 0, false, err
+		b.errSent = true
+		// A write beside the sync can fail first.
+		if b.err == nil {
+			b.err = err
+		}
+	}
+	return signal.SendUnderContext(ctx, b.Out.Inlet(), res)
+}
+
+// respond sends the response of req, or keeps it for respondCommit when req is a commit
+// that waits for its sync.
 func (b *branch) respond(
 	ctx context.Context,
 	req Request,
@@ -87,7 +131,7 @@ func (b *branch) respond(
 		unsaved = b.unsaved
 		b.unsaved = false
 	}
-	return signal.SendUnderContext(ctx, b.Out.Inlet(), Response{
+	res := Response{
 		Command:    req.Command,
 		SeqNum:     req.SeqNum,
 		End:        end,
@@ -95,5 +139,10 @@ func (b *branch) respond(
 		Err:        err,
 		Late:       late,
 		Unsaved:    unsaved,
-	})
+	}
+	if req.Command == CommandCommit && b.synced != nil {
+		b.committed = res
+		return nil
+	}
+	return signal.SendUnderContext(ctx, b.Out.Inlet(), res)
 }
