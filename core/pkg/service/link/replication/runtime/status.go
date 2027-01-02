@@ -265,6 +265,12 @@ func worst(to target, s engine.State, rs ranges.State) (problem, bool) {
 		}, true
 	case len(refused) > 0:
 		return refusedUnits(to, refused), true
+	case to.namesNothing:
+		return problem{
+			"The policies name nothing to copy",
+			"All that they named is deleted here. Choose what to copy, or delete the " +
+				"policies.",
+		}, true
 	case to.unlicensed > 0:
 		return problem{
 			count(to.unlicensed, "channel") + " not copied",

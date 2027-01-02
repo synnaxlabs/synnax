@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,37 +52,47 @@ Samples union on type {
 }
 
 Rule struct {
-    key     Key = create {
+    key        Key = create {
         @doc value "is the key of the rule."
         @key
     }
-    link    link.Key      {
+    link       link.Key      {
         @doc value     "is the key of the link to the Core that gets the copies."
         @ref kind      use
         @ref on_delete cascade
     }
-    target  resource.ID?  {
-        @doc value     """
-            is the project, channel folder, or channel whose samples go to the other
-            Core. Absent for the whole Core. The rule of a link nearest to a channel
-            applies to it: its own, then that of its folder, of each folder above, of
-            its project, and of the Core. A link has at most one rule for each target.
+    everything bool = false {
+        @doc value """
+            is true when the rule copies every channel of this Core that no nearer rule
+            of the link covers. A link has at most one such rule.
         """
-        @ref kind      place
-        @ref on_delete cascade
-        @ref types     project group channel
+        @filter
+        @patch
     }
-    except  resource.ID[] {
+    targets    resource.ID[] {
         @doc value     """
-            are the projects, channel folders, and channels inside the target that do
-            not go to the other Core. A nearer rule inside one of them still applies.
+            are the projects, channel folders, and channels whose samples go to the
+            other Core. The entry of a link nearest to a channel applies to it: its own,
+            then that of its folder, of each folder above, of its project, and of
+            everything. At most one rule of a link holds a target. A deleted target
+            leaves the list, and a rule with no target left copies nothing.
         """
         @patch
         @ref kind      use
         @ref on_delete detach
         @ref types     project group channel
     }
-    samples Samples = all {
+    except     resource.ID[] {
+        @doc value     """
+            are the projects, channel folders, and channels inside the targets that do
+            not go to the other Core. A nearer target inside one of them still applies.
+        """
+        @patch
+        @ref kind      use
+        @ref on_delete detach
+        @ref types     project group channel
+    }
+    samples    Samples = all {
         @doc value "is in what detail the samples go to the other Core."
         @patch
     }
@@ -190,28 +200,34 @@ Change struct {
 }
 
 Preview struct {
-    changes Change[]         {
+    changes   Change[]         {
         @doc value """
             are the channels that the rule copies, one entry for each way in which they
             are copied now.
         """
     }
-    stopped uint32           {
+    stopped   uint32           {
         @doc value """
             is how many channels are copied now and no more with the rule. Their samples
             on the other Core stay.
         """
     }
-    nearer  Key[]            {
-        @doc value "are the rules inside the target that keep their own answer."
+    nearer    Key[]            {
+        @doc value "are the rules inside the targets that keep their own answer."
     }
-    size    telem.Size       {
+    size      telem.Size       {
         @doc value """
             is the disk space on this Core of the stored samples that the rule copies.
             Fewer cross when the rule reduces them.
         """
     }
-    oldest  telem.TimeStamp? {
+    last_hour telem.Size       {
+        @doc value """
+            is the disk space on this Core of the samples of the last hour that the rule
+            copies, before any reduction.
+        """
+    }
+    oldest    telem.TimeStamp? {
         @doc value """
             is the time of the oldest stored sample of the channels. Absent when they
             have none.
@@ -272,11 +288,7 @@ Where filter Rule {
     targets    resource.ID[] {
         @doc value "matches the rules of the given projects, folders, and channels."
     }
-    has_target bool          {
-        @doc value """
-            matches the rules that have a target, or those of the whole Core when false.
-        """
-    }
+    everything
 
     @doc value         "is a filter that selects replication rules."
     @go request_output "core/pkg/api/link/replication"

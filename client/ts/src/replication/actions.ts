@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,13 @@ import { type Rule, samplesZ } from "@/replication/types.gen";
 import { resource } from "@/resource";
 
 // The fields that path actions edit. The Core validates what they hold.
-const documentZ = z.object({ except: resource.idZ.array(), samples: samplesZ });
+// The type check fails when a rule gets a field that is not here.
+const documentZ = z.object({
+  everything: z.boolean(),
+  targets: resource.idZ.array(),
+  except: resource.idZ.array(),
+  samples: samplesZ,
+} satisfies Record<Exclude<keyof Rule, "key" | "link">, z.ZodType>);
 
 const handlers: Handlers = {
   create: (state, { rule }) => actions.replace(state, rule),
@@ -24,9 +30,9 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a replication rule in order. Path actions edit only what the rule
- * leaves out and its samples.
- * @throws {Error} if the rule cannot hold an action, such as a set of its target.
+ * Applies actions to a replication rule in order. Path actions edit every field but the
+ * key and the link.
+ * @throws {Error} if the rule cannot hold an action, such as a set of its link.
  */
 export const reduceAll = createReduceAll(handlers);
 

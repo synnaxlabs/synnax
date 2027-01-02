@@ -16,6 +16,10 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (r *Rule) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "everything":
+		return patch.Value(&r.Everything, c.Next())
+	case "targets":
+		return patch.List(&r.Targets, c.Next())
 	case "except":
 		return patch.List(&r.Except, c.Next())
 	case "samples":

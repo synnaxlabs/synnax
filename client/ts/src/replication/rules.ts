@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@ import { array, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { ValidationError } from "@/errors";
 import { query } from "@/query";
 import { createOf, encode, reduceAll } from "@/replication/actions";
 import {
@@ -40,7 +39,6 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/replication/where.gen";
-import type { resource } from "@/resource";
 import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_replication_rule_action_set";
@@ -60,30 +58,14 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 /** Params for a replication rule retrieval, single or multiple. */
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 
-/** A replication rule to create. */
-export interface CreateInput extends Omit<New, "target"> {
-  /**
-   * The project, channel folder, or channel whose samples go to the other Core. Null is
-   * the whole Core.
-   */
-  target: resource.ID | null;
-}
-
 /**
- * @returns the rule that input describes.
- * @throws {ValidationError} if input has no target.
+ * A replication rule to create. It needs `everything`, or at least one of `targets`.
  */
-export const parseInput = ({ target, ...rest }: CreateInput | Rule): Rule => {
-  if (target === undefined)
-    throw new ValidationError(
-      "A replication rule needs a target. Null is the whole Core.",
-    );
-  return zod.parse(
-    ruleZ,
-    { ...rest, target: target ?? undefined },
-    { label: "replication rule" },
-  );
-};
+export interface CreateInput extends New {}
+
+/** @returns the rule that input describes. */
+export const parseInput = (input: CreateInput | Rule): Rule =>
+  zod.parse(ruleZ, input, { label: "replication rule" });
 
 /** Config for {@link RuleClient}. */
 export interface RuleClientConfig {

@@ -37,9 +37,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	link   *gorp.KeyReference[Key, *Rule, link.Key]
-	target *gorp.TargetReference[Key, *Rule]
-	except *gorp.TargetReference[Key, *Rule]
+	link    *gorp.KeyReference[Key, *Rule, link.Key]
+	targets *gorp.TargetReference[Key, *Rule]
+	except  *gorp.TargetReference[Key, *Rule]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -67,16 +67,30 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		target: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *Rule]{
-			Name:     "target",
+		targets: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *Rule]{
+			Name:     "targets",
 			Tables:   []string{"project", "group", "channel"},
-			OnDelete: gorp.Cascade,
-			Kind:     gorp.Place,
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
 			Targets: func(e *Rule) []gorp.Target {
-				if e.Target == nil {
-					return nil
+				targets := make([]gorp.Target, len(e.Targets))
+				for i, v := range e.Targets {
+					targets[i] = resourceTarget(v)
 				}
-				return []gorp.Target{resourceTarget(*e.Target)}
+				return targets
+			},
+			Locate: func(e *Rule, t gorp.Target) []string {
+				for i, v := range e.Targets {
+					if resourceTarget(v) == t {
+						return []string{"targets", strconv.Itoa(i)}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Rule, t gorp.Target) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v resource.ID) bool {
+					return resourceTarget(v) == t
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -84,11 +98,16 @@ func newIndexes() indexes {
 				e *Rule,
 				to map[gorp.Target]gorp.Target,
 			) error {
-				if e.Target != nil {
-					if t, ok := to[gorp.Target{Table: string((*e.Target).Type), Key: (*e.Target).Key}]; ok {
-						e.Target.Key = t.Key
-					}
-				}
+				e.Targets = gorp.RetargetEach(
+					e.Targets,
+					to,
+					func(k1 resource.ID) gorp.Target {
+						return gorp.Target{Table: string(k1.Type), Key: k1.Key}
+					},
+					func(k1 *resource.ID, t gorp.Target) {
+						k1.Key = t.Key
+					},
+				)
 				return nil
 			},
 		}),
@@ -150,7 +169,7 @@ func (i indexes) all() []gorp.Index[Key, *Rule] {
 func (i indexes) references() []gorp.Reference[Key, *Rule] {
 	return []gorp.Reference[Key, *Rule]{
 		i.link,
-		i.target,
+		i.targets,
 		i.except,
 	}
 }
@@ -212,8 +231,18 @@ func MatchLinks(vals ...link.Key) Filter {
 	}
 }
 
+// MatchEverything returns a filter for rules by their
+// Everything field.
+func MatchEverything(v bool) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Rule] {
+		return gorp.Match(func(_ gorp.Context, e *Rule) (bool, error) {
+			return e.Everything == v, nil
+		})
+	}
+}
+
 // MatchTargets returns a filter for rules
-// whose Target matches any of the provided
+// whose Targets contains any of the provided
 // values.
 func MatchTargets(vals ...resource.ID) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Rule] {
@@ -221,15 +250,15 @@ func MatchTargets(vals ...resource.ID) Filter {
 		for i, v := range vals {
 			targets[i] = resourceTarget(v)
 		}
-		return r.indexes.target.Filter(targets...)
+		return r.indexes.targets.Filter(targets...)
 	}
 }
 
-// MatchHasTarget returns a filter for rules whose
-// Target holds a target when has is true, and holds none when has is false.
-func MatchHasTarget(has bool) Filter {
+// MatchHasTargets returns a filter for rules whose
+// Targets holds a target when has is true, and holds none when has is false.
+func MatchHasTargets(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Rule] {
-		return r.indexes.target.FilterHolding(has)
+		return r.indexes.targets.FilterHolding(has)
 	}
 }
 

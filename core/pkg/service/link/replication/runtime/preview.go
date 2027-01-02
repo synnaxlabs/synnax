@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Preview returns what a save of rule would change, and what this Core stores of the
@@ -39,9 +40,17 @@ func (r *Runtime) Preview(
 	if err != nil {
 		return replication.Preview{}, err
 	}
+	now := telem.Now()
+	recent, err := r.cfg.Framer.DiskUsage(
+		ctx, keys, now.Add(-telem.Hour).Range(now),
+	)
+	if err != nil {
+		return replication.Preview{}, err
+	}
 	for _, key := range keys {
 		stored := usage.Channels[cesium.ChannelKey(key)]
 		p.Size += stored.Size
+		p.LastHour += recent.Channels[cesium.ChannelKey(key)].Size
 		if stored.Stored.IsZero() {
 			continue
 		}
