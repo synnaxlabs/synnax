@@ -21,8 +21,7 @@ import (
 	"golang.org/x/text/encoding/charmap"
 )
 
-// defaultScannerMode skips comments. The format has none, but some tools write // line
-// comments.
+// The format has no comments, but some tools write // line comments.
 const defaultScannerMode = scanner.ScanIdents |
 	scanner.ScanFloats |
 	scanner.ScanComments |
