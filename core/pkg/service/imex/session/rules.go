@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -406,7 +406,7 @@ func (w *unitApply) writeRule(l *unitLine) error {
 func (w *unitApply) putRule(l *unitLine) error {
 	write := w.cfg.Retention.NewWriter(w.tx)
 	if l.Change == impact.UnitChangeCreate {
-		err := write.Create(w.ctx, &l.rule.now)
+		err := w.createRule(&l.rule.now)
 		l.id = retention.ResourceID(l.rule.now.Key)
 		return err
 	}
@@ -425,6 +425,22 @@ func (w *unitApply) putRule(l *unitLine) error {
 			Path: []string{"keep_longer"}, Value: l.rule.now.KeepLonger,
 		},
 	))
+}
+
+// createRule stores r. When the target of r is a folder, r replaces the rule that the
+// folder has: a tree leaves out a folder with no channel, so the plan did not see it.
+func (w *unitApply) createRule(r *retention.Rule) error {
+	write := w.cfg.Retention.NewWriter(w.tx)
+	if r.Target != nil && r.Target.Type == resource.TypeGroup {
+		key, err := resource.ParseUUIDKey(*r.Target)
+		if err != nil {
+			return err
+		}
+		if err = write.DeleteGroups(w.ctx, key); err != nil {
+			return err
+		}
+	}
+	return write.Create(w.ctx, r)
 }
 
 // targetOf returns the target of the rule of l, or nil for the whole Core. ok is false

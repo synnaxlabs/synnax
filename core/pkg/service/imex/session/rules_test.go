@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -725,6 +726,37 @@ var _ = Describe("Retention rules", func() {
 			res := MustSucceed(apply(ctx, unit, out))
 			Expect(line(res, at).Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
 			Expect(kept(ctx, c)).To(BeEmpty())
+		})
+
+		It("Should apply the rule of a folder that lost its channels in the Core", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, new(site.ResourceID()), days(30))
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("60d"))
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Channel.NewWriter(tx)
+				return errors.Join(
+					w.Delete(
+						ctx,
+						bus.Key(),
+						false,
+					),
+					w.Delete(ctx, current.Key(), false),
+				)
+			})
+			MustSucceed(apply(
+				ctx, unit,
+				pick(busEntry, impact.UnitChoiceApply),
+				pick("channels/site/channels.json#bus_current", impact.UnitChoiceApply),
+				pick(siteRule, impact.UnitChoiceApply),
+			))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+				site.ResourceID(): "60d",
+			}))
+			Expect(
+				filesOf(ctx, c, &p.Key)[siteFile],
+			).To(MatchJSON(unit.Files[siteFile]))
 		})
 
 		It("Should refuse a pick for a rule that no tree has", func(ctx SpecContext) {
