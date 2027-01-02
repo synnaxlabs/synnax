@@ -250,6 +250,7 @@ func ServerToPB(r server.Server) (*Server, error) {
 		Name:                  r.Name,
 		BasePath:              r.BasePath,
 		Timeout:               int64(r.Timeout),
+		ConnectTimeout:        int64(r.ConnectTimeout),
 		MaxConcurrentRequests: r.MaxConcurrentRequests,
 		Key:                   r.Key.String(),
 		Transport:             transportVal,
@@ -315,6 +316,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 	r.Name = pb.Name
 	r.BasePath = pb.BasePath
 	r.Timeout = telem.TimeSpan(pb.Timeout)
+	r.ConnectTimeout = telem.TimeSpan(pb.ConnectTimeout)
 	r.MaxConcurrentRequests = pb.MaxConcurrentRequests
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[server.StatusDetails])

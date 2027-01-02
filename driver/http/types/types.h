@@ -135,6 +135,9 @@ constexpr std::size_t DEFAULT_MAX_CONCURRENT_REQUESTS = 6;
 /// @brief default cap on the size of a response body in bytes.
 constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 1024;
 
+/// @brief default longest wait for a connection.
+inline const auto DEFAULT_CONNECT_TIMEOUT = 5 * x::telem::SECOND;
+
 /// @brief a fully resolved HTTP request.
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
@@ -151,6 +154,9 @@ struct Request {
     Method method = Method::GET;
     /// @brief request timeout.
     x::telem::TimeSpan timeout;
+    /// @brief longest wait for a connection, with the DNS lookup and the TLS handshake.
+    /// timeout still ends the request when it is shorter.
+    x::telem::TimeSpan connect_timeout = DEFAULT_CONNECT_TIMEOUT;
     /// @brief the TLS settings of an HTTPS request.
     curl::TLSConfig tls;
     /// @brief pre-formatted headers ("Key: Value"): the headers of the request, the

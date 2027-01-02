@@ -266,7 +266,8 @@ func addCheckQuery(next *server.Server, query []xhttp.QueryParam) []string {
 }
 
 // setLimits gives next the timeout and the request limit of p, or the nearest value
-// that a server takes, with a note.
+// that a server takes, with a note. The connect timeout is the same as the timeout,
+// which alone ended a connect in v0.62.
 func setLimits(next *server.Server, p legacyProperties) []string {
 	var notes []string
 	next.Timeout = defaultLegacyTimeout
@@ -284,6 +285,7 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 			))
 		}
 	}
+	next.ConnectTimeout = next.Timeout
 	next.MaxConcurrentRequests = defaultLegacyRequests
 	if p.MaxConcurrentRequests != nil {
 		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)

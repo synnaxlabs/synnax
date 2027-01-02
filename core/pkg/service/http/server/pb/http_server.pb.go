@@ -261,16 +261,20 @@ type Server struct {
 	BasePath string `protobuf:"bytes,7,opt,name=base_path,json=basePath,proto3" json:"base_path,omitempty"`
 	// timeout is the timeout of each request.
 	Timeout int64 `protobuf:"varint,8,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	// connect_timeout is the longest wait for a connection to the server: the DNS lookup,
+	// the connect, and the TLS handshake. The timeout of a request still ends the wait
+	// when it is shorter.
+	ConnectTimeout int64 `protobuf:"varint,9,opt,name=connect_timeout,json=connectTimeout,proto3" json:"connect_timeout,omitempty"`
 	// max_concurrent_requests is the largest number of requests in flight to the server.
-	MaxConcurrentRequests uint32 `protobuf:"varint,9,opt,name=max_concurrent_requests,json=maxConcurrentRequests,proto3" json:"max_concurrent_requests,omitempty"`
+	MaxConcurrentRequests uint32 `protobuf:"varint,10,opt,name=max_concurrent_requests,json=maxConcurrentRequests,proto3" json:"max_concurrent_requests,omitempty"`
 	// auth holds the credentials that the Driver sends with each request.
-	Auth *pb3.Auth `protobuf:"bytes,10,opt,name=auth,proto3" json:"auth,omitempty"`
+	Auth *pb3.Auth `protobuf:"bytes,11,opt,name=auth,proto3" json:"auth,omitempty"`
 	// health_check is the request that the Driver checks the server with.
-	HealthCheck *HealthCheck `protobuf:"bytes,11,opt,name=health_check,json=healthCheck,proto3" json:"health_check,omitempty"`
+	HealthCheck *HealthCheck `protobuf:"bytes,12,opt,name=health_check,json=healthCheck,proto3" json:"health_check,omitempty"`
 	// status is the current connection status of the server.
-	Status *pb4.Status `protobuf:"bytes,12,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb4.Status `protobuf:"bytes,13,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the server sits in, if any.
-	Group         *string `protobuf:"bytes,13,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,14,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -357,6 +361,13 @@ func (x *Server) GetBasePath() string {
 func (x *Server) GetTimeout() int64 {
 	if x != nil {
 		return x.Timeout
+	}
+	return 0
+}
+
+func (x *Server) GetConnectTimeout() int64 {
+	if x != nil {
+		return x.ConnectTimeout
 	}
 	return 0
 }
@@ -1114,7 +1125,7 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x95\x04\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xbe\x04\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
 	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
@@ -1123,15 +1134,16 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\ttransport\x18\x05 \x01(\v2\x19.service.tls.pb.TransportR\ttransport\x12+\n" +
 	"\aaddress\x18\x06 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x1b\n" +
 	"\tbase_path\x18\a \x01(\tR\bbasePath\x12\x18\n" +
-	"\atimeout\x18\b \x01(\x03R\atimeout\x126\n" +
-	"\x17max_concurrent_requests\x18\t \x01(\rR\x15maxConcurrentRequests\x12.\n" +
-	"\x04auth\x18\n" +
-	" \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12F\n" +
-	"\fhealth_check\x18\v \x01(\v2#.service.http_server.pb.HealthCheckR\vhealthCheck\x126\n" +
-	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\r \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\atimeout\x18\b \x01(\x03R\atimeout\x12'\n" +
+	"\x0fconnect_timeout\x18\t \x01(\x03R\x0econnectTimeout\x126\n" +
+	"\x17max_concurrent_requests\x18\n" +
+	" \x01(\rR\x15maxConcurrentRequests\x12.\n" +
+	"\x04auth\x18\v \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12F\n" +
+	"\fhealth_check\x18\f \x01(\v2#.service.http_server.pb.HealthCheckR\vhealthCheck\x126\n" +
+	"\x06status\x18\r \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\x0e \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\x0e\x10\x0f\"B\n" +
+	"\x06_groupJ\x04\b\x0f\x10\x10\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.http_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

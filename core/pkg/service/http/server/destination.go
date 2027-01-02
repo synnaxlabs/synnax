@@ -24,7 +24,7 @@ func (s *Service) Destination() secret.Destination {
 		func(srv *Server) {
 			srv.Name, srv.Handle, srv.Status = "", "", nil
 			srv.Group, srv.Project = nil, nil
-			srv.Timeout, srv.MaxConcurrentRequests = 0, 0
+			srv.Timeout, srv.ConnectTimeout, srv.MaxConcurrentRequests = 0, 0, 0
 			srv.HealthCheck = HealthCheck{}
 		},
 	)

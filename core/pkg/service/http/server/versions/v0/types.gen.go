@@ -413,6 +413,10 @@ type Server struct {
 	BasePath string `json:"base_path" msgpack:"base_path"`
 	// Timeout is the timeout of each request.
 	Timeout telem.TimeSpan `json:"timeout" msgpack:"timeout"`
+	// ConnectTimeout is the longest wait for a connection to the server: the DNS
+	// lookup, the connect, and the TLS handshake. The timeout of a request still ends
+	// the wait when it is shorter.
+	ConnectTimeout telem.TimeSpan `json:"connect_timeout" msgpack:"connect_timeout"`
 	// MaxConcurrentRequests is the largest number of requests in flight to the server.
 	MaxConcurrentRequests uint32 `json:"max_concurrent_requests" msgpack:"max_concurrent_requests"`
 	// Auth holds the credentials that the Driver sends with each request.
@@ -436,6 +440,7 @@ func (s *Server) SetDefaults() {
 		s.Transport.Variant = v0
 	}
 	s.Timeout = 1000000000
+	s.ConnectTimeout = 5000000000
 	s.MaxConcurrentRequests = 6
 	s.Auth.Variant = auth.NoneAuth{}
 }
@@ -472,6 +477,8 @@ func (s Server) Validate() error {
 	v.Ternary("base_path", !validatePattern4.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
+	v.GreaterThanEq("connect_timeout", s.ConnectTimeout, 10000000)
+	v.LessThanEq("connect_timeout", s.ConnectTimeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 64)
 	v.Exec(func() error { return validate.PathedError(s.Transport.Validate(), "transport") })

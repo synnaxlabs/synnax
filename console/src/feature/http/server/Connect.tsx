@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { TimeSpan } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
@@ -32,10 +33,14 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
   test: testConnection,
 });
 
-const TIMING_PATHS = [formPath.timeout];
+const TIMING_PATHS = [formPath.timeout, formPath.connectTimeout];
 
-const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) =>
-  `${new TimeSpan(get(formPath.timeout).value).toString()} timeout`;
+const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) => {
+  const [timeout, connectTimeout] = TIMING_PATHS.map((path) =>
+    new TimeSpan(get(path).value).toString(),
+  );
+  return `${timeout} timeout, ${connectTimeout} connect timeout`;
+};
 
 const REQUEST_PATHS = [formPath.maxConcurrentRequests];
 
@@ -50,6 +55,34 @@ const SecurityFields = (): ReactElement => {
       <HTTP.AuthenticationField path={formPath.auth} rack={rack} name={name} />
       <TLS.EncryptionField path={formPath.transport} rack={rack} name={name} />
     </>
+  );
+};
+
+interface TimeoutFieldProps {
+  path: deep.Target<number>;
+  label: string;
+}
+
+/** Stores nanoseconds, and reads a number typed alone as seconds. */
+const TimeoutField = ({ path, label }: TimeoutFieldProps): ReactElement => {
+  const check = (span: TimeSpan): string | null => {
+    if (span.lessThan(TimeSpan.milliseconds(10)))
+      return `${label} must be 10ms or more`;
+    if (span.greaterThan(TimeSpan.HOUR)) return `${label} must be 1h or less`;
+    return null;
+  };
+  return (
+    <Form.Field<number> path={path} label={label} padHelpText={false}>
+      {(p) => (
+        <Input.TimeSpan
+          {...p}
+          inline
+          unit={TimeSpan.SECOND}
+          precision={TimeSpan.NANOSECOND}
+          check={check}
+        />
+      )}
+    </Form.Field>
   );
 };
 
@@ -92,17 +125,8 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
         summarize={summarizeTiming}
         defaults={INITIAL_VALUES}
       >
-        <Form.Field<number> path={formPath.timeout} label="Timeout" padHelpText={false}>
-          {(p) => (
-            <Input.TimeSpan
-              {...p}
-              inline
-              unit={TimeSpan.SECOND}
-              precision={TimeSpan.NANOSECOND}
-              check={checkTimeout}
-            />
-          )}
-        </Form.Field>
+        <TimeoutField path={formPath.timeout} label="Timeout" />
+        <TimeoutField path={formPath.connectTimeout} label="Connect timeout" />
       </Form.OptionalSection>
       <Form.OptionalSection
         title="Requests"
@@ -150,9 +174,3 @@ const MAX_CONCURRENT_INPUT_PROPS = {
   bounds: { lower: 1, upper: 64 },
   integer: true,
 } as const;
-
-const checkTimeout = (span: TimeSpan): string | null => {
-  if (span.lessThan(TimeSpan.milliseconds(10))) return "Timeout must be 10ms or more";
-  if (span.greaterThan(TimeSpan.HOUR)) return "Timeout must be 1h or less";
-  return null;
-};

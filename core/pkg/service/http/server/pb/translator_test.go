@@ -43,6 +43,7 @@ var _ = Describe("Translator", func() {
 			Address:               net.Address{Host: "api.local", Port: &port},
 			BasePath:              "/v1",
 			Timeout:               telem.Second,
+			ConnectTimeout:        5 * telem.Second,
 			MaxConcurrentRequests: 6,
 			Auth: auth.Auth{
 				Variant: auth.BearerAuth{Token: uuid.New()},

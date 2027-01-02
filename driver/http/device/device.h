@@ -38,6 +38,8 @@ struct ConnectionConfig {
     std::string base_url;
     /// @brief the timeout of each request.
     x::telem::TimeSpan timeout = x::telem::SECOND;
+    /// @brief the longest wait for a connection.
+    x::telem::TimeSpan connect_timeout = DEFAULT_CONNECT_TIMEOUT;
     /// @brief the largest number of requests in flight to the server.
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
     /// @brief the largest response body in bytes.

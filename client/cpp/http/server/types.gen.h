@@ -381,6 +381,10 @@ struct Server {
     std::string base_path = "";
     /// @brief timeout is the timeout of each request.
     ::x::telem::TimeSpan timeout = ::x::telem::TimeSpan(1000000000);
+    /// @brief connect_timeout is the longest wait for a connection to the server: the
+    /// DNS lookup, the connect, and the TLS handshake. The timeout of a request still
+    /// ends the wait when it is shorter.
+    ::x::telem::TimeSpan connect_timeout = ::x::telem::TimeSpan(5000000000);
     /// @brief max_concurrent_requests is the largest number of requests in flight to
     /// the server.
     std::uint32_t max_concurrent_requests = 6;

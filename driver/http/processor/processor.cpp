@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -226,6 +227,16 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
         );
     else if (t.refused_repeat)
         err = parse_curl_error(CURLE_GOT_NOTHING, tls);
+    // Only the connect timeout can end a request before its timeout. A resend or a
+    // redirect can open another connection after the first bytes are sent.
+    else if (
+        result_code == CURLE_OPERATION_TIMEDOUT &&
+        t.stopwatch.elapsed().milliseconds() < std::floor(t.timeout.milliseconds())
+    )
+        err = x::errors::Error(
+            CONNECT_TIMED_OUT_ERROR,
+            "no connection to the server within " + t.connect_timeout.to_string()
+        );
     else if (result_code != CURLE_OK)
         err = parse_curl_error(result_code, tls);
     // A refusal stays a refusal when its response ends early.
@@ -286,6 +297,14 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
         CURLOPT_TIMEOUT_MS,
         static_cast<long>(req.timeout.milliseconds())
     );
+    // curl ends the connect at the shorter of the two timeouts.
+    curl_easy_setopt(
+        handle,
+        CURLOPT_CONNECTTIMEOUT_MS,
+        static_cast<long>(req.connect_timeout.milliseconds())
+    );
+    t.timeout = req.timeout;
+    t.connect_timeout = req.connect_timeout;
 
     // The callback data is set after the transfer is in its final location (see
     // dispatch()) to avoid a dangling pointer from std::move.

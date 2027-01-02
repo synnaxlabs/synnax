@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -177,6 +177,9 @@ struct HangupConfig {
     std::string cert_path;
     /// @brief path to the TLS private key.
     std::string key_path;
+    /// @brief the number of TLS handshakes that the server answers. It holds each later
+    /// connection open with no answer until the client ends it. Absent sets no limit.
+    std::optional<std::size_t> handshakes;
     /// @brief when true, each TLS connection ends with a TLS close. Otherwise it just
     /// ends, as when a device loses power.
     bool tls_close = false;

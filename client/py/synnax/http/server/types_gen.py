@@ -233,6 +233,9 @@ class Server(BaseModel):
             in plain text.
         base_path: Is the path that prefixes the path of every request.
         timeout: Is the timeout of each request.
+        connect_timeout: Is the longest wait for a connection to the server: the DNS
+            lookup, the connect, and the TLS handshake. The timeout of a request still
+            ends the wait when it is shorter.
         max_concurrent_requests: Is the largest number of requests in flight to the
             server.
         auth: Holds the credentials that the Driver sends with each request.
@@ -255,6 +258,9 @@ class Server(BaseModel):
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
+    )
+    connect_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(5000000000), ge=10000000, le=3600000000000
     )
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
     auth: auth_.Auth = Field(default_factory=lambda: auth_.NoneAuth(type="none"))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1038,6 +1038,29 @@ TEST(HTTPScanTask, SampleRequestCaps) {
     request = ASSERT_NIL_P(sample_request(conn, req));
     EXPECT_EQ(request.timeout, SAMPLE_MAX_TIMEOUT);
     EXPECT_EQ(request.max_response_size, 1024);
+}
+
+/// @brief it should name the limit of a test only when that limit ended the request.
+TEST(HTTPScanTask, NamesCapOfTest) {
+    const auto timed_out = x::errors::Error(TIMED_OUT_ERROR, "Timeout was reached");
+    const auto minute = 60 * x::telem::SECOND;
+    Request request;
+    request.timeout = SAMPLE_MAX_TIMEOUT;
+    const auto capped = name_cap(request, minute, timed_out);
+    ASSERT_OCCURRED_AS(capped, errors::UNREACHABLE_ERROR);
+    EXPECT_NE(
+        capped.data().find("within " + SAMPLE_MAX_TIMEOUT.to_string()),
+        std::string::npos
+    ) << capped.data();
+    EXPECT_EQ(
+        name_cap(request, SAMPLE_MAX_TIMEOUT, timed_out).data(),
+        timed_out.data()
+    );
+
+    for (const auto &type: {errors::UNREACHABLE_ERROR, CONNECT_TIMED_OUT_ERROR}) {
+        const auto other = x::errors::Error(type, "no connection");
+        EXPECT_EQ(name_cap(request, minute, other).data(), other.data());
+    }
 }
 
 /// @brief it should encode the body of a sample once, with the Content-Type of its

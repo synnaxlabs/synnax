@@ -101,6 +101,7 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     r.max_response_size = conn.max_response_size;
     r.method = req.method;
     r.timeout = conn.timeout;
+    r.connect_timeout = conn.connect_timeout;
     r.tls = conn.tls;
     r.idempotent = req.idempotent;
 
@@ -151,6 +152,7 @@ std::pair<ConnectionConfig, x::errors::Error> read_connection(
     ConnectionConfig conn{
         .base_url = base_url(server),
         .timeout = server.timeout,
+        .connect_timeout = server.connect_timeout,
         .max_concurrent_requests = server.max_concurrent_requests,
     };
     auto [creds, auth_err] = curl::read_auth(server.auth, reader, grant);

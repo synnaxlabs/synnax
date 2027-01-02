@@ -53,11 +53,12 @@ Synnax, an HTTP server is one base address with its authentication and health ch
    section and change its settings. See [connection options](#connection-options).
 9. Click **Connect**.
 
-Before it saves, the Console has the Driver send the health check once. If the check
-fails, the dialog shows the reason and keeps your entries. If the server accepts the
-login but fails the check, the **Health check** section opens. To save a server that is
-off, click **Save anyway**. The status of the server in the devices toolbar then shows
-the result of each health check.
+Before it saves, the Console has the Driver send the health check once. This test waits
+at most 10 s, even when the timeouts of the server are longer. If the check fails, the
+dialog shows the reason and keeps your entries. If the server accepts the login but
+fails the check, the **Health check** section opens. To save a server that is off, click
+**Save anyway**. The status of the server in the devices toolbar then shows the result
+of each health check.
 
 <Video
   id="device-drivers/http/connect-server/connect-server"
@@ -139,10 +140,16 @@ response. To change it, open the **Health check** section:
 | `auth`                    | `{"type": "none"}` | See [authentication](#authentication).                                                               |
 | `health_check`            |                    | Unset sends a `GET` to the base address. See [health check](#health-check).                          |
 | `timeout`                 | 1 s                | In the **Timing** section. The time the Driver waits for each response.                              |
+| `connect_timeout`         | 5 s                | In the **Timing** section. The longest the Driver waits for a connection to the server.              |
 | `max_concurrent_requests` | `6`                | **Max concurrent** in the **Requests** section. The most requests open to the server at once.        |
 
-`timeout` is from 10 ms to 1 hour. In code, it is a `TimeSpan`, such as
-`sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(1)` in TypeScript.
+`timeout` and `connect_timeout` are from 10 ms to 1 hour. In code, each is a `TimeSpan`,
+such as `sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(1)` in TypeScript.
+
+`connect_timeout` covers the DNS lookup, the connection, and the TLS handshake. That
+time also counts toward `timeout`, so the shorter of the two ends the wait for a
+connection. A server from version 0.62 or earlier starts with its `connect_timeout`
+equal to its `timeout`.
 
 <Divider.Divider x />
 
@@ -227,7 +234,9 @@ await client.http.servers.create({
 
 The health check got no answer from the server. The description shows the reason. A
 wrong **Encryption**, a certificate that the Driver does not trust, or a server slower
-than the **Timeout** (1 s by default) can cause it.
+than the **Timeout** (1 s by default) can cause it. If the description says
+`no connection to the server within`, the **Connect timeout** (5 s by default) ended the
+wait.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -238,8 +247,13 @@ than the **Timeout** (1 s by default) can cause it.
    **None**.
 4. For a server with a certificate from a private authority, set **Trust** to
    **Certificate authority**. See [TLS](#tls).
-5. For a slow server, open **Timing** and increase **Timeout**.
-6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
+5. For a server that connects but answers slowly, open **Timing** and increase
+   **Timeout**.
+6. For a server that is slow to connect, open **Timing**. If the description says
+   `no connection to the server within`, increase **Connect timeout**. If not, increase
+   **Timeout**, because it is the shorter limit. If the description says
+   `the limit of a connection test`, click **Save anyway**.
+7. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
 
 </Problem.Fix>

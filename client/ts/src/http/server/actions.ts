@@ -25,6 +25,7 @@ const documentZ = z.object({
   address: net.addressZ.extend({ port: zod.nullToUndefined(zod.uint16.min(1)) }),
   basePath: z.string(),
   timeout: numericTimeSpanZ,
+  connectTimeout: numericTimeSpanZ,
   maxConcurrentRequests: z.number(),
   auth: httpAuth.authZ,
   healthCheck: healthCheckZ,

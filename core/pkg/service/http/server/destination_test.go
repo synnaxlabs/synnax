@@ -108,6 +108,8 @@ var _ = Describe("Destination", func() {
 			[]string{"handle"}, "renamed"),
 		Entry("the timeout",
 			[]string{"timeout"}, 2*telem.Second),
+		Entry("the connect timeout",
+			[]string{"connect_timeout"}, 2*telem.Second),
 		Entry("the request limit",
 			[]string{"max_concurrent_requests"}, 2),
 		Entry("the health check",

@@ -488,6 +488,10 @@ var _ = Describe("Service", func() {
 			),
 			Entry("base path", set([]string{"base_path"}, "/v2")),
 			Entry("timeout", set([]string{"timeout"}, telem.Second*7)),
+			Entry(
+				"connect timeout",
+				set([]string{"connect_timeout"}, telem.Second*7),
+			),
 			Entry("request limit", set([]string{"max_concurrent_requests"}, 3)),
 		)
 

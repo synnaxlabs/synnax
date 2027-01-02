@@ -239,6 +239,14 @@ const serverZSchema = z.object({
     .check(z.gte(10000000), z.lte(3600000000000))
     .default(1000000000),
   /**
+   * connectTimeout is the longest wait for a connection to the server: the DNS lookup,
+   * the connect, and the TLS handshake. The timeout of a request still ends the wait
+   * when it is shorter.
+   */
+  connectTimeout: telem.numericTimeSpanZ
+    .check(z.gte(10000000), z.lte(3600000000000))
+    .default(5000000000),
+  /**
    * maxConcurrentRequests is the largest number of requests in flight to the server.
    */
   maxConcurrentRequests: z.uint32().min(1).max(64).default(6),

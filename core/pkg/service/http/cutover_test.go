@@ -161,10 +161,17 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(t.ServerTrust.Variant).To(Equal(tls.ValidationDisabledServerTrust{}))
 	})
 
-	DescribeTable("Should clamp the timeout",
+	DescribeTable("Should clamp the timeout and connect for as long",
 		func(ctx SpecContext, props map[string]any, expected telem.TimeSpan) {
-			Expect(move(ctx, "10.0.0.5", props).Timeout).To(Equal(expected))
+			s := move(ctx, "10.0.0.5", props)
+			Expect(s.Timeout).To(Equal(expected))
+			Expect(s.ConnectTimeout).To(Equal(expected))
 		},
+		Entry(
+			"longer than the default connect timeout",
+			map[string]any{"timeout_ms": 30_000},
+			30*telem.Second,
+		),
 		Entry("missing", map[string]any{}, 100*telem.Millisecond),
 		Entry("too short", map[string]any{"timeout_ms": 1}, 10*telem.Millisecond),
 		Entry("too long", map[string]any{"timeout_ms": 7_200_000}, telem.Hour),
@@ -174,6 +181,25 @@ var _ = Describe("DeviceMigration", func() {
 			telem.Hour,
 		),
 	)
+
+	It("Should keep the connect timeout when the server gets its handle", func(
+		ctx SpecContext,
+	) {
+		dev := create(ctx, "http", "10.0.0.5", map[string]any{
+			"version": 1, "timeout_ms": 30_000,
+		})
+		run(ctx)
+		moved := MustSucceed(retrieve(ctx, dev))
+		Expect(moved.Handle).To(BeEmpty())
+		Expect(moved.ConnectTimeout).To(Equal(30 * telem.Second))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Servers.FillHandles(ctx, tx)
+		})).To(Succeed())
+		filled := MustSucceed(retrieve(ctx, dev))
+		Expect(filled.Handle).ToNot(BeEmpty())
+		moved.Handle = filled.Handle
+		Expect(filled).To(Equal(moved))
+	})
 
 	It("Should cap the concurrent requests at 64", func(ctx SpecContext) {
 		s := move(ctx, "10.0.0.5", map[string]any{"max_concurrent_requests": 500})

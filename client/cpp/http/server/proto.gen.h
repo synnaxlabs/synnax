@@ -244,6 +244,7 @@ Server::to_proto() const {
     }
     pb.set_base_path(this->base_path);
     pb.set_timeout(this->timeout.to_proto());
+    pb.set_connect_timeout(this->connect_timeout.to_proto());
     pb.set_max_concurrent_requests(this->max_concurrent_requests);
     {
         auto [v, err] = ::synnax::http::auth::to_proto(this->auth);
@@ -286,6 +287,7 @@ Server::from_proto(const ::service::http_server::pb::Server &pb) {
     }
     cpp.base_path = pb.base_path();
     cpp.timeout = ::x::telem::TimeSpan::from_proto(pb.timeout());
+    cpp.connect_timeout = ::x::telem::TimeSpan::from_proto(pb.connect_timeout());
     cpp.max_concurrent_requests = pb.max_concurrent_requests();
     {
         auto [v, err] = ::synnax::http::auth::auth_from_proto(pb.auth());

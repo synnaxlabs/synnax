@@ -80,6 +80,18 @@ struct SampleCommandArgs {
 [[nodiscard]] std::pair<Request, x::errors::Error>
 sample_request(const device::ConnectionConfig &conn, ReadRequest &req);
 
+/// @brief replaces a timeout that SAMPLE_MAX_TIMEOUT caused with an error that names
+/// that limit.
+/// @param request the request as it was sent, with its timeout capped.
+/// @param timeout the timeout of the server, before the cap.
+/// @param err the error of request.
+/// @returns err for each other error, such as a connect timeout that ended first.
+[[nodiscard]] x::errors::Error name_cap(
+    const Request &request,
+    x::telem::TimeSpan timeout,
+    const x::errors::Error &err
+);
+
 /// @brief checks the health of the HTTP servers on the rack of its task.
 class Scanner final : public common::Scanner {
 public:

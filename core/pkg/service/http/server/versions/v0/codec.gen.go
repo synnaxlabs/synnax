@@ -230,6 +230,7 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(s.BasePath)
 	w.Int64(int64(s.Timeout))
+	w.Int64(int64(s.ConnectTimeout))
 	w.Uint32(uint32(s.MaxConcurrentRequests))
 	if err := s.Auth.EncodeOrc(w); err != nil {
 		return err
@@ -286,6 +287,13 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		s.Timeout = telem.TimeSpan(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		s.ConnectTimeout = telem.TimeSpan(rawV)
 	}
 	if s.MaxConcurrentRequests, err = r.Uint32(); err != nil {
 		return err

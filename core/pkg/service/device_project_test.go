@@ -841,7 +841,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				"identifier", "disabled", "op_mode", "startup_parameters",
 			},
 			resource.TypeHTTPServer: {
-				"transport", "address", "base_path", "timeout",
+				"transport", "address", "base_path", "timeout", "connect_timeout",
 				"max_concurrent_requests", "auth", "health_check",
 			},
 			resource.TypeKafkaCluster:    {"brokers", "transport", "auth"},

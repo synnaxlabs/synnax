@@ -57,7 +57,7 @@ message StatusDetails {
 
 // Server is an HTTP server that a rack's Driver connects to.
 message Server {
-  reserved 14;
+  reserved 15;
   // key uniquely identifies the server.
   string key = 1;
   // handle names the server in files, links, and scripts. It is unique among the
@@ -76,16 +76,20 @@ message Server {
   string base_path = 7;
   // timeout is the timeout of each request.
   int64 timeout = 8;
+  // connect_timeout is the longest wait for a connection to the server: the DNS lookup,
+  // the connect, and the TLS handshake. The timeout of a request still ends the wait
+  // when it is shorter.
+  int64 connect_timeout = 9;
   // max_concurrent_requests is the largest number of requests in flight to the server.
-  uint32 max_concurrent_requests = 9;
+  uint32 max_concurrent_requests = 10;
   // auth holds the credentials that the Driver sends with each request.
-  .service.http_auth.pb.Auth auth = 10;
+  .service.http_auth.pb.Auth auth = 11;
   // health_check is the request that the Driver checks the server with.
-  HealthCheck health_check = 11;
+  HealthCheck health_check = 12;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 12;
+  optional .service.status.pb.Status status = 13;
   // group is the group the server sits in, if any.
-  optional string group = 13;
+  optional string group = 14;
 }
 message WhereList {
   repeated Where values = 1;

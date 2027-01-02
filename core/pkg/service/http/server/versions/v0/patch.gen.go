@@ -70,6 +70,10 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&s.Timeout, c.Next(), func(def *Server) {
 			s.Timeout = def.Timeout
 		})
+	case "connect_timeout":
+		return patch.Defaulted(&s.ConnectTimeout, c.Next(), func(def *Server) {
+			s.ConnectTimeout = def.ConnectTimeout
+		})
 	case "max_concurrent_requests":
 		return patch.Defaulted(&s.MaxConcurrentRequests, c.Next(), func(def *Server) {
 			s.MaxConcurrentRequests = def.MaxConcurrentRequests

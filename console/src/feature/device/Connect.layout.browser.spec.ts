@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,7 +43,14 @@ describe("the layout of the connect forms", () => {
   });
 
   it.each([
-    ["http", ["Health check GET base path", "Timing 1s timeout", "Requests 6 at once"]],
+    [
+      "http",
+      [
+        "Health check GET base path",
+        "Timing 1s timeout, 5s connect timeout",
+        "Requests 6 at once",
+      ],
+    ],
     [
       "modbus",
       [
@@ -80,6 +87,22 @@ describe("the layout of the connect forms", () => {
             expect(overlap(a.rect, b.rect), `${a.text} and ${b.text}`).toBe(false),
           ),
       );
+    });
+  });
+
+  it.each(FORMS)("should cover no label of %s with its control", async (key) => {
+    await resizePage(1280, 800);
+    const body = await open(key);
+    openSections(body);
+    body.querySelectorAll(".lyra-input-label").forEach((label) => {
+      const control = label.nextElementSibling;
+      if (control == null) return;
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      expect(
+        overlap(text.getBoundingClientRect(), control.getBoundingClientRect()),
+        label.textContent,
+      ).toBe(false);
     });
   });
 

@@ -143,6 +143,13 @@ Server struct {
     timeout                 telem.TimeSpan = 1s {
         @doc value "is the timeout of each request."
     }
+    connect_timeout         telem.TimeSpan = 5s {
+        @doc value """
+            is the longest wait for a connection to the server: the DNS lookup, the
+            connect, and the TLS handshake. The timeout of a request still ends the wait
+            when it is shorter.
+        """
+    }
     max_concurrent_requests uint32 = 6 {
         @doc value "is the largest number of requests in flight to the server."
     }

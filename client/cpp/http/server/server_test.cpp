@@ -37,6 +37,7 @@ TEST(Server, AppliesDefaults) {
     ASSERT_FALSE(server.address.port.has_value());
     ASSERT_EQ(server.base_path, "");
     ASSERT_EQ(server.timeout, x::telem::SECOND);
+    ASSERT_EQ(server.connect_timeout, 5 * x::telem::SECOND);
     ASSERT_EQ(server.max_concurrent_requests, 6);
     ASSERT_TRUE(std::holds_alternative<auth::NoneAuth>(server.auth));
     ASSERT_EQ(server.health_check.method, ::x::http::METHOD_GET);

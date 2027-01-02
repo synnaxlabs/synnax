@@ -120,6 +120,10 @@ inline Server Server::parse(x::json::Parser parser) {
             "timeout",
             ::x::telem::TimeSpan(1000000000)
         ),
+        .connect_timeout = parser.field<::x::telem::TimeSpan>(
+            "connect_timeout",
+            ::x::telem::TimeSpan(5000000000)
+        ),
         .max_concurrent_requests = parser.field<std::uint32_t>(
             "max_concurrent_requests",
             6
@@ -143,6 +147,12 @@ inline Server Server::parse(x::json::Parser parser) {
     if (!parser.field_has_err("timeout") &&
         result.timeout.nanoseconds() > 3600000000000)
         parser.field_err("timeout", "must be less than or equal to 1h");
+    if (!parser.field_has_err("connect_timeout") &&
+        result.connect_timeout.nanoseconds() < 10000000)
+        parser.field_err("connect_timeout", "must be greater than or equal to 10ms");
+    if (!parser.field_has_err("connect_timeout") &&
+        result.connect_timeout.nanoseconds() > 3600000000000)
+        parser.field_err("connect_timeout", "must be less than or equal to 1h");
     if (!parser.field_has_err("max_concurrent_requests") &&
         result.max_concurrent_requests < 1)
         parser.field_err(
@@ -169,6 +179,7 @@ inline x::json::json Server::to_json() const {
     j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
+    j["connect_timeout"] = this->connect_timeout.nanoseconds();
     j["max_concurrent_requests"] = this->max_concurrent_requests;
     j["auth"] = ::synnax::http::auth::to_json(this->auth);
     j["health_check"] = this->health_check.to_json();

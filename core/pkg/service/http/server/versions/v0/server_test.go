@@ -42,6 +42,7 @@ var _ = Describe("Server", func() {
 			}}},
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
+			ConnectTimeout:        5 * telem.Second,
 			MaxConcurrentRequests: 6,
 			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 			HealthCheck:           v0.HealthCheck{Method: http.MethodGet},
@@ -145,6 +146,9 @@ var _ = Describe("Server", func() {
 		Entry("a timeout under 10 ms", func(s *v0.Server) {
 			s.Timeout = 9 * telem.Millisecond
 		}, "timeout"),
+		Entry("a connect timeout over 1 h", func(s *v0.Server) {
+			s.ConnectTimeout = telem.Hour + telem.Nanosecond
+		}, "connect_timeout"),
 		Entry(
 			"no concurrent requests",
 			func(s *v0.Server) { s.MaxConcurrentRequests = 0 },

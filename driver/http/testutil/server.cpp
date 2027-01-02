@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -483,6 +483,7 @@ struct HangupServer::Impl {
     int port = 0;
     std::atomic<bool> running = false;
     std::atomic<std::size_t> requests = 0;
+    std::size_t handshakes = 0;
     std::thread thread;
 
     /// @brief reads requests from conn and answers them until the answers run out.
@@ -492,6 +493,11 @@ struct HangupServer::Impl {
             conn.write("HTTP/1.1 200 Connection established\r\n\r\n");
         }
         if (this->tls) {
+            if (this->handshakes++ >= this->config.handshakes.value_or(SIZE_MAX)) {
+                std::array<char, 4096> buf{};
+                while (conn.read(buf) > 0) {}
+                return;
+            }
             conn.ssl.reset(SSL_new(this->tls.get()));
             SSL_set_fd(conn.ssl.get(), static_cast<int>(conn.socket));
             if (SSL_accept(conn.ssl.get()) != 1) return;
