@@ -175,6 +175,7 @@ derefs
 desugars
 dewesoft
 dframes
+diagtestutil
 diffable
 differencer
 diskpart
