@@ -505,8 +505,8 @@ export class Controller
    * the values with a status when they waited too long, such as for a lost connection.
    *
    * With `anyAge`, it tries again until the Core takes or refuses the values, a newer
-   * command to the channel replaces them, or control is released. It throws only for the
-   * first try. After that, a status says how the command ended.
+   * command to the channel replaces them, or control is released. It throws only for
+   * the first try. After that, a status says how the command ended.
    * @throws ValidationError when the values do not convert to the unit of the writer,
    * or when control is released before they are sent.
    * @throws UnauthorizedError when another writer takes control before they are resent,
