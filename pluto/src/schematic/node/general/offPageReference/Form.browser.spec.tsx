@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -182,6 +182,15 @@ describe("OffPageReferenceForm", () => {
       }),
     );
     expect(getColor()).not.toBe(before);
+  });
+
+  it("should offer a global page, and say that it is global", async () => {
+    const shared = await createTestClient().linePlots.create({ name: id.create() });
+    const { getByText, findByText, getByRole } = await createPageFormFixture();
+    fireEvent.click(getByText("Select page"));
+    await findByText(shared.name);
+    const option = getByRole("option", { name: new RegExp(shared.name) });
+    expect(option.textContent).toMatch(/Global$/);
   });
 
   it("should not recolor when replacing an existing page", async () => {

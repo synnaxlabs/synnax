@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import type { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Modbus } from "@/feature/modbus";
 import { Device } from "@/platform/device";
 import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
@@ -69,6 +71,29 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(server.name);
     expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should offer the servers of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const prefix = await createInEachScope(client, own.key, async (name, project) =>
+      client.modbus.servers.create({
+        rack: rack.key,
+        name,
+        connection: tcp("127.0.0.1"),
+        project,
+      }),
+    );
+    await renderWithDeviceForm(
+      <Project.DocumentProvider value={own.key}>
+        <Device.Select
+          icon={Modbus.Server.NETWORK.icon}
+          source={Modbus.Server.TYPED_SOURCE}
+        />
+      </Project.DocumentProvider>,
+      { deviceKey: "", client },
+    );
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search Modbus servers...");
   });
 
   it("should show the address with the default port", async () => {

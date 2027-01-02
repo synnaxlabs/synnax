@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import { Sift } from "@/feature/sift";
 import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
 import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
+import { createInEachScope } from "@/platform/project/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
@@ -63,6 +64,20 @@ describe("Sift stream form", () => {
     expect(
       screen.getByText("A range with one of these labels becomes a Sift run"),
     ).toBeTruthy();
+  });
+
+  it("should offer the channels of its project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const prefix = await createInEachScope(client, own.key, async (name, project) =>
+      client.channels.create({ name, dataType: DataType.FLOAT32, project }),
+    );
+    await renderStream({ task: { ...ZERO_DRAFT, project: own.key } });
+    await searchChooser(prefix);
+    await screen.findByRole("checkbox", { name: `Select ${prefix}_own` });
+    await screen.findByRole("checkbox", { name: `Select ${prefix}_global` });
+    expect(
+      screen.queryByRole("checkbox", { name: `Select ${prefix}_other` }),
+    ).toBeNull();
   });
 
   it("should start the task on the rack of its environment", async () => {

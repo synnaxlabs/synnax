@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,7 @@ import {
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { findButton } from "@/platform/modals/testutil";
+import { createInEachScope } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
@@ -335,6 +336,26 @@ describe("Schematic toolbar Symbols", () => {
       target: { value: "tank" },
     });
     expect(await screen.findByText("Tank")).toBeDefined();
+  });
+
+  it("should find the symbols of its project and the global ones", async () => {
+    const { schematic } = await renderSymbolsToolbar();
+    const prefix = await createInEachScope(
+      client,
+      schematic.project!,
+      async (name, project) =>
+        await client.schematics.symbols.create({
+          ...createSymbolPayload(name),
+          project,
+        }),
+    );
+    await screen.findByText("Gauge");
+    fireEvent.change(screen.getByPlaceholderText(SEARCH), {
+      target: { value: prefix },
+    });
+    await waitFor(() =>
+      expect(shownSymbols().toSorted()).toEqual([`${prefix}_global`, `${prefix}_own`]),
+    );
   });
 
   it("should clear the search on a click on the selected group", async () => {

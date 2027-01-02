@@ -24,6 +24,7 @@ import { Task as LabJackTask } from "@/feature/labjack/task";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
 import { pressSubmit } from "@/platform/modals/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import {
   answerNextCommand,
   pickChannel,
@@ -151,6 +152,24 @@ const openDialog = async (device: labjack.device.Device, port: string) => {
 };
 
 describe("UsePort", () => {
+  it("should offer the channels of the device's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const device = await client.labjack.devices.create({
+      rack: (await createRack()).key,
+      name: uniqueName("daq"),
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+      project: own.key,
+    });
+    const prefix = await createInEachScope(client, own.key, async (name, project) =>
+      createChannel({ name, project }),
+    );
+    const { dialog } = await openDialog(device, "AIN0");
+    fireEvent.click(within(dialog).getByLabelText("Channel"));
+    await expectScopedOptions(prefix, "Search channels...");
+  });
+
   it("should create a channel on the port and deploy a running task by default", async () => {
     const on = await createRack();
     const device = await createLabJack(on);

@@ -33,7 +33,11 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { createActiveState } from "@/platform/project/testutil";
+import {
+  createActiveState,
+  createInEachScope,
+  expectScopedOptions,
+} from "@/platform/project/testutil";
 import {
   CaptureStatuses,
   createTestClientWithGrants,
@@ -290,6 +294,23 @@ describe("useCreateModal", () => {
         expect(ch.group).toBe(folder.key);
         expect(ch.project).toBeUndefined();
       });
+    });
+
+    it("should offer the folders of the open project and the global ones", async () => {
+      const open = await createOpen();
+      const prefix = await createInEachScope(
+        client,
+        open.key,
+        async (name, project) =>
+          await client.groups.create({
+            name,
+            scope: "channel",
+            parent: project == null ? undefined : { type: "project", key: project },
+          }),
+      );
+      await openModal({ open });
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
+      await expectScopedOptions(prefix, "Search folders...");
     });
 
     it("should create a folder of the select in the open project", async () => {

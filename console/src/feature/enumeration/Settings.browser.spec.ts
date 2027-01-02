@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,6 +28,7 @@ import {
   waitForDialogToClose,
 } from "@/feature/enumeration/testutil";
 import { findButton } from "@/platform/modals/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import {
   awaitGranted,
   awaitTextEditingElement,
@@ -430,6 +431,46 @@ describe("Enumeration.Settings", () => {
     await expect
       .poll(async () => (await core.schematics.retrieve(user.key)).nodes[0].config)
       .toMatchObject({ variant: "select", enumeration: to.key });
+  });
+
+  it("should offer replacements from its project and the global ones on delete", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const from = await client.enumerations.create({
+      name: uniqueName("enumeration"),
+      entries: [],
+      project: own.key,
+    });
+    const prefix = await createInEachScope(client, own.key, async (name, project) =>
+      client.enumerations.create({ name, entries: [], project }),
+    );
+    await client.schematics.create({
+      project: own.key,
+      name: uniqueName("schematic"),
+      nodes: [
+        {
+          key: "select",
+          position: { x: 0, y: 0 },
+          zIndex: 0,
+          config: schematic.nodeConfigZ.parse({
+            variant: "select",
+            enumeration: from.key,
+          }),
+        },
+      ],
+    });
+    await renderEnumerations();
+    const dialog = await openDelete(from.name);
+    fireEvent.click(await dialog.findByRole("button", { name: /Replace with/ }));
+    const field = await screen.findByPlaceholderText("Search enumerations...");
+    fireEvent.change(field, { target: { value: prefix } });
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("option")
+          .map(({ textContent }) => textContent)
+          .toSorted(),
+      ).toEqual([`${prefix}_global`, `${prefix}_own`]),
+    );
   });
 
   it("should order the numbers in the names of the users by value on delete", async () => {

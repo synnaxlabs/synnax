@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, icd, serial, type Synnax, type task } from "@synnaxlabs/client";
+import {
+  bus,
+  icd,
+  type project,
+  serial,
+  type Synnax,
+  type task,
+} from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -26,6 +33,7 @@ import {
   pickNewMessage,
   typeText,
 } from "@/platform/icd/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { createScale, pickScale } from "@/platform/scale/testutil";
 import { Task } from "@/platform/task";
 import {
@@ -57,6 +65,8 @@ interface RenderEntriesOptions {
   as?: Synnax;
   entries?: bus.ReadEntry[];
   device?: string;
+  /** The project of the task. Absent for a global one. */
+  project?: project.Key;
 }
 
 /** Renders the entries of a new draft task. */
@@ -64,6 +74,7 @@ const renderEntries = async ({
   as,
   entries = [],
   device = uniqueName("port"),
+  project,
 }: RenderEntriesOptions = {}): Promise<Rendered> => {
   const Form = () => <ICD.Entries device={{ name: device }} />;
   const Renderer = Task.wrapForm<typeof schemas>({
@@ -77,6 +88,7 @@ const renderEntries = async ({
       name: uniqueName("task"),
       type: "serial_read",
       config: schemas.config.parse({ entries }),
+      project,
     },
     schemas,
   );
@@ -298,6 +310,28 @@ describe("ICD.Entries", () => {
       expect(alarm?.payload.fields).toHaveLength(1);
       expect(saved.messages.map(({ bindings }) => bindings.length)).toEqual([0, 1]);
     });
+  });
+
+  it("should offer the messages of the ICDs of its project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const entry = await createEntry(client, icd.payloadZ.parse({ type: "text" }));
+    const prefix = await createInEachScope(client, own.key, async (name, project) =>
+      client.icds.create({
+        name,
+        messages: [
+          {
+            key: uuid.create(),
+            name: "Message 1",
+            payload: icd.payloadZ.parse({ type: "text" }),
+            replies: [],
+          },
+        ],
+        project,
+      }),
+    );
+    await renderEntries({ entries: [entry], project: own.key });
+    fireEvent.click(await findDialogTriggerByText("Message 1"));
+    await expectScopedOptions(prefix, "Search message formats...");
   });
 
   it("should make an entry read a new message of another format", async () => {
