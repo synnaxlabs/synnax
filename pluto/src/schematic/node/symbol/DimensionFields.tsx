@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,7 @@ import {
   type Measurement,
   measurementsOf,
 } from "@/schematic/node/symbol/measurements";
-import { Coil } from "@/schematic/node/vessels/coil";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 
 interface Props {
   configs: ReadonlyMap<string, schematic.ElementConfig>;
@@ -68,7 +68,7 @@ const helpOf = (
 };
 
 const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
-  const fitted = Coil.useFitted();
+  const fitted = Accessories.useFitted();
   const first = targets[0];
   const common = targets.every((t) => t.value === first.value)
     ? first.value

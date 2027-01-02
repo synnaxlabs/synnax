@@ -11,9 +11,13 @@ import { ni } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ni/chassis/queries";
+import { Device as NIDevice } from "@/feature/ni/device";
 import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
+
+const useHeld = (chassis: ni.chassis.Key[]) =>
+  NIDevice.useRetrieveMultiple({ where: { chassis: { in: chassis } } });
 
 const TreeItem = Device.createParentTreeItem({
   typeName: "NI chassis",
@@ -22,6 +26,8 @@ const TreeItem = Device.createParentTreeItem({
   resourceID: ni.chassis.resourceID,
   useRetrieve,
   useDelete,
+  useHeld,
+  heldID: ni.device.resourceID,
   useRename,
   children: ({ client, id }) => [
     Tree.createSource(

@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -17,6 +17,7 @@
 # runs, so other Core changes do not run them.
 
 actionlint:
+  - "**/*.sh"
   - .github/actionlint.yaml
   - .github/actions/**
   - .github/workflows/**
@@ -158,10 +159,12 @@ arc_go_module: &arc_go_module
   - arc/go/**
   - scripts/install_antlr4.sh
 
-# The Arc tests compile every .arc file in the repository.
+# The Arc tests compile every .arc file in the repository, and the Arc examples of the
+# docs pages.
 arc_go:
   - *arc_go_module
   - "**/*.arc"
+  - site/docs/src/docs/**/*.mdx
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
   # The host function specs share a list with arc_cpp.
@@ -276,6 +279,8 @@ manager:
   - *lyra
   - *ts
   - *x_ts
+  # The settings spec reads the ports that browsers block.
+  - core/testdata/manager/blocked_ports.json
   - manager/**
 
 manager_shell:
@@ -298,6 +303,7 @@ console_fips:
   - console/src-tauri/src/tls_proxy.rs
   - console/src-tauri/src/trust.rs
   - console/src-tauri/tests/fips.rs
+  - console/src-tauri/tests/name_constraints.rs
   - vendor/openssl_fips.bzl
 
 desktop_shell:
@@ -334,7 +340,7 @@ www:
   - .github/workflows/build.site.yaml
   - site/www/**
 
-studio:
+studio: &studio
   - *client_ts
   - *lyra
   - *ts
@@ -589,10 +595,15 @@ protobuf:
   - buf.yaml
 
 ci_scripts:
+  - "**/Cargo.lock"
+  - "**/go.sum"
+  - "**/pnpm-lock.yaml"
+  - "**/uv.lock"
   - *py
   - .agents/skills/**
   - .github/actions/setup-zstd/**
   - .github/agents/**
+  - .github/buildkitd.toml
   - .github/dependabot.yml
   - .github/filters.yaml
   - .github/flakes.json
@@ -604,12 +615,14 @@ ci_scripts:
   - infra/hitl-stations/**
   - infra/runner-fleet/*.sh
   - infra/runner-images/*.ps1
+  - infra/runner-images/*.sh
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
   - scripts/runners/agent_install.*
   - scripts/runners/core.ps1
+  - scripts/runners/updates_install.sh
 
 release_notes:
   - scripts/release_notes.py
@@ -805,6 +818,7 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - *studio
   - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
   - .github/scripts/registry_login.sh

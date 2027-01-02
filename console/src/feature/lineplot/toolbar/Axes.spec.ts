@@ -157,8 +157,11 @@ describe("lineplot/toolbar/Axes", () => {
     commit("0");
     expect(getLabeledInput("Upper bound").value).toBe("");
     expect(invalid()).toBe("true");
+    const reason = "Upper bound must be above the lower bound";
+    expect(within(getInputItem("Upper bound")).getByText(reason)).toBeDefined();
     commit("200");
     await waitFor(() => expect(invalid()).toBeNull());
+    expect(screen.queryByText(reason)).toBeNull();
     expect(getLabeledInput("Upper bound").value).toBe("200");
   });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! A loopback proxy that opens TLS to a Core with the CNSA 2.0 algorithms, which no
-//! webview offers. The webview sends plain HTTP and WebSocket traffic to
-//! `http://127.0.0.1:<port>/<secret>/<host>/<port>/<path>`, and the proxy sends it to
-//! `https://<host>:<port>/<path>` over TLS 1.3 with ML-KEM-1024 and AES-256-GCM.
+//! A loopback proxy that opens TLS to a Core for a webview. The webview sends plain
+//! HTTP and WebSocket traffic to
+//! `http://127.0.0.1:<port>/<secret>/<mode>/<host>/<port>/<path>`, and the proxy sends
+//! it to `https://<host>:<port>/<path>` over TLS 1.3. The mode picks the algorithms and
+//! the certificates that the proxy trusts:
 //!
-//! The proxy also opens TLS to a Core whose CA a person accepted, which no webview can
-//! trust. Its path names the SHA-256 of that CA, `/<secret>/ca=<sha256>/<host>/...`,
-//! and the connection uses the default algorithms.
+//! - `cnsa2`: ML-KEM-1024 and AES-256-GCM, which no webview offers.
+//! - `default`: the default algorithms of the FIPS module.
+//! - `ca=<sha256>`: the default algorithms, for a Core whose CA a person accepted, which
+//!   no webview can trust. It names the SHA-256 of that CA.
 //!
 //! Every process on the machine can reach the listener, so it serves only a request
 //! with the secret of this launch and the `Origin` of a Console page. When the proxy
@@ -46,15 +48,18 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, ServerName};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use tokio_rustls::TlsConnector;
 
 use crate::background::Background;
 use crate::certificate::{self, Fingerprint};
-use crate::crypto::cnsa2_provider;
+use crate::crypto::{cnsa2_provider, default_provider};
 use crate::failure::{self, FileError};
 use crate::trust;
+
+mod pool;
+
+use pool::Pool;
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
@@ -111,7 +116,7 @@ pub fn start(dev: Option<String>, ca: Option<&OsStr>) -> io::Result<(Proxy, Stri
 /// certificates that the operating system trusts, as the webview does, and the CA
 /// certificates in the PEM file that `ca`, the value of [`CA_CERT_VAR`], names.
 pub fn config(ca: Option<&OsStr>) -> io::Result<ClientConfig> {
-    config_trusting(extra_roots(ca)?)
+    config_trusting(extra_roots(ca)?, cnsa2_provider())
 }
 
 fn extra_roots(ca: Option<&OsStr>) -> io::Result<Vec<CertificateDer<'static>>> {
@@ -121,8 +126,11 @@ fn extra_roots(ca: Option<&OsStr>) -> io::Result<Vec<CertificateDer<'static>>> {
     }
 }
 
-fn config_trusting(roots: Vec<CertificateDer<'static>>) -> io::Result<ClientConfig> {
-    let provider = Arc::new(cnsa2_provider());
+pub(crate) fn config_trusting(
+    roots: Vec<CertificateDer<'static>>,
+    provider: CryptoProvider,
+) -> io::Result<ClientConfig> {
+    let provider = Arc::new(provider);
     let verifier =
         trust::Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
     config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
@@ -249,7 +257,7 @@ pub fn origins(dev: Option<String>) -> Vec<String> {
 
 /// Returns why the TLS of the proxy failed after the start, in the shape of the value of
 /// [`ERROR_GLOBAL`], or None when it works. Waits until one of them is sure.
-pub async fn failure(tls: &Background<TlsConnector>) -> Option<serde_json::Value> {
+pub async fn failure(tls: &Background<Connectors>) -> Option<serde_json::Value> {
     tls.get().await.err().map(|e| error_value(&e))
 }
 
@@ -282,10 +290,27 @@ pub struct Proxy {
     closed: Arc<tokio::sync::watch::Sender<usize>>,
 }
 
+/// The TLS of the modes that trust the same certificates as the webview.
+#[derive(Clone)]
+pub struct Connectors {
+    cnsa2: TlsConnector,
+    default: TlsConnector,
+}
+
+impl Connectors {
+    fn new(cnsa2: ClientConfig, default: ClientConfig) -> Self {
+        Self {
+            cnsa2: Arc::new(cnsa2).into(),
+            default: Arc::new(default).into(),
+        }
+    }
+}
+
 struct Shared {
     secret: String,
     origins: Vec<String>,
-    tls: Background<TlsConnector>,
+    tls: Background<Connectors>,
+    pool: Arc<Pool>,
     /// Counts the connections to a Core that ended, so a spec can wait for one.
     #[cfg(test)]
     closed: Arc<tokio::sync::watch::Sender<usize>>,
@@ -317,20 +342,26 @@ impl Proxy {
         Ok(format!("http://{addr}/{}", self.secret))
     }
 
-    /// Prepares the CNSA 2.0 TLS of the proxy once OpenSSL is ready.
-    pub fn connector(&self, openssl: &Background<()>) -> Background<TlsConnector> {
+    /// Prepares the TLS of the proxy once OpenSSL is ready.
+    pub fn connectors(&self, openssl: &Background<()>) -> Background<Connectors> {
         let roots = self.roots.clone();
-        openssl.then(move |()| Ok(TlsConnector::from(Arc::new(config_trusting(roots)?))))
+        openssl.then(move |()| {
+            Ok(Connectors::new(
+                config_trusting(roots.clone(), cnsa2_provider())?,
+                config_trusting(roots, default_provider())?,
+            ))
+        })
     }
 
     /// Serves connections until the runtime stops. Must run in a Tokio runtime. Each
     /// request waits for tls, and fails when tls failed. Logs the error when it cannot
     /// serve.
-    pub async fn serve(self, tls: Background<TlsConnector>) {
+    pub async fn serve(self, tls: Background<Connectors>) {
         let shared = Arc::new(Shared {
             secret: self.secret,
             origins: self.origins,
             tls,
+            pool: Arc::default(),
             #[cfg(test)]
             closed: self.closed,
         });
@@ -341,6 +372,8 @@ impl Proxy {
                 return;
             }
         };
+        let pool = shared.pool.clone();
+        tokio::spawn(async move { pool.close_idle().await });
         loop {
             let stream = match listener.accept().await {
                 Ok((stream, _)) => stream,
@@ -356,17 +389,37 @@ impl Proxy {
     }
 }
 
-/// Starts the segment of a path that names the CA that a person accepted. No host has
-/// the equals sign in it.
-const CA_SEGMENT: &str = "ca=";
+/// Starts the mode of a path that names the CA that a person accepted.
+const CA_PREFIX: &str = "ca=";
+
+/// Which algorithms a connection uses, and which certificates it trusts.
+#[derive(Clone, PartialEq, Debug)]
+enum Mode {
+    /// The CNSA 2.0 algorithms.
+    Cnsa2,
+    /// The default algorithms of the FIPS module.
+    Default,
+    /// The default algorithms, and only the CA that a person accepted for the Core.
+    Ca(Fingerprint),
+}
+
+impl Mode {
+    /// Returns the mode that a segment of a path names, or None when it names none.
+    fn parse(segment: &str) -> Option<Self> {
+        match segment {
+            "cnsa2" => Some(Self::Cnsa2),
+            "default" => Some(Self::Default),
+            _ => Some(Self::Ca(segment.strip_prefix(CA_PREFIX)?.parse().ok()?)),
+        }
+    }
+}
 
 /// The Core that a request names.
 #[derive(Clone, PartialEq, Debug)]
 struct Target {
     host: String,
     port: u16,
-    /// The CA that a person accepted for the Core. None for a CNSA 2.0 Core.
-    ca: Option<Fingerprint>,
+    mode: Mode,
 }
 
 /// Returns the host without the brackets of an IPv6 address.
@@ -376,19 +429,14 @@ pub(crate) fn bare_host(host: &str) -> &str {
 
 impl Target {
     /// Returns the target of uri and the path and query to send to it, or None when uri
-    /// does not start with the secret, a CA if there is one, a host, and a port.
+    /// does not start with the secret, a mode, a host, and a port.
     fn parse(uri: &Uri, secret: &str) -> Option<(Self, Uri)> {
-        let (first, mut rest) = uri.path().strip_prefix('/')?.split_once('/')?;
+        let (first, rest) = uri.path().strip_prefix('/')?.split_once('/')?;
         if !equal(first.as_bytes(), secret.as_bytes()) {
             return None;
         }
-        let mut ca = None;
-        if let Some(named) = rest.strip_prefix(CA_SEGMENT) {
-            let (fingerprint, after) = named.split_once('/')?;
-            ca = Some(fingerprint.parse().ok()?);
-            rest = after;
-        }
-        let mut segments = rest.splitn(3, '/');
+        let mut segments = rest.splitn(4, '/');
+        let mode = Mode::parse(segments.next()?)?;
         let host = percent_encoding::percent_decode_str(segments.next()?)
             .decode_utf8()
             .ok()?
@@ -398,7 +446,7 @@ impl Target {
         if let Some(query) = uri.query() {
             path = format!("{path}?{query}");
         }
-        let target = Self { host, port, ca };
+        let target = Self { host, port, mode };
         target.server_name()?;
         Some((target, path.parse().ok()?))
     }
@@ -424,20 +472,12 @@ fn equal(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// The connection to the Core that one webview connection reuses.
-struct Upstream {
-    target: Target,
-    sender: SendRequest<Incoming>,
-}
-
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let _ = stream.set_nodelay(true);
-    let upstream = Arc::new(Mutex::new(None));
     let service = service_fn(move |req| {
         let shared = shared.clone();
-        let upstream = upstream.clone();
         async move {
-            let res = handle(req, shared, upstream).await;
+            let res = handle(req, shared).await;
             if let Err(e) = &res {
                 eprintln!("tls proxy: {e}");
             }
@@ -453,11 +493,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
 
 /// Sends req on to the Core it names. An error closes the webview connection without
 /// a response.
-async fn handle(
-    mut req: Request<Incoming>,
-    shared: Arc<Shared>,
-    upstream: Arc<Mutex<Option<Upstream>>>,
-) -> io::Result<Response<Body>> {
+async fn handle(mut req: Request<Incoming>, shared: Arc<Shared>) -> io::Result<Response<Body>> {
     let origin = req.headers().get(ORIGIN).and_then(|o| o.to_str().ok());
     if !origin.is_some_and(|o| shared.origins.iter().any(|allowed| allowed == o)) {
         return Ok(empty(StatusCode::FORBIDDEN));
@@ -473,25 +509,21 @@ async fn handle(
     if is_upgrade(&req) {
         return upgrade(req, &shared, &target).await;
     }
-    let mut upstream = upstream.lock().await;
-    let mut req = req;
-    if let Some(u) = upstream.as_mut().filter(|u| u.target == target)
-        && u.sender.ready().await.is_ok()
-    {
-        // The Core can close an idle connection while the request is on its way. Then
-        // the request was not sent, so it goes on a new connection.
-        match u.sender.try_send_request(req).await {
-            Ok(res) => return Ok(res.map(BodyExt::boxed)),
+    while let Some(mut sender) = shared.pool.take(&target).await {
+        match sender.try_send_request(req).await {
+            Ok(res) => return Ok(shared.pool.respond(target, sender, res)),
+            // The Core can close an idle connection while the request is on its way.
+            // Only a request that was not sent goes on another connection, so the Core
+            // never gets one twice.
             Err(mut e) => match e.take_message() {
                 Some(unsent) => req = unsent,
                 None => return Err(io::Error::other(e.into_error())),
             },
         }
     }
-    let sender = open(&shared, &target).await?;
-    let Upstream { sender, .. } = upstream.insert(Upstream { target, sender });
+    let mut sender = open(&shared, &target).await?;
     let res = sender.send_request(req).await.map_err(io::Error::other)?;
-    Ok(res.map(BodyExt::boxed))
+    Ok(shared.pool.respond(target, sender, res))
 }
 
 fn is_upgrade<B>(req: &Request<B>) -> bool {
@@ -541,7 +573,7 @@ async fn open(shared: &Shared, target: &Target) -> io::Result<SendRequest<Incomi
         .server_name()
         .ok_or_else(|| io::Error::other("invalid host"))?;
     // It is first, so a Core does not drop a connection that waits for OpenSSL.
-    let cnsa2 = shared.tls.get().await?;
+    let connectors = shared.tls.get().await?;
     let tcp = connect(target.bare_host(), target.port)
         .await
         .map_err(|e| {
@@ -551,9 +583,10 @@ async fn open(shared: &Shared, target: &Target) -> io::Result<SendRequest<Incomi
             )
         })?;
     tcp.set_nodelay(true)?;
-    let connector = match target.ca {
-        Some(ca) => TlsConnector::from(Arc::new(certificate::config(ca)?)),
-        None => cnsa2,
+    let connector = match target.mode {
+        Mode::Cnsa2 => connectors.cnsa2,
+        Mode::Default => connectors.default,
+        Mode::Ca(ca) => TlsConnector::from(Arc::new(certificate::config(ca)?)),
     };
     let tls = connector.connect(name, tcp).await.map_err(|e| {
         io::Error::new(
@@ -656,12 +689,16 @@ mod tests {
     /// process can listen on the same port and take the connection.
     const CORE_HOST: &str = "127.0.0.1";
 
+    const UNANSWERED: &str = "/unanswered";
+
     /// A test Core: HTTP/1.1 over TLS. It answers with the body it received and the TLS
     /// parameters of the connection, and echoes five bytes after an upgrade. It refuses
-    /// an upgrade to the protocol "refuse" with 400.
+    /// an upgrade to the protocol "refuse" with 400. It closes the connection of a
+    /// request for [`UNANSWERED`] once it has the request.
     struct Core {
         port: u16,
         connections: Arc<AtomicUsize>,
+        unanswered: Arc<AtomicUsize>,
         tasks: Arc<std::sync::Mutex<Vec<tokio::task::AbortHandle>>>,
     }
 
@@ -704,22 +741,35 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let connections = Arc::new(AtomicUsize::new(0));
         let tasks = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let unanswered = Arc::new(AtomicUsize::new(0));
         let (counted, spawned) = (connections.clone(), tasks.clone());
+        let lost = unanswered.clone();
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = listener.accept().await.unwrap();
-                let task = tokio::spawn(serve_core(acceptor.clone(), tcp, counted.clone()));
+                let task = tokio::spawn(serve_core(
+                    acceptor.clone(),
+                    tcp,
+                    counted.clone(),
+                    lost.clone(),
+                ));
                 spawned.lock().unwrap().push(task.abort_handle());
             }
         });
         Core {
             port,
             connections,
+            unanswered,
             tasks,
         }
     }
 
-    async fn serve_core(acceptor: TlsAcceptor, tcp: TcpStream, connections: Arc<AtomicUsize>) {
+    async fn serve_core(
+        acceptor: TlsAcceptor,
+        tcp: TcpStream,
+        connections: Arc<AtomicUsize>,
+        unanswered: Arc<AtomicUsize>,
+    ) {
         let Ok(tls) = acceptor.accept(tcp).await else {
             return;
         };
@@ -730,7 +780,16 @@ mod tests {
             session.negotiated_key_exchange_group().unwrap().name()
         );
         let suite = format!("{:?}", session.negotiated_cipher_suite().unwrap().suite());
-        let service = service_fn(move |req| respond(req, group.clone(), suite.clone()));
+        let service = service_fn(move |req: Request<Incoming>| {
+            let (group, suite, unanswered) = (group.clone(), suite.clone(), unanswered.clone());
+            async move {
+                if req.uri() == UNANSWERED {
+                    unanswered.fetch_add(1, Ordering::SeqCst);
+                    return Err(io::Error::other("no answer"));
+                }
+                respond(req, group, suite).await.map_err(|e| match e {})
+            }
+        });
         let _ = hyper::server::conn::http1::Builder::new()
             .serve_connection(TokioIo::new(tls), service)
             .with_upgrades()
@@ -796,18 +855,16 @@ mod tests {
         roots: &[u8],
         dev: Option<&str>,
     ) -> (String, Arc<tokio::sync::watch::Sender<usize>>) {
-        let provider = Arc::new(cnsa2_provider());
-        let config = config_with(provider.clone(), verifier(roots, &provider)).unwrap();
+        let config = |provider: CryptoProvider| {
+            let provider = Arc::new(provider);
+            config_with(provider.clone(), verifier(roots, &provider)).unwrap()
+        };
+        let connectors = Connectors::new(config(cnsa2_provider()), config(default_provider()));
         let proxy = Proxy::bind(origins(dev.map(str::to_string)), Vec::new()).unwrap();
         let url = proxy.url().unwrap();
         let closed = proxy.closed.clone();
-        tokio::spawn(proxy.serve(ready(config)));
+        tokio::spawn(proxy.serve(Background::run(move || Ok(connectors))));
         (url, closed)
-    }
-
-    /// Returns the TLS of a proxy whose OpenSSL is ready.
-    fn ready(config: ClientConfig) -> Background<TlsConnector> {
-        Background::run(move || Ok(TlsConnector::from(Arc::new(config))))
     }
 
     /// Opens a connection to the proxy at base.
@@ -845,7 +902,10 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/{CORE_HOST}/{}/api/v1/auth/session/create?a=1", core.port);
+        let path = format!(
+            "/cnsa2/{CORE_HOST}/{}/api/v1/auth/session/create?a=1",
+            core.port
+        );
         let res = sender
             .send_request(request(&base, &path, Some(CONSOLE), "hello"))
             .await
@@ -864,7 +924,7 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         for body in ["one", "two", "three"] {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
@@ -881,7 +941,7 @@ mod tests {
         let (base, closed) = start_proxy_with(CA, None);
         let mut closed = closed.subscribe();
         let mut sender = connect(&base).await;
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         for (n, body) in ["one", "two"].into_iter().enumerate() {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
@@ -899,7 +959,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn opens_a_new_connection_for_another_core() {
+    async fn keeps_a_connection_to_each_core() {
         let (first, second) = (
             start_core(cnsa2_core()).await,
             start_core(cnsa2_core()).await,
@@ -907,7 +967,7 @@ mod tests {
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
         for core in [&first, &second, &first] {
-            let path = format!("/{CORE_HOST}/{}/a", core.port);
+            let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), ""))
                 .await
@@ -915,8 +975,41 @@ mod tests {
             let host = res.headers()["x-host"].to_str().unwrap().to_string();
             assert_eq!(host, format!("{CORE_HOST}:{}", core.port));
         }
-        assert_eq!(first.connections.load(Ordering::SeqCst), 2);
+        assert_eq!(first.connections.load(Ordering::SeqCst), 1);
         assert_eq!(second.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn reuses_one_tls_connection_for_another_webview_connection() {
+        let core = start_core(cnsa2_core()).await;
+        let base = start_proxy(CA);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
+        for body in ["one", ""] {
+            let mut sender = connect(&base).await;
+            let res = sender
+                .send_request(request(&base, &path, Some(CONSOLE), body))
+                .await
+                .unwrap();
+            assert_eq!(text(res).await, body);
+        }
+        assert_eq!(core.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn sends_a_request_once_when_the_core_closes_without_an_answer() {
+        let core = start_core(cnsa2_core()).await;
+        let base = start_proxy(CA);
+        let answered = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
+        let unanswered = format!("/cnsa2/{CORE_HOST}/{}{UNANSWERED}", core.port);
+        let mut sender = connect(&base).await;
+        let res = sender
+            .send_request(request(&base, &answered, Some(CONSOLE), "one"))
+            .await
+            .unwrap();
+        assert_eq!(text(res).await, "one");
+        assert!(closes_without_answer(&base, &unanswered).await);
+        assert_eq!(core.unanswered.load(Ordering::SeqCst), 1);
+        assert_eq!(core.connections.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
@@ -924,7 +1017,7 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         let dev = "http://localhost:1420";
         let (base, _) = start_proxy_with(CA, Some(dev));
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         for origin in [dev, CONSOLE] {
             let mut sender = connect(&base).await;
             let res = sender
@@ -940,7 +1033,7 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
         let mut req = request(&base, &path, Some(CONSOLE), "");
         *req.method_mut() = hyper::Method::GET;
         req.headers_mut()
@@ -956,7 +1049,7 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/api/v1/frame/stream", core.port);
         let mut req = request(&base, &path, Some(CONSOLE), "");
         *req.method_mut() = hyper::Method::GET;
         req.headers_mut()
@@ -977,7 +1070,7 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let req = Request::post(format!("/wrong/{CORE_HOST}/{}/a", core.port))
+        let req = Request::post(format!("/wrong/cnsa2/{CORE_HOST}/{}/a", core.port))
             .header(ORIGIN, CONSOLE)
             .body(String::new())
             .unwrap();
@@ -990,7 +1083,7 @@ mod tests {
     async fn refuses_a_request_from_another_origin_or_none() {
         let core = start_core(cnsa2_core()).await;
         let base = start_proxy(CA);
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         for origin in [Some("https://example.com"), None] {
             let mut sender = connect(&base).await;
             let res = sender
@@ -1019,7 +1112,7 @@ mod tests {
         };
         let core = start_core(classical).await;
         let base = start_proxy(CA);
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         assert!(closes_without_answer(&base, &path).await);
     }
 
@@ -1028,9 +1121,54 @@ mod tests {
         let core = start_core(cnsa2_core()).await;
         // The leaf is no CA, so no chain ends at it.
         let base = start_proxy(CERT);
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         assert!(closes_without_answer(&base, &path).await);
         assert_eq!(core.connections.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn gives_each_mode_its_algorithms() {
+        // The Core takes the groups of both modes, so the proxy picks.
+        let both = CryptoProvider {
+            kx_groups: vec![
+                aws_lc_rs::kx_group::X25519MLKEM768,
+                aws_lc_rs::kx_group::MLKEM1024,
+            ],
+            ..aws_lc_rs::default_provider()
+        };
+        let core = start_core(both).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        for (mode, group) in [
+            ("default", "X25519MLKEM768"),
+            ("cnsa2", "MLKEM1024"),
+            ("default", "X25519MLKEM768"),
+        ] {
+            let path = format!("/{mode}/{CORE_HOST}/{}/a", core.port);
+            let res = sender
+                .send_request(request(&base, &path, Some(CONSOLE), ""))
+                .await
+                .unwrap();
+            assert_eq!(res.headers()["x-group"], group, "{mode}");
+        }
+    }
+
+    #[tokio::test]
+    async fn reaches_a_core_without_ml_kem_in_the_default_mode_only() {
+        let classical = CryptoProvider {
+            kx_groups: vec![aws_lc_rs::kx_group::SECP256R1],
+            ..aws_lc_rs::default_provider()
+        };
+        let core = start_core(classical).await;
+        let base = start_proxy(CA);
+        let path = |mode: &str| format!("/{mode}/{CORE_HOST}/{}/a", core.port);
+        let mut sender = connect(&base).await;
+        let res = sender
+            .send_request(request(&base, &path("default"), Some(CONSOLE), "hello"))
+            .await
+            .unwrap();
+        assert_eq!(text(res).await, "hello");
+        assert!(closes_without_answer(&base, &path("cnsa2")).await);
     }
 
     /// Starts a Core with the identity and the default algorithms.
@@ -1073,8 +1211,9 @@ mod tests {
         let config = config_with(provider, verifier).unwrap();
         let proxy = Proxy::bind(origins(None), Vec::new()).unwrap();
         let base = proxy.url().unwrap();
-        tokio::spawn(proxy.serve(ready(config)));
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let connectors = Connectors::new(config.clone(), config);
+        tokio::spawn(proxy.serve(Background::run(move || Ok(connectors))));
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         let mut sender = connect(&base).await;
         let res = sender
             .send_request(request(&base, &path, Some(CONSOLE), "hello"))
@@ -1091,11 +1230,11 @@ mod tests {
         let config = config_with(provider.clone(), verifier(CA, &provider)).unwrap();
         let (load, loaded) = std::sync::mpsc::channel::<()>();
         let openssl = Background::run(move || loaded.recv().map_err(io::Error::other));
-        let tls = openssl.then(move |()| Ok(TlsConnector::from(Arc::new(config))));
+        let tls = openssl.then(move |()| Ok(Connectors::new(config.clone(), config)));
         let proxy = Proxy::bind(origins(None), Vec::new()).unwrap();
         let base = proxy.url().unwrap();
         tokio::spawn(proxy.serve(tls.clone()));
-        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        let path = format!("/cnsa2/{CORE_HOST}/{}/a", core.port);
         let mut sender = connect(&base).await;
         let mut response =
             std::pin::pin!(sender.send_request(request(&base, &path, Some(CONSOLE), "early")));
@@ -1112,11 +1251,12 @@ mod tests {
         let core = start_default_core(ca.sign()).await;
         let proxy = Proxy::bind(origins(None), Vec::new()).unwrap();
         let openssl = Background::run(|| Err(io::Error::other("no module")));
-        let tls = proxy.connector(&openssl);
+        let tls = proxy.connectors(&openssl);
         let base = proxy.url().unwrap();
         tokio::spawn(proxy.serve(tls.clone()));
-        for ca in [String::new(), format!("/ca={}", ca.fingerprint())] {
-            let path = format!("{ca}/{CORE_HOST}/{}/a", core.port);
+        let accepted = format!("ca={}", ca.fingerprint());
+        for mode in ["cnsa2", "default", &accepted] {
+            let path = format!("/{mode}/{CORE_HOST}/{}/a", core.port);
             assert!(closes_without_answer(&base, &path).await, "{path}");
         }
         assert_eq!(core.connections.load(Ordering::SeqCst), 0);
@@ -1129,7 +1269,7 @@ mod tests {
     #[tokio::test]
     async fn prepares_the_tls_of_a_proxy() {
         let (proxy, _) = start(None, None).unwrap();
-        let tls = proxy.connector(&Background::run(|| Ok(())));
+        let tls = proxy.connectors(&Background::run(|| Ok(())));
         assert_eq!(failure(&tls).await, None);
     }
 
@@ -1168,22 +1308,24 @@ mod tests {
         let core = start_default_core(first.sign()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = |ca: &str| format!("{ca}/{CORE_HOST}/{}/a", core.port);
-        let accepted = path(&format!("/ca={}", first.fingerprint()));
+        let path = |mode: &str| format!("/{mode}/{CORE_HOST}/{}/a", core.port);
+        let accepted = path(&format!("ca={}", first.fingerprint()));
         let res = sender
             .send_request(request(&base, &accepted, Some(CONSOLE), "yes"))
             .await
             .unwrap();
         assert_eq!(text(res).await, "yes");
         // The open connection to the Core must not serve a request that names another CA.
-        let other = path(&format!("/ca={}", second.fingerprint()));
+        let other = path(&format!("ca={}", second.fingerprint()));
         assert!(
             sender
                 .send_request(request(&base, &other, Some(CONSOLE), "no"))
                 .await
                 .is_err()
         );
-        assert!(closes_without_answer(&base, &path("")).await);
+        for mode in ["cnsa2", "default"] {
+            assert!(closes_without_answer(&base, &path(mode)).await, "{mode}");
+        }
         assert_eq!(core.connections.load(Ordering::SeqCst), 1);
     }
 
@@ -1193,7 +1335,7 @@ mod tests {
         let port = free.local_addr().unwrap().port();
         drop(free);
         let base = start_proxy(CA);
-        assert!(closes_without_answer(&base, &format!("/{CORE_HOST}/{port}/a")).await);
+        assert!(closes_without_answer(&base, &format!("/cnsa2/{CORE_HOST}/{port}/a")).await);
     }
 
     #[test]
@@ -1257,11 +1399,11 @@ mod tests {
 
     #[test]
     fn parses_a_target_with_an_ipv6_host() {
-        let uri: Uri = "/s/%5B%3A%3A1%5D/9090/api/v1/x?y=1".parse().unwrap();
+        let uri: Uri = "/s/cnsa2/%5B%3A%3A1%5D/9090/api/v1/x?y=1".parse().unwrap();
         let (target, path) = Target::parse(&uri, "s").unwrap();
         assert_eq!(target.authority(), "[::1]:9090");
         assert_eq!(target.bare_host(), "::1");
-        assert_eq!(target.ca, None);
+        assert_eq!(target.mode, Mode::Cnsa2);
         assert_eq!(path, "/api/v1/x?y=1");
     }
 
@@ -1273,20 +1415,23 @@ mod tests {
             .unwrap();
         let (target, path) = Target::parse(&uri, "s").unwrap();
         assert_eq!(target.authority(), "core.lan:9090");
-        assert_eq!(target.ca, Some(ca));
+        assert_eq!(target.mode, Mode::Ca(ca));
         assert_eq!(path, "/api/v1/x?y=1");
     }
 
     #[test]
-    fn rejects_a_target_without_a_valid_secret_host_or_port() {
+    fn rejects_a_target_without_a_valid_secret_mode_host_or_port() {
         for uri in [
             "/s",
-            "/s/localhost",
-            "/s/localhost/0/a",
-            "/s/localhost/port/a",
-            "/s/bad%20host/9090/a",
-            "/t/localhost/9090/a",
-            "/ss/localhost/9090/a",
+            "/s/cnsa2",
+            "/s/cnsa2/localhost",
+            "/s/cnsa2/localhost/0/a",
+            "/s/cnsa2/localhost/port/a",
+            "/s/cnsa2/bad%20host/9090/a",
+            "/t/cnsa2/localhost/9090/a",
+            "/ss/cnsa2/localhost/9090/a",
+            "/s/localhost/9090/a",
+            "/s/other/localhost/9090/a",
             "/s/ca=/localhost/9090/a",
             "/s/ca=00ff/localhost/9090/a",
             "/s/ca=00ff",
@@ -1393,7 +1538,7 @@ mod tests {
                 denied,
             ))
         });
-        let value = failure(&proxy.connector(&openssl)).await.unwrap();
+        let value = failure(&proxy.connectors(&openssl)).await.unwrap();
         let reason = failure::text(&io::Error::from_raw_os_error(5));
         assert!(!reason.contains("os error"), "{reason}");
         assert_eq!(

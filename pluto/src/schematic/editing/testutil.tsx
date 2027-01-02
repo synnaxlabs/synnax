@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,16 +36,16 @@ import type { telem } from "@/telem/aether";
 import type { TestControl } from "@/telem/control/parts/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
+import { button } from "@/vis/button/aether";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 export const client = createTestClient();
 
@@ -551,11 +551,11 @@ export const renderSchematic = async (
       ...diagram.REGISTRY,
       ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
-      ...value.REGISTRY,
-      ...scale.REGISTRY,
+      ...readout.REGISTRY,
+      ...level.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
+      ...button.REGISTRY,
       ...control?.registry,
       ...registry,
     },

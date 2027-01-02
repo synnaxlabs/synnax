@@ -327,12 +327,12 @@ func test() {
 			}),
 		Entry("multiline expression should span correctly",
 			diagnosticCase{
-				source:               "func test() {\n\tx := undefined_symbol +\n\t\t1\n}",
+				source:               "func test() {\n\tx := (undefined_symbol +\n\t\t1)\n}",
 				expectedMsg:          "undefined symbol: undefined_symbol",
 				expectedLine:         1,
-				expectedCharacter:    6,
+				expectedCharacter:    7,
 				expectedEndLine:      1,
-				expectedEndCharacter: 22,
+				expectedEndCharacter: 23,
 				expectedSev:          protocol.DiagnosticSeverityError,
 			}),
 	)

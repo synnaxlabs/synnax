@@ -10,9 +10,10 @@
 import "@/styles/main.css";
 
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
-import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
+import { failOnConsoleOutput, reportBigInts } from "@synnaxlabs/x/testutil";
 
 failOnConsoleOutput();
+reportBigInts();
 setupBrowser();
 // The layout of every docs page sets this class on the root.
 document.documentElement.classList.add("article-theme");

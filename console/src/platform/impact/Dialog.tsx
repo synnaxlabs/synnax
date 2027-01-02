@@ -71,13 +71,6 @@ export interface DialogParams {
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
   /**
-   * beforeApply runs right before the change applies, such as the save of a form's
-   * other edits: once the user confirms, or at once for a first plan that touches
-   * nothing. When it resolves false, the change does not apply and the dialog closes as
-   * on Cancel.
-   */
-  beforeApply?: () => Promise<boolean>;
-  /**
    * onRefused runs when a plan or the apply fails, with its error. When it returns
    * true, the caller shows the error, such as at the field that holds a refused name,
    * and the dialog closes as on Cancel, or does not open when its first plan failed. It
@@ -1667,7 +1660,6 @@ const Dialog = ({
   change,
   names,
   to,
-  beforeApply,
   onRefused,
   close,
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
@@ -1756,22 +1748,15 @@ const Dialog = ({
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
-    let prepared = true;
     try {
-      if (beforeApply != null) prepared = await beforeApply();
-      if (prepared)
-        applied = await client.impact.apply(change, {
-          token: v.plan.token,
-          picks: picksOf(picks),
-        });
+      applied = await client.impact.apply(change, {
+        token: v.plan.token,
+        picks: picksOf(picks),
+      });
     } catch (e) {
       failure = e;
     }
     setApplying(false);
-    if (!prepared) {
-      close();
-      return;
-    }
     if (applied != null) {
       for (const e of v.plan.entries)
         if (e.record.type === "task" && picks[recordKey(e)] === "drop")
@@ -2032,7 +2017,6 @@ const Dialog = ({
  * Opens a dialog that plans a change, shows every record that it touches, takes the
  * user's picks, and applies it. A change other than a channel delete applies with no
  * dialog when its first plan touches nothing. Resolves the applied plan once the change
- * applies, or null when the user cancels it, beforeApply resolves false, or onRefused
- * takes the error.
+ * applies, or null when the user cancels it or onRefused takes the error.
  */
 export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);

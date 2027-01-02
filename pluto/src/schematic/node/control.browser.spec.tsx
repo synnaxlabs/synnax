@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,9 +21,10 @@ import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { Mode } from "@/vis/diagram/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
-import { value } from "@/vis/value/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 const KEY = "n1";
 const COMMAND: channel.Key = 7;
@@ -41,7 +42,8 @@ const renderCommand = async (
     additionalRegistry: {
       ...button.REGISTRY,
       ...setpoint.REGISTRY,
-      ...value.REGISTRY,
+      ...stateIndicator.REGISTRY,
+      ...readout.REGISTRY,
       ...control.registry,
     },
     telemFactories: [factory],
@@ -118,11 +120,12 @@ describe("Node control", () => {
     ["a person placed under the name", ["label", "control"]],
     ["a person placed above the name", ["control", "label"]],
   ])("should hold the symbol still when an icon that %s comes", async (_, items) => {
-    const { container, getByText, control } = await renderCommand("setpoint", {
-      places: { items: items.map((item) => ({ item, side: "bottom" })) },
-    });
+    const { container, getByText, getByRole, control } = await renderCommand(
+      "setpoint",
+      { places: { items: items.map((item) => ({ item, side: "bottom" })) } },
+    );
     const boxes = (): box.Box[] =>
-      [getByText("N1"), getByText("Set")].map((el) => box.construct(el));
+      [getByText("N1"), getByRole("textbox")].map((el) => box.construct(el));
     const before = boxes();
     await control.hold({ channel: COMMAND, key: "purge" });
     expect(container.querySelector(".pluto-control-icon")).not.toBeNull();
@@ -148,29 +151,28 @@ describe("Node control", () => {
     const shown = icon();
     if (shown == null) throw new Error("no icon");
     expect(boxes()).toEqual(before);
-    before.forEach((b) =>
-      expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true),
-    );
+    for (const b of before)
+      expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true);
   });
 
-  describe.each<[Node.Variant, string]>([
-    ["button", "N1"],
-    ["setpoint", "Set"],
-  ])("%s with no channel", (variant, text) => {
+  describe.each<[Node.Variant, "button" | "textbox"]>([
+    ["button", "button"],
+    ["setpoint", "textbox"],
+  ])("%s with no channel", (variant, role) => {
     const UNSET = { commandChannel: 0 };
     const isDisabled = (el: Element): boolean =>
       el.closest(":disabled, [aria-disabled='true'], .lyra--disabled") != null;
 
     it("should take no press", async () => {
-      const { getByText, sent } = await renderCommand(variant, UNSET, false);
-      expect(isDisabled(getByText(text))).toBe(true);
-      await fire("click", getByText(text));
+      const { getByRole, sent } = await renderCommand(variant, UNSET, false);
+      expect(isDisabled(getByRole(role))).toBe(true);
+      await fire("click", getByRole(role));
       expect(sent(0)).toEqual([]);
     });
 
     it("should keep its look while a person edits", async () => {
-      const { getByText } = await renderCommand(variant, UNSET, true);
-      expect(isDisabled(getByText(text))).toBe(false);
+      const { getByRole } = await renderCommand(variant, UNSET, true);
+      expect(isDisabled(getByRole(role))).toBe(false);
     });
   });
 

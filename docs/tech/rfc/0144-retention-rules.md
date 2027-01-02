@@ -243,7 +243,6 @@ the rules and deletes nothing.
 - A rule that a person shortens deletes nothing for 24 hours, also what was due before.
 - An ungroup of a folder deletes its rule, and a move puts a channel under another one.
   Neither asks for the right to delete samples (§3.5). The 24 hours of §3.3 cover both.
-- An export of a project leaves its rules out.
 
 ## 6 Checks
 
