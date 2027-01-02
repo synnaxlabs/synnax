@@ -281,15 +281,16 @@ do not list stay at 255, and an operator cannot take them from the automation. S
 
 ## See which writer controls a channel
 
-On a schematic, the [control icons](/reference/control/manual#control-icons) and the
-control legend show which writer controls each channel. On a table, the control icons
-show it. In code:
+<Client.Tabs>
 
-<Client.Tabs
-  unavailable={{
-    console: "On a schematic or a table, the control icons show this.",
-  }}
->
+  <Fragment slot="console">
+
+On a schematic, the [control icons](/reference/control/manual#control-icons) and the
+[control legend](/reference/control/manual#control-legend) show which writer controls
+each channel. On a table, the control icons show it. Move the pointer over an icon to
+see who has control.
+
+  </Fragment>
 
   <Fragment slot="python">
 
