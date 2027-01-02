@@ -9,6 +9,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -27,6 +31,8 @@
 #endif
 #include "openssl/ssl.h"
 #include "openssl/tls1.h"
+#include "openssl/x509.h"
+#include "openssl/x509_vfy.h"
 
 #include "driver/curl/curl.h"
 #include "driver/version/version.h"
@@ -105,6 +111,66 @@ public:
         return this->last;
     }
 };
+
+using Certificate = std::shared_ptr<X509>;
+using Inspect = std::function<void(X509_STORE *)>;
+
+/// @brief connects with tls to a server that presents the certificate of CERT_PATH.
+/// Calls inspect with the certificates that the connection trusts.
+CURLcode connect(const TLSConfig &tls, const Inspect &inspect) {
+    HelloServer server;
+    init();
+    CURL *handle = curl_easy_init();
+    const auto url = server.url();
+    const curl_ssl_ctx_callback callback = [](CURL *, void *ctx, void *arg) {
+        const auto &fn = *static_cast<const Inspect *>(arg);
+        fn(SSL_CTX_get_cert_store(static_cast<SSL_CTX *>(ctx)));
+        return CURLE_OK;
+    };
+    curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(handle, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(handle, CURLOPT_NOPROXY, "*");
+    curl_easy_setopt(handle, CURLOPT_SSL_CTX_FUNCTION, callback);
+    curl_easy_setopt(handle, CURLOPT_SSL_CTX_DATA, &inspect);
+    set_tls(handle, tls);
+    const auto code = curl_easy_perform(handle);
+    curl_easy_cleanup(handle);
+    return code;
+}
+
+/// @returns the certificates that a connection trusts with no certificate authority.
+std::vector<Certificate> system_roots() {
+    std::vector<Certificate> roots;
+    connect({}, [&](X509_STORE *store) {
+        auto *certs = X509_STORE_get1_all_certs(store);
+        for (int i = 0; i < sk_X509_num(certs); i++) {
+            auto *cert = sk_X509_value(certs, i);
+            X509_up_ref(cert);
+            roots.emplace_back(cert, X509_free);
+        }
+        sk_X509_pop_free(certs, X509_free);
+    });
+    return roots;
+}
+
+/// @returns whether store trusts cert. It also searches the folders of store, which
+/// X509_STORE_get1_all_certs leaves out.
+bool trusts(X509_STORE *store, const Certificate &cert) {
+    const std::unique_ptr<X509_STORE_CTX, decltype(&X509_STORE_CTX_free)> ctx(
+        X509_STORE_CTX_new(),
+        X509_STORE_CTX_free
+    );
+    X509_STORE_CTX_init(ctx.get(), store, nullptr, nullptr);
+    const std::unique_ptr<X509_OBJECT, decltype(&X509_OBJECT_free)> found(
+        X509_STORE_CTX_get_obj_by_subject(
+            ctx.get(),
+            X509_LU_X509,
+            X509_get_subject_name(cert.get())
+        ),
+        X509_OBJECT_free
+    );
+    return found != nullptr;
+}
 }
 
 /// @brief it should offer TLS 1.2 and 1.3 and the default key exchange groups of
@@ -140,6 +206,25 @@ TEST(SetTLS, OffersDefaultVersionsAndGroups) {
             0x0101, // ffdhe3072
         })
     );
+}
+
+/// @brief it should trust none of the system roots when the user gives a certificate
+/// authority.
+TEST(SetTLS, TrustsOnlyCertificateAuthority) {
+    const auto roots = system_roots();
+    if (roots.empty()) GTEST_SKIP() << "curl has no system roots on this platform";
+    std::ifstream file(CERT_PATH);
+    const std::string pem{
+        std::istreambuf_iterator<char>(file),
+        std::istreambuf_iterator<char>()
+    };
+    std::size_t trusted = 0;
+    const auto code = connect({.certificate_authority = pem}, [&](X509_STORE *store) {
+        for (const auto &root: roots)
+            if (trusts(store, root)) trusted++;
+    });
+    EXPECT_EQ(code, CURLE_OK) << curl_easy_strerror(code);
+    EXPECT_EQ(trusted, 0U) << "of " << roots.size() << " system roots";
 }
 
 /// @brief it should join a host and a port, and leave out an absent port.
