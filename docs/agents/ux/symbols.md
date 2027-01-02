@@ -248,15 +248,17 @@
   an item or its badge, or lies in the box.
 - An item keeps its place until another is clearly closer, so a crooked drag still swaps
   two items of a stack. Two items go side by side only once the held one is clearly past
-  the other. The items glide for 140 ms, or move at once for a person who asked for less
+  the other. The items glide for 0.15 s, or move at once for a person who asked for less
   motion.
 - The drop stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on
   Windows) to put the item anywhere, which stores a nudge from its place. A drag with no
   key clears the nudge, and Esc puts every item back. The items of a locked symbol stay
   in place. Lines keep their route until the items rest.
 - With several symbols selected, a drop moves the same item of each, in one undo step.
-  Each keeps its other places. A locked symbol, and one that cannot hold the item there,
-  stays as it is.
+  Each keeps its other places. A side that holds other items keeps its alignment, and
+  stacks or sets them side by side as the drag did only when it holds one other item. A
+  locked symbol, and one that cannot hold the item there, stays as it is. A drop back
+  where the item was changes no symbol.
 - Rejected for the drag: a mark for the landing place with every item still, which hides
   the result until the release, and no dots, which hides the choices.
 - The Label tab holds the Places section: a picture of the symbol with its items to

@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { box, deep, type dimensions, xy } from "@synnaxlabs/x";
+import { box, type dimensions, xy } from "@synnaxlabs/x";
 import { type PointerEvent, type RefObject, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -179,13 +179,14 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   // The places once an item lands on a side.
   const placesWith = (itemKey: string, to: Places.Side): schematic.Places =>
     Places.drop(places, frame, sidesWith(itemKey), itemKey, to);
+  const isMove = (itemKey: string, next: schematic.Places): boolean =>
+    Places.layoutKey(sidesWith(itemKey, next)) !== Places.layoutKey(sides);
 
   const tellOthers = useDrops(nodeKey, movable, (itemKey, to) => {
     if (!Places.canHold(itemKey, to.side, inside)) return;
-    const next = placesWith(itemKey, to);
-    const after = sidesWith(itemKey, next);
+    const next = Places.dropAlike(places, frame, sidesWith(itemKey), itemKey, to);
     // A symbol that has the item there already, or has no such item, stores nothing.
-    if (Places.layoutKey(after) !== Places.layoutKey(sides)) onChange(next);
+    if (isMove(itemKey, next)) onChange(next);
   });
 
   // Boxes are in the pixels of the node, which the zoom of the canvas scales.
@@ -359,7 +360,8 @@ export const usePlaceDrag = <I extends Places.Placeable>({
       }
       const next = placesWith(itemKey, to);
       settle(itemKey, next, was);
-      if (deep.equal(next, places)) return;
+      // An item that lands where it was moves on no symbol.
+      if (!isMove(itemKey, next)) return;
       onChange(next);
       tellOthers(itemKey, to);
     },

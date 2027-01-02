@@ -428,9 +428,10 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
   const handleDrop = (itemKey: string, to: Side): void =>
     update((symbol) => {
       const { base } = symbol;
-      const { canHold, drop, frameOf, layoutKey } = Schematic.Node.Places;
+      const { canHold, drop, dropAlike, frameOf, layoutKey } = Schematic.Node.Places;
       if (!canHold(itemKey, to.side, Schematic.Node.insideOf(base).holds)) return base;
-      const places = drop(
+      const place = symbol === shown ? drop : dropAlike;
+      const places = place(
         base.places,
         frameOf(base),
         sidesOf(symbol, itemKey),

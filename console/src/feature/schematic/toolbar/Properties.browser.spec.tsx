@@ -743,6 +743,22 @@ describe("Schematic toolbar Properties", () => {
         .toEqual(["label bottom", "readout right"]);
     });
 
+    it("keeps how each other symbol lays out the side", async () => {
+      const sides = [{ side: "bottom", direction: "y", align: "start" }];
+      const key = await openPlaces({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (node) => ({
+          ...createLiveValve(),
+          places: schematic.placesZ.parse(node === "n2" ? { sides } : {}),
+        }),
+      });
+      await dragToReadout();
+      await expect
+        .poll(async () => (await sidesOf(key, "n2")).toSorted())
+        .toEqual(["label bottom", "readout bottom"]);
+      expect((await placesOf(key, "n2")).sides).toEqual(sides);
+    });
+
     it("moves the other symbols to a place that the shown one already has", async () => {
       const items = [{ item: "label", side: "bottom" }];
       const key = await openPlaces({

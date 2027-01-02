@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 export type Offsets = ReadonlyMap<string, xy.XY>;
 
 const NONE: Offsets = new Map();
-const DURATION_MS = 140;
+const DURATION_MS = 150;
 
 const between = (from: Offsets, to: Offsets, at: number): Offsets => {
   const eased = 1 - (1 - at) ** 3;

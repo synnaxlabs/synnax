@@ -340,6 +340,28 @@ export const drop = (
   return write(places, frame, [left, target]);
 };
 
+/**
+ * dropAlike returns the places with an item moved as it moved on another symbol. A side
+ * that holds other items keeps its alignment. It keeps its direction too, unless the
+ * item landed beside another one there and has one item to sit beside here.
+ * @param sides - The items as the places arrange them.
+ * @param to - The side of the other symbol, with the items that it holds.
+ */
+export const dropAlike = (
+  places: schematic.Places,
+  frame: Frame,
+  sides: Sides,
+  itemKey: string,
+  to: Side,
+): schematic.Places => {
+  const { direction, align, items } = sides[to.side];
+  const others = items.filter(({ item }) => item.itemKey !== itemKey).length;
+  if (others === 0) return drop(places, frame, sides, itemKey, to);
+  const turns = others === 1 && to.items.length > 1;
+  const own = { ...to, align, direction: turns ? to.direction : direction };
+  return drop(places, frame, sides, itemKey, own);
+};
+
 /** @returns the side with an item moved off its place, in the pixels of the screen. */
 export const nudge = <I extends Placeable>(
   side: Side<I>,

@@ -437,6 +437,65 @@ describe("Places", () => {
     });
   });
 
+  describe("dropAlike", () => {
+    const label = { item: LABEL, nudge: xy.ZERO };
+    const readout = { item: READOUT, nudge: xy.ZERO };
+
+    // Drops the label on the bottom, which holds the given items and starts at one end.
+    const dropLabel = (
+      held: schematic.ItemKind[],
+      to: Partial<Places.Side>,
+      direction: direction.Direction = "y",
+    ): schematic.SideLayout[] => {
+      const items = ITEMS.filter(
+        ({ itemKey }) => itemKey === "label" || held.some((h) => h === itemKey),
+      );
+      const places = placesOf({
+        sides: [{ side: "bottom", direction, align: "start" }],
+      });
+      const sides = Places.arrange(items, places, Places.UPRIGHT, []);
+      const next = Places.dropAlike(places, Places.UPRIGHT, sides, "label", {
+        ...sides.bottom,
+        direction: "y",
+        align: "center",
+        items: [label],
+        ...to,
+      });
+      expect(next.items).toContainEqual({
+        item: "label",
+        side: "bottom",
+        nudge: xy.ZERO,
+      });
+      return next.sides;
+    };
+
+    it("should lay out an empty side as the other symbol does", () => {
+      expect(dropLabel([], { align: "end" })).toEqual([
+        { side: "bottom", direction: "y", align: "end" },
+      ]);
+    });
+
+    it("should keep the layout of a side that holds another item", () => {
+      expect(dropLabel(["readout"], { align: "end" }, "x")).toEqual([
+        { side: "bottom", direction: "x", align: "start" },
+      ]);
+    });
+
+    it("should sit beside the one other item as it does on the other symbol", () => {
+      const items = [readout, label];
+      expect(dropLabel(["readout"], { direction: "x", items })).toEqual([
+        { side: "bottom", direction: "x", align: "start" },
+      ]);
+    });
+
+    it("should keep the direction of a side that holds two other items", () => {
+      const items = [readout, label];
+      expect(dropLabel(["readout", "control"], { direction: "x", items })).toEqual([
+        { side: "bottom", direction: "y", align: "start" },
+      ]);
+    });
+  });
+
   describe("nudge", () => {
     it("should add the offset to one item only", () => {
       const side = arrange({

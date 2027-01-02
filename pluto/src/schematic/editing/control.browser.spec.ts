@@ -320,6 +320,55 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should keep how another selected symbol lays out the side", async () => {
+      const held: schematic.Places = {
+        items: [{ item: "control", side: "bottom", nudge: xy.ZERO }],
+        sides: [{ side: "bottom", direction: "x", align: "start" }],
+      };
+      const b = pump("b", { x: 400, y: 100 }, await createChannel(), { places: held });
+      const s = await renderSchematic(
+        [
+          { ...valve("a", { x: 100, y: 100 }), name: "Inlet" },
+          { ...b, name: "Outlet" },
+        ],
+        [],
+        ["a", "b"],
+        { control: createControl() },
+      );
+      await dropBelow("a");
+      await waitFor(async () =>
+        expect(placesIn(await s.stored(), "b")?.items).toHaveLength(2),
+      );
+      expect(placesIn(await s.stored(), "b")?.sides).toEqual(held.sides);
+    });
+
+    it("should change no symbol when an item lands where it was", async () => {
+      const left: schematic.Places = {
+        items: [{ item: "label", side: "left", nudge: xy.ZERO }],
+        sides: [],
+      };
+      const b = valve("b", { x: 400, y: 100 });
+      const s = await renderSchematic(
+        [
+          { ...valve("a", { x: 100, y: 100 }), name: "Inlet" },
+          { ...b, name: "Outlet", config: { ...b.config, places: left } } as NewNode,
+        ],
+        [],
+        ["a", "b"],
+      );
+      await dropDown("a", "label", 8);
+      // The next drop is the only edit, so one undo brings back the start.
+      await dropBelow("a");
+      await waitFor(async () =>
+        expect(placesIn(await s.stored(), "b")?.items).toMatchObject([
+          { item: "label", side: "bottom" },
+        ]),
+      );
+      s.undo();
+      await waitFor(async () => expect(placesIn(await s.stored(), "a")).toEqual(NONE));
+      expect(placesIn(await s.stored(), "b")).toEqual(left);
+    });
+
     describe("on a selected symbol that has nothing to move", () => {
       const BOX: NewNode = {
         key: "box",
