@@ -98,6 +98,12 @@ describe("feedback", () => {
     error.mockRestore();
   });
 
+  it("underlines the link in its text", () => {
+    open();
+    const link = screen.getByRole("link", { name: "Formspree" });
+    expect(getComputedStyle(link).textDecorationLine).toBe("underline");
+  });
+
   describe("after a successful send", () => {
     beforeEach(() => {
       // Vitest's browser runner needs real timers of its own, so fake only the form's.

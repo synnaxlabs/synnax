@@ -11,19 +11,6 @@
 
 /* How the elements that Markdown writes look. */
 
-/* A link inside text is underlined, so color is not its only mark. A link with a class
-   has its own look. */
-main :is(p, li, small, td, small > span) > a:not([class]) {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.2em;
-    text-decoration-color: color-mix(in srgb, currentcolor 50%, transparent);
-
-    &:hover {
-        text-decoration-color: currentcolor;
-    }
-}
-
 /* List styles */
 li {
     margin: round(1.3333rem, 1px) 0;

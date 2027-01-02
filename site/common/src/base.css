@@ -53,3 +53,21 @@ a:not(.lyra-btn) {
         text-decoration: underline;
     }
 }
+
+/* A link inside text is underlined, so color is not its only mark. A link with a class
+   has its own look. */
+:is(main, dialog) :is(dd, figcaption, li, p, small, td) > a:not([class]),
+:is(main, dialog)
+    :is(dd, figcaption, li, p, small, td)
+    > :is(em, span, strong)
+    > a:not([class]),
+.consent-description > a:not([class]) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in srgb, currentcolor 50%, transparent);
+
+    &:hover {
+        text-decoration-color: currentcolor;
+    }
+}
