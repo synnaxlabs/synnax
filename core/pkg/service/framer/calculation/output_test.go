@@ -393,17 +393,26 @@ var _ = Describe("Output", func() {
 			out.expect(output, floats(0, 100))
 		})
 
-		It("Should give a temperature in the unit of the output", func(ctx SpecContext) {
-			input, output := virtual(ctx, telem.Float32T), virtual(ctx, telem.Float32T)
-			label(ctx, input, "degC")
-			label(ctx, output, "degF")
-			save(ctx, output, "return %s", input)
-			openRequest(ctx, live, output)
-			w := openSource(ctx, []channel.Channel{input})
-			out := openStream(output)
-			w.writeOnce(input, floats(-10, 25))
-			out.expect(output, floats(14, 77))
-		})
+		It(
+			"Should give a temperature in the unit of the output",
+			func(ctx SpecContext) {
+				input, output := virtual(
+					ctx,
+					telem.Float32T,
+				), virtual(
+					ctx,
+					telem.Float32T,
+				)
+				label(ctx, input, "degC")
+				label(ctx, output, "degF")
+				save(ctx, output, "return %s", input)
+				openRequest(ctx, live, output)
+				w := openSource(ctx, []channel.Channel{input})
+				out := openStream(output)
+				w.writeOnce(input, floats(-10, 25))
+				out.expect(output, floats(14, 77))
+			},
+		)
 
 		It("Should keep the result when the output gets its first unit", func(
 			ctx SpecContext,
