@@ -203,14 +203,14 @@ export const modeOf = (
 
 const CLICKS: Record<MouseButton, string> = {
   left: "Click",
-  middle: "Middle click",
-  right: "Right click",
+  middle: "MiddleClick",
+  right: "RightClick",
 };
 
 const DRAGS: Record<MouseButton, string> = {
   left: "Drag",
-  middle: "Middle drag",
-  right: "Right drag",
+  middle: "MiddleDrag",
+  right: "RightDrag",
 };
 
 const chordOf = (key: string, modifier?: Modifier): Shortcut.Binding => [
