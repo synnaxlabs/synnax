@@ -43,7 +43,7 @@
 // Creating unit types:
 //
 //	pressureType := types.Type{Kind: types.KindF64, Unit: &types.Unit{
-//		Dimensions: types.DimPressure,
+//		Dimensions: types.Dimensions{Mass: 1, Length: -1, Time: -2},
 //		Scale:      0.45359237 * 9.80665 / (0.0254 * 0.0254),
 //		Name:       "psi",
 //	}}

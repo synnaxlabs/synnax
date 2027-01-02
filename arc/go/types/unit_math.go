@@ -28,36 +28,36 @@ var dimTorque = Dimensions{Mass: 1, Length: 2, Time: -2, Angle: -1}
 
 // kindDimensions holds the dimensions of each kind of unit in the shared list.
 var kindDimensions = map[unit.Kind]Dimensions{
-	unit.KindPressure:              DimPressure,
-	unit.KindAbsolutePressure:      DimPressure,
-	unit.KindGaugePressure:         DimPressure,
+	unit.KindPressure:              dimPressure,
+	unit.KindAbsolutePressure:      dimPressure,
+	unit.KindGaugePressure:         dimPressure,
 	unit.KindTemperature:           DimTemperature,
 	unit.KindTemperatureDifference: DimTemperature,
 	unit.KindMassFlow:              {Mass: 1, Time: -1},
 	unit.KindVolumeFlow:            {Length: 3, Time: -1},
 	unit.KindForce:                 {Mass: 1, Length: 1, Time: -2},
 	unit.KindTorque:                dimTorque,
-	unit.KindMass:                  DimMass,
-	unit.KindLength:                DimLength,
+	unit.KindMass:                  {Mass: 1},
+	unit.KindLength:                {Length: 1},
 	unit.KindArea:                  {Length: 2},
 	unit.KindVolume:                {Length: 3},
 	unit.KindSpeed:                 {Length: 1, Time: -1},
 	unit.KindAcceleration:          {Length: 1, Time: -2},
-	unit.KindAngle:                 DimAngle,
+	unit.KindAngle:                 dimAngle,
 	unit.KindRotationalSpeed:       {Angle: 1, Time: -1},
 	unit.KindTime:                  DimTime,
-	unit.KindFrequency:             DimFrequency,
-	unit.KindVoltage:               DimVoltage,
-	unit.KindCurrent:               DimCurrent,
+	unit.KindFrequency:             dimFrequency,
+	unit.KindVoltage:               {Mass: 1, Length: 2, Time: -3, Current: -1},
+	unit.KindCurrent:               {Current: 1},
 	unit.KindResistance:            {Mass: 1, Length: 2, Time: -3, Current: -2},
 	unit.KindCharge:                {Current: 1, Time: 1},
 	unit.KindPower:                 {Mass: 1, Length: 2, Time: -3},
 	unit.KindEnergy:                {Mass: 1, Length: 2, Time: -2},
-	unit.KindStrain:                DimNone,
-	unit.KindBridgeRatio:           DimNone,
-	unit.KindRatio:                 DimNone,
-	unit.KindCount:                 DimCount,
-	unit.KindAmountOfData:          DimData,
+	unit.KindStrain:                dimNone,
+	unit.KindBridgeRatio:           dimNone,
+	unit.KindRatio:                 dimNone,
+	unit.KindCount:                 {Count: 1},
+	unit.KindAmountOfData:          {Data: 1},
 }
 
 // own holds the units that the rest of Synnax refuses, because their names also mean
@@ -283,9 +283,9 @@ func factorsIn(text string, isArc bool) []factor {
 func numbersIn(factors []factor) (angles, ratios float64) {
 	for _, f := range factors {
 		switch kindDimensions[f.unit.Kind] {
-		case DimAngle:
+		case dimAngle:
 			angles += f.power
-		case DimNone:
+		case dimNone:
 			ratios += f.power
 		}
 	}
@@ -357,7 +357,7 @@ func quantityOf(d Dimensions, size float64) (unit.Unit, bool) {
 			kinds = append(kinds, kind)
 		}
 	}
-	if len(kinds) != 1 || d == DimFrequency {
+	if len(kinds) != 1 || d == dimFrequency {
 		return unit.Unit{}, false
 	}
 	return lo.Find(listed, func(u unit.Unit) bool {
