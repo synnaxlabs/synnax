@@ -12,6 +12,7 @@ package types
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -323,7 +324,8 @@ func newUnit(factors []factor) *Unit {
 	if ok && !isSize(shared, d, size) {
 		// The list has another unit with this name: ft·lb is a torque, and not a length
 		// times a mass.
-		ok, name = false, nameOf(lo.Reverse(factors))
+		slices.Reverse(factors)
+		ok, name = false, nameOf(factors)
 	}
 	if !ok {
 		if d.IsZero() && math.Abs(size-1) < sizeTolerance && !isNumbered(factors) {

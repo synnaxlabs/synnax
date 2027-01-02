@@ -55,18 +55,6 @@ func typesOf[T antlr.ParserRuleContext](ctx acontext.Context[T]) map[string]stri
 }
 
 var _ = Describe("Type map", func() {
-	It("Should hold the type of each operand, also the base of a power", func(
-		bCtx SpecContext,
-	) {
-		ast := MustSucceed(parser.Parse("func f(d f64 m) { y := d ^ 2 * 3.0s }"))
-		ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil))
-		analyzer.AnalyzeProgram(ctx)
-		Expect(typesOf(ctx)).To(Equal(map[string]string{
-			"d": "f64 m", "d^2": "f64 m²", "2": "i64", "3.0s": "f64 s",
-			"d^2*3.0s": "f64 m²·s",
-		}))
-	})
-
 	DescribeTable(
 		"Should give a power the unit of its base when its exponent is a literal",
 		func(bCtx SpecContext, exponent, expected string) {

@@ -38,7 +38,11 @@ var _ = Describe("Units of a calculation", func() {
 		defs := map[string]channelDef{
 			"out": {dt: units.In(types.F64(), unit), id: outKey},
 		}
-		digests := []channels.Digest{{Key: outKey, DataType: telem.Float64T}}
+		digests := make([]channels.Digest, 0, 1+len(inputs))
+		digests = append(
+			digests,
+			channels.Digest{Key: outKey, DataType: telem.Float64T},
+		)
 		keys := make(map[string]uint32)
 		for name, unit := range inputs {
 			key := uint32(outKey + 1 + len(keys))

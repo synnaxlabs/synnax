@@ -114,9 +114,13 @@ func refuseUnit[T antlr.ParserRuleContext](
 	if value := valueOf(w); value != nil && (t.IsInteger() || t.IsFloat()) {
 		d = d.WithFix(value, t.String()+"("+sourceText(value)+")")
 	}
+	// A literal still takes the number type of the target.
+	if err := atypes.CheckConverted(
+		ctx.Constraints, w.Target, w.Source, w.AST, "",
+	); err != nil {
+		d = d.WithNote(err.Error())
+	}
 	ctx.Diagnostics.Add(d)
-	// A literal still takes the number type of the target. d is the error to show.
-	_ = atypes.CheckConverted(ctx.Constraints, w.Target, w.Source, w.AST, "")
 }
 
 // truncationOf returns the warning for the write w, which truncates an integer on its
