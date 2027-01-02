@@ -21,6 +21,88 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (btc BoundedTelemConfig) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(btc.Channel))
+	w.Uint16(uint16(btc.RollingAverage))
+	if btc.Precision != nil {
+		w.Bool(true)
+		w.Uint8(uint8(*btc.Precision))
+	} else {
+		w.Bool(false)
+	}
+	w.String(string(btc.Notation))
+	w.Int64(int64(btc.StalenessTimeout))
+	if err := btc.Bounds.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.String(btc.Units)
+	if err := btc.Redline.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Uint32(uint32(btc.TargetChannel))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (btc *BoundedTelemConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		btc.Channel = channel.Key(rawV)
+	}
+	if btc.RollingAverage, err = r.Uint16(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint8
+			if hv, err = r.Uint8(); err != nil {
+				return err
+			}
+			btc.Precision = &hv
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		btc.Notation = notation.Notation(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		btc.StalenessTimeout = telem.TimeSpan(rawV)
+	}
+	if err = btc.Bounds.DecodeOrc(r); err != nil {
+		return err
+	}
+	if btc.Units, err = r.String(); err != nil {
+		return err
+	}
+	if err = btc.Redline.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		btc.TargetChannel = channel.Key(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (bc ButtonConfig) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(bc.CommandChannel))
 	w.Int64(int64(bc.OnClickDelay))
@@ -32,7 +114,15 @@ func (bc ButtonConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Int64(int64(bc.StalenessTimeout))
+	w.Uint32(uint32(bc.StateChannel))
 	w.String(string(bc.Mode))
+	if bc.Enumeration != nil {
+		w.Bool(true)
+		w.Write((*bc.Enumeration)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -66,11 +156,38 @@ func (bc *ButtonConfig) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		bc.StalenessTimeout = telem.TimeSpan(rawV)
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		bc.StateChannel = channel.Key(rawV)
+	}
+	{
 		rawV, err := r.String()
 		if err != nil {
 			return err
 		}
 		bc.Mode = ButtonMode(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv enumeration.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bc.Enumeration = &hv
+		}
 	}
 	return nil
 }
@@ -156,9 +273,9 @@ func (gc GaugeConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if gc.LimitsWidth != nil {
+	if gc.RedlineWidth != nil {
 		w.Bool(true)
-		w.Uint16(uint16(*gc.LimitsWidth))
+		w.Uint16(uint16(*gc.RedlineWidth))
 	} else {
 		w.Bool(false)
 	}
@@ -257,7 +374,7 @@ func (gc *GaugeConfig) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
-			gc.LimitsWidth = &hv
+			gc.RedlineWidth = &hv
 		}
 	}
 	return nil
@@ -441,11 +558,13 @@ func (sc SelectConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(sc.Units)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (sc *SelectConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
 	{
 		rawV, err := r.Uint32()
 		if err != nil {
@@ -500,6 +619,9 @@ func (sc *SelectConfig) DecodeOrc(r *orc.Reader) error {
 			sc.Enumeration = &hv
 		}
 	}
+	if sc.Units, err = r.String(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -518,6 +640,12 @@ func (sc SetpointConfig) EncodeOrc(w *orc.Writer) error {
 	w.Int64(int64(sc.StalenessTimeout))
 	w.Uint32(uint32(sc.StateChannel))
 	w.String(sc.Units)
+	if sc.Step != nil {
+		w.Bool(true)
+		w.Float64(float64(*sc.Step))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -567,6 +695,19 @@ func (sc *SetpointConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if sc.Units, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv float64
+			if hv, err = r.Float64(); err != nil {
+				return err
+			}
+			sc.Step = &hv
+		}
 	}
 	return nil
 }

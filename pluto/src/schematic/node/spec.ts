@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import type { theme } from "@synnaxlabs/lyra/theme";
 import type { color, xy } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
+import type { Places } from "@/schematic/node/common/places";
 import type { Properties } from "@/vis/properties";
 
 export interface FormProps extends Properties.SelectionProps {
@@ -20,6 +21,12 @@ export interface FormProps extends Properties.SelectionProps {
   accessories?: ReactElement;
   /** places is the section that places the items around the symbol. */
   places?: ReactElement;
+  /** arrange is the section that turns the parts of a group. */
+  arrange?: ReactElement;
+  /** pinned is whether a lock holds the element in place. */
+  pinned?: boolean;
+  /** partCount is how many parts of a group a layout places. */
+  partCount?: number;
   /** Changes a symbol node to the built-in symbol with the name. */
   onBuiltinChange?: (name: string) => void;
 }
@@ -80,9 +87,9 @@ export interface Spec<
   colorFallbacks?: ColorFallbacks;
   /** routing is how lines treat the symbol. Defaults to "around". */
   routing?: Routing;
-  /** labelInside is true for a node that can hold its label inside its drawing, as a
-   * tank does. Defaults to false. */
-  labelInside?: boolean;
+  /** inside lists the items that the node can hold inside its drawing, as a box holds
+   * its label. Defaults to none. */
+  inside?: Places.Inside;
 }
 
 /**

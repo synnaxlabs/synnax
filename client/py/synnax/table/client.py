@@ -50,7 +50,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         rename_if_taken: bool = ...,
     ) -> Table: ...
 
@@ -80,7 +80,7 @@ class Client:
     ) -> Table | list[Table]:
         """Create one or more tables.
 
-        :param tables: A single table or a list of them. Each one belongs to a project.
+        :param tables: A single table or a list of them. One with no project is global.
             When omitted, a table is created from the ``name`` and ``project`` keyword
             arguments.
         :param name: The name of the table to create when ``tables`` is omitted.
@@ -91,7 +91,7 @@ class Client:
             ValidationError.
         :returns: The created table, or a list of created tables when ``tables`` is a
             list.
-        :raises ValidationError: If a table does not belong to a project.
+        :raises ValidationError: If the name of a table is taken.
         """
         is_single = not isinstance(tables, list)
         if tables is None:

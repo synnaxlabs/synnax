@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,12 +40,11 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -60,18 +59,13 @@ const REGISTRY = {
   ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z, (s) =>
     drawn.set("gauge", s.color),
   ),
-  ...stalenessTest.createRegistry(
-    stringValue.StringValue.TYPE,
-    stringValue.StringValue.z,
-  ),
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
+  ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) =>
     drawn.set("value text", s.look.color),
   ),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
-    drawn.set("tank level", s.color);
-    drawn.set("tank axis", s.axisColor);
-    drawn.set("tank text", s.look.color);
-  }),
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z, (s) =>
+    drawn.set("tank level", s.color),
+  ),
 };
 
 const NODE = {

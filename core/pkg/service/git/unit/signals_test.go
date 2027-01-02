@@ -26,10 +26,7 @@ var _ = Describe("Signals", func() {
 		const stand = "projects/bf_03"
 		node := testutil.NewNode(ctx)
 		l := layer.Start(ctx, node)
-		e := &env{
-			db: node.DB, git: l.Git, remote: l.GitRemote, commit: l.Commit,
-			projects: l.Project, secrets: l.Secret,
-		}
+		e := &env{Layer: l, db: node.DB}
 		e.follow(ctx, "")
 		head := e.push(ctx, "main", "", files{stand + "/a.json": "1"})
 		p := e.project(ctx)

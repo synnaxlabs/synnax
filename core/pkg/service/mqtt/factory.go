@@ -500,6 +500,7 @@ func (f *Factory) configureRead(
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
+	src.units, src.unitKeys = task.UnitsOf(t, w.keys)
 	rt, err := f.openRead(t, src, w, scaler, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }

@@ -92,6 +92,52 @@ func holdStatus(ctx context.Context, db *gorp.DB, key status.Key) {
 		To(Succeed())
 }
 
+var _ = Describe("Keys of a create that rolls back", func() {
+	var x fixture
+	BeforeEach(func(ctx SpecContext) { x = openFixture(ctx) })
+	newFree := func() channel.Channel {
+		ch := virtualIn(channeltestutil.UniqueChannelName(), nil)
+		ch.RawKey = channel.FreeKey
+		return ch
+	}
+	rollBack := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		end func(gorp.Tx) error,
+	) channel.Key {
+		GinkgoHelper()
+		Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := x.svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			return end(tx)
+		})).To(MatchError(errRollback))
+		return ch.Key()
+	}
+
+	DescribeTable("Should go to the next create",
+		func(ctx SpecContext, build func() channel.Channel) {
+			key := rollBack(ctx, build(), bodyFails)
+			Expect(rollBack(ctx, build(), bodyFails)).To(Equal(key))
+			next := build()
+			Expect(x.create(ctx, &next)).To(Succeed())
+			Expect(next.Key()).To(Equal(key))
+			last := build()
+			Expect(x.create(ctx, &last)).To(Succeed())
+			Expect(last.Key()).To(BeNumerically(">", key))
+		},
+		Entry("of a stored channel", newStored),
+		Entry("of a free channel", newFree),
+	)
+
+	It("Should stay used when the commit fails", func(ctx SpecContext) {
+		key := rollBack(ctx, newFree(), laterHookFails)
+		next := newFree()
+		Expect(x.create(ctx, &next)).To(Succeed())
+		Expect(next.Key()).To(BeNumerically(">", key))
+	})
+})
+
 var _ = Describe("Create at a limit of one channel", func() {
 	var x fixture
 	exceeded := MatchError(ContainSubstring("channel limit exceeded"))

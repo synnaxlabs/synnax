@@ -339,6 +339,7 @@ func (t *ReadTask) openWriter(
 	ctx context.Context,
 	fail context.CancelCauseFunc,
 ) (*frameWriter, error) {
+	units, unitKeys := task.UnitsOf(t.cfg.Task, t.cfg.Channels)
 	sw, opened, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name:   t.cfg.Task.Name,
@@ -346,6 +347,8 @@ func (t *ReadTask) openWriter(
 		},
 		Keys:              t.cfg.Channels,
 		TimeGroups:        t.cfg.TimeGroups,
+		Units:             units,
+		UnitKeys:          unitKeys,
 		Mode:              t.cfg.Mode,
 		ErrOnUnauthorized: new(true),
 	})

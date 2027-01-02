@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,7 +107,6 @@ export const COLOR_FIELDS = [
   "fillColor",
   "textColor",
   "levelColor",
-  "axisColor",
   "barColor",
   "color",
 ] as const satisfies readonly ConfigField[];
@@ -183,13 +182,14 @@ export const TAB_FIELDS = {
       "textStyle",
       "size",
       "barWidth",
-      "limitsWidth",
-      "caretSide",
-      "caretVisible",
+      "redlineWidth",
       "levelHidden",
-      "valueHidden",
+      "readoutHidden",
+      "readoutVisible",
       "scaleHidden",
       "scaleVisible",
+      "scaleSide",
+      "ticksHidden",
     ],
   },
   telemetry: {

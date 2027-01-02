@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import "@/feature/channel/Preview.css";
 
 import { type channel, framer } from "@synnaxlabs/client";
-import { Access, Value } from "@synnaxlabs/pluto";
+import { Access, Readout } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useSettled } from "@/feature/channel/useSettled";
@@ -34,7 +34,7 @@ export const Preview = ({ channel }: PreviewProps): ReactElement | null => {
     <div className={CSS.B("channel-preview")}>
       {settled && (
         <Vis.InlineCanvas>
-          <Value.Preview channel={channel} />
+          <Readout.Preview channel={channel} />
         </Vis.InlineCanvas>
       )}
     </div>

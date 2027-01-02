@@ -312,6 +312,7 @@ Panel struct {
     @create
     @doc value     "is a tree of visualization tabs in a project."
     @go entry
+    @go imex       schema
     @go marshal
     @go migrate
     @resource type "panel"

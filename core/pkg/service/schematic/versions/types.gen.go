@@ -256,10 +256,6 @@ type SymbolNodeConfig = v14.SymbolNodeConfig
 // handles, and dynamic state visualization.
 type Schematic = v14.Schematic
 
-// ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
-// symbols that show a level against a numeric range.
-type ScaleIndicatorConfig = v14.ScaleIndicatorConfig
-
 // PageType names the kinds of page an off-page reference can link to.
 type PageType = v14.PageType
 
@@ -453,6 +449,39 @@ type SetpointSymbolConfig = v14.SetpointSymbolConfig
 // GaugeSymbolConfig is a gauge on a schematic.
 type GaugeSymbolConfig = v14.GaugeSymbolConfig
 
+// Padding is the space in pixels inside each edge of a box.
+type Padding = v14.Padding
+
+// BaseGroupLayout holds the fields that each layout of a group has.
+type BaseGroupLayout = v14.BaseGroupLayout
+
+// GroupLayout is how a group lines its members up.
+type GroupLayout = v14.GroupLayout
+
+// GroupLayoutVariant is implemented by every GroupLayout variant.
+type GroupLayoutVariant = v14.GroupLayoutVariant
+
+// GroupLayoutType is the "type" value that selects a variant of GroupLayout.
+type GroupLayoutType = v14.GroupLayoutType
+
+const (
+	// RowGroupLayoutType puts the members side by side.
+	RowGroupLayoutType GroupLayoutType = v14.RowGroupLayoutType
+	// ColumnGroupLayoutType puts the members one below the other.
+	ColumnGroupLayoutType GroupLayoutType = v14.ColumnGroupLayoutType
+	// GridGroupLayoutType fills lines of a fixed number of members, from the top.
+	GridGroupLayoutType GroupLayoutType = v14.GridGroupLayoutType
+)
+
+// RowGroupLayout puts the members side by side.
+type RowGroupLayout = v14.RowGroupLayout
+
+// ColumnGroupLayout puts the members one below the other.
+type ColumnGroupLayout = v14.ColumnGroupLayout
+
+// GridGroupLayout fills lines of a fixed number of members, from the top.
+type GridGroupLayout = v14.GridGroupLayout
+
 // GaugeShape is how much of a circle the ring of a gauge covers.
 type GaugeShape = v14.GaugeShape
 
@@ -467,3 +496,6 @@ const (
 
 // ScaleSymbolConfig is a straight gauge on a schematic.
 type ScaleSymbolConfig = v14.ScaleSymbolConfig
+
+// TankSymbolConfig is a tank on a schematic.
+type TankSymbolConfig = v14.TankSymbolConfig
