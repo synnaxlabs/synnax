@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -156,8 +156,10 @@ type detachOp struct {
 type registry struct {
 	// version counts the changes to the registered tables and their references.
 	version atomic.Uint64
-	// mu guards tables, names, referencing, indexed, spaces, and watches.
-	mu     sync.RWMutex
+	// mu guards every field below it.
+	mu sync.RWMutex
+	// open counts the open tables of each type name, also those that tables lacks.
+	open   map[string]int
 	tables map[string]registeredTable
 	// names maps a key prefix to the name of the registered table that stores under it.
 	names map[string]string
@@ -174,12 +176,43 @@ type registry struct {
 
 func newRegistry() *registry {
 	return &registry{
+		open:        make(map[string]int),
 		tables:      make(map[string]registeredTable),
 		names:       make(map[string]string),
 		referencing: make(map[string][]registeredReference),
 		indexed:     make(map[string][]any),
 		spaces:      make(map[string]any),
 		watches:     make(map[string]watchPlan),
+	}
+}
+
+// reserve counts an open table whose entry type is named typeName. It fails when the
+// type name of another open table starts typeName, or the other way around: the shorter
+// name would then find the entries of both. Tables of one type name share their
+// entries.
+func (r *registry) reserve(typeName string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, other := range slices.Sorted(maps.Keys(r.open)) {
+		if other != typeName && overlaps(other, typeName) {
+			return errors.Newf(
+				"[gorp] - table %q cannot open with table %q: the name of one starts "+
+					"the name of the other, so one would read the entries of both",
+				typeName,
+				other,
+			)
+		}
+	}
+	r.open[typeName]++
+	return nil
+}
+
+// free undoes reserve.
+func (r *registry) free(typeName string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.open[typeName]--; r.open[typeName] == 0 {
+		delete(r.open, typeName)
 	}
 }
 

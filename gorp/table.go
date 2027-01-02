@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -91,6 +91,8 @@ type Table[K Key, E Entry[K]] struct {
 	anyOwner bool
 	// uniques are the unique indexes of the Table, which its checked writes check.
 	uniques []checkedIndex[K, E]
+	// reserved is true while the DB's registry holds typeName for the table.
+	reserved bool
 	// registered is true when the table is in the DB's registry.
 	registered bool
 	// closing closes when Close starts, to stop the populate of the indexes. Nil when
@@ -127,6 +129,8 @@ func (t *Table[K, E]) Close() error {
 // returns immediately; DB.Run populates any secondary indexes in cfg.Indexes from one
 // scan of the table. For a table with indexes or references, OpenTable waits for DB.Run
 // to start, and returns an error when ctx ends first or DB.Run has stopped.
+// It fails when the type name of E starts the type name of another open table, or the
+// other way around: a table reads every key that starts with its type name.
 //
 // idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
 // index has finished populating. After populate completes the index serves queries
@@ -144,6 +148,11 @@ func OpenTable[K Key, E Entry[K]](
 		return nil, errors.Newf(
 			"[gorp] - table %q overlaps the prefix of idempotency records",
 			typeName,
+		)
+	}
+	if overlaps(string(key.NamedPrefix(typeName)), key.MigrationPrefix) {
+		return nil, errors.Newf(
+			"[gorp] - table %q overlaps the prefix of migration records", typeName,
 		)
 	}
 	t := &Table[K, E]{
@@ -167,11 +176,16 @@ func OpenTable[K Key, E Entry[K]](
 			t.uniques = append(t.uniques, u)
 		}
 	}
+	if err := t.db.registry.reserve(typeName); err != nil {
+		return nil, err
+	}
 	// The migrations of other tables can write references to the table while its own
 	// migrations run.
 	if err := t.register(cfg.Name != ""); err != nil {
+		t.db.registry.free(typeName)
 		return nil, err
 	}
+	t.reserved = true
 	if err := Migrate(ctx, MigrateConfig{
 		DB:              cfg.DB,
 		Namespace:       typeName,

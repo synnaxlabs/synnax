@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -30,6 +31,26 @@ import (
 func normalizeEntryKeys() gorp.Migration {
 	return migrate.NormalizeKeys[int32, entry]("entry")
 }
+
+// shortNameEntry is an entry whose type name starts the name of longNameEntry.
+type shortNameEntry struct{ ID int32 }
+
+func (shortNameEntry) CustomTypeName() string { return "link" }
+
+func (e shortNameEntry) GorpKey() int32 { return e.ID }
+
+type longNameEntry struct{ ID int32 }
+
+func (longNameEntry) CustomTypeName() string { return "link_memory" }
+
+func (e longNameEntry) GorpKey() int32 { return e.ID }
+
+// migrationNameEntry is an entry whose table prefix covers the migration prefix.
+type migrationNameEntry struct{ ID int32 }
+
+func (migrationNameEntry) CustomTypeName() string { return "migr" }
+
+func (e migrationNameEntry) GorpKey() int32 { return e.ID }
 
 var _ = Describe("Table", func() {
 	var (
@@ -47,6 +68,73 @@ var _ = Describe("Table", func() {
 				gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
 			)
 			Expect(table.Close()).To(Succeed())
+		})
+
+		It("Should refuse a table whose name starts with that of an open table", func(
+			ctx SpecContext,
+		) {
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *shortNameEntry]{
+				DB: db,
+			}))
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *longNameEntry]{
+				DB: db,
+			})).Error().To(MatchError(SatisfyAll(
+				ContainSubstring(`table "link_memory" cannot open with table "link"`),
+				ContainSubstring("the name of one starts the name of the other"),
+			)))
+		})
+
+		It("Should refuse a table whose name starts that of an open table", func(
+			ctx SpecContext,
+		) {
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *longNameEntry]{
+				DB: db,
+			}))
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *shortNameEntry]{
+				DB:   db,
+				Name: "links",
+			})).Error().To(MatchError(ContainSubstring(
+				`table "link" cannot open with table "link_memory"`,
+			)))
+		})
+
+		It("Should free the name of a table that closes or fails to open", func(
+			ctx SpecContext,
+		) {
+			table := MustSucceed(gorp.OpenTable(
+				ctx, gorp.TableConfig[int32, *shortNameEntry]{DB: db},
+			))
+			again := MustSucceed(gorp.OpenTable(
+				ctx, gorp.TableConfig[int32, *shortNameEntry]{DB: db},
+			))
+			Expect(table.Close()).To(Succeed())
+			// A second Close frees nothing of the table that is still open.
+			Expect(table.Close()).To(Succeed())
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *longNameEntry]{
+				DB: db,
+			})).Error().To(MatchError(ContainSubstring("cannot open with")))
+			Expect(again.Close()).To(Succeed())
+
+			failure := errors.New("migration failed")
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *shortNameEntry]{
+				DB: db,
+				Migrations: []gorp.Migration{migrate.New("fails", func(
+					context.Context, gorp.Tx, alamos.Instrumentation,
+				) error {
+					return failure
+				})},
+			})).Error().To(MatchError(failure))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *longNameEntry]{
+				DB: db,
+			}))
+		})
+
+		It("Should refuse a table whose prefix covers migration records", func(
+			ctx SpecContext,
+		) {
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *migrationNameEntry]{
+				DB: db,
+			})).Error().To(MatchError(ContainSubstring("prefix of migration records")))
 		})
 
 		It("Should be idempotent when called multiple times", func(ctx SpecContext) {
