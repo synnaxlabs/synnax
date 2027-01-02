@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,129 +68,6 @@ var _ = Describe("@group namespaced", func() {
 		`)
 	})
 
-	It("Should build the sibling index in the indexes bundle", func() {
-		resp := MustGenerate(`
-			import "schemas/group"
-
-			@go output "core/pkg/service/channel"
-
-			Key = uint32
-
-			Channel struct {
-				key   Key {
-					@key
-				}
-				name  string {
-					@index sorted
-				}
-				group group.Key? {
-					@group scope channel
-					@group namespaced
-				}
-
-				@resource type "channel"
-				@retrieve
-			}
-		`, "channel", loader, p)
-		ExpectContent(resp, "retrieve.gen.go").
-			ToBeValidGoSource().
-			ToContain(
-				`"github.com/synnaxlabs/synnax/core/pkg/service/group"`,
-				"sibling *gorp.UniqueIndex[Key, *Channel, group.Sibling]",
-				"sibling: group.NewMemberIndex[Key, *Channel](",
-				"resource.TypeChannel,",
-				"func(e *Channel) group.Sibling {",
-				"var s group.Sibling",
-				"s.Parent = *e.Group",
-				"s.Name = e.Name",
-				"i.sibling,",
-			)
-	})
-
-	DescribeTable(
-		"Should place a record in its group, or else in its project",
-		func(
-			groupType, projectType, place string,
-		) {
-			resp := MustGenerate(`
-			import "schemas/group"
-			import "schemas/project"
-
-			@go output "core/pkg/service/channel"
-
-			Channel struct {
-				key     uint32 {
-					@key
-				}
-				name    string
-				group   `+groupType+` {
-					@group scope channel
-					@group namespaced
-				}
-				project `+projectType+`
-
-				@resource type "channel"
-				@retrieve
-			}
-		`, "channel", loader, p)
-			ExpectContent(resp, "retrieve.gen.go").
-				ToBeValidGoSource().
-				ToContain("var s group.Sibling\n" + place + "\t\t\t\ts.Name = e.Name\n")
-		},
-		Entry(
-			"that is optional",
-			"group.Key?",
-			"project.Key?",
-			`				if e.Group != nil {
-					s.Parent = *e.Group
-				}
-				if e.Group == nil && e.Project != nil {
-					s.Project = *e.Project
-				}
-`,
-		),
-		Entry(
-			"that each record has",
-			"group.Key?",
-			"project.Key",
-			`				if e.Group != nil {
-					s.Parent = *e.Group
-				}
-				if e.Group == nil {
-					s.Project = e.Project
-				}
-`,
-		),
-		Entry("which never places a record that is always in a group",
-			"group.Key", "project.Key?", `				s.Parent = e.Group
-`),
-	)
-
-	It("Should take the space from the scope, not the resource type", func() {
-		resp := MustGenerate(`
-			import "schemas/group"
-
-			@go output "core/pkg/service/rack"
-
-			Rack struct {
-				key   uint32 {
-					@key
-				}
-				name  string
-				group group.Key? {
-					@group scope device
-					@group namespaced
-				}
-
-				@resource type "rack"
-				@retrieve
-			}
-		`, "rack", loader, p)
-		ExpectContent(resp, "retrieve.gen.go").
-			ToContain("resource.TypeDevice,").
-			ToNotContain("resource.TypeRack,")
-	})
-
 	It("Should refuse two namespaced members in one package", func() {
 		req := MustGenerateRequest(`
 			import "schemas/group"
@@ -229,6 +106,33 @@ var _ = Describe("@group namespaced", func() {
 			"only one @retrieve type is allowed per output, found 2",
 		)))
 	})
+
+	It(
+		"Should refuse a namespaced member that no retrieve gives a sibling index",
+		func() {
+			req := MustGenerateRequest(`
+			import "schemas/group"
+
+			@go output "core/pkg/service/channel"
+
+			Channel struct {
+				key   uint32 {
+					@key
+				}
+				name  string
+				group group.Key? {
+					@group scope channel
+					@group namespaced
+				}
+
+				@resource type "channel"
+			}
+		`, "channel", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"channel.Channel: @group namespaced needs @retrieve on the record",
+			)))
+		},
+	)
 
 	It("Should not import its own package for a member in the group package", func() {
 		loader.Add("schemas/group", `

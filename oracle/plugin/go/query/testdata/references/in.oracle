@@ -1,0 +1,137 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/label"
+import "schemas/rack"
+import "schemas/resource"
+
+@go output "core/pkg/service/device"
+
+Key = string
+
+Slot struct {
+    rack   rack.Key {
+        @ref on_delete weak
+        @ref kind use
+    }
+    parent Key? {
+        @ref on_delete cascade
+        @ref kind use
+        @ref acyclic
+    }
+}
+
+Device struct {
+    key         Key {
+        @key
+    }
+    home        rack.Key? {
+        @ref on_delete cascade
+        @ref kind place
+        @ref owner
+    }
+    rack        rack.Key {
+        @ref on_delete restrict
+        @ref kind use
+        @ref direction read
+    }
+    shelf       rack.Key? {
+        @ref on_delete detach
+        @ref kind use
+    }
+    parent      Key? {
+        @ref on_delete cascade
+        @ref kind use
+        @ref acyclic
+    }
+    zero_rack   rack.Key = 0 {
+        @ref on_delete detach
+        @ref kind use
+    }
+    zero_device Key = "" {
+        @ref on_delete detach
+        @ref kind use
+    }
+    zero_label  label.Key = 0 {
+        @ref on_delete detach
+        @ref kind use
+    }
+    weak_rack   rack.Key {
+        @ref on_delete weak
+        @ref kind use
+    }
+    weak_label  label.Key? {
+        @ref on_delete weak
+        @ref kind use
+    }
+    labels      label.Key[] {
+        @ref on_delete detach
+        @ref kind use
+    }
+    kept        label.Key[] {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    bound       label.Key[] {
+        @ref on_delete cascade
+        @ref kind use
+    }
+    loose       label.Key[] {
+        @ref on_delete weak
+        @ref kind use
+    }
+    holder      resource.ID {
+        @ref on_delete cascade
+        @ref kind place
+        @ref types rack
+    }
+    author      resource.ID? {
+        @ref on_delete cascade
+        @ref kind use
+        @ref types rack device
+        @ref unique
+    }
+    guest       resource.ID? {
+        @ref on_delete detach
+        @ref kind use
+        @ref types rack
+    }
+    owners      resource.ID[] {
+        @ref on_delete detach
+        @ref kind use
+        @ref types rack
+    }
+    slots       Slot[] {
+        @ref direction write
+    }
+
+    @resource type "device"
+    @retrieve
+}
+
+Alias struct<Details?> {
+    tag     label.Key {
+        @ref on_delete cascade
+        @ref kind use
+    }
+    holder  resource.ID {
+        @ref on_delete cascade
+        @ref kind use
+        @ref types label
+    }
+    labels  label.Key[] {
+        @ref on_delete detach
+        @ref kind use
+    }
+    details Details
+
+    @go output "core/pkg/service/alias"
+    @retrieve indexes
+    @retrieve key "string"
+}

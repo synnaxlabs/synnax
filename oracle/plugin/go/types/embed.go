@@ -102,10 +102,19 @@ func embedsName(
 	table *resolution.Table,
 ) bool {
 	form, ok := t.Form.(resolution.StructForm)
-	if !ok || !CanEmbed(form, table) {
-		return false
-	}
-	return slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
+	return ok && CanEmbed(form, table) &&
+		basesEmbedName(form.Extends, goName, depth, table)
+}
+
+// basesEmbedName reports whether one of bases, the types that a Go struct embeds, is
+// named goName, or embeds a type of that name through at most depth embedded parents.
+func basesEmbedName(
+	bases []resolution.TypeRef,
+	goName string,
+	depth int,
+	table *resolution.Table,
+) bool {
+	return slices.ContainsFunc(bases, func(ref resolution.TypeRef) bool {
 		if embedded, ok := ref.Resolve(table); ok &&
 			naming.GetGoName(embedded) == goName {
 			return true
@@ -155,6 +164,27 @@ func VariantPath(
 		return nil
 	}
 	return throughBases(inherited, name, table)
+}
+
+// VariantSelector returns the selector that reaches the field f on a value of the
+// variant v of form: the Go name of f, or the path through its embedded types, such as
+// "Channel.Channel", when the name of an embedded type hides the promoted f.
+func VariantSelector(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	f resolution.Field,
+	table *resolution.Table,
+) string {
+	name := naming.GetFieldName(f)
+	path := VariantPath(form, v, f.Name, table)
+	bases, _ := resolver.VariantBases(form, v, "go", table)
+	if !v.Inline {
+		bases = append(slices.Clone(bases), v.Type)
+	}
+	if len(path) == 0 || !basesEmbedName(bases, name, len(path), table) {
+		return name
+	}
+	return strings.Join(append(path, name), ".")
 }
 
 // declares reports whether a struct that embeds bases declares the field named name

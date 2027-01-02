@@ -1,0 +1,78 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/search"
+
+Label = string
+
+Message struct {
+    name  string {
+        @search
+    }
+    label Label {
+        @search
+    }
+    note  string {
+        @search secondary
+    }
+}
+
+Group struct {
+    messages Message[]
+}
+
+Base struct {
+    key  uuid {
+        @key
+    }
+    name string {
+        @search
+    }
+}
+
+// Restated keeps the @search of its parent.
+Restated struct extends Base {
+    name?
+}
+
+Plain struct<Kind extends string = string> extends Base {
+    label Label {
+        @search
+    }
+    kind  Kind {
+        @search
+    }
+    size  int32
+
+    @go output "core/pkg/service/plain"
+    @retrieve
+}
+
+Weighted struct extends Base {
+    label Label {
+        @search secondary
+    }
+    note  string {
+        @search secondary
+    }
+
+    @go output "core/pkg/service/weighted"
+    @retrieve
+}
+
+Nested struct extends Base {
+    detail   Message
+    extra    Message?
+    messages Message[]
+    fixed    Message[4]?
+    groups   Group[]
+
+    @go output "core/pkg/service/nested"
+    @retrieve
+}

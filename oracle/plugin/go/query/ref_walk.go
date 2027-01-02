@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
+	"github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
@@ -47,7 +48,7 @@ const (
 // refStep is one step from an entry to a @ref or @search field it holds.
 type refStep struct {
 	kind stepKind
-	// field is the Go name of the field a field or leaf step reads.
+	// field is the selector of the field a field or leaf step reads.
 	field string
 	// name is the Oracle name of that field, which is its segment in a path.
 	name string
@@ -224,16 +225,20 @@ func (w *refWalker) walkStruct(
 	w.onPath.Add(typ.QualifiedName)
 	defer w.onPath.Remove(typ.QualifiedName)
 	for _, f := range resolution.UnifiedFields(typ, w.table) {
-		if err := w.walkField(typ, f, steps, path); err != nil {
+		selector := types.FieldSelector(typ, f, w.table)
+		if err := w.walkField(typ, f, selector, steps, path); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// walkField walks the field f of owner, which selector reads from the value that steps
+// reach.
 func (w *refWalker) walkField(
 	owner resolution.Type,
 	f resolution.Field,
+	selector string,
 	steps []refStep,
 	path []string,
 ) error {
@@ -257,16 +262,16 @@ func (w *refWalker) walkField(
 		)
 	}
 	if refdomain.Declares(f) {
-		return w.addLeaf(owner, f, steps, at, isSlice)
+		return w.addLeaf(owner, f, selector, steps, at, isSlice)
 	}
 	if dir == refdomain.None {
-		return w.walkBelow(f, steps, path, isSlice)
+		return w.walkBelow(f, selector, steps, path, isSlice)
 	}
 	w.declared.Add(fieldDecl{typ: declarer(owner, f.Name, w.table), field: f.Name})
 	w.direction, w.directionAt = dir, at
 	defer func() { w.direction, w.directionAt = refdomain.None, "" }()
 	before := w.siteCount()
-	if err := w.walkBelow(f, steps, path, isSlice); err != nil {
+	if err := w.walkBelow(f, selector, steps, path, isSlice); err != nil {
 		return err
 	}
 	if w.siteCount() == before {
@@ -283,6 +288,7 @@ func (w *refWalker) walkField(
 func (w *refWalker) addLeaf(
 	owner resolution.Type,
 	f resolution.Field,
+	selector string,
 	steps []refStep,
 	at string,
 	isSlice bool,
@@ -291,7 +297,7 @@ func (w *refWalker) addLeaf(
 	site := refSite{
 		steps: append(slices.Clone(steps), refStep{
 			kind:  stepLeaf,
-			field: naming.GetFieldName(f),
+			field: selector,
 			name:  f.Name,
 		}),
 		field:     f,
@@ -318,6 +324,7 @@ func (w *refWalker) addLeaf(
 // walkBelow walks the fields of the struct or union that f holds.
 func (w *refWalker) walkBelow(
 	f resolution.Field,
+	selector string,
 	steps []refStep,
 	path []string,
 	isSlice bool,
@@ -336,7 +343,7 @@ func (w *refWalker) walkBelow(
 	}
 	fieldStep := refStep{
 		kind:     stepField,
-		field:    naming.GetFieldName(f),
+		field:    selector,
 		name:     f.Name,
 		optional: isPointer(f, w.table),
 	}
@@ -409,7 +416,9 @@ func (w *refWalker) walkUnion(
 			next[len(next)-1].reset = reset
 		}
 		for _, of := range resolver.VariantFields(form, v, "go", w.table) {
-			if err := w.walkField(of.Owner, of.Field, next, path); err != nil {
+			selector := types.VariantSelector(form, v, of.Field, w.table)
+			err := w.walkField(of.Owner, of.Field, selector, next, path)
+			if err != nil {
 				return err
 			}
 		}
@@ -1350,7 +1359,7 @@ func renderRetarget(
 	ctx *resolver.Context,
 ) {
 	rd := &renderer{r: r, ctx: ctx, info: *info}
-	leaf := []*stepNode{{step: refStep{kind: stepLeaf, field: info.GoName}}}
+	leaf := []*stepNode{{step: refStep{kind: stepLeaf, field: info.Access}}}
 	info.RetargetBody = rd.retargetBody(leaf, leafModeOf(field, info.IsSlice))
 }
 

@@ -752,16 +752,16 @@ func newSiblingInfo(
 		Group: qualify(output.GetPath(groups.Record, "go")),
 		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +
 			naming.ToPascalCase(m.Scope.Name),
-		Field:        naming.GetFieldName(m.Field),
+		Field:        types.FieldSelector(typ, m.Field, table),
 		Optional:     m.Field.Optional,
-		Name:         naming.GetFieldName(name),
+		Name:         types.FieldSelector(typ, name, table),
 		NameOptional: name.Optional,
 		NameDistinct: isDistinct(name.Type, table),
 	}
 	if i := slices.IndexFunc(fields, func(f resolution.Field) bool {
 		return f.Name == "project" && f.Type.Name == projectKeyType
 	}); i >= 0 && m.Field.Optional {
-		info.Project = naming.GetFieldName(fields[i])
+		info.Project = types.FieldSelector(typ, fields[i], table)
 		info.ProjectOptional = fields[i].Optional
 	}
 	return info
@@ -1070,7 +1070,7 @@ func (c *fieldCollector) add(field resolution.Field) error {
 		}
 	}
 	if hasRef {
-		return c.addRef(field, hasIndex)
+		return c.addRef(field, access, hasIndex)
 	}
 	if !hasFilter && !hasIndex {
 		return nil
@@ -1184,7 +1184,11 @@ func (c *fieldCollector) searchBodies() (text, secondary string) {
 	return text, searchBody(top, sites, true)
 }
 
-func (c *fieldCollector) addRef(field resolution.Field, hasIndex bool) error {
+func (c *fieldCollector) addRef(
+	field resolution.Field,
+	access string,
+	hasIndex bool,
+) error {
 	if hasIndex || plugindomain.HasDomainFromField(field, "filter") {
 		return errors.Newf(
 			"%s: @ref field %s has its own index and filter, so it cannot "+
@@ -1206,6 +1210,7 @@ func (c *fieldCollector) addRef(field resolution.Field, hasIndex bool) error {
 	if err != nil {
 		return err
 	}
+	info.Access = access
 	if info.OnDelete == "Inline" {
 		return errors.Newf(
 			"%s: @ref field %s needs a union variant to hold it to inline",
@@ -1346,7 +1351,8 @@ func (c *fieldCollector) sortedIndexes(
 		if len(sort.Path) > 1 {
 			leaf := sort.Leaf()
 			idx.GoName += naming.GetFieldName(leaf)
-			idx.Access += "." + naming.GetFieldName(leaf)
+			holder, _ := heldType(field, c.table)
+			idx.Access += "." + types.FieldSelector(holder, leaf, c.table)
 			idx.ValueGoType = c.r.ResolveTypeRef(leaf.Type, c.ctx)
 		}
 		idx.GoType = idx.ValueGoType
@@ -1616,30 +1622,30 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- end}}
 			Targets: func({{$ret.Param}}) []{{$ref.TargetType}} {
 {{- if and $ref.IsSlice (not $ref.IsID)}}
-				return e.{{$ref.GoName}}
+				return e.{{$ref.Access}}
 {{- else if $ref.IsSlice}}
-				targets := make([]gorp.Target, len(e.{{$ref.GoName}}))
-				for i, v := range e.{{$ref.GoName}} {
+				targets := make([]gorp.Target, len(e.{{$ref.Access}}))
+				for i, v := range e.{{$ref.Access}} {
 					targets[i] = {{$ref.TargetOf "v"}}
 				}
 				return targets
 {{- else if $ref.IsOptional}}
-				if e.{{$ref.GoName}} == nil {
+				if e.{{$ref.Access}} == nil {
 					return nil
 				}
-				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "*e.%s" $ref.GoName) -}} }
+				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "*e.%s" $ref.Access) -}} }
 {{- else if $ref.Zero}}
-				if e.{{$ref.GoName}} == {{$ref.ZeroOperand}} {
+				if e.{{$ref.Access}} == {{$ref.ZeroOperand}} {
 					return nil
 				}
-				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "e.%s" $ref.GoName) -}} }
+				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "e.%s" $ref.Access) -}} }
 {{- else}}
-				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "e.%s" $ref.GoName) -}} }
+				return []{{$ref.TargetType}}{ {{- $ref.TargetOf (printf "e.%s" $ref.Access) -}} }
 {{- end}}
 			},
 {{- if $ref.IsSlice}}
 			Locate: func({{$ret.Param}}, t {{$ref.TargetType}}) []string {
-				for i, v := range e.{{$ref.GoName}} {
+				for i, v := range e.{{$ref.Access}} {
 					if {{$ref.TargetOf "v"}} == t {
 						return []string{"{{$ref.FieldName}}", strconv.Itoa(i)}
 					}
@@ -1650,19 +1656,19 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- if $ref.Detaches}}
 {{- if $ref.IsSlice}}
 			Detach: func({{$ret.Param}}, t {{$ref.TargetType}}) {
-				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
+				e.{{$ref.Access}} = slices.DeleteFunc(e.{{$ref.Access}}, func(v {{$ref.ElemGoType}}) bool {
 					return {{$ref.TargetOf "v"}} == t
 				})
 			},
 {{- else if $ref.Zero}}
-			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = {{$ref.Zero}} },
+			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.Access}} = {{$ref.Zero}} },
 {{- else}}
-			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
+			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.Access}} = nil },
 {{- end}}
 {{- end}}
 {{- if and $ref.IsSlice $ref.Drops}}
 			Drop: func({{$ret.Param}}, t {{$ref.TargetType}}) {
-				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
+				e.{{$ref.Access}} = slices.DeleteFunc(e.{{$ref.Access}}, func(v {{$ref.ElemGoType}}) bool {
 					return {{$ref.TargetOf "v"}} == t
 				})
 			},
@@ -1766,7 +1772,7 @@ func (i indexes) named(
 {{- if .IsUnion}}
 		SetName: func({{$ret.Param}}, name string) {
 			base := e.Base()
-			base.Name = name
+			base.{{.BaseName}} = name
 			e.SetBase(base)
 		},
 {{- else}}
@@ -1798,7 +1804,7 @@ func (i indexes) handled(
 {{- if .IsUnion}}
 		SetHandle: func({{$ret.Param}}, handle {{.HandleType}}) {
 			base := e.Base()
-			base.Handle = handle
+			base.{{.BaseHandle}} = handle
 			e.SetBase(base)
 		},
 {{- else}}
@@ -2014,7 +2020,7 @@ func set{{.GoName}}(
 	return table.NewUpdate().
 		Where(gorp.MatchKeys[{{$ret.KeyType}}, {{$ret.Entry}}](keys...)).
 		Change(func(_ gorp.Context, e {{$ret.Entry}}) {{$ret.Entry}} {
-			e.{{.GoName}} = v
+			e.{{.Ref.Access}} = v
 			return e
 		})
 }

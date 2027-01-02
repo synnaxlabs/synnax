@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,8 @@ type refInfo struct {
 	FieldName string
 	// GoName is the PascalCase field name.
 	GoName string
+	// Access is the selector that reads a top-level field from an entry.
+	Access string
 	// StructField is the camelCase field on the indexes struct.
 	StructField string
 	// ElemGoType is the Go type of one target: a resource key type or the ID type.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,8 @@ const (
 	projectKeyType = "project.Key"
 	nameField      = "name"
 	handleField    = "handle"
+	// baseCall starts the selector of a base field of a union.
+	baseCall = "Base()."
 )
 
 // siblingPlace is what the @index sibling, @index space, and @index exempt marks of the
@@ -53,6 +55,14 @@ type siblingPlace struct {
 	Space string
 	// Exempt is the Go condition on an entry e that the rule leaves out, or empty.
 	Exempt string
+}
+
+// BaseName returns the selector that reads the name from the base of a union.
+func (p *siblingPlace) BaseName() string { return strings.TrimPrefix(p.Name, baseCall) }
+
+// BaseHandle returns the selector that reads the handle from the base of a union.
+func (p *siblingPlace) BaseHandle() string {
+	return strings.TrimPrefix(p.Handle, baseCall)
 }
 
 // placeOf returns the place that newSiblingPlace returns for the field of typ called

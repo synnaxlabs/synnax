@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin/go/types"
+	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -257,4 +258,42 @@ var _ = Describe("VariantPath", func() {
 			To(Equal([]string{"Base"}))
 		Expect(types.VariantPath(form, variant, "other", table)).To(BeEmpty())
 	})
+})
+
+var _ = Describe("VariantSelector", func() {
+	DescribeTable("Should reach a field of a variant",
+		func(variant int, field, selector string) {
+			table := MustGenerateRequest(`
+				@go output "core/test"
+
+				Name struct { name string }
+				Base struct extends Name { base string key string }
+				Channel struct { channel string size int32 }
+				Shape union on type extends Base {
+					named Channel
+					inline { radius int32 }
+					dropped {
+						-key
+						radius int32
+					}
+				}
+			`, "test", NewMockFileLoader()).Resolutions
+			form := resolution.MustForm[resolution.UnionForm](
+				MustBeOK(table.Get("test.Shape")),
+			)
+			v := form.Variants[variant]
+			f := MustBeOK(lo.Find(
+				resolver.VariantFields(form, v, "go", table),
+				func(f resolver.OwnedField) bool { return f.Field.Name == field },
+			)).Field
+			Expect(types.VariantSelector(form, v, f, table)).To(Equal(selector))
+		},
+		Entry("that nothing hides", 0, "size", "Size"),
+		Entry("that the payload hides", 0, "channel", "Channel.Channel"),
+		Entry("that the base hides", 0, "base", "Base.Base"),
+		Entry("that the parent of the base hides", 0, "name", "Base.Name.Name"),
+		Entry("that the base of an inline variant hides", 1, "name", "Base.Name.Name"),
+		Entry("that an inline variant declares", 1, "radius", "Radius"),
+		Entry("of a flattened base", 2, "name", "Name"),
+	)
 })

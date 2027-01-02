@@ -1,0 +1,73 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/forms"
+
+Log struct {
+    key uuid {
+        @key
+    }
+
+    @go output "core/pkg/service/log"
+    @retrieve
+}
+
+Base struct {
+    key uint32 {
+        @key
+    }
+}
+
+Custom struct extends Base {
+    name string {
+        @filter
+        @search
+    }
+
+    @go output "core/pkg/service/custom"
+    @resource type "custom"
+    @retrieve custom
+}
+
+Key uint32 {}
+
+Keyed struct {
+    active bool {
+        @filter
+    }
+
+    @go output "core/pkg/service/keyed"
+    @retrieve key "Key"
+    @retrieve noun "color"
+}
+
+Status struct<Details?> {
+    key     string {
+        @key
+    }
+    name    string {
+        @index sorted
+        @search
+    }
+    level   int32 {
+        @index
+    }
+    details Details
+
+    @go output "core/pkg/service/status"
+    @retrieve indexes
+}
+
+Skipped struct {
+    key uuid {
+        @key
+    }
+
+    @go output "core/pkg/service/skipped"
+}

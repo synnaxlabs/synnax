@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -241,6 +241,15 @@ var _ = Describe("Matcher", func() {
 			Dropped union on type Type extends Base {
 				first { -size }
 			}
+			Title struct {
+				title string
+			}
+			Titled struct extends Title {
+				key uuid { @key }
+			}
+			TitledView union on type extends Titled {
+				first { color string }
+			}
 			Where filter Thing {
 				key
 			}
@@ -262,6 +271,14 @@ var _ = Describe("Matcher", func() {
 				)).To(Equal(access))
 			},
 			Entry("a struct field", "thing.Thing", "name", "Name"),
+			Entry(
+				"a struct field that the name of its parent hides",
+				"thing.Titled", "title", "Title.Title",
+			),
+			Entry(
+				"a base field that the name of its parent hides",
+				"thing.TitledView", "title", "Base().Title.Title",
+			),
 			Entry("the tag of a union", "thing.View", "type", "Type()"),
 			Entry(
 				"a field of a union's shared base",

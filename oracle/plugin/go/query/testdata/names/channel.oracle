@@ -1,0 +1,36 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/group"
+import "schemas/project"
+
+@go output "core/pkg/service/channel"
+
+Key = uint32
+
+Name struct {
+    name string
+}
+
+Project struct {
+    project project.Key?
+}
+
+Channel struct extends Name, Project {
+    key   Key {
+        @key
+    }
+    group group.Key? {
+        @group scope channel
+        @group namespaced
+    }
+
+    @resource type "channel"
+    @retrieve
+}

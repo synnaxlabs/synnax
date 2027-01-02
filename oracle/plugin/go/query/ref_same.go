@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
+	"github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 )
@@ -96,19 +97,29 @@ func addSameCheck(
 	return ""
 }
 
-// sameField returns the field named name of record, the type of a target, and the names
-// of the variants that have it, or what keeps a check from reading it.
+// sameVariant is a variant of a target that has the field of a @ref same.
+type sameVariant struct {
+	// name is the Oracle name of the variant.
+	name string
+	// value and label are the selectors that read the field and the name of the target
+	// from the variant.
+	value, label string
+}
+
+// sameField returns the field named name of record, the type of a target, and the
+// variants that have it, or what keeps a check from reading it.
 func sameField(
 	record resolution.Type,
 	name string,
 	table *resolution.Table,
-) (field resolution.Field, variants []string, problem string) {
+) (field resolution.Field, variants []sameVariant, problem string) {
 	form, isUnion := record.Form.(resolution.UnionForm)
 	fields, _ := resolution.RecordFields(record, table)
 	// The check names the target in its error.
-	if !isUnion || !slices.ContainsFunc(fields, func(f resolution.Field) bool {
-		return f.Name == "name"
-	}) {
+	label, hasName := lo.Find(fields, func(f resolution.Field) bool {
+		return f.Name == nameField
+	})
+	if !isUnion || !hasName {
 		return resolution.Field{}, nil, fmt.Sprintf(
 			"needs a union with a name to have the same %s, not %s",
 			name,
@@ -119,7 +130,11 @@ func sameField(
 		for _, of := range resolver.VariantFields(form, v, "go", table) {
 			if of.Field.Name == name {
 				field = of.Field
-				variants = append(variants, v.Name)
+				variants = append(variants, sameVariant{
+					name:  v.Name,
+					value: types.VariantSelector(form, v, field, table),
+					label: types.VariantSelector(form, v, label, table),
+				})
 			}
 		}
 	}
@@ -137,11 +152,10 @@ func sameField(
 // it is one of variants and its field differs from own, a Go expression.
 func (rd *renderer) sameCheckBody(
 	record resolution.Type,
-	variants []string,
+	variants []sameVariant,
 	field resolution.Field,
 	own string,
 ) string {
-	goName := naming.GetFieldName(field)
 	var b strings.Builder
 	b.WriteString(rd.info.readTarget())
 	for _, v := range variants {
@@ -149,18 +163,19 @@ func (rd *renderer) sameCheckBody(
 			&b,
 			"if v, ok := target.Variant.(%s); ok && v.%s != %s {\n"+
 				"return errors.Wrapf(\nvalidate.ErrValidation,\n%q,\n"+
-				"v.Name,\nv.%s,\n%s,\n)\n}\n",
-			rd.variantGoType(refStep{union: record, variant: v}),
-			goName,
+				"v.%s,\nv.%s,\n%s,\n)\n}\n",
+			rd.variantGoType(refStep{union: record, variant: v.name}),
+			v.value,
 			own,
 			fmt.Sprintf(
 				"%s %%q is a %s of %s %%v, not of %s %%v",
 				rd.info.Tables[0],
-				v,
+				v.name,
 				field.Name,
 				field.Name,
 			),
-			goName,
+			v.label,
+			v.value,
 			own,
 		)
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
+	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
@@ -145,7 +146,7 @@ func Access(
 ) (string, bool) {
 	form, ok := typ.Form.(resolution.UnionForm)
 	if !ok {
-		return naming.GetFieldName(f), true
+		return gotypes.FieldSelector(typ, f, table), true
 	}
 	if f.Name == form.Discriminator {
 		method, ok := naming.UnionTagMethod(form)
@@ -160,7 +161,7 @@ func Access(
 		resolution.UnifiedFields(base, table),
 		func(bf resolution.Field) bool { return bf.Name == f.Name },
 	) {
-		return "Base()." + naming.GetFieldName(f), true
+		return "Base()." + gotypes.FieldSelector(base, f, table), true
 	}
 	return "", false
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -94,10 +94,9 @@ var _ = Describe("@ref same", func() {
 		`)
 	})
 
-	// broker returns the schema of a broker with fields, beside types. Its retrieve
-	// domain holds the expressions of retrieve. Its other_ fields use each import,
-	// since a schema cannot have an unused one.
-	broker := func(retrieve, types, fields string) string {
+	// broker returns the schema of a broker with fields, beside types. Its other_
+	// fields use each import, since a schema cannot have an unused one.
+	broker := func(types, fields string) string {
 		return `
 			import "schemas/rack"
 			import "schemas/resource"
@@ -120,16 +119,9 @@ var _ = Describe("@ref same", func() {
 				other_tag    tag.Key?
 				` + fields + `
 				@resource type "broker"
-				@retrieve ` + retrieve + `
+				@retrieve
 			}
 		`
-	}
-	generate := func(schema string) *ContentExpectation {
-		GinkgoHelper()
-		return ExpectContent(
-			MustGenerate(schema, "broker", loader, p),
-			"retrieve.gen.go",
-		)
 	}
 	const password = `
 		password secret.Key? {
@@ -139,123 +131,9 @@ var _ = Describe("@ref same", func() {
 		}
 	`
 
-	It("Should compare the field of the target with the field of the entry", func() {
-		generate(broker("", "", "rack rack.Key\n"+password)).
-			ToPreserveOrder(
-				`Name:     "password",`,
-				"Check: func(",
-				"ctx context.Context,",
-				"tx gorp.Tx,",
-				"e *Broker,",
-				"t secret.Key,",
-				") error {",
-				"var target secret.Secret",
-				"gorp.NewRetrieve[secret.Key, *secret.Secret]().",
-				"Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),",
-				"&target,",
-				"if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != e.Rack {",
-				"validate.ErrValidation,",
-				`"secret %q is a file of rack %v, not of rack %v",`,
-				"v.Name,",
-				"v.Rack,",
-				"e.Rack,",
-				"return nil",
-			).
-			ToContain(
-				"func newIndexes() indexes {",
-				`"github.com/synnaxlabs/synnax/x/go/errors"`,
-				`"github.com/synnaxlabs/synnax/x/go/validate"`,
-			).
-			ToNotContain("StoredSecret", "ownRack").
-			ToBeValidGoSource()
-	})
-
-	It("Should check a reference below the top-level fields", func() {
-		generate(broker("", `
-			Auth union on type {
-				none {}
-				username {
-					username string
-					`+password+`
-				}
-			}
-		`, "rack rack.Key\nauth Auth")).
-			ToPreserveOrder(
-				`Name:     "auth.password",`,
-				"Check: func(",
-				"v.Rack != e.Rack {",
-			).
-			ToBeValidGoSource()
-	})
-
-	It("Should read the field from the base of a union entry", func() {
-		generate(`
-			import "schemas/rack"
-			import "schemas/secret"
-
-			@go output "core/pkg/service/broker"
-
-			Key = uuid
-
-			Base struct {
-				key  Key {
-					@key
-				}
-				rack rack.Key
-			}
-
-			Broker union on type extends Base {
-				open {}
-				locked {
-					` + password + `
-				}
-				@resource type "broker"
-				@retrieve
-			}
-		`).
-			ToContain("v.Rack != e.Base().Rack {").
-			ToBeValidGoSource()
-	})
-
-	It("Should check nothing without the expression", func() {
-		generate(broker("", "", `
-			password secret.Key @ref kind use @ref on_delete restrict
-		`)).ToNotContain("Check:", "x/go/errors", "x/go/validate")
-	})
-
-	Context("The entry does not have the field", func() {
-		const doc = "// ownRack stands in for the rack field, which Broker does not"
-
-		It("Should take the value as one input of the indexes", func() {
-			generate(broker("", "", password+`
-				token secret.Key {
-					@ref kind      use
-					@ref on_delete restrict
-					@ref same      rack
-				}
-			`)).
-				ToContain(
-					doc,
-					"func newIndexes(ownRack rack.Key) indexes {",
-					"ok && v.Rack != ownRack {",
-				).
-				ToBeValidGoSource()
-		})
-
-		It("Should take the value as an input of the references", func() {
-			generate(broker("references", "", password)).
-				ToContain(
-					doc,
-					"func brokerReferences(ownRack rack.Key) []gorp.Reference[Key, *Broker] {",
-					"ok && v.Rack != ownRack {",
-				).
-				ToBeValidGoSource()
-		})
-	})
-
 	DescribeTable("Should reject an invalid expression",
 		func(types, fields, message string) {
-			req := MustGenerateRequest(broker("", types, fields), "broker", loader)
+			req := MustGenerateRequest(broker(types, fields), "broker", loader)
 			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(message)))
 		},
 		Entry("with no field", "", `password secret.Key {

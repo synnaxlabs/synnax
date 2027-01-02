@@ -1,0 +1,84 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/group"
+import "schemas/project"
+
+@go output "core/pkg/service/members"
+
+Label string {}
+
+// Channel sits in a group, or else in the project it can have.
+Channel struct {
+    key     uint32 {
+        @key
+    }
+    name    string {
+        @index sorted
+    }
+    group   group.Key? {
+        @group scope channel
+        @group namespaced
+    }
+    project project.Key?
+
+    @go output "core/pkg/service/channel"
+    @resource type "channel"
+    @retrieve
+}
+
+// Schematic sits in a group, or else in the project it always has. Its name is optional.
+Schematic struct {
+    key     uuid {
+        @key
+    }
+    name    Label?
+    group   group.Key? {
+        @group scope project
+        @group namespaced
+    }
+    project project.Key
+
+    @go output "core/pkg/service/schematic"
+    @resource type "schematic"
+    @retrieve
+}
+
+// Rack always sits in a group, whose scope is not its own type.
+Rack struct {
+    key     uint32 {
+        @key
+    }
+    name    Label
+    group   group.Key {
+        @group scope device
+        @group namespaced
+    }
+    project project.Key?
+
+    @go output "core/pkg/service/rack"
+    @resource type "rack"
+    @retrieve
+}
+
+// Device has an optional name and no project.
+Device struct {
+    key   string {
+        @key
+    }
+    name  string?
+    group group.Key? {
+        @group scope rack
+        @group namespaced
+    }
+
+    @go output "core/pkg/service/device"
+    @resource type "device"
+    @retrieve
+}
