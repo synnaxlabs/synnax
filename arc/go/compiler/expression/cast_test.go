@@ -483,7 +483,8 @@ var _ = Describe("Type Cast of Mixed Expressions", func() {
 			"i64: literal / var to f64",
 			"f64(7 / n)",
 			types.I64(), types.F64(),
-			OpI64Const, int64(7), OpLocalGet, 0, OpI64DivS, OpF64ConvertI64S,
+			OpI64Const, int64(7), OpLocalGet, 0, OpCall, DivideI64,
+			OpF64ConvertI64S,
 		),
 		Entry(
 			"i64: literal % var to f64",

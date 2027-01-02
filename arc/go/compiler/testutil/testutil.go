@@ -49,6 +49,30 @@ func functionScope(ctx context.Context) *symbol.Symbol {
 	return testutil.MustSucceed(s.Add(ctx, symbol.Symbol{Kind: symbol.KindBlock}))
 }
 
+// DivideI32 and DivideI64 are the body indices at which NewResolver registers the
+// division functions. A patched call adds the number of imports to each.
+const (
+	DivideI32 uint32 = 4
+	DivideI64 uint32 = 5
+)
+
+// NewResolver returns a resolver that holds each helper function that the compiler adds
+// to a module.
+func NewResolver() *resolve.Resolver {
+	r := resolve.NewResolver()
+	for i, name := range []string{
+		resolve.IndexFromName(arctypes.I64()),
+		resolve.IndexFromName(arctypes.U64()),
+		resolve.AbsName(arctypes.I32()),
+		resolve.AbsName(arctypes.I64()),
+		DivideI32: resolve.DivideName(arctypes.I32()),
+		DivideI64: resolve.DivideName(arctypes.I64()),
+	} {
+		r.RegisterLocal(name, uint32(i))
+	}
+	return r
+}
+
 func NewContext(ctx context.Context) ccontext.Context[antlr.ParserRuleContext] {
 	ginkgo.GinkgoHelper()
 	scope := functionScope(ctx)
@@ -56,7 +80,7 @@ func NewContext(ctx context.Context) ccontext.Context[antlr.ParserRuleContext] {
 		ctx,
 		scope,
 		make(map[antlr.ParserRuleContext]arctypes.Type),
-		resolve.NewResolver(),
+		NewResolver(),
 	)
 }
 

@@ -38,10 +38,10 @@ func compileBlock(bCtx SpecContext, source string) []byte {
 	aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 	analyzer.AnalyzeBlock(aCtx)
 	Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
-	ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
+	ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, NewResolver())
 	diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 	Expect(diverged).To(BeFalse())
-	return ctx.Writer.Bytes()
+	return FinalizeContext(ctx)
 }
 
 var _ = Describe("Statement Compiler", func() {
@@ -947,7 +947,7 @@ var _ = Describe("Statement Compiler", func() {
 			OpLocalGet, 1, OpI64ExtendI32S,
 			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
 			OpI64TruncSatF64S,
-			OpI64DivS, OpI32WrapI64, OpLocalSet, 1,
+			OpCall, DivideI64, OpI32WrapI64, OpLocalSet, 1,
 		),
 		Entry("a remainder of a narrow integer in i64", "%=", "i32",
 			OpI32Const, int32(2), OpLocalSet, 0,

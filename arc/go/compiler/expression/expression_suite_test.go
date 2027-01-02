@@ -179,20 +179,11 @@ func compileWithAnalyzerAndHint(
 			analyzerCtx.TypeMap[node] = analyzerCtx.Constraints.ApplySubstitutions(typ)
 		}
 	}
-	resolver := resolve.NewResolver()
-	for i, name := range []string{
-		resolve.IndexFromName(types.I64()),
-		resolve.IndexFromName(types.U64()),
-		resolve.AbsName(types.I32()),
-		resolve.AbsName(types.I64()),
-	} {
-		resolver.RegisterLocal(name, uint32(i))
-	}
 	compilerCtx := ccontext.NewRoot(
 		bCtx,
 		analyzerCtx.Scope,
 		analyzerCtx.TypeMap,
-		resolver,
+		NewResolver(),
 	)
 	compilerCtx.FmtStrings = analyzerCtx.FmtStrings
 	exprType := MustSucceed(expression.Compile(

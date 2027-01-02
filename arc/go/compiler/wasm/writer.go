@@ -22,6 +22,9 @@ import (
 // Writer handles low-level WASM instruction encoding.
 type Writer struct {
 	buf bytes.Buffer
+	// constant is the value of the last integer constant, which ends at constantEnd.
+	constant    int64
+	constantEnd int
 }
 
 // NewWriter creates a new WASM encoder.
@@ -35,13 +38,24 @@ func (e *Writer) WriteOpcode(op Opcode) { e.buf.WriteByte(byte(op)) }
 // WriteI32Const writes an i32.const instruction.
 func (e *Writer) WriteI32Const(val int32) {
 	e.WriteOpcode(OpI32Const)
-	e.WriteLEB128Signed(int64(val))
+	e.writeConstant(int64(val))
 }
 
 // WriteI64Const writes an i64.const instruction.
 func (e *Writer) WriteI64Const(val int64) {
 	e.WriteOpcode(OpI64Const)
+	e.writeConstant(val)
+}
+
+func (e *Writer) writeConstant(val int64) {
 	e.WriteLEB128Signed(val)
+	e.constant, e.constantEnd = val, e.buf.Len()
+}
+
+// TopConstant returns the integer constant on top of the stack. ok is false when the
+// last instruction is not an i32.const or an i64.const.
+func (e *Writer) TopConstant() (val int64, ok bool) {
+	return e.constant, e.constantEnd > 0 && e.constantEnd == e.buf.Len()
 }
 
 // WriteF32Const writes a f32.const instruction.

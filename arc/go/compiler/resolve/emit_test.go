@@ -336,6 +336,20 @@ var _ = Describe("Emit", func() {
 	},
 		Entry("float division", "/", types.F64(), wasm.OpF64Div),
 		Entry("integer remainder", "%", types.I64(), wasm.OpI64RemS),
+		Entry("u32 division", "/", types.U32(), wasm.OpI32DivU),
+		Entry("u64 division", "/", types.U64(), wasm.OpI64DivU),
+	)
+
+	DescribeTable("EmitArithmetic with a narrow signed division", func(t types.Type) {
+		Expect(resolver.EmitArithmetic(writer, writerID, "/", t)).To(Succeed())
+		expected := wasm.NewWriter()
+		expected.WriteOpcode(wasm.OpI32DivS)
+		expected.WriteNarrow(t)
+		Expect(writer.Bytes()).To(Equal(expected.Bytes()))
+		Expect(resolver.References(resolve.DivideName(t))).To(BeFalse())
+	},
+		Entry("i8", types.I8()),
+		Entry("i16", types.I16()),
 	)
 
 	It("Should return an error for an unknown arithmetic operator", func() {
@@ -406,6 +420,39 @@ var _ = Describe("Emit", func() {
 			Entry("i64", types.I64(), "$abs_i64"),
 		)
 	})
+
+	DescribeTable("EmitArithmetic with a signed division in the module",
+		func(t types.Type, name string) {
+			Expect(resolve.DivideName(t)).To(Equal(name))
+			Expect(resolver.EmitArithmetic(writer, writerID, "/", t)).To(Succeed())
+			Expect(resolver.References(name)).To(BeTrue())
+			resolver.RegisterLocal(name, 0)
+			Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+			Expect(wasmModule.ImportCount()).To(BeZero())
+		},
+		Entry("i32", types.I32(), "$divide_i32"),
+		Entry("i64", types.I64(), "$divide_i64"),
+	)
+
+	DescribeTable("EmitArithmetic with a constant divisor",
+		func(t types.Type, divisor int64, checked bool) {
+			if t.Is64Bit() {
+				writer.WriteI64Const(divisor)
+			} else {
+				writer.WriteI32Const(int32(divisor))
+			}
+			Expect(resolver.EmitArithmetic(writer, writerID, "/", t)).To(Succeed())
+			Expect(resolver.References(resolve.DivideName(t))).To(Equal(checked))
+		},
+		Entry("i32 by 2", types.I32(), int64(2), false),
+		Entry("i32 by -2", types.I32(), int64(-2), false),
+		Entry("i32 by 0", types.I32(), int64(0), false),
+		Entry("i32 by -1", types.I32(), int64(-1), true),
+		Entry("i64 by 2", types.I64(), int64(2), false),
+		Entry("i64 by -2", types.I64(), int64(-2), false),
+		Entry("i64 by 0", types.I64(), int64(0), false),
+		Entry("i64 by -1", types.I64(), int64(-1), true),
+	)
 
 	Describe("EmitSeriesIndexFrom", func() {
 		DescribeTable("should import the host function for the index type",

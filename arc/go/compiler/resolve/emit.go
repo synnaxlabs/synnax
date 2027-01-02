@@ -423,6 +423,14 @@ func (r *Resolver) EmitAbs(w *wasm.Writer, wID int, t types.Type) {
 	}))
 }
 
+// DivideName returns the name of the module function that divides two values of type t.
+func DivideName(t types.Type) string {
+	if t.Is64Bit() {
+		return "$divide_i64"
+	}
+	return "$divide_i32"
+}
+
 // EmitSeriesIndexFrom emits a call to the host function that traps for a 64-bit index
 // of type t that does not fit in an i32.
 func (r *Resolver) EmitSeriesIndexFrom(w *wasm.Writer, wID int, t types.Type) {
@@ -558,14 +566,22 @@ func (r *Resolver) EmitArithmetic(
 	op string,
 	t types.Type,
 ) error {
-	if op != "%" || !t.IsFloat() {
-		return w.WriteArithmetic(op, t)
-	}
-	// WASM has no float remainder.
 	ct := types.Function(types.FunctionProperties{
 		Inputs:  types.Params{{Type: t}, {Type: t}},
 		Outputs: types.Params{{Type: t}},
 	})
+	// The minimum of a narrower type divided by -1 fits in the i32 that holds it.
+	if op == "/" && (t.Kind == types.KindI32 || t.Kind == types.KindI64) {
+		// Only a divisor of -1 can overflow.
+		if divisor, ok := w.TopConstant(); !ok || divisor == -1 {
+			r.EmitLocalCall(w, wID, DivideName(t), ct)
+			return nil
+		}
+	}
+	if op != "%" || !t.IsFloat() {
+		return w.WriteArithmetic(op, t)
+	}
+	// WASM has no float remainder.
 	r.emitImportCallWithSuffix(w, wID, "math", "mod", ct, suffixForType(t))
 	return nil
 }
