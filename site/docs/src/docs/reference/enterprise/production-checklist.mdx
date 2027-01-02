@@ -165,7 +165,9 @@ The Core refuses the backup when its disk has no room for a second copy of the m
 above the [`--disk-reserve`](/reference/enterprise/cli-reference#start).
 
 The file does not hold `secrets.key`, which opens the secrets and the password hashes.
-Keep a copy of that key in another place. To use the backup:
+Keep a copy of that key in another place. A linked Core can
+[make such backups by itself](/reference/enterprise/linked-cores/backups). To use the
+backup:
 
 1. Stop the old Core, and do not start it again. The new Core takes its identity, and
    two Cores with one identity damage each other's data.
