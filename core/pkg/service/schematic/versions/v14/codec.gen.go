@@ -179,6 +179,12 @@ func (bsc *ButtonSymbolConfig) DecodeOrc(r *orc.Reader) error {
 func (cb CommandBinding) EncodeOrc(w *orc.Writer) error {
 	w.String(cb.Key)
 	w.Uint32(uint32(cb.Channel))
+	if cb.Units != nil {
+		w.Bool(true)
+		w.String(*cb.Units)
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -194,6 +200,19 @@ func (cb *CommandBinding) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		cb.Channel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			cb.Units = &hv
+		}
 	}
 	return nil
 }

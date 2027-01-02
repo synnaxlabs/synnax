@@ -418,6 +418,12 @@ CommandBinding struct {
     channel channel.Key {
         @doc value "is the channel that the command writes to."
     }
+    units   string?     {
+        @doc value """
+            is the unit of the numbers that the command writes. Absent takes the unit of
+            the channel.
+        """
+    }
 
     @doc value  "is the channel of a command that has no state."
     @go marshal

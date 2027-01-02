@@ -290,10 +290,13 @@ class CommandBinding(BaseModel):
     Attributes:
         key: Is the key of the command of the symbol.
         channel: Is the channel that the command writes to.
+        units: Is the unit of the numbers that the command writes. Absent takes the unit
+            of the channel.
     """
 
     key: str
     channel: channel_.Key = Field(ge=0, le=4294967295)
+    units: str | None = None
 
 
 class EdgeLabelPosition(BaseModel):

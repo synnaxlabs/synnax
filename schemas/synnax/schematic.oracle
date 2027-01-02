@@ -981,6 +981,12 @@ CommandBinding struct {
         @ref kind      use
         @ref on_delete weak
     }
+    units   string?     {
+        @doc value """
+            is the unit of the numbers that the command writes. Absent takes the unit of
+            the channel.
+        """
+    }
 
     @doc value  "is the channel of a command that has no state."
     @go marshal

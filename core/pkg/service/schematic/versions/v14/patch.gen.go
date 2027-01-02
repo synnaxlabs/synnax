@@ -20,6 +20,8 @@ func (cb *CommandBinding) Patch(c patch.Cursor) error {
 		return patch.Value(&cb.Key, c.Next())
 	case "channel":
 		return patch.Value(&cb.Channel, c.Next())
+	case "units":
+		return patch.OptionalValue(&cb.Units, c.Next())
 	default:
 		return c.UnknownField()
 	}

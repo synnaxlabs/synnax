@@ -247,6 +247,11 @@ const commandBindingZSchema = z.object({
   key: z.string(),
   /** channel is the channel that the command writes to. */
   channel: channel.keyZ,
+  /**
+   * units is the unit of the numbers that the command writes. Absent takes the unit of
+   * the channel.
+   */
+  units: zod.nullToUndefined(z.string()),
 });
 type CommandBindingZSchema = typeof commandBindingZSchema;
 export interface CommandBindingZ extends CommandBindingZSchema {}

@@ -79,6 +79,7 @@ func (s *Service) editUnits(
 			s.indexes.nodesConfigStateChannel.Filter(keys...),
 			s.indexes.nodesConfigStatesSourceKey.Filter(keys...),
 			s.indexes.nodesConfigStatesSourceCommand.Filter(keys...),
+			s.indexes.nodesConfigCommandsChannel.Filter(keys...),
 			s.indexes.edgesConfigStatesSourceKey.Filter(keys...),
 			s.indexes.edgesConfigStatesSourceCommand.Filter(keys...),
 		)), &using).
@@ -151,8 +152,8 @@ func setUnits(sch *Schematic, sets []patch.Set) error {
 	return nil
 }
 
-// unitTexts returns the place for the unit of each symbol and line of s that shows a
-// number of a channel.
+// unitTexts returns the place for the unit of each symbol and line of s that shows or
+// commands a number of a channel.
 func unitTexts(s Schematic) []vis.UnitText {
 	var texts []vis.UnitText
 	add := func(
@@ -194,7 +195,12 @@ func unitTexts(s Schematic) []vis.UnitText {
 		case SetpointNodeConfig:
 			node(SetpointNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
 		case SymbolNodeConfig:
-			addStates("nodes", n.Key, string(SymbolNodeConfigType), c.States)
+			kind := string(SymbolNodeConfigType)
+			addStates("nodes", n.Key, kind, c.States)
+			for _, b := range c.Commands {
+				add("nodes", n.Key, kind, lo.FromPtr(b.Units),
+					[]string{"commands", b.Key}, b.Channel)
+			}
 		}
 	}
 	for _, e := range s.Edges {

@@ -13,12 +13,6 @@
     width: 0;
 }
 
-/* The sidebar is too narrow for the data type; the channel explorer shows it. */
-.console-channel-tree-item__data-type {
-    display: none;
-    flex-shrink: 0;
-}
-
 .console-channel-tree-item--placed {
     container: channel-tree-item / inline-size;
 }

@@ -560,8 +560,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}),
-			Entry("zero values", v14.CommandBinding{Key: "", Channel: channel.Key(0)}),
+			Entry("fully populated", v14.CommandBinding{
+				Key:     "test_1",
+				Channel: channel.Key(3),
+				Units:   new(string("test_3")),
+			}),
+			Entry("zero values", v14.CommandBinding{
+				Key:     "",
+				Channel: channel.Key(0),
+				Units:   nil,
+			}),
 		)
 	})
 	Describe("ControlStateConfig", func() {
@@ -1121,10 +1129,16 @@ var _ = Describe("Codec", func() {
 						Default:     new(float64(34.5)),
 					},
 				},
-				Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-				Control:  new(v14.ControlStateConfig{Hidden: true}),
-				Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
-				Mirrored: false,
+				Commands: []v14.CommandBinding{
+					{
+						Key:     "test_36",
+						Channel: channel.Key(38),
+						Units:   new(string("test_38")),
+					},
+				},
+				Control:  new(v14.ControlStateConfig{Hidden: false}),
+				Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
+				Mirrored: true,
 			}}),
 		)
 	})
@@ -1727,7 +1741,11 @@ func BenchmarkEncodeDecodeButtonSymbolConfig(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
-	seed := v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}
+	seed := v14.CommandBinding{
+		Key:     "test_1",
+		Channel: channel.Key(3),
+		Units:   new(string("test_3")),
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -2465,7 +2483,11 @@ func FuzzDecodeButtonSymbolConfig(f *testing.F) {
 
 func FuzzDecodeCommandBinding(f *testing.F) {
 	{
-		seed := v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}
+		seed := v14.CommandBinding{
+			Key:     "test_1",
+			Channel: channel.Key(3),
+			Units:   new(string("test_3")),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2473,7 +2495,11 @@ func FuzzDecodeCommandBinding(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.CommandBinding{Key: "", Channel: channel.Key(0)}
+		seed := v14.CommandBinding{
+			Key:     "",
+			Channel: channel.Key(0),
+			Units:   nil,
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -3527,10 +3553,16 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 					Default:     new(float64(34.5)),
 				},
 			},
-			Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-			Control:  new(v14.ControlStateConfig{Hidden: true}),
-			Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
-			Mirrored: false,
+			Commands: []v14.CommandBinding{
+				{
+					Key:     "test_36",
+					Channel: channel.Key(38),
+					Units:   new(string("test_38")),
+				},
+			},
+			Control:  new(v14.ControlStateConfig{Hidden: false}),
+			Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
+			Mirrored: true,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

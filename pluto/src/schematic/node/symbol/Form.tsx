@@ -398,6 +398,10 @@ const StatelessCommandField = ({
   label,
 }: StatelessCommandFieldProps): ReactElement => {
   const { value, onChange } = Base.useField(path.commands);
+  const binding = value.find((b) => b.key === command.key);
+  const { data: recorded } = Channel.useResultUnit(
+    binding == null ? null : { key: binding.channel },
+  );
   const handleChange = (key: channel.Key | null): void =>
     onChange(
       key == null
@@ -405,13 +409,24 @@ const StatelessCommandField = ({
         : NodeForm.upsert(value, { key: command.key, channel: key }),
     );
   return (
-    <Input.Item label={label} padHelpText={false}>
-      <Channel.SelectSingle
-        allowNone
-        value={value.find((b) => b.key === command.key)?.channel}
-        onChange={handleChange}
-      />
-    </Input.Item>
+    <>
+      <Input.Item label={label} padHelpText={false}>
+        <Channel.SelectSingle
+          allowNone
+          value={binding?.channel}
+          onChange={handleChange}
+        />
+      </Input.Item>
+      {binding != null && (binding.units ?? recorded) && (
+        <Unit.Field
+          channel={binding.channel}
+          settings={{ units: binding.units }}
+          onChange={({ units }) =>
+            onChange(NodeForm.upsert(value, { ...binding, units: units || undefined }))
+          }
+        />
+      )}
+    </>
   );
 };
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package bundle_test
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
 	"slices"
@@ -28,16 +27,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
@@ -101,7 +102,7 @@ var _ = Describe("Tree", func() {
 			})
 		})).To(Succeed())
 		stand = p.Key
-		files = MustSucceed(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
+		files = Contents(MustSucceed(l.Bundle.Export(ctx, core, stand, readAll)))
 	})
 	everything := func(access.Action, resource.ID) bool { return true }
 	// load imports files for a person who can do every action to each record.
@@ -130,13 +131,7 @@ var _ = Describe("Tree", func() {
 	}
 
 	Describe("Export", func() {
-		It("Should write each file of the tree with the encoder", func(
-			ctx SpecContext,
-		) {
-			indented := xjson.NewCodec(jsontext.WithIndent("  "))
-			files := MustSucceed(
-				l.Bundle.Export(ctx, core, stand, indented, readAll),
-			)
+		It("Should write each file of the tree", func() {
 			Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
 				"synnax.json",
 				colors,
@@ -153,13 +148,13 @@ var _ = Describe("Tree", func() {
 		})
 
 		It("Should give the same bytes each time", func(ctx SpecContext) {
-			Expect(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll)).
-				To(Equal(files))
+			again := MustSucceed(l.Bundle.Export(ctx, core, stand, readAll))
+			Expect(Contents(again)).To(Equal(files))
 		})
 
 		DescribeTable("Should refuse a record that the subject cannot read",
 			func(ctx SpecContext, hidden resource.Type) {
-				Expect(l.Bundle.Export(ctx, core, stand, xjson.Codec, func(
+				Expect(l.Bundle.Export(ctx, core, stand, func(
 					id resource.ID,
 				) bool {
 					return id.Type != hidden
@@ -197,7 +192,7 @@ var _ = Describe("Tree", func() {
 					calc.Expression = "return secret * 2"
 					return l.Calculation.NewWriter(tx).Create(ctx, &calc)
 				})).To(Succeed())
-				Expect(l.Bundle.Export(ctx, core, stand, xjson.Codec, func(
+				Expect(l.Bundle.Export(ctx, core, stand, func(
 					id resource.ID,
 				) bool {
 					return id != secret.ResourceID()
@@ -209,8 +204,34 @@ var _ = Describe("Tree", func() {
 		It("Should return not found for a project that does not exist", func(
 			ctx SpecContext,
 		) {
-			Expect(l.Bundle.Export(ctx, core, uuid.New(), xjson.Codec, readAll)).
+			Expect(l.Bundle.Export(ctx, core, uuid.New(), readAll)).
 				Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should list a link that the files leave out", func(ctx SpecContext) {
+			view := panel.Panel{Name: "Ranges", Project: &stand}
+			fill := ranger.Range{Name: "Fill 1", TimeRange: telem.NewRangeSeconds(1, 2)}
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Ranger.NewWriter(tx).Create(ctx, &fill); err != nil {
+					return err
+				}
+				view.Root = panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{{
+					Variant: panel.ResourceTab{
+						Key: uuid.New(), Resource: fill.ResourceID(),
+					},
+				}}}}
+				return l.Panel.NewWriter(tx).Create(ctx, &view)
+			})).To(Succeed())
+			var links []session.Unnamed
+			for _, f := range MustSucceed(l.Bundle.Export(ctx, core, stand, readAll)) {
+				links = append(links, f.Unnamed...)
+			}
+			Expect(links).To(Equal([]session.Unnamed{{
+				Record: view.ResourceID(),
+				Path:   []string{"root", "tabs", "0", "resource"},
+				Target: fill.ResourceID(),
+				Name:   "Fill 1",
+			}}))
 		})
 	})
 
@@ -330,9 +351,7 @@ var _ = Describe("Tree", func() {
 		}
 		export := func(ctx SpecContext) {
 			GinkgoHelper()
-			files = MustSucceed(
-				l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll),
-			)
+			files = Contents(MustSucceed(l.Bundle.Export(ctx, core, stand, readAll)))
 		}
 
 		remove := func(ctx SpecContext, name string) {
