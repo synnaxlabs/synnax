@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ func (w Writer) Create(ctx context.Context, r *Rule) error {
 		Exclusive().
 		Entry(r).
 		Exec(ctx, w.tx); err != nil {
-		return placeError(err)
+		return err
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rule: *r}))
 	return nil
@@ -109,17 +109,6 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx)
 }
 
-// DeleteGroups deletes the rules of the groups with the given keys. A group delete
-// calls it first, as the Core refuses to delete a group that a record still sits in.
-func (w Writer) DeleteGroups(ctx context.Context, keys ...group.Key) error {
-	targets := lo.Map(keys, func(k group.Key, _ int) gorp.Target {
-		return resourceTarget(group.ResourceID(k))
-	})
-	return w.svc.table.NewDelete().
-		Where(w.svc.indexes.target.Filter(targets...)).
-		Exec(ctx, w.tx)
-}
-
 // check returns a validation error when r cannot be saved, for each reason but those
 // that the store finds. stored is the rule whose place r takes, if any. check accepts
 // what it names already, since a move can put that where no new rule can name it.
@@ -135,16 +124,79 @@ func (s *Service) check(
 	if err := checkSamples(r.Samples); err != nil {
 		return err
 	}
+	if err := s.checkTargets(ctx, snap, r, stored); err != nil {
+		return err
+	}
 	had := make(set.Set[resource.ID])
 	for _, o := range stored {
 		had.Add(o.Except...)
 	}
-	if r.Target != nil && len(stored) == 0 {
-		if err := s.checkTarget(ctx, snap, *r.Target); err != nil {
-			return validate.PathedError(err, "target")
+	return checkExcept(ctx, snap, r, had)
+}
+
+// copiesNothing reports whether r has lost its last target.
+func copiesNothing(r Rule) bool { return !r.Everything && len(r.Targets) == 0 }
+
+// checkTargets returns a validation error when r names nothing to copy, unless stored
+// does not either, and for the first target that is in the list twice, that another
+// rule of the link has, or that is new and that no rule can copy.
+func (s *Service) checkTargets(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+	stored []Rule,
+) error {
+	if copiesNothing(r) && !slices.ContainsFunc(stored, copiesNothing) {
+		return validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "must name something to copy"),
+			"targets",
+		)
+	}
+	rules, err := s.rulesOf(ctx, snap, r.Link)
+	if err != nil {
+		return err
+	}
+	var (
+		taken = make(set.Set[resource.ID])
+		had   = make(set.Set[resource.ID])
+	)
+	for _, o := range rules {
+		if o.Key == r.Key {
+			continue
+		}
+		taken.Add(o.Targets...)
+		if r.Everything && o.Everything {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"the link already has a policy for everything",
+				),
+				"everything",
+			)
 		}
 	}
-	return checkExcept(ctx, snap, r, had)
+	for _, o := range stored {
+		had.Add(o.Targets...)
+	}
+	seen := make(set.Set[resource.ID], len(r.Targets))
+	for i, id := range r.Targets {
+		var err error
+		switch {
+		case seen.Contains(id):
+			err = errors.Wrap(validate.ErrValidation, "must not be in the list twice")
+		case taken.Contains(id):
+			err = errors.Wrap(
+				validate.ErrValidation, "the link already has a policy for this target",
+			)
+		case !had.Contains(id):
+			err = s.checkTarget(ctx, snap, id)
+		}
+		if err != nil {
+			return validate.PathedError(err, "targets", strconv.Itoa(i))
+		}
+		seen.Add(id)
+	}
+	return nil
 }
 
 // checkSamples returns a validation error when the groups of samples cannot give a
@@ -229,8 +281,8 @@ func checkFolder(ctx context.Context, snap gorp.Snapshot, key group.Key) error {
 }
 
 // checkExcept returns a validation error for the first entry of Except that is in the
-// list twice, or that is not in had and does not exist, is outside the target of r, or
-// is a folder of another type than channels.
+// list twice, or that is not in had and does not exist, is a target of r or outside
+// each of them, or is a folder of another type than channels.
 func checkExcept(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -255,6 +307,7 @@ func checkExcept(
 	if err != nil {
 		return validate.PathedError(err, "except")
 	}
+	targets := set.New(r.Targets...)
 	for i, id := range r.Except {
 		if had.Contains(id) {
 			continue
@@ -263,25 +316,13 @@ func checkExcept(
 		switch {
 		case !ok:
 			return refuse(i, "does not exist")
-		case r.Target != nil && !slices.Contains(p.holders, *r.Target):
-			return refuse(i, "must be inside the target of the policy")
+		case slices.Contains(r.Targets, id):
+			return refuse(i, "must not be a target of the policy")
+		case !r.Everything && !slices.ContainsFunc(p.holders, targets.Contains):
+			return refuse(i, "must be inside a target of the policy")
 		case id.Type == resource.TypeGroup && p.scope != resource.TypeChannel:
 			return refuse(i, foreignFolder)
 		}
 	}
 	return nil
-}
-
-// placeError returns err as a validation error when it refuses a second rule of a link
-// for one target. It returns err unchanged otherwise.
-func placeError(err error) error {
-	if !errors.Is(err, query.ErrUniqueViolation) {
-		return err
-	}
-	return validate.PathedError(
-		errors.Wrap(
-			validate.ErrValidation, "the link already has a policy for this target",
-		),
-		"target",
-	)
 }

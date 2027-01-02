@@ -110,13 +110,15 @@ func (pp *ProjectPair) DecodeOrc(r *orc.Reader) error {
 func (rv Rule) EncodeOrc(w *orc.Writer) error {
 	w.Write(rv.Key[:])
 	w.Write(rv.Link[:])
-	if rv.Target != nil {
-		w.Bool(true)
-		if err := rv.Target.EncodeOrc(w); err != nil {
-			return err
+	w.Bool(rv.Everything)
+	w.Bool(rv.Targets != nil)
+	if rv.Targets != nil {
+		w.Uint32(uint32(len(rv.Targets)))
+		for i := range rv.Targets {
+			if err := rv.Targets[i].EncodeOrc(w); err != nil {
+				return err
+			}
 		}
-	} else {
-		w.Bool(false)
 	}
 	w.Bool(rv.Except != nil)
 	if rv.Except != nil {
@@ -142,17 +144,25 @@ func (rv *Rule) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(rv.Link[:]); err != nil {
 		return err
 	}
+	if rv.Everything, err = r.Bool(); err != nil {
+		return err
+	}
 	{
 		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
 		if present {
-			var hv resource.ID
-			if err = hv.DecodeOrc(r); err != nil {
+			n, err := r.CollectionLen()
+			if err != nil {
 				return err
 			}
-			rv.Target = &hv
+			rv.Targets = make([]resource.ID, n)
+			for i := range rv.Targets {
+				if err = rv.Targets[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	{

@@ -93,11 +93,14 @@ type Preview struct {
 	// Stopped is how many channels are copied now and no more with the rule. Their
 	// samples on the other Core stay.
 	Stopped uint32 `json:"stopped" msgpack:"stopped"`
-	// Nearer are the rules inside the target that keep their own answer.
+	// Nearer are the rules inside the targets that keep their own answer.
 	Nearer []Key `json:"nearer" msgpack:"nearer"`
 	// Size is the disk space on this Core of the stored samples that the rule copies.
 	// Fewer cross when the rule reduces them.
 	Size telem.Size `json:"size" msgpack:"size"`
+	// LastHour is the disk space on this Core of the samples of the last hour that the
+	// rule copies, before any reduction.
+	LastHour telem.Size `json:"last_hour" msgpack:"last_hour"`
 	// Oldest is the time of the oldest stored sample of the channels. Absent when they
 	// have none.
 	Oldest *telem.TimeStamp `json:"oldest,omitzero" msgpack:"oldest,omitempty"`
@@ -318,9 +321,8 @@ type Where struct {
 	Links []link.Key `json:"links,omitzero" msgpack:"links,omitempty"`
 	// Targets matches the rules of the given projects, folders, and channels.
 	Targets []resource.ID `json:"targets,omitzero" msgpack:"targets,omitempty"`
-	// HasTarget matches the rules that have a target, or those of the whole Core when
-	// false.
-	HasTarget *bool `json:"has_target,omitzero" msgpack:"has_target,omitempty"`
+	// Everything matches the rules that copy everything, or the others when false.
+	Everything *bool `json:"everything,omitzero" msgpack:"everything,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

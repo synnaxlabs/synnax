@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -172,31 +172,45 @@ func (s *Service) Create(
 type DispatchRequest = actions.DispatchRequest[replication.Key, replication.Action]
 
 // Dispatch applies the action sequence to the target rule atomically. The subject needs
-// the same access to samples as for Create. Subscribers to the replication rule action
-// signals receive the sequence after the transaction commits.
+// the access to samples that Create needs, for the rule before and after the change.
+// Subscribers to the replication rule action signals receive the sequence after the
+// transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (struct{}, error) {
+	// The change can name other samples, so both the old and the new rule count.
+	if err := s.enforceStored(ctx, tx, req.Key); err != nil {
+		return struct{}{}, err
+	}
+	if err := s.cfg.Replication.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...); err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, s.enforceStored(ctx, tx, req.Key)
+}
+
+// enforceStored returns the error of enforceRead for the stored rule with key.
+func (s *Service) enforceStored(
+	ctx context.Context,
+	tx gorp.Tx,
+	key replication.Key,
+) error {
 	var r replication.Rule
 	if err := s.cfg.Replication.NewRetrieve().
-		Where(replication.MatchKeys(req.Key)).
+		Where(replication.MatchKeys(key)).
 		Entry(&r).
 		Exec(ctx, tx); err != nil {
-		return struct{}{}, err
+		return err
 	}
-	if err := s.enforceRead(ctx, tx, r); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.cfg.Replication.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return s.enforceRead(ctx, tx, r)
 }
 
 // enforceRead returns an error that wraps access.ErrDenied when the subject of ctx
-// cannot retrieve the samples that one of rules copies: those of a channel, or those of
-// every channel for a wider target, since any channel can join it later.
+// cannot retrieve the samples that one of rules copies: those of each channel that it
+// names alone, or those of every channel otherwise, since any channel can join later.
 func (s *Service) enforceRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -205,12 +219,17 @@ func (s *Service) enforceRead(
 	return s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionRetrieve,
-		Objects: lo.Map(rules, func(r replication.Rule, _ int) resource.ID {
-			id := resource.ID{Type: resource.TypeFramer}
-			if r.Target != nil && r.Target.Type == resource.TypeChannel {
-				id.Key = r.Target.Key
+		Objects: lo.FlatMap(rules, func(r replication.Rule, _ int) []resource.ID {
+			isChannel := func(id resource.ID) bool {
+				return id.Type == resource.TypeChannel
 			}
-			return id
+			if r.Everything || len(r.Targets) == 0 ||
+				!lo.EveryBy(r.Targets, isChannel) {
+				return []resource.ID{{Type: resource.TypeFramer}}
+			}
+			return lo.Map(r.Targets, func(id resource.ID, _ int) resource.ID {
+				return resource.ID{Type: resource.TypeFramer, Key: id.Key}
+			})
 		}),
 	})
 }
@@ -218,7 +237,7 @@ func (s *Service) enforceRead(
 // PreviewRequest is a request to preview a replication rule.
 type PreviewRequest struct {
 	// Rule is the rule to preview, which need not be saved. It takes the place of the
-	// rule that its link has for its target.
+	// stored rule with its key.
 	Rule replication.Rule `json:"rule"`
 }
 

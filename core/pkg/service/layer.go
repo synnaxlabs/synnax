@@ -767,8 +767,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel, retention, and replication services open after the group
-		// service, so the hook reads them when it runs.
+		// The channel and retention services open after the group service, so the hook
+		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
@@ -776,10 +776,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				groups []group.Key,
 			) error {
 				if err := l.Retention.NewWriter(tx).
-					DeleteGroups(ctx, groups...); err != nil {
-					return err
-				}
-				if err := l.Replication.NewWriter(tx).
 					DeleteGroups(ctx, groups...); err != nil {
 					return err
 				}
@@ -2665,7 +2661,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
-			{Table: "replication_rule", Name: "target"}:                      keep,
+			{Table: "replication_rule", Name: "targets"}:                     keep,
 			{Table: "replication_rule", Name: "except"}:                      keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,

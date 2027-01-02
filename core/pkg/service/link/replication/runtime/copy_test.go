@@ -105,7 +105,7 @@ func wholeCore(to link.Key) policies {
 func wholeCoreAs(to link.Key, samples replication.Samples) policies {
 	return policies{
 		Link:  to,
-		rules: []replication.Rule{{Link: to, Samples: samples}},
+		rules: []replication.Rule{{Link: to, Everything: true, Samples: samples}},
 	}
 }
 
@@ -122,7 +122,7 @@ func only(to link.Key, parts ...resource.ID) policies {
 // with returns p with one more policy, for samples of part.
 func (p policies) with(part resource.ID, samples replication.Samples) policies {
 	p.rules = append(slices.Clone(p.rules), replication.Rule{
-		Link: p.Link, Target: &part, Samples: samples,
+		Link: p.Link, Targets: []resource.ID{part}, Samples: samples,
 	})
 	return p
 }
@@ -1488,7 +1488,7 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys[:1], 5, 6)
 			here.store(ctx, keys[1:2], 3, 4)
 			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-				Link:    line,
+				Link: line, Everything: true,
 				Except:  []resource.ID{channel.ResourceID(keys[1])},
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			}))
@@ -1503,7 +1503,7 @@ var _ = Describe("Copy", func() {
 			func(ctx SpecContext) {
 				here.channels(ctx, nil, "p_01")
 				p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-					Link:    line,
+					Link: line, Everything: true,
 					Samples: replication.Samples{Variant: replication.AllSamples{}},
 				}))
 				Expect(p.Changes).To(Equal([]replication.Change{{Channels: 1}}))
@@ -1512,9 +1512,22 @@ var _ = Describe("Copy", func() {
 			},
 		)
 
+		It("Should give the size of the last hour alone", func(ctx SpecContext) {
+			keys := here.channels(ctx, nil, "p_01", "p_02")
+			now := int64(telem.Now() / telem.SecondTS)
+			here.store(ctx, keys[:1], now-7200, now-5400, now-1800, now-600)
+			here.store(ctx, keys[1:], now-1800)
+			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
+				Link: line, Targets: []resource.ID{channel.ResourceID(keys[0])},
+				Samples: reduced(2, telem.AggregationAverage),
+			}))
+			Expect(p.Size).To(BeNumerically(">", p.LastHour))
+			Expect(p.LastHour).To(Equal(p.Size / 2))
+		})
+
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			Expect(here.runtime.Preview(ctx, replication.Rule{
-				Link:    uuid.New(),
+				Link: uuid.New(), Everything: true,
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})

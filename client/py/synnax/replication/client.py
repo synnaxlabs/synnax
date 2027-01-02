@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from types import EllipsisType
 from typing import overload
 from uuid import UUID
 
@@ -16,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import channel, link
-from synnax.replication.rules import RuleClient, Target, check_target, make_rule
+from synnax.replication.rules import RuleClient, Target, make_rule
 from synnax.replication.types_gen import Applied, Destination, Preview, Rule, Samples
 from synnax.util import key_of
 from x.lists import normalize
@@ -84,7 +83,8 @@ class Client:
         self,
         *,
         to: link.Link | link.Key,
-        target: Target | None,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
     ) -> Preview: ...
@@ -94,31 +94,32 @@ class Client:
         rule: Rule | None = None,
         *,
         to: link.Link | link.Key | None = None,
-        target: Target | EllipsisType | None = ...,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
     ) -> Preview:
         """Returns what a rule would copy, and what it would change. It saves and copies
         nothing. Takes the same arguments as ``rules.create``, for one rule.
 
-        :param rule: The rule to preview, saved or not. It takes the place of the rule
-            that its link has for its target, if any. When omitted, a rule is made from
-            the keyword arguments.
+        :param rule: The rule to preview. It takes the place of the saved rule with its
+            key, if any. When omitted, a rule is made from the keyword arguments.
         :param to: The link to the Core that gets the copies when ``rule`` is omitted.
-        :param target: The project, channel folder, or channel whose samples the rule
-            copies when ``rule`` is omitted. None is the whole Core.
-        :param except_: The projects, channel folders, and channels inside the target
+        :param targets: The projects, channel folders, and channels whose samples the
+            rule copies when ``rule`` is omitted.
+        :param everything: True to copy every channel that no nearer rule covers when
+            ``rule`` is omitted.
+        :param except_: The projects, channel folders, and channels inside the targets
             that the rule leaves out when ``rule`` is omitted.
         :param samples: In what detail the samples are copied when ``rule`` is omitted.
             None copies every sample.
-        :raises ValidationError: If the rule does not set its target or is not valid, or
-            if its link or its target does not exist. A save fails with the same error.
+        :raises ValidationError: If the rule is not valid, or if its link or one of its
+            targets does not exist. A save fails with the same error.
         :raises AccessDeniedError: If the caller may not read the link, or the samples
             that the rule copies.
         """
         if rule is None:
-            rule = make_rule(to, target, except_, samples)
-        check_target(rule)
+            rule = make_rule(to, targets, everything, except_, samples)
         return self._client.send(
             "/link/replication/rule/preview", _PreviewRequest(rule=rule), Preview
         )

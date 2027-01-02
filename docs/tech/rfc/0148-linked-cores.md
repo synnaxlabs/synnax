@@ -167,11 +167,12 @@ there is no task: a new channel in a covered folder is copied by itself.
 
 ```oracle
 Rule struct {
-    key     Key
-    link    link.Key       // The Core that gets the copies. The rule goes with it.
-    target  resource.ID?   // A project, a folder, or a channel. Absent for the Core.
-    except  resource.ID[]  // The parts inside the target that stay out.
-    samples Samples        // All of them, or one value for each group of samples.
+    key        Key
+    link       link.Key       // The Core that gets the copies. The rule goes with it.
+    everything bool = false   // Every channel that no nearer rule covers.
+    targets    resource.ID[]  // Projects, folders, and channels.
+    except     resource.ID[]  // The parts inside the targets that stay out.
+    samples    Samples        // All of them, or one value for each group of samples.
 }
 
 Destination struct {
@@ -182,16 +183,20 @@ Destination struct {
 }
 ```
 
-- **Which rule applies**: A link has one rule at most for each target. The nearest one
-  answers whole for a channel, and only its own `except` counts. A nearer rule inside a
-  part that is left out still answers for its own part.
+- **Which rule applies**: A link has one rule at most for each target, and one for
+  everything. The nearest target answers whole for a channel, and only the `except` of
+  its rule counts. A nearer target inside a part that is left out still answers for its
+  own part.
+- **A target that a person deletes**: It leaves the rule. A rule that loses its last
+  target stays and copies nothing. It never grows to the whole Core, so `everything` is
+  a field of its own. A save refuses a new rule that names nothing.
 - **What holds for a Core as a whole**: The destination holds it, not each rule. Else a
   rule for one folder could turn off `keep_deleted` by accident, and a delete here would
   take the only other copy.
 - **Who edits them**: Owners and Engineers, as for retention rules. A person on the Core
   that gets the copies does it through the link, so one place can set up many Cores.
 - **Before a save**: A preview says how many channels newly cross, how large their
-  samples are, and which channels stop.
+  samples are, how many bytes came in the last hour, and which channels stop.
 - **Before an ungroup or a move**: The plan of an ungroup names each rule that changes.
   Not built yet: a move names them too, and both name the channels that newly cross.
 - **What the Core remembers**: How far each copy is, and what a person deleted there. It

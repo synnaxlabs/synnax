@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -76,16 +76,17 @@ func createChannel(ctx context.Context) channel.Key {
 	return ch.Key()
 }
 
-func newRule(l link.Key, target *resource.ID) replication.Rule {
+// newRule returns a rule for targets, or for everything without one.
+func newRule(l link.Key, targets ...resource.ID) replication.Rule {
 	return replication.Rule{
-		Link: l, Target: target,
+		Link: l, Everything: len(targets) == 0, Targets: targets,
 		Samples: replication.Samples{Variant: replication.AllSamples{}},
 	}
 }
 
 func store(ctx context.Context, l link.Key, target resource.ID) replication.Rule {
 	GinkgoHelper()
-	r := newRule(l, &target)
+	r := newRule(l, target)
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Replication.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())
@@ -159,10 +160,10 @@ var _ = Describe("Service", func() {
 	Describe("Create", func() {
 		createAs := func(
 			ctx context.Context,
-			target *resource.ID,
+			targets ...resource.ID,
 		) (apireplication.CreateResponse, error) {
 			return create(ctx, apireplication.CreateRequest{
-				Rules:       []replication.Rule{newRule(line, target)},
+				Rules:       []replication.Rule{newRule(line, targets...)},
 				DispatchKey: "dk-create",
 			})
 		}
@@ -173,10 +174,10 @@ var _ = Describe("Service", func() {
 			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),
 				link.ResourceID(line), allSamples)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), folder)
 			rec := &Recorder[replication.Key, replication.Action]{}
 			DeferCleanup(svc.Replication.Actions().OnChange(rec.Record))
-			res := MustSucceed(createAs(AuthedCtx(ctx, u), &folder))
+			res := MustSucceed(createAs(AuthedCtx(ctx, u), folder))
 			Expect(res.Rules).To(HaveLen(1))
 			Expect(res.Rules).To(Equal(rulesOf(ctx, line)))
 			Expect(rec.Snapshot()).To(
@@ -187,8 +188,8 @@ var _ = Describe("Service", func() {
 		It("Should refuse a user who cannot retrieve the link", func(ctx SpecContext) {
 			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
-			Expect(createAs(AuthedCtx(ctx, u), &folder)).Error().
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), folder)
+			Expect(createAs(AuthedCtx(ctx, u), folder)).Error().
 				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
 			Expect(rulesOf(ctx, line)).To(BeEmpty())
 		})
@@ -200,13 +201,22 @@ var _ = Describe("Service", func() {
 			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),
 				link.ResourceID(line), samplesOf(target))
-			grant(ctx, access.ActionUpdate, u.ResourceID(), target)
-			MustSucceed(createAs(AuthedCtx(ctx, u), &target))
-			Expect(createAs(AuthedCtx(ctx, u), &folder)).Error().
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), target)
+			MustSucceed(createAs(AuthedCtx(ctx, u), target))
+			Expect(createAs(AuthedCtx(ctx, u), folder)).Error().
 				To(Denied(u, access.ActionRetrieve, allSamples))
-			Expect(createAs(AuthedCtx(ctx, u), nil)).Error().
+			Expect(createAs(AuthedCtx(ctx, u))).Error().
 				To(Denied(u, access.ActionRetrieve, allSamples))
 			Expect(rulesOf(ctx, line)).To(HaveLen(1))
+		})
+
+		It("Should refuse a user who cannot retrieve a target", func(ctx SpecContext) {
+			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(),
+				link.ResourceID(line), allSamples)
+			Expect(createAs(AuthedCtx(ctx, u), folder)).Error().
+				To(Denied(u, access.ActionRetrieve, folder))
+			Expect(rulesOf(ctx, line)).To(BeEmpty())
 		})
 
 		It("Should return the same rule for a retry with the same key", func(
@@ -215,10 +225,10 @@ var _ = Describe("Service", func() {
 			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),
 				link.ResourceID(line), allSamples, allRules)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), folder)
 			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
-			first := MustSucceed(createAs(keyed, &folder))
-			Expect(createAs(keyed, &folder)).To(Equal(first))
+			first := MustSucceed(createAs(keyed, folder))
+			Expect(createAs(keyed, folder)).To(Equal(first))
 			Expect(rulesOf(ctx, line)).To(HaveLen(1))
 		})
 	})
@@ -265,6 +275,46 @@ var _ = Describe("Service", func() {
 			})).Error().To(Denied(u, access.ActionRetrieve, allSamples))
 			Expect(rulesOf(ctx, line)).To(Equal([]replication.Rule{r}))
 		})
+
+		It("Should refuse a change to samples that the user cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			target := channel.ResourceID(createChannel(ctx))
+			r := store(ctx, line, target)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(),
+				target, folder, samplesOf(target))
+			for path, value := range map[string]any{
+				"targets": []resource.ID{target, folder}, "everything": true,
+			} {
+				Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
+					Key: r.Key,
+					Actions: []replication.Action{replication.NewSetAction(
+						replication.SetPayload{Path: []string{path}, Value: value},
+					)},
+				})).Error().To(Denied(u, access.ActionRetrieve, allSamples))
+			}
+			Expect(rulesOf(ctx, line)).To(Equal([]replication.Rule{r}))
+		})
+
+		It("Should refuse a change of a rule for samples that the user cannot retrieve",
+			func(ctx SpecContext) {
+				r := store(ctx, line, folder)
+				target := channel.ResourceID(createChannel(ctx))
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				grant(ctx, access.ActionRetrieve, u.ResourceID(),
+					target, samplesOf(target))
+				Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
+					Key: r.Key,
+					Actions: []replication.Action{replication.NewSetAction(
+						replication.SetPayload{
+							Path: []string{"targets"}, Value: []resource.ID{target},
+						},
+					)},
+				})).Error().To(Denied(u, access.ActionRetrieve, allSamples))
+				Expect(rulesOf(ctx, line)).To(Equal([]replication.Rule{r}))
+			},
+		)
 
 		It("Should refuse a rule that does not exist", func(ctx SpecContext) {
 			Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
@@ -340,7 +390,6 @@ var _ = Describe("Service", func() {
 		) {
 			r := store(ctx, line, folder)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
 			MustSucceed(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
 				Keys: []replication.Key{r.Key, uuid.New()},
@@ -353,7 +402,6 @@ var _ = Describe("Service", func() {
 		) {
 			r := store(ctx, line, folder)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
 			Expect(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
 				Keys: []replication.Key{r.Key},
 			})).Error().To(Denied(u, access.ActionRetrieve, allSamples))
@@ -368,7 +416,7 @@ var _ = Describe("Service", func() {
 				link.ResourceID(line), samplesOf(target))
 			p := MustSucceed(apiSvc.Preview(
 				AuthedCtx(ctx, u),
-				apireplication.PreviewRequest{Rule: newRule(line, &target)},
+				apireplication.PreviewRequest{Rule: newRule(line, target)},
 			))
 			Expect(p.Changes).To(Equal([]replication.Change{{Channels: 1}}))
 			Expect(p.Size).To(BeZero())
@@ -377,7 +425,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should need the link and the samples", func(ctx SpecContext) {
-			req := apireplication.PreviewRequest{Rule: newRule(line, nil)}
+			req := apireplication.PreviewRequest{Rule: newRule(line)}
 			Expect(apiSvc.Preview(AuthedCtx(ctx, u), req)).Error().
 				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), link.ResourceID(line))

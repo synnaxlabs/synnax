@@ -19,7 +19,7 @@ import { resource } from "@/resource";
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Rule, Where, "links" | "targets" | "hasTarget">;
+export type Lines = filter.Lines<Rule, Where, "links" | "targets" | "everything">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<Rule, Where, "key", keyof Lines>({
   key: filter.matchesSet,
@@ -46,11 +46,8 @@ const inputsShape = {
   links: filter.listInputZ(link.keyZ).exactOptional(),
   /** targets matches the rules of the given projects, folders, and channels. */
   targets: filter.listInputZ(resource.idZ).exactOptional(),
-  /**
-   * hasTarget matches the rules that have a target, or those of the whole Core when
-   * false.
-   */
-  hasTarget: z.boolean().exactOptional(),
+  /** everything matches the rules that copy everything, or the others when false. */
+  everything: z.boolean().exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -86,11 +83,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "links", "targets", "hasTarget"],
+    ["and", "or", "not", "key", "links", "targets", "everything"],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "link", "target", "except"];
+export const LIST_FIELDS: readonly string[] = ["key", "link", "targets", "except"];
 
 /** @returns the position of record in storage order. */
 export const cursor = (record: Rule): Cursor => ({ key: record.key });
