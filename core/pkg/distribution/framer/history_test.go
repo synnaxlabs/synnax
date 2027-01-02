@@ -67,4 +67,45 @@ var _ = Describe("OnHistoryChange", func() {
 			{Key: key, TimeRange: deleted, Kind: framer.HistoryDeleted},
 		}))
 	})
+
+	It("Should report the newest samples of a channel once a late commit stores them",
+		func(ctx SpecContext) {
+			dist := testutil.NewNode(ctx)
+			key := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+				Name:     "Hopper",
+				DataType: telem.Int64T,
+			}}))[0].Key()
+			var changes []framer.HistoryChange
+			DeferCleanup(dist.Framer.OnHistoryChange(
+				func(c framer.HistoryChange) {
+					changes = append(changes, c)
+				},
+			))
+			w := DeferClose(MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:             channel.Keys{key},
+				Start:            10 * telem.SecondTS,
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(false),
+			})))
+			clock := w.Clocks()[key]
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{clock, key},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))).To(BeTrue())
+			Expect(changes).To(BeEmpty())
+			MustCommit(w)
+			tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
+			Expect(changes).To(ConsistOf(
+				framer.HistoryChange{
+					Key: key, TimeRange: tr, Kind: framer.HistoryCommitted,
+				},
+				framer.HistoryChange{
+					Key: clock, TimeRange: tr, Kind: framer.HistoryCommitted,
+				},
+			))
+		},
+	)
 })

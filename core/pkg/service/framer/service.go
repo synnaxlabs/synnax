@@ -90,6 +90,7 @@ const (
 	HistoryAdded                   = framer.HistoryAdded
 	HistoryDeleted                 = framer.HistoryDeleted
 	HistoryLost                    = framer.HistoryLost
+	HistoryCommitted               = framer.HistoryCommitted
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit

@@ -195,16 +195,16 @@ an exact index answers time questions with no second copy.
   again at most once a second. A block whose fetch saw the channel's data reach its end
   misses no late sample, so it stays valid. A writer on time causes no read.
 - **Validity**: A block stays valid until a history change signal (§3.6) names its
-  channel and range. No signal names an append, which lands only after the channel's
-  last sample, so this holds only for a block whose fetch saw the channel's data reach
-  its coverage end. The newest block of a channel the `Feed` does not stream covers up
-  to the commit margin. A stream reconnect drops every block, because the signals share
-  the stream. No signal names a calculated channel, which the Core computes on read, or
-  a channel stored on another node, which the `Feed` finds from the node key of the
-  connectivity check. Their blocks, and blocks the channel's data has not passed, expire
-  10 minutes after their fetch. A block that a subscription holds does not expire, so an
-  open view shows a change to these channels only after it leaves the block and reads it
-  again.
+  channel and range. An append lands after the channel's last sample, and only a late
+  commit (§3.6) signals one, so this holds only for a block whose fetch saw the
+  channel's data reach its coverage end. The newest block of a channel the `Feed` does
+  not stream covers up to the commit margin. A stream reconnect drops every block,
+  because the signals share the stream. No signal names a calculated channel, which the
+  Core computes on read, or a channel stored on another node, which the `Feed` finds
+  from the node key of the connectivity check. Their blocks, and blocks the channel's
+  data has not passed, expire 10 minutes after their fetch. A block that a subscription
+  holds does not expire, so an open view shows a change to these channels only after it
+  leaves the block and reads it again.
 - **Reads**: A `points` request reads reduced blocks for history and raw blocks from the
   live edge of RFC 0068 §3.8. A `latest` request reads the newest samples from the Core
   and keeps them outside the blocks (§5, decision 12).
@@ -230,11 +230,13 @@ static window with exact timestamps before Pluto gets it, so Pluto knows only ti
   the last, and every commit to a domain that is not the last, with its channel and time
   range, through an `OnHistoryChange` handler shaped like `OnControlUpdate`
   (`cesium/control.go:37`). Writes at the end are not reported: the stream carries them,
-  and a signal would drop the open block on every new writer. The framer service merges
-  the changes per channel and publishes them through the signals service on
-  `sy_history_change`, as the control service publishes `sy_control`
-  (`core/pkg/service/control/service.go:79`). Only the node that stores a channel
-  publishes its changes.
+  and a signal would drop the open block on every new writer. The one exception is a
+  commit by a writer without auto commit of samples more than a second old: a reader
+  that opened between the write and the commit has no other way to find them, so the
+  writer in Cesium reports it. The framer service merges the changes per channel and
+  publishes them through the signals service on `sy_history_change`, as the control
+  service publishes `sy_control` (`core/pkg/service/control/service.go:79`). Only the
+  node that stores a channel publishes its changes.
 
 ### 3.7 Performance
 

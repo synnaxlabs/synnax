@@ -56,6 +56,9 @@ const (
 	// committed samples out of view, or the check of converted data took out samples
 	// whose stamps do not rise.
 	HistoryLost
+	// HistoryCommitted is a late commit of a writer with
+	// write.WriterConfig.ReportsLateCommits.
+	HistoryCommitted
 )
 
 // HistoryChange names a time range of a channel's stored data that changed.

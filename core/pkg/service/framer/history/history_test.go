@@ -186,12 +186,13 @@ func openWriter(
 	ctx context.Context,
 	key channel.Key,
 	start telem.TimeStamp,
+	autoCommit bool,
 ) *framer.Writer {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 		Keys:             channel.Keys{key},
 		Start:            start,
-		EnableAutoCommit: new(false),
+		EnableAutoCommit: new(autoCommit),
 		ControlSubject:   testSubject,
 	}))
 	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
@@ -280,12 +281,23 @@ var _ = Describe("History", func() {
 		"Should not publish writes at the end of the channel",
 		func(ctx SpecContext) {
 			key := createChannel(ctx)
-			w := openWriter(ctx, key, 10*telem.SecondTS)
+			w := openWriter(ctx, key, 10*telem.SecondTS, true)
 			writeAndCommit(w, key, 10, 11)
 			writeAndCommit(w, key, 12, 13)
 			Consistently(clock.Pending).Should(BeZero())
 		},
 	)
+
+	It("Should publish a late commit at the end of the channel", func(
+		ctx SpecContext,
+	) {
+		key := createChannel(ctx)
+		next := openStreamer(ctx, key, clock)
+		writeAndCommit(openWriter(ctx, key, 10*telem.SecondTS, false), key, 10, 11)
+		Expect(next()).To(Equal(
+			historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1),
+		))
+	})
 
 	It("Should publish a delete", func(ctx SpecContext) {
 		key := createChannel(ctx)

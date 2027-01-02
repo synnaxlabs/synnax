@@ -37,6 +37,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// lateCommitAge is how old the first sample of a commit must be for the commit to be
+// late. A reader does not trust that it read a younger sample.
+const lateCommitAge = telem.Second
+
 // groupWriter writes one clock and the channels it times to the segments of the pointer
 // log layout, or only channels of a clock whose stamps another writer stored. Write
 // appends with no sync, Commit makes the written samples visible, and Sync makes the
@@ -61,6 +65,8 @@ type groupWriter struct {
 	streamed bool
 	// skipsLate is WriterConfig.SkipsLate.
 	skipsLate bool
+	// reportsLateCommits is WriterConfig.ReportsLateCommits.
+	reportsLateCommits bool
 	// room is the stamp of the first stored sample after the stretch of a writer with
 	// skipsLate, or telem.TimeStampMin when the next write must read it again.
 	room telem.TimeStamp
@@ -411,6 +417,8 @@ func (ws *Writers) newOpening(
 		start:      cfg.Start,
 		fresh:      true,
 		started:    !cfg.Start.IsZero(),
+
+		reportsLateCommits: cfg.ReportsLateCommits,
 	}
 	stateCfg, err := readChannels(ws.E, w, cfg, i, source, clocks)
 	if err != nil {
@@ -1615,11 +1623,30 @@ func (w *groupWriter) commitRanges() error {
 			Kind:      store.HistoryAdded,
 		})
 	}
+	if w.reportsLateCommits {
+		w.reportLate()
+	}
 	for _, c := range w.commits {
 		w.entry.Add(c)
 		w.logged = append(w.logged, c)
 	}
 	return nil
+}
+
+// reportLate reports each key of batch whose first ready sample is older than
+// lateCommitAge, once the state made the ready samples visible.
+func (w *groupWriter) reportLate() {
+	late := telem.NewTimeStamp(w.e.Clock.Now()).Add(-lateCommitAge)
+	for _, lk := range w.batch {
+		ready := lk.ready()
+		if first := ready[0].first; first.Before(late) {
+			w.history(store.HistoryChange{
+				Key:       lk.ch.Key,
+				TimeRange: first.Range(ready[len(ready)-1].last + 1),
+				Kind:      store.HistoryCommitted,
+			})
+		}
+	}
 }
 
 // resetEntry empties the entry and the queue, and forgets their Commits.

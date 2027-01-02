@@ -1385,27 +1385,29 @@ var _ = Describe("Writer", func() {
 					write(taker, 14)
 					tsFS.SetOptions()
 					tr := (10 * telem.SecondTS).Range(13*telem.SecondTS + 1)
+					stored := append(clocksOf(holder, keys), keys...)
+					changesOf := func(kind cesium.HistoryKind) []framer.HistoryChange {
+						return lo.Map(
+							stored,
+							func(key channel.Key, _ int) framer.HistoryChange {
+								return framer.HistoryChange{
+									Key:       key,
+									TimeRange: tr,
+									Kind:      kind,
+								}
+							},
+						)
+					}
+					want := changesOf(framer.HistoryLost)
+					if !lazy {
+						// The handoff commits what the holder did not.
+						want = append(changesOf(framer.HistoryCommitted), want...)
+					}
 					Eventually(ctx, func() []framer.HistoryChange {
 						mu.Lock()
 						defer mu.Unlock()
 						return slices.Clone(changes)
-					}).Should(ConsistOf(
-						framer.HistoryChange{
-							Key:       keys[0],
-							TimeRange: tr,
-							Kind:      framer.HistoryLost,
-						},
-						framer.HistoryChange{
-							Key:       keys[1],
-							TimeRange: tr,
-							Kind:      framer.HistoryLost,
-						},
-						framer.HistoryChange{
-							Key:       clocksOf(holder, keys)[0],
-							TimeRange: tr,
-							Kind:      framer.HistoryLost,
-						},
-					))
+					}).Should(ConsistOf(want))
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
 					Expect(taker.Close()).To(Succeed())
 					if lazy {

@@ -452,6 +452,8 @@ func (w *groupWriter) pauseGroup(keys []*groupKey) opening {
 		skips:      w.skips,
 		due:        w.due,
 		skipsLate:  w.skipsLate,
+
+		reportsLateCommits: w.reportsLateCommits,
 	}
 	cfg := state.WriterConfig{
 		Keys:       make([]state.WriterKey, 0, len(keys)+1),

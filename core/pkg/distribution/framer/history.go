@@ -41,6 +41,10 @@ const (
 	// HistoryLost is a loss of samples that no client asked for, such as a failed sync
 	// of a file.
 	HistoryLost = cesium.HistoryLost
+	// HistoryCommitted is a commit, by a writer that does not auto commit, of samples
+	// that start more than a second before it. They can be the newest samples of the
+	// channel. A commit that is also a HistoryAdded reports both.
+	HistoryCommitted = cesium.HistoryCommitted
 )
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

@@ -121,6 +121,11 @@ func (r *progressRegistry) drop(key task.Key) {
 // what storage still holds, since storage reports no write after that end. The end is
 // read here, as a later read can see a write that came after the change.
 func (r *progressRegistry) onHistoryChange(c framer.HistoryChange) {
+	// A commit of samples before the position also arrives as HistoryAdded, and a task
+	// reads the ones after it in order.
+	if c.Kind == framer.HistoryCommitted {
+		return
+	}
 	end := telem.TimeStampMax
 	if c.Kind != framer.HistoryAdded {
 		end = r.cfg.Channel.End(c.Key)

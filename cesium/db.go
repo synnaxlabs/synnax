@@ -327,6 +327,10 @@ const (
 	HistoryDeleted = store.HistoryDeleted
 	// HistoryLost is a loss of samples that no caller asked for, such as a failed sync.
 	HistoryLost = store.HistoryLost
+	// HistoryCommitted is a commit, by a writer with WriterConfig.ReportsLateCommits,
+	// of samples that start more than a second before it. They can be the newest data
+	// of the channel. A commit of a channel that is also a HistoryAdded reports both.
+	HistoryCommitted = store.HistoryCommitted
 )
 
 // OnHistoryChange registers handler to receive every HistoryChange. The DB calls

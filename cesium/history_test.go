@@ -127,6 +127,46 @@ var _ = Describe("History", func() {
 				},
 			)
 
+			DescribeTable(
+				"Should signal the late commits of a writer that reports them",
+				func(ctx SpecContext, start telem.TimeStamp, late bool) {
+					key := GenerateChannelKey()
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels:           []cesium.ChannelKey{key},
+						Clock:              key,
+						Start:              start,
+						Types:              testutil.Types(index(key)),
+						ReportsLateCommits: true,
+					}))
+					DeferCleanup(func() { Expect(w.Close(ctx)).To(Succeed()) })
+					changes := observeHistory(db)
+					for i := range telem.TimeSpan(2) {
+						mustWrite(ctx, w, telem.UnaryFrame(
+							key,
+							telem.NewSeriesV(start.Add(i*telem.Second)),
+						))
+					}
+					Expect(changes).ToNot(Receive())
+					mustCommit(ctx, w)
+					if late {
+						Expect(changes).To(Receive(Equal(historyChange(
+							cesium.HistoryCommitted,
+							key,
+							start,
+							start.Add(telem.Second)+1,
+						))))
+					}
+					mustCommit(ctx, w)
+					Expect(changes).ToNot(Receive())
+				},
+				Entry("when its first sample is old", 10*telem.SecondTS, true),
+				Entry(
+					"but not when each sample is new",
+					telem.Now().Add(telem.Hour),
+					false,
+				),
+			)
+
 			It(
 				"Should signal a domain inserted before existing data",
 				func(ctx SpecContext) {

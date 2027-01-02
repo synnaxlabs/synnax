@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -290,6 +291,44 @@ var _ = Describe("Late data", func() {
 			f = openFactory(factoryConfig())
 			start(ctx)
 			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		})
+
+	It("Should leave a late commit at the end of a channel to the stream",
+		func(ctx SpecContext) {
+			start(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
+			// The stream started an hour ago, so samples after its start can be late.
+			s := MustSucceed(progressOf(ctx))
+			base = telem.Now().Add(-telem.Hour)
+			s.Details.Start = base
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).Set(ctx, &s)
+			})).To(Succeed())
+			f = openFactory(factoryConfig())
+			w := MustSucceed(framerSvc.OpenWriter(
+				context.WithoutCancel(ctx),
+				framer.WriterConfig{
+					Keys:             channels,
+					Start:            at(10),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(false),
+				},
+			))
+			var kinds []cesium.HistoryKind
+			DeferCleanup(framerSvc.OnHistoryChange(
+				func(c framer.HistoryChange) {
+					if c.Key == ch.Key() {
+						kinds = append(kinds, c.Kind)
+					}
+				},
+			))
+			put(w, 10, 11)
+			MustCommit(w)
+			Expect(w.Close()).To(Succeed())
+			Expect(kinds).To(Equal([]cesium.HistoryKind{framer.HistoryCommitted}))
+			Expect(f.Close(ctx)).To(Succeed())
+			Expect(fillsOf(ctx)).To(BeEmpty())
 		})
 
 	It("Should save under the ctx of Close the late data that no save holds yet",

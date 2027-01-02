@@ -357,6 +357,8 @@ func (s *Service) openCesium(
 		Holder:     cfg.ControlSubject,
 		Types:      types,
 		Units:      units,
+
+		ReportsLateCommits: !*cfg.EnableAutoCommit,
 	})
 }
 
