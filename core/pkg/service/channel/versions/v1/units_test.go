@@ -118,7 +118,7 @@ var _ = Describe("Units in Casts", func() {
 
 	// Each number is the one that Core 0.62.2 gives for the first text. Its psi was off
 	// by 4 parts in 10 million.
-	DescribeTable("Should keep the number of each operator that gave no unit",
+	DescribeTable("Should keep the number that a v0.62 Core gave",
 		func(ctx SpecContext, lines, expected string, number float64) {
 			res := rewrite(ctx, body(lines))
 			Expect(res).To(Equal(body(expected)))
