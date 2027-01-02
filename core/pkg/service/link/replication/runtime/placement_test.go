@@ -577,7 +577,7 @@ var _ = Describe("Placement", func() {
 		Expect(pathOf(ctx, keys[0])).To(Equal("ambient"))
 	})
 
-	It("Should show an error while the user of the link has no access there", func(
+	It("Should show an error while the user of the link may not write there", func(
 		ctx SpecContext,
 	) {
 		as := other.CreateUser(ctx)
@@ -589,13 +589,12 @@ var _ = Describe("Placement", func() {
 			))
 		}
 		// The first grant takes the role that the user has until then.
-		grant(resource.TypeLabel)
-		weak := here.LinkAs(ctx, other, "Weak", as)
-		here.apply(ctx, wholeCore(weak))
-		statusIs(ctx, weak, "The user of the link cannot copy")
 		grant(resource.TypeProject)
 		grant(resource.TypeGroup)
 		grant(resource.TypeChannel)
+		weak := here.LinkAs(ctx, other, "Weak", as)
+		here.apply(ctx, wholeCore(weak))
+		statusIs(ctx, weak, "The user of the link cannot copy")
 		grant(resource.TypeFramer)
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 	})
