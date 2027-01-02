@@ -152,6 +152,7 @@ const RawReadings = ({ rawPath }: Required<Pick<Paths, "rawPath">>): ReactElemen
   const { set, remove } = Form.useContext();
   const raw = Form.useFieldValue(rawPath, { optional: true }) ?? undefined;
   const isPreview = Task.useIsPreview();
+  const failure = Task.useReadFailure(raw?.channel ?? 0);
   // A box that is cleared and checked again keeps its channel.
   const [last, setLast] = useState<scale.RawReadings>({ channel: 0 });
   const handleChange = (save: boolean): void => {
@@ -160,7 +161,11 @@ const RawReadings = ({ rawPath }: Required<Pick<Paths, "rawPath">>): ReactElemen
     remove(rawPath);
   };
   return (
-    <Input.Item label="Save raw reading" padHelpText={false}>
+    <Input.Item
+      label="Save raw reading"
+      padHelpText={false}
+      {...(failure != null && { status: "error", helpText: failure })}
+    >
       <Flex.Box x align="center" gap="medium" className={CSS.BE(CLASS, "raw")}>
         <Input.Checkbox
           value={raw != null}

@@ -17,12 +17,20 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Select } from "@synnaxlabs/lyra/select";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { array, deep } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, type UIEvent, useRef } from "react";
+import { array, deep, map } from "@synnaxlabs/x";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  type UIEvent,
+  useRef,
+} from "react";
 
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { ChannelReadsContext, useChannelReads } from "@/platform/task/channelReads";
 import { MoveChannels, type MoveChannelsProps } from "@/platform/task/MoveChannels";
 import { channelIn, type NamedEntry, nameFieldsOf } from "@/platform/task/nameFields";
 import { TareItem } from "@/platform/task/TareItem";
@@ -146,10 +154,90 @@ const ContextMenu = <C extends Channel>({
 };
 
 /** Names the fields of the rows that show no help text, for the line under the list. */
-export type RowErrors<C extends Channel> = Pick<
+export interface RowErrors<C extends Channel> extends Pick<
   Form.RowsProps<C>,
   "rowName" | "fields" | "detailed"
->;
+> {
+  /**
+   * The fields that hold the channels that the rows name. Defaults to those of
+   * `Task.Views.CHANNEL_FIELDS`.
+   */
+  channelFields?: string[];
+  /**
+   * The devices that the channels name. When rows on different devices have the same
+   * name, the name of the device leads it: "Module 2 port0/line2".
+   */
+  devices?: NamedDevice[];
+}
+
+interface NamedDevice {
+  key: string;
+  name: string;
+}
+
+const CHANNEL_FIELDS = ["channel", "cmdChannel", "stateChannel"];
+
+interface RowsProps<C extends Channel> extends RowErrors<C>, PropsWithChildren {
+  path: deep.Path<C[]>;
+}
+
+const deviceOf = (entry: Channel): unknown => deep.get(entry, "device");
+
+/** @returns rowName, led by the device for a name that rows on two devices share. */
+const nameByDevice = <C extends Channel>(
+  entries: C[],
+  { rowName, devices = [] }: Pick<RowErrors<C>, "rowName" | "devices">,
+): RowErrors<C>["rowName"] => {
+  if (devices.length < 2) return rowName;
+  const holders = new Map<string, Set<unknown>>();
+  entries.forEach((entry, i) =>
+    map.getOrInsert(holders, rowName(entry, i), () => new Set()).add(deviceOf(entry)),
+  );
+  return (entry, i) => {
+    const name = rowName(entry, i);
+    if ((holders.get(name)?.size ?? 0) < 2) return name;
+    const key = deviceOf(entry);
+    const device = devices.find((d) => d.key === key);
+    return device == null ? name : `${device.name} ${name}`;
+  };
+};
+
+/** Reads the channels of all rows with one request, and shows why it failed. */
+const Rows = <C extends Channel>({
+  path,
+  channelFields = CHANNEL_FIELDS,
+  rowName,
+  devices,
+  ...rest
+}: RowsProps<C>): ReactElement => {
+  const entries = Form.useFieldValue(path);
+  const bound = entries.flatMap((entry) =>
+    channelFields.flatMap((field) => {
+      const channel = deep.get(entry, field);
+      return typeof channel === "number" && channel !== 0
+        ? [{ key: `${String(path)}.${entry.key}.${field}`, channel }]
+        : [];
+    }),
+  );
+  const reads = useChannelReads(bound.map(({ channel }) => channel));
+  const { unread, failure } = reads;
+  const statuses: Status.Crude[] =
+    failure == null
+      ? []
+      : bound
+          .filter(({ channel }) => unread.includes(channel))
+          .map(({ key }) => ({ key, variant: "error", message: failure }));
+  return (
+    <ChannelReadsContext value={reads}>
+      <Form.Rows<C>
+        {...rest}
+        path={path}
+        rowName={nameByDevice(entries, { rowName, devices })}
+        statuses={statuses}
+      />
+    </ChannelReadsContext>
+  );
+};
 
 export interface ChannelListItemProps extends List.ItemProps<string> {
   /** The item shows a tare button for a float channel. */
@@ -299,9 +387,9 @@ export const ChannelList = <C extends Channel>({
     rowErrors == null ? (
       list
     ) : (
-      <Form.Rows path={path} {...rowErrors}>
+      <Rows<C> path={path} {...rowErrors}>
         {list}
-      </Form.Rows>
+      </Rows>
     );
   if (columns == null) return content;
   return <List.Columns columns={columns}>{content}</List.Columns>;

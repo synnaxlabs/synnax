@@ -136,6 +136,7 @@ const Form: FC = () => {
     <Task.Views.ListAndDetails<AOChannel>
       path={root.config.channels}
       rowName={({ port }) => `ao${port}`}
+      devices={devices}
       listItem={channelListItem}
       details={channelDetails}
       detailsTitle={detailsTitle}

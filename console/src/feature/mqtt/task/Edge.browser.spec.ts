@@ -8,11 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { mqtt, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker } from "@/feature/mqtt/testutil";
@@ -215,6 +219,28 @@ describe("MQTT Edge form", () => {
     await findDialogTriggerByText(ch.name);
     await screen.findByText(cmd.name);
     expect(screen.queryByText("No command channel")).toBeNull();
+  });
+
+  it("should show why the channel of a tag could not be read", async () => {
+    // The channel select prints the failure of its own read.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ch = await createDataChannel();
+    // The client also reports the failure of its own background reads.
+    const failing = createTestClient({ onInternalError: () => {} });
+    failRequests(
+      failing,
+      (target, req) =>
+        target === "/channel/retrieve" && JSON.stringify(req).includes('"key"'),
+      new Error("the disk is gone"),
+    );
+    await renderEdge([createTag("t1", { channel: ch.key, name: "pressure" })], {
+      client: failing,
+    });
+    const text = await screen.findByText(
+      /channel: Could not read the channel\. The disk is gone\.$/,
+    );
+    const described = document.querySelector(`[aria-describedby="${text.id}"]`);
+    expect(described).not.toBeNull();
   });
 
   it("should name the command channel of a tag without creating it", async () => {

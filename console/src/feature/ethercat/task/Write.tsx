@@ -99,6 +99,7 @@ const Form: FC = () => {
       <Task.Views.ListAndDetails<WriteChannel>
         path={path.config.channels}
         rowName={(ch, i) => getRowName(slaves ?? [], ch, i, "outputs")}
+        devices={slaves}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}

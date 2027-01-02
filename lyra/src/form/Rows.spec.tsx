@@ -15,6 +15,7 @@ import * as z from "zod";
 
 import { Form } from "@/form";
 import { Input } from "@/input";
+import type { Status } from "@/status";
 
 const schema = z.object({
   lines: z.array(
@@ -63,10 +64,11 @@ Row.displayName = "Row";
 interface HarnessProps {
   /** The keys of the rows in view. */
   mounted: string[];
+  statuses?: Status.Crude[];
   detailed?: string;
 }
 
-const Harness = ({ mounted, detailed }: HarnessProps): ReactElement => {
+const Harness = ({ mounted, statuses, detailed }: HarnessProps): ReactElement => {
   form = Form.use({ schema, values: { lines: LINES } });
   return (
     <Form.Form<typeof schema> {...form}>
@@ -76,6 +78,7 @@ const Harness = ({ mounted, detailed }: HarnessProps): ReactElement => {
           line === 0 ? `Row ${i + 1}` : `port${port}/line${line}`
         }
         fields={{ port: "", line: "", device: "device" }}
+        statuses={statuses}
         detailed={detailed}
       >
         {mounted.map((key) => (
@@ -128,6 +131,20 @@ describe("Form.Rows", () => {
     render(<Harness mounted={["a"]} />);
     fail(path.lines.a.note, "Too long");
     expect(screen.queryByText(/Too long/)).toBeNull();
+  });
+
+  it("should show a given status until the form has one for the field", () => {
+    const key = String(path.lines.a.line);
+    render(
+      <Harness
+        mounted={["a"]}
+        statuses={[{ key, variant: "error", message: "Failed read" }]}
+      />,
+    );
+    expect(screen.getByText("port0/line1: Failed read")).toBeTruthy();
+    fail(path.lines.a.line, "Taken");
+    expect(screen.getByText("port0/line1: Taken")).toBeTruthy();
+    expect(screen.queryByText(/Failed read/)).toBeNull();
   });
 
   it("should leave out the errors of the detailed row, and still describe its field", () => {

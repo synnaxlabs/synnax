@@ -39,7 +39,7 @@ export interface DetailsProps<C extends Channel> {
 export interface ListAndDetailsProps<C extends Channel>
   extends
     Pick<ChannelListProps<C>, "tareable" | "listItem" | "contextMenuItems" | "path">,
-    Pick<RowErrors<C>, "rowName"> {
+    Pick<RowErrors<C>, "rowName" | "devices"> {
   details: Component.RenderProp<DetailsProps<C>>;
   /** Names the selected channel in the details header, typically by its port. */
   detailsTitle?: Component.RenderProp<DetailsProps<C>>;
@@ -54,6 +54,7 @@ export const ListAndDetails = <C extends Channel>({
   createChannel,
   ports,
   rowName,
+  devices,
   ...rest
 }: ListAndDetailsProps<C>) => {
   const { path } = rest;
@@ -89,7 +90,12 @@ export const ListAndDetails = <C extends Channel>({
           {...rest}
           grow
           header={null}
-          rowErrors={{ rowName, fields: CHANNEL_FIELDS, detailed: selected[0] }}
+          rowErrors={{
+            rowName,
+            devices,
+            fields: CHANNEL_FIELDS,
+            detailed: selected[0],
+          }}
           ports={
             ports != null && view === "ports"
               ? ports({ path, selected, onSelect: setSelected })

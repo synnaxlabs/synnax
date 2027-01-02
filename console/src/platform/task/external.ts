@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ export * from "@/platform/task/ChannelField";
 export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
+export { useChannelRead, useReadFailure } from "@/platform/task/channelReads";
 export * from "@/platform/task/ChannelSelectButton";
 export {
   type StatedUnit,

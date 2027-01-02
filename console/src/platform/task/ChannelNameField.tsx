@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import type { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Impact } from "@/platform/impact";
+import { readFailure } from "@/platform/task/channelReads";
 import { usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   isMissing,
@@ -89,13 +90,18 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
         }
       />
     );
+  const failure = readFailure(result);
   const name = result.data ?? "";
   const handleChange = (next: string) => {
     if (next.length > 0 && next !== name)
       void plan({ change: impact.renameChannel(key, next), names: [name] });
   };
   return (
-    <Input.Item label={rest.label} padHelpText={false}>
+    <Input.Item
+      label={rest.label}
+      padHelpText={false}
+      {...(failure != null && { status: "error", helpText: failure })}
+    >
       <Input.Text
         value={name}
         onChange={handleChange}
