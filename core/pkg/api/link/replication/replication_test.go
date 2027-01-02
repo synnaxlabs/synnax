@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,21 +15,22 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apireplication "github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -76,19 +77,32 @@ func createChannel(ctx context.Context) channel.Key {
 	return ch.Key()
 }
 
-func newRule(l link.Key, target *resource.ID) replication.Rule {
+// newRule returns a rule for targets, or for everything without one.
+func newRule(l link.Key, targets ...resource.ID) replication.Rule {
 	return replication.Rule{
-		Link: l, Target: target,
+		Link: l, Everything: len(targets) == 0, Targets: targets,
 		Samples: replication.Samples{Variant: replication.AllSamples{}},
 	}
 }
 
 func store(ctx context.Context, l link.Key, target resource.ID) replication.Rule {
 	GinkgoHelper()
-	r := newRule(l, &target)
+	r := newRule(l, target)
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Replication.NewWriter(tx).Create(ctx, &r)
+		return Store(ctx, svc.Replication, tx, &r)
 	})).To(Succeed())
+	return r
+}
+
+// storeEmptied stores a rule that has lost its last target.
+func storeEmptied(ctx context.Context, l link.Key) replication.Rule {
+	GinkgoHelper()
+	key := createChannel(ctx)
+	r := store(ctx, l, channel.ResourceID(key))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Channel.NewWriter(tx).Delete(ctx, key, false)
+	})).To(Succeed())
+	Expect(rulesOf(ctx, l)).To(HaveExactElements(HaveField("Targets", BeEmpty())))
 	return r
 }
 
@@ -138,6 +152,9 @@ var _ = Describe("Service", func() {
 			Entry("link", func(c *apireplication.ServiceConfig) {
 				c.Link = nil
 			}, "link: must be non-nil"),
+			Entry("cluster key", func(c *apireplication.ServiceConfig) {
+				c.ClusterKey = uuid.Nil()
+			}, "cluster_key: must be set"),
 			Entry("status", func(c *apireplication.ServiceConfig) {
 				c.Status = nil
 			}, "status: must be non-nil"),
@@ -156,120 +173,118 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Create", func() {
-		createAs := func(
+	Describe("Take", func() {
+		// orderOf returns the order of a new policy to copy targets.
+		orderOf := func(targets ...resource.ID) replication.Order {
+			r := newRule(line, targets...)
+			return replication.Order{
+				Policy: uuid.New(), Saved: telem.SecondTS,
+				Rule: &replication.OrderRule{
+					Everything: r.Everything, Targets: targets, Samples: r.Samples,
+				},
+			}
+		}
+		take := func(
 			ctx context.Context,
-			target *resource.ID,
-		) (apireplication.CreateResponse, error) {
-			return create(ctx, apireplication.CreateRequest{
-				Rules:       []replication.Rule{newRule(line, target)},
-				DispatchKey: "dk-create",
+			orders ...replication.Order,
+		) []replication.Result {
+			GinkgoHelper()
+			res := MustSucceed(apiSvc.Take(AuthedCtx(ctx, u), policy.TakeRequest{
+				Core: clusterKey, Orders: orders,
+			}))
+			return lo.Map(res.Answers, func(
+				a replication.Answer, _ int,
+			) replication.Result {
+				return a.Result
 			})
 		}
-
-		It("Should create a rule for a user who can only retrieve the link", func(
-			ctx SpecContext,
-		) {
+		follows := HaveField("Variant", replication.FollowsResult{})
+		refused := HaveField(
+			"Variant.Reason", HavePrefix("The user of the link may not make"),
+		)
+		grantRules := func(ctx context.Context) {
+			GinkgoHelper()
 			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
-			grant(ctx, access.ActionRetrieve, u.ResourceID(),
-				link.ResourceID(line), allSamples)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
-			rec := &Recorder[replication.Key, replication.Action]{}
-			DeferCleanup(svc.Replication.Actions().OnChange(rec.Record))
-			res := MustSucceed(createAs(AuthedCtx(ctx, u), &folder))
-			Expect(res.Rules).To(HaveLen(1))
-			Expect(res.Rules).To(Equal(rulesOf(ctx, line)))
-			Expect(rec.Snapshot()).To(
-				HaveExactElements(HaveField("DispatchKey", "dk-create")),
-			)
-		})
+			grant(ctx, access.ActionUpdate, u.ResourceID(), allRules)
+		}
 
-		It("Should refuse a user who cannot retrieve the link", func(ctx SpecContext) {
-			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
+		It("Should make a rule on the link whose user calls", func(ctx SpecContext) {
+			other := createLink(ctx, CreateUser(ctx, db, svc))
+			grantRules(ctx)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
-			Expect(createAs(AuthedCtx(ctx, u), &folder)).Error().
-				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
-			Expect(rulesOf(ctx, line)).To(BeEmpty())
+			Expect(take(ctx, orderOf(folder))).To(HaveExactElements(follows))
+			Expect(rulesOf(ctx, line)).To(HaveExactElements(
+				HaveField("Targets", []resource.ID{folder}),
+			))
+			Expect(rulesOf(ctx, other)).To(BeEmpty())
 		})
 
-		It("Should need the samples of a channel alone for its rule", func(
+		DescribeTable("Should refuse a rule, and change nothing,",
+			func(ctx SpecContext, missing access.Action) {
+				for _, action := range []access.Action{
+					access.ActionCreate, access.ActionUpdate,
+				} {
+					if action != missing {
+						grant(ctx, action, u.ResourceID(), allRules)
+					}
+				}
+				if missing != access.ActionRetrieve {
+					grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
+				}
+				Expect(take(ctx, orderOf(folder))).To(HaveExactElements(refused))
+				Expect(rulesOf(ctx, line)).To(BeEmpty())
+			},
+			Entry("without create on rules", access.ActionCreate),
+			Entry("without update on rules", access.ActionUpdate),
+			Entry("without retrieve on the samples", access.ActionRetrieve),
+		)
+
+		It("Should need only the samples of a channel that a rule names alone", func(
 			ctx SpecContext,
 		) {
 			target := channel.ResourceID(createChannel(ctx))
-			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
-			grant(ctx, access.ActionRetrieve, u.ResourceID(),
-				link.ResourceID(line), samplesOf(target))
-			grant(ctx, access.ActionUpdate, u.ResourceID(), target)
-			MustSucceed(createAs(AuthedCtx(ctx, u), &target))
-			Expect(createAs(AuthedCtx(ctx, u), &folder)).Error().
-				To(Denied(u, access.ActionRetrieve, allSamples))
-			Expect(createAs(AuthedCtx(ctx, u), nil)).Error().
-				To(Denied(u, access.ActionRetrieve, allSamples))
-			Expect(rulesOf(ctx, line)).To(HaveLen(1))
+			grantRules(ctx)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), samplesOf(target))
+			Expect(take(ctx, orderOf(target), orderOf(folder), orderOf())).
+				To(HaveExactElements(follows, refused, refused))
 		})
 
-		It("Should return the same rule for a retry with the same key", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
-			grant(ctx, access.ActionRetrieve, u.ResourceID(),
-				link.ResourceID(line), allSamples, allRules)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
-			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
-			first := MustSucceed(createAs(keyed, &folder))
-			Expect(createAs(keyed, &folder)).To(Equal(first))
-			Expect(rulesOf(ctx, line)).To(HaveLen(1))
-		})
-	})
-
-	Describe("Dispatch", func() {
-		leaveOut := func(part resource.ID) []replication.Action {
-			return []replication.Action{replication.NewSetAction(
-				replication.SetPayload{
-					Path: []string{"except"}, Value: []resource.ID{part},
-				},
-			)}
-		}
-
-		It("Should change the rule", func(ctx SpecContext) {
+		It("Should need no right to end a copy", func(ctx SpecContext) {
 			r := store(ctx, line, folder)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
-			grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
-			MustSucceed(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
-				Key: r.Key,
-				Actions: []replication.Action{replication.NewSetAction(
-					replication.SetPayload{
-						Path: []string{"samples"},
-						Value: replication.Samples{Variant: replication.ReducedSamples{
-							Every: 10, Aggregation: telem.AggregationAverage,
-						}},
-					},
-				)},
-			}))
-			Expect(rulesOf(ctx, line)).To(HaveExactElements(HaveField(
-				"Samples.Variant",
-				replication.ReducedSamples{
-					Every: 10, Aggregation: telem.AggregationAverage,
-				},
-			)))
+			Expect(take(ctx, replication.Order{Policy: r.Policy, Saved: telem.Now()})).
+				To(HaveExactElements(
+					HaveField("Variant", replication.StoppedResult{}),
+				))
+			Expect(rulesOf(ctx, line)).To(BeEmpty())
 		})
 
-		It("Should refuse a user who cannot retrieve the samples", func(
-			ctx SpecContext,
-		) {
-			r := store(ctx, line, folder)
-			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
-			Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
-				Key: r.Key, Actions: leaveOut(folder),
-			})).Error().To(Denied(u, access.ActionRetrieve, allSamples))
-			Expect(rulesOf(ctx, line)).To(Equal([]replication.Rule{r}))
+		It("Should refuse orders for another Core", func(ctx SpecContext) {
+			Expect(apiSvc.Take(AuthedCtx(ctx, u), policy.TakeRequest{
+				Core: uuid.New(), Orders: []replication.Order{orderOf(folder)},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("core: the orders are for another Core")),
+			))
 		})
 
-		It("Should refuse a rule that does not exist", func(ctx SpecContext) {
-			Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
-				Key: uuid.New(), Actions: leaveOut(folder),
-			})).Error().To(MatchError(query.ErrNotFound))
+		It("Should refuse a user whom no link names", func(ctx SpecContext) {
+			caller := CreateUser(ctx, db, svc)
+			Expect(apiSvc.Take(
+				AuthedCtx(ctx, caller), policy.TakeRequest{Core: clusterKey},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("no link here names the user")),
+			))
+		})
+
+		It("Should refuse a user whom two links name", func(ctx SpecContext) {
+			createLink(ctx, u)
+			Expect(apiSvc.Take(
+				AuthedCtx(ctx, u), policy.TakeRequest{Core: clusterKey},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("several links here name the user")),
+			))
 		})
 	})
 
@@ -340,10 +355,30 @@ var _ = Describe("Service", func() {
 		) {
 			r := store(ctx, line, folder)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), allSamples)
 			MustSucceed(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
 				Keys: []replication.Key{r.Key, uuid.New()},
+			}))
+			Expect(rulesOf(ctx, line)).To(BeEmpty())
+		})
+
+		It("Should need delete on a rule that has lost its last target", func(
+			ctx SpecContext,
+		) {
+			r := storeEmptied(ctx, line)
+			Expect(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
+				Keys: []replication.Key{r.Key},
+			})).Error().To(Denied(u, access.ActionDelete, r.ResourceID()))
+			Expect(rulesOf(ctx, line)).To(HaveLen(1))
+		})
+
+		It("Should need no samples for a rule that has lost its last target", func(
+			ctx SpecContext,
+		) {
+			r := storeEmptied(ctx, line)
+			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
+			MustSucceed(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
+				Keys: []replication.Key{r.Key},
 			}))
 			Expect(rulesOf(ctx, line)).To(BeEmpty())
 		})
@@ -353,7 +388,6 @@ var _ = Describe("Service", func() {
 		) {
 			r := store(ctx, line, folder)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
-			grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
 			Expect(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
 				Keys: []replication.Key{r.Key},
 			})).Error().To(Denied(u, access.ActionRetrieve, allSamples))
@@ -368,7 +402,7 @@ var _ = Describe("Service", func() {
 				link.ResourceID(line), samplesOf(target))
 			p := MustSucceed(apiSvc.Preview(
 				AuthedCtx(ctx, u),
-				apireplication.PreviewRequest{Rule: newRule(line, &target)},
+				apireplication.PreviewRequest{Rule: newRule(line, target)},
 			))
 			Expect(p.Changes).To(Equal([]replication.Change{{Channels: 1}}))
 			Expect(p.Size).To(BeZero())
@@ -377,11 +411,32 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should need the link and the samples", func(ctx SpecContext) {
-			req := apireplication.PreviewRequest{Rule: newRule(line, nil)}
+			req := apireplication.PreviewRequest{Rule: newRule(line)}
 			Expect(apiSvc.Preview(AuthedCtx(ctx, u), req)).Error().
 				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), link.ResourceID(line))
 			Expect(apiSvc.Preview(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, allSamples))
+		})
+	})
+
+	Describe("PreviewProjects", func() {
+		It("Should answer an empty rule without the other Core", func(ctx SpecContext) {
+			r := newRule(line)
+			r.Everything = true
+			grant(ctx, access.ActionRetrieve, u.ResourceID(),
+				link.ResourceID(line), allSamples)
+			Expect(apiSvc.PreviewProjects(
+				AuthedCtx(ctx, u), apireplication.PreviewProjectsRequest{Rule: r},
+			)).To(HaveField("Projects", BeEmpty()))
+		})
+
+		It("Should need the link and the samples", func(ctx SpecContext) {
+			req := apireplication.PreviewProjectsRequest{Rule: newRule(line)}
+			Expect(apiSvc.PreviewProjects(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), link.ResourceID(line))
+			Expect(apiSvc.PreviewProjects(AuthedCtx(ctx, u), req)).Error().
 				To(Denied(u, access.ActionRetrieve, allSamples))
 		})
 	})

@@ -161,17 +161,36 @@ holds no type of Core A.
 
 ### 3.4 Replication: channels and samples
 
-A link alone copies nothing. Rules on the Core that owns the data say what goes to which
-Core, as retention rules say what a Core keeps (RFC 0144). Nothing starts or stops, and
-there is no task: a new channel in a covered folder is copied by itself.
+A link alone copies nothing. A policy on the Core that gets the copies says what it
+keeps of each linked Core. It makes one rule on each Core that sends, and only that rule
+decides what is copied, as retention rules say what a Core keeps (RFC 0144). Nothing
+starts or stops, and there is no task: a new channel in a covered folder is copied by
+itself.
 
 ```oracle
-Rule struct {
+Policy struct {                // On the Core that gets the copies.
     key     Key
-    link    link.Key       // The Core that gets the copies. The rule goes with it.
-    target  resource.ID?   // A project, a folder, or a channel. Absent for the Core.
-    except  resource.ID[]  // The parts inside the target that stay out.
-    samples Samples        // All of them, or one value for each group of samples.
+    saved   telem.TimeStamp    // Only the Core sets it. Each save is later.
+    every   bool = false       // Also everything of each Core that no entry names.
+    cores   Source[]
+    samples Samples
+}
+
+Source struct {
+    core       uuid            // The cluster key of the Core that sends.
+    everything bool = false
+    targets    resource.ID[]   // Parts of that Core.
+    except     resource.ID[]
+}
+
+Rule struct {
+    key        Key
+    link       link.Key       // The Core that gets the copies. The rule goes with it.
+    policy     PolicyKey      // The policy on that Core that made the rule.
+    everything bool = false   // Every channel that no nearer rule covers.
+    targets    resource.ID[]  // Projects, folders, and channels.
+    except     resource.ID[]  // The parts inside the targets that stay out.
+    samples    Samples        // All of them, or one value for each group of samples.
 }
 
 Destination struct {
@@ -182,16 +201,30 @@ Destination struct {
 }
 ```
 
-- **Which rule applies**: A link has one rule at most for each target. The nearest one
-  answers whole for a channel, and only its own `except` counts. A nearer rule inside a
-  part that is left out still answers for its own part.
+- **Which rule applies**: A link has one rule at most for each target, and one for
+  everything. The nearest target answers whole for a channel, and only the `except` of
+  its rule counts. A nearer target inside a part that is left out still answers for its
+  own part.
+- **A target that a person deletes**: It leaves the rule. A rule that loses its last
+  target stays and copies nothing. It never grows to the whole Core, so `everything` is
+  a field of its own. A save refuses a new rule that names nothing.
 - **What holds for a Core as a whole**: The destination holds it, not each rule. Else a
   rule for one folder could turn off `keep_deleted` by accident, and a delete here would
   take the only other copy.
-- **Who edits them**: Owners and Engineers, as for retention rules. A person on the Core
-  that gets the copies does it through the link, so one place can set up many Cores.
+- **How a policy gets to a Core**: At each connection and after each save, the Core that
+  gets the copies sends all of its policies, and those deleted, in one call. The other
+  Core does only what is newer than the last order that it did. So a Core with no
+  connection at a save still gets it, and a policy lost in a restore changes no rule.
+- **Who edits them**: Owners and Engineers, on the Core that gets the copies. They need
+  the right to read every link and every sample there. The Core that sends also checks
+  the user of the link: it must be allowed to create and update rules, and to read the
+  samples. There a person can delete a rule, but not make or change one. The rule stays
+  deleted until its policy is saved again. A person with rights only on the Core that
+  sends asks an administrator of the other one.
+- **What a person sees**: A status for each link says how far the policies are, and
+  names each refusal and each part that the other Core does not have.
 - **Before a save**: A preview says how many channels newly cross, how large their
-  samples are, and which channels stop.
+  samples are, how many bytes came in the last hour, and which channels stop.
 - **Before an ungroup or a move**: The plan of an ungroup names each rule that changes.
   Not built yet: a move names them too, and both name the channels that newly cross.
 - **What the Core remembers**: How far each copy is, and what a person deleted there. It
@@ -249,7 +282,7 @@ A Core with a rule also copies each range that was made on it and ends after `fr
 under the same key. There is no setting: a forgotten label must not lose a test.
 
 - What is added or changed here crosses. What is removed here does not, so a machine
-  that empties its disk keeps its ranges on the central Core.
+  that empties its disk keeps its ranges on the other Core.
 - The Core that made a range writes its name, times, color, and metadata. People on the
   other Core write the rest, such as more labels and more ranges in it.
 - A label goes by name. A parent goes before its children.

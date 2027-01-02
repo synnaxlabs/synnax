@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/search"
@@ -29,28 +30,38 @@ var _ = Describe("Resources", func() {
 	var tx gorp.Tx
 	BeforeEach(func() { tx = DeferClose(core.DB.OpenTx()) })
 
-	DescribeTable("Should name a rule by its target",
-		func(ctx SpecContext, target func(SpecContext) *resource.ID, name string) {
-			r := replication.Rule{Link: plant, Target: target(ctx), Samples: every()}
-			Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+	DescribeTable("Should name a rule by its targets",
+		func(ctx SpecContext, targets func(SpecContext) []resource.ID, name string) {
+			r := replication.Rule{Link: plant, Targets: targets(ctx), Samples: every()}
+			r.Everything = len(r.Targets) == 0
+			Expect(Store(ctx, svc, tx, &r)).To(Succeed())
 			id := replication.ResourceID(r.Key)
 			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{id})).
 				To(Equal([]resource.Resource{{ID: id, Name: name}}))
 		},
-		Entry("a folder", func(ctx SpecContext) *resource.ID {
-			return new(group.ResourceID(createFolder(ctx, tx, "Vibration rig", nil)))
+		Entry("a folder", func(ctx SpecContext) []resource.ID {
+			return []resource.ID{
+				group.ResourceID(createFolder(ctx, tx, "Vibration rig", nil)),
+			}
 		}, "Vibration rig"),
-		Entry("a project", func(ctx SpecContext) *resource.ID {
-			return new(project.ResourceID(createProject(ctx, tx)))
+		Entry("several", func(ctx SpecContext) []resource.ID {
+			return []resource.ID{
+				group.ResourceID(createFolder(ctx, tx, "Vibration rig", nil)),
+				channel.ResourceID(createChannel(ctx, tx, nil)),
+				project.ResourceID(createProject(ctx, tx)),
+			}
+		}, "Vibration rig and 2 more"),
+		Entry("a project", func(ctx SpecContext) []resource.ID {
+			return []resource.ID{project.ResourceID(createProject(ctx, tx))}
 		}, "Engine"),
-		Entry("a channel", func(ctx SpecContext) *resource.ID {
-			return new(channel.ResourceID(createChannel(
+		Entry("a channel", func(ctx SpecContext) []resource.ID {
+			return []resource.ID{channel.ResourceID(createChannel(
 				ctx, tx, nil, func(ch *channel.Channel) { ch.Name = "fuel_pressure" },
-			)))
+			))}
 		}, "fuel_pressure"),
 		Entry(
 			"the whole Core",
-			func(SpecContext) *resource.ID { return nil },
+			func(SpecContext) []resource.ID { return nil },
 			"Whole Core",
 		),
 	)
@@ -87,8 +98,8 @@ var _ = Describe("Resources", func() {
 				ctx SpecContext,
 			) {
 				w := svc.NewWriter(tx)
-				Expect(w.Create(ctx, &replication.Rule{
-					Link: plant, Samples: every(),
+				Expect(Store(ctx, svc, tx, &replication.Rule{
+					Link: plant, Everything: true, Samples: every(),
 				})).To(Succeed())
 				Expect(w.SetDestination(
 					ctx, replication.Destination{Link: plant},

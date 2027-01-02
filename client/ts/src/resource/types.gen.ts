@@ -69,6 +69,7 @@ export const TYPES = [
   "core_link",
   "replication_rule",
   "replication_destination",
+  "replication_policy",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

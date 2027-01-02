@@ -88,6 +88,7 @@ func serve(
 			})...,
 		)),
 		Errors: api.NewErrorCodec(),
+		name:   name,
 	}
 	StartRun(c.Run)
 	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -138,7 +139,7 @@ func (c *Core) LinkAs(
 	as user.Key,
 ) link.Key {
 	GinkgoHelper()
-	key := c.createLink(ctx, name, to.address, to.createAPIKey(ctx, as))
+	key := c.createLink(ctx, name, dialRoute(to.address), to.createAPIKey(ctx, as))
 	Eventually(func() error {
 		session, err := c.Link.Session(ctx, key)
 		if err != nil {
@@ -187,20 +188,24 @@ func (c *Core) LinkDown(ctx context.Context, name string) link.Key {
 	closed := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
 	address := MustSucceed(net.Parse(closed.Addr().String()))
 	Expect(closed.Close()).To(Succeed())
-	return c.createLink(ctx, name, address, "no key")
+	return c.createLink(ctx, name, dialRoute(address), "no key")
+}
+
+func dialRoute(address net.Address) link.Route {
+	return link.Route{Variant: link.DialRoute{
+		Address:   address,
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+	}}
 }
 
 func (c *Core) createLink(
 	ctx context.Context,
 	name string,
-	address net.Address,
+	route link.Route,
 	apiKey string,
 ) link.Key {
 	GinkgoHelper()
-	l := link.Link{Name: name, Route: link.Route{Variant: link.DialRoute{
-		Address:   address,
-		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-	}}}
+	l := link.Link{Name: name, Route: route}
 	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var err error
 		if l.Secret, err = c.createSecret(ctx, tx, apiKey); err != nil {

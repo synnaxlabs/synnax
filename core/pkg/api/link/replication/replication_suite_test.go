@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package replication_test
 
 import (
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -36,20 +37,17 @@ func TestAPIReplication(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db    *gorp.DB
-	svc   *service.Layer
-	grant apitestutil.GrantFunc
+	db  *gorp.DB
+	svc *service.Layer
+	// clusterKey is the cluster key of the Core of the suite.
+	clusterKey uuid.UUID
+	grant      apitestutil.GrantFunc
 	// apiKey is a secret that every link of the suite names.
 	apiKey secret.Key
 	// apiSvc serves the routes that the API layer binds with no wrapper.
 	apiSvc *apireplication.Service
 	// The rest run their routes as the API layer binds them.
-	create freighter.UnaryHandler[
-		apireplication.CreateRequest,
-		apireplication.CreateResponse,
-	]
 	del      freighter.UnaryHandler[apireplication.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apireplication.DispatchRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apireplication.RetrieveRequest,
 		apireplication.RetrieveResponse,
@@ -72,6 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
+	clusterKey = node.Identity.Key
 	svc = MustOpenContext(layer.Open(ctx, node))
 	grant = apitestutil.NewGrant(db, svc)
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -86,9 +85,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})).To(Succeed())
 	apiSvc = MustSucceed(apireplication.NewService(fullConfig()))
 	binder := apitestutil.NewBinder(db, svc)
-	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	applied = bind.Read(binder, apiSvc.Applied)
 	retrieveDestinations = bind.Read(binder, apiSvc.RetrieveDestinations)
@@ -100,6 +97,7 @@ func fullConfig() apireplication.ServiceConfig {
 		Replication: svc.Replication,
 		Runtime:     svc.ReplicationRuntime,
 		Link:        svc.Link,
+		ClusterKey:  clusterKey,
 		Status:      svc.Status,
 		DB:          db,
 		RBAC:        svc.RBAC,

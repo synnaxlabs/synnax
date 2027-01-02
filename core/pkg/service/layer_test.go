@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2122,6 +2122,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Channel", resource.TypeChannel),
 		Entry("ReplicationRule", resource.TypeReplicationRule),
 		Entry("ReplicationDestination", resource.TypeReplicationDestination),
+		Entry("ReplicationPolicy", resource.TypeReplicationPolicy),
 		Entry("RetentionRule", resource.TypeRetentionRule),
 		Entry("Color", resource.TypeColor),
 		Entry("Commit", resource.TypeCommit),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,33 @@ func (c *Core) LinkThrough(
 	name string,
 ) (link.Key, *Proxy) {
 	GinkgoHelper()
+	through, p := openProxy(to)
+	return c.LinkTo(ctx, through, name), p
+}
+
+// Pair links c to to over a Proxy, with a link on each of the two Cores. c dials, and
+// acts as a new user of to with every right, which the link of to names.
+func (c *Core) Pair(ctx context.Context, to Core) Pair {
+	GinkgoHelper()
+	through, p := openProxy(to)
+	as := to.CreateUser(ctx)
+	there := to.createLink(
+		ctx, c.name, link.Route{Variant: link.AnswerRoute{User: as}}, "no key",
+	)
+	return Pair{Proxy: p, Here: c.LinkAs(ctx, through, to.name, as), There: there}
+}
+
+// Pair is a link between two Cores as each of them stores it, and the network between
+// them.
+type Pair struct {
+	*Proxy
+	// Here is the link of the Core that dials, and There is that of the other one.
+	Here, There link.Key
+}
+
+// openProxy returns to with the address of a Proxy that leads to it.
+func openProxy(to Core) (Core, *Proxy) {
+	GinkgoHelper()
 	p := &Proxy{
 		target: net.HostPort(to.address, 0),
 		open:   make(set.Set[stdnet.Conn]),
@@ -64,9 +91,8 @@ func (c *Core) LinkThrough(
 		p.Cut()
 		p.ended.Wait()
 	})
-	through := to
-	through.address = MustSucceed(net.Parse(l.Addr().String()))
-	return c.LinkTo(ctx, through, name), p
+	to.address = MustSucceed(net.Parse(l.Addr().String()))
+	return to, p
 }
 
 // SetRoundTrip sets how long a byte takes to the other Core and back.

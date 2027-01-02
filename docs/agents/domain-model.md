@@ -77,14 +77,18 @@ place a new fact, or review such a design. The principles behind it are in
   - Standing rules, which a person sets once and the Core then applies on its own, such
     as a retention rule:
     - Each kind has its own record type and service. No general policy record or engine
-      goes over them. In code, `policy` means the access policy only.
+      goes over them. In code, `policy` alone means the access policy. A replication
+      policy lives in `service/link/replication/policy`, and every stored and wire name
+      of it starts with `replication_policy`.
     - A kind has up to three parts, each with one writer. The rule holds only what a
       person chose. The memory holds only the past facts that the next step needs and
       that the Core cannot work out again. The Core alone writes it, it has no API, and
       it goes with its rule. When it is lost, the Core takes the safe side. The status
       tells people what happened, and the Core never reads it back.
     - A rule points at its target: a channel, a folder, a project, or the whole Core.
-      The channel stores nothing, and a target with no rule inherits.
+      The channel stores nothing, and a target with no rule inherits. A replication rule
+      can point at several. A deleted target leaves it, and with none left the rule
+      stays and copies nothing.
     - A kind answers one question for one channel, and the nearest rule answers it
       whole. The fields of two rules never merge.
     - A person can ask which rule applies to a channel and what it does next. The

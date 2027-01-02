@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -280,6 +280,30 @@ var _ = Describe("Provision", func() {
 			"Viewer replication destinations",
 			"Viewer Link View Access",
 			resource.TypeReplicationDestination,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Owner replication policies",
+			"Owner Link Access",
+			resource.TypeReplicationPolicy,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer replication policies",
+			"Engineer Replication Access",
+			resource.TypeReplicationPolicy,
+			access.AllActions,
+		),
+		Entry(
+			"Operator replication policies",
+			"Operator Link View Access",
+			resource.TypeReplicationPolicy,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer replication policies",
+			"Viewer Link View Access",
+			resource.TypeReplicationPolicy,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(

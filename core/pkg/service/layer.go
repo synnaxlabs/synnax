@@ -83,6 +83,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	replicationpolicy "github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	replicationruntime "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
@@ -411,6 +412,9 @@ type Layer struct {
 	// Replication is for working with the rules that say what the linked Cores get a
 	// copy of.
 	Replication *replication.Service
+	// ReplicationPolicy holds which channels of the linked Cores this Core keeps a copy
+	// of, and brings that to them.
+	ReplicationPolicy *replicationpolicy.Service
 	// ReplicationRuntime makes those copies.
 	ReplicationRuntime *replicationruntime.Runtime
 	// Commit is for working with the commit that each unit last applied.
@@ -625,6 +629,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Link.Run(ctx) })
 	g.Go(func() error { return l.LinkBackup.Run(ctx) })
 	g.Go(func() error { return l.ReplicationRuntime.Run(ctx) })
+	g.Go(func() error { return l.ReplicationPolicy.Run(ctx) })
 	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
@@ -767,8 +772,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel, retention, and replication services open after the group
-		// service, so the hook reads them when it runs.
+		// The channel and retention services open after the group service, so the hook
+		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
@@ -776,10 +781,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				groups []group.Key,
 			) error {
 				if err := l.Retention.NewWriter(tx).
-					DeleteGroups(ctx, groups...); err != nil {
-					return err
-				}
-				if err := l.Replication.NewWriter(tx).
 					DeleteGroups(ctx, groups...); err != nil {
 					return err
 				}
@@ -1956,6 +1957,37 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if l.ReplicationPolicy, err = replicationpolicy.OpenService(
+		ctx,
+		replicationpolicy.ServiceConfig{
+			Instrumentation: cfg.Child("replication_policy"),
+			DB:              cfg.Distribution.DB,
+			ClusterKey:      cfg.Distribution.Identity.Key,
+			Link:            l.Link,
+			Status:          l.Status,
+		},
+	); !ok(err, l.ReplicationPolicy) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[replicationpolicy.Key, *replicationpolicy.Policy]{
+			Changes:  l.ReplicationPolicy.Changes,
+			Resource: replicationpolicy.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[replicationpolicy.Key, replicationpolicy.Action]{
+			Name:     "sy_replication_policy_action_set",
+			Actions:  l.ReplicationPolicy.Actions(),
+			Resource: replicationpolicy.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
 	configStores := slices.Concat(
 		l.NI.Stores(), l.OPCUA.Stores(), l.LabJack.Stores(), l.Modbus.Stores(),
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
@@ -2060,6 +2092,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeRetentionRule:          l.Retention.Resources(),
 			resource.TypeReplicationRule:        l.Replication.Resources(),
 			resource.TypeReplicationDestination: l.Replication.DestinationResources(),
+			resource.TypeReplicationPolicy:      l.ReplicationPolicy.Resources(),
 			resource.TypeColor:                  l.Color.Resources(),
 			resource.TypeCommit:                 l.Commit.Resources(),
 			resource.TypeCoreLink:               l.Link.Resources(),
@@ -2654,7 +2687,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
-			{Table: "replication_rule", Name: "target"}:                      keep,
+			{Table: "replication_rule", Name: "targets"}:                     keep,
 			{Table: "replication_rule", Name: "except"}:                      keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,

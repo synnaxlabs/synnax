@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -105,7 +106,7 @@ func wholeCore(to link.Key) policies {
 func wholeCoreAs(to link.Key, samples replication.Samples) policies {
 	return policies{
 		Link:  to,
-		rules: []replication.Rule{{Link: to, Samples: samples}},
+		rules: []replication.Rule{{Link: to, Everything: true, Samples: samples}},
 	}
 }
 
@@ -122,7 +123,7 @@ func only(to link.Key, parts ...resource.ID) policies {
 // with returns p with one more policy, for samples of part.
 func (p policies) with(part resource.ID, samples replication.Samples) policies {
 	p.rules = append(slices.Clone(p.rules), replication.Rule{
-		Link: p.Link, Target: &part, Samples: samples,
+		Link: p.Link, Targets: []resource.ID{part}, Samples: samples,
 	})
 	return p
 }
@@ -162,8 +163,12 @@ func (s *sender) apply(ctx context.Context, p policies) {
 		if err := w.SetDestination(ctx, p.Destination); err != nil {
 			return err
 		}
-		rules := slices.Clone(p.rules)
-		return w.CreateMany(ctx, &rules)
+		for _, r := range p.rules {
+			if err := Store(ctx, s.Replication, tx, &r); err != nil {
+				return err
+			}
+		}
+		return nil
 	})).To(Succeed())
 }
 
@@ -1509,7 +1514,7 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys[:1], 5, 6)
 			here.store(ctx, keys[1:2], 3, 4)
 			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-				Link:    line,
+				Link: line, Everything: true,
 				Except:  []resource.ID{channel.ResourceID(keys[1])},
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			}))
@@ -1524,7 +1529,7 @@ var _ = Describe("Copy", func() {
 			func(ctx SpecContext) {
 				here.channels(ctx, nil, "p_01")
 				p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
-					Link:    line,
+					Link: line, Everything: true,
 					Samples: replication.Samples{Variant: replication.AllSamples{}},
 				}))
 				Expect(p.Changes).To(Equal([]replication.Change{{Channels: 1}}))
@@ -1533,9 +1538,22 @@ var _ = Describe("Copy", func() {
 			},
 		)
 
+		It("Should give the size of the last hour alone", func(ctx SpecContext) {
+			keys := here.channels(ctx, nil, "p_01", "p_02")
+			now := int64(telem.Now() / telem.SecondTS)
+			here.store(ctx, keys[:1], now-7200, now-5400, now-1800, now-600)
+			here.store(ctx, keys[1:], now-1800)
+			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
+				Link: line, Targets: []resource.ID{channel.ResourceID(keys[0])},
+				Samples: reduced(2, telem.AggregationAverage),
+			}))
+			Expect(p.Size).To(BeNumerically(">", p.LastHour))
+			Expect(p.LastHour).To(Equal(p.Size / 2))
+		})
+
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			Expect(here.runtime.Preview(ctx, replication.Rule{
-				Link:    uuid.New(),
+				Link: uuid.New(), Everything: true,
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
@@ -2200,6 +2218,37 @@ var _ = Describe("Copy", func() {
 				return other.StoredAs[string](ctx, held.Key())
 			}).WithTimeout(20 * time.Second).Should(Equal([]string{"idle", "fire"}))
 		})
+
+		DescribeTable("Should warn when all that the policies name is deleted",
+			func(ctx SpecContext, names ...string) {
+				tanks := group.Group{Name: "Tanks", Scope: resource.TypeChannel}
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return here.Group.NewWriter(tx).Create(ctx, &tanks)
+				})).To(Succeed())
+				keys := here.channels(ctx, &tanks.Key, names...)
+				here.apply(ctx, only(line, group.ResourceID(tanks.Key)))
+				Eventually(here.statusOf).WithArguments(ctx, line).
+					WithTimeout(10 * time.Second).
+					Should(HaveField("Variant", status.VariantSuccess))
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					for _, key := range keys {
+						if err := here.Channel.NewWriter(tx).
+							Delete(ctx, key, false); err != nil {
+							return err
+						}
+					}
+					return here.Group.NewWriter(tx).Delete(ctx, tanks.Key)
+				})).To(Succeed())
+				Eventually(here.statusOf).WithArguments(ctx, line).
+					WithTimeout(10 * time.Second).
+					Should(SatisfyAll(
+						HaveField("Variant", status.VariantWarning),
+						HaveField("Message", "The policies name nothing to copy"),
+					))
+			},
+			Entry("a folder with a channel", "p_01"),
+			Entry("an empty folder"),
+		)
 
 		It(
 			"Should say that there is nothing to copy until there is",

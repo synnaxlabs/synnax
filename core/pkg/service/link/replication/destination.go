@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -109,8 +109,17 @@ func (w Writer) SetDestination(ctx context.Context, d Destination) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	projects := make(set.Set[project.Key], len(d.Projects))
-	for i, pair := range d.Projects {
+	if err := CheckProjects(d.Projects); err != nil {
+		return err
+	}
+	return w.svc.destinations.NewCreate().Entry(&d).Exec(ctx, w.tx)
+}
+
+// CheckProjects returns a validation error when two of pairs have the same project of
+// this Core.
+func CheckProjects(pairs []ProjectPair) error {
+	projects := make(set.Set[project.Key], len(pairs))
+	for i, pair := range pairs {
 		here := lo.FromPtr(pair.Project)
 		if projects.Contains(here) {
 			return validate.PathedError(
@@ -122,5 +131,5 @@ func (w Writer) SetDestination(ctx context.Context, d Destination) error {
 		}
 		projects.Add(here)
 	}
-	return w.svc.destinations.NewCreate().Entry(&d).Exec(ctx, w.tx)
+	return nil
 }

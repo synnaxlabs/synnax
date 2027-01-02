@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package replication
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/search"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -32,47 +32,31 @@ func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeReplicationRule, Key: k.String()}
 }
 
+// MirrorTables returns the names of the tables that go with a link and that no person
+// changes.
+func MirrorTables() []string { return []string{takenTableName} }
+
 // FolderEntries returns what a delete of the channel folders does to the rules, as seen
-// by snap: a rule of one of folders goes, and another one that leaves one of folders
-// out no longer does.
+// by snap: a rule that copies one of folders, or leaves one out, no longer names it.
 func (s *Service) FolderEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	folders []resource.ID,
 ) ([]impact.Entry, error) {
-	var gone, changed []Rule
+	var changed []Rule
 	if err := s.NewRetrieve().
-		Where(MatchTargets(folders...)).
-		Entries(&gone).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	if err := s.NewRetrieve().
-		Where(MatchExcepts(folders...)).
+		Where(Or(MatchTargets(folders...), MatchExcepts(folders...))).
 		Entries(&changed).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	deleted := make(set.Set[Key], len(gone))
-	entries := make([]impact.Entry, 0, len(gone)+len(changed))
-	for _, r := range gone {
-		deleted.Add(r.Key)
-		entries = append(entries, impact.Entry{
-			Record: ResourceID(r.Key), Effect: impact.EffectDelete,
-		})
-	}
-	for _, r := range changed {
-		if !deleted.Contains(r.Key) {
-			entries = append(entries, impact.Entry{
-				Record: ResourceID(r.Key), Effect: impact.EffectDetach,
-			})
-		}
-	}
-	return entries, nil
+	return lo.Map(changed, func(r Rule, _ int) impact.Entry {
+		return impact.Entry{Record: ResourceID(r.Key), Effect: impact.EffectDetach}
+	}), nil
 }
 
-// Resources returns the resource.Provider of rules. A rule takes the name of its
-// target. No search or list shows one, as its target is what a person looks for.
+// Resources returns the resource.Provider of rules. A rule takes the name of its first
+// target. No search or list shows one, as its targets are what a person looks for.
 func (s *Service) Resources() resource.Provider { return provider{table: s.table} }
 
 // DestinationResources returns the resource.Provider of destinations. A destination
@@ -134,7 +118,7 @@ func (p provider) Retrieve(
 		return nil, err
 	}
 	return lo.MapErr(rules, func(r Rule, _ int) (resource.Resource, error) {
-		name, err := targetName(ctx, snap, r.Target)
+		name, err := nameOf(ctx, snap, r)
 		if err != nil {
 			return resource.Resource{}, err
 		}
@@ -194,16 +178,28 @@ func keysOf(
 	})
 }
 
+// nameOf returns the name of r, as seen by snap.
+func nameOf(ctx context.Context, snap gorp.Snapshot, r Rule) (string, error) {
+	if r.Everything {
+		return "Whole Core", nil
+	}
+	if len(r.Targets) == 0 {
+		return "Nothing", nil
+	}
+	name, err := targetName(ctx, snap, r.Targets[0])
+	if err != nil || len(r.Targets) == 1 {
+		return name, err
+	}
+	return fmt.Sprintf("%s and %d more", name, len(r.Targets)-1), nil
+}
+
 // targetName returns the name of the record that target identifies, as seen by snap.
-// The store keeps the target of every rule, so a missing one is an error.
+// The store takes a deleted target out of every rule, so a missing one is an error.
 func targetName(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	target *resource.ID,
+	target resource.ID,
 ) (string, error) {
-	if target == nil {
-		return "Whole Core", nil
-	}
 	if target.Type == resource.TypeChannel {
 		key, err := channel.ParseKey(target.Key)
 		if err != nil {
@@ -212,7 +208,7 @@ func targetName(
 		ch, err := retrieve[channel.Key, channel.Channel](ctx, snap, key)
 		return ch.Name, err
 	}
-	key, err := resource.ParseUUIDKey(*target)
+	key, err := resource.ParseUUIDKey(target)
 	if err != nil {
 		return "", err
 	}

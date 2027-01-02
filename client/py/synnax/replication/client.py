@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from types import EllipsisType
 from typing import overload
 from uuid import UUID
 
@@ -16,8 +15,18 @@ from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import channel, link
-from synnax.replication.rules import RuleClient, Target, check_target, make_rule
-from synnax.replication.types_gen import Applied, Destination, Preview, Rule, Samples
+from synnax.replication import policy as policy_
+from synnax.replication.rules import RuleClient, Target, make_rule
+from synnax.replication.types_gen import (
+    Applied,
+    Destination,
+    PolicyKey,
+    Preview,
+    ProjectPair,
+    ProjectPreview,
+    Rule,
+    Samples,
+)
 from synnax.util import key_of
 from x.lists import normalize
 from x.telem import TimeRange
@@ -25,6 +34,15 @@ from x.telem import TimeRange
 
 class _PreviewRequest(BaseModel):
     rule: Rule
+
+
+class _PreviewProjectsRequest(BaseModel):
+    rule: Rule
+    projects: list[ProjectPair] | None
+
+
+class _PreviewProjectsResponse(BaseModel):
+    projects: list[ProjectPreview] = Field(default_factory=list)
 
 
 class _AppliedRequest(BaseModel):
@@ -62,18 +80,23 @@ class _StopReadBackRequest(BaseModel):
 
 
 class Client:
-    """Client for telling a Core what to copy to the Cores that its links lead to.
+    """Client for keeping copies of the channels of linked Cores.
 
-    The Core that sends the samples holds the rules. For the rules of a Core that sends
-    to this one, use the client that ``client.links.open`` returns.
+    A policy on the Core that gets the copies says what it keeps of each linked Core. It
+    makes one rule on each Core that sends, and those rules decide what is copied. For
+    the rules of a Core that sends to this one, use the client that
+    ``client.links.open`` returns.
     """
 
     _client: UnaryClient
+    policies: policy_.Client
+    """The client of the policies that say what this Core keeps of the linked Cores."""
     rules: RuleClient
     """The client of the rules that say which channels go to which Core."""
 
     def __init__(self, client: UnaryClient) -> None:
         self._client = client
+        self.policies = policy_.Client(client)
         self.rules = RuleClient(client)
 
     @overload
@@ -84,9 +107,11 @@ class Client:
         self,
         *,
         to: link.Link | link.Key,
-        target: Target | None,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
+        policy: PolicyKey | None = None,
     ) -> Preview: ...
 
     def preview(
@@ -94,34 +119,91 @@ class Client:
         rule: Rule | None = None,
         *,
         to: link.Link | link.Key | None = None,
-        target: Target | EllipsisType | None = ...,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
+        policy: PolicyKey | None = None,
     ) -> Preview:
         """Returns what a rule would copy, and what it would change. It saves and copies
-        nothing. Takes the same arguments as ``rules.create``, for one rule.
+        nothing.
 
-        :param rule: The rule to preview, saved or not. It takes the place of the rule
-            that its link has for its target, if any. When omitted, a rule is made from
-            the keyword arguments.
+        :param rule: The rule to preview. It takes the place of the saved rule of its
+            policy, if any. When omitted, a rule is made from the keyword arguments.
         :param to: The link to the Core that gets the copies when ``rule`` is omitted.
-        :param target: The project, channel folder, or channel whose samples the rule
-            copies when ``rule`` is omitted. None is the whole Core.
-        :param except_: The projects, channel folders, and channels inside the target
+        :param targets: The projects, channel folders, and channels whose samples the
+            rule copies when ``rule`` is omitted.
+        :param everything: True to copy every channel that no nearer rule covers when
+            ``rule`` is omitted.
+        :param except_: The projects, channel folders, and channels inside the targets
             that the rule leaves out when ``rule`` is omitted.
         :param samples: In what detail the samples are copied when ``rule`` is omitted.
             None copies every sample.
-        :raises ValidationError: If the rule does not set its target or is not valid, or
-            if its link or its target does not exist. A save fails with the same error.
+        :param policy: The policy whose saved rule this one replaces when ``rule`` is
+            omitted. None is a new policy.
+        :raises ValidationError: If the rule is not valid, or if its link or one of its
+            targets does not exist. A save fails with the same error.
         :raises AccessDeniedError: If the caller may not read the link, or the samples
             that the rule copies.
         """
         if rule is None:
-            rule = make_rule(to, target, except_, samples)
-        check_target(rule)
+            rule = make_rule(to, targets, everything, except_, samples, policy)
         return self._client.send(
             "/link/replication/rule/preview", _PreviewRequest(rule=rule), Preview
         )
+
+    @overload
+    def preview_projects(
+        self, rule: Rule, *, projects: list[ProjectPair] | None = None
+    ) -> list[ProjectPreview]: ...
+
+    @overload
+    def preview_projects(
+        self,
+        *,
+        to: link.Link | link.Key,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
+        except_: list[Target] | None = None,
+        samples: Samples | None = None,
+        policy: PolicyKey | None = None,
+        projects: list[ProjectPair] | None = None,
+    ) -> list[ProjectPreview]: ...
+
+    def preview_projects(
+        self,
+        rule: Rule | None = None,
+        *,
+        to: link.Link | link.Key | None = None,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
+        except_: list[Target] | None = None,
+        samples: Samples | None = None,
+        policy: PolicyKey | None = None,
+        projects: list[ProjectPair] | None = None,
+    ) -> list[ProjectPreview]:
+        """Returns where on the other Core the copies of a rule would go: one entry for
+        each project of this Core with a channel that the rule copies, and how many
+        paths there are taken. It asks the other Core. It saves and copies nothing.
+
+        The rule is given as for :meth:`preview`.
+
+        :param projects: Takes the place of the projects picked for the link. None
+            keeps the picked ones.
+        :returns: The entry of the Global tier first, and then the others by name.
+        :raises ValidationError: If the rule is not valid, if two entries of
+            ``projects`` hold the same project, or if the link leads back to this Core.
+        :raises LinkDown: If the link is down.
+        :raises AccessDeniedError: If the caller may not read the link, or the samples
+            that the rule copies.
+        """
+        if rule is None:
+            rule = make_rule(to, targets, everything, except_, samples, policy)
+        return self._client.send(
+            "/link/replication/rule/preview_projects",
+            _PreviewProjectsRequest(rule=rule, projects=projects),
+            _PreviewProjectsResponse,
+        ).projects
 
     def applied(
         self,

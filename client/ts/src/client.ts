@@ -334,6 +334,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   // No search shows a destination, and its changes hold its link in place of a key.
   replication_destination: null,
+  replication_policy: changes(
+    replication.policy.ACTION_CHANNEL_NAME,
+    replication.policy.DELETE_CHANNEL_NAME,
+  ),
   replication_rule: changes(
     replication.ACTION_CHANNEL_NAME,
     replication.DELETE_CHANNEL_NAME,

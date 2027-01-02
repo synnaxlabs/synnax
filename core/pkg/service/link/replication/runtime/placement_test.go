@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // newProject creates a project with the given name on c.
@@ -129,6 +131,116 @@ var _ = Describe("Placement", func() {
 				)...)),
 			))
 	}
+
+	Describe("PreviewProjects", func() {
+		// preview returns what a rule for the whole Core does with each project.
+		preview := func(
+			ctx context.Context,
+			projects ...replication.ProjectPair,
+		) []replication.ProjectPreview {
+			GinkgoHelper()
+			return MustSucceed(
+				here.runtime.PreviewProjects(ctx, wholeCore(line).rules[0], projects),
+			)
+		}
+		// targetIs matches the preview of the project engine with the one channel p_01.
+		targetIs := func(
+			to replication.ProjectTargetVariant,
+			taken types.GomegaMatcher,
+		) types.GomegaMatcher {
+			return ConsistOf(SatisfyAll(
+				HaveField("Project", HaveValue(Equal(engine))),
+				HaveField("Name", "Engine 1.2"),
+				HaveField("Channels", BeEquivalentTo(1)),
+				HaveField("To.Variant", to),
+				taken,
+			))
+		}
+		free := SatisfyAll(HaveField("Taken", BeZero()), HaveField("First", BeNil()))
+
+		It("Should name a project that the copies make, and make nothing", func(
+			ctx SpecContext,
+		) {
+			Expect(preview(ctx)).To(targetIs(
+				replication.MadeProjectTarget{Name: "Engine 1.2"}, free,
+			))
+			var projects []project.Project
+			Expect(other.Project.NewRetrieve().Entries(&projects).
+				Exec(ctx, other.DB)).To(Succeed())
+			Expect(projects).ToNot(ContainElement(HaveField("Name", "Engine 1.2")))
+			Expect(here.copyOf(ctx, other, p01)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should name the project there with the same name", func(ctx SpecContext) {
+			there := newProject(ctx, other, "Engine 1.2")
+			Expect(preview(ctx)).To(targetIs(
+				replication.ExistingProjectTarget{Key: there, Name: "Engine 1.2"}, free,
+			))
+		})
+
+		It("Should count the channels whose path is taken", func(ctx SpecContext) {
+			there := newProject(ctx, other, "Engine 1.2")
+			in := newFolder(ctx, other, "Tanks", new(project.ResourceID(there)))
+			newChannel(ctx, other, channel.Channel{Name: "p_01", Group: &in})
+			Expect(preview(ctx)).To(targetIs(
+				replication.ExistingProjectTarget{Key: there, Name: "Engine 1.2"},
+				SatisfyAll(
+					HaveField("Taken", BeEquivalentTo(1)),
+					HaveField("First.Path", "Engine 1.2.Tanks.p_01"),
+					HaveField("First.Reason", ContainSubstring(
+						"A channel of Core B has this path.",
+					)),
+				),
+			))
+		})
+
+		It("Should use picks that are not saved", func(ctx SpecContext) {
+			there := newProject(ctx, other, "Hall")
+			Expect(preview(
+				ctx, replication.ProjectPair{Project: &engine, There: there},
+			)).To(targetIs(
+				replication.ExistingProjectTarget{Key: there, Name: "Hall"}, free,
+			))
+			Expect(MustSucceed(here.Replication.Destination(
+				ctx, here.DB, line,
+			)).Projects).To(BeEmpty())
+		})
+
+		It("Should say that a picked project is gone", func(ctx SpecContext) {
+			Expect(preview(
+				ctx, replication.ProjectPair{Project: &engine, There: uuid.New()},
+			)).To(targetIs(
+				replication.GoneProjectTarget{},
+				HaveField("Taken", BeEquivalentTo(1)),
+			))
+		})
+
+		It("Should put the Global tier first", func(ctx SpecContext) {
+			here.channels(ctx, nil, "ambient")
+			Expect(preview(ctx)).To(HaveExactElements(
+				SatisfyAll(
+					HaveField("Project", BeNil()),
+					HaveField("Name", "Global"),
+					HaveField("To.Variant", replication.GlobalProjectTarget{}),
+				),
+				HaveField("Name", "Engine 1.2"),
+			))
+		})
+
+		It("Should refuse a project that is picked twice", func(ctx SpecContext) {
+			pair := replication.ProjectPair{Project: &engine, There: uuid.New()}
+			Expect(here.runtime.PreviewProjects(
+				ctx, wholeCore(line).rules[0], []replication.ProjectPair{pair, pair},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
+			Expect(here.runtime.PreviewProjects(
+				ctx, wholeCore(uuid.New()).rules[0], nil,
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
 
 	It("Should copy samples to the paths that the channels have here", func(
 		ctx SpecContext,

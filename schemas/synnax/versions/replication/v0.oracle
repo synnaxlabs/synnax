@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,10 @@ import "schemas/x/versions/telem/v0"
 
 Key = uuid {
     @doc value "is the key of a replication rule."
+}
+
+PolicyKey = uuid {
+    @doc value "is the key of a policy on the Core that gets the copies."
 }
 
 Samples union on type {
@@ -46,28 +50,42 @@ Samples union on type {
 }
 
 Rule struct {
-    key     Key = create {
+    key        Key = create {
         @doc value "is the key of the rule."
         @key
     }
-    link    link.Key      {
+    link       link.Key      {
         @doc value "is the key of the link to the Core that gets the copies."
     }
-    target  resource.ID?  {
+    policy     PolicyKey     {
+        @doc value         """
+            is the key of the policy on the other Core that this rule follows. That Core
+            alone creates and changes the rule.
+        """
+        @validate required
+    }
+    everything bool = false {
         @doc value """
-            is the project, channel folder, or channel whose samples go to the other
-            Core. Absent for the whole Core. The rule of a link nearest to a channel
-            applies to it: its own, then that of its folder, of each folder above, of
-            its project, and of the Core. A link has at most one rule for each target.
+            is true when the rule copies every channel of this Core that no nearer rule
+            of the link covers. A link has at most one such rule.
         """
     }
-    except  resource.ID[] {
+    targets    resource.ID[] {
         @doc value """
-            are the projects, channel folders, and channels inside the target that do
-            not go to the other Core. A nearer rule inside one of them still applies.
+            are the projects, channel folders, and channels whose samples go to the
+            other Core. The entry of a link nearest to a channel applies to it: its own,
+            then that of its folder, of each folder above, of its project, and of
+            everything. At most one rule of a link holds a target. A deleted target
+            leaves the list, and a rule with no target left copies nothing.
         """
     }
-    samples Samples = all {
+    except     resource.ID[] {
+        @doc value """
+            are the projects, channel folders, and channels inside the targets that do
+            not go to the other Core. A nearer target inside one of them still applies.
+        """
+    }
+    samples    Samples = all {
         @doc value "is in what detail the samples go to the other Core."
     }
 
@@ -128,6 +146,28 @@ Destination struct {
         with the link.
     """
     @go entry   "replication_destination"
+    @go marshal
+    @go migrate
+}
+
+Taken struct {
+    policy PolicyKey       {
+        @doc value "is the key of the policy."
+        @key
+    }
+    link   link.Key        {
+        @doc value "is the key of the link to the Core that holds the policy."
+    }
+    saved  telem.TimeStamp {
+        @doc value "is when that Core saved the policy, or deleted it."
+    }
+
+    @doc value  """
+        is the newest order of a policy that this Core did. It stays when a person
+        deletes the rule here, so the rule comes back only when the policy is saved
+        again.
+    """
+    @go entry   "replication_taken"
     @go marshal
     @go migrate
 }

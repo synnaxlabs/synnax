@@ -7,24 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, type CrudeTimeRange, TimeRange } from "@synnaxlabs/x";
+import { array, type CrudeTimeRange, TimeRange, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
 import { link } from "@/link";
-import {
-  type CreateInput,
-  parseInput,
-  RuleClient,
-  type RuleClientConfig,
-} from "@/replication/rules";
+import { policy } from "@/replication/policy";
+import { RuleClient, type RuleClientConfig } from "@/replication/rules";
 import {
   type Applied,
   appliedZ,
   type Destination,
   destinationZ,
+  type PolicyKey,
   type Preview,
   previewZ,
+  type ProjectPair,
+  projectPairZ,
+  type ProjectPreview,
+  projectPreviewZ,
   type Rule,
   ruleZ,
 } from "@/replication/types.gen";
@@ -32,6 +33,11 @@ import {
 const appliedReqZ = z.object({ keys: channel.keyZ.array() });
 const appliedResZ = z.object({ applied: appliedZ.array() });
 const previewReqZ = z.object({ rule: ruleZ });
+const previewProjectsReqZ = z.object({
+  rule: ruleZ,
+  projects: projectPairZ.array().optional(),
+});
+const previewProjectsResZ = z.object({ projects: projectPreviewZ.array() });
 const retrieveDestinationsReqZ = z.object({
   links: link.keyZ.array().optional(),
   cluster: z.uuid().optional(),
@@ -46,6 +52,15 @@ const readBackReqZ = z.object({
 const stopReadBackReqZ = z.object({ link: link.keyZ });
 const emptyResZ = z.object({});
 
+/** What a rule would copy. It needs `everything`, or at least one of `targets`. */
+export interface PreviewInput extends Omit<z.input<typeof ruleZ>, "policy"> {
+  /** The policy whose saved rule this one replaces. Absent for a new policy. */
+  policy?: PolicyKey;
+}
+
+const parseRule = ({ policy = uuid.create(), ...rule }: PreviewInput): Rule =>
+  zod.parse(ruleZ, { ...rule, policy }, { label: "replication rule" });
+
 /** Selects the links whose destinations to read. */
 export type RetrieveDestinationsParams = z.input<typeof retrieveDestinationsReqZ>;
 
@@ -56,41 +71,68 @@ export type SetDestinationInput = z.input<typeof destinationZ>;
 export interface ClientConfig extends RuleClientConfig {}
 
 /**
- * Tells a Core what to copy to the Cores that its links lead to. Reach it through
- * `client.replication`.
+ * Keeps copies of the channels of linked Cores. Reach it through `client.replication`.
  *
- * The Core that sends the samples holds the rules. For the rules of a Core that sends
- * to this one, use the client that `client.links.open` returns.
+ * A policy on the Core that gets the copies says what it keeps of each linked Core. It
+ * makes one rule on each Core that sends, and those rules decide what is copied. For
+ * the rules of a Core that sends to this one, use the client that `client.links.open`
+ * returns.
  */
 export class Client {
+  /** The client of the policies that say what this Core keeps of the linked Cores. */
+  readonly policies: policy.Client;
   /** The client of the rules that say which channels go to which Core. */
   readonly rules: RuleClient;
   private readonly cfg: ClientConfig;
 
   constructor(cfg: ClientConfig) {
     this.cfg = cfg;
+    this.policies = new policy.Client(cfg);
     this.rules = new RuleClient(cfg);
   }
 
   /**
-   * Returns what a rule would copy, and what it would change. The rule is a new or a
-   * saved one. It takes the place of the rule that its link has for its target, if any.
-   * Saves and copies nothing.
-   * @throws {ValidationError} if a rule without a key has no target.
-   * @throws {PathError} if the rule is not valid, or if its link or its target does not
-   * exist. A save fails with the same error.
+   * Returns what a rule would copy, and what it would change. The rule takes the place
+   * of the saved rule of its policy. Saves and copies nothing.
+   * @throws {PathError} if the rule is not valid, or if its link or one of its targets
+   * does not exist. A save fails with the same error.
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
-  async preview(rule: CreateInput | Rule): Promise<Preview> {
-    // A saved rule has a key, and no target when it covers the whole Core.
-    const input = rule.key == null ? rule : { ...rule, target: rule.target ?? null };
+  async preview(rule: PreviewInput): Promise<Preview> {
     return await this.cfg.unary.send(
       "/link/replication/rule/preview",
-      { rule: parseInput(input) },
+      { rule: parseRule(rule) },
       previewReqZ,
       previewZ,
     );
+  }
+
+  /**
+   * Returns where on the other Core the copies of a rule would go: one entry for each
+   * project of this Core with a channel that the rule copies, and how many paths there
+   * are taken. It asks the other Core. Saves and copies nothing.
+   * @param rule - The rule, as for {@link preview}.
+   * @param projects - Takes the place of the projects picked for the link. Absent for
+   * the picked ones.
+   * @throws {PathError} if the rule is not valid, or if two entries of projects hold
+   * the same project.
+   * @throws {LinkDownError} if the link is down.
+   * @throws {ValidationError} if the link leads back to this Core.
+   * @throws {AccessDeniedError} if the caller may not read the link, or the samples
+   * that the rule copies.
+   */
+  async previewProjects(
+    rule: PreviewInput,
+    projects?: ProjectPair[],
+  ): Promise<ProjectPreview[]> {
+    const res = await this.cfg.unary.send(
+      "/link/replication/rule/preview_projects",
+      { rule: parseRule(rule), projects },
+      previewProjectsReqZ,
+      previewProjectsResZ,
+    );
+    return res.projects;
   }
 
   /**

@@ -23,6 +23,8 @@ from x.filter import shorthand
 
 Key: TypeAlias = UUID
 
+PolicyKey: TypeAlias = UUID
+
 
 class ProjectPair(BaseModel):
     """Is the project on another Core that gets the copies of the channels of a project
@@ -35,6 +37,18 @@ class ProjectPair(BaseModel):
 
     project: project_.Key | None = None
     there: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
+
+
+class TakenPath(BaseModel):
+    """Is a path on the other Core that a copy needs and cannot have.
+
+    Attributes:
+        path: Is the path on the other Core. The name of its project comes first.
+        reason: Says what has the path, and what a person can do.
+    """
+
+    path: str
+    reason: str
 
 
 class AllSamples(BaseModel):
@@ -58,6 +72,85 @@ Samples = Annotated[
 ]
 
 
+class FollowsResult(BaseModel):
+    """Is an order that this Core does."""
+
+    type: Literal["follows"] = "follows"
+    missing: list[resource.ID] = Field(default_factory=list)
+
+
+class StoppedResult(BaseModel):
+    """Is a policy with no rule on this Core: the order takes it away, or a person
+    deleted it here since the policy was saved.
+    """
+
+    type: Literal["stopped"] = "stopped"
+
+
+class NewerResult(BaseModel):
+    """Is an order older than the one that this Core did."""
+
+    type: Literal["newer"] = "newer"
+
+
+class UnlistedResult(BaseModel):
+    """Is a policy that has a rule on this Core and that the other Core did not name, as
+    after a restore of an older backup there. The rule stays.
+    """
+
+    type: Literal["unlisted"] = "unlisted"
+
+
+class RefusedResult(BaseModel):
+    """Is an order that changed nothing."""
+
+    type: Literal["refused"] = "refused"
+    reason: str
+
+
+# Is what a Core did with an order.
+Result = Annotated[
+    FollowsResult | StoppedResult | NewerResult | UnlistedResult | RefusedResult,
+    Field(discriminator="type"),
+]
+
+
+class GlobalProjectTarget(BaseModel):
+    """Is the Global tier."""
+
+    type: Literal["global"] = "global"
+
+
+class MadeProjectTarget(BaseModel):
+    """Is a project that the copies create."""
+
+    type: Literal["made"] = "made"
+    name: str
+
+
+class ExistingProjectTarget(BaseModel):
+    """Is a project that the other Core has."""
+
+    type: Literal["existing"] = "existing"
+    key: UUID
+    name: str
+
+
+class GoneProjectTarget(BaseModel):
+    """Is a project that the other Core does not have any more, or that the user of the
+    link cannot see. Nothing is copied until a person picks another one.
+    """
+
+    type: Literal["gone"] = "gone"
+
+
+# Is where on the other Core the copies of the channels of a project go.
+ProjectTarget = Annotated[
+    GlobalProjectTarget | MadeProjectTarget | ExistingProjectTarget | GoneProjectTarget,
+    Field(discriminator="type"),
+]
+
+
 class Where(BaseModel):
     """Is a filter that selects replication rules.
 
@@ -68,8 +161,7 @@ class Where(BaseModel):
         key: Selects by key.
         links: Matches the rules of the given links.
         targets: Matches the rules of the given projects, folders, and channels.
-        has_target: Matches the rules that have a target, or those of the whole Core
-            when false.
+        everything: Selects by everything.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -80,7 +172,7 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     links: list[link_.Key] | None = None
     targets: list[resource.ID] | None = None
-    has_target: bool | None = None
+    everything: filter.Bool | None = None
 
     @field_validator("links", "targets", mode="before")
     @classmethod
@@ -99,7 +191,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "links": link_.Key | list[link_.Key],
         "targets": resource.ID | list[resource.ID],
-        "has_target": bool,
+        "everything": filter.BoolInput,
     },
     total=False,
 )
@@ -189,12 +281,18 @@ class Rule(BaseModel):
     Attributes:
         key: Is the key of the rule.
         link: Is the key of the link to the Core that gets the copies.
-        target: Is the project, channel folder, or channel whose samples go to the other
-            Core. Absent for the whole Core. The rule of a link nearest to a channel
-            applies to it: its own, then that of its folder, of each folder above, of
-            its project, and of the Core. A link has at most one rule for each target.
-        except_: Are the projects, channel folders, and channels inside the target that
-            do not go to the other Core. A nearer rule inside one of them still applies.
+        policy: Is the key of the policy on the other Core that this rule follows. That
+            Core alone creates and changes the rule.
+        everything: Is true when the rule copies every channel of this Core that no
+            nearer rule of the link covers. A link has at most one such rule.
+        targets: Are the projects, channel folders, and channels whose samples go to the
+            other Core. The entry of a link nearest to a channel applies to it: its own,
+            then that of its folder, of each folder above, of its project, and of
+            everything. At most one rule of a link holds a target. A deleted target
+            leaves the list, and a rule with no target left copies nothing.
+        except_: Are the projects, channel folders, and channels inside the targets that
+            do not go to the other Core. A nearer target inside one of them still
+            applies.
         samples: Is in what detail the samples go to the other Core.
     """
 
@@ -202,13 +300,33 @@ class Rule(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     link: link_.Key
-    target: resource.ID | None = None
+    policy: Annotated[PolicyKey, AfterValidator(validate.non_nil_uuid)]
+    everything: bool = False
+    targets: list[resource.ID] = Field(default_factory=list)
     except_: list[resource.ID] = Field(default_factory=list, alias="except")
     samples: Samples = Field(default_factory=lambda: AllSamples(type="all"))
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class OrderRule(BaseModel):
+    """Is the part of a rule that a policy sets.
+
+    Attributes:
+        everything: Is true to copy every channel that no nearer rule covers.
+        targets: Are the projects, channel folders, and channels to copy.
+        except_: Are the parts of the targets to leave out.
+        samples: Is in what detail the samples are copied.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    everything: bool = False
+    targets: list[resource.ID] = Field(default_factory=list)
+    except_: list[resource.ID] = Field(default_factory=list, alias="except")
+    samples: Samples = Field(default_factory=lambda: AllSamples(type="all"))
 
 
 class Change(BaseModel):
@@ -226,6 +344,39 @@ class Change(BaseModel):
     channels: int = Field(ge=0, le=4294967295)
     rule: Key | None = None
     samples: Samples | None = None
+
+
+class Answer(BaseModel):
+    """Is what a Core says of one policy.
+
+    Attributes:
+        policy: Is the key of the policy.
+        result: Is what the Core did with the order.
+    """
+
+    policy: PolicyKey
+    result: Result
+
+
+class ProjectPreview(BaseModel):
+    """Is what a rule does on the other Core with the channels of one project of this
+    Core.
+
+    Attributes:
+        project: Is the project on this Core. Absent for the Global tier.
+        name: Is the name of the project on this Core.
+        channels: Is how many channels of the project the rule copies.
+        to: Is where the copies go.
+        taken: Is how many of the channels cannot have their path there.
+        first: Is the first path that is taken. Absent when each one is free.
+    """
+
+    project: project_.Key | None = None
+    name: str
+    channels: int = Field(ge=0, le=4294967295)
+    to: ProjectTarget
+    taken: int = Field(ge=0, le=4294967295)
+    first: TakenPath | None = None
 
 
 class RetrieveRequest(BaseModel):
@@ -271,6 +422,20 @@ class RetrieveResponse(BaseModel):
     seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
+class Order(BaseModel):
+    """Is what a policy of another Core asks of this one.
+
+    Attributes:
+        policy: Is the key of the policy.
+        saved: Is when the other Core saved the policy, or deleted it.
+        rule: Is what to copy. Absent to take the rule of the policy away.
+    """
+
+    policy: PolicyKey
+    saved: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    rule: OrderRule | None = None
+
+
 class Preview(BaseModel):
     """Is what a replication rule changes.
 
@@ -279,9 +444,11 @@ class Preview(BaseModel):
             they are copied now.
         stopped: Is how many channels are copied now and no more with the rule. Their
             samples on the other Core stay.
-        nearer: Are the rules inside the target that keep their own answer.
+        nearer: Are the rules inside the targets that keep their own answer.
         size: Is the disk space on this Core of the stored samples that the rule copies.
             Fewer cross when the rule reduces them.
+        last_hour: Is the disk space on this Core of the samples of the last hour that
+            the rule copies, before any reduction.
         oldest: Is the time of the oldest stored sample of the channels. Absent when
             they have none.
     """
@@ -290,6 +457,7 @@ class Preview(BaseModel):
     stopped: int = Field(ge=0, le=4294967295)
     nearer: list[Key] = Field(default_factory=list)
     size: telem.Size = Field(ge=-9223372036854775808, le=9223372036854775807)
+    last_hour: telem.Size = Field(ge=-9223372036854775808, le=9223372036854775807)
     oldest: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )

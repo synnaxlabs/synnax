@@ -53,6 +53,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
+	replicationpolicy "github.com/synnaxlabs/synnax/pkg/api/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/api/metrics"
@@ -85,6 +86,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svcreplicationpolicy "github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
@@ -1126,9 +1128,25 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/backup/delete",
 		),
-		ReplicationRuleCreate: unary[replication.CreateRequest, replication.CreateResponse](
+		ReplicationTake: unary[svcreplicationpolicy.TakeRequest, svcreplicationpolicy.TakeResponse](
 			router,
-			"/api/v1/link/replication/rule/create",
+			"/api/v1/link/replication/take",
+		),
+		ReplicationPolicyCreate: unary[replicationpolicy.CreateRequest, replicationpolicy.CreateResponse](
+			router,
+			"/api/v1/link/replication/policy/create",
+		),
+		ReplicationPolicyRetrieve: unary[replicationpolicy.RetrieveRequest, replicationpolicy.RetrieveResponse](
+			router,
+			"/api/v1/link/replication/policy/retrieve",
+		),
+		ReplicationPolicyDelete: unary[replicationpolicy.DeleteRequest, struct{}](
+			router,
+			"/api/v1/link/replication/policy/delete",
+		),
+		ReplicationPolicyDispatch: unary[replicationpolicy.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathReplicationPolicyDispatch,
 		),
 		ReplicationRuleRetrieve: unary[replication.RetrieveRequest, replication.RetrieveResponse](
 			router,
@@ -1138,13 +1156,13 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/replication/rule/delete",
 		),
-		ReplicationRuleDispatch: unary[replication.DispatchRequest, struct{}](
-			router,
-			"/api/v1"+api.PathReplicationRuleDispatch,
-		),
 		ReplicationRulePreview: unary[replication.PreviewRequest, replication.PreviewResponse](
 			router,
 			"/api/v1/link/replication/rule/preview",
+		),
+		ReplicationRulePreviewProjects: unary[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse](
+			router,
+			"/api/v1/link/replication/rule/preview_projects",
 		),
 		ReplicationRuleApplied: unary[replication.AppliedRequest, replication.AppliedResponse](
 			router,
