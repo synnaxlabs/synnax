@@ -16,8 +16,7 @@ and does not run by itself.
 ## Create a module
 
 1. In the Arcs toolbar, click **Create Arc automation** (<Icon.Add />).
-2. Type a name, and select the **Module** type. The name can contain only letters,
-   digits, and underscores.
+2. Type a name, and select the **Module** type.
 3. Click **Create**.
 
 <Divider.Divider x />
@@ -27,7 +26,7 @@ and does not run by itself.
 Put `export` before a top-level function, sequence, stage, or `:=` variable. Importers
 see only exported code.
 
-```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt" bodies="psi_to_kpa, press, fill, hold, vent"
+```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt" bodies="psi_to_kpa, press, fill, hold, vent" module="lib.tank"
 export func psi_to_kpa() {v f64} f64 {
     return v * 6.895
 }
@@ -52,15 +51,18 @@ export stage vent() {
 
 ## Import a module
 
-The import path is the folder names and the module name, joined by `.`. This automation
-imports the module `tank` from the folder `lib`:
+Each module and folder has a handle, which the Core makes from the name that you create
+it with. A handle holds only letters, digits, and underscores. A module that you create
+as "Tank 1" has the handle `Tank_1`. The import path is the handles of the folders and
+the module, joined by `.`. This automation imports the module `tank` from the folder
+`lib`:
 
 ```arc channels="tank_pt, tank_pt_kpa, start_cmd, abort_cmd"
 import lib.tank
 
 tank_pt -> tank.psi_to_kpa() -> tank_pt_kpa
-start_cmd == 1 => tank.press
-abort_cmd == 1 => tank.vent
+start_cmd == 1 => tank.press()
+abort_cmd == 1 => tank.vent()
 ```
 
 An import can also use
@@ -74,19 +76,23 @@ The controls bar shows "Compiled" or "Failed to compile" with the error.
 
 A running automation keeps the module code that it started with until you redeploy it.
 
-If you rename, move, or delete a module, each import of the old path fails with
-`import failed: unknown module "lib.tank"`.
+If you move or delete a module, or change its handle, each import of the old path fails
+with `import failed: unknown module "lib.tank"`. A new name keeps the handle, so imports
+still work.
+
+The editor shows the handles when it completes an import path. To change the handle of a
+module or a folder, right-click it and select **Change handle**.
 
 <Divider.Divider x />
 
 ## Rules
 
-| Rule                                                                                     | Error                                                                |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| A module cannot have an `authority` declaration.                                         | `a module cannot have an authority block`                            |
-| A module cannot have a top-level flow.                                                   | `a module cannot have a top-level flow`                              |
-| Only a module can use `export`.                                                          | `export is only valid in a module`                                   |
-| An importer can use only exported code.                                                  | `not exported: 'scale' in module "lib.tank"`                         |
-| You cannot import an automation.                                                         | `import failed: "fill" is an automation and cannot be imported`      |
-| A module cannot import itself, directly or through other modules.                        | `import failed: import cycle: a -> b -> c -> a`                      |
-| A module, automation, or folder directly under Arcs cannot have a standard library name. | `"time" is a standard module name and cannot go directly under Arcs` |
+| Rule                                                                                                     | Error                                                                |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A module cannot have an `authority` declaration.                                                         | `a module cannot have an authority block`                            |
+| A module cannot have a top-level flow.                                                                   | `a module cannot have a top-level flow`                              |
+| Only a module can use `export`.                                                                          | `export is only valid in a module`                                   |
+| An importer can use only exported code.                                                                  | `not exported: 'scale' in module "lib.tank"`                         |
+| You cannot import an automation.                                                                         | `import failed: "fill" is an automation and cannot be imported`      |
+| A module cannot import itself, directly or through other modules.                                        | `import failed: import cycle: a -> b -> c -> a`                      |
+| A module, automation, or folder directly under Arcs cannot have the handle of a standard library module. | `"time" is a standard module name and cannot go directly under Arcs` |

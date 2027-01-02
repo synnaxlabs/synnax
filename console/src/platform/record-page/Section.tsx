@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,8 @@ export interface SectionProps extends Omit<
 > {
   title: string;
   icon: Icon.ReactElement;
+  /** A fact about the section, beside its title. */
+  detail?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }
@@ -34,6 +36,7 @@ export interface SectionProps extends Omit<
 export const Section = ({
   title,
   icon,
+  detail,
   actions,
   children,
   className,
@@ -66,6 +69,7 @@ export const Section = ({
           <Text.Text el="span" weight={500} color={10}>
             {title}
           </Text.Text>
+          {detail}
         </Button.Button>
         {actions != null && (
           <Flex.Box x align="center" gap="small" onClickCapture={() => setOpen(true)}>
@@ -78,23 +82,31 @@ export const Section = ({
   );
 };
 
-export interface AddButtonProps {
+export interface ActionButtonProps extends Pick<Button.ButtonProps, "tooltipLocation"> {
+  /** Names the action, since the button shows only its icon. */
   tooltip: string;
   onClick: () => void;
+  children: ReactNode;
 }
 
-export const AddButton = ({ tooltip, onClick }: AddButtonProps): ReactElement => (
+/** An action in the header of a section. */
+export const ActionButton = ({ tooltip, ...rest }: ActionButtonProps): ReactElement => (
   <Button.Button
     variant="text"
     size="small"
     textColor={9}
     tooltip={tooltip}
-    tooltipLocation="left"
     aria-label={tooltip}
-    onClick={onClick}
-  >
+    {...rest}
+  />
+);
+
+export type AddButtonProps = Pick<ActionButtonProps, "tooltip" | "onClick">;
+
+export const AddButton = (props: AddButtonProps): ReactElement => (
+  <ActionButton tooltipLocation="left" {...props}>
     <Icon.Add />
-  </Button.Button>
+  </ActionButton>
 );
 
 export interface AddLineProps extends Omit<
@@ -140,7 +152,7 @@ export interface FieldProps {
   children: ReactNode;
   /** Shows at the end of the field on hover and focus. */
   actions?: ReactNode;
-  /** Whether the field creates a record, so its errors show under its inputs. */
+  /** Whether the field holds an edit that is not saved, with text under its inputs. */
   draft?: boolean;
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import { capture } from "@/index";
 import { abortTest, openSample, symbol, watchTank } from "./common/sample";
 
 export const desktop = true;
+export const live = true;
 
 /**
  * Docs `get-started/sample-project/abort`: click Start, then Abort before the hold

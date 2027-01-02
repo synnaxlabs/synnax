@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -149,6 +149,7 @@ describe("range/overview", () => {
       const rng = await createChild(parent);
       const { store } = await renderOverview(rng.key);
       await screen.findByRole("button", { name: parent.name });
+      await screen.findByRole("button", { name: top.name });
       const crumbs = screen
         .getAllByRole("button")
         .filter((el) => [top.name, parent.name].includes(el.textContent ?? ""));
@@ -188,6 +189,36 @@ describe("range/overview", () => {
       const dialog = await findDownloadDialog();
       await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
       expect(screen.queryByRole("menuitem")).toBeNull();
+    });
+
+    it.each(["the button", "a right click"])(
+      "should select the name for Rename from %s",
+      async (from) => {
+        const rng = await createTestRange(client);
+        await renderOverview(rng.key);
+        if (from === "the button")
+          fireEvent.click(await screen.findByRole("button", { name: "More" }));
+        else
+          fireEvent.contextMenu(
+            await screen.findByRole("button", { name: "Metadata" }),
+          );
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+        await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+        const input = screen.getByDisplayValue<HTMLInputElement>(rng.name);
+        expect(input).toHaveFocus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(rng.name.length);
+      },
+    );
+
+    it("should rename a parent through a dialog", async () => {
+      const top = await createTestRange(client);
+      const rng = await createChild(top);
+      await renderOverview(rng.key);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: top.name }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      expect(await screen.findByDisplayValue(top.name)).toHaveFocus();
+      screen.getByRole("button", { name: "Save" });
     });
 
     it("should copy a link to the range from the submenu of its button", async () => {
@@ -285,7 +316,8 @@ describe("range/overview", () => {
       const rng = await createChild(top);
       await renderOverview(rng.key);
       const caret = await screen.findByRole("button", { name: "Set parent" });
-      const crumb = screen.getByRole("button", { name: top.name });
+      // The name comes with a later read and moves the caret.
+      const crumb = await screen.findByRole("button", { name: top.name });
       const opacity = (): string => getComputedStyle(caret).opacity;
       const hidden = caret.getBoundingClientRect();
       const name = crumb.getBoundingClientRect();

@@ -22,6 +22,7 @@ cc_library(
         "//core/pkg/service/color:color_grpc",
         "//x/cpp/color",
         "//x/cpp/errors",
+        "//x/cpp/handle",
         "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/uuid",

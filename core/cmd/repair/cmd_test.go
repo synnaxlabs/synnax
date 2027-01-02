@@ -454,7 +454,9 @@ var _ = Describe("Repair", func() {
 		// part of the time-series storage of dir.
 		writeParts := func(ctx SpecContext) {
 			GinkgoHelper()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			cfg := PointerLog(dir)
 			cfg.Clock, cfg.PartSize = clock, telem.Byte
 			l := MustSucceed(storage.OpenLayer(ctx, cfg))

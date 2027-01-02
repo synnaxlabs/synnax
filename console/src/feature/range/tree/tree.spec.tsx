@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import { color, type label, type ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -101,14 +102,24 @@ const createRanges = async (): Promise<{
   return { label: key, ranges };
 };
 
-/** Shows the tree and waits for its items to settle, then resets the count. */
+/**
+ * Shows the tree and waits for its items to settle, then resets the count. The clock
+ * stays at now, because each item renders again when midnight passes.
+ */
 const renderTree = async (
   label: label.Key,
   ranges: ranger.Range[],
   layout: Layout = "tree",
+  now: TimeStamp = TimeStamp.now(),
 ): Promise<void> => {
+  const clock = () => now;
   const { wrapper } = await createConsoleWrapper({ client });
-  await renderSuspended(<Harness label={label} layout={layout} />, { wrapper });
+  await renderSuspended(
+    <ClockProvider value={clock}>
+      <Harness label={label} layout={layout} />
+    </ClockProvider>,
+    { wrapper },
+  );
   await waitFor(() =>
     ranges.forEach((r) => expect(countEditableText(List.itemNameID(r.key))).toBe(1)),
   );
@@ -137,7 +148,7 @@ describe("range tree", () => {
           }),
       ),
     );
-    await renderTree(key, ranges, "list");
+    await renderTree(key, ranges, "list", now);
     // A narrow list shows this form in place of the full start.
     const short = (name: string): string | null | undefined =>
       screen

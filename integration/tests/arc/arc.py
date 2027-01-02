@@ -126,16 +126,23 @@ class ArcCase(SimDaqCase, TestCase):
         trigger: str | None = None,
         performance: Performance | None = None,
         rack: sy.Rack | None = None,
+        units: list[sy.channel.UnitUse] | None = None,
     ) -> str:
         """Create an Arc, bind it to rack, and return its name. A rack of None binds it
-        to the selected rack.
+        to the selected rack. The Arc keeps the channels of units in those units.
 
         When ``start`` is True, a start command deploys it and this blocks until the
         runtime reports it running. A performance of None keeps the default level.
         """
         name = f"{name_prefix}_{random_name()}"
         self.log(f"Creating Arc: {name}")
-        arc = self.client.arcs.create(name=name, text=sy.Text(raw=source), mode="text")
+        arc = self.client.arcs.create(
+            sy.arc.Automation(
+                name=name,
+                source=sy.arc.TextSource(text=sy.Text(raw=source)),
+                units=units or [],
+            )
+        )
         task = self.client.arcs.update_task(
             arc.key, rack=(rack or self.rack).key, performance=performance
         )

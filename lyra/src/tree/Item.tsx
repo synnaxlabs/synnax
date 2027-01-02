@@ -44,7 +44,7 @@ export const Item = <K extends record.Key, E extends Button.ElementType = "div">
 }: ItemProps<K, E>) => {
   const { index } = rest;
   const { nodes, toggle } = useContext("Tree.Item");
-  const { expanded, depth, hasChildren } = nodes[index];
+  const { expanded, depth, hasChildren } = nodes.at(index)!;
   const itemStyle = {
     [OFFSET_VARIABLE]: `${depth * offsetMultiplier + 1.5}rem`,
     [STEP_VARIABLE]: `${offsetMultiplier}rem`,

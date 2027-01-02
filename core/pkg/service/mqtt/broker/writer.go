@@ -39,6 +39,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Broker]
 	named      group.NamedTable[Key, *Broker]
+	handled    group.HandledTable[Key, *Broker]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -53,6 +54,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a broker whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -110,6 +119,9 @@ func (w Writer) Create(ctx context.Context, b *Broker) error {
 	if err := w.checkGroup(ctx, *b); err != nil {
 		return err
 	}
+	if err := w.handled.Take(ctx, w.tx, b, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, b); err != nil {
 		return err
 	}
@@ -157,6 +169,9 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(b, &updated); err != nil {
+				return nil, err
+			}
 			if group.KeptOnMove(
 				b.Rack.ResourceID(),
 				updated.Rack.ResourceID(),
@@ -184,6 +199,29 @@ func (w Writer) update(
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
+	return nil
+}
+
+// replace stores b, read from a file, over the broker that id names, and fills b with
+// the stored broker. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, b *Broker) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Broker) (Broker, error) {
+		b.Handle = stored.Handle
+		return *b, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Broker](key)), b).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Broker: *b}))
 	return nil
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as BaseTree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { color, location, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   Fragment,
@@ -72,11 +72,6 @@ const startOf = (r: ranger.Range): TimeStamp => r.timeRange.makeValid().start;
 const endOf = (r: ranger.Range): TimeStamp => r.timeRange.makeValid().end;
 
 const stopPropagation = (e: MouseEvent) => e.stopPropagation();
-
-const CARD_LOCATION = {
-  targetCorner: location.TOP_RIGHT,
-  dialogCorner: location.TOP_LEFT,
-};
 
 const Parent = ({ parent }: { parent: ranger.Key }): ReactElement | null => {
   const range = Ranger.useResult({ key: parent }).data;
@@ -127,7 +122,7 @@ const Line = ({
   const [dragging, setDragging] = useState(false);
   const resolve = Color.useResolve();
   return (
-    <Tooltip.Dialog location={CARD_LOCATION} hide={dragging}>
+    <Tooltip.Dialog location={Toolbar.CARD_LOCATION} hide={dragging}>
       <Card.Card range={range} />
       <div
         {...drop}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, rack } from "@synnaxlabs/client";
+import { certificate, rack, resource } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -49,7 +49,7 @@ export const { use, useResult } = Flux.createRetrieve<
 // The form holds the fields of both sources, so a switch keeps what was entered.
 const createFieldsZ = z.object({
   key: certificate.keyZ.optional(),
-  name: z.string().trim().min(1, "Name is required"),
+  name: resource.nameZ,
   pem: z.string(),
   privateKeyPem: z.string(),
   path: z.string(),
@@ -102,8 +102,7 @@ export const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
 };
 
 const newOf = (values: z.infer<typeof createFormSchema>): certificate.New => {
-  const { source, pem, privateKeyPem, privateKeyFile, rack, picked } = values;
-  const name = values.name.trim();
+  const { name, source, pem, privateKeyPem, privateKeyFile, rack, picked } = values;
   if (source === "stored")
     return {
       name,

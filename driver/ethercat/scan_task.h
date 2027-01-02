@@ -38,18 +38,18 @@
 namespace driver::ethercat {
 
 /// @brief log prefix for scan task messages.
-const std::string SCAN_LOG_PREFIX = "[ethercat.scan_task] ";
+inline const std::string SCAN_LOG_PREFIX = "[ethercat.scan_task] ";
 
 /// @brief command type for testing a master.
-const std::string TEST_INTERFACE_CMD_TYPE = "test_interface";
+inline const std::string TEST_INTERFACE_CMD_TYPE = "test_interface";
 
 /// @brief command type for switching a slave to standalone mode, in which only Synnax
 /// sets it up and reads its data. The slave changes after a power restart.
-const std::string SET_STANDALONE_CMD_TYPE = "set_standalone";
+inline const std::string SET_STANDALONE_CMD_TYPE = "set_standalone";
 
 /// @brief command type for turning off the DewesoftX "EthercatDAQ Filter" on each
 /// interface whose replies the last scan found it blocks.
-const std::string DISABLE_DEWESOFT_FILTER_CMD_TYPE = "disable_dewesoft_filter";
+inline const std::string DISABLE_DEWESOFT_FILTER_CMD_TYPE = "disable_dewesoft_filter";
 
 /// @brief turns off the DewesoftX filter on the adapters of the interfaces.
 using DisableFilter = std::function<x::errors::Error(const std::vector<std::string> &)>;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, group, project, resource, type view } from "@synnaxlabs/client";
-import { compare, map, search, unique } from "@synnaxlabs/x";
+import { compare, map, math, search, unique } from "@synnaxlabs/x";
 
 import { placesOf } from "@/feature/channel/sources";
+import type { Channel } from "@/platform/channel";
+import { SavedData } from "@/platform/saved-data";
 
 /** What a record does with a channel: the names that the chips of a line show. */
 export interface Place {
@@ -36,6 +38,11 @@ export interface Line {
   project?: string;
   /** The places of the channel that belong to the group of the line. */
   places: Place[];
+  /**
+   * The size of its saved data, in bytes. Absent until the line is measured, and for a
+   * channel that is virtual or whose data the user cannot read.
+   */
+  size?: number;
 }
 
 /** The heading of a group of channels. */
@@ -48,6 +55,8 @@ export interface Heading {
   id?: resource.ID;
   /** The lines of the group, those of a closed group included. */
   lines: Line[];
+  /** The size of the saved data of its lines. Absent when no line has one. */
+  size?: number;
   open: boolean;
 }
 
@@ -77,13 +86,12 @@ export type Records = ReadonlyMap<string, resource.Resource>;
 /** @returns the IDs of the records that the groups and chips of the channels name. */
 export const recordIDs = (channels: readonly channel.Channel[]): resource.ID[] => {
   const ids = new Map<string, resource.ID>();
-  channels.forEach(({ uses = [], project: key }) => {
+  for (const { uses = [], project: key } of channels) {
     const holder = key == null ? undefined : project.resourceID(key);
     const named = placesOf(uses).flatMap(({ source, device }) => [source, device]);
-    [...named, holder].forEach((id) => {
+    for (const id of [...named, holder])
       if (id != null) ids.set(resource.idToString(id), id);
-    });
-  });
+  }
   return [...ids.values()];
 };
 
@@ -187,19 +195,19 @@ const byRecord = (
   rest: Group,
 ): Member[] => {
   const members = new Map<string, Member>();
-  line.places.forEach((place) => {
+  for (const place of line.places) {
     const record = recordOf(place);
-    if (record == null) return;
+    if (record == null) continue;
     const group = ofRecord(record);
     const held = members.get(group.key);
     if (held != null) {
       held.line.places.push(place);
-      return;
+      continue;
     }
     const key =
       members.size === 0 ? line.key : createCopyKey(line.channel.key, group.key);
     members.set(group.key, { group, line: { ...line, key, places: [place] } });
-  });
+  }
   if (members.size > 0) return [...members.values()];
   return [{ group: line.channel.calculated ? CALCULATED : rest, line }];
 };
@@ -230,8 +238,30 @@ const ADDRESS_ORDER = compare.by<Line, string>(
   compare.natural,
 );
 
+const LARGEST_FIRST = compare.by<Pick<Line, "size">, number>(
+  ({ size = -1 }) => size,
+  SavedData.compareSizes,
+);
+
+/** Gives each line the size of its channel, and puts the largest first. */
+export const measure = (lines: readonly Line[], sizes: Channel.Sizes): Line[] =>
+  lines
+    .map((line) => {
+      const { key, virtual } = line.channel;
+      return { ...line, size: virtual ? undefined : sizes.get(key)?.valueOf() };
+    })
+    .sort(LARGEST_FIRST);
+
+/** @returns the size of the lines together, or undefined when none has one. */
+export const totalOf = (lines: readonly Line[]): number | undefined => {
+  const sizes = lines.flatMap(({ size }) => size ?? []);
+  return sizes.length === 0 ? undefined : math.sum(sizes);
+};
+
 export interface ArrangeParams {
   grouping: view.ChannelGrouping;
+  /** The order of the groups. The lines are in this order already. */
+  sort: view.ChannelSort;
   /** Every word must match the path, the device, the port, or the task of a channel. */
   term: string;
   /** The keys of the groups that the user closed. A search shows them open. */
@@ -240,35 +270,39 @@ export interface ArrangeParams {
 
 /**
  * Puts the lines that match the term under the headings of their groups. The lines of a
- * group keep their order, except that the lines of a device are in order of their
- * places.
+ * group keep their order, except that the lines of a device in order of name are in
+ * order of their places.
  */
 export const arrange = (
   lines: readonly Line[],
-  { grouping, term, closed }: ArrangeParams,
+  { grouping, sort, term, closed }: ArrangeParams,
 ): Entry[] => {
   const shown = filter(lines, term);
   const searching = !search.isBlank(term);
   if (grouping === "none") return [...shown];
   const membersOf = MEMBERS[grouping];
   const groups = new Map<string, { group: Group; lines: Line[] }>();
-  shown
-    .flatMap(membersOf)
-    .forEach(({ group, line }) =>
-      map.getOrInsert(groups, group.key, () => ({ group, lines: [] })).lines.push(line),
-    );
+  for (const { group, line } of shown.flatMap(membersOf))
+    map.getOrInsert(groups, group.key, () => ({ group, lines: [] })).lines.push(line);
   const named = new Map<string, number>();
-  groups.forEach(({ group: { name } }) => map.increment(named, name));
-  return [...groups.values()]
+  for (const {
+    group: { name },
+  } of groups.values())
+    map.increment(named, name);
+  const sorted = [...groups.values()]
     .sort((a, b) => GROUP_ORDER(a.group, b.group))
-    .flatMap(({ group: { key, name, id, project: holder }, lines }) => {
-      const open = searching || !closed.has(key);
-      if (grouping === "device" && id != null) lines.sort(ADDRESS_ORDER);
-      const heading: Heading = { key, name, id, lines, open };
-      if ((named.get(name) ?? 0) > 1) heading.project = holder;
-      if (!open) return [heading];
-      return [heading, ...lines];
-    });
+    .map((group) => ({ ...group, size: totalOf(group.lines) }));
+  if (sort === "largest") sorted.sort(LARGEST_FIRST);
+  return sorted.flatMap(({ group, lines, size }) => {
+    const { key, name, id, project: holder } = group;
+    const open = searching || !closed.has(key);
+    if (grouping === "device" && id != null && sort === "name")
+      lines.sort(ADDRESS_ORDER);
+    const heading: Heading = { key, name, id, lines, size, open };
+    if ((named.get(name) ?? 0) > 1) heading.project = holder;
+    if (!open) return [heading];
+    return [heading, ...lines];
+  });
 };
 
 const NONE_CLOSED: ReadonlySet<string> = new Set();
@@ -283,7 +317,12 @@ export const settle = (
   lines: readonly Line[],
   grouping: view.ChannelGrouping,
 ): EntryKey[] => {
-  const entries = arrange(lines, { grouping, term: "", closed: NONE_CLOSED });
+  const entries = arrange(lines, {
+    grouping,
+    sort: "name",
+    term: "",
+    closed: NONE_CLOSED,
+  });
   const held = new Set(entries.map(({ key }) => key));
   return unique.unique(
     selected.flatMap((key) => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -123,6 +123,32 @@ TEST_F(RecordsTest, SyncRenewal) {
     files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].key, next_key);
+    ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
+}
+
+/// @brief it should save the record before the Driver knows the name of the rack, and
+/// rename it once it does.
+TEST_F(RecordsTest, SyncUnknownRackName) {
+    ASSERT_NIL_P(this->store->current());
+    auto records = this->records();
+    ASSERT_NIL(records.sync(""));
+    auto files = this->on_rack();
+    ASSERT_EQ(files.size(), 1);
+    ASSERT_TRUE(files[0].name.starts_with("OPC UA Driver certificate"));
+    ASSERT_NIL(records.sync(this->plant));
+    files = this->on_rack();
+    ASSERT_EQ(files.size(), 1);
+    ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
+}
+
+/// @brief it should leave the whitespace at the ends of the rack name out of the name
+/// of the record.
+TEST_F(RecordsTest, SyncRackNameWithWhitespace) {
+    ASSERT_NIL_P(this->store->current());
+    auto records = this->records();
+    ASSERT_NIL(records.sync("\xC2\xA0 " + this->plant + " \n"));
+    const auto files = this->on_rack();
+    ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
 }
 

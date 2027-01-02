@@ -1,0 +1,170 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+
+@go output "core/pkg/service/fields"
+@go marshal
+
+Ident uuid
+
+Port uint16
+
+Small uint12
+
+Doc record
+
+Blob bytes
+
+Val any
+
+Name string
+
+Flag bool
+
+Words = string[]
+
+Table = Words[]
+
+Row float64[]
+
+Lookup = map<string, int32>
+
+Quad = float64[4]
+
+Mode enum {
+	fast = "fast"
+	slow = "slow"
+}
+
+Gear enum {
+	first = "first"
+}
+
+Setting enum extends Mode, Gear {}
+
+Level enum {
+	low  = 1
+	high = 2
+}
+
+Tag enum {
+	a = "a"
+	b = "b"
+
+	@unknown drop
+}
+
+Pair struct {
+	a uint8
+	b uint32
+}
+
+Custom struct {
+	value uint32
+
+	@go marshal hand
+}
+
+Scalars struct {
+	id      uuid
+	ident   Ident
+	text    string
+	name    Name
+	on      bool
+	flag    Flag
+	i8      int8
+	i16     int16
+	i32     int32
+	i64     int64
+	u8      uint8
+	u12     uint12
+	u16     uint16
+	u20     uint20
+	u32     uint32
+	u64     uint64
+	f32     float32
+	f64     float64
+	port    Port
+	small   Small
+	mode    Mode
+	setting Setting
+	level   Level
+	count   common.Count
+	stamp   common.Stamp
+	side    common.Side
+	data    bytes
+	blob    Blob
+	meta    record
+	doc     Doc
+	any     any
+	val     Val
+	hidden  string { @go marshal omit }
+}
+
+Structs struct {
+	pair   Pair
+	custom Custom
+	info   common.Info
+}
+
+Lists struct {
+	texts   string[]
+	ids     uuid[]
+	flags   Flag[]
+	bytes   uint8[]
+	u12     uint12[]
+	smalls  Small[]
+	counts  common.Count[]
+	modes   Mode[]
+	sides   common.Side[]
+	tags    Tag[]
+	data    bytes[]
+	blobs   Blob[]
+	metas   record[]
+	docs    Doc[]
+	vals    any[]
+	pairs   Pair[]
+	infos   common.Info[]
+	words   Words
+	table   Table
+	rows    Row[]
+	crews   common.Crew[]
+	lookups Lookup[]
+}
+
+Arrays struct {
+	hash  uint8[32]
+	quad  Quad
+	quads Quad[]
+	names string[2]
+	pairs Pair[2]
+	data  bytes[2]
+	empty float64[0]
+}
+
+Maps struct {
+	texts   map<string, string>
+	ids     map<uuid, uuid>
+	idents  map<Ident, Ident>
+	u12     map<uint12, uint32>
+	ports   map<Port, Small>
+	modes   map<Mode, Level>
+	sides   map<common.Side, common.Count>
+	names   map<Name, Flag>
+	data    map<string, bytes>
+	metas   map<string, record>
+	docs    map<string, Doc>
+	vals    map<string, any>
+	pairs   map<string, Pair>
+	infos   map<string, common.Info>
+	lists   map<string, string[]>
+	quads   map<string, Quad>
+	nested  map<string, map<string, int32>>
+}
