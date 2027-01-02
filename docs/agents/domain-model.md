@@ -77,7 +77,9 @@ place a new fact, or review such a design. The principles behind it are in
   - Standing rules, which a person sets once and the Core then applies on its own, such
     as a retention rule:
     - Each kind has its own record type and service. No general policy record or engine
-      goes over them. In code, `policy` means the access policy only.
+      goes over them. In code, `policy` alone means the access policy. A replication
+      policy lives in `service/link/replication/policy`, and every stored and wire name
+      of it starts with `replication_policy`.
     - A kind has up to three parts, each with one writer. The rule holds only what a
       person chose. The memory holds only the past facts that the next step needs and
       that the Core cannot work out again. The Core alone writes it, it has no API, and

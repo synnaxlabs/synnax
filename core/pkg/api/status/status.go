@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,6 +117,7 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 		resource.TypeGitRemote, resource.TypeRetentionRule,
 		resource.TypeReplicationRule, resource.TypeReplicationDestination,
+		resource.TypeReplicationPolicy,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
 		resource.TypeTextStyle,

@@ -21,14 +21,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -48,6 +50,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Link *link.Service
+	// ClusterKey is the cluster key of this Core.
+	//
+	// [REQUIRED]
+	ClusterKey uuid.UUID
 	// Status tells which Core each link leads to.
 	//
 	// [REQUIRED]
@@ -69,6 +75,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Replication = override.Nil(c.Replication, other.Replication)
 	c.Runtime = override.Nil(c.Runtime, other.Runtime)
 	c.Link = override.Nil(c.Link, other.Link)
+	c.ClusterKey = override.UUID(c.ClusterKey, other.ClusterKey)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
@@ -81,6 +88,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("replication", c.Replication)
 	v.NotNil("runtime", c.Runtime)
 	v.NotNil("link", c.Link)
+	v.Ternary("cluster_key", c.ClusterKey == uuid.Nil(), "must be set")
 	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
@@ -99,113 +107,101 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-// CreateRequest is a request to create replication rules.
-type CreateRequest struct {
-	// Rules are the rules to create.
-	Rules []replication.Rule `json:"rules"`
-	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key"`
-}
-
-// CreateResponse is a response to a CreateRequest.
-type CreateResponse struct {
-	// Rules are the rules that were created.
-	Rules []replication.Rule `json:"rules"`
-}
-
-var _ bind.Returns = CreateResponse{}
-
-// Returned implements bind.Returns.
-func (r CreateResponse) Returned() []resource.ID {
-	return lo.Map(r.Rules, func(e replication.Rule, _ int) resource.ID {
-		return replication.ResourceID(e.Key)
-	})
-}
-
-// Replay reads back the rules of a create that carried an idempotency key.
-func (s *Service) Replay() bind.Replay[CreateResponse, replication.Key] {
-	return bind.Replay[CreateResponse, replication.Key]{
-		Index: s.cfg.Replication.Idempotency(),
-		Keys: func(res CreateResponse) []replication.Key {
-			return lo.Map(
-				res.Rules,
-				func(r replication.Rule, _ int) replication.Key { return r.Key },
-			)
-		},
-		Retrieve: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			rec gorp.IdempotencyRecord[replication.Key],
-		) (CreateResponse, error) {
-			var res CreateResponse
-			if err := s.cfg.Replication.NewRetrieve().
-				Where(replication.MatchKeys(rec.Keys...)).
-				Entries(&res.Rules).
-				Exec(ctx, tx); err != nil {
-				return CreateResponse{}, err
-			}
-			return res, nil
-		},
-	}
-}
-
-// Create creates the rules. The subject must be able to retrieve the samples that each
-// rule copies, or Create returns an error that wraps access.ErrDenied. It returns a
-// validation error when a link already has a rule for a target.
-func (s *Service) Create(
+// Take does the orders of req, which another Core sends for its replication policies.
+// The link of that Core is the one whose user the subject is, so no Core can speak for
+// another one. Take refuses each order that makes or changes a rule unless the subject
+// has create and update on replication rules, and retrieve on the samples that the rule
+// copies. A Core needs no right to end its own copies. Take returns a validation error
+// when the orders are for another Core, or when no link or several have the user.
+func (s *Service) Take(
 	ctx context.Context,
-	tx gorp.Tx,
-	req CreateRequest,
-) (CreateResponse, error) {
-	if err := s.enforceRead(ctx, tx, req.Rules...); err != nil {
-		return CreateResponse{}, err
+	req policy.TakeRequest,
+) (policy.TakeResponse, error) {
+	if req.Core != s.cfg.ClusterKey {
+		return policy.TakeResponse{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "the orders are for another Core"),
+			"core",
+		)
 	}
-	if err := s.cfg.Replication.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		CreateMany(ctx, &req.Rules); err != nil {
-		return CreateResponse{}, err
-	}
-	return CreateResponse{Rules: req.Rules}, nil
-}
-
-// DispatchRequest carries an action sequence to apply to a single replication rule.
-type DispatchRequest = actions.DispatchRequest[replication.Key, replication.Action]
-
-// Dispatch applies the action sequence to the target rule atomically. The subject needs
-// the access to samples that Create needs, for the rule before and after the change.
-// Subscribers to the replication rule action signals receive the sequence after the
-// transaction commits.
-func (s *Service) Dispatch(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DispatchRequest,
-) (struct{}, error) {
-	// The change can name other samples, so both the old and the new rule count.
-	if err := s.enforceStored(ctx, tx, req.Key); err != nil {
-		return struct{}{}, err
-	}
-	if err := s.cfg.Replication.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.enforceStored(ctx, tx, req.Key)
-}
-
-// enforceStored returns the error of enforceRead for the stored rule with key.
-func (s *Service) enforceStored(
-	ctx context.Context,
-	tx gorp.Tx,
-	key replication.Key,
-) error {
-	var r replication.Rule
-	if err := s.cfg.Replication.NewRetrieve().
-		Where(replication.MatchKeys(key)).
-		Entry(&r).
-		Exec(ctx, tx); err != nil {
+	var res policy.TakeResponse
+	err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		key, err := s.linkOf(ctx, tx, auth.GetSubject(ctx))
+		if err != nil {
+			return err
+		}
+		res.Answers, err = s.cfg.Replication.NewWriter(tx).
+			Take(ctx, replication.Orders{
+				Link:   key,
+				Orders: req.Orders,
+				Allow: func(r replication.Rule) (bool, error) {
+					err := s.enforceTaken(ctx, tx, r)
+					if errors.Is(err, access.ErrDenied) {
+						return false, nil
+					}
+					return err == nil, err
+				},
+			})
 		return err
+	})
+	if err != nil {
+		return policy.TakeResponse{}, err
 	}
-	return s.enforceRead(ctx, tx, r)
+	return res, nil
+}
+
+// linkOf returns the key of the link whose user is subject. It returns a validation
+// error when no link or several have that user.
+func (s *Service) linkOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject access.Subject,
+) (link.Key, error) {
+	refuse := func(reason string) (link.Key, error) {
+		return link.Key{}, errors.Wrap(validate.ErrValidation, reason)
+	}
+	if subject.ID().Type != resource.TypeUser {
+		return refuse("only the user of a link can send the policies of its Core")
+	}
+	key, err := user.KeyFromResourceID(subject.ID())
+	if err != nil {
+		return link.Key{}, err
+	}
+	var links []link.Link
+	if err = s.cfg.Link.NewRetrieve().
+		Where(link.MatchUsers(key)).
+		Entries(&links).
+		Exec(ctx, snap); err != nil {
+		return link.Key{}, err
+	}
+	switch len(links) {
+	case 0:
+		return refuse("no link here names the user of this call, so this Core cannot " +
+			"tell where its copies go")
+	case 1:
+		return links[0].Key, nil
+	default:
+		return refuse("several links here name the user of this call, so this Core " +
+			"cannot tell where its copies go")
+	}
+}
+
+// enforceTaken returns an error that wraps access.ErrDenied when the subject of ctx
+// cannot make or change a rule as r.
+func (s *Service) enforceTaken(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r replication.Rule,
+) error {
+	for _, action := range []access.Action{access.ActionCreate, access.ActionUpdate} {
+		if err := s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  action,
+			Objects: []resource.ID{{Type: resource.TypeReplicationRule}},
+		}); err != nil {
+			return err
+		}
+	}
+	return s.enforceRead(ctx, snap, r)
 }
 
 // enforceRead returns an error that wraps access.ErrDenied when the subject of ctx
@@ -237,7 +233,7 @@ func (s *Service) enforceRead(
 // PreviewRequest is a request to preview a replication rule.
 type PreviewRequest struct {
 	// Rule is the rule to preview, which need not be saved. It takes the place of the
-	// stored rule with its key.
+	// stored rule of its policy.
 	Rule replication.Rule `json:"rule"`
 }
 
@@ -245,8 +241,8 @@ type PreviewRequest struct {
 type PreviewResponse = replication.Preview
 
 // Preview returns what the rule of req would change and copy. It changes nothing. The
-// subject needs retrieve on the link of the rule, and the same access to samples as for
-// Create.
+// subject needs retrieve on the link of the rule and on the samples that the rule
+// copies.
 func (s *Service) Preview(
 	ctx context.Context,
 	req PreviewRequest,
@@ -362,8 +358,8 @@ type DeleteRequest struct {
 }
 
 // Delete deletes the rules with the given keys. A key that matches no rule is ignored.
-// A wider rule can then copy more of the samples, so the subject needs the same access
-// to samples as for Create.
+// A wider rule can then copy more of the samples, so the subject must be able to
+// retrieve the samples of the deleted ones, as for Preview.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -468,7 +464,7 @@ type SetDestinationRequest struct {
 }
 
 // SetDestination stores the destination of req. An earlier start copies more samples,
-// so the subject needs the same access to those of the rules of the link as for Create.
+// so the subject needs retrieve on those that the rules of the link copy.
 // It returns a validation error when its link does not exist, or when two of its
 // entries hold the same project.
 func (s *Service) SetDestination(

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -162,8 +163,12 @@ func (s *sender) apply(ctx context.Context, p policies) {
 		if err := w.SetDestination(ctx, p.Destination); err != nil {
 			return err
 		}
-		rules := slices.Clone(p.rules)
-		return w.CreateMany(ctx, &rules)
+		for _, r := range p.rules {
+			if err := Store(ctx, s.Replication, tx, &r); err != nil {
+				return err
+			}
+		}
+		return nil
 	})).To(Succeed())
 }
 

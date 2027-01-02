@@ -99,14 +99,16 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.Rule{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-				Everything: true,
-				Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_6"}},
-				Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_9"}},
+				Policy:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Everything: false,
+				Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_7"}},
+				Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_10"}},
 				Samples:    v0.Samples{Variant: v0.AllSamples{}},
 			}),
 			Entry("zero values", v0.Rule{
 				Key:        uuid.Nil(),
 				Link:       uuid.Nil(),
+				Policy:     uuid.Nil(),
 				Everything: false,
 				Targets:    []resource.ID{},
 				Except:     []resource.ID{},
@@ -115,7 +117,8 @@ var _ = Describe("Codec", func() {
 			Entry("empty collections", v0.Rule{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-				Everything: true,
+				Policy:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Everything: false,
 				Targets:    []resource.ID{},
 				Except:     []resource.ID{},
 				Samples:    v0.Samples{Variant: v0.AllSamples{}},
@@ -140,6 +143,33 @@ var _ = Describe("Codec", func() {
 			Entry("all variant", v0.Samples{Variant: v0.AllSamples{}}),
 			Entry("reduced variant", v0.Samples{Variant: v0.ReducedSamples{Every: 2, Aggregation: telem.Aggregation("min_max")}}),
 		)
+	})
+	Describe("Taken", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Taken) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Taken
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Taken{
+				Policy: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Saved:  telem.TimeStamp(4),
+			}),
+			Entry("zero values", v0.Taken{
+				Policy: uuid.Nil(),
+				Link:   uuid.Nil(),
+				Saved:  telem.TimeStamp(0),
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Taken]()).To(Equal("replication_taken"))
+			Expect(types.Name[*v0.Taken]()).To(Equal("replication_taken"))
+		})
 	})
 })
 
@@ -194,9 +224,10 @@ func BenchmarkEncodeDecodeRule(b *testing.B) {
 	seed := v0.Rule{
 		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-		Everything: true,
-		Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_6"}},
-		Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_9"}},
+		Policy:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+		Everything: false,
+		Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_7"}},
+		Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_10"}},
 		Samples:    v0.Samples{Variant: v0.AllSamples{}},
 	}
 	w := orc.NewWriter(0)
@@ -224,6 +255,27 @@ func BenchmarkEncodeDecodeSamples(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Samples
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeTaken(b *testing.B) {
+	seed := v0.Taken{
+		Policy: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Link:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Saved:  telem.TimeStamp(4),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Taken
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -345,9 +397,10 @@ func FuzzDecodeRule(f *testing.F) {
 		seed := v0.Rule{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			Everything: true,
-			Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_6"}},
-			Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_9"}},
+			Policy:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Everything: false,
+			Targets:    []resource.ID{{Type: resource.Type("arc"), Key: "test_7"}},
+			Except:     []resource.ID{{Type: resource.Type("arc"), Key: "test_10"}},
 			Samples:    v0.Samples{Variant: v0.AllSamples{}},
 		}
 		w := orc.NewWriter(0)
@@ -360,6 +413,7 @@ func FuzzDecodeRule(f *testing.F) {
 		seed := v0.Rule{
 			Key:        uuid.Nil(),
 			Link:       uuid.Nil(),
+			Policy:     uuid.Nil(),
 			Everything: false,
 			Targets:    []resource.ID{},
 			Except:     []resource.ID{},
@@ -375,7 +429,8 @@ func FuzzDecodeRule(f *testing.F) {
 		seed := v0.Rule{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Link:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			Everything: true,
+			Policy:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Everything: false,
 			Targets:    []resource.ID{},
 			Except:     []resource.ID{},
 			Samples:    v0.Samples{Variant: v0.AllSamples{}},
@@ -437,6 +492,53 @@ func FuzzDecodeSamples(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Samples
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeTaken(f *testing.F) {
+	{
+		seed := v0.Taken{
+			Policy: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Saved:  telem.TimeStamp(4),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Taken{
+			Policy: uuid.Nil(),
+			Link:   uuid.Nil(),
+			Saved:  telem.TimeStamp(0),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Taken
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Taken
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

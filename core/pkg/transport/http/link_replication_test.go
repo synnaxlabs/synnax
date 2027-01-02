@@ -19,9 +19,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apireplication "github.com/synnaxlabs/synnax/pkg/api/link/replication"
+	apipolicy "github.com/synnaxlabs/synnax/pkg/api/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,20 +52,19 @@ func (c linkedCore) pass(
 }
 
 var _ = Describe("Replication over a link", func() {
-	It(
-		"Should let a person on the Core that gets the copies set the rules of the other",
+	It("Should copy from another Core with one policy on the Core that gets the copy",
 		func(ctx SpecContext) {
-			central := openLinkedCore(ctx, "Central")
+			plant := openLinkedCore(ctx, "Plant")
 			engine := openLinkedCore(ctx, "Engine")
-			centralRoot, centralKey := central.rootKey(ctx)
+			plantRoot, plantKey := plant.rootKey(ctx)
 			engineRoot, engineKey := engine.rootKey(ctx)
-			toEngine := central.storeLink(
-				ctx, "Engine", engineKey, link.AnswerRoute{User: centralRoot},
+			toEngine := plant.storeLink(
+				ctx, "Engine", engineKey, link.AnswerRoute{User: plantRoot},
 			)
-			// Central can call Engine only when the link of Engine names a user for it.
-			route := dialRoute(central.server.URL)
+			// Plant can call Engine only when the link of Engine names a user for it.
+			route := dialRoute(plant.server.URL)
 			route.User = &engineRoot
-			toCentral := engine.storeLink(ctx, "Central", centralKey, route)
+			toPlant := engine.storeLink(ctx, "Plant", plantKey, route)
 			ch := channel.Channel{Name: "p_01", DataType: telem.Float64T}
 			engine.write(ctx, func(tx gorp.Tx) error {
 				return engine.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -71,44 +72,37 @@ var _ = Describe("Replication over a link", func() {
 
 			By("Finding which link of the other Core leads here")
 			Eventually(func(g Gomega) {
-				res := central.pass(
+				res := plant.pass(
 					ctx,
 					toEngine,
 					"link/replication/destination/retrieve",
-					apireplication.RetrieveDestinationsRequest{
-						Cluster: &central.cluster,
-					},
+					apireplication.RetrieveDestinationsRequest{Cluster: &plant.cluster},
 				)
 				g.Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 				var found apireplication.RetrieveDestinationsResponse
 				g.Expect(json.Unmarshal(res.Body, &found)).To(Succeed())
 				g.Expect(found.Destinations).
-					To(HaveExactElements(HaveField("Link", toCentral)))
+					To(HaveExactElements(HaveField("Link", toPlant)))
 			}).WithTimeout(30 * time.Second).Should(Succeed())
 
-			By("Creating a rule there")
-			res := central.pass(
-				ctx,
-				toEngine,
-				"link/replication/rule/create",
-				apireplication.CreateRequest{Rules: []replication.Rule{{
-					Link:       toCentral,
-					Everything: true,
-					Samples:    replication.Samples{Variant: replication.AllSamples{}},
+			By("Creating a policy here")
+			res := plant.post(
+				"/api/v1/link/replication/policy/create",
+				"application/json",
+				apipolicy.CreateRequest{Policies: []policy.Policy{{
+					Cores:   []policy.Source{{Core: engine.cluster, Everything: true}},
+					Samples: replication.Samples{Variant: replication.AllSamples{}},
 				}}},
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
-			Expect(MustSucceed(central.Replication.NewRetrieve().Count(
-				ctx, central.db,
-			))).To(BeZero())
-			Expect(MustSucceed(engine.Replication.NewRetrieve().
-				Where(replication.MatchLinks(toCentral)).
-				Count(ctx, engine.db))).To(Equal(1))
 			Eventually(func() (int, error) {
-				return central.Channel.NewRetrieve().
+				return plant.Channel.NewRetrieve().
 					Where(channel.MatchOriginCore(engine.cluster)).
-					Count(ctx, central.db)
+					Count(ctx, plant.db)
 			}).WithTimeout(30 * time.Second).Should(Equal(1))
+			Expect(MustSucceed(engine.Replication.NewRetrieve().
+				Where(replication.MatchLinks(toPlant)).
+				Count(ctx, engine.db))).To(Equal(1))
 		},
 	)
 })

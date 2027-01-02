@@ -15,8 +15,16 @@ from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import channel, link
+from synnax.replication import policy as policy_
 from synnax.replication.rules import RuleClient, Target, make_rule
-from synnax.replication.types_gen import Applied, Destination, Preview, Rule, Samples
+from synnax.replication.types_gen import (
+    Applied,
+    Destination,
+    PolicyKey,
+    Preview,
+    Rule,
+    Samples,
+)
 from synnax.util import key_of
 from x.lists import normalize
 from x.telem import TimeRange
@@ -61,18 +69,23 @@ class _StopReadBackRequest(BaseModel):
 
 
 class Client:
-    """Client for telling a Core what to copy to the Cores that its links lead to.
+    """Client for keeping copies of the channels of linked Cores.
 
-    The Core that sends the samples holds the rules. For the rules of a Core that sends
-    to this one, use the client that ``client.links.open`` returns.
+    A policy on the Core that gets the copies says what it keeps of each linked Core. It
+    makes one rule on each Core that sends, and those rules decide what is copied. For
+    the rules of a Core that sends to this one, use the client that
+    ``client.links.open`` returns.
     """
 
     _client: UnaryClient
+    policies: policy_.Client
+    """The client of the policies that say what this Core keeps of the linked Cores."""
     rules: RuleClient
     """The client of the rules that say which channels go to which Core."""
 
     def __init__(self, client: UnaryClient) -> None:
         self._client = client
+        self.policies = policy_.Client(client)
         self.rules = RuleClient(client)
 
     @overload
@@ -87,6 +100,7 @@ class Client:
         everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
+        policy: PolicyKey | None = None,
     ) -> Preview: ...
 
     def preview(
@@ -98,12 +112,13 @@ class Client:
         everything: bool = False,
         except_: list[Target] | None = None,
         samples: Samples | None = None,
+        policy: PolicyKey | None = None,
     ) -> Preview:
         """Returns what a rule would copy, and what it would change. It saves and copies
-        nothing. Takes the same arguments as ``rules.create``, for one rule.
+        nothing.
 
-        :param rule: The rule to preview. It takes the place of the saved rule with its
-            key, if any. When omitted, a rule is made from the keyword arguments.
+        :param rule: The rule to preview. It takes the place of the saved rule of its
+            policy, if any. When omitted, a rule is made from the keyword arguments.
         :param to: The link to the Core that gets the copies when ``rule`` is omitted.
         :param targets: The projects, channel folders, and channels whose samples the
             rule copies when ``rule`` is omitted.
@@ -113,13 +128,15 @@ class Client:
             that the rule leaves out when ``rule`` is omitted.
         :param samples: In what detail the samples are copied when ``rule`` is omitted.
             None copies every sample.
+        :param policy: The policy whose saved rule this one replaces when ``rule`` is
+            omitted. None is a new policy.
         :raises ValidationError: If the rule is not valid, or if its link or one of its
             targets does not exist. A save fails with the same error.
         :raises AccessDeniedError: If the caller may not read the link, or the samples
             that the rule copies.
         """
         if rule is None:
-            rule = make_rule(to, targets, everything, except_, samples)
+            rule = make_rule(to, targets, everything, except_, samples, policy)
         return self._client.send(
             "/link/replication/rule/preview", _PreviewRequest(rule=rule), Preview
         )

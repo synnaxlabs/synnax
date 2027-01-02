@@ -84,6 +84,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_REPLICATION_RULE, ::service::resource::pb::TYPE_REPLICATION_RULE},
         {TYPE_REPLICATION_DESTINATION,
          ::service::resource::pb::TYPE_REPLICATION_DESTINATION},
+        {TYPE_REPLICATION_POLICY, ::service::resource::pb::TYPE_REPLICATION_POLICY},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -208,6 +209,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_REPLICATION_RULE, x::errors::NIL};
         case ::service::resource::pb::TYPE_REPLICATION_DESTINATION:
             return {TYPE_REPLICATION_DESTINATION, x::errors::NIL};
+        case ::service::resource::pb::TYPE_REPLICATION_POLICY:
+            return {TYPE_REPLICATION_POLICY, x::errors::NIL};
         default:
             return {
                 {},

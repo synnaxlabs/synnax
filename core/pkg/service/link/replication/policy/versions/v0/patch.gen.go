@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,16 +14,20 @@ package v0
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
-func (id *ID) Patch(c patch.Cursor) error {
+func (p *Policy) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "type":
-		return patch.Value(&id.Type, c.Next())
-	case "key":
-		return patch.Value(&id.Key, c.Next())
+	case "every":
+		return patch.Value(&p.Every, c.Next())
+	case "cores":
+		return patch.Value(&p.Cores, c.Next())
+	case "samples":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&p.Samples, c, func(def *Policy) {
+				p.Samples = def.Samples
+			})
+		}
+		return p.Samples.Patch(c)
 	default:
 		return c.UnknownField()
 	}
 }
-
-// PatchKey returns the key that paths name the value by in a list.
-func (id *ID) PatchKey() string { return id.Key }

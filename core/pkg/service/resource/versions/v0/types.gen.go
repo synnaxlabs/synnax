@@ -127,13 +127,15 @@ const (
 	TypeReplicationRule Type = "replication_rule"
 	// TypeReplicationDestination identifies what holds for all copies on a linked Core.
 	TypeReplicationDestination Type = "replication_destination"
+	// TypeReplicationPolicy is a policy for the copies of linked Cores on this Core.
+	TypeReplicationPolicy Type = "replication_policy"
 )
 
 // IsValid reports whether t is one of the defined Type
 // values.
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeLogixController, TypeCommit, TypeScale, TypeGitRemote, TypeRetentionRule, TypeTextStyle, TypeArcFolder, TypeCoreLink, TypeReplicationRule, TypeReplicationDestination:
+	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeLogixController, TypeCommit, TypeScale, TypeGitRemote, TypeRetentionRule, TypeTextStyle, TypeArcFolder, TypeCoreLink, TypeReplicationRule, TypeReplicationDestination, TypeReplicationPolicy:
 		return true
 	default:
 		return false

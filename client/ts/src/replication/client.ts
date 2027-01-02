@@ -7,25 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, type CrudeTimeRange, TimeRange } from "@synnaxlabs/x";
+import { array, type CrudeTimeRange, TimeRange, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
 import { link } from "@/link";
-import {
-  type CreateInput,
-  parseInput,
-  RuleClient,
-  type RuleClientConfig,
-} from "@/replication/rules";
+import { policy } from "@/replication/policy";
+import { RuleClient, type RuleClientConfig } from "@/replication/rules";
 import {
   type Applied,
   appliedZ,
   type Destination,
   destinationZ,
+  type New,
+  type PolicyKey,
   type Preview,
   previewZ,
-  type Rule,
   ruleZ,
 } from "@/replication/types.gen";
 
@@ -46,6 +43,12 @@ const readBackReqZ = z.object({
 const stopReadBackReqZ = z.object({ link: link.keyZ });
 const emptyResZ = z.object({});
 
+/** What a rule would copy. It needs `everything`, or at least one of `targets`. */
+export interface PreviewInput extends Omit<New, "policy"> {
+  /** The policy whose saved rule this one replaces. Absent for a new policy. */
+  policy?: PolicyKey;
+}
+
 /** Selects the links whose destinations to read. */
 export type RetrieveDestinationsParams = z.input<typeof retrieveDestinationsReqZ>;
 
@@ -56,35 +59,38 @@ export type SetDestinationInput = z.input<typeof destinationZ>;
 export interface ClientConfig extends RuleClientConfig {}
 
 /**
- * Tells a Core what to copy to the Cores that its links lead to. Reach it through
- * `client.replication`.
+ * Keeps copies of the channels of linked Cores. Reach it through `client.replication`.
  *
- * The Core that sends the samples holds the rules. For the rules of a Core that sends
- * to this one, use the client that `client.links.open` returns.
+ * A policy on the Core that gets the copies says what it keeps of each linked Core. It
+ * makes one rule on each Core that sends, and those rules decide what is copied. For
+ * the rules of a Core that sends to this one, use the client that `client.links.open`
+ * returns.
  */
 export class Client {
+  /** The client of the policies that say what this Core keeps of the linked Cores. */
+  readonly policies: policy.Client;
   /** The client of the rules that say which channels go to which Core. */
   readonly rules: RuleClient;
   private readonly cfg: ClientConfig;
 
   constructor(cfg: ClientConfig) {
     this.cfg = cfg;
+    this.policies = new policy.Client(cfg);
     this.rules = new RuleClient(cfg);
   }
 
   /**
-   * Returns what a rule would copy, and what it would change. The rule is a new or a
-   * saved one, and takes the place of the saved rule with its key. Saves and copies
-   * nothing.
+   * Returns what a rule would copy, and what it would change. The rule takes the place
+   * of the saved rule of its policy. Saves and copies nothing.
    * @throws {PathError} if the rule is not valid, or if its link or one of its targets
    * does not exist. A save fails with the same error.
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
-  async preview(rule: CreateInput | Rule): Promise<Preview> {
+  async preview({ policy = uuid.create(), ...rule }: PreviewInput): Promise<Preview> {
     return await this.cfg.unary.send(
       "/link/replication/rule/preview",
-      { rule: parseInput(rule) },
+      { rule: zod.parse(ruleZ, { ...rule, policy }, { label: "replication rule" }) },
       previewReqZ,
       previewZ,
     );

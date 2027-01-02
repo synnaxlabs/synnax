@@ -88,6 +88,7 @@ type Service struct {
 	table        *gorp.Table[Key, *Rule]
 	indexes      indexes
 	destinations *gorp.Table[link.Key, *Destination]
+	taken        *gorp.Table[PolicyKey, *Taken]
 	state        *actions.State[Key, Action]
 }
 
@@ -118,6 +119,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.destinations, err = openDestinations(
 		ctx, cfg.DB, cfg.Instrumentation,
 	); !ok(err, s.destinations) {
+		return nil, err
+	}
+	if s.taken, err = openTaken(ctx, cfg.DB, cfg.Instrumentation); !ok(err, s.taken) {
 		return nil, err
 	}
 	return s, nil

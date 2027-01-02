@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/search"
@@ -33,7 +34,7 @@ var _ = Describe("Resources", func() {
 		func(ctx SpecContext, targets func(SpecContext) []resource.ID, name string) {
 			r := replication.Rule{Link: plant, Targets: targets(ctx), Samples: every()}
 			r.Everything = len(r.Targets) == 0
-			Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+			Expect(Store(ctx, svc, tx, &r)).To(Succeed())
 			id := replication.ResourceID(r.Key)
 			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{id})).
 				To(Equal([]resource.Resource{{ID: id, Name: name}}))
@@ -97,7 +98,7 @@ var _ = Describe("Resources", func() {
 				ctx SpecContext,
 			) {
 				w := svc.NewWriter(tx)
-				Expect(w.Create(ctx, &replication.Rule{
+				Expect(Store(ctx, svc, tx, &replication.Rule{
 					Link: plant, Everything: true, Samples: every(),
 				})).To(Succeed())
 				Expect(w.SetDestination(

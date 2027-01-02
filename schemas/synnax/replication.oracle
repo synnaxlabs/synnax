@@ -12,7 +12,6 @@ import "schemas/synnax/link"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
-import "schemas/x/patch"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/link/replication"
@@ -21,6 +20,10 @@ import "schemas/x/telem"
 
 Key = uuid {
     @doc value "is the key of a replication rule."
+}
+
+PolicyKey = uuid {
+    @doc value "is the key of a policy on the Core that gets the copies."
 }
 
 Samples union on type {
@@ -61,12 +64,17 @@ Rule struct {
         @ref kind      use
         @ref on_delete cascade
     }
+    policy     PolicyKey     {
+        @doc value """
+            is the key of the policy on the other Core that this rule follows. That Core
+            alone creates and changes the rule.
+        """
+    }
     everything bool = false {
         @doc value """
             is true when the rule copies every channel of this Core that no nearer rule
             of the link covers. A link has at most one such rule.
         """
-        @patch
     }
     targets    resource.ID[] {
         @doc value     """
@@ -76,7 +84,6 @@ Rule struct {
             everything. At most one rule of a link holds a target. A deleted target
             leaves the list, and a rule with no target left copies nothing.
         """
-        @patch
         @ref kind      use
         @ref on_delete detach
         @ref types     project group channel
@@ -86,34 +93,23 @@ Rule struct {
             are the projects, channel folders, and channels inside the targets that do
             not go to the other Core. A nearer target inside one of them still applies.
         """
-        @patch
         @ref kind      use
         @ref on_delete detach
         @ref types     project group channel
     }
     samples    Samples = all {
         @doc value "is in what detail the samples go to the other Core."
-        @patch
     }
 
     action Create {
         rule Rule
 
         @doc value """
-            replaces the rule with the given created state. Emitted by the Core when a
-            rule is created; clients never dispatch it.
+            replaces the rule with the given state. Emitted by the Core when it does an
+            order of a policy; clients never dispatch it.
         """
     }
 
-    action Set = patch.Set
-
-    action Remove = patch.Remove
-
-    action Insert = patch.Insert
-
-    action Move = patch.Move
-
-    @create
     @doc value     """
         tells the Core which channels to keep a copy of on the Core at the other end of
         a link.
@@ -173,6 +169,106 @@ Destination struct {
     @go entry   "replication_destination"
     @go marshal
     @go migrate
+}
+
+Taken struct {
+    policy PolicyKey       {
+        @doc value "is the key of the policy."
+        @key
+    }
+    link   link.Key        {
+        @doc value "is the key of the link to the Core that holds the policy."
+    }
+    saved  telem.TimeStamp {
+        @doc value "is when that Core saved the policy, or deleted it."
+    }
+
+    @doc value  """
+        is the newest order of a policy that this Core did. It stays when a person
+        deletes the rule here, so the rule comes back only when the policy is saved
+        again.
+    """
+    @go entry   "replication_taken"
+    @go marshal
+    @go migrate
+    @py omit
+    @ts omit
+}
+
+Order struct {
+    policy PolicyKey       {
+        @doc value "is the key of the policy."
+    }
+    saved  telem.TimeStamp {
+        @doc value "is when the other Core saved the policy, or deleted it."
+    }
+    rule   OrderRule?      {
+        @doc value "is what to copy. Absent to take the rule of the policy away."
+    }
+
+    @doc value "is what a policy of another Core asks of this one."
+}
+
+OrderRule struct {
+    everything bool = false {
+        @doc value "is true to copy every channel that no nearer rule covers."
+    }
+    targets    resource.ID[] {
+        @doc value "are the projects, channel folders, and channels to copy."
+    }
+    except     resource.ID[] {
+        @doc value "are the parts of the targets to leave out."
+    }
+    samples    Samples = all {
+        @doc value "is in what detail the samples are copied."
+    }
+
+    @doc value "is the part of a rule that a policy sets."
+}
+
+Result union on type {
+    follows {
+        missing resource.ID[] {
+            @doc value "are the targets and exceptions that this Core does not have."
+        }
+
+        @doc value "is an order that this Core does."
+    }
+    stopped {
+        @doc value """
+            is a policy with no rule on this Core: the order takes it away, or a person
+            deleted it here since the policy was saved.
+        """
+    }
+    newer {
+        @doc value "is an order older than the one that this Core did."
+    }
+    unlisted {
+        @doc value """
+            is a policy that has a rule on this Core and that the other Core did not
+            name, as after a restore of an older backup there. The rule stays.
+        """
+    }
+    refused {
+        reason string {
+            @doc value "says why this Core does not do the order."
+        }
+
+        @doc value "is an order that changed nothing."
+    }
+
+    @doc value "is what a Core did with an order."
+}
+
+Answer struct {
+    policy PolicyKey {
+        @doc value "is the key of the policy."
+    }
+    result Result    {
+        @doc value "is what the Core did with the order."
+    }
+
+    @doc value "is what a Core says of one policy."
 }
 
 Change struct {

@@ -23,6 +23,8 @@ from x.filter import shorthand
 
 Key: TypeAlias = UUID
 
+PolicyKey: TypeAlias = UUID
+
 
 class ProjectPair(BaseModel):
     """Is the project on another Core that gets the copies of the channels of a project
@@ -54,6 +56,49 @@ class ReducedSamples(BaseModel):
 # Is in what detail the other Core gets the samples of a channel.
 Samples = Annotated[
     AllSamples | ReducedSamples,
+    Field(discriminator="type"),
+]
+
+
+class FollowsResult(BaseModel):
+    """Is an order that this Core does."""
+
+    type: Literal["follows"] = "follows"
+    missing: list[resource.ID] = Field(default_factory=list)
+
+
+class StoppedResult(BaseModel):
+    """Is a policy with no rule on this Core: the order takes it away, or a person
+    deleted it here since the policy was saved.
+    """
+
+    type: Literal["stopped"] = "stopped"
+
+
+class NewerResult(BaseModel):
+    """Is an order older than the one that this Core did."""
+
+    type: Literal["newer"] = "newer"
+
+
+class UnlistedResult(BaseModel):
+    """Is a policy that has a rule on this Core and that the other Core did not name, as
+    after a restore of an older backup there. The rule stays.
+    """
+
+    type: Literal["unlisted"] = "unlisted"
+
+
+class RefusedResult(BaseModel):
+    """Is an order that changed nothing."""
+
+    type: Literal["refused"] = "refused"
+    reason: str
+
+
+# Is what a Core did with an order.
+Result = Annotated[
+    FollowsResult | StoppedResult | NewerResult | UnlistedResult | RefusedResult,
     Field(discriminator="type"),
 ]
 
@@ -148,6 +193,25 @@ Outcome = Annotated[
 ]
 
 
+class Taken(BaseModel):
+    """Is the newest order of a policy that this Core did. It stays when a person
+    deletes the rule here, so the rule comes back only when the policy is saved again.
+
+    Attributes:
+        policy: Is the key of the policy.
+        link: Is the key of the link to the Core that holds the policy.
+        saved: Is when that Core saved the policy, or deleted it.
+    """
+
+    policy: PolicyKey
+    link: link_.Key
+    saved: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.policy)
+
+
 class Destination(BaseModel):
     """Is what holds for all copies on the Core at the other end of a link. It goes with
     the link.
@@ -188,6 +252,8 @@ class Rule(BaseModel):
     Attributes:
         key: Is the key of the rule.
         link: Is the key of the link to the Core that gets the copies.
+        policy: Is the key of the policy on the other Core that this rule follows. That
+            Core alone creates and changes the rule.
         everything: Is true when the rule copies every channel of this Core that no
             nearer rule of the link covers. A link has at most one such rule.
         targets: Are the projects, channel folders, and channels whose samples go to the
@@ -205,6 +271,7 @@ class Rule(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     link: link_.Key
+    policy: Annotated[PolicyKey, AfterValidator(validate.non_nil_uuid)]
     everything: bool = False
     targets: list[resource.ID] = Field(default_factory=list)
     except_: list[resource.ID] = Field(default_factory=list, alias="except")
@@ -213,6 +280,24 @@ class Rule(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class OrderRule(BaseModel):
+    """Is the part of a rule that a policy sets.
+
+    Attributes:
+        everything: Is true to copy every channel that no nearer rule covers.
+        targets: Are the projects, channel folders, and channels to copy.
+        except_: Are the parts of the targets to leave out.
+        samples: Is in what detail the samples are copied.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    everything: bool = False
+    targets: list[resource.ID] = Field(default_factory=list)
+    except_: list[resource.ID] = Field(default_factory=list, alias="except")
+    samples: Samples = Field(default_factory=lambda: AllSamples(type="all"))
 
 
 class Change(BaseModel):
@@ -230,6 +315,18 @@ class Change(BaseModel):
     channels: int = Field(ge=0, le=4294967295)
     rule: Key | None = None
     samples: Samples | None = None
+
+
+class Answer(BaseModel):
+    """Is what a Core says of one policy.
+
+    Attributes:
+        policy: Is the key of the policy.
+        result: Is what the Core did with the order.
+    """
+
+    policy: PolicyKey
+    result: Result
 
 
 class RetrieveRequest(BaseModel):
@@ -273,6 +370,20 @@ class RetrieveResponse(BaseModel):
 
     rules: list[Rule] = Field(default_factory=list)
     seq: int = Field(default=0, ge=0, le=18446744073709551615)
+
+
+class Order(BaseModel):
+    """Is what a policy of another Core asks of this one.
+
+    Attributes:
+        policy: Is the key of the policy.
+        saved: Is when the other Core saved the policy, or deleted it.
+        rule: Is what to copy. Absent to take the rule of the policy away.
+    """
+
+    policy: PolicyKey
+    saved: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    rule: OrderRule | None = None
 
 
 class Preview(BaseModel):

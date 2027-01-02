@@ -123,6 +123,8 @@ const (
 	TypeReplicationRule Type = v0.TypeReplicationRule
 	// TypeReplicationDestination identifies what holds for all copies on a linked Core.
 	TypeReplicationDestination Type = v0.TypeReplicationDestination
+	// TypeReplicationPolicy is a policy for the copies of linked Cores on this Core.
+	TypeReplicationPolicy Type = v0.TypeReplicationPolicy
 )
 
 // ID is a unique identifier for a Resource. An example:

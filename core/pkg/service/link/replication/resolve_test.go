@@ -10,6 +10,7 @@
 package replication_test
 
 import (
+	"context"
 	"strings"
 	"uuid"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
@@ -65,7 +67,7 @@ var _ = Describe("Resolve", func() {
 		if r.Everything = target.IsZero(); !r.Everything {
 			r.Targets = []resource.ID{target}
 		}
-		Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+		Expect(Store(ctx, svc, tx, &r)).To(Succeed())
 		return r.Key
 	}
 
@@ -115,7 +117,7 @@ var _ = Describe("Resolve", func() {
 				To(Succeed())
 			create(ctx, plant, group.ResourceID(rig), every())
 			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig, inMotor))
-			Expect(svc.NewWriter(tx).Create(ctx, &replication.Rule{
+			Expect(Store(ctx, svc, tx, &replication.Rule{
 				Link: plant, Targets: []resource.ID{channel.ResourceID(moved.Key())},
 				Samples: every(),
 			})).To(beInvalid(moved.Name + " cannot be copied. It is a metric"))
@@ -155,7 +157,7 @@ var _ = Describe("Resolve", func() {
 		})
 
 		It("Should let the nearest entry of one rule decide", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Create(ctx, &replication.Rule{
+			Expect(Store(ctx, svc, tx, &replication.Rule{
 				Link: plant, Everything: true, Samples: every(),
 				Targets: []resource.ID{channel.ResourceID(inMotor)},
 				Except: []resource.ID{
@@ -177,7 +179,7 @@ var _ = Describe("Resolve", func() {
 				},
 				Except: []resource.ID{group.ResourceID(motor)},
 			}
-			Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+			Expect(Store(ctx, svc, tx, &r)).To(Succeed())
 			Expect(core.Group.NewWriter(tx).
 				SetParent(ctx, new(group.ResourceID(tanks)), motor)).To(Succeed())
 			Expect(copied(ctx)).To(Equal(map[channel.Key]replication.Samples{
@@ -272,6 +274,16 @@ var _ = Describe("Resolve", func() {
 	})
 
 	Describe("Draft", func() {
+		policyOf := func(ctx context.Context, key replication.Key) replication.PolicyKey {
+			GinkgoHelper()
+			var r replication.Rule
+			Expect(svc.NewRetrieve().
+				Where(replication.MatchKeys(key)).
+				Entry(&r).
+				Exec(ctx, tx)).To(Succeed())
+			return r.Policy
+		}
+
 		It("Should give one change for each way that channels are copied now", func(
 			ctx SpecContext,
 		) {
@@ -313,7 +325,13 @@ var _ = Describe("Resolve", func() {
 			create(ctx, cloud, resource.ID{}, every())
 			own := create(ctx, plant, resource.ID{}, every(), group.ResourceID(rig))
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Key: own, Link: plant, Everything: true, Samples: every(),
+				Policy: policyOf(
+					ctx,
+					own,
+				),
+				Link:       plant,
+				Everything: true,
+				Samples:    every(),
 			}))
 			Expect(p).To(Equal(replication.Preview{Changes: []replication.Change{
 				{Channels: 2},
@@ -327,8 +345,8 @@ var _ = Describe("Resolve", func() {
 		) {
 			own := create(ctx, plant, resource.ID{}, every())
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Key:  own,
-				Link: plant, Everything: true,
+				Policy: policyOf(ctx, own),
+				Link:   plant, Everything: true,
 				Except:  []resource.ID{group.ResourceID(rig)},
 				Samples: every(),
 			}))
@@ -353,7 +371,7 @@ var _ = Describe("Resolve", func() {
 				ctx, new(project.ResourceID(engine)), motor,
 			)).To(Succeed())
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Key:     own,
+				Policy:  policyOf(ctx, own),
 				Link:    plant,
 				Targets: []resource.ID{group.ResourceID(rig)},
 				Except:  []resource.ID{group.ResourceID(motor)},
@@ -409,7 +427,7 @@ var _ = Describe("Resolve", func() {
 				Expect(err).To(refusal)
 				Expect(p).To(BeZero())
 				Expect(keys).To(BeEmpty())
-				Expect(svc.NewWriter(tx).Create(ctx, new(r()))).To(refusal)
+				Expect(Store(ctx, svc, tx, new(r()))).To(refusal)
 			},
 			Entry("a link that does not exist", func() replication.Rule {
 				return replication.Rule{

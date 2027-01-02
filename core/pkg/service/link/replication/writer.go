@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -28,7 +27,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates, changes, and deletes replication rules, and sets destinations.
+// Writer deletes replication rules, does the orders of other Cores that make them, and
+// sets destinations.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -40,65 +40,6 @@ type Writer struct {
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	return w
-}
-
-// Create creates the rule, and gives it a key when it has none. It returns an error
-// wrapping validate.ErrValidation in these cases: a rule has the key, or the link has a
-// rule for the target; the link or the target does not exist; the target is a folder of
-// another type than channels, or a channel that no rule can copy; an entry of Except is
-// not inside the target; or groups of samples cannot give a minimum and a maximum. The
-// commit carries a create action that holds the rule.
-func (w Writer) Create(ctx context.Context, r *Rule) error {
-	if r.Key == uuid.Nil() {
-		r.Key = uuid.New()
-	}
-	if err := w.svc.check(ctx, w.tx, *r); err != nil {
-		return err
-	}
-	if err := w.svc.table.NewCreate().
-		Exclusive().
-		Entry(r).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rule: *r}))
-	return nil
-}
-
-// CreateMany creates the rules, as Create does.
-func (w Writer) CreateMany(ctx context.Context, rules *[]Rule) error {
-	for i := range *rules {
-		if err := w.Create(ctx, &(*rules)[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Apply applies the actions to the rule with the given key and attaches them to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when only the Core sends an action
-// or the result is not valid, and an error wrapping query.ErrNotFound when no rule has
-// the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.svc.table.
-		NewUpdate().
-		Where(gorp.MatchKeys[Key, *Rule](key)).
-		ChangeErr(func(_ gorp.Context, r *Rule) (*Rule, error) {
-			next, err := Reduce(*r, acts...)
-			if err != nil {
-				return nil, err
-			}
-			if err := w.svc.check(ctx, w.tx, next, *r); err != nil {
-				return nil, err
-			}
-			return &next, nil
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
 }
 
 // Delete deletes the rules with the given keys. The other Core keeps its copies. Delete
@@ -121,7 +62,7 @@ func (s *Service) check(
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	if err := checkSamples(r.Samples); err != nil {
+	if err := CheckSamples(r.Samples); err != nil {
 		return err
 	}
 	if err := s.checkTargets(ctx, snap, r, stored); err != nil {
@@ -138,8 +79,8 @@ func (s *Service) check(
 func copiesNothing(r Rule) bool { return !r.Everything && len(r.Targets) == 0 }
 
 // checkTargets returns a validation error when r names nothing to copy, unless stored
-// does not either, and for the first target that is in the list twice, that another
-// rule of the link has, or that is new and that no rule can copy.
+// does not either, and for the first target that is in the list twice, or that is new
+// and that no rule can copy.
 func (s *Service) checkTargets(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -152,29 +93,7 @@ func (s *Service) checkTargets(
 			"targets",
 		)
 	}
-	rules, err := s.rulesOf(ctx, snap, r.Link)
-	if err != nil {
-		return err
-	}
-	var (
-		taken = make(set.Set[resource.ID])
-		had   = make(set.Set[resource.ID])
-	)
-	for _, o := range rules {
-		if o.Key == r.Key {
-			continue
-		}
-		taken.Add(o.Targets...)
-		if r.Everything && o.Everything {
-			return validate.PathedError(
-				errors.Wrap(
-					validate.ErrValidation,
-					"the link already has a policy for everything",
-				),
-				"everything",
-			)
-		}
-	}
+	had := make(set.Set[resource.ID])
 	for _, o := range stored {
 		had.Add(o.Targets...)
 	}
@@ -184,10 +103,6 @@ func (s *Service) checkTargets(
 		switch {
 		case seen.Contains(id):
 			err = errors.Wrap(validate.ErrValidation, "must not be in the list twice")
-		case taken.Contains(id):
-			err = errors.Wrap(
-				validate.ErrValidation, "the link already has a policy for this target",
-			)
 		case !had.Contains(id):
 			err = s.checkTarget(ctx, snap, id)
 		}
@@ -199,9 +114,9 @@ func (s *Service) checkTargets(
 	return nil
 }
 
-// checkSamples returns a validation error when the groups of samples cannot give a
+// CheckSamples returns a validation error when the groups of samples cannot give a
 // minimum and a maximum, which take the place of two samples of their group.
-func checkSamples(s Samples) error {
+func CheckSamples(s Samples) error {
 	reduced, ok := s.Variant.(ReducedSamples)
 	if !ok || reduced.Aggregation != telem.AggregationMinMax ||
 		(reduced.Every > 2 && reduced.Every%2 == 0) {

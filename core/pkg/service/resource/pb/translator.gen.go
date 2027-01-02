@@ -187,6 +187,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_REPLICATION_RULE, nil
 	case resource.TypeReplicationDestination:
 		return Type_TYPE_REPLICATION_DESTINATION, nil
+	case resource.TypeReplicationPolicy:
+		return Type_TYPE_REPLICATION_POLICY, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -309,6 +311,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeReplicationRule, nil
 	case Type_TYPE_REPLICATION_DESTINATION:
 		return resource.TypeReplicationDestination, nil
+	case Type_TYPE_REPLICATION_POLICY:
+		return resource.TypeReplicationPolicy, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

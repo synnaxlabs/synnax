@@ -49,6 +49,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
+	replicationpolicy "github.com/synnaxlabs/synnax/pkg/api/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/api/metrics"
@@ -79,6 +80,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svcreplicationpolicy "github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -416,10 +418,13 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		linkbackup.DownloadResponse,
 	]{}
 	t.LinkBackupDelete = noop.UnaryServer[linkbackup.DeleteRequest, struct{}]{}
-	t.ReplicationRuleCreate = noop.UnaryServer[replication.CreateRequest, replication.CreateResponse]{}
+	t.ReplicationTake = noop.UnaryServer[svcreplicationpolicy.TakeRequest, svcreplicationpolicy.TakeResponse]{}
+	t.ReplicationPolicyCreate = noop.UnaryServer[replicationpolicy.CreateRequest, replicationpolicy.CreateResponse]{}
+	t.ReplicationPolicyRetrieve = noop.UnaryServer[replicationpolicy.RetrieveRequest, replicationpolicy.RetrieveResponse]{}
+	t.ReplicationPolicyDelete = noop.UnaryServer[replicationpolicy.DeleteRequest, struct{}]{}
+	t.ReplicationPolicyDispatch = noop.UnaryServer[replicationpolicy.DispatchRequest, struct{}]{}
 	t.ReplicationRuleRetrieve = noop.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]{}
 	t.ReplicationRuleDelete = noop.UnaryServer[replication.DeleteRequest, struct{}]{}
-	t.ReplicationRuleDispatch = noop.UnaryServer[replication.DispatchRequest, struct{}]{}
 	t.ReplicationRulePreview = noop.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]{}
 	t.ReplicationRuleApplied = noop.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]{}
 	t.ReplicationDestinationRetrieve = noop.UnaryServer[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse]{}

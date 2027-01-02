@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,18 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.replication import policy
 from synnax.replication.actions_gen import (
     Action,
     CreatePayload,
-    InsertPayload,
-    MovePayload,
-    RemovePayload,
-    SetPayload,
     create,
-    insert,
-    move,
-    remove,
-    set,
 )
 from synnax.replication.client import Client
 from synnax.replication.rules import RuleClient, Target
@@ -33,6 +26,7 @@ from synnax.replication.types_gen import (
     Key,
     LeftOutOutcome,
     Outcome,
+    PolicyKey,
     Preview,
     ProjectPair,
     ReducedSamples,
@@ -56,28 +50,22 @@ __all__ = [
     "CreatePayload",
     "Cursor",
     "Destination",
-    "InsertPayload",
     "Key",
     "LeftOutOutcome",
-    "MovePayload",
     "Outcome",
+    "PolicyKey",
     "Preview",
     "ProjectPair",
     "ReducedSamples",
     "RefusedOutcome",
-    "RemovePayload",
     "Rule",
     "RuleClient",
     "Samples",
-    "SetPayload",
     "Target",
     "UncoveredOutcome",
     "Where",
     "WhereInput",
     "create",
-    "insert",
-    "move",
-    "remove",
+    "policy",
     "resource_id",
-    "set",
 ]

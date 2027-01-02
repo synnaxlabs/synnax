@@ -129,6 +129,8 @@ TYPE_REPLICATION_DESTINATION: Literal["replication_destination"] = (
     "replication_destination"
 )
 
+TYPE_REPLICATION_POLICY: Literal["replication_policy"] = "replication_policy"
+
 
 Type = Literal[
     "arc",
@@ -188,6 +190,7 @@ Type = Literal[
     "core_link",
     "replication_rule",
     "replication_destination",
+    "replication_policy",
 ]
 
 Name: TypeAlias = str

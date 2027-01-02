@@ -285,7 +285,7 @@ func (s *Service) Covers(
 
 // Draft returns what a save of r would change, as seen by snap, without the sizes, and
 // the channels that r would copy. It stores nothing. r takes the place of the stored
-// rule with its key. Draft returns the validation errors that a save of r returns.
+// rule of its policy. Draft returns the validation errors that a save of r returns.
 func (s *Service) Draft(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -296,7 +296,7 @@ func (s *Service) Draft(
 		return Preview{}, nil, err
 	}
 	others, own := lo.FilterReject(stored, func(o Rule, _ int) bool {
-		return o.Key != r.Key
+		return o.Policy != r.Policy
 	})
 	if err = s.checkDraft(ctx, snap, r, own); err != nil {
 		return Preview{}, nil, err
