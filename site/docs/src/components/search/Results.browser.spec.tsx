@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Search } from "@/components/search";
@@ -52,6 +59,24 @@ describe("Results", () => {
     render(<Search.Search />);
     fireEvent.click(screen.getByRole("button", { name: /Search/ }));
     expect(screen.getByRole("textbox", { name: "Search" })).toBeTruthy();
+  });
+
+  it("should put the results in a named list", () => {
+    render(<Search.Search />);
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+    const list = screen.getByRole("listbox", { name: "Results" });
+    const options = within(list).getAllByRole("option");
+    expect(options).not.toEqual([]);
+    for (const option of options)
+      expect(option.getAttribute("aria-description")).toBe("Suggested");
+    const heading = within(list).getByText("Suggested");
+    expect(heading.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("should have no list when nothing matches", async () => {
+    await openWith([]);
+    expect(await screen.findByText("No results")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("should keep the latest results when an older query answers last", async () => {

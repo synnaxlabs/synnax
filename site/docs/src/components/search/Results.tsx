@@ -65,14 +65,16 @@ const Item = (props: List.ItemRenderProps<string>) => {
   const icon = ancestors.findLast((key) => key in ICONS);
   return (
     <>
+      {/* A list of options may hold only options, so each one names its section. */}
       {first && (
-        <Text.Text className="search-results__section" level="small">
+        <Text.Text className="search-results__section" level="small" aria-hidden>
           {section}
         </Text.Text>
       )}
       <Select.Item<string, "a">
         className="search-result"
         id={itemKey}
+        aria-description={section}
         el="a"
         href={href}
         propagateClick
@@ -234,6 +236,9 @@ export const Results = (): ReactElement => {
         full="x"
       />
       <List.Scroll
+        // A list of options may not hold the text that shows when there are none.
+        role={items.length > 0 ? "listbox" : undefined}
+        aria-label={items.length > 0 ? "Results" : undefined}
         className="styled-scrollbar search-results__list"
         background={0}
         bordered
