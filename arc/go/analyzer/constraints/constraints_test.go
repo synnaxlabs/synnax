@@ -272,6 +272,28 @@ var _ = Describe("Constraint System", func() {
 			Expect(system.ApplySubstitutions(output)).To(Equal(types.F64()))
 		})
 
+		It("Should be per the unit of the number type", func() {
+			rate := types.WithUnitOf(
+				types.WithUnit(types.F64(), types.ReadUnit("s")), tv,
+			)
+			Expect(system.FixUnitOf(rate)).To(Equal(types.F64()))
+			system.Substitutions["T"] = types.I32()
+			Expect(system.FixUnitOf(rate)).To(Equal(types.F64()))
+			system.Substitutions["T"] = types.WithUnit(types.I32(), psi)
+			Expect(system.FixUnitOf(rate)).
+				To(Equal(types.WithUnit(types.F64(), types.ReadUnit("psi/s"))))
+		})
+
+		It("Should give no unit per another in the text of a v0.62 Core", func() {
+			system.LateUnits = true
+			system.Substitutions["T"] = types.WithUnit(types.I32(), psi)
+			Expect(system.FixUnitOf(types.WithUnitOf(
+				types.WithUnit(types.F64(), types.ReadUnit("s")), tv,
+			))).To(Equal(types.F64()))
+			Expect(system.FixUnitOf(output)).
+				To(Equal(types.WithUnit(types.F64(), psi)))
+		})
+
 		It("Should stay open until the variable has a type", func() {
 			Expect(system.ApplySubstitutions(output)).To(Equal(output))
 			Expect(system.FixUnitOf(output)).To(Equal(types.F64()))

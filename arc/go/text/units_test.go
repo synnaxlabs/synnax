@@ -103,6 +103,7 @@ var _ = Describe("Units of channels", func() {
 			channelIn("out_energy", "Wh", 22),
 			channelIn("out_count", "widgets", 23),
 			channelIn("p_hg", "inHg", 26),
+			channelIn("out_rate", "psi/s", 27),
 		}, append(
 			stl.NewSymbols(),
 			flowFn("smooth", func(input types.Type) types.Type {
@@ -140,10 +141,16 @@ var _ = Describe("Units of channels", func() {
 			"an average into the same unit",
 			"import math\np_psi -> math.avg() -> out_psi",
 		),
-		Entry(
-			"a rate into another unit",
-			"import math\np_psi -> math.derivative() -> out_bar",
-		),
+		Entry("a rate into no unit", "import math\np_psi -> math.derivative() -> out"),
+		Entry("a rate into its unit",
+			"import math\np_psi -> math.derivative() -> out_rate"),
+		Entry("a rate into a unit that converts",
+			"import math\np_bar -> math.derivative() -> out_rate"),
+		Entry("a rate of no unit into a unit",
+			"import math\nplain -> math.derivative() -> out_psi"),
+		Entry("a rate into the parameter of a function in its unit",
+			"import math\nfunc f() {v f64 psi/s} f64 { return f64(v) }\n"+
+				"p_psi -> math.derivative() -> f() -> out"),
 		Entry("an output in the unit of its input into no unit",
 			"p_psi -> smooth() -> out"),
 		Entry("an output in the unit of its input into the same unit",
@@ -196,6 +203,13 @@ var _ = Describe("Units of channels", func() {
 		Entry("an average into a unit that does not convert",
 			"import math\np_psi -> math.avg() -> temp_k",
 			"cannot write psi to 'temp_k' (K)"),
+		Entry("a rate into the unit of its input",
+			"import math\np_psi -> math.derivative() -> out_psi",
+			"cannot write psi/s to 'out_psi' (psi)"),
+		Entry("the rate of an average of a rate",
+			"import math\np_psi -> math.derivative() -> math.avg() -> "+
+				"math.derivative() -> out_rate",
+			"cannot write psi/s² to 'out_rate' (psi/s)"),
 		Entry("the result of a generic function in a unit that does not convert",
 			"import math\nfunc f(v f64 psi) f64 K { return math.abs(v) }",
 			"cannot write psi to the result of 'f' (K)"),

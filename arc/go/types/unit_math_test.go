@@ -382,6 +382,28 @@ var _ = Describe("Unit math", func() {
 			"/", read("widgets"), read("parts"), "widgets/parts"),
 	)
 
+	DescribeTable("UnitPer",
+		func(u, per, name string, scale float64) {
+			rate := types.UnitPer(read(u), read(per))
+			Expect(rate).To(HaveField("Name", name))
+			Expect(rate.Scale).To(BeNumerically("~", scale, 1e-12*scale))
+		},
+		Entry("a pressure", "psi", "s", "psi/s", 6894.757293168361),
+		Entry("a listed result", "J", "s", "W", 1.0),
+		Entry("a speed", "m/s", "s", "m/s²", 1.0),
+		Entry("a time that does not convert", "ms", "s", "ms/s", 0.001),
+		Entry("a rate that does not convert", "kHz", "s", "kHz/s", 1000.0),
+		Entry("a difference of a temperature", "°C", "s", "°C/s", 1.0),
+		Entry("a ratio", "%", "s", "%/s", 0.01),
+		Entry("the text of a person", "widgets", "s", "widgets/s", 0.0),
+	)
+
+	It("Should give no unit per a unit when nothing has one or both are equal", func() {
+		Expect(types.UnitPer(nil, read("s"))).To(BeNil())
+		Expect(types.UnitPer(read("s"), read("s"))).To(BeNil())
+		Expect(types.UnitPer(read("psi"), nil)).To(Equal(read("psi")))
+	})
+
 	It("Should convert nothing when units cancel to 1", func() {
 		_, from := types.OperatorUnit("*", read("Hz"), read("s"))
 		Expect(from).To(BeNil())

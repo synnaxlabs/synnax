@@ -137,7 +137,8 @@ func Variable(name string, constraint *Type) Type {
 }
 
 // WithUnitOf returns the numeric type t in the unit of the type that variable resolves
-// to. An output of this type keeps the unit of an input, but not its number type.
+// to, per the unit of t when t has one: an f64 s is in psi/s for an input in psi. An
+// output of this type keeps the unit of an input, but not its number type.
 func WithUnitOf(t, variable Type) Type {
 	variable.Elem = &t
 	return variable
