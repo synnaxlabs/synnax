@@ -22,6 +22,7 @@ import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 import type { MarkdownHeading } from "astro";
 import type { CollectionEntry } from "astro:content";
 
+import AuthorPhoto from "@/components/blog/AuthorPhoto.astro";
 import Contact from "@/components/blog/Contact.astro";
 import Cover from "@/components/blog/Cover.astro";
 import { PostBreadcrumb } from "@/components/blog/PostBreadcrumb";
@@ -119,11 +120,7 @@ const posting = {
                     rel="noopener noreferrer"
                 >
                     {authorImage != null && (
-                        <img
-                            class="blog-author__photo"
-                            src={authorImage}
-                            alt={author}
-                        />
+                        <AuthorPhoto src={authorImage} alt={author} />
                     )}
                     <span class="blog-author__name">
                         Written by <strong>{author}</strong>
