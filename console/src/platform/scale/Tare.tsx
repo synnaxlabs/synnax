@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,7 +33,7 @@ export interface TareProps {
   channel: channel.Key;
   /** The tare of the channel. Absent while it has none. */
   tare?: task.Tare;
-  /** The unit of the channel, or empty when it has none. */
+  /** The unit of the value, or empty when it is not sure. */
   unit: string;
   /** The task skips the channel, so it has no value to tare. */
   skipped: boolean;

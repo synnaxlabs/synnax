@@ -346,7 +346,13 @@ export const Section = ({
         />
       )}
       {tareable && main?.dataType.isFloat === true && (
-        <Tare channel={main.key} tare={tare} unit={main.unit} skipped={skipped} />
+        <Tare
+          channel={main.key}
+          tare={tare}
+          // A person can change the unit of the channel while the task keeps its own.
+          unit={isDrifted ? "" : (current?.scaledUnit ?? unit)}
+          skipped={skipped}
+        />
       )}
       {rawPath != null && <RawReadings key={channelKey} rawPath={rawPath} />}
       {discarded != null && (

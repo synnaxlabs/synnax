@@ -186,6 +186,14 @@ describe("Scale.Section tare", () => {
   });
 
   it.each<[string, RenderOptions]>([
+    ["while the task has an edit", { drifted: true }],
+    ["when only the channel has one", { unit: "" }],
+  ])("should show the offset with no unit %s", async (_, options) => {
+    await renderSection(await createChannel(), { ...options, tare: { offset: 12 } });
+    expect(await screen.findByText(/^12\.00 reads as 0/)).toBeTruthy();
+  });
+
+  it.each<[string, RenderOptions]>([
     ["while the task is stopped", { running: false }],
     ["a channel that the task skips", { skipped: true }],
   ])("should clear but not tare %s", async (_, options) => {
