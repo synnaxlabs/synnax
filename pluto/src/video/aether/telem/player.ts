@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,8 +71,6 @@ interface Run {
   /** The pictures that wait for their time. */
   queue: Picture[];
   room: sync.Notifier;
-  /** Whether the decoder got a sample to show since the start. */
-  sent: boolean;
   /** Whether a picture showed since the start. */
   shown: boolean;
   /**
@@ -80,6 +78,11 @@ interface Run {
    * now, or none.
    */
   next: "more" | "tail" | "end";
+  /**
+   * Whether the decoder gave all of its pictures at the tail. Null until the queue runs
+   * out there.
+   */
+  drain: { done: boolean } | null;
 }
 
 const drop = ({ frame }: Picture): void => frame.close();
@@ -497,9 +500,9 @@ export class PlayVideo
       since: performance.now(),
       queue: [],
       room: new sync.Notifier(),
-      sent: false,
       shown: false,
       next: "more",
+      drain: null,
     };
     void this.feed(this.run, from);
     this.advance(this.run);
@@ -532,10 +535,11 @@ export class PlayVideo
   private async feed(run: Run, from: TimeStamp): Promise<void> {
     const current = (): boolean => this.run === run;
     // The samples up to the picture that shows only bring the decoder to it.
-    const shown = this.picture?.sample.time ?? from;
+    let newest = this.picture?.sample.time ?? from;
     this.onPicture = (p) => {
-      if (p.sample.time.after(shown)) run.queue.push(p);
-      else p.frame.close();
+      if (!p.sample.time.after(newest)) return p.frame.close();
+      newest = p.sample.time;
+      run.queue.push(p);
     };
     try {
       const end = TimeStamp.min(
@@ -543,16 +547,21 @@ export class PlayVideo
         TimeStamp.max(this.client!.now(), from),
       );
       let samples = await this.read(from, end, current);
-      let last = shown;
+      let last = newest;
       while (samples != null) {
         run.next = "more";
+        if (run.drain != null) {
+          run.drain = null;
+          // After a flush, a decoder goes on only from a keyframe.
+          samples = await this.read(last, samples.at(-1)!.time, current);
+          if (samples == null) return;
+        }
         for (const sample of samples) {
           while (current() && this.pending(run) >= AHEAD) await run.room.wait(null);
           // The decoder can hold the last pictures before a break.
           if (sample.first) await this.decoder?.flush();
           if (!current()) return;
           this.decode(sample);
-          if (sample.time.after(shown)) run.sent = true;
           last = sample.time;
         }
         samples = await this.following(last, current);
@@ -568,10 +577,27 @@ export class PlayVideo
         }
       }
     } catch (e) {
-      if (!current()) return;
-      this.decodeFailures.report(errors.fromUnknown(e), "Failed to play video");
-      this.pause();
+      this.fail(run, e);
     }
+  }
+
+  // Makes the decoder give the pictures that it still works on, or holds until the next
+  // sample.
+  private async drain(run: Run): Promise<void> {
+    const drain = { done: false };
+    run.drain = drain;
+    try {
+      await this.decoder?.flush();
+      drain.done = true;
+    } catch (e) {
+      this.fail(run, e);
+    }
+  }
+
+  private fail(run: Run, e: unknown): void {
+    if (this.run !== run) return;
+    this.decodeFailures.report(errors.fromUnknown(e), "Failed to play video");
+    this.pause();
   }
 
   private pending(run: Run): number {
@@ -585,8 +611,11 @@ export class PlayVideo
     let at = run.from.add(elapsed);
     const [next] = run.queue;
     if (next == null) {
-      // A slow decoder can have the first picture still to give.
-      if (run.next === "tail" && (run.shown || !run.sent)) return this.live();
+      if (run.next === "tail") {
+        // A slow decoder can have pictures still to give.
+        if (run.drain == null) void this.drain(run);
+        else if (run.drain.done) return this.live();
+      }
       // Play from the end goes on to live.
       if (run.next === "end") return run.shown ? this.pause() : this.live();
       // The clock waits for the decoder.

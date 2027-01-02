@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -491,6 +491,27 @@ describe("PlayVideo", () => {
         return value();
       });
 
+    // Makes each sample take 100 ms to decode, one after the other.
+    const slowDecoder = (): void => {
+      class SlowDecoder extends VideoDecoder {
+        private work = Promise.resolve();
+
+        override decode(chunk: EncodedVideoChunk): void {
+          this.work = this.work.then(async () => {
+            await sleep.sleep(TimeSpan.milliseconds(100));
+            if (this.state === "configured") super.decode(chunk);
+          });
+        }
+
+        override async flush(): Promise<void> {
+          await this.work;
+          await super.flush();
+        }
+      }
+      vi.stubGlobal("VideoDecoder", SlowDecoder);
+      onTestFinished(() => void vi.unstubAllGlobals());
+    };
+
     afterEach(() => vi.useRealTimers());
 
     it("should play each picture at its time, and pause at the end", async () => {
@@ -665,21 +686,47 @@ describe("PlayVideo", () => {
       const start = NOW.sub(FRAME.mult(8));
       camera.record(start, film());
       await load();
-      class SlowDecoder extends VideoDecoder {
-        override decode(chunk: EncodedVideoChunk): void {
-          setTimeout(() => {
-            if (this.state === "configured") super.decode(chunk);
-          }, 300);
-        }
-      }
-      vi.stubGlobal("VideoDecoder", SlowDecoder);
-      onTestFinished(() => void vi.unstubAllGlobals());
+      slowDecoder();
       player.pauseAt(start);
       const seen = watch();
       holdClock();
       player.play();
       await pollPlay(() => player.position).toBeNull();
       expect(seen[0]).toBe(Number(START.span(start).valueOf()) / 1e8 + 1);
+    });
+
+    it("should show each picture of a slow decoder before it returns to live", async () => {
+      const start = NOW.sub(FRAME.mult(8));
+      camera.record(start, film());
+      await load();
+      slowDecoder();
+      player.pauseAt(start);
+      const seen = watch();
+      holdClock();
+      player.play();
+      await pollPlay(() => player.position).toBeNull();
+      const first = Number(START.span(start).valueOf()) / 1e8;
+      expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7].map((i) => first + i));
+    });
+
+    it("should play on when the camera records more while a slow decoder works", async () => {
+      const start = NOW.sub(FRAME.mult(8));
+      const [keyframe, ...rest] = encode(...LONG);
+      camera.record(start, [keyframe, ...rest.slice(0, 7)]);
+      await load();
+      slowDecoder();
+      const flush = vi.spyOn(VideoDecoder.prototype, "flush");
+      player.pauseAt(start);
+      const seen = watch();
+      holdClock();
+      player.play();
+      await pollPlay(() => flush.mock.calls.length).toBe(1);
+      core.advance(TimeSpan.seconds(1));
+      // None of these is a keyframe.
+      camera.extend(rest.slice(7, 12));
+      await pollPlay(() => player.position).toBeNull();
+      const first = Number(START.span(start).valueOf()) / 1e8;
+      expect(seen).toEqual(Array.from({ length: 12 }, (_, i) => first + 1 + i));
     });
 
     it("should read no more once it is back at live", async () => {
