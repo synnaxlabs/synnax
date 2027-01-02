@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,6 +101,8 @@ type record struct {
 	project resource.ID
 	// folders are the folders above the record, from the top down.
 	folders []resource.Resource
+	// rack is the rack of a device, or the zero ID for any other record.
+	rack resource.ID
 	// readable reports whether a path may name the record.
 	readable bool
 }
@@ -488,6 +490,10 @@ func (r *records) locate(p resource.Placed) (record, error) {
 		for _, id := range places {
 			if id.Type == resource.TypeProject {
 				rec.project = id
+				continue
+			}
+			if id.Type == resource.TypeRack {
+				rec.rack = id
 				continue
 			}
 			if !isFolder(id.Type) || passed.Contains(id) {

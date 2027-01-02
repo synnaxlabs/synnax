@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,7 +38,7 @@ type leaveFunc func(
 	t resource.Type,
 	at []string,
 	name imex.Name,
-) bool
+) (bool, error)
 
 type writerOptions struct {
 	// project is the project of the records, or nil for the global records.
@@ -83,6 +84,9 @@ type writer struct {
 	listed  set.Set[resource.Type]
 	// halves are the records that write wrote without a link, for complete.
 	halves []half
+	// left are the links that link left out of the last record, by the last segment of
+	// their path. No two links of a device to a secret or a certificate share one.
+	left set.Set[string]
 }
 
 // half is a record that has no link yet to another record of its type.
@@ -130,6 +134,7 @@ func (w *writer) readable(id resource.ID) bool {
 // record may not be there yet: call complete once each record of the type is written. A
 // file from before trees goes to its importer as it is.
 func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error) {
+	w.left = nil
 	env, format, err := w.read(rec)
 	if err != nil {
 		return resource.ID{}, err
@@ -216,8 +221,11 @@ func (w *writer) leaveAgain() leaveFunc {
 		t resource.Type,
 		at []string,
 		name imex.Name,
-	) bool {
-		return !isOwn(rec, t, name) || w.opts.leave(rec, t, at, name)
+	) (bool, error) {
+		if !isOwn(rec, t, name) {
+			return true, nil
+		}
+		return w.opts.leave(rec, t, at, name)
 	}
 }
 
@@ -246,7 +254,7 @@ func (w *writer) put(
 	if stored != nil {
 		var err error
 		if env, err = keepLeftOut(
-			w.ctx, w.cfg.ImEx, w.cfg.Channel, w.tx, w.recs, *stored, env,
+			w.ctx, w.cfg.ImEx, w.cfg.Channel, w.tx, w.recs, *stored, env, w.left,
 		); err != nil {
 			return resource.ID{}, err
 		}
@@ -383,12 +391,20 @@ func (w *writer) link(
 	format imex.Format,
 	leave leaveFunc,
 ) (imex.Envelope, error) {
+	w.left = make(set.Set[string])
 	env, err := resolveLinks(env, recordLinks(format), w.recs, func(
 		l imex.Link,
 		at []string,
 		name imex.Name,
-	) bool {
-		return leave != nil && leave(rec, l.Type, at, name)
+	) (bool, error) {
+		if leave == nil {
+			return false, nil
+		}
+		left, err := leave(rec, l.Type, at, name)
+		if left {
+			w.left.Add(l.Path)
+		}
+		return left, err
 	})
 	if err != nil || rec.typ != resource.TypeArc || !w.opts.rack.IsZero() {
 		return env, err
@@ -409,9 +425,12 @@ func withoutTask(
 	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
 		return imex.Envelope{}, err
 	}
-	if body.Task == nil || leave == nil ||
-		!leave(rec, resource.TypeRack, []string{"task"}, imex.Name{}) {
+	if body.Task == nil || leave == nil {
 		return env, nil
+	}
+	left, err := leave(rec, resource.TypeRack, []string{"task"}, imex.Name{})
+	if err != nil || !left {
+		return env, err
 	}
 	return env.WithoutFields("task")
 }
@@ -420,6 +439,11 @@ func withoutTask(
 func (w *writer) place(rec fileRecord, opts *imex.ImportOptions) error {
 	if len(rec.folders) == 0 {
 		return nil
+	}
+	if resource.IsDevice(rec.typ) {
+		in, err := w.deviceGroup(rec.folders, opts)
+		opts.Group = in
+		return err
 	}
 	if rec.typ == resource.TypeArc {
 		in, err := w.directory(rec.folders)
@@ -463,6 +487,48 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 		}
 		return g.ResourceID(), nil
 	})
+}
+
+// deviceGroup returns the group at the path names below the rack of the device that an
+// import with opts writes. It makes each group that is not there yet. It returns nil
+// for a new device with no rack, which its importer refuses.
+func (w *writer) deviceGroup(
+	names []string,
+	opts *imex.ImportOptions,
+) (*group.Key, error) {
+	in := opts.Rack
+	if opts.Record != nil {
+		stored, _, err := w.recs.get(*opts.Record)
+		if err != nil {
+			return nil, err
+		}
+		in = stored.rack
+	}
+	if in.IsZero() {
+		return nil, nil
+	}
+	var g group.Group
+	for _, name := range names {
+		err := w.cfg.Group.NewRetrieve().
+			Where(group.And(
+				group.MatchScopes(resource.TypeDevice),
+				group.MatchParents(in),
+				group.MatchNames(name),
+			)).
+			Entry(&g).
+			Exec(w.ctx, w.tx)
+		if errors.Is(err, query.ErrNotFound) {
+			g = group.Group{Name: name, Scope: resource.TypeDevice, Parent: new(in)}
+			if err = w.cfg.Group.NewWriter(w.tx).Create(w.ctx, &g); err == nil {
+				w.made.Add(g.ResourceID())
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		in = g.ResourceID()
+	}
+	return &g.Key, nil
 }
 
 // directory returns the Arc folder at the path names, or the root folder when

@@ -25,12 +25,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// folderTypes are the types of the records in each folder that an apply reads. An apply
-// reads no device file.
-var folderTypes = lo.Invert(
-	lo.OmitBy(typeFolders, func(t resource.Type, _ string) bool {
-		return resource.IsDevice(t)
-	}),
+// folderTypes are the types of the records in each folder that an apply reads.
+var folderTypes = lo.GroupBy(
+	slices.Sorted(maps.Keys(typeFolders)),
+	func(t resource.Type) string { return typeFolders[t] },
 )
 
 // unitFiles are the records that the files of one unit of a tree hold. A unit is one
@@ -149,7 +147,7 @@ func (r fileRecord) place() string {
 	if shipped, ok := r.env.Field(imex.BuiltinField); ok {
 		return at + imex.BuiltinField + "/" + strconv.Quote(shipped)
 	}
-	if uniqueTypes.Contains(r.typ) {
+	if uniqueTypes.Contains(r.typ) || resource.IsDevice(r.typ) {
 		return at + strconv.Quote(r.env.Name)
 	}
 	return at + quoted(append(slices.Clone(r.folders), r.env.Name))
@@ -282,22 +280,15 @@ func (r *fileReader) readProject(unit, p string) error {
 	return err
 }
 
-// typeOfFile returns the top folder of the file at rest, a path inside its unit, and
-// the type of the records in that folder.
-func typeOfFile(rest string) (string, resource.Type, error) {
+// folderOfFile returns the top folder of the file at rest, a path inside its unit.
+func folderOfFile(rest string) (string, error) {
 	top, _, inFolder := strings.Cut(rest, "/")
-	if inFolder && top == devicesFolder {
-		return "", "", errors.Wrap(
-			validate.ErrValidation, "a copy or an apply does not read device files yet",
-		)
-	}
-	typ, ok := folderTypes[top]
-	if !inFolder || !ok {
-		return "", "", errors.Wrap(
+	if _, ok := folderTypes[top]; !inFolder || !ok {
+		return "", errors.Wrap(
 			validate.ErrValidation, "a tree has no such file or folder",
 		)
 	}
-	return top, typ, nil
+	return top, nil
 }
 
 // readRecords adds the records of the file at p to its unit.
@@ -321,9 +312,9 @@ func (r *fileReader) readRecords(p string) error {
 	if path.Base(p) == imex.FolderFilename {
 		top, _, _ := strings.Cut(rest, "/")
 		names := r.folderNames(p, folder, top)
-		return r.readFolderRule(unit, p, folderTypes[top], names)
+		return r.readFolderRule(unit, p, top, names)
 	}
-	top, typ, err := typeOfFile(rest)
+	top, err := folderOfFile(rest)
 	if err != nil {
 		return err
 	}
@@ -331,7 +322,7 @@ func (r *fileReader) readRecords(p string) error {
 	if err != nil {
 		return err
 	}
-	rec := fileRecord{file: p, typ: typ, folders: r.folderNames(p, folder, top)}
+	rec := fileRecord{file: p, typ: format.Type, folders: r.folderNames(p, folder, top)}
 	if format.List != "" {
 		return r.addList(unit, rec, env, format)
 	}
@@ -366,12 +357,16 @@ func (r *fileReader) readFormat(p, top string) (imex.Envelope, imex.Format, erro
 	if err != nil {
 		return imex.Envelope{}, imex.Format{}, err
 	}
-	if typ := folderTypes[top]; format.Type != typ {
+	if types := folderTypes[top]; !slices.Contains(types, format.Type) {
+		holds := "type " + string(types[0])
+		if top == devicesFolder {
+			holds = "devices"
+		}
 		return imex.Envelope{}, imex.Format{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
-			"folder %s holds files of type %s, and this file is a %s",
+			"folder %s holds files of %s, and this file is a %s",
 			top,
-			typ,
+			holds,
 			env.Type,
 		), "type")
 	}
@@ -466,7 +461,7 @@ func besideOf(p, extension string) string {
 // not JSON, such as a README, belongs to no record.
 func (r *fileReader) checkText(p, rest string) error {
 	top, _, _ := strings.Cut(rest, "/")
-	if folderTypes[top] != resource.TypeArc {
+	if top != typeFolders[resource.TypeArc] {
 		return nil
 	}
 	format, err := r.registry.Format(imex.Envelope{Type: string(resource.TypeArc)})

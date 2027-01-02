@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -209,11 +209,12 @@ func (a *Applier) newUnitApply(
 	strict bool,
 ) *unitApply {
 	w := &unitApply{
-		services: a.cfg,
-		unit:     unit,
-		request:  opts,
-		strict:   strict,
-		types:    typesOf(unit.Path),
+		services:  a.cfg,
+		unit:      unit,
+		request:   opts,
+		strict:    strict,
+		types:     typesOf(unit.Path),
+		unmatched: make(map[string][]impact.UnmatchedLink),
 		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
 			return p.Path
 		}),
@@ -313,6 +314,7 @@ func (w *unitApply) writeLine(l *unitLine) error {
 	w.opts.rack = l.rack
 	var err error
 	l.id, err = w.write(l.target.fileRecord, l.Record)
+	l.Unmatched = w.unmatched[l.target.file]
 	return err
 }
 
@@ -343,7 +345,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		env, err := w.open(c.target.fileRecord, w.opts.leave)
+		env, err := w.open(c.target.fileRecord, nil)
 		unchanged = append(unchanged, c.target.fileRecord)
 		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {

@@ -76,6 +76,7 @@ rig/
     arc/interlock.json        an Arc automation
     arc/interlock.arc         its program
     channels/feed/channels.json
+    devices/plc.json
     lineplots/feed/pressure.json
     scales/pt-104.json        the scale of a sensor
     tasks/read pressure.json
@@ -94,7 +95,12 @@ rig/
   the numbers in them keep their meaning when a channel gets another unit. When you
   change a unit there, check the numbers too.
 - **The Core keeps some data.** The files do not hold recorded data, ranges, statuses,
-  users, devices, or racks. The file of a secret holds its name and not its value.
+  users, or racks. The file of a secret holds its name and not its value.
+- **A device file holds what a person sets**, such as the address of a server. An apply
+  makes such a device on the Driver that runs its integration. When several do, pick one
+  with `--rack`. A device that the Driver finds, such as an NI module, must be in the
+  project before you apply its file. To leave its file out, use `--keep`, also for each
+  task that uses it.
 
 <Note.Note variant="info">
   To rename a record, edit the `name` in its file, not the name of the file. Then write

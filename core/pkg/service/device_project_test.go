@@ -928,6 +928,48 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			everyType,
 		)
 
+		DescribeTable("Should plan the delete of a device whose file is gone",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				files, _ := MustSucceed2(layer.Applier.Export(ctx, db, session.Units{
+					Projects: []project.Key{stand3},
+				}, nil))
+				at, _ := file(ctx, id.Type, stand3)
+				texts := make(map[string]string)
+				for path, text := range Contents(files) {
+					texts[path] = string(text)
+				}
+				folder, rest, _ := strings.Cut(at, "/devices/")
+				hash := strings.Repeat("a", 40)
+				unit := session.Unit{
+					Path: folder, Project: &stand3, Files: texts, Commit: hash,
+				}
+				delete(unit.Files, imex.FormatFilename)
+				first := MustSucceed(layer.Applier.Read(ctx, unit))
+				unit.Base, unit.BaseFiles = &hash, unit.Files
+				unit.Files, unit.Commit = maps.Clone(
+					unit.Files,
+				), strings.Repeat(
+					"b",
+					40,
+				)
+				delete(unit.Files, at)
+				second := MustSucceed(layer.Applier.Read(ctx, unit))
+				tx := DeferClose(db.OpenTx())
+				Expect(MustSucceed(
+					layer.Applier.Apply(ctx, tx, first, session.UnitOptions{}),
+				).Lines).To(BeEmpty())
+				Expect(MustSucceed(
+					layer.Applier.Apply(ctx, tx, second, session.UnitOptions{}),
+				).Lines).To(ConsistOf(SatisfyAll(
+					HaveField("Path", "devices/"+rest),
+					HaveField("Change", impact.UnitChangeDelete),
+				)))
+				Expect(d.inProject(ctx, tx, stand3)).To(BeEmpty())
+			},
+			everyType,
+		)
+
 		DescribeTable("Should add no file to a copy of the project",
 			func(ctx SpecContext, d typedDevice) {
 				create(ctx, d, &stand3)

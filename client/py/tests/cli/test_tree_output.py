@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -255,6 +255,16 @@ class TestTreeOutput:
             {"path": "arc/a.json", "rack": 1},
             {"path": "arc/b.json", "rack": 3},
         ]
+
+    def test_unmatched(self, core: Core, command: Command) -> None:
+        """Should name each secret and certificate that the Core does not have."""
+        link = {"field": "auth.password", "type": "secret", "name": "API password"}
+        core.reply_plan(line("devices/api.json", change="create", unmatched=[link]))
+        _, out, _ = command("plan")
+        assert (
+            'the Core has no secret "API password", so the apply does not set '
+            "auth.password" in out
+        )
 
     def test_holders(self, core: Core, command: Command) -> None:
         """Should name each record that holds a deleted one, and take the pick for
