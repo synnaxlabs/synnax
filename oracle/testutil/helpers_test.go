@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -497,10 +497,10 @@ var _ = Describe("MustGenerate", func() {
 })
 
 var _ = Describe("DenyDirRead", func() {
-	It("should make directory listings fail", func() {
+	It("should make directory listings fail", func(ctx SpecContext) {
 		locked := filepath.Join(GinkgoT().TempDir(), "locked")
 		Expect(os.Mkdir(locked, 0o755)).To(Succeed())
-		DenyDirRead(locked)
+		DenyDirRead(ctx, locked)
 		Expect(os.ReadDir(locked)).Error().To(MatchError(os.ErrPermission))
 	})
 })

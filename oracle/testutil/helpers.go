@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package testutil
 
 import (
+	"context"
 	"go/parser"
 	"go/token"
 	"os"
@@ -132,17 +133,17 @@ func MustContentOf(resp *plugin.Response, pathSuffix string) string {
 // DenyDirRead revokes read permission on dir so directory listings fail, and registers
 // a DeferCleanup that restores access. It skips the calling spec when permission checks
 // are bypassed: as root on Unix, or with the backup privilege enabled on Windows.
-func DenyDirRead(dir string) {
+func DenyDirRead(ctx context.Context, dir string) {
 	ginkgo.GinkgoHelper()
 	if runtime.GOOS == "windows" {
 		// chmod cannot remove read permission on Windows; deny the Everyone SID
 		// (S-1-1-0) list-directory access via an ACL entry instead.
 		gomega.Expect(
-			exec.Command("icacls", dir, "/deny", "*S-1-1-0:(RD)").Run(),
+			exec.CommandContext(ctx, "icacls", dir, "/deny", "*S-1-1-0:(RD)").Run(),
 		).To(gomega.Succeed())
-		ginkgo.DeferCleanup(func() {
+		ginkgo.DeferCleanup(func(ctx context.Context) {
 			gomega.Expect(
-				exec.Command("icacls", dir, "/remove:d", "*S-1-1-0").Run(),
+				exec.CommandContext(ctx, "icacls", dir, "/remove:d", "*S-1-1-0").Run(),
 			).To(gomega.Succeed())
 		})
 		// Git Bash enables the backup privilege for administrators, and Go opens

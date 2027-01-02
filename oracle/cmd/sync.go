@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,7 +43,7 @@ func runSync(cmd *cobra.Command, p *printer, _ []string) error {
 	ctx := cmd.Context()
 	verbose := viper.GetBool(verboseFlag)
 	p.banner()
-	repoRoot, err := paths.RepoRoot()
+	repoRoot, err := paths.RepoRoot(ctx)
 	if err != nil {
 		return errors.Wrap(err, "sync must be run within a git repository")
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,7 +35,7 @@ has not shipped, edit its file directly; there is no amend command.`,
 
 func runMigrate(cmd *cobra.Command, p *printer, args []string) error {
 	p.banner()
-	repoRoot, err := paths.RepoRoot()
+	repoRoot, err := paths.RepoRoot(cmd.Context())
 	if err != nil {
 		return errors.Wrap(err, "migrate must be run within a git repository")
 	}

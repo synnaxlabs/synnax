@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,10 +48,10 @@ var (
 	fmtDiff  bool
 )
 
-func runFmt(_ *cobra.Command, p *printer, args []string) error {
+func runFmt(cmd *cobra.Command, p *printer, args []string) error {
 	p.banner()
 
-	repoRoot, err := paths.RepoRoot()
+	repoRoot, err := paths.RepoRoot(cmd.Context())
 	if err != nil {
 		return err
 	}

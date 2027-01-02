@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -500,14 +500,16 @@ var _ = Describe("pipeline.DiscoverSchemas", func() {
 		Expect(pipeline.DiscoverSchemas(repoRoot)).To(BeEmpty())
 	})
 
-	It("returns a wrapped error when a schema subdirectory cannot be read", func() {
+	It("returns a wrapped error when a schema subdirectory cannot be read", func(
+		ctx SpecContext,
+	) {
 		repoRoot := MustSucceed(os.MkdirTemp("", "discover"))
 		DeferCleanup(func() {
 			Expect(os.RemoveAll(repoRoot)).To(Succeed())
 		})
 		locked := filepath.Join(repoRoot, "schemas", "locked")
 		Expect(os.MkdirAll(locked, 0o755)).To(Succeed())
-		DenyDirRead(locked)
+		DenyDirRead(ctx, locked)
 
 		Expect(pipeline.DiscoverSchemas(repoRoot)).Error().
 			To(MatchError(ContainSubstring("walk schema directory")))
