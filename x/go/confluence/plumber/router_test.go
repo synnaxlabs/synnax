@@ -12,7 +12,6 @@ package plumber_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/confluence/testutil"
@@ -80,8 +79,8 @@ var _ = Describe("Router", func() {
 				p.SetSource[int]("sourceTwo", sourceTwo)
 				sinkOne, sinkTwo = setTwoSinks(p)
 				router := &MultiRouter[int]{
-					SourceTargets: []address.Address{"sourceOne", "sourceTwo"},
-					SinkTargets:   []address.Address{"sinkOne", "sinkTwo"},
+					SourceTargets: []string{"sourceOne", "sourceTwo"},
+					SinkTargets:   []string{"sinkOne", "sinkTwo"},
 					Stitch:        StitchUnary,
 					Capacity:      1,
 				}
@@ -106,8 +105,8 @@ var _ = Describe("Router", func() {
 				p.SetSource[int]("source", source)
 				sinkOne, sinkTwo := setTwoSinks(p)
 				router := &MultiRouter[int]{
-					SourceTargets: []address.Address{"source"},
-					SinkTargets:   []address.Address{"sinkOne", "sinkTwo"},
+					SourceTargets: []string{"source"},
+					SinkTargets:   []string{"sinkOne", "sinkTwo"},
 					Stitch:        StitchWeave,
 					Capacity:      1,
 				}
@@ -127,8 +126,8 @@ var _ = Describe("Router", func() {
 				p.SetSource[int]("sourceTwo", sourceTwo)
 				sinkOne, sinkTwo := setTwoSinks(p)
 				router := &MultiRouter[int]{
-					SourceTargets: []address.Address{"sourceOne", "sourceTwo"},
-					SinkTargets:   []address.Address{"sinkOne", "sinkTwo"},
+					SourceTargets: []string{"sourceOne", "sourceTwo"},
+					SinkTargets:   []string{"sinkOne", "sinkTwo"},
 					Stitch:        StitchConvergent,
 					Capacity:      1,
 				}

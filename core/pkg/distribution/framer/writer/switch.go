@@ -13,12 +13,11 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/x/address"
 )
 
 // switchFree sends the series of the free channels of r to the free writer, and every
 // other series to the storage writer.
-func switchFree(_ context.Context, r Request, oReqs map[address.Address]Request) error {
+func switchFree(_ context.Context, r Request, oReqs map[string]Request) error {
 	var s, f frame.Frame
 	for key, series := range r.Frame.Entries() {
 		if key.Free() {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
@@ -91,7 +90,7 @@ var _ = Describe("Run", func() {
 		func(ctx SpecContext) {
 			var (
 				pipe     = New()
-				addrs    = []address.Address{"first", "second"}
+				addrs    = []string{"first", "second"}
 				received []int
 			)
 			pipe.SetSource(addrs[0], &sliceSource{values: []int{1}})
@@ -104,7 +103,7 @@ var _ = Describe("Run", func() {
 			})
 			MultiRouter[int]{
 				SourceTargets: addrs,
-				SinkTargets:   []address.Address{"sink"},
+				SinkTargets:   []string{"sink"},
 				Stitch:        StitchUnary,
 			}.MustRoute(pipe)
 			Expect(pipe.Run(ctx)).To(Succeed())
@@ -179,7 +178,7 @@ var _ = Describe("Run", func() {
 	It("Should run a segment and close its output after its last source returns",
 		func(ctx SpecContext) {
 			seg := &Segment[int, int]{Pipeline: New()}
-			for _, addr := range []address.Address{"first", "second"} {
+			for _, addr := range []string{"first", "second"} {
 				seg.SetSegment(addr, &confluence.LinearTransform[int, int]{
 					Transform: func(_ context.Context, v int) (int, bool, error) {
 						return v * 2, true, nil

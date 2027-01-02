@@ -154,7 +154,7 @@ func (t *Throttle) Check(
 	start := t.clock.Now()
 	// a name that the fold refuses matches only itself
 	username = cmp.Or(password.FoldUsername(username), username)
-	network, known := networkOf(string(ctx.Remote))
+	network, known := networkOf(ctx.Remote)
 	leave, err := t.enter(ctx, username, network, known, start.Add(maxWait))
 	if err != nil {
 		return err

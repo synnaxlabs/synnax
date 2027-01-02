@@ -14,7 +14,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 )
 
 var (
@@ -27,7 +26,7 @@ var (
 type UnaryServer[RQ, RS freighter.Payload] struct {
 	mu      sync.RWMutex
 	handler freighter.UnaryHandler[RQ, RS]
-	address address.Address
+	address string
 	reporter
 	freighter.MiddlewareCollector
 }
@@ -41,7 +40,7 @@ func (us *UnaryServer[RQ, RS]) BindHandler(handler freighter.UnaryHandler[RQ, RS
 
 // Address returns where the server is reachable on its network. Callers need it when
 // they let Network.UnaryServer assign an address instead of naming one.
-func (us *UnaryServer[RQ, RS]) Address() address.Address { return us.address }
+func (us *UnaryServer[RQ, RS]) Address() string { return us.address }
 
 func (us *UnaryServer[RQ, RS]) boundHandler() freighter.UnaryHandler[RQ, RS] {
 	us.mu.RLock()
@@ -92,12 +91,12 @@ type UnaryClient[RQ, RS freighter.Payload] struct {
 	freighter.MiddlewareCollector
 }
 
-// Send implements the freighter.UnaryClient interface. It returns an
-// address.ErrNotFound error when no server on the network hosts the target or the
-// server there has no handler bound.
+// Send implements the freighter.UnaryClient interface. It returns a target not found
+// error when no server on the network hosts the target or the server there has no
+// handler bound.
 func (uc *UnaryClient[RQ, RS]) Send(
 	ctx context.Context,
-	target address.Address,
+	target string,
 	req RQ,
 ) (res RS, err error) {
 	_, err = uc.Exec(
@@ -113,7 +112,7 @@ func (uc *UnaryClient[RQ, RS]) Send(
 			var oMD freighter.Context
 			route, ok := uc.network.resolveUnaryTarget(target)
 			if !ok || route.boundHandler() == nil {
-				return oMD, address.NewTargetNotFoundError(target)
+				return oMD, newTargetNotFoundError(target)
 			}
 			res, oMD, err = route.exec(ctx, req)
 			uc.network.appendEntry(target, req, res, err)

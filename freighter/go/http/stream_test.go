@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,6 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -37,7 +36,7 @@ var _ = Describe("Stream", Ordered, func() {
 	var (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
 		client freighter.StreamClient[testutil.Request, testutil.Response]
-		addr   address.Address
+		addr   string
 	)
 
 	BeforeAll(func() {
@@ -54,7 +53,7 @@ var _ = Describe("Stream", Ordered, func() {
 	testutil.StreamSuite(func() (
 		freighter.StreamServer[testutil.Request, testutil.Response],
 		freighter.StreamClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return server, client, addr
 	})
@@ -79,7 +78,7 @@ var _ = Describe("Stream", Ordered, func() {
 				_, res, err := fhttptestutil.Dial(
 					ctx,
 					&ws.Dialer{},
-					"ws://"+addr.String()+"/",
+					"ws://"+addr+"/",
 					headers,
 				)
 				Expect(err).To(MatchError(ws.ErrBadHandshake))
@@ -92,7 +91,7 @@ var _ = Describe("Stream", Ordered, func() {
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
 				req := MustSucceed(http.NewRequest(
-					http.MethodGet, "http://"+addr.String()+"/", http.NoBody,
+					http.MethodGet, "http://"+addr+"/", http.NoBody,
 				))
 				req.Close = true
 				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
@@ -430,7 +429,7 @@ var _ = Describe("Stream", Ordered, func() {
 				headers := http.Header{}
 				headers.Set("Content-Type", contentType)
 				conn, _ := MustSucceed2(fhttptestutil.Dial(
-					ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/", headers,
+					ctx, &ws.Dialer{}, "ws://"+ownAddr+"/", headers,
 				))
 				var got context.Context
 				Eventually(codecCtx).Should(Receive(&got))
@@ -443,7 +442,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Subprotocol token", func() {
 		var (
-			ownAddr address.Address
+			ownAddr string
 			params  chan freighter.Params
 		)
 		BeforeEach(func(ctx SpecContext) {
@@ -482,7 +481,7 @@ var _ = Describe("Stream", Ordered, func() {
 			headers.Set("Content-Type", "application/json")
 			dialer := &ws.Dialer{Subprotocols: subprotocols}
 			conn, res := MustSucceed2(fhttptestutil.Dial(
-				ctx, dialer, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, dialer, "ws://"+ownAddr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			return res
@@ -529,7 +528,7 @@ var _ = Describe("Stream", Ordered, func() {
 // Each spec serves its own router, so the specs can run in parallel.
 var _ = Describe("Stream", func() {
 	Describe("Keep-alive", func() {
-		var ownAddr address.Address
+		var ownAddr string
 		BeforeEach(func() {
 			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
@@ -553,7 +552,7 @@ var _ = Describe("Stream", func() {
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			conn, _ := MustSucceed2(fhttptestutil.Dial(
-				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, &ws.Dialer{}, "ws://"+ownAddr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			return conn
@@ -682,7 +681,7 @@ var _ = Describe("Stream", func() {
 			conn, _ := MustSucceed2(fhttptestutil.Dial(
 				ctx,
 				&ws.Dialer{},
-				"ws://"+ownAddr.String()+"/?freighterctxkeep_alive=1000000000",
+				"ws://"+ownAddr+"/?freighterctxkeep_alive=1000000000",
 				headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
@@ -712,7 +711,7 @@ var _ = Describe("Stream", func() {
 				context.Context,
 				freighter.ServerStream[testutil.Request, testutil.Response],
 			) error,
-		) address.Address {
+		) string {
 			GinkgoHelper()
 			cfg.Errors = errorCodec()
 			router := MustSucceed(fhttp.NewRouter(cfg))
@@ -728,7 +727,7 @@ var _ = Describe("Stream", func() {
 		serve := func(
 			cfg fhttp.RouterConfig,
 			msgs ...testutil.Response,
-		) address.Address {
+		) string {
 			GinkgoHelper()
 			return serveHandler(cfg, func(
 				_ context.Context,
@@ -744,12 +743,12 @@ var _ = Describe("Stream", func() {
 			})
 		}
 
-		dial := func(ctx context.Context, addr address.Address, query string) *ws.Conn {
+		dial := func(ctx context.Context, addr, query string) *ws.Conn {
 			GinkgoHelper()
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			conn, _ := MustSucceed2(fhttptestutil.Dial(
-				ctx, &ws.Dialer{}, "ws://"+addr.String()+"/"+query, headers,
+				ctx, &ws.Dialer{}, "ws://"+addr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			return conn
@@ -982,7 +981,7 @@ var _ = Describe("Stream", func() {
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			conn, _ := MustSucceed2(fhttptestutil.Dial(
-				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, &ws.Dialer{}, "ws://"+ownAddr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			Expect(next(conn).Type).To(Equal(fhttp.WSMessageTypeOpen))
@@ -1022,7 +1021,7 @@ var _ = Describe("Stream", func() {
 				headers := http.Header{}
 				headers.Set("Content-Type", "application/json")
 				conn, _ := MustSucceed2(fhttptestutil.Dial(
-					ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/", headers,
+					ctx, &ws.Dialer{}, "ws://"+ownAddr+"/", headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 				Eventually(serving).Should(BeClosed())
@@ -1057,11 +1056,11 @@ func receiveOnce(router *fhttp.Router) <-chan error {
 }
 
 // dialRaw opens a JSON WebSocket stream at addr with dialer and reads its open message.
-func dialRaw(ctx context.Context, addr address.Address, dialer *ws.Dialer) *ws.Conn {
+func dialRaw(ctx context.Context, addr string, dialer *ws.Dialer) *ws.Conn {
 	GinkgoHelper()
 	headers := http.Header{}
 	headers.Set("Content-Type", json.Codec.ContentType())
-	conn, res, err := dialer.DialContext(ctx, "ws://"+addr.String()+"/", headers)
+	conn, res, err := dialer.DialContext(ctx, "ws://"+addr+"/", headers)
 	if res != nil {
 		_, copyErr := io.Copy(io.Discard, res.Body)
 		err = errors.Combine(err, errors.Combine(copyErr, res.Body.Close()))

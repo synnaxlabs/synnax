@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
@@ -81,11 +80,11 @@ type groupConfig struct {
 }
 
 const (
-	defaultPipelineBufferSize                 = 500
-	streamerAddr              address.Address = "streamer"
-	calculatorAddr            address.Address = "calculator"
-	writerAddr                address.Address = "writer"
-	writerObserverAddr        address.Address = "writer_observer"
+	defaultPipelineBufferSize        = 500
+	streamerAddr              string = "streamer"
+	calculatorAddr            string = "calculator"
+	writerAddr                string = "writer"
+	writerObserverAddr        string = "writer_observer"
 )
 
 // errNotOpened is the error of a group whose pipeline stopped before it got its source.

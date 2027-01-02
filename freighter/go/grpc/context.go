@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
@@ -28,7 +27,7 @@ func parseServerContext(
 	oCtx := freighter.Context{
 		Context:  ctx,
 		Role:     freighter.RoleServer,
-		Target:   address.Address(serviceName),
+		Target:   serviceName,
 		Protocol: protocol,
 		Params:   make(freighter.Params),
 		Variant:  variant,
@@ -43,7 +42,7 @@ func parseServerContext(
 		return oCtx
 	}
 	if p.Addr != nil {
-		oCtx.Remote = address.Address(p.Addr.String())
+		oCtx.Remote = p.Addr.String()
 	}
 	if tlsAuth, ok := p.AuthInfo.(credentials.TLSInfo); ok {
 		oCtx.Sec.TLS.Used = true

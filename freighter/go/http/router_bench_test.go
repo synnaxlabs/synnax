@@ -25,14 +25,13 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 // serveBench runs router and serves it on a loopback listener until the benchmark ends.
-func serveBench(b *testing.B, router *fhttp.Router) address.Address {
+func serveBench(b *testing.B, router *fhttp.Router) string {
 	b.Helper()
 	stop := xtestutil.GoRun(b.Context(), router.Run)
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -53,7 +52,7 @@ func serveBench(b *testing.B, router *fhttp.Router) address.Address {
 			b.Error(err)
 		}
 	})
-	return address.Address(lis.Addr().String())
+	return lis.Addr().String()
 }
 
 func newBenchRouter(b *testing.B) *fhttp.Router {
@@ -236,7 +235,7 @@ func BenchmarkUnaryKeepAlive(b *testing.B) {
 				) (testutil.Response, error) {
 					return testutil.Response(req), nil
 				})
-			url := "http://" + serveBench(b, router).String() + "/echo"
+			url := "http://" + serveBench(b, router) + "/echo"
 			transport := &http.Transport{MaxIdleConnsPerHost: clients}
 			b.Cleanup(transport.CloseIdleConnections)
 			client := &http.Client{Transport: transport}

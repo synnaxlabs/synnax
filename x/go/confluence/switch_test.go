@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	. "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
@@ -46,7 +45,7 @@ var _ = Describe("Switch", func() {
 			sw.Switch = func(
 				ctx context.Context,
 				i []int,
-				o map[address.Address]int,
+				o map[string]int,
 			) error {
 				// first to first, second to second
 				o["first"] = i[0]
@@ -68,11 +67,21 @@ var _ = Describe("Switch", func() {
 			Expect(first.Outlet()).To(BeClosed())
 			Expect(second.Outlet()).To(BeClosed())
 		})
+		It("Should return an error that names a target without an inlet", func() {
+			sw.Switch = func(_ context.Context, _ []int, o map[string]int) error {
+				o["third"] = 1
+				return nil
+			}
+			sw.Flow(ctx, CloseOutputInletsOnExit())
+			input.Inlet() <- []int{1}
+			Expect(ctx.Wait()).
+				To(MatchError(ContainSubstring("target third not found")))
+		})
 		It("Should exit if the context is cancelled", func() {
 			sw.Switch = func(
 				ctx context.Context,
 				i []int,
-				o map[address.Address]int,
+				o map[string]int,
 			) error {
 				// first to first, second to second
 				o["first"] = i[0]

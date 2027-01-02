@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
@@ -34,7 +33,7 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 	var (
 		unaryClient  freighter.UnaryClient[testutil.Request, testutil.Response]
 		streamClient freighter.StreamClient[testutil.Request, testutil.Response]
-		addr         address.Address
+		addr         string
 	)
 
 	BeforeAll(func() {

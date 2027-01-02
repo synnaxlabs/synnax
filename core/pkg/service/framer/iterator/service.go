@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
@@ -216,8 +215,8 @@ func (s *Service) newStream(
 		p.SetSegment("distribution", dist)
 		return &plumber.Segment[Request, Response]{
 			Pipeline:         p,
-			RouteInletsTo:    []address.Address{"distribution"},
-			RouteOutletsFrom: []address.Address{"distribution"},
+			RouteInletsTo:    []string{"distribution"},
+			RouteOutletsFrom: []string{"distribution"},
 		}, nil, nil
 	}
 	routeInletsTo, routeOutletFrom := addCalculationSegments(
@@ -229,8 +228,8 @@ func (s *Service) newStream(
 	)
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
-		RouteInletsTo:    []address.Address{routeInletsTo},
-		RouteOutletsFrom: []address.Address{routeOutletFrom},
+		RouteInletsTo:    []string{routeInletsTo},
+		RouteOutletsFrom: []string{routeOutletFrom},
 	}, calcs, nil
 }
 
@@ -243,7 +242,7 @@ func addCalculationSegments(
 	calcs *pacer,
 	sizer *groupSizer,
 	sizes groupSizes,
-) (routeInletsTo, routeOutletFrom address.Address) {
+) (routeInletsTo, routeOutletFrom string) {
 	routeInletsTo = "calculation"
 	p.SetSegment(routeInletsTo, calcs)
 	if sizer != nil {

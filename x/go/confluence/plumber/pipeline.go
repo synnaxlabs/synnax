@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import (
 	"runtime/pprof"
 	"sync"
 
-	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -27,8 +26,8 @@ type Segment[I, O cfs.Value] struct {
 	*Pipeline
 	cfs.AbstractUnarySink[I]
 	cfs.AbstractUnarySource[O]
-	RouteInletsTo    []address.Address
-	RouteOutletsFrom []address.Address
+	RouteInletsTo    []string
+	RouteOutletsFrom []string
 }
 
 func (s *Segment[I, O]) constructEndpointRoutes() {
@@ -48,7 +47,7 @@ func (s *Segment[I, O]) constructEndpointRoutes() {
 	}
 }
 
-func (s *Segment[I, O]) RouteInletTo(targets ...address.Address) error {
+func (s *Segment[I, O]) RouteInletTo(targets ...string) error {
 	s.RouteInletsTo = targets
 	for _, addr := range s.RouteInletsTo {
 		if _, err := s.GetSink[I](addr); err != nil {
@@ -58,7 +57,7 @@ func (s *Segment[I, O]) RouteInletTo(targets ...address.Address) error {
 	return nil
 }
 
-func (s *Segment[I, O]) RouteOutletFrom(targets ...address.Address) error {
+func (s *Segment[I, O]) RouteOutletFrom(targets ...string) error {
 	s.RouteOutletsFrom = targets
 	for _, addr := range targets {
 		if _, err := s.GetSource[O](addr); err != nil {
@@ -86,12 +85,12 @@ func (s *Segment[I, O]) Run(ctx context.Context) error {
 }
 
 type Pipeline struct {
-	Sources map[address.Address]entry
-	Sinks   map[address.Address]entry
+	Sources map[string]entry
+	Sinks   map[string]entry
 	// sources holds the addresses of the sources routed to each stream.
-	sources map[cfs.Closable]set.Set[address.Address]
+	sources map[cfs.Closable]set.Set[string]
 	// feeders holds the addresses of the sources routed to each sink.
-	feeders map[address.Address]set.Set[address.Address]
+	feeders map[string]set.Set[string]
 }
 
 type entry struct {
@@ -125,8 +124,8 @@ func (p *Pipeline) Flow(ctx signal.Context, opts ...cfs.Option) {
 // tracebacks, it labels the goroutine of each segment with the "routine" label of ctx,
 // if any, and the address of the segment, joined with a dot.
 func (p *Pipeline) Run(ctx context.Context) error {
-	runners := make(map[address.Address]cfs.Runner, len(p.Sources)+len(p.Sinks))
-	for _, entries := range []map[address.Address]entry{p.Sources, p.Sinks} {
+	runners := make(map[string]cfs.Runner, len(p.Sources)+len(p.Sinks))
+	for _, entries := range []map[string]entry{p.Sources, p.Sinks} {
 		for addr, e := range entries {
 			r, ok := e.flow.(cfs.Runner)
 			if !ok {
@@ -146,8 +145,8 @@ func (p *Pipeline) Run(ctx context.Context) error {
 		wg      sync.WaitGroup
 		once    sync.Once
 		first   error
-		ctxs    = make(map[address.Address]context.Context, len(runners))
-		cancels = make(map[address.Address]context.CancelFunc, len(runners))
+		ctxs    = make(map[string]context.Context, len(runners))
+		cancels = make(map[string]context.CancelFunc, len(runners))
 	)
 	pCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -163,7 +162,7 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			var err error
 			pprof.Do(
 				ctxs[addr],
-				pprof.Labels("routine", parent+string(addr)),
+				pprof.Labels("routine", parent+addr),
 				func(ctx context.Context) { err = r.Run(ctx) },
 			)
 			if err == nil {
@@ -180,8 +179,8 @@ func (p *Pipeline) Run(ctx context.Context) error {
 // cancelFeeders cancels each segment upstream of failed, which can block on a send to
 // it, and each segment with no source, which can run without end.
 func (p *Pipeline) cancelFeeders(
-	failed address.Address,
-	cancels map[address.Address]context.CancelFunc,
+	failed string,
+	cancels map[string]context.CancelFunc,
 ) {
 	for addr, cancel := range cancels {
 		if len(p.feeders[addr]) == 0 {
@@ -190,7 +189,7 @@ func (p *Pipeline) cancelFeeders(
 	}
 	var (
 		seen  = set.New(failed)
-		queue = []address.Address{failed}
+		queue = []string{failed}
 	)
 	for len(queue) > 0 {
 		addr := queue[0]
@@ -238,15 +237,15 @@ func (c *heldContext) release() {
 
 func New() *Pipeline {
 	return &Pipeline{
-		Sources: make(map[address.Address]entry),
-		Sinks:   make(map[address.Address]entry),
-		sources: make(map[cfs.Closable]set.Set[address.Address]),
-		feeders: make(map[address.Address]set.Set[address.Address]),
+		Sources: make(map[string]entry),
+		Sinks:   make(map[string]entry),
+		sources: make(map[cfs.Closable]set.Set[string]),
+		feeders: make(map[string]set.Set[string]),
 	}
 }
 
 func (p *Pipeline) SetSource[V cfs.Value](
-	addr address.Address,
+	addr string,
 	source cfs.Source[V],
 	opts ...cfs.Option,
 ) {
@@ -254,7 +253,7 @@ func (p *Pipeline) SetSource[V cfs.Value](
 }
 
 func (p *Pipeline) SetSegment[I, O cfs.Value](
-	addr address.Address,
+	addr string,
 	segment cfs.Segment[I, O],
 	opts ...cfs.Option,
 ) {
@@ -263,14 +262,14 @@ func (p *Pipeline) SetSegment[I, O cfs.Value](
 }
 
 func (p *Pipeline) SetSink[V cfs.Value](
-	addr address.Address,
+	addr string,
 	sink cfs.Sink[V],
 	opts ...cfs.Option,
 ) {
 	p.Sinks[addr] = entry{flow: sink, options: opts}
 }
 
-func (p *Pipeline) GetSource[V cfs.Value](addr address.Address) (cfs.Source[V], error) {
+func (p *Pipeline) GetSource[V cfs.Value](addr string) (cfs.Source[V], error) {
 	rs, ok := p.Sources[addr]
 	if !ok {
 		return nil, notFound(addr)
@@ -282,7 +281,7 @@ func (p *Pipeline) GetSource[V cfs.Value](addr address.Address) (cfs.Source[V], 
 	return s, nil
 }
 
-func (p *Pipeline) GetSink[V cfs.Value](addr address.Address) (cfs.Sink[V], error) {
+func (p *Pipeline) GetSink[V cfs.Value](addr string) (cfs.Sink[V], error) {
 	rs, ok := p.Sinks[addr]
 	if !ok {
 		return nil, notFound(addr)
@@ -294,14 +293,14 @@ func (p *Pipeline) GetSink[V cfs.Value](addr address.Address) (cfs.Sink[V], erro
 	return s, nil
 }
 
-func notFound(addr address.Address) error {
+func notFound(addr string) error {
 	return errors.Newf(
 		"[plumber] - entity (segment, source, sink) at address %s not found",
 		addr,
 	)
 }
 
-func wrongType[I, O cfs.Value](addr address.Address, actual any) error {
+func wrongType[I, O cfs.Value](addr string, actual any) error {
 	return errors.Newf(
 		`[plumber] - Expected entity (segment, source, sink)  at address %s to have
 				inlet type %T and outlet type %T, but got entity of type %T`,

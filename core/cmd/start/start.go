@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
 	"github.com/synnaxlabs/synnax/pkg/version"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -579,7 +578,7 @@ func (b *boot) resolveListeners() error {
 			b.presented = append(
 				b.presented,
 				certificate.Listener{
-					Address: address.Address(net.HostPort(l.Address, 0)),
+					Address: net.HostPort(l.Address, 0),
 					Source:  l.Source,
 				},
 			)
@@ -671,7 +670,7 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 	advertiseAddress := net.HostPort(b.cfg.listeners.AdvertiseAddress(), 0)
 	b.distribution, err = distribution.OpenLayer(ctx, distribution.LayerConfig{
 		Instrumentation:  b.cfg.Child("distribution"),
-		AdvertiseAddress: address.Address(advertiseAddress),
+		AdvertiseAddress: advertiseAddress,
 		Storage:          b.storage,
 	})
 	return err

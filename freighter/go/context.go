@@ -12,8 +12,6 @@ package freighter
 import (
 	"context"
 	"crypto/tls"
-
-	"github.com/synnaxlabs/x/address"
 )
 
 // Role indicates whether the middleware is located on the client or server side of
@@ -51,9 +49,9 @@ type Context struct {
 	// Protocol is the protocol that the request is being sent over.
 	Protocol string
 	// Target is the address the request is being sent to.
-	Target address.Address
+	Target string
 	// Remote is the address the request came from. It is set on the server side only.
-	Remote address.Address
+	Remote string
 	// Sec is the security information for the requests/response connection.
 	Sec SecurityInfo
 	// Role indicates the location of the middleware (client or server).

@@ -26,7 +26,7 @@ type Switch[V confluence.Value] struct {
 
 // Flow implements the Flow interface, reading values from the Outlet, resolving their
 // address, and sending them to the correct Inlet. If an address cannot be found, the
-// switch will exit with an address.ErrNotFound error.
+// switch will exit with a target not found error.
 func (sw *Switch[V]) Flow(ctx signal.Context, opts ...confluence.Option) {
 	fo := confluence.NewOptions(opts)
 	fo.AttachClosables(confluence.InletMapToClosables(sw.Out)...)

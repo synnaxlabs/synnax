@@ -64,7 +64,7 @@ func Middleware(ins alamos.Instrumentation, guard fault.Guard) freighter.Middlew
 	) (oCtx freighter.Context, err error) {
 		defer func() {
 			if r := recover(); r != nil {
-				LogPanic(ins, ctx.Target.String(), r, debug.Stack())
+				LogPanic(ins, ctx.Target, r, debug.Stack())
 				guard.Check(r)
 				oCtx = freighter.Context{
 					Context:  ctx.Context,

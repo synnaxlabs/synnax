@@ -12,12 +12,11 @@ package confluence_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	. "github.com/synnaxlabs/x/confluence"
 )
 
 var _ = Describe("Stream", func() {
-	const addr address.Address = "addr"
+	const addr string = "addr"
 	Describe("internal Stream", func() {
 		Describe("Address", func() {
 			Context("Stream", func() {

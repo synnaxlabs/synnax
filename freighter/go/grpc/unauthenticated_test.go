@@ -202,7 +202,7 @@ var _ = Describe("UnauthenticatedLimits", func() {
 			TotalSize:      total,
 			ConnSize:       connSize,
 		}
-		addr = string(StartServer(func(reg grpc.ServiceRegistrar, _ *Pool) {
+		addr = StartServer(func(reg grpc.ServiceRegistrar, _ *Pool) {
 			u := newUnaryServer()
 			u.Use(authenticate)
 			u.BindHandler(func(
@@ -221,7 +221,7 @@ var _ = Describe("UnauthenticatedLimits", func() {
 				return hold(ctx)
 			})
 			s.BindTo(reg)
-		}, limits.ServerOptions(insecure.NewCredentials())...))
+		}, limits.ServerOptions(insecure.NewCredentials())...)
 	})
 
 	It("Should end a request that does not arrive in time", func(ctx SpecContext) {

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
@@ -51,7 +50,7 @@ var _ = Describe("Throttle", func() {
 		t     *throttle.Throttle
 	)
 	from := func(ctx context.Context, remote string) freighter.Context {
-		return freighter.Context{Context: ctx, Remote: address.Address(remote)}
+		return freighter.Context{Context: ctx, Remote: remote}
 	}
 	wrong := func() error { return auth.ErrInvalidCredentials }
 	// fail runs a failed check and returns how long the Throttle holds its answer.

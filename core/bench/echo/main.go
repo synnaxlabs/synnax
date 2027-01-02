@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
@@ -61,7 +60,7 @@ func main() {
 	err := run(
 		context.Background(),
 		interrupted,
-		address.Address(*addr),
+		*addr,
 		*certFile,
 		*insecure,
 	)
@@ -75,11 +74,11 @@ func main() {
 func run(
 	ctx context.Context,
 	interrupted <-chan os.Signal,
-	addr address.Address,
+	addr string,
 	certFile string,
 	insecure bool,
 ) (err error) {
-	listenAddr, err := xnet.Parse(string(addr))
+	listenAddr, err := xnet.Parse(addr)
 	if err != nil {
 		return err
 	}

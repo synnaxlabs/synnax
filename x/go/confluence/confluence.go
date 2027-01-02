@@ -75,7 +75,6 @@ package confluence
 import (
 	"context"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/signal"
 )
 
@@ -129,9 +128,9 @@ type Inlet[V Value] interface {
 	// Inlet pipes a value through the Stream.
 	Inlet() chan<- V
 	// InletAddress returns the address of the Inlet.
-	InletAddress() address.Address
+	InletAddress() string
 	// SetInletAddress sets the InletAddress of the Inlet.
-	SetInletAddress(addr address.Address)
+	SetInletAddress(addr string)
 	Closable
 }
 
@@ -147,9 +146,9 @@ type Outlet[V Value] interface {
 	// Outlet receives a value from the Stream.
 	Outlet() <-chan V
 	// OutletAddress returns the address of the Outlet.
-	OutletAddress() address.Address
+	OutletAddress() string
 	// SetOutletAddress sets the OutletAddress of the Outlet.
-	SetOutletAddress(addr address.Address)
+	SetOutletAddress(addr string)
 }
 
 // Drain drains the provided Outlet.

@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/gob"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -41,7 +40,7 @@ type (
 		ClusterKey uuid.UUID
 	}
 	oldNode struct {
-		Address   address.Address
+		Address   string
 		Heartbeat version.Heartbeat
 		State     uint32
 		Key       node.Key

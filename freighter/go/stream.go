@@ -11,8 +11,6 @@ package freighter
 
 import (
 	"context"
-
-	"github.com/synnaxlabs/x/address"
 )
 
 // StreamClient is the client side interface of a transport that asynchronously streams
@@ -23,7 +21,7 @@ type StreamClient[RQ, RS Payload] interface {
 	// the stream cannot be opened (ex. the server cannot be reached), Stream
 	// will return an error. For the semantics of stream operation, see the
 	// ClientStream interface.
-	Stream(ctx context.Context, target address.Address) (ClientStream[RQ, RS], error)
+	Stream(ctx context.Context, target string) (ClientStream[RQ, RS], error)
 }
 
 // StreamServer is the server side interface of a transport that asynchronously streams

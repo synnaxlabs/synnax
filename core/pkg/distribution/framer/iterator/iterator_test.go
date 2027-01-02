@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
@@ -705,8 +704,8 @@ var _ = Describe("New", func() {
 		p.MustConnect[iterator.Response]("reader", "failing", 1)
 		iter := iterator.New(ctx, &plumber.Segment[iterator.Request, iterator.Response]{
 			Pipeline:         p,
-			RouteInletsTo:    []address.Address{"reader"},
-			RouteOutletsFrom: []address.Address{"failing"},
+			RouteInletsTo:    []string{"reader"},
+			RouteOutletsFrom: []string{"failing"},
 		}, alamos.Instrumentation{})
 		expectReturns(func() {
 			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())

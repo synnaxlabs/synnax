@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	. "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -78,7 +77,7 @@ var _ = Describe("Run", func() {
 			sw = &BatchSwitch[[]int, int]{Switch: func(
 				_ context.Context,
 				batch []int,
-				out map[address.Address]int,
+				out map[string]int,
 			) error {
 				out["first"] = batch[0]
 				if len(batch) > 1 {
@@ -110,7 +109,7 @@ var _ = Describe("Run", func() {
 				sw.Switch = func(
 					context.Context,
 					[]int,
-					map[address.Address]int,
+					map[string]int,
 				) error {
 					return failed
 				}
@@ -131,7 +130,9 @@ var _ = Describe("Run", func() {
 		It("Should fail on an address with no output, and close its outputs",
 			func(ctx SpecContext) {
 				in.Inlet() <- []int{1, 2, 3}
-				Expect(sw.Run(ctx)).To(MatchError(address.ErrNotFound))
+				Expect(
+					sw.Run(ctx),
+				).To(MatchError(ContainSubstring("target third not found")))
 				Drain(first)
 				Drain(second)
 			})

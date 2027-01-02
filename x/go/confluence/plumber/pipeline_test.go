@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/confluence/testutil"
@@ -111,7 +110,7 @@ var _ = Describe("Pipeline", func() {
 			var (
 				ctx   = &startedContext{Context: sCtx}
 				pipe  = New()
-				addrs = []address.Address{"first", "second"}
+				addrs = []string{"first", "second"}
 			)
 			for _, addr := range addrs {
 				pipe.SetSource(addr, &sequentialSource{ctx: ctx})
@@ -121,7 +120,7 @@ var _ = Describe("Pipeline", func() {
 			})
 			MultiRouter[int]{
 				SourceTargets: addrs,
-				SinkTargets:   []address.Address{"sink"},
+				SinkTargets:   []string{"sink"},
 				Capacity:      len(addrs),
 				Stitch:        StitchUnary,
 			}.MustRoute(pipe)
@@ -250,7 +249,7 @@ var _ = Describe("Pipeline", func() {
 			pipe.SetSink[int]("odd", oddSink)
 
 			sw := &testutil.Switch[int]{}
-			sw.Switch = func(ctx context.Context, v int) (address.Address, bool, error) {
+			sw.Switch = func(ctx context.Context, v int) (string, bool, error) {
 				if v%2 == 0 {
 					return "even", true, nil
 				}
@@ -259,20 +258,20 @@ var _ = Describe("Pipeline", func() {
 			pipe.SetSegment[int, int]("switch", sw)
 
 			MultiRouter[int]{
-				SourceTargets: []address.Address{"emitterOne", "emitterTwo"},
-				SinkTargets:   []address.Address{"t1", "t2"},
+				SourceTargets: []string{"emitterOne", "emitterTwo"},
+				SinkTargets:   []string{"t1", "t2"},
 				Stitch:        StitchUnary,
 			}.MustRoute(pipe)
 
 			MultiRouter[int]{
-				SourceTargets: []address.Address{"t1", "t2"},
-				SinkTargets:   []address.Address{"switch"},
+				SourceTargets: []string{"t1", "t2"},
+				SinkTargets:   []string{"switch"},
 				Stitch:        StitchUnary,
 			}.MustRoute(pipe)
 
 			MultiRouter[int]{
-				SourceTargets: []address.Address{"switch"},
-				SinkTargets:   []address.Address{"even", "odd"},
+				SourceTargets: []string{"switch"},
+				SinkTargets:   []string{"even", "odd"},
 				Stitch:        StitchWeave,
 			}.MustRoute(pipe)
 
