@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,24 +11,14 @@ package enumeration_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 	apienumeration "github.com/synnaxlabs/synnax/pkg/api/enumeration"
-	"github.com/synnaxlabs/x/validate"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 )
 
 var _ = Describe("Cursor", func() {
-	It("Should accept the name of an enumeration", func() {
-		Expect(apienumeration.RetrieveRequest{
-			After: &apienumeration.Cursor{Name: new("Tank  1")},
-		}.Validate()).To(Succeed())
-	})
-
-	It("Should refuse a name that no enumeration can have", func() {
-		Expect(apienumeration.RetrieveRequest{
-			After: &apienumeration.Cursor{Name: new("Tank ")},
-		}.Validate()).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("after.name: Name must contain text")),
-		))
+	apitestutil.ItChecksCursorName("enumeration", func(name string) error {
+		return apienumeration.RetrieveRequest{
+			After: &apienumeration.Cursor{Name: &name},
+		}.Validate()
 	})
 })

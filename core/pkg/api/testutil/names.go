@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
@@ -34,5 +35,27 @@ func ItRenamesIfTaken(
 		gomega.Expect(create(ctx, name, false)).Error().
 			To(gomega.MatchError(validate.ErrValidation))
 		gomega.Expect(create(ctx, name, true)).To(gomega.Equal(name + " (1)"))
+	})
+}
+
+// ItChecksCursorName adds the specs that a retrieve request accepts a cursor after the
+// name of a noun, and refuses one after a name that no noun can have. check validates a
+// retrieve request whose cursor is after name.
+func ItChecksCursorName(noun string, check func(name string) error) {
+	ginkgo.GinkgoHelper()
+	article := "a "
+	if strings.ContainsRune("aeioAEIO", rune(noun[0])) {
+		article = "an "
+	}
+	ginkgo.It("Should accept the name of "+article+noun, func() {
+		gomega.Expect(check("Tank  1")).To(gomega.Succeed())
+	})
+	ginkgo.It("Should refuse a name that no "+noun+" can have", func() {
+		gomega.Expect(check("Tank ")).To(gomega.SatisfyAll(
+			gomega.MatchError(validate.ErrValidation),
+			gomega.MatchError(
+				gomega.ContainSubstring("after.name: Name must contain text"),
+			),
+		))
 	})
 }
