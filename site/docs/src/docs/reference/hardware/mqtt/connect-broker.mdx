@@ -136,18 +136,20 @@ its `serverTrust` is `{ type: "certificate_authority", certificate: ca.key }`.
 
 ## Authentication
 
-Set **Authentication** to **Username** when the broker needs a login, then enter the
-**Username** and select or create the **Password**. **None** connects with no user.
+Give a username and a password when the broker needs a login. Synnax keeps the password
+as a secret, and the broker holds the key of the secret.
 
-Synnax keeps the password as a secret, and the broker holds the key of the secret. In
-code, create the secret first, then set `auth`:
+<Client.Tabs>
+  <Fragment slot="console">
 
-<Client.Tabs
-  unavailable={{
-    console: 'The first paragraph of "Authentication" gives the Console steps.',
-  }}
->
+1. Set **Authentication** to **Username**. **None** connects with no user.
+2. Enter the **Username**.
+3. Select the **Password**, or create one.
+
+  </Fragment>
   <Fragment slot="python">
+
+Create the secret first, then set `auth`:
 
 ```python
 password = client.secrets.create(name="Plant broker password", value="secret")
@@ -158,6 +160,8 @@ Then pass `auth=auth` to `mqtt.broker.Broker`.
 
   </Fragment>
   <Fragment slot="typescript">
+
+Create the secret first, then set `auth`:
 
 ```typescript
 const password = await client.secrets.create({
