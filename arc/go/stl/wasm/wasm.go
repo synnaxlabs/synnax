@@ -113,12 +113,16 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		varInputs:     varInputs,
 		handleOutputs: handleFlags(irFn.Outputs),
 		seriesOutputs: kindFlags(irFn.Outputs, types.KindSeries),
-		packed:        make([][]byte, len(irFn.Outputs)),
+		scratch:       make([]telem.Series, len(irFn.Outputs)),
+		scratchTime:   make([]telem.Series, len(irFn.Outputs)),
 		strings:       w.Strings,
 		series:        w.Series,
 		channels:      w.Channels,
 		inputsJoined:  w.InputsJoined,
 		faultGuard:    w.FaultGuard,
+	}
+	for i := range n.scratchTime {
+		n.scratchTime[i].DataType = telem.TimestampT
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err

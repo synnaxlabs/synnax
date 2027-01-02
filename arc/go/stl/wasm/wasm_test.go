@@ -744,6 +744,200 @@ var _ = Describe("WASM", func() {
 				).To(Equal([]int64{50, 100, 150}))
 			},
 		)
+
+		Describe("Outputs that a run does not write", func() {
+			var (
+				h    *testHarness
+				n    node.Node
+				send func(...int64) set.Set[string]
+			)
+			BeforeEach(func(ctx SpecContext) {
+				h = newTextHarness(ctx, `
+func split() {x i64} (high i64, low i64, label str) {
+	y := 100 / x
+	if x > 5 {
+		high = y
+		label = f"{y}"
+	} else {
+		low = y
+	}
+}
+x -> split() -> {high: high, low: low, label: label}
+`, []symbol.Symbol{
+					{
+						Name: "x",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   100,
+					},
+					{
+						Name: "high",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   101,
+					},
+					{
+						Name: "low",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   102,
+					},
+					{
+						Name: "label",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.String()),
+						ID:   103,
+					},
+				},
+					channels.Digest{Key: 100, DataType: telem.Int64T},
+					channels.Digest{Key: 101, DataType: telem.Int64T},
+					channels.Digest{Key: 102, DataType: telem.Int64T},
+					channels.Digest{Key: 103, DataType: telem.StringT},
+				)
+				DeferCleanup(h.Close)
+				n = h.CreateNode(ctx, "split_0")
+				send = func(values ...int64) set.Set[string] {
+					h.SetInput(
+						"on_x_0",
+						0,
+						telem.NewSeriesV(values...),
+						stamps(int64(len(values))),
+					)
+					return h.NextChanged(ctx, n, "split_0")
+				}
+			})
+
+			It("Should keep the last value of each", func() {
+				Expect(send(10, 20)).To(HaveLen(2))
+				Expect(send(2)).To(Equal(set.New("low")))
+				Expect(h.Output("split_0", 0)).To(MatchSeriesDataV[int64](10, 5))
+				Expect(h.OutputTime("split_0", 0).Len()).To(Equal(int64(2)))
+				Expect(h.Output("split_0", 1)).To(MatchSeriesDataV[int64](50))
+				Expect(h.Output("split_0", 2)).To(MatchSeriesDataV("10", "5"))
+			})
+
+			It("Should not give a reader the samples before a trap", func() {
+				send(10)
+				held := h.Output("split_0", 0)
+				Expect(send(20, 0)).To(BeEmpty())
+				Expect(h.Errors()).To(HaveLen(1))
+				Expect(held).To(MatchSeriesDataV[int64](10))
+				Expect(h.Output("split_0", 0).Len()).To(BeZero())
+				Expect(h.Output("split_0", 2).Len()).To(BeZero())
+			})
+		})
+
+		Describe("A node that joins an output with another input", func() {
+			var (
+				h          *testHarness
+				split, sum node.Node
+				at         func(context.Context, int64) telem.Series
+			)
+			BeforeEach(func(ctx SpecContext) {
+				i64 := types.I64()
+				source := func(key string) ir.Function {
+					return ir.Function{
+						Key: key,
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: i64},
+						},
+						Body: ir.Body{Raw: `{ return 1 }`},
+					}
+				}
+				h = newHarness(ctx, arc.Graph{
+					Functions: []ir.Function{
+						source("x"),
+						source("other"),
+						{
+							Key:    "split",
+							Inputs: types.Params{{Name: "v", Type: i64}},
+							Outputs: types.Params{
+								{Name: "high", Type: i64},
+								{Name: "low", Type: i64},
+							},
+							Body: ir.Body{Raw: `{
+								y := 100 / v
+								if v > 5 {
+									high = y
+								} else {
+									low = y
+								}
+							}`},
+						},
+						{
+							Key: "sum",
+							Inputs: types.Params{
+								{Name: "lhs", Type: i64},
+								{Name: "rhs", Type: i64},
+							},
+							Outputs: types.Params{
+								{Name: ir.DefaultOutputParam, Type: i64},
+							},
+							Body: ir.Body{Raw: `{ return lhs + rhs }`},
+						},
+					},
+					Nodes: []graph.Node{
+						{Key: "x"}, {Key: "other"}, {Key: "split"}, {Key: "sum"},
+					},
+					Inputs: map[string]msgpack.EncodedJSON{
+						"x":     {"type": "x"},
+						"other": {"type": "other"},
+						"split": {"type": "split"},
+						"sum":   {"type": "sum"},
+					},
+					Edges: graph.Edges{
+						{
+							Source: ir.Handle{Node: "x", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "split", Param: "v"},
+						},
+						{
+							Source: ir.Handle{Node: "split", Param: "high"},
+							Target: ir.Handle{Node: "sum", Param: "lhs"},
+						},
+						{
+							Source: ir.Handle{
+								Node: "other", Param: ir.DefaultOutputParam,
+							},
+							Target: ir.Handle{Node: "sum", Param: "rhs"},
+						},
+					},
+				}, nil)
+				DeferCleanup(h.Close)
+				split, sum = h.CreateNode(ctx, "split"), h.CreateNode(ctx, "sum")
+				at = func(ctx context.Context, other int64) telem.Series {
+					h.SetInput("other", 0, telem.NewSeriesV(other), stamps(1))
+					h.NextChanged(ctx, sum, "sum")
+					return h.Output("sum", 0)
+				}
+			})
+			send := func(ctx context.Context, values ...int64) {
+				h.SetInput(
+					"x",
+					0,
+					telem.NewSeriesV(values...),
+					stamps(int64(len(values))),
+				)
+				h.NextChanged(ctx, split, "split")
+			}
+
+			It(
+				"Should read the last value of an unwritten output",
+				func(ctx SpecContext) {
+					send(ctx, 10)
+					Expect(at(ctx, 1)).To(MatchSeriesDataV[int64](11))
+					send(ctx, 2)
+					Expect(at(ctx, 2)).To(MatchSeriesDataV[int64](12))
+				},
+			)
+
+			It("Should not read the samples before a trap", func(ctx SpecContext) {
+				send(ctx, 10, 10)
+				send(ctx, 10)
+				Expect(at(ctx, 1)).To(MatchSeriesDataV[int64](11))
+				send(ctx, 20, 0)
+				Expect(at(ctx, 2)).To(MatchSeriesDataV[int64](12))
+			})
+		})
 	})
 
 	Describe("Runtime Operations - ProgramState Persistence", func() {
