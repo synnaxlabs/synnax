@@ -132,6 +132,11 @@ var _ = Describe("Analysis", func() {
 				units.In(types.F64(), "°C").Unit,
 				"dimensionless, got °C",
 			),
+			Entry(
+				"with the text of a person",
+				units.In(types.F64(), "widgets").Unit,
+				"dimensionless, got widgets",
+			),
 		)
 	})
 
