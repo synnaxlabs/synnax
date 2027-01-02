@@ -50,9 +50,9 @@ var _ = Describe("Search by point", func() {
 		word        string
 		left, right device.Device
 		// valve is at AIN2 and pump at DIO8 of left, and tank at AIN2 of right.
-		valve, pump, tank         channel.Channel
-		leftTask, rightTask       task.Task
-		channels, tasks, labjacks resource.ID
+		valve, pump, tank      channel.Channel
+		leftTask, rightTask    task.Task
+		channels, tasks, units resource.ID
 	)
 	createReadTask := func(
 		ctx SpecContext,
@@ -85,7 +85,7 @@ var _ = Describe("Search by point", func() {
 		u = CreateUser(ctx, db, layer)
 		channels = resource.ID{Type: resource.TypeChannel}
 		tasks = resource.ID{Type: resource.TypeTask}
-		labjacks = resource.ID{Type: resource.TypeLabjackDevice}
+		units = resource.ID{Type: resource.TypeLabjackDevice}
 		word = "daq" + uuid.New().String()[:8]
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			left = createLabJack(tx, ctx, word+" left")
@@ -121,7 +121,7 @@ var _ = Describe("Search by point", func() {
 	It("Should find a channel by its device and the address on it", func(
 		ctx SpecContext,
 	) {
-		GrantRetrieve(ctx, db, layer, u, channels, tasks, labjacks)
+		GrantRetrieve(ctx, db, layer, u, channels, tasks, units)
 		Expect(byPoint(ctx, word+" left ain2")).To(Equal(channel.Keys{valve.Key()}))
 		Expect(byPoint(ctx, "ain2 "+word+" right")).To(Equal(channel.Keys{tank.Key()}))
 		Expect(byPoint(ctx, word+" ain2")).
@@ -129,7 +129,7 @@ var _ = Describe("Search by point", func() {
 	})
 
 	It("Should find a digital line by both of its names", func(ctx SpecContext) {
-		GrantRetrieve(ctx, db, layer, u, channels, tasks, labjacks)
+		GrantRetrieve(ctx, db, layer, u, channels, tasks, units)
 		Expect(byPoint(ctx, word+" left dio8")).To(Equal(channel.Keys{pump.Key()}))
 		Expect(byPoint(ctx, word+" left eio0")).To(Equal(channel.Keys{pump.Key()}))
 	})
@@ -137,14 +137,14 @@ var _ = Describe("Search by point", func() {
 	It("Should find nothing by a device alone, or without the flag", func(
 		ctx SpecContext,
 	) {
-		GrantRetrieve(ctx, db, layer, u, channels, tasks, labjacks)
+		GrantRetrieve(ctx, db, layer, u, channels, tasks, units)
 		Expect(byPoint(ctx, word+" left")).To(BeEmpty())
 		Expect(find(ctx, apichannel.RetrieveRequest{SearchTerm: word + " left ain2"})).
 			To(BeEmpty())
 	})
 
 	It("Should search only within the where of the request", func(ctx SpecContext) {
-		GrantRetrieve(ctx, db, layer, u, channels, tasks, labjacks)
+		GrantRetrieve(ctx, db, layer, u, channels, tasks, units)
 		Expect(find(ctx, apichannel.RetrieveRequest{
 			SearchTerm: word + " ain2",
 			ByPoint:    true,
@@ -171,7 +171,7 @@ var _ = Describe("Search by point", func() {
 			layer,
 			u,
 			channels,
-			labjacks,
+			units,
 			task.ResourceID(rightTask.Key),
 		)
 		Expect(byPoint(ctx, word+" ain2")).To(Equal(channel.Keys{tank.Key()}))
