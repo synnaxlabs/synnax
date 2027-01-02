@@ -20,12 +20,14 @@ const PAUSE = ".docs-video__pause-button";
 const REPLAY = ".docs-video__replay";
 // Most of a video must be in view before it plays.
 const VISIBLE = 0.85;
+// One viewport away, so the first frame is there before the reader is.
+const NEAR = "100% 0px";
 
 /**
- * Starts playing docs videos while they are in view, and draws their progress. A touch
- * device plays and pauses on a tap instead, to spare the reader's data, and a reader
- * who asks for less motion plays them by hand. Call it once; it follows page swaps by
- * itself.
+ * Starts playing docs videos while they are in view, and draws their progress. A video
+ * loads its first frame once it is one viewport away. A touch device plays and pauses
+ * on a tap instead, to spare the reader's data, and a reader who asks for less motion
+ * plays them by hand. Call it once; it follows page swaps by itself.
  */
 export const start = (): void => {
   const matches = (query: string): boolean => window.matchMedia(query).matches;
@@ -36,6 +38,7 @@ export const start = (): void => {
   const held = new WeakSet<HTMLVideoElement>();
   const playing = new Set<HTMLVideoElement>();
   let observer: IntersectionObserver | null = null;
+  let loader: IntersectionObserver | null = null;
   let paint = 0;
 
   const bind = (): void => {
@@ -50,9 +53,21 @@ export const start = (): void => {
       },
       { threshold: VISIBLE },
     );
+    loader?.disconnect();
+    loader = new IntersectionObserver(
+      (entries, self) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting || !(target instanceof HTMLVideoElement)) continue;
+          target.preload = "metadata";
+          self.unobserve(target);
+        }
+      },
+      { rootMargin: NEAR },
+    );
     for (const video of document.querySelectorAll<HTMLVideoElement>(VIDEO)) {
       if (video.parentElement != null) frames.set(video, video.parentElement);
       observer.observe(video);
+      loader.observe(video);
     }
   };
 

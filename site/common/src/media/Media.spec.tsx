@@ -64,13 +64,13 @@ describe("Media", () => {
       );
     });
 
-    it("should render a muted looping video that loads only its metadata", () => {
+    it("should render a muted looping video that loads nothing by itself", () => {
       show(renderToString(<Media.Video id={ID} label="A video" />));
       const video = document.querySelector(".docs-video > video") as HTMLVideoElement;
       expect(video.loop).toBe(true);
       expect(video.hasAttribute("muted")).toBe(true);
       expect(video.hasAttribute("playsinline")).toBe(true);
-      expect(video.getAttribute("preload")).toBe("metadata");
+      expect(video.getAttribute("preload")).toBe("none");
       expect(document.querySelector(".docs-video__play")).not.toBeNull();
     });
 
