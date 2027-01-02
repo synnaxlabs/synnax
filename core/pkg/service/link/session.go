@@ -63,13 +63,19 @@ func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
 // User returns the user on the other Core that the Session acts as.
 func (s *Session) User() user.User { return s.opened.user }
 
-// Core asks the other Core for the key of its cluster. A link can get another route, so
-// only the session that a caller works with says which Core it works on.
+// Core asks the other Core for the key of its cluster, and returns an error when that
+// Core does not say it. A link can get another route, so only the session that a caller
+// works with says which Core it works on.
 func (s *Session) Core(ctx context.Context) (uuid.UUID, error) {
-	res, err := checkRelease(
-		ctx, s.client, s.peer.link.Load().Name, version.Get(),
-	)
-	return res.ClusterKey, s.explain(err)
+	name := s.peer.link.Load().Name
+	res, err := checkRelease(ctx, s.client, name, version.Get())
+	if err != nil {
+		return uuid.Nil(), s.explain(err)
+	}
+	if res.ClusterKey == uuid.Nil() {
+		return uuid.Nil(), errors.Newf("%s did not say which Core it is", name)
+	}
+	return res.ClusterKey, nil
 }
 
 // Send calls the unary route at path with req and returns its response.

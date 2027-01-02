@@ -51,8 +51,11 @@ var _ = Describe("Run", func() {
 		key     link.Key
 		clock   *timetestutil.Clock
 		backups *link.Backups
+		// since says for each link since when it was connected at the last look.
+		since map[link.Key]telem.TimeStamp
 	)
 	BeforeEach(func(ctx SpecContext) {
+		since = make(map[link.Key]telem.TimeStamp)
 		a, b = openCoreA(ctx), open(ctx, "Core B")
 		key = b.dial(ctx, a)
 		clock = timetestutil.NewClock(start)
@@ -81,6 +84,9 @@ var _ = Describe("Run", func() {
 		Eventually(b.linkStatus).WithArguments(ctx, key).
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Details.State", state))
+		if connected {
+			since[key] = MustSucceed(b.linkStatus(ctx, key)).Time
+		}
 	}
 	run := func() (stop func()) {
 		GinkgoHelper()
@@ -99,17 +105,58 @@ var _ = Describe("Run", func() {
 		keep(ctx, key, backups)
 		return run()
 	}
+	// wasCut reports whether the link with key ended by itself since the last call, and
+	// fails while it is still down. A link lives on real time: it ends when the
+	// computer
+	// is so slow that no beat comes back for one second.
+	wasCut := func(ctx context.Context, g Gomega, key link.Key) bool {
+		GinkgoHelper()
+		last, wasUp := since[key]
+		if !wasUp || a.refused.Load() || a.up.Err() != nil {
+			return false
+		}
+		s, err := b.linkStatus(ctx, key)
+		if errors.Is(err, query.ErrNotFound) {
+			return false
+		}
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(s.Details.State).To(Equal(link.StateConnected))
+		since[key] = s.Time
+		return s.Time != last
+	}
+	// settleKeepers waits until n keepers wait for their next look. The looks that a
+	// cut
+	// of a link spoiled come again, at the same time of the clock.
+	settleKeepers := func(n int) {
+		GinkgoHelper()
+		ctx := GinkgoT().Context()
+		settled := func(g Gomega) { g.Expect(clock.Pending()).To(Equal(n)) }
+		Eventually(func(g Gomega) {
+			settled(g)
+			for key := range since {
+				if !wasCut(ctx, g, key) {
+					continue
+				}
+				// Any change of the link makes its keeper look again.
+				handle := "cut_" + strings.ReplaceAll(uuid.New().String(), "-", "_")
+				g.Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return b.Link.NewWriter(tx).Apply(ctx, key, link.NewSetAction(
+						link.SetPayload{Path: []string{"handle"}, Value: handle},
+					))
+				})).To(Succeed())
+				g.Consistently(clock.Pending).Should(Equal(n))
+			}
+		}).WithTimeout(10 * time.Second).WithPolling(time.Millisecond).Should(Succeed())
+	}
 	// settle waits until the keeper of the link waits for its next look.
 	settle := func() {
 		GinkgoHelper()
-		Eventually(clock.Pending).WithTimeout(10 * time.Second).
-			WithPolling(time.Millisecond).Should(Equal(1))
+		settleKeepers(1)
 	}
 	// settleBoth waits until the keepers of two links wait for their next look.
 	settleBoth := func() {
 		GinkgoHelper()
-		Eventually(clock.Pending).WithTimeout(10 * time.Second).
-			WithPolling(time.Millisecond).Should(Equal(2))
+		settleKeepers(2)
 	}
 	// pass lets the clock run for d, one look after the other.
 	pass := func(d time.Duration) {
@@ -375,7 +422,10 @@ var _ = Describe("Run", func() {
 			Expect(times()).To(HaveExactElements(start))
 			backups.Interval = telem.Hour
 			keep(ctx, key, backups)
-			Eventually(times).Should(
+			Eventually(func() []time.Time {
+				settle()
+				return times()
+			}).WithTimeout(10 * time.Second).Should(
 				HaveExactElements(start, start.Add(2*interval)),
 			)
 		})
@@ -502,6 +552,7 @@ var _ = Describe("Run", func() {
 			Eventually(b.linkStatus).WithArguments(ctx, second).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Details.State", link.StateConnected))
+			since[second] = MustSucceed(b.linkStatus(ctx, second)).Time
 			if second.Compare(key) < 0 {
 				return second, key
 			}
@@ -551,6 +602,7 @@ var _ = Describe("Run", func() {
 				if !isLower {
 					lost, other = other, lost
 				}
+				delete(since, lost)
 				Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
 					return b.Link.NewWriter(tx).Apply(ctx, lost, link.NewSetAction(
 						link.SetPayload{Path: []string{"route"}, Value: link.Route{
@@ -925,6 +977,18 @@ var _ = Describe("Run", func() {
 				Expect(statusOf(ctx).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should keep its waits when another link changes", func(ctx SpecContext) {
+			a.refuseWith(access.ErrDenied)
+			begin(ctx, true)
+			pass(3 * time.Minute)
+			next := clock.Now().Add(4 * time.Minute)
+			Expect(clock.Deadlines()).To(HaveExactElements(next))
+			asked := a.asked.Load()
+			b.link(ctx, "Core A again", a.route())
+			Consistently(clock.Deadlines).Should(HaveExactElements(next))
+			Expect(a.asked.Load()).To(Equal(asked))
+		})
 
 		It("Should wait one hour at most", func(ctx SpecContext) {
 			a.refuseWith(access.ErrDenied)

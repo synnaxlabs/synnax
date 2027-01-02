@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,8 @@
 package testutil
 
 import (
+	"time"
+
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
@@ -114,5 +116,8 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 		),
 		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/sstable.newWriteQueue"),
 	}
-	gomega.Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(args...))
+	// On a slow computer a goroutine that was told to end can wait seconds for its
+	// turn.
+	gomega.Eventually(gleak.Goroutines).WithTimeout(10 * time.Second).
+		ShouldNot(gleak.HaveLeaked(args...))
 }

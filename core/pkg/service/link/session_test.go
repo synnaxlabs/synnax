@@ -221,6 +221,14 @@ var _ = Describe("Session", func() {
 				Expect(open(ctx).Core(ctx)).To(Equal(a.cluster))
 			})
 
+		It("Should fail when the other Core does not say its key",
+			func(ctx SpecContext) {
+				s := open(ctx)
+				a.cluster = uuid.Nil()
+				Expect(s.Core(ctx)).Error().
+					To(MatchError("Core A did not say which Core it is"))
+			})
+
 		It("Should fail once the link is gone", func(ctx SpecContext) {
 			s := open(ctx)
 			b.remove(ctx, key)

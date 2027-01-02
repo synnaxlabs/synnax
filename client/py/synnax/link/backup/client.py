@@ -39,6 +39,7 @@ class Client:
     def retrieve(self) -> list[Backup]:
         """Lists the backups of every linked Core, those of one Core together and the
         oldest first. A backup stays when its link is deleted or keeps no more backups.
+        Another link to the same Core then deletes those over its own number to keep.
 
         :raises AccessDenied: If the caller lacks permission to retrieve backups.
         """

@@ -14,6 +14,7 @@ package backup
 import (
 	"context"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 	"uuid"
@@ -157,6 +158,8 @@ func (s *Service) Run(ctx context.Context) error {
 type running struct {
 	io.Closer
 	wake chan struct{}
+	// link is the link that the keeper looked at last, or looks at next.
+	link link.Link
 }
 
 // wake makes the reader of c go on, once for many calls.
@@ -174,9 +177,9 @@ func (s *Service) stop(r *running) {
 	}
 }
 
-// follow makes keepers hold one keeper for each link with backups, and makes each look
-// at its link again. It deletes the status of every other link, also one that an
-// earlier Run left.
+// follow makes keepers hold one keeper for each link with backups, and makes each whose
+// link changed look at it again. It deletes the status of every other link, also one
+// that an earlier Run left.
 func (s *Service) follow(ctx context.Context, keepers map[link.Key]*running) error {
 	links, err := s.links(ctx)
 	if err != nil {
@@ -192,21 +195,25 @@ func (s *Service) follow(ctx context.Context, keepers map[link.Key]*running) err
 			delete(keepers, key)
 		}
 	}
-	for key := range keep {
-		if r, ok := keepers[key]; ok {
-			wake(r.wake)
+	for _, l := range links {
+		if r, ok := keepers[l.Key]; ok {
+			// A wake also ends the long waits after a failure.
+			if !reflect.DeepEqual(r.link, l) {
+				r.link = l
+				wake(r.wake)
+			}
 			continue
 		}
-		if keepers[key], err = s.start(ctx, key); err != nil {
-			delete(keepers, key)
+		if keepers[l.Key], err = s.start(ctx, l); err != nil {
+			delete(keepers, l.Key)
 			return err
 		}
 	}
 	return s.deleteStatuses(ctx, keep)
 }
 
-func (s *Service) start(ctx context.Context, key link.Key) (*running, error) {
-	k, err := newKeeper(s, key)
+func (s *Service) start(ctx context.Context, l link.Link) (*running, error) {
+	k, err := newKeeper(s, l.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +222,7 @@ func (s *Service) start(ctx context.Context, key link.Key) (*running, error) {
 	)
 	sCtx.Go(k.run, signal.WithRetryOnPanic())
 	return &running{
-		Closer: signal.NewHardShutdown(sCtx, cancel), wake: k.wake,
+		Closer: signal.NewHardShutdown(sCtx, cancel), wake: k.wake, link: l,
 	}, nil
 }
 
