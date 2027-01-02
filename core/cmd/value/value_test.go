@@ -70,8 +70,9 @@ var _ = Describe("Value", func() {
 
 	It("Check should panic for a flag of an unknown type", func() {
 		flags.Float64("ratio", 0, "")
-		Expect(func() { _ = value.Check(flags.Lookup("ratio")) }).
-			To(PanicWith("unknown type float64 of --ratio"))
+		Expect(func() {
+			Expect(value.Check(flags.Lookup("ratio"))).To(Succeed())
+		}).To(PanicWith("unknown type float64 of --ratio"))
 	})
 
 	Describe("CheckAll", func() {

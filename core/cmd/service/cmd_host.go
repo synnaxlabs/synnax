@@ -338,9 +338,9 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// checkCopiedSettings returns the error of cmdstart.CheckSettings when the service has
-// no config file. WriteConfig returns it only after the copy of the data, and a second
-// install refuses a service folder that already has data.
+// checkCopiedSettings returns an error for a setting of another type when the service
+// has no config file. WriteConfig returns it only after the copy of the data, and a
+// second install refuses a service folder that already has data.
 func checkCopiedSettings() error {
 	exists, err := xos.FileExists(ConfigPath())
 	if err != nil || exists {
