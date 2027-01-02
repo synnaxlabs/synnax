@@ -29,24 +29,31 @@ const memberOf = (
   backups: Record<link.Key, { message: string; description: string }>,
 ): Member => {
   const { members } = createCluster({
-    here: { name: "Test control", failed: [] },
+    here: { name: "Test control" },
+    reading: {
+      report: {
+        links,
+        failed: [],
+        delays: {},
+        backups: Object.fromEntries(
+          Object.entries(backups).map(([key, text]) => [
+            key,
+            status.create<typeof link.backup.statusDetailsZ>({
+              ...text,
+              key,
+              name: "Turbine hall",
+              variant: "error",
+              time: NOW,
+              details: link.backup.statusDetailsZ.parse({ link: key }),
+            }),
+          ]),
+        ),
+      },
+      error: null,
+    },
     isConnected: true,
     links,
-    delays: {},
     readings: {},
-    backups: Object.fromEntries(
-      Object.entries(backups).map(([key, text]) => [
-        key,
-        status.create<typeof link.backup.statusDetailsZ>({
-          ...text,
-          key,
-          name: "Turbine hall",
-          variant: "error",
-          time: NOW,
-          details: link.backup.statusDetailsZ.parse({ link: key }),
-        }),
-      ]),
-    ),
   });
   return members[1];
 };
@@ -82,7 +89,6 @@ describe("Backups", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     render(
       <>
-        {" "}
         <Backups
           member={member}
           link={first}

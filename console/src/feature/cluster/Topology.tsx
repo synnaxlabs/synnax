@@ -101,17 +101,10 @@ export const Topology = (): ReactElement => {
   );
   if (variant === "error") return <Status.Summary status={status} />;
   const cluster = createCluster({
-    here: {
-      name,
-      version: nodeVersion,
-      failed: report?.failed ?? [],
-      load: report?.load,
-      cluster: clusterKey,
-    },
+    here: { name, version: nodeVersion, cluster: clusterKey },
+    reading: { report, error: reportError },
     isConnected,
     links: links ?? [],
-    delays: report?.delays ?? {},
-    backups: report?.backups ?? {},
     readings,
   });
   const isChosen =

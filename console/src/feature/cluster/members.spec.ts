@@ -58,11 +58,10 @@ const create = (
   delays: Delays = {},
 ): Cluster =>
   createCluster({
-    here: { name: "Engine", failed: [], cluster: ENGINE },
+    here: { name: "Engine", cluster: ENGINE },
+    reading: { report: { links: [], failed: [], delays, backups: {} }, error: null },
     isConnected,
     links,
-    delays,
-    backups: {},
     readings,
   });
 
@@ -147,6 +146,25 @@ describe("createCluster", () => {
   it("should show no old delay on a link that is down", () => {
     const a = createLink("Pumps", pumps, "disconnected");
     const { pairs } = create([a], {}, true, delayed(a, 12));
+    expect(pairs[0].delay).toBeUndefined();
+  });
+
+  it("should show nothing old of this Core while it does not answer", () => {
+    const a = createLink("Pumps", pumps);
+    const load = { cpu: 1, memory: 2, recording: Size.bytes(3) };
+    const report = { links: [], failed: [], load, delays: delayed(a, 40), backups: {} };
+    const draw = (error: Error | null): Cluster =>
+      createCluster({
+        here: { name: "Engine" },
+        reading: { report, error },
+        isConnected: true,
+        links: [a],
+        readings: {},
+      });
+    expect(draw(null).members[0].load).toBe(load);
+    expect(draw(null).pairs[0].delay?.milliseconds).toBe(40);
+    const { members, pairs } = draw(new Error("No answer"));
+    expect(members[0].load).toBeUndefined();
     expect(pairs[0].delay).toBeUndefined();
   });
 

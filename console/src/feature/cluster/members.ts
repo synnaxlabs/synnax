@@ -235,19 +235,16 @@ const WORST: State[] = [
 const pairKey = (a: string, b: string): string => [a, b].sort().join("/");
 
 export interface CreateClusterParams {
-  /** What this Core says about itself. */
-  here: Pick<Member, "name" | "version" | "address" | "failed" | "load"> & {
+  here: Pick<Member, "name" | "version"> & {
     /** The key of its cluster, by which the other Cores know it. */
     cluster?: string;
   };
+  /** What this Core answered. */
+  reading: Reading;
   /** Whether the Console reaches this Core now. */
   isConnected: boolean;
   /** The links of this Core. */
   links: link.Link[];
-  /** The delay of each link of this Core that is up. */
-  delays: Delays;
-  /** How the backups go that this Core keeps, by the key of the link. */
-  backups: Report["backups"];
   /** What each linked Core answered, by the key of its link. */
   readings: Record<link.Key, Reading>;
 }
@@ -296,15 +293,23 @@ const collectKept = (
 /** Puts together every linked Core, and every link that one of them reports. */
 export const createCluster = ({
   here: { cluster: hereCluster, ...here },
+  reading,
   isConnected,
   links: all,
-  delays,
-  backups,
   readings,
 }: CreateClusterParams): Cluster => {
   const links = uniqueByCluster(all);
+  const answer = reading.error == null ? reading.report : null;
   const members: Member[] = [
-    { ...here, key: HERE, state: "connected", message: MESSAGES.connected, kept: [] },
+    {
+      ...here,
+      key: HERE,
+      state: "connected",
+      message: MESSAGES.connected,
+      failed: answer?.failed ?? [],
+      load: answer?.load,
+      kept: [],
+    },
     ...links.map((l) => memberOf(l, readings[l.key])),
   ];
   const pairs = new Map<string, Pair>();
@@ -313,7 +318,7 @@ export const createCluster = ({
       key: l.key,
       ends: [HERE, l.key],
       ...conditionOf(l),
-      delay: isUp(l) ? delays[l.key] : undefined,
+      delay: isUp(l) ? answer?.delays[l.key] : undefined,
     }),
   );
   // A Core knows another one only by its cluster, and by no key that this Core has.
@@ -349,7 +354,7 @@ export const createCluster = ({
     }),
   );
   const reports = new Map<string, Pick<Report, "links" | "backups">>([
-    [HERE, { links: all, backups }],
+    [HERE, { links: all, backups: reading.report?.backups ?? {} }],
   ]);
   members.forEach(({ key }) => {
     const report = readings[key]?.report;
