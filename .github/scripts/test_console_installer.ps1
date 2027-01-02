@@ -55,13 +55,14 @@ function Get-WindowText([int]$id) {
     $owner = New-Object Windows.Automation.PropertyCondition(
         [Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
     $all = [Windows.Automation.Condition]::TrueCondition
-    $texts = foreach ($window in
-        [Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $owner)) {
+    $root = [Windows.Automation.AutomationElement]::RootElement
+    $texts = foreach ($window in $root.FindAll("Children", $owner)) {
         $window.Current.Name
         $window.FindAll("Descendants", $all) | ForEach-Object { $_.Current.Name }
     }
+    $text = ($texts | Where-Object { $_ } | Select-Object -Unique) -join " | "
     # An error in GitHub Actions shows only its first line.
-    ($texts | Where-Object { $_ } | Select-Object -Unique) -join " | " -replace "\s+", " "
+    $text -replace "\s+", " "
 }
 
 function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
