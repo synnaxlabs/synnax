@@ -211,14 +211,17 @@ async fn core_certificate(
     accepted: Option<String>,
     openssl: State<'_, Background<()>>,
 ) -> Result<certificate::Verdict, String> {
-    openssl.get().await.map_err(|e| e.to_string())?;
+    openssl
+        .get()
+        .await
+        .map_err(desktop::failure::report_io("load the FIPS module"))?;
     let accepted = accepted
         .map(|ca| ca.parse::<certificate::Fingerprint>())
         .transpose()
         .map_err(|e| e.to_string())?;
     certificate::inspect(&host, port, accepted)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(desktop::failure::report("read the certificate of the Core"))
 }
 
 /// The TLS of the proxy, or None when the proxy did not start.

@@ -116,6 +116,8 @@ const useLog = (): string => {
 const DiagnosticsModal = () => {
   const status = useStatus();
   const diagnostics = useDiagnostics(status.state);
+  const lastProblem =
+    status.state === "failed" ? status.message : diagnostics?.history.lastExit?.message;
   const entries = parse(useLog());
   const getCopyText = (): string =>
     [
@@ -168,17 +170,15 @@ const DiagnosticsModal = () => {
                 </Field>
               )}
               <Field label="Starts">{diagnostics.history.starts} in this session</Field>
-              {diagnostics.history.lastExit != null && (
+              {lastProblem != null && (
                 <Field label="Last problem">
-                  {diagnostics.history.lastExit.message}
+                  <Status.Description>{lastProblem}</Status.Description>
                 </Field>
               )}
-              {status.state === "failed" && (
-                <Field label="Reason">{status.message}</Field>
-              )}
               <Field label="Data">
-                {new Size(diagnostics.dataSize).toString("semantic")} in{" "}
-                {diagnostics.dataDir}
+                <Status.Description>
+                  {`${new Size(diagnostics.dataSize).toString("semantic")} in ${Status.inlineCode(diagnostics.dataDir)}`}
+                </Status.Description>
               </Field>
             </Description.List>
           )}

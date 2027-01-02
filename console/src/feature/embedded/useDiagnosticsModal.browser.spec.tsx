@@ -177,12 +177,35 @@ describe("Embedded diagnostics", () => {
   });
   afterEach(clearSupervisor);
 
+  it("should show the reason of a failure once, with its path as code", async () => {
+    const message =
+      "Synnax cannot start `/opt/synnax` because of this error: No such file or " +
+      "directory. Install Synnax again.";
+    await openDiagnostics(
+      { state: "failed", reason: "failed_to_start", message },
+      {
+        supervisor_diagnostics: () => ({
+          ...DIAGNOSTICS,
+          history: {
+            ...DIAGNOSTICS.history,
+            lastExit: { ...DIAGNOSTICS.history.lastExit, message },
+          },
+        }),
+      },
+    );
+    const paths = await screen.findAllByText("/opt/synnax");
+    expect(paths).toHaveLength(1);
+    expect(paths[0].closest("code")).not.toBeNull();
+  });
+
   it("should show the health, the data, and a readable log", async () => {
     await openDiagnostics(RUNNING);
     expect(await screen.findByText("Running")).toBeTruthy();
     expect(await screen.findByText("2 in this session")).toBeTruthy();
     expect(screen.getByText("exited with 3")).toBeTruthy();
-    expect(screen.getByText("3 MB in /data/synnax")).toBeTruthy();
+    const dataDir = screen.getByText("/data/synnax");
+    expect(dataDir.closest("code")).not.toBeNull();
+    expect(dataDir.closest("p")?.textContent).toBe("3 MB in /data/synnax");
     const [info, , , panic] = await findLines();
     expect(info.textContent).toMatch(/INFO storage opened the store$/);
     expect(panic.textContent).toBe("panic: not a structured line");

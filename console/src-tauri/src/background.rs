@@ -37,13 +37,13 @@ impl<T: Clone + Send + Sync + 'static> Background<T> {
         Background::run(move || work(tauri::async_runtime::block_on(first.get())?))
     }
 
-    /// Waits until the work is done and returns its result.
+    /// Waits until the work is done and returns its result. An error holds a shared
+    /// [`io::Error`], because each call returns the same one.
     pub async fn get(&self) -> io::Result<T> {
         let mut receiver = self.0.clone();
-        let done = receiver
-            .wait_for(Option::is_some)
-            .await
-            .map_err(|_| io::Error::other("the work ended with a panic"))?;
+        let done = receiver.wait_for(Option::is_some).await.map_err(|_| {
+            io::Error::other(Arc::new(io::Error::other("the work ended with a panic")))
+        })?;
         match &*done {
             Some(Ok(value)) => Ok(value.clone()),
             Some(Err(e)) => Err(io::Error::new(e.kind(), e.clone())),

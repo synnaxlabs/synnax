@@ -13,6 +13,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use desktop::failure::on_file;
+
 use super::Config;
 
 /// The suffix of a directory that was retired and waits for removal.
@@ -29,7 +31,7 @@ pub fn run(cfg: &Config) -> io::Result<()> {
     for dir in targets(cfg) {
         retire(&dir)?;
     }
-    std::fs::create_dir_all(&cfg.data_dir)?;
+    std::fs::create_dir_all(&cfg.data_dir).map_err(on_file("create the folder", &cfg.data_dir))?;
     sweep(cfg)
 }
 
@@ -40,12 +42,12 @@ pub fn sweep(cfg: &Config) -> io::Result<()> {
         let entries = match std::fs::read_dir(parent) {
             Ok(entries) => entries,
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(err),
+            Err(err) => return Err(on_file("read", parent)(err)),
         };
         for entry in entries {
-            let path = entry?.path();
+            let path = entry.map_err(on_file("read", parent))?.path();
             if path.to_string_lossy().ends_with(ERASED) {
-                std::fs::remove_dir_all(path)?;
+                std::fs::remove_dir_all(&path).map_err(on_file("erase", &path))?;
             }
         }
     }
@@ -64,7 +66,7 @@ fn retire(dir: &Path) -> io::Result<()> {
     let mut retired = dir.as_os_str().to_owned();
     retired.push(format!(".{nanos}{ERASED}"));
     match std::fs::rename(dir, retired) {
-        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(on_file("erase", dir)(err)),
         _ => Ok(()),
     }
 }
@@ -102,6 +104,34 @@ mod tests {
         left.sort();
         assert_eq!(left, ["core", "session.json"]);
         assert_eq!(std::fs::read_dir(&cfg.data_dir).unwrap().count(), 0);
+    }
+
+    fn assert_failed(step: &str, path: &Path, result: io::Result<()>) {
+        let error = result.unwrap_err();
+        let file = desktop::failure::find::<desktop::failure::FileError>(&error).unwrap();
+        assert_eq!((file.step, file.path.as_path()), (step, path));
+    }
+
+    #[test]
+    fn names_the_step_and_the_path_that_failed() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = cfg(root.path());
+        std::fs::write(&cfg.work_dir, "").unwrap();
+        assert_failed("read", &cfg.work_dir, sweep(&cfg));
+        // Windows says that a path below a file does not exist, so there the erase has
+        // nothing to do.
+        let step = if cfg!(windows) {
+            "create the folder"
+        } else {
+            "erase"
+        };
+        assert_failed(step, &cfg.data_dir, run(&cfg));
+
+        std::fs::remove_file(&cfg.work_dir).unwrap();
+        std::fs::create_dir(&cfg.work_dir).unwrap();
+        let retired = cfg.work_dir.join("core.1.erased");
+        std::fs::write(&retired, "").unwrap();
+        assert_failed("erase", &retired, sweep(&cfg));
     }
 
     #[test]

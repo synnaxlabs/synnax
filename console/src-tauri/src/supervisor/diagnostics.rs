@@ -14,6 +14,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use desktop::failure::on_file;
 use serde::Serialize;
 use zip::write::SimpleFileOptions;
 
@@ -27,13 +28,15 @@ const TAIL_BYTES: u64 = 64 * 1024;
 
 /// Returns the total size in bytes of the files under `dir`, or zero when it is absent.
 pub fn dir_size(dir: &Path) -> io::Result<u64> {
-    let Some(entries) = unless_removed(std::fs::read_dir(dir))? else {
+    let Some(entries) = unless_removed(std::fs::read_dir(dir)).map_err(on_file("read", dir))?
+    else {
         return Ok(0);
     };
     let mut size = 0;
     for entry in entries {
-        let entry = entry?;
-        let Some(meta) = unless_removed(entry.metadata())? else {
+        let entry = entry.map_err(on_file("read", dir))?;
+        let meta = unless_removed(entry.metadata()).map_err(on_file("read", &entry.path()))?;
+        let Some(meta) = meta else {
             continue;
         };
         size += if meta.is_dir() {
@@ -47,14 +50,11 @@ pub fn dir_size(dir: &Path) -> io::Result<u64> {
 
 /// Returns the last whole lines of the Core log, or an empty string when it is absent.
 pub fn log_tail(log_dir: &Path) -> io::Result<String> {
-    let Some(mut file) = unless_removed(File::open(log_dir.join(LOG)))? else {
+    let path = log_dir.join(LOG);
+    let Some(file) = unless_removed(File::open(&path)).map_err(on_file("read", &path))? else {
         return Ok(String::new());
     };
-    let len = file.metadata()?.len();
-    let start = len.saturating_sub(TAIL_BYTES);
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    let (start, bytes) = read_tail(file).map_err(on_file("read", &path))?;
     let text = String::from_utf8_lossy(&bytes);
     // A read that starts inside the file most likely starts inside a line.
     let whole = match (start, text.find('\n')) {
@@ -62,6 +62,15 @@ pub fn log_tail(log_dir: &Path) -> io::Result<String> {
         (_, Some(i)) => &text[i + 1..],
     };
     Ok(whole.to_string())
+}
+
+/// Returns the last [`TAIL_BYTES`] of the file and where they start.
+fn read_tail(mut file: File) -> io::Result<(u64, Vec<u8>)> {
+    let start = file.metadata()?.len().saturating_sub(TAIL_BYTES);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok((start, bytes))
 }
 
 /// The summary at the head of a diagnostics archive.
@@ -103,32 +112,39 @@ pub fn export(
         history,
         data_size: dir_size(data_dir)?,
     };
-    let mut archive = zip::ZipWriter::new(File::create(dest)?);
+    let mut archive = zip::ZipWriter::new(File::create(dest).map_err(on_file("write to", dest))?);
     let options = SimpleFileOptions::default();
     archive
         .start_file("diagnostics.json", options)
-        .map_err(io::Error::other)?;
-    archive.write_all(&serde_json::to_vec_pretty(&summary).map_err(io::Error::other)?)?;
+        .map_err(|err| on_file("write to", dest)(err.into()))?;
+    archive
+        .write_all(&serde_json::to_vec_pretty(&summary).map_err(io::Error::other)?)
+        .map_err(on_file("write to", dest))?;
     if log_dir.is_dir() {
-        for entry in std::fs::read_dir(log_dir)? {
-            let entry = entry?;
-            let Some(file_type) = unless_removed(entry.file_type())? else {
+        for entry in std::fs::read_dir(log_dir).map_err(on_file("read", log_dir))? {
+            let entry = entry.map_err(on_file("read", log_dir))?;
+            let path = entry.path();
+            let file_type = unless_removed(entry.file_type()).map_err(on_file("read", &path))?;
+            let Some(file_type) = file_type else {
                 continue;
             };
             if !file_type.is_file() {
                 continue;
             }
-            let Some(mut file) = unless_removed(File::open(entry.path()))? else {
+            let file = unless_removed(File::open(&path)).map_err(on_file("read", &path))?;
+            let Some(mut file) = file else {
                 continue;
             };
             let name = format!("logs/{}", entry.file_name().to_string_lossy());
             archive
                 .start_file(name, options)
-                .map_err(io::Error::other)?;
-            io::copy(&mut file, &mut archive)?;
+                .map_err(|err| on_file("write to", dest)(err.into()))?;
+            io::copy(&mut file, &mut archive).map_err(on_file("write to", dest))?;
         }
     }
-    archive.finish().map_err(io::Error::other)?;
+    archive
+        .finish()
+        .map_err(|err| on_file("write to", dest)(err.into()))?;
     Ok(())
 }
 
@@ -171,6 +187,32 @@ fn delete_pending() -> bool {
 mod tests {
     use super::*;
     use crate::supervisor::{Connection, Exit, Reason};
+    use desktop::failure::{FileError, find};
+
+    #[test]
+    fn names_the_step_and_the_path_that_failed() {
+        let assert_failed = |step: &str, path: &Path, error: io::Error| {
+            let file = find::<FileError>(&error).unwrap();
+            assert_eq!((file.step, file.path.as_path()), (step, path));
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir.path().join("taken");
+        std::fs::write(&taken, "").unwrap();
+        assert_failed("read", &taken, dir_size(&taken).unwrap_err());
+
+        let log = dir.path().join(LOG);
+        std::fs::create_dir(&log).unwrap();
+        assert_failed("read", &log, log_tail(dir.path()).unwrap_err());
+
+        let export = |dest: &Path, data: &Path| {
+            let (status, history) = (Status::Stopped, History::default());
+            export(dest, "0.58.0", None, &status, &history, data, dir.path()).unwrap_err()
+        };
+        let data = dir.path().join("data");
+        let dest = dir.path().join("absent").join("out.zip");
+        assert_failed("write to", &dest, export(&dest, &data));
+        assert_failed("read", &taken, export(&dir.path().join("out.zip"), &taken));
+    }
 
     #[test]
     fn sums_the_files_of_a_tree_and_counts_an_absent_one_as_empty() {

@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use desktop::background::Background;
+use desktop::failure::{report, report_io};
 use openssl::error::ErrorStack;
 use openssl::hash::{MessageDigest, hash};
 use openssl::rand::rand_priv_bytes;
@@ -34,6 +35,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The most of a request read, its line and headers. A browser's redirect fits well
 /// within it.
 const MAX_REQUEST: usize = 64 * 1024;
+
+/// What the Console does to get the redirect, for the log.
+const LISTEN: &str = "listen for the redirect of a login";
 
 /// The error of a wait that a later login replaced.
 const REPLACED: &str = "a newer login replaced this one";
@@ -62,8 +66,8 @@ struct Pending {
 
 impl Loopback {
     fn listen(&self) -> Result<u16, String> {
-        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let listener = TcpListener::bind("127.0.0.1:0").map_err(report_io(LISTEN))?;
+        let port = listener.local_addr().map_err(report_io(LISTEN))?.port();
         let mut pending = self.0.lock().map_err(|e| e.to_string())?;
         pending.replaced.store(true, Ordering::Relaxed);
         *pending = Pending {
@@ -131,8 +135,11 @@ fn challenge_of(verifier: &str) -> Result<String, ErrorStack> {
 /// its error when it did not load.
 #[tauri::command]
 pub async fn oidc_secrets(openssl: tauri::State<'_, Background<()>>) -> Result<Secrets, String> {
-    openssl.get().await.map_err(|e| e.to_string())?;
-    Secrets::generate().map_err(|e| e.to_string())
+    openssl
+        .get()
+        .await
+        .map_err(report_io("load the FIPS module"))?;
+    Secrets::generate().map_err(report("make the secrets of a login"))
 }
 
 /// Listens on a free port of 127.0.0.1 and returns it. A later call replaces the
@@ -165,7 +172,7 @@ fn accept(
     timeout: Duration,
     replaced: &AtomicBool,
 ) -> Result<String, String> {
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    listener.set_nonblocking(true).map_err(report_io(LISTEN))?;
     let deadline = Instant::now() + timeout;
     loop {
         if replaced.load(Ordering::Relaxed) {
@@ -192,7 +199,7 @@ fn accept(
             {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(report_io(LISTEN)(e)),
         }
     }
 }
@@ -332,7 +339,12 @@ mod tests {
     fn makes_no_secrets_without_the_fips_module() {
         let openssl = Background::run(|| Err(std::io::Error::other("no module")));
         for result in invoke_twice(openssl) {
-            assert_eq!(result.unwrap_err(), "no module");
+            let error = result.unwrap_err();
+            let text = error.as_str().unwrap();
+            assert!(
+                text.contains("got this error: no module. Restart"),
+                "{text}"
+            );
         }
     }
 

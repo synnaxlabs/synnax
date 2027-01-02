@@ -51,6 +51,46 @@ pub fn on_file(step: &'static str, path: &Path) -> impl FnOnce(io::Error) -> io:
     }
 }
 
+/// A failure of the keychain of the operating system.
+#[derive(Debug)]
+pub struct KeychainError {
+    cause: KeychainCause,
+    text: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum KeychainCause {
+    Locked,
+    /// The program found no keychain when it first looked. It does not look again.
+    Missing,
+    Other,
+}
+
+impl fmt::Display for KeychainError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl Error for KeychainError {}
+
+/// Puts an error of an entry of the keychain in a [`KeychainError`].
+pub fn on_keychain(source: keyring_core::Error) -> io::Error {
+    let cause = match source {
+        // Windows has no lock on its keychain. It gives this error without a logon session.
+        keyring_core::Error::NoStorageAccess(_) if !cfg!(windows) => KeychainCause::Locked,
+        _ => KeychainCause::Other,
+    };
+    let text = source.to_string();
+    io::Error::other(KeychainError { cause, text })
+}
+
+/// Puts the error of [`keyring::Entry::store_status`] in a [`KeychainError`].
+pub fn on_missing_keychain(source: &keyring_core::Error) -> io::Error {
+    let (cause, text) = (KeychainCause::Missing, source.to_string());
+    io::Error::other(KeychainError { cause, text })
+}
+
 /// Returns the T in the error, also when the error is a shared one, as from
 /// [`Background`](crate::background::Background).
 pub fn find<T: Error + 'static>(error: &io::Error) -> Option<&T> {
@@ -93,6 +133,116 @@ pub fn report<E: fmt::Display>(action: &'static str) -> impl FnOnce(E) -> String
     move |error| {
         eprintln!("failed to {action}: {error}");
         text(&error)
+    }
+}
+
+/// The name of this program in a message.
+const PROGRAM: &str = if cfg!(feature = "desktop") {
+    "Synnax"
+} else {
+    "The Console"
+};
+
+/// How a user starts the failed work again.
+#[derive(Clone, Copy)]
+enum Retry {
+    Again,
+    /// The program does the work once, so only a new start of it helps.
+    Restart,
+}
+
+impl Retry {
+    fn of(error: &io::Error) -> Self {
+        let saved = error
+            .get_ref()
+            .is_some_and(|inner| inner.is::<Arc<io::Error>>());
+        if saved { Self::Restart } else { Self::Again }
+    }
+
+    /// Returns the advice to do `fix` first.
+    fn after(self, fix: &str) -> String {
+        let retry = match self {
+            Self::Again => "try again",
+            Self::Restart if cfg!(feature = "desktop") => "restart Synnax",
+            Self::Restart => "restart the Console",
+        };
+        format!("{fix}, then {retry}.")
+    }
+
+    /// Returns the advice for an error with no known fix.
+    fn alone(self) -> String {
+        let retry = match self {
+            Self::Again => "Try again",
+            Self::Restart if cfg!(feature = "desktop") => "Restart Synnax",
+            Self::Restart => "Restart the Console",
+        };
+        format!("{retry}. If it fails again, send the log to Synnax support.")
+    }
+}
+
+/// Returns what failed and what to do, as the description of a status. A path is in
+/// backticks, which the page shows as code.
+pub fn explain(error: &io::Error) -> String {
+    let retry = Retry::of(error);
+    let (failed, fix) = if let Some(file) = find::<FileError>(error) {
+        let FileError { step, path, source } = file;
+        (
+            format!(
+                "{PROGRAM} cannot {step} `{}` because of this error: {}",
+                path.display(),
+                text(source)
+            ),
+            file_fix(step, source.kind(), retry),
+        )
+    } else if let Some(keychain) = find::<KeychainError>(error) {
+        (
+            format!(
+                "{PROGRAM} cannot use the keychain of this computer because of this error: {}",
+                text(keychain)
+            ),
+            keychain_fix(keychain.cause, retry),
+        )
+    } else {
+        (
+            format!("{PROGRAM} got this error: {}", text(error)),
+            retry.alone(),
+        )
+    };
+    format!("{}. {fix}", failed.trim_end_matches('.'))
+}
+
+/// The step of a [`FileError`] for a program that Synnax installs.
+pub const START: &str = "start";
+
+fn file_fix(step: &str, kind: io::ErrorKind, retry: Retry) -> String {
+    use io::ErrorKind::{NotFound, PermissionDenied, QuotaExceeded, ResourceBusy, StorageFull};
+    match kind {
+        NotFound if step == START => "Install Synnax again.".to_string(),
+        NotFound => retry.after("Make sure that it exists"),
+        PermissionDenied => retry.after("Give your user account access to it"),
+        StorageFull | QuotaExceeded => retry.after("Free some disk space"),
+        ResourceBusy => retry.after("Close the programs that use it"),
+        _ => retry.alone(),
+    }
+}
+
+fn keychain_fix(cause: KeychainCause, retry: Retry) -> String {
+    match cause {
+        KeychainCause::Locked => retry.after("Unlock the keychain"),
+        KeychainCause::Missing if cfg!(target_os = "linux") => {
+            Retry::Restart.after("Start a Secret Service, such as GNOME Keyring")
+        }
+        KeychainCause::Missing => Retry::Restart.alone(),
+        KeychainCause::Other => retry.alone(),
+    }
+}
+
+/// Returns a function that logs an error in full, with the action that failed, and
+/// returns what [`explain`] says about it.
+pub fn report_io(action: &'static str) -> impl FnOnce(io::Error) -> String {
+    move |error| {
+        eprintln!("failed to {action}: {error}");
+        explain(&error)
     }
 }
 
@@ -166,5 +316,128 @@ mod tests {
     fn returns_the_text_of_an_error_that_it_logs() {
         let error = io::Error::other("Access is denied. (os error 5)");
         assert_eq!(report("check for an update")(error), "Access is denied.");
+    }
+
+    #[test]
+    fn explains_a_file_that_the_program_cannot_use() {
+        use io::ErrorKind::{NotFound, Other, PermissionDenied, ResourceBusy, StorageFull};
+        for (step, kind, fix) in [
+            (START, NotFound, "Install Synnax again."),
+            (
+                "read",
+                NotFound,
+                "Make sure that it exists, then try again.",
+            ),
+            (
+                "read",
+                PermissionDenied,
+                "Give your user account access to it, then try again.",
+            ),
+            ("read", StorageFull, "Free some disk space, then try again."),
+            (
+                "read",
+                ResourceBusy,
+                "Close the programs that use it, then try again.",
+            ),
+            (
+                "read",
+                Other,
+                "Try again. If it fails again, send the log to Synnax support.",
+            ),
+        ] {
+            let source = io::Error::new(kind, "It failed. (os error 5)");
+            let error = on_file(step, Path::new("/data/core"))(source);
+            assert_eq!(
+                report_io("start the Core")(error),
+                format!(
+                    "{PROGRAM} cannot {step} `/data/core` because of this error: It failed. {fix}"
+                )
+            );
+        }
+    }
+
+    const RESTART: &str = if cfg!(feature = "desktop") {
+        "restart Synnax"
+    } else {
+        "restart the Console"
+    };
+
+    #[test]
+    fn explains_a_locked_keychain() {
+        let locked = keyring_core::Error::NoStorageAccess("it is locked (os error 2)".into());
+        let fix = if cfg!(windows) {
+            "Try again. If it fails again, send the log to Synnax support."
+        } else {
+            "Unlock the keychain, then try again."
+        };
+        assert_eq!(
+            explain(&on_keychain(locked)),
+            format!(
+                "{PROGRAM} cannot use the keychain of this computer because of this error: \
+                 Couldn't access platform storage: it is locked. {fix}"
+            )
+        );
+    }
+
+    #[test]
+    fn explains_any_other_failure_of_the_keychain() {
+        let failure = keyring_core::Error::PlatformFailure("no reply".into());
+        assert_eq!(
+            explain(&on_keychain(failure)),
+            format!(
+                "{PROGRAM} cannot use the keychain of this computer because of this error: \
+                 Platform failure: no reply. Try again. If it fails again, send the log to \
+                 Synnax support."
+            )
+        );
+    }
+
+    #[test]
+    fn tells_to_restart_when_there_is_no_keychain() {
+        let missing = keyring_core::Error::PlatformFailure("no bus".into());
+        let text = explain(&on_missing_keychain(&missing));
+        let fix = if cfg!(target_os = "linux") {
+            format!("Start a Secret Service, such as GNOME Keyring, then {RESTART}.")
+        } else {
+            format!(
+                "R{}. If it fails again, send the log to Synnax support.",
+                &RESTART[1..]
+            )
+        };
+        assert!(
+            text.ends_with(&format!("Platform failure: no bus. {fix}")),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn tells_to_restart_after_work_that_runs_once() {
+        use crate::background::Background;
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        let work = Background::<()>::run(|| Err(on_file("read", Path::new("/data"))(denied)));
+        let text = explain(&work.get().await.unwrap_err());
+        assert!(
+            text.ends_with(&format!(
+                "Give your user account access to it, then {RESTART}."
+            )),
+            "{text}"
+        );
+        let work = Background::<()>::run(|| panic!("a spec that panics"));
+        let text = explain(&work.get().await.unwrap_err());
+        assert!(
+            text.contains(&format!("panic. R{}.", &RESTART[1..])),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn explains_any_other_error() {
+        assert_eq!(
+            explain(&io::Error::other("the supervisor has stopped")),
+            format!(
+                "{PROGRAM} got this error: the supervisor has stopped. Try again. If it fails \
+                 again, send the log to Synnax support."
+            )
+        );
     }
 }

@@ -565,7 +565,7 @@ impl Task {
                 return exited(
                     None,
                     Reason::FailedToStart,
-                    format!("failed to start: {err}"),
+                    desktop::failure::report_io("start the Core")(err),
                     None,
                 );
             }
@@ -612,7 +612,7 @@ impl Task {
                         Err(err) => exited(
                             ready_at,
                             Reason::Crashed,
-                            format!("failed to wait for exit: {err}"),
+                            desktop::failure::report_io("wait for the exit of the Core")(err),
                             None,
                         ),
                     };
@@ -728,7 +728,8 @@ impl Task {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
         }
-        Ok((cmd.spawn()?, port))
+        let start = desktop::failure::on_file(desktop::failure::START, &self.cfg.program);
+        Ok((cmd.spawn().map_err(start)?, port))
     }
 
     /// Opens the file that receives the Core's stderr, where a Go panic lands. The file
@@ -736,9 +737,13 @@ impl Task {
     fn stderr(&self) -> io::Result<Stdio> {
         let path = self.cfg.log_dir.join(STDERR_FILE);
         if path.exists() {
-            std::fs::rename(&path, self.cfg.log_dir.join("core-stderr.previous.log"))?;
+            let previous = self.cfg.log_dir.join("core-stderr.previous.log");
+            std::fs::rename(&path, &previous)
+                .map_err(desktop::failure::on_file("write to", &previous))?;
         }
-        Ok(std::fs::File::create(path)?.into())
+        let file =
+            std::fs::File::create(&path).map_err(desktop::failure::on_file("write to", &path))?;
+        Ok(file.into())
     }
 
     /// Reads what ended the Core from its stderr. It returns None for an empty stderr.
@@ -816,7 +821,7 @@ mod tests {
     use std::pin::Pin;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    fn always(ok: bool) -> probe::Probe {
+    pub(super) fn always(ok: bool) -> probe::Probe {
         Arc::new(move |_| Box::pin(async move { ok }))
     }
 
@@ -842,7 +847,7 @@ mod tests {
 
     /// A stand-in Core that appends a line to `runs` on each start and stops on the
     /// stop line, which it records in `stops`, or when its stdin closes.
-    const OBEDIENT: &str = r#"#!/bin/sh
+    pub(super) const OBEDIENT: &str = r#"#!/bin/sh
 echo run >> "$(dirname "$0")/runs"
 while read line; do
   [ "$line" = stop ] && { echo stop >> "$(dirname "$0")/stops"; exit 0; }
@@ -914,13 +919,13 @@ echo run >> "$(dirname "$0")/runs"
 while true; do sleep 1; done
 "#;
 
-    struct Fixture {
-        dir: tempfile::TempDir,
-        cfg: Config,
+    pub(super) struct Fixture {
+        pub(super) dir: tempfile::TempDir,
+        pub(super) cfg: Config,
     }
 
     impl Fixture {
-        fn new(script: &str, probe: probe::Probe) -> Self {
+        pub(super) fn new(script: &str, probe: probe::Probe) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let program = dir.path().join("core");
             // On Linux, a fork on another test thread can inherit a write fd on the
@@ -1184,7 +1189,16 @@ while true; do sleep 1; done
         let first = sup.history();
         assert_eq!(first.starts, 0);
         assert_eq!(first.failures, 1);
-        assert_eq!(first.last_exit.unwrap().reason, Reason::FailedToStart);
+        let exit = first.last_exit.unwrap();
+        assert_eq!(exit.reason, Reason::FailedToStart);
+        assert_eq!(
+            exit.message,
+            format!(
+                "Synnax cannot start `{}` because of this error: No such file or directory. \
+                 Install Synnax again.",
+                f.cfg.program.display()
+            )
+        );
         // Starting can pass before a status read, so wait on the count instead.
         let mut history = sup.history.clone();
         sup.restart().await;
@@ -1195,6 +1209,40 @@ while true; do sleep 1; done
         .await
         .expect("timed out waiting for the second failure")
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn names_the_stderr_file_that_it_cannot_write() {
+        let stderr = |f: &Fixture| f.cfg.log_dir.join(STDERR_FILE);
+        let previous = |f: &Fixture| f.cfg.log_dir.join("core-stderr.previous.log");
+        // A folder in the place of the previous file stops the rename. A link to an
+        // absent folder stops the new file.
+        for (block, blocked) in [
+            (
+                (|f| {
+                    std::fs::write(f.cfg.log_dir.join(STDERR_FILE), "").unwrap();
+                    let previous = f.cfg.log_dir.join("core-stderr.previous.log");
+                    std::fs::create_dir(previous).unwrap();
+                }) as fn(&Fixture),
+                previous as fn(&Fixture) -> std::path::PathBuf,
+            ),
+            (
+                |f| {
+                    let absent = f.dir.path().join("absent").join("file");
+                    std::os::unix::fs::symlink(absent, f.cfg.log_dir.join(STDERR_FILE)).unwrap();
+                },
+                stderr,
+            ),
+        ] {
+            let f = Fixture::new(CRASHING, always(false));
+            std::fs::create_dir_all(&f.cfg.log_dir).unwrap();
+            block(&f);
+            let sup = Supervisor::open(f.cfg.clone()).unwrap();
+            wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
+            let message = sup.history().last_exit.unwrap().message;
+            let start = format!("Synnax cannot write to `{}` because", blocked(&f).display());
+            assert!(message.starts_with(&start), "{message}");
+        }
     }
 
     #[tokio::test]
