@@ -111,7 +111,6 @@ const (
 	// diskReportInterval is the time between two reports of a disk that stays full, so
 	// a status that a person deletes comes back.
 	diskReportInterval = time.Minute
-	diskLowDays        = 7
 	// diskLowHold sets how long a DiskLowError stays after the last forecast: this many
 	// times the longest fall behind it, and at most maxDiskLowHold, so a pause at night
 	// does not end and repeat it.

@@ -14,13 +14,15 @@ import "time"
 const (
 	// forecastInterval is the time between two readings of a diskForecast.
 	forecastInterval = time.Minute
-	// forecastReach is how many times as far ahead as the fall behind it goes back a
-	// forecast may reach.
+	// forecastReach limits a forecast: it reaches at most this many times as far ahead
+	// as the fall behind it took.
 	forecastReach = 4
+	// maxForecast is the longest forecast.
+	maxForecast = 7 * 24 * time.Hour
 	// minForecastSpan and maxForecastSpan are the shortest and the longest fall that a
 	// forecast goes by. A few minutes hold mostly files that come and go.
 	minForecastSpan = 5 * time.Minute
-	maxForecastSpan = diskLowDays * 24 * time.Hour / forecastReach
+	maxForecastSpan = maxForecast / forecastReach
 )
 
 // diskReading is the free space at a time.
