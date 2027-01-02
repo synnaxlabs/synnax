@@ -10,8 +10,6 @@
 package state_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -217,11 +215,11 @@ var _ = Describe("Clock users in parts", func() {
 	)
 
 	It("Should delete stamps that a key used before a Drop of it, although a writer "+
-		"creates the key again", func() {
+		"creates the key again", func(ctx SpecContext) {
 		d := MustSucceed(begin(5))
 		Expect(a.durable([]log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		MustSucceed(s.Snapshot())
-		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 			Clock: 5,
 			Start: 31,
