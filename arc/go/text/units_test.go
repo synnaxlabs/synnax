@@ -249,6 +249,23 @@ var _ = Describe("Units of channels", func() {
 			"func f(v f64) {x f64} f64 { return x + v }\nplain -> f(v=5bogus) -> out"),
 	)
 
+	DescribeTable("Should warn when a temperature in a whole number converts",
+		func(ctx SpecContext, from, to string, warns bool) {
+			diag := diagnose(ctx, fmt.Sprintf(
+				"func f(t i32 %s) i32 %s { return t }", from, to,
+			))
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			loss := ContainElement(HaveField("Code", codes.UnitPrecisionLoss.Code))
+			if !warns {
+				loss = Not(loss)
+			}
+			Expect(*diag).To(loss)
+		},
+		Entry("by a zero with a fraction", "degC", "K", true),
+		Entry("by a factor with a fraction", "degC", "degF", true),
+		Entry("but not when each number stays whole", "degC", "mK", false),
+	)
+
 	It("Should warn when a write converts a whole number", func(ctx SpecContext) {
 		diag := diagnose(ctx, "whole_psi -> whole_bar")
 		Expect(diag.Ok()).To(BeTrue())
@@ -603,6 +620,14 @@ var _ = Describe("Units of channels", func() {
 		Entry("a literal that a channel compares with",
 			"p_bar > 50psi -> out_bool", "50psi is 3.44738 bar",
 			"p_bar > 50bar -> out_bool", "p_bar > 3.44738bar -> out_bool"),
+		Entry("a literal that a temperature compares with",
+			"temp > 300K -> out_bool", "300K is 26.85 °C",
+			"temp > 300degC -> out_bool", "temp > 26.85degC -> out_bool"),
+		Entry("a negative literal that a temperature compares with",
+			"temp_f > -10degC -> out_bool", "-10degC is 14 °F",
+			"temp_f > -10degF -> out_bool", "temp_f > 14degF -> out_bool"),
+		Entry("a reading that a temperature compares with",
+			"temp > temp_k -> out_bool", "temp_k converts from K to °C"),
 		Entry("a literal before the channel",
 			"50psi < p_bar -> out_bool", "50psi is 3.44738 bar",
 			"50bar < p_bar -> out_bool", "3.44738bar < p_bar -> out_bool"),

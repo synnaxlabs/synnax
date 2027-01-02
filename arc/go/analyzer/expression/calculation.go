@@ -340,10 +340,15 @@ func integersTruncate[T antlr.ParserRuleContext](
 	from, to types.Type,
 ) bool {
 	fromUnit, toUnit := from.Unwrap().Unit, to.Unwrap().Unit
-	if !types.UnitsConvertible(fromUnit, toUnit) {
-		return false
+	// When 1 stays whole in the new unit, every integer does.
+	var one float64
+	switch {
+	case types.TemperaturesDiffer(fromUnit, toUnit):
+		one = types.Temperature(1, fromUnit, toUnit)
+	case types.UnitsConvertible(fromUnit, toUnit):
+		one = types.UnitFactor(fromUnit, toUnit)
 	}
-	if factor := types.UnitFactor(fromUnit, toUnit); factor == math.Trunc(factor) {
+	if one == math.Trunc(one) {
 		return false
 	}
 	for _, t := range []types.Type{from, to} {
