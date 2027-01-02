@@ -35,6 +35,7 @@ import {
   createConsoleWrapper,
   findDialogTrigger,
   findDialogTriggerByText,
+  findIconButton,
   getIconButton,
   pickOption,
   queryIcon,
@@ -103,6 +104,7 @@ describe("TaskControls", () => {
     const a = await createAutomation();
     await client.arcs.updateTask(a.key, { rack: (await createArcRack()).key });
     const { container } = await renderControls(a.key);
+    const play = await findIconButton(container, "play");
     const bar = getControlsFrame(container);
     const pane = bar.parentElement;
     if (pane == null) throw new Error("the controls have no pane");
@@ -111,7 +113,7 @@ describe("TaskControls", () => {
     [320, 600, 601, 621, 900].forEach((width) => {
       pane.style.width = `${width}px`;
       expect(pane.getBoundingClientRect().width).toBe(width);
-      const { right } = getIconButton(container, "play").getBoundingClientRect();
+      const { right } = play.getBoundingClientRect();
       expect(right, `at ${width} px`).toBeLessThan(bar.getBoundingClientRect().right);
     });
   });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type project, type Synnax, video } from "@synnaxlabs/client";
+import {
+  arc,
+  type channel,
+  type panel,
+  type project,
+  type Synnax,
+  task,
+  video,
+} from "@synnaxlabs/client";
 import {
   createTestClient,
   newVirtualChannel,
@@ -17,6 +25,7 @@ import { Drift } from "@synnaxlabs/drift";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Channel, Project } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -47,19 +56,23 @@ import { Tree } from "@/app/tree";
 import { Window } from "@/app/window";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { Modals } from "@/platform/modals";
-import { focusResource } from "@/platform/panel/testutil";
+import { createServerPanel, focusResource, focusTab } from "@/platform/panel/testutil";
 import { createTestRange } from "@/platform/range/testutil";
+import { createTaskStatus, getControlsFrame } from "@/platform/task/testutil";
 import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   clickAndSettle,
   type ConsolePreloadedState,
   createConsoleWrapper,
+  findIconButton,
   getBySelector,
+  getIconButton,
   installPortalRoot,
   openContextMenu,
   renderSuspended,
   renderWithConsole,
+  resizePage,
   type TestStore,
 } from "@/testutil";
 
@@ -215,6 +228,87 @@ describe("Window in the main window", () => {
       await act(async () => {});
       expect(screen.queryByText("Delete")).toBeNull();
     });
+  });
+
+  // The whole window, so the spec fails for any cause that hides the button: the panel,
+  // the editor, the controls, or something on top of them.
+  it("should show the stop button of an Arc beside another view at 1440x900", async () => {
+    await resizePage(1440, 900);
+    const proj = await client.projects.create({ name: uniqueName("arc") });
+    const { key } = await client.arcs.create({
+      name: uniqueName("arc"),
+      type: "automation",
+      project: proj.key,
+      source: { mode: "text", text: { raw: `// ${"a long line ".repeat(60)}` } },
+    });
+    const rck = await client.racks.create({
+      name: uniqueName("a Driver with a long name"),
+      integrations: ["arc"],
+    });
+    const tsk = await client.arcs.updateTask(key, { rack: rck.key });
+    assert(tsk != null);
+    // A task that runs an old config offers Redeploy, the widest form of the controls.
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(tsk.key),
+        message: "The program runs on the Driver. ".repeat(30),
+        details: { running: true, configHash: "old", rack: tsk.rack },
+      }),
+    );
+    const tabKey = uuid.create();
+    // The layout of the sample project.
+    const root: panel.New["root"] = {
+      variant: "split",
+      direction: "x",
+      size: 0.55,
+      first: { variant: "leaf", tabs: [] },
+      last: {
+        variant: "leaf",
+        tabs: [{ variant: "resource", key: tabKey, resource: arc.resourceID(key) }],
+      },
+    };
+    const { key: panelKey } = await createServerPanel(client, root, proj.key);
+    const { wrapper, store } = await createConsoleWrapper({
+      client,
+      preloadedState: withWorkspace(proj.key),
+    });
+    focusTab(store, panelKey, tabKey);
+    // The test wrapper is 1280 by 800, so the window fills the page instead.
+    const { container } = await renderSuspended(
+      <div style={{ position: "fixed", inset: 0 }}>
+        <Panel.Context>
+          <Window.Window />
+        </Panel.Context>
+      </div>,
+      { wrapper },
+    );
+    await findIconButton(container, "stop");
+    await screen.findByRole("button", { name: "Redeploy" });
+    const workspace = getBySelector(container, WORKSPACE).getBoundingClientRect();
+    expect([workspace.width, workspace.height]).toEqual([1440, 900]);
+    const controls = getControlsFrame(container);
+    const expectStopInView = async (): Promise<void> => {
+      // Redeploy slides in and pushes the button to its place.
+      const moves = controls.getAnimations({ subtree: true });
+      await act(async () => await Promise.allSettled(moves.map((m) => m.finished)));
+      const stop = getIconButton(container, "stop");
+      const { left, right, top, bottom } = stop.getBoundingClientRect();
+      const bar = controls.getBoundingClientRect();
+      expect(right).toBeLessThan(Math.min(bar.right, innerWidth));
+      expect(bottom).toBeLessThan(Math.min(bar.bottom, innerHeight));
+      // A few pixels in from each corner, past the radius.
+      [left + 5, right - 5].forEach((x) =>
+        [top + 5, bottom - 5].forEach((y) =>
+          expect(stop.contains(document.elementFromPoint(x, y))).toBe(true),
+        ),
+      );
+    };
+    await expectStopInView();
+    fireEvent.click(getBySelector(controls, ".console-task-status"));
+    await waitFor(() =>
+      expect(controls.classList).toContain("console-task-controls--expanded"),
+    );
+    await expectStopInView();
   });
 
   // A rail placed outside the grid silently loses its inset.
