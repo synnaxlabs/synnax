@@ -155,6 +155,27 @@ describe("replication", () => {
       });
     });
 
+    it("should list a rule once another client makes it copy everything", async () => {
+      const link = await createLink();
+      const { key } = await client.replication.rules.create({
+        link,
+        targets: [await createFolder()],
+      });
+      const other = createTestClient();
+      // Opening the stream makes each list fetch again, so it comes before the list.
+      await other.replication.rules.retrieve({ links: await createLink() });
+      await waitForStreamLive(other.connection);
+      const params = { links: link, everything: true };
+      const list = other.replication.rules.watch(params);
+      onTestFinished(list.onChange(() => {}));
+      expect((await list.retrieve()).records).toEqual([]);
+      await client.replication.rules.dispatch(
+        key,
+        replication.set({ path: ["everything"], value: true }),
+      );
+      await expect.poll(() => list.getCached()?.records).toMatchObject([{ key }]);
+    });
+
     it("should delete a rule", async () => {
       const link = await createLink();
       const { key } = await client.replication.rules.create({ link, everything: true });

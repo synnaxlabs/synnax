@@ -68,7 +68,7 @@ class Where(BaseModel):
         key: Selects by key.
         links: Matches the rules of the given links.
         targets: Matches the rules of the given projects, folders, and channels.
-        everything: Matches the rules that copy everything, or the others when false.
+        everything: Selects by everything.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -79,7 +79,7 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     links: list[link_.Key] | None = None
     targets: list[resource.ID] | None = None
-    everything: bool | None = None
+    everything: filter.Bool | None = None
 
     @field_validator("links", "targets", mode="before")
     @classmethod
@@ -98,7 +98,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "links": link_.Key | list[link_.Key],
         "targets": resource.ID | list[resource.ID],
-        "everything": bool,
+        "everything": filter.BoolInput,
     },
     total=False,
 )

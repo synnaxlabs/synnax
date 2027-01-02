@@ -42,12 +42,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create creates the rule, and gives it a key when it has none. It returns an error
-// wrapping validate.ErrValidation in these cases: a rule has the key, or the link has a
-// rule for the target; the link or the target does not exist; the target is a folder of
-// another type than channels, or a channel that no rule can copy; an entry of Except is
-// not inside the target; or groups of samples cannot give a minimum and a maximum. The
-// commit carries a create action that holds the rule.
+// Create creates the rule, and gives it a key when it has none. The commit carries a
+// create action that holds the rule. Create returns an error wrapping
+// validate.ErrValidation in these cases:
+//   - A rule has the key, or another rule of the link has one of the targets, or copies
+//     everything as this one does.
+//   - The link, a target, or an entry of Except does not exist.
+//   - The rule names nothing to copy, or has a target or an entry of Except twice.
+//   - A target is a folder of another type than channels, or a channel that no rule can
+//     copy.
+//   - An entry of Except is a target, or is inside none of them.
+//   - Groups of samples cannot give a minimum and a maximum.
 func (w Writer) Create(ctx context.Context, r *Rule) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()

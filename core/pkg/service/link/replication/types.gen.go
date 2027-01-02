@@ -321,8 +321,8 @@ type Where struct {
 	Links []link.Key `json:"links,omitzero" msgpack:"links,omitempty"`
 	// Targets matches the rules of the given projects, folders, and channels.
 	Targets []resource.ID `json:"targets,omitzero" msgpack:"targets,omitempty"`
-	// Everything matches the rules that copy everything, or the others when false.
-	Everything *bool `json:"everything,omitzero" msgpack:"everything,omitempty"`
+	// Everything selects by everything.
+	Everything *filter.Bool `json:"everything,omitzero" msgpack:"everything,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

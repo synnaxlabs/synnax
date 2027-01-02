@@ -66,6 +66,7 @@ Rule struct {
             is true when the rule copies every channel of this Core that no nearer rule
             of the link covers. A link has at most one such rule.
         """
+        @filter
         @patch
     }
     targets    resource.ID[] {
@@ -287,9 +288,7 @@ Where filter Rule {
     targets    resource.ID[] {
         @doc value "matches the rules of the given projects, folders, and channels."
     }
-    everything bool          {
-        @doc value "matches the rules that copy everything, or the others when false."
-    }
+    everything
 
     @doc value         "is a filter that selects replication rules."
     @go request_output "core/pkg/api/link/replication"

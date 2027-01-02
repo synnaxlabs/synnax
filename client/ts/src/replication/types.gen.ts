@@ -125,7 +125,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   links?: link.Key[];
   targets?: resource.ID[];
-  everything?: boolean;
+  everything?: filter.Bool;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -135,8 +135,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     links: zod.nullToUndefined(link.keyZ.array()),
     /** targets matches the rules of the given projects, folders, and channels. */
     targets: zod.nullToUndefined(resource.idZ.array()),
-    /** everything matches the rules that copy everything, or the others when false. */
-    everything: z.boolean().optional(),
+    /** everything selects by everything. */
+    everything: filter.boolZ.optional(),
   },
   () => whereZ,
 );

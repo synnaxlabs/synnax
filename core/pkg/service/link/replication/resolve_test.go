@@ -307,6 +307,26 @@ var _ = Describe("Resolve", func() {
 			Expect(keys).To(ConsistOf(inRig))
 		})
 
+		It("Should list each rule with a target inside one of several", func(
+			ctx SpecContext,
+		) {
+			first := create(ctx, plant, channel.ResourceID(inEngine), every())
+			second := replication.Rule{
+				Link: plant, Samples: every(), Targets: []resource.ID{
+					channel.ResourceID(global), channel.ResourceID(inMotor),
+				},
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &second)).To(Succeed())
+			create(ctx, plant, channel.ResourceID(createChannel(ctx, tx, nil)), every())
+			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
+				Link: plant, Samples: every(), Targets: []resource.ID{
+					project.ResourceID(engine), group.ResourceID(motor),
+				},
+			}))
+			Expect(p.Nearer).To(ConsistOf(first, second.Key))
+			Expect(keys).To(ConsistOf(inRig))
+		})
+
 		It("Should put the channels that no rule copies now first", func(
 			ctx SpecContext,
 		) {
