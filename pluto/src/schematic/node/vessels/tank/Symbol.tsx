@@ -38,7 +38,7 @@ import {
   useGeometry,
 } from "@/schematic/node/vessels/tank/Primitive";
 import { type Measured, roomOf, Scale } from "@/schematic/node/vessels/tank/Scale";
-import { vesselBox } from "@/schematic/node/vessels/tank/shape";
+import { leastSize, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { floor } from "@/schematic/node/vessels/tank/supports";
 import { contents, level } from "@/schematic/node/vessels/tank/wall";
 import { Tube } from "@/schematic/tube";
@@ -49,9 +49,6 @@ import type { Problem } from "@/vis/problem";
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
 const OVERLAP = Tube.WALL / 2;
-// The least height of a tank. A resize stops the node's box at it plus the supports, so
-// the bottom of a tank on supports stays put.
-const MIN_HEIGHT = 10;
 
 interface VesselProps extends NodeProps<schematic.TankNodeConfig> {
   geometry: Geometry;
@@ -85,7 +82,9 @@ const Body = ({
         allowRotate: false,
         resizeHandles: isJacket(config) ? [] : undefined,
         keepAspectRatio: shape === "sphere",
-        minHeight: (hasCoil ? Coil.MIN_TANK_HEIGHT : MIN_HEIGHT) + below,
+        // A resize stops the node's box at the least tank plus its supports, so the
+        // bottom of a tank on supports stays put.
+        minHeight: leastSize(shape, hasCoil).height + below,
         foot: below,
         scale,
         onResizeStart: (from) => {

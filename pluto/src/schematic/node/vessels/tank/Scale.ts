@@ -91,7 +91,13 @@ export const Scale = ({
       x: side === "left" ? -gap : width + gap,
       y: inset,
     }),
-    track: { variant: "attached", side, length: height - 2 * inset, covered },
+    track: {
+      variant: "attached",
+      side,
+      // A tank shorter than its walls holds no liquid.
+      length: Math.max(0, height - 2 * inset),
+      covered,
+    },
     numbered: !ticksHidden,
     scale: redline,
     faded: Lens.useFaded(nodeKey),

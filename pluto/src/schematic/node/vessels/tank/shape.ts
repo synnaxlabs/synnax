@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { type border, type dimensions, xy } from "@synnaxlabs/x";
+import { type border, dimensions, xy } from "@synnaxlabs/x";
 
 import { Border } from "@/schematic/node/common/border";
+import { Coil } from "@/schematic/node/vessels/coil";
 
 /** down returns a radius turned a quarter turn, as a tank that lies down turns. */
 const down = (r: border.Radius): border.Radius => ({
@@ -29,6 +30,16 @@ const up = (r: border.Radius): border.Radius => ({
 });
 
 const lies = (shape?: schematic.VesselShape): boolean => shape === "horizontal";
+
+/** LEAST is the least width and height of a tank with no coil, in px. */
+const LEAST = dimensions.construct(10);
+
+/** leastSize returns the least size of a tank. One with a coil has room for it. */
+export const leastSize = (
+  shape: schematic.VesselShape | undefined,
+  hasCoil: boolean,
+): dimensions.Dimensions =>
+  hasCoil ? { width: Coil.minTankWidth(shape), height: Coil.MIN_TANK_HEIGHT } : LEAST;
 
 /**
  * turned returns the border radius a tank takes when its shape changes. Laying a tank

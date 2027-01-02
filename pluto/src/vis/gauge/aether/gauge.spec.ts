@@ -769,6 +769,7 @@ describe("gauge/aether/Gauge", () => {
       [35, ["0", "100"]],
       [18, ["0", "100"]],
       [17, []],
+      [0, []],
     ])("should number a track of %d px with %j", (length, expected) => {
       const { texts } = attached("right", { length });
       expect(texts().map(({ text }) => text)).toEqual(expected);
