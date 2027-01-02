@@ -203,8 +203,8 @@ timestamp := time.now() // i64 ns
 
 - **Addition/Subtraction**: The units of the operands must convert
 - **Multiplication/Division**: The units multiply or divide. Two units that convert meet
-  in the smaller one first, so their quotient has no unit. A divisor per angle or per
-  ratio does not meet: mm over mm/rev is in rev
+  in the smaller one first, so their quotient has no unit. A quotient keeps an angle or
+  a ratio that only one of them names: mm over mm/rev is in rev, and %·V over V is in %
 - **Exponentiation**: The exponent must have no unit. An exponent that is a literal
   raises the unit, and with any other exponent the result has no unit
 

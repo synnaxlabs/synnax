@@ -298,9 +298,8 @@ func sameNumbers(a, b *Unit) bool {
 	return anglesA == anglesB && ratiosA == ratiosB
 }
 
-// isNumbered reports whether factors name an angle or a ratio. An angle over a time
-// does
-// not count, because N·m times rad/s is W.
+// isNumbered reports whether factors name an angle or a ratio. The angle of an angular
+// speed does not count, because N·m times rad/s is W.
 func isNumbered(factors []factor) bool {
 	angles, ratios := numbersIn(factors)
 	times := lo.SumBy(factors, func(f factor) float64 {
