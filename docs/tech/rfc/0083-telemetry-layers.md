@@ -195,16 +195,16 @@ an exact index answers time questions with no second copy.
   again at most once a second. A block whose fetch saw the channel's data reach its end
   misses no late sample, so it stays valid. A writer on time causes no read.
 - **Validity**: A block stays valid until a history change signal (§3.6) names its
-  channel and range. No signal names an append, which lands only after the channel's
-  last sample, so this holds only for a block whose fetch saw the channel's data reach
-  its coverage end. The newest block of a channel the `Feed` does not stream covers up
-  to the commit margin. A stream reconnect drops every block, because the signals share
-  the stream. No signal names a calculated channel, which the Core computes on read, or
-  a channel stored on another node, which the `Feed` finds from the node key of the
-  connectivity check. Their blocks, and blocks the channel's data has not passed, expire
-  10 minutes after their fetch. A block that a subscription holds does not expire, so an
-  open view shows a change to these channels only after it leaves the block and reads it
-  again.
+  channel and range. An append lands after the channel's last sample, and only a late
+  commit (§3.6) signals one, so this holds only for a block whose fetch saw the
+  channel's data reach its coverage end. The newest block of a channel the `Feed` does
+  not stream covers up to the commit margin. A stream reconnect drops every block,
+  because the signals share the stream. No signal names a calculated channel, which the
+  Core computes on read, or a channel stored on another node, which the `Feed` finds
+  from the node key of the connectivity check. Their blocks, and blocks the channel's
+  data has not passed, expire 10 minutes after their fetch. A block that a subscription
+  holds does not expire, so an open view shows a change to these channels only after it
+  leaves the block and reads it again.
 - **Reads**: A `points` request reads reduced blocks for history and raw blocks from the
   live edge of RFC 0068 §3.8. A `latest` request reads the newest samples from the Core
   and keeps them outside the blocks (§5, decision 12).
