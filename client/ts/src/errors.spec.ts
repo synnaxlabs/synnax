@@ -46,6 +46,7 @@ import {
   PasswordExistsError,
   PathError,
   ProviderLinkedError,
+  PullFirstError,
   QueryError,
   RepeatedUsernameError,
   RequiresTLS,
@@ -273,6 +274,7 @@ describe("error", () => {
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
+      ["pull first", PullFirstError],
       ["crossed link", CrossedLinkError],
       ["global link", GlobalLinkError],
     ])("round trips a %s error as a validation error", (_, Err) => {

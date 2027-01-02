@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
@@ -28,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -162,9 +166,20 @@ var _ = Describe("Applier.Export", func() {
 		ctx SpecContext,
 	) {
 		l := createLog(ctx, first, nil)
-		_, shown := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+		files, shown := MustSucceed2(applier.Export(ctx, c.db, session.Units{
 			Projects: []project.Key{first.Key},
 		}, func(id resource.ID) bool { return id != l.ResourceID() }))
+		folders := make(map[string][]resource.ID)
+		for _, f := range files {
+			folders[f.Path] = f.Folders
+		}
+		Expect(folders).To(SatisfyAll(
+			HaveKeyWithValue(
+				"projects/stand 3/logs/feed/events.json",
+				[]resource.ID{feed.ResourceID()},
+			),
+			HaveKeyWithValue("projects/stand 3/logs/events.json", BeEmpty()),
+		))
 		Expect(shown).To(ContainElements(
 			first.ResourceID(), feed.ResourceID(), l.ResourceID(),
 		))
@@ -173,6 +188,88 @@ var _ = Describe("Applier.Export", func() {
 
 	It("Should refuse a project that does not exist", func(ctx SpecContext) {
 		Expect(applier.Export(ctx, c.db, session.Units{
+			Projects: []project.Key{uuid.New()},
+		}, nil)).Error().To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("Applier.ExportLinked", func() {
+	const (
+		events = "projects/stand 3/logs/events.json"
+		states = "projects/stand 3/enumerations/chiller.json"
+	)
+	var (
+		c       core
+		applier *session.Applier
+		units   session.Units
+		feed    group.Group
+		sensor  channel.Channel
+		open    color.Named
+	)
+	BeforeEach(func(ctx SpecContext) {
+		c = openCore(ctx)
+		applier = c.applier()
+		stand := c.createProject(ctx, "Stand 3")
+		units = session.Units{Projects: []project.Key{stand.Key}}
+		feed = c.createGroup(ctx, group.Group{
+			Name: "Feed", Scope: resource.TypeChannel,
+		})
+		sensor = c.createChannel(ctx, "pt_1", telem.Float32T, feed, nil, nil)
+		open = c.createColor(ctx, "Open", nil, nil)
+		c.write(ctx, func(tx gorp.Tx) error {
+			l := defaults.Fill(log.Log{
+				Name: "Events", Project: &stand.Key,
+				Channels: []log.ChannelEntry{{Channel: sensor.Key()}},
+			})
+			if err := c.Log.NewWriter(tx).Create(ctx, &l); err != nil {
+				return err
+			}
+			return c.Enumeration.NewWriter(tx).
+				CreateMany(ctx, []enumeration.Enumeration{{
+					Name: "Chiller", Project: &stand.Key, Entries: []enumeration.Entry{{
+						Key: "vented", Value: 1, Name: "Vented",
+						Color: &color.Ref{Variant: color.NamedRef{Key: open.Key}},
+					}},
+				}})
+		})
+	})
+
+	DescribeTable(
+		"Should write each link and return the files with a hidden one",
+		func(ctx SpecContext, hide func() resource.ID, hidden string) {
+			files, got := MustSucceed2(applier.ExportLinked(ctx, c.db, units, func(
+				id resource.ID,
+			) bool {
+				return id != hide()
+			}))
+			all, _ := MustSucceed2(applier.Export(ctx, c.db, units, nil))
+			Expect(files).To(Equal(all))
+			Expect(contents(files)).To(SatisfyAll(
+				HaveKeyWithValue(events, ContainSubstring("feed.pt_1")),
+				HaveKeyWithValue(states, ContainSubstring(`"Open"`)),
+			))
+			Expect(got).To(Equal(set.New(hidden)))
+		},
+		Entry(
+			"to a channel",
+			func() resource.ID { return sensor.ResourceID() },
+			events,
+		),
+		Entry("to a channel in a folder",
+			func() resource.ID { return feed.ResourceID() }, events),
+		Entry("to a record of another type",
+			func() resource.ID { return open.ResourceID() }, states),
+	)
+
+	It("Should return no file when the subject can read each record", func(
+		ctx SpecContext,
+	) {
+		_, hidden := MustSucceed2(applier.ExportLinked(ctx, c.db, units, nil))
+		Expect(hidden).To(BeEmpty())
+	})
+
+	It("Should refuse a project that does not exist", func(ctx SpecContext) {
+		Expect(applier.ExportLinked(ctx, c.db, session.Units{
 			Projects: []project.Key{uuid.New()},
 		}, nil)).Error().To(MatchError(query.ErrNotFound))
 	})

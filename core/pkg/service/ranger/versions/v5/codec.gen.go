@@ -185,6 +185,12 @@ func (uc UnitCommit) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(uc.Hash)
 	w.String(uc.Path)
+	if uc.Modified != nil {
+		w.Bool(true)
+		w.Bool(*uc.Modified)
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -209,6 +215,19 @@ func (uc *UnitCommit) DecodeOrc(r *orc.Reader) error {
 	}
 	if uc.Path, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			uc.Modified = &hv
+		}
 	}
 	return nil
 }
