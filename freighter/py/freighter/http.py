@@ -18,7 +18,13 @@ from contextlib import contextmanager
 from typing import IO, Any, Self
 from urllib.parse import unquote, urlencode, urlsplit
 
-from urllib3 import PoolManager, ProxyManager, Retry, make_headers
+from urllib3 import (
+    PoolManager,
+    ProxyManager,
+    Retry,
+    Timeout as PoolTimeout,
+    make_headers,
+)
 from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.response import BaseHTTPResponse
 
@@ -114,6 +120,7 @@ class HTTPClient(MiddlewareCollector):
     _codec: Codec
     _registry: Registry
     _retries: Retry | None
+    _timeout: PoolTimeout | float
     _response_size_limit: int
 
     def __init__(
@@ -123,6 +130,7 @@ class HTTPClient(MiddlewareCollector):
         codec: Codec,
         registry: Registry,
         ssl_context: ssl.SSLContext | None = None,
+        timeout: PoolTimeout | float | None = None,
         response_size_limit: int = RESPONSE_SIZE_LIMIT,
         **kwargs: Any,
     ) -> None:
@@ -133,6 +141,8 @@ class HTTPClient(MiddlewareCollector):
         :param registry: Decodes the errors that the server returns.
         :param ssl_context: The TLS context that verifies the server. The client uses
             HTTPS when set and plain HTTP when None.
+        :param timeout: Limits each request. None is the default of the socket module,
+            which sets no limit.
         :param response_size_limit: The largest response body in bytes, after
             decompression, that the client reads into memory. A larger one raises
             ReceiveOverflow. A download or a stream has no limit.
@@ -147,6 +157,7 @@ class HTTPClient(MiddlewareCollector):
         self._codec = codec
         self._registry = registry
         self._retries = None
+        self._timeout = PoolTimeout() if timeout is None else timeout
         self._response_size_limit = response_size_limit
         proxy = resolve(url, secure=ssl_context is not None)
         if proxy is None:
@@ -170,9 +181,21 @@ class HTTPClient(MiddlewareCollector):
         """Returns a client that sends each request once, over the connections of this
         client. It starts with the middleware of this client, and later calls to use
         change only the client they are made on."""
+        client = self._copy()
+        client._retries = Retry(total=0)
+        return client
+
+    def with_timeout(self, timeout: PoolTimeout) -> Self:
+        """Returns a client that limits each request with timeout, over the connections
+        of this client. It starts with the middleware of this client, and later calls to
+        use change only the client they are made on."""
+        client = self._copy()
+        client._timeout = timeout
+        return client
+
+    def _copy(self) -> Self:
         client = copy.copy(self)
         client._middleware = self._middleware.copy()
-        client._retries = Retry(total=0)
         return client
 
     def send(
@@ -372,6 +395,7 @@ class HTTPClient(MiddlewareCollector):
                 body=body,
                 preload_content=False,
                 retries=self._retries if retries is None else retries,
+                timeout=self._timeout,
             )
             ok = 200 <= http_res.status < 300
             data = b"" if ok and stream else self._read(http_res, url)

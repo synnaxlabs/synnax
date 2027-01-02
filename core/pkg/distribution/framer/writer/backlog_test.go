@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -57,11 +57,11 @@ var _ = Describe("Backlog writer", func() {
 		writes = confluence.NewStream[relay.Response](100)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db.DB,
+			Resolver:     db,
 			Writes:       writes,
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(db)
 	})
 	config := func(start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{

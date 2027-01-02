@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,7 +45,7 @@ describe("ReadoutForm", () => {
   });
 
   describe("telemetry tab", () => {
-    it("should render the telemetry fields for a value cell", () => {
+    it("should render the telemetry fields for a readout cell", () => {
       const { getByText } = renderTelemetryTab();
       expect(getByText("Channel")).toBeDefined();
       expect(getByText("Notation")).toBeDefined();
@@ -102,9 +102,8 @@ describe("ReadoutForm", () => {
     it("should show the sparkline and its settings", () => {
       const { getByText } = show();
       expect(readoutFormMethods().get(path.sparkline.visible).value).toBe(true);
-      ["Overlay", "Redline", "Time span", "Extra channels"].forEach((label) =>
-        expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
-      );
+      for (const label of ["Overlay", "Redline", "Time span", "Extra channels"])
+        expect(getByText(label, { selector: "label *, label" })).toBeDefined();
     });
 
     it("should write the style", () => {

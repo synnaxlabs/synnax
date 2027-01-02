@@ -189,8 +189,7 @@ func (s *Service) Dispatch(
 }
 
 // enforceDelete returns an error that wraps access.ErrDenied when the subject of ctx
-// cannot delete the samples that one of rules deletes: those of a channel, or those of
-// every channel for a wider target, since any channel can join it later.
+// cannot delete the samples of one of rules (retention.SamplesOf).
 func (s *Service) enforceDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -200,11 +199,7 @@ func (s *Service) enforceDelete(
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionDelete,
 		Objects: lo.Map(rules, func(r retention.Rule, _ int) resource.ID {
-			id := resource.ID{Type: resource.TypeFramer}
-			if r.Target != nil && r.Target.Type == resource.TypeChannel {
-				id.Key = r.Target.Key
-			}
-			return id
+			return retention.SamplesOf(r)
 		}),
 	})
 }

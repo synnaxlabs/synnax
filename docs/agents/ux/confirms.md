@@ -39,6 +39,8 @@ choose**
 - The button names the loss ("Delete 268 GB"). It stays disabled until the size belongs
   to the current choice.
 - "Keep ranges" keeps the data in every range. It is off at the start.
+- From a part of the saved data on the page of a channel, the dialog opens on that time,
+  up close.
 - Red marks only what goes: the bars and the span on the timeline, and the button.
 - "Delete data" is its own item in the menus of channels, folders, and one range, apart
   from "Delete", which deletes the record. A user who may not delete data does not see
@@ -53,6 +55,8 @@ choose**
   for each exception. A new rule starts with the exception "Any range", "Keep forever".
 - An item with no rule of its own shows the rule that it follows: "Same as stand_1: 90
   days". Without a rule above it, it shows "Never".
+- While an item follows a rule, a link names its owner: "Open the rule of stand_1 →". It
+  shows that rule in the same dialog. It goes away once the user changes something.
 - The timeline colors the saved data by what the rule does to it: red goes, the primary
   color is newer than the limit, green is in any range, and a label keeps its own color.
   The line under each exception carries the same color and the size that it keeps.

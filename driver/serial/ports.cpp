@@ -51,6 +51,26 @@ public:
         return this->port->write(data, kind, timeout);
     }
 };
+
+/// @returns the claim of dev on its port in devices, or transport::CONFIG_ERROR naming
+/// the device that has the port open.
+std::pair<std::unique_ptr<common::Holders::Claim>, x::errors::Error>
+claim(const std::shared_ptr<common::Holders> &devices, const Device &dev) {
+    auto [key, key_err] = native::identity(dev.props.path);
+    if (key_err) return {nullptr, key_err};
+    auto [taken, holder] = common::Holders::take(devices, key, dev.key, dev.name);
+    if (holder.has_value())
+        return {
+            nullptr,
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "The device '" + *holder + "' has serial port " + dev.props.path +
+                    " open. Two devices cannot share one port. Change the port of one "
+                    "of them."
+            ),
+        };
+    return {std::move(taken), x::errors::NIL};
+}
 }
 
 std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
@@ -60,33 +80,28 @@ Ports::acquire(const Device &dev, const transport::Report &report) {
         dev.props.to_json(),
         {.open = [devices = this->devices, dev]()
              -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-             auto [key, key_err] = native::identity(dev.props.path);
-             if (key_err) return {nullptr, key_err};
-             auto [claim, holder] = common::Holders::take(
-                 devices,
-                 key,
-                 dev.key,
-                 dev.name
-             );
-             if (holder.has_value())
-                 return {
-                     nullptr,
-                     x::errors::Error(
-                         transport::CONFIG_ERROR,
-                         "The device '" + *holder + "' has serial port " +
-                             dev.props.path +
-                             " open. Two devices cannot share one port. Change the "
-                             "port of one of them."
-                     ),
-                 };
+             auto [taken, claim_err] = claim(devices, dev);
+             if (claim_err) return {nullptr, claim_err};
              auto [port, open_err] = Port::open(dev.props);
              if (open_err) return {nullptr, open_err};
              return {
-                 std::make_unique<Held>(std::move(claim), std::move(port)),
+                 std::make_unique<Held>(std::move(taken), std::move(port)),
                  x::errors::NIL,
              };
          },
          .report = report}
     );
+}
+
+x::errors::Error Ports::test(const Device &dev) {
+    if (const auto held = this->connections.open_settings(dev.key); held.has_value()) {
+        const auto path = held->at("path").get<std::string>();
+        const auto [key, err] = native::identity(dev.props.path);
+        if (!err && native::identity(path).first == key) return x::errors::NIL;
+    }
+    // The claim ends before the open. A task of another device that starts during the
+    // test then finds the port in use and opens it later, where a claim would stop it.
+    if (auto err = claim(this->devices, dev).second) return err;
+    return Port::open(dev.props).second;
 }
 }

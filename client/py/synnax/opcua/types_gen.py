@@ -26,7 +26,9 @@ class BaseChannel(BaseModel):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from the task.
         node_id: Is the OPC UA node ID the channel is bound to.
         node_name: Is the browse name of the OPC UA node.

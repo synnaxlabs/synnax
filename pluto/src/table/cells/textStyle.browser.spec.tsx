@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,8 @@ import { TestCell } from "@/table/cells/testutil";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 import type { text as aetherText } from "@/text/aether";
 import { pickStyle } from "@/text/testutil";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value as aetherValue } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -32,13 +31,11 @@ const client = createTestClient();
 const looks = new Map<string, aetherText.Look>();
 
 const REGISTRY = {
-  ...stalenessTest.createRegistry(aetherValue.Value.TYPE, aetherValue.Value.z, (s) =>
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) =>
     looks.set("number", s.look),
   ),
-  ...stalenessTest.createRegistry(
-    stringValue.StringValue.TYPE,
-    stringValue.StringValue.z,
-    (s) => looks.set("text", s.look),
+  ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z, (s) =>
+    looks.set("text", s.look),
   ),
 };
 

@@ -16,7 +16,6 @@ import (
 
 	"github.com/samber/lo"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
-	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -124,20 +123,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			BorderRadius:  variant.BorderRadius,
 			StrokeWidth:   variant.StrokeWidth,
 		}}, nil
-	case v13.ScaleNodeConfig:
-		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		scaleIndicatorConfig, err := MigrateScaleIndicatorConfig(ctx, variant.ScaleIndicatorConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: ScaleNodeConfig{
-			LabeledConfig:        labeledConfig,
-			ScaleIndicatorConfig: scaleIndicatorConfig,
-			Dimensions:           variant.Dimensions,
-		}}, nil
 	case v13.TextBoxNodeConfig:
 		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
 		if err != nil {
@@ -160,27 +145,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			ScaledConfig:  variant.ScaledConfig,
 			Dimensions:    variant.Dimensions,
 			BorderRadius:  variant.BorderRadius,
-		}}, nil
-	case v13.TankNodeConfig:
-		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: TankNodeConfig{
-			LabeledConfig:    labeledConfig,
-			Channel:          variant.Channel,
-			RollingAverage:   variant.RollingAverage,
-			Precision:        variant.Precision,
-			Notation:         variant.Notation,
-			StalenessTimeout: variant.StalenessTimeout,
-			Units:            variant.Units,
-			LevelHidden:      variant.LevelHidden,
-			CaretSide:        variant.CaretSide,
-			Dimensions:       variant.Dimensions,
-			BorderRadius:     variant.BorderRadius,
-			CaretVisible:     variant.CaretVisible,
-			ScaleVisible:     variant.ScaleVisible,
-			Side:             variant.Side,
 		}}, nil
 	case v13.GroupBoxNodeConfig:
 		return NodeConfig{Variant: GroupBoxNodeConfig{}}, nil
@@ -254,33 +218,6 @@ func autoMigrateLabeledConfig(ctx context.Context, old v13.LabeledConfig) (Label
 	return LabeledConfig{
 		Label:       label,
 		Orientation: old.Orientation,
-	}, nil
-}
-
-func autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(_ context.Context, old v13.NumericTelemConfig) (vis.NumericTelemConfig, error) {
-	return vis.NumericTelemConfig{
-		Channel:        old.Channel,
-		RollingAverage: old.RollingAverage,
-		Precision:      old.Precision,
-		Notation:       old.Notation,
-	}, nil
-}
-
-func autoMigrateScaleIndicatorConfig(ctx context.Context, old v13.ScaleIndicatorConfig) (ScaleIndicatorConfig, error) {
-	numericTelemConfig, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(ctx, old.NumericTelemConfig)
-	if err != nil {
-		return ScaleIndicatorConfig{}, err
-	}
-	stalenessConfig := migrateScaleIndicatorConfigStalenessConfig(ctx, old.StalenessConfig)
-	return ScaleIndicatorConfig{
-		NumericTelemConfig: numericTelemConfig,
-		StalenessConfig:    stalenessConfig,
-		Units:              old.Units,
-		LevelHidden:        old.LevelHidden,
-		CaretHidden:        old.CaretHidden,
-		ScaleHidden:        old.ScaleHidden,
-		Side:               old.Side,
-		CaretSide:          old.CaretSide,
 	}, nil
 }
 

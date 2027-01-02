@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package calculation_test
 
 import (
-	"math"
 	"math/rand/v2"
 	"slices"
 
@@ -30,9 +29,8 @@ import (
 )
 
 // Each case writes parts one after the other, one sample per second from 1 s, and gives
-// the channel the data type of each part before it writes the part. It then gives the
-// channel the data type of want, the sample that SamplesBefore returns before end, or
-// no sample.
+// the channel the data type of each part before it writes the part. want is the sample
+// that SamplesBefore returns before end, in its stored type, or no sample.
 var _ = Describe("Check: the last sample of a channel of several data types", func() {
 	var (
 		node     disttestutil.Node
@@ -67,7 +65,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 		return out
 	}
 
-	DescribeTable("Should give the sample in the type of the channel at its own stamp",
+	DescribeTable("Should give the sample in its stored type at its own stamp",
 		func(
 			ctx SpecContext,
 			end telem.TimeStamp,
@@ -102,7 +100,6 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 					next++
 				}
 			}
-			retype(ctx, &data, want.DataType)
 			got := MustSucceed(
 				calculation.SamplesBefore(ctx, node.Framer, data, end, 1),
 			)
@@ -128,47 +125,6 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 			telem.NewSeriesV[float64](20),
 		),
 		Entry(
-			"three types and none in the type of the channel",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV[int8](1, 2),
-				telem.NewSeriesV[float32](3, 4),
-				telem.NewSeriesV[uint16](5, 6),
-			},
-			6,
-			telem.NewSeriesV[int64](6),
-		),
-		Entry(
-			"numbers on both sides of text",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesV("3", "4"),
-				telem.NewSeriesV[float64](5, 6),
-			},
-			6,
-			telem.NewSeriesV[float64](6),
-		),
-		Entry(
-			"one sample of the channel type after text",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV("1", "2"),
-				telem.NewSeriesV[float64](3),
-			},
-			3,
-			telem.NewSeriesV[float64](3),
-		),
-		Entry(
-			"digits as text, with nothing after them",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV("1", "2"),
-			},
-			0,
-			telem.Series{DataType: telem.Float64T},
-		),
-		Entry(
 			"an empty text after numbers and long text",
 			telem.TimeStampMax,
 			[]telem.Series{
@@ -188,43 +144,6 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 			telem.NewSeriesV("long text"),
 		),
 		Entry(
-			"a value out of bounds before one that fits",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV[int16](1, 2),
-				telem.NewSeriesV[int64](3, 300, 5),
-			},
-			5,
-			telem.NewSeriesV[uint8](5),
-		),
-		Entry(
-			"a value out of bounds, with nothing after it",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV[int64](5, 300),
-			},
-			0,
-			telem.Series{DataType: telem.Uint8T},
-		),
-		Entry(
-			"a NaN for an integer, with nothing after it",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV(1, math.NaN()),
-			},
-			0,
-			telem.Series{DataType: telem.Int32T},
-		),
-		Entry(
-			"a float for a float of another size",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV[float64](1, 2.5),
-			},
-			2,
-			telem.NewSeriesV[float32](2.5),
-		),
-		Entry(
 			"an end inside the samples of the older type",
 			4*telem.SecondTS,
 			[]telem.Series{
@@ -232,7 +151,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				telem.NewSeriesV[float64](6, 7),
 			},
 			3,
-			telem.NewSeriesV[float64](3),
+			telem.NewSeriesV[float32](3),
 		),
 		Entry(
 			"an end before the first sample",
@@ -242,16 +161,6 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 			},
 			0,
 			telem.Series{DataType: telem.Float64T},
-		),
-		Entry(
-			"a change to another type and back",
-			telem.TimeStampMax,
-			[]telem.Series{
-				telem.NewSeriesV[float64](1.5, 2.5),
-				telem.NewSeriesV[int32](3, 4),
-			},
-			4,
-			telem.NewSeriesV[float64](4),
 		),
 	)
 
@@ -311,7 +220,6 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				values = make([]float64, 0, next)
 			)
 			for _, p := range parts {
-				Expect(p.Data.DataType).To(Equal(telem.Float64T))
 				Expect(p.Data.Len()).To(Equal(p.Time.Len()))
 				Expect(p.Time.Alignment).To(Equal(p.Data.Alignment))
 				for _, stamp := range p.Time.Unmarshal[telem.TimeStamp]() {
@@ -319,7 +227,12 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 						To(Equal(clocks[stamp/telem.SecondTS]), "at %v", stamp)
 				}
 				stamps = append(stamps, p.Time.Unmarshal[telem.TimeStamp]()...)
-				values = append(values, p.Data.Unmarshal[float64]()...)
+				values = append(
+					values,
+					MustSucceed(
+						telem.Convert(p.Data, telem.Float64T),
+					).Unmarshal[float64]()...,
+				)
 			}
 			first := next - len(stamps)
 			Expect(first).To(BeNumerically("<=", max(0, at-n+1)))

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { observe, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { AccessDeniedError, ValidationError } from "@/index";
@@ -35,7 +36,7 @@ describe("avatar", () => {
   it("should store the picture of a user as a JPEG", async () => {
     const key = await createUser();
     await client.avatars.set(TEST_PICTURE, { user: key });
-    const [a] = await client.avatars.retrieve({ users: [key] });
+    const a = mustAt(await client.avatars.retrieve({ users: [key] }), 0);
     if (a.source !== "uploaded") throw new Error("expected a picture");
     expect(a.subject).toEqual(user.resourceID(key));
     expect(Array.from(a.image.slice(0, 3))).toEqual([0xff, 0xd8, 0xff]);
@@ -45,7 +46,7 @@ describe("avatar", () => {
     const key = await createUser();
     await client.avatars.set(TEST_PICTURE, { user: key });
     await client.avatars.remove({ user: key });
-    const [a] = await client.avatars.retrieve({ users: [key] });
+    const a = mustAt(await client.avatars.retrieve({ users: [key] }), 0);
     expect(a.source).toEqual("removed");
   });
 
@@ -63,13 +64,13 @@ describe("avatar", () => {
     const caller = createTestClientAs(u.username, u.password);
     expect(await caller.avatars.retrieve()).toEqual([]);
     await caller.avatars.set(TEST_PICTURE);
-    const [a] = await caller.avatars.retrieve();
+    const a = mustAt(await caller.avatars.retrieve(), 0);
     expect(a).toMatchObject({
       source: "uploaded",
       subject: user.resourceID(u.user.key),
     });
     await caller.avatars.remove();
-    const [removed] = await caller.avatars.retrieve();
+    const removed = mustAt(await caller.avatars.retrieve(), 0);
     expect(removed.source).toEqual("removed");
     await caller.avatars.reset();
     expect(await caller.avatars.retrieve()).toEqual([]);

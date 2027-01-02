@@ -179,9 +179,8 @@ func ServeFreighter(ctx context.Context, cfgs ...Config) (err error) {
 	stop(errConnClosed)
 	err = <-runErr
 	// Fence the adapter before returning: Freighter writes its own close frames
-	// after the handler exits, and a republish notification still in flight would
-	// race them on the WebSocket. Shutdown then stops the external change observer
-	// and drains the republish goroutine, whose writes now fail fast at the fence.
+	// after the handler exits, and a reply still in flight would race them on the
+	// WebSocket. Shutdown then stops the external change observer.
 	err = errors.Combine(errors.Combine(err, conn.Err()), adapter.Close())
 	return errors.Combine(err, cfg.Server.Shutdown(ctx))
 }

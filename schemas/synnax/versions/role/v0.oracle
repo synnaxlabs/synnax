@@ -28,6 +28,7 @@ Role struct {
     }
     internal    bool = false {
         @doc value "is true if this is a built-in system role that cannot be deleted."
+        @go imex   omit
     }
 
     @doc value     """

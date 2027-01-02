@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -95,6 +95,20 @@ TEST(Conversion, ConvertsAFloat32SeriesIntoANewBuffer) {
     EXPECT_EQ(out.alignment, telem::Alignment(3, 4));
     EXPECT_EQ(out.unit_key, 2);
     EXPECT_EQ(source.values<float>(), (std::vector<float>{0, 100}));
+}
+
+/// @brief it should give a float32 within half a step of the sample from a whole number
+/// that number, and keep a fraction that is further from it.
+TEST(Conversion, GivesAFloat32TheWholeNumberItStandsFor) {
+    const auto convert = [](const float v, const char *from, const char *to) {
+        const telem::Series source(std::vector<float>{v});
+        return conversion(from, to).series(source).at<float>(0);
+    };
+    EXPECT_EQ(convert(4.2F, "bar", "kPa"), 420);
+    EXPECT_EQ(convert(4.3F, "bar", "kPa"), 430);
+    EXPECT_EQ(convert(33.8F, "°F", "°C"), 1);
+    EXPECT_EQ(convert(1.9999999F, "bar", "kPa"), 200);
+    EXPECT_EQ(convert(118.149979F, "K", "°F"), -247.000046F);
 }
 
 /// @brief it should give float64 for an integer series, so no fraction is lost.

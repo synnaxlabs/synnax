@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,6 @@ export interface Source {
   /** The ranges that hold data of the selection. */
   ranges: framer.RangeLoss[];
 }
-
-const LIVE = TimeSpan.seconds(15);
 
 const MIN_PAUSE = TimeSpan.seconds(10);
 const MAX_PAUSE = TimeSpan.minutes(1);
@@ -64,7 +62,7 @@ export const loadSource = async (
   usage.channels.forEach(({ size, stored }) => {
     source.timestamps = source.timestamps.sub(size);
     if (!size.isZero) source.withData++;
-    if (stored?.end.span(now).lessThan(LIVE) === true) source.live++;
+    if (stored != null && SavedData.isLive(stored, now)) source.live++;
   });
   // Live data can grow between the two reads.
   if (source.timestamps.valueOf() < 0) source.timestamps = Size.ZERO;

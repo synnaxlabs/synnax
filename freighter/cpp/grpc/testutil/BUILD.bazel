@@ -26,8 +26,10 @@ cpp_grpc_library(
 
 exports_files(
     [
+        "test_both_cas_cert.pem",
         "test_ca_cert.pem",
         "test_cert.pem",
+        "test_cross_signed_chain_cert.pem",
         "test_invalid_utf8_cert.pem",
         "test_key.pem",
         "test_leaf_cert.pem",
@@ -37,6 +39,11 @@ exports_files(
         "test_ml_dsa_leaf_key.pem",
         "test_ml_dsa_signed_rsa_leaf_cert.pem",
         "test_ml_dsa_signed_rsa_leaf_key.pem",
+        "test_new_ca_cert.pem",
+        "test_new_ca_chain_cert.pem",
+        "test_old_ca_cert.pem",
+        "test_old_ca_chain_cert.pem",
+        "test_replaced_ca_leaf_key.pem",
         "test_rsa_ca_cert.pem",
         "test_rsa_signed_ml_dsa_leaf_cert.pem",
         "test_rsa_signed_ml_dsa_leaf_key.pem",

@@ -38,12 +38,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Server.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Server.Select />;
 
 const WRITE_METHODS: readonly xhttp.Method[] = ["POST", "PUT", "PATCH"];
 
@@ -60,10 +55,6 @@ const sendsICD = (ep: WriteEndpoint): ep is ICDEndpoint =>
   ep.icd != null && ep.message != null;
 
 const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndpoint>;
-
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_WRITE_NAME : name;
 
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
@@ -116,7 +107,6 @@ const useGiveRequest = (): ((icdKey: icd.Key, message: icd.Message) => void) => 
 const duplicate = (ep: WriteEndpoint): WriteEndpoint => ({
   ...ep,
   key: id.create(),
-  message: ep.message == null ? undefined : ICD.Write.unbind(ep.message),
 });
 
 interface DetailsProps {
@@ -276,7 +266,7 @@ const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) =
       client,
       formats,
       targets: sending,
-      name: icdName(ctx.get(root.name).value),
+      name: ICD.nameOfTask(ctx.get(root.name).value, DEFAULT_WRITE_NAME),
       messages: [
         {
           name: messageName(NEW_LINE),
