@@ -38,7 +38,8 @@ var _ = Describe("Import of a call that only the compiler can write", func() {
 
 	DescribeTable("Should first upgrade the names in the call",
 		func(ctx SpecContext, format, expected string) {
-			x, y := createIn(ctx, "", "calls-dash-x"), createIn(ctx, "", "calls-dash-y")
+			tag := "calls" + rand.Text()
+			x, y := createIn(ctx, "", tag+"-x"), createIn(ctx, "", tag+"-y")
 			names := strings.NewReplacer("X", x.Name, "Y", y.Name)
 			key := importOlderArc(
 				ctx, "arc-automation", "calls_"+rand.Text(), names.Replace(format),
