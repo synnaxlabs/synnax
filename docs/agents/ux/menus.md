@@ -43,6 +43,11 @@
   opens its picker as a submenu. A chip opens the same picker below the chip.
 - Values have 4 px corners. A picked value tints, with no checkbox, and picked values
   next to each other join into one highlight.
+- A menu that shows and hides facts has an icon and a name on each item, and an eye at
+  the right edge. A hidden fact is dim, with a slashed eye. Facts that read as one sit
+  together, such as Device and Port, and a divider sets the rest apart. A click keeps
+  the menu open. Rejected: the tint of a picked value, because facts that all show join
+  into one blue block, and a strip of toggle buttons, for the same reason.
 - A context menu acts on the item that the user clicked, with no headings. On a plot, a
   range name has the range actions, and a channel or a line has the channel actions.
   Rejected: a range group and a channel group under headings in one menu. Each heading
@@ -52,8 +57,22 @@
   ends with Reload Console, except the schematic canvas menu, which ends with its mode
   items.
 - A resource has one context menu on every surface that shows it. Ranges use the same
-  menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
-  items, and the action of a click on the resource comes first.
+  menu in the toolbar, the explorer, the overview, the plot strip, and the plot legend.
+  A surface can add items, and the action of a click on the resource comes first.
+- A right click on a channel, a range, or a device in a select opens its full menu: on
+  an option in the open list, and on a chosen one, in a read-only single select too. A
+  select that shows only an icon has it in its list only. Shift+F10 opens it on the lit
+  option. The menu of a device has no "Move to new folder", which needs a tree. Delete
+  in it deletes the record, after a confirm. An item that acts closes the list too,
+  except Rename. Esc closes only the menu, and the search keeps the focus. A window of
+  time beside the ranges is not a range, so it has no menu. A select in a modal has no
+  menu, because an item can open a tab behind the modal, and a picker inside a menu has
+  none either.
+- Rename edits the name in place where the menu opens over it: in a list or a tree, on a
+  page, and in a select, both in the field and on an option of the open list. The list
+  stays open, and the search gets the focus back. Where no name can be edited, such as
+  on a line of a plot, Rename opens the rename dialog of the search palette, with the
+  name selected. The menu shows a key for Rename only in a tree.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
@@ -72,6 +91,8 @@
   in relative time with the ranges, named "Compare A and B".
 - In a selection, an option that only some of the items have shows a minus mark. The
   first click adds it to all of them, and the next click removes it from all of them.
+- The search of a picker that changes a record names the change, such as "Set
+  parent...", not "Search ranges...", so a person knows what a pick does.
 - A picker leaves out a choice that the Core would reject. The Parent picker leaves out
   the edited ranges and every range nested in them.
 - A single select whose value can be empty has a "No <noun>" option with the none icon
@@ -168,3 +189,5 @@
   to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
   shows no badge and no status dot, because nothing checks whether the Driver reaches
   its devices.
+- A certificate select shows the certificate's expiry as a badge in the same place,
+  beside the caret. A long name fades before it.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,13 +58,18 @@ export class ReversalTooLargeError
   }
 }
 
-type Subject = "change" | "file";
+type Subject = "change" | "file" | "unit";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
   if (size == null || limit == null)
     return `the Core or a proxy on the way refused the ${subject} as too large`;
   if (subject === "change")
     return "the change is larger than the Core takes in one request";
+  if (subject === "unit")
+    return (
+      `the files of the unit have ${size.toLocaleString("en-US")} bytes when ` +
+      `compressed, and one request takes at most ${limit.toLocaleString("en-US")}`
+    );
   return (
     `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
     `${limit.toLocaleString("en-US")}`
@@ -95,24 +100,55 @@ export const sizeChecked = async <T>(
   }
 };
 
+/** What the Core sent around a {@link PathError}. */
+export interface PathErrorContext {
+  /** The text before the path, such as the name of a file. */
+  prefix?: string;
+  /** The other errors that the Core sent with this one. */
+  others?: Error[];
+}
+
 export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
   readonly error: Error;
+  /** The text before the path, such as the name of a file, or an empty string. */
+  readonly prefix: string;
+  /** The other errors that the Core sent with this one, each a line of the message. */
+  readonly others: Error[];
   static readonly encodedSchema = z.object({
     path: z.string().array(),
     error: errors.payloadZ,
+    prefix: z.string().optional(),
+    others: errors.payloadZ.array().optional(),
   });
 
-  constructor(path: string | string[], error: Error) {
+  constructor(
+    path: string | string[],
+    error: Error,
+    { prefix = "", others = [] }: PathErrorContext = {},
+  ) {
     const arrPath = array.toArray(path);
-    super(`${arrPath.join(".")}: ${error.message}`);
+    const message = `${arrPath.join(".")}: ${error.message}`;
+    super(
+      [
+        prefix.length > 0 ? `${prefix}: ${message}` : message,
+        ...others.map((e) => e.message),
+      ].join("\n"),
+    );
     this.path = arrPath.flatMap((p) => p.split("."));
     this.error = error;
+    this.prefix = prefix;
+    this.others = others;
   }
 
   static decode(payload: errors.Payload): PathError {
-    const decoded = PathError.encodedSchema.parse(JSON.parse(payload.data));
-    return new PathError(decoded.path, errors.decode(decoded.error) as Error);
+    const { path, error, prefix, others } = PathError.encodedSchema.parse(
+      JSON.parse(payload.data),
+    );
+    return new PathError(path, errors.decode(error) as Error, {
+      prefix,
+      others: others?.map((e) => errors.decode(e) as Error),
+    });
   }
 
   static override matchExact(e: unknown): e is PathError {
@@ -135,6 +171,16 @@ export class ProviderLinkedError
 /** Raised when a provider account is linked to another user. */
 export class AccountLinkedError
   extends /* @__PURE__ */ ValidationError.sub("account_linked") {}
+
+/**
+ * Raised by a write that leaves a link from one project to another, or from a global
+ * record to a record of a project. Its message names each link.
+ */
+export class CrossedLinkError
+  extends /* @__PURE__ */ ValidationError.sub("crossed_link") {}
+
+/** Raised by a write that leaves a link from a global record to one of a project. */
+export class GlobalLinkError extends /* @__PURE__ */ CrossedLinkError.sub("global") {}
 
 /**
  * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
@@ -197,6 +243,9 @@ export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 export class InvalidCredentialsError
   extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
 
+/** Raised when a right proof belongs to a user that an administrator disabled. */
+export class UserDisabledError extends /* @__PURE__ */ AuthError.sub("user_disabled") {}
+
 /** Raised when another user already holds a username. */
 export class RepeatedUsernameError extends AuthError.sub("repeated-username") {}
 
@@ -214,6 +263,20 @@ export class APIKeyUnavailableError
 /** InvalidTokenError is raised when an authentication token is invalid. */
 export class InvalidTokenError extends /* @__PURE__ */ AuthError.sub("invalid_token") {}
 
+/**
+ * Raised when a person ended the session. A client with a username and password does
+ * not log in again by itself.
+ */
+export class SessionRevokedError
+  extends /* @__PURE__ */ InvalidTokenError.sub("session_revoked") {}
+
+/**
+ * Raised when the session ended because the password that opened it changed. A client
+ * with a username and password does not log in again by itself.
+ */
+export class PasswordChangedError
+  extends /* @__PURE__ */ InvalidTokenError.sub("password_changed") {}
+
 export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_token") {}
 
 /** SessionEndedError is raised when the session a stream or request used has ended. */
@@ -230,7 +293,7 @@ export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_den
   toStatus() {
     return {
       message: "You do not have permission to do that",
-      description: this.message,
+      description: strings.startSentence(this.message),
     };
   }
 }
@@ -470,12 +533,17 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
       return new AccountLinkedError(payload.data);
+    if (payload.type === GlobalLinkError.TYPE) return new GlobalLinkError(payload.data);
+    if (payload.type === CrossedLinkError.TYPE)
+      return new CrossedLinkError(payload.data);
     return new ValidationError(payload.data);
   }
 
   if (payload.type.startsWith(AuthError.TYPE)) {
     if (payload.type.startsWith(InvalidCredentialsError.TYPE))
       return new InvalidCredentialsError(payload.data);
+    if (payload.type === UserDisabledError.TYPE)
+      return new UserDisabledError(payload.data);
     if (payload.type.startsWith(RepeatedUsernameError.TYPE))
       return new RepeatedUsernameError(payload.data);
     if (payload.type.startsWith(PasswordExistsError.TYPE))
@@ -484,6 +552,10 @@ const decode = (payload: errors.Payload): Error | null => {
       return new MissingCredentialsError(payload.data);
     if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
       return new APIKeyUnavailableError(payload.data);
+    if (payload.type.startsWith(SessionRevokedError.TYPE))
+      return new SessionRevokedError(payload.data);
+    if (payload.type.startsWith(PasswordChangedError.TYPE))
+      return new PasswordChangedError(payload.data);
     if (payload.type.startsWith(InvalidTokenError.TYPE))
       return new InvalidTokenError(payload.data);
     if (payload.type.startsWith(ExpiredTokenError.TYPE))
@@ -550,10 +622,15 @@ const decode = (payload: errors.Payload): Error | null => {
 const encode: errors.Encoder = (error) => {
   if (!error.type.startsWith(SynnaxError.TYPE)) return null;
   if (PathError.matchExact(error)) {
-    const { path, error: cause } = error;
+    const { path, error: cause, prefix, others } = error;
     return {
       type: PathError.TYPE,
-      data: JSON.stringify({ path, error: errors.encode(cause) }),
+      data: JSON.stringify({
+        path,
+        error: errors.encode(cause),
+        prefix: prefix.length > 0 ? prefix : undefined,
+        others: others.length > 0 ? others.map((e) => errors.encode(e)) : undefined,
+      }),
     };
   }
   if (error instanceof PlanChangedError)

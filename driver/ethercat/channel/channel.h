@@ -76,6 +76,8 @@ struct Output {
     synnax::channel::Key command_key = 0;
     /// @brief the name of the command channel, set by the owning task.
     std::string command_name;
+    /// @brief the unit of the command channel, set by the owning task.
+    synnax::channel::Unit command_unit;
     /// @brief the key of the Synnax channel to write state feedback to.
     synnax::channel::Key state_key = 0;
     /// @brief the state channel, set by the owning task when state_key is set.

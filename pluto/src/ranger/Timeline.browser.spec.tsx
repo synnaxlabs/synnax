@@ -60,6 +60,18 @@ describe("Ranger.Timeline", () => {
     }
   });
 
+  it("should name the menu of the stage", async () => {
+    const now = TimeStamp.now();
+    await renderThemed(
+      <Ranger.Timeline
+        value={range(now.sub(HOUR.mult(2)), now.sub(HOUR))}
+        onChange={() => {}}
+      />,
+    );
+    await clickInPage(page.getByRole("button", { name: "Completed" }));
+    await expect.element(page.getByRole("dialog", { name: "Stage" })).toBeVisible();
+  });
+
   it("should offer a planned end once a range is scheduled", async () => {
     const start = TimeStamp.now().truncate(TimeSpan.SECOND).add(HOUR);
     const onChange = vi.fn();

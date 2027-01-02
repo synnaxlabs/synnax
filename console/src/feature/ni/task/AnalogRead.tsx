@@ -44,7 +44,6 @@ const Properties = () => (
     <Task.Fields.SampleRate />
     <Flex.Box x grow>
       <Task.Fields.StreamRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -172,6 +171,7 @@ export const AnalogRead = Task.wrapForm({
   Form,
   schemas: ANALOG_READ_SCHEMAS,
   deployConfigZ: deployAnalogReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ni_analog_read",
   checkDevice,
   useRedeployTooltip,

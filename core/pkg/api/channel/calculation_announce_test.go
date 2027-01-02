@@ -363,11 +363,11 @@ var _ = Describe("Calculation announcements", func() {
 				); err != nil {
 					return err
 				}
-				_, err := apiSvc.Dispatch(ctx, tx, apichannel.DispatchRequest{
+				_, err := apiSvc.DispatchPrepared(ctx, tx, apichannel.DispatchRequest{
 					Key:         out.Key(),
 					DispatchKey: "announce-check",
 					Actions:     []channel.Action{setOf("group", g.Key.String())},
-				})
+				}, nil)
 				return err
 			})).To(Succeed())
 			rename(ctx, witness)

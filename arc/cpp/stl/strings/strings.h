@@ -643,9 +643,9 @@ class Module : public stl::Module {
     /// memory has not been bound or the read would be out of bounds.
     [[nodiscard]] std::string read_memory_string(uint32_t ptr, uint32_t len) const {
         if (!this->memory || !this->store) return "";
-        const auto mem_span = this->memory->data(*this->store);
-        if (static_cast<size_t>(ptr) + len > mem_span.size()) return "";
-        return {reinterpret_cast<const char *>(mem_span.data() + ptr), len};
+        const auto text = stl::read_memory(*this->memory, *this->store, ptr, len);
+        if (!text) return "";
+        return std::string(*text);
     }
 
     /// @brief binds name to a host function that makes a string of its T argument
@@ -704,20 +704,23 @@ public:
                         );
                         return 0;
                     }
-                    const auto mem_span = self->memory->data(*self->store);
-                    const uint8_t *mem_data = mem_span.data();
-                    if (const size_t mem_size = mem_span.size(); ptr + len > mem_size) {
+                    const auto
+                        text = stl::read_memory(*self->memory, *self->store, ptr, len);
+                    if (!text) {
                         std::fprintf(
                             stderr,
                             "ERROR: string_from_literal ptr=%u len=%u exceeds "
                             "memory size=%zu\n",
                             ptr,
                             len,
-                            mem_size
+                            self->memory->data(*self->store).size()
                         );
                         return 0;
                     }
-                    return ss->from_memory(mem_data + ptr, len);
+                    return ss->from_memory(
+                        reinterpret_cast<const uint8_t *>(text->data()),
+                        len
+                    );
                 }
             )
             .unwrap();

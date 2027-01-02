@@ -61,7 +61,7 @@ var _ = Describe("Check: a gRPC writer open with a decode-only codec", func() {
 				srv    = grpc.NewServer()
 				got    = make(chan framer.WriterRequest, 3)
 			)
-			grpcframer.New(t, res, errors.NewCodec()).BindTo(srv)
+			grpcframer.New(t, res, 1<<20, errors.NewCodec()).BindTo(srv)
 			t.FrameWriter.BindHandler(func(
 				_ context.Context,
 				stream freighter.ServerStream[framer.WriterRequest, framer.WriterResponse],

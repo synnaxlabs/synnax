@@ -61,7 +61,7 @@
       "project": ["src/**/*.ts!"]
     },
     "console": {
-      "project": ["src/**/*.{ts,tsx}!"],
+      "project": ["src/**/*.{ts,tsx}!", "bench/**/*.ts"],
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
         "src/feature/*/{explorer,overview}/external.tsx": ["exports"],
@@ -109,8 +109,12 @@
       "project": ["src/**/*.{ts,tsx,astro}!", "scripts/*.ts!"]
     },
     "site/www": {
-      "entry": ["src/pages/**/*.astro!"],
-      "project": ["src/**/*.{ts,tsx,astro}!"]
+      "entry": [
+        "src/pages/**/*.astro!",
+        "src/blog/*/index.mdx!",
+        "src/components/blog/hmi/sources/index.ts!"
+      ],
+      "project": ["src/**/*.{ts,tsx,astro,mdx}!"]
     },
     "configs/bench": {
       "project": ["*.ts!"]

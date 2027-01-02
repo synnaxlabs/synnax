@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,42 +13,41 @@ import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, type location, text } from "@synnaxlabs/x";
+import { box, color, type location } from "@synnaxlabs/x";
 import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
-import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Bar, BAR_HEIGHT, BAR_RADIUS, StateFill } from "@/table/cells/Bar";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
-import { canvasLook, pageLook } from "@/table/cells/look";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
+import { useWatched } from "@/table/cells/watched";
 import { telem } from "@/telem/aether";
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
 import { Readout as BaseReadout } from "@/vis/readout";
-import { staleness } from "@/vis/staleness/aether";
-import { StringValue } from "@/vis/stringValue";
-import { Value } from "@/vis/value";
+import { readout } from "@/vis/readout/aether";
 
 interface KindProps
   extends
-    Omit<VariantProps<table.ReadoutCellConfig>, "align">,
+    Omit<VariantProps<table.ReadoutCellConfig>, "align" | "textStyle" | "textColor">,
     Omit<BaseReadout.UseKindReturn, "kind"> {
+  /** How the reading draws. It has a color only when a person picked one. */
+  look: text.Look;
   /** Where the reading goes. */
   place: location.XY;
   /** Whether the cell fades while a person looks at others. */
   faded: boolean;
 }
 
-const STATE = CSS.variable("table-state");
 const SHIFT = CSS.variable("table-shift");
 
-const BAR_HEIGHT = 3;
-const BAR_RADIUS = BAR_HEIGHT / 2;
 const BAR_BOTTOM = 4;
 const BAR_INSET = 16;
 
@@ -63,28 +62,15 @@ const barBox = (cell: box.Box, bottomInset: number): box.Box => {
   );
 };
 
-interface BarProps {
-  cell: box.Box;
-  bottomInset: number;
-  children: ReactNode;
-}
-
-// Bar is a slim track at the bottom of a cell. A redline fills it on the canvas, so the
-// track on the page takes the geometry of barBox.
-const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
+// A redline fills the bar on the canvas, so the bar on the page takes the geometry of
+// barBox.
+const barStyle = (cell: box.Box, bottomInset: number): CSSProperties => {
   const bar = barBox(cell, bottomInset);
-  const style: CSSProperties = {
+  return {
     left: box.left(bar),
     bottom: BAR_BOTTOM + bottomInset,
     width: box.width(bar),
-    height: BAR_HEIGHT,
-    borderRadius: BAR_RADIUS,
   };
-  return (
-    <div className={CSS.BE("table", "bar")} style={style}>
-      {children}
-    </div>
-  );
 };
 
 interface FrameProps
@@ -95,7 +81,7 @@ interface FrameProps
       | "channel"
       | "box"
       | "bottomInset"
-      | "level"
+      | "look"
       | "place"
       | "unreadable"
       | "deleted"
@@ -114,7 +100,7 @@ const Frame = ({
   channel,
   box: b,
   bottomInset = 0,
-  level,
+  look,
   place,
   unreadable,
   deleted,
@@ -127,11 +113,12 @@ const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const t = Theming.use();
+  const watched = useWatched();
   const height = box.height(b);
   const middle = middleOf(t, {
     place,
     height,
-    size: theme.fontSize(t, level),
+    size: look.size,
     footer: bar == null ? 0 : footerOf(bottomInset),
   });
   const style = {
@@ -146,20 +133,17 @@ const Frame = ({
       {deleted && <Channel.Deleted />}
       <Problems
         cellKey={cellKey}
+        watched={watched}
         channel={channel}
         stale={stale}
         received={received}
         unmatched={unmatched}
         unreadable={unreadable}
-        deleted={deleted}
+        deleted={deleted ? [channel] : []}
         side={isCovered ? "right" : "left"}
       />
       {children}
-      {bar != null && (
-        <Bar cell={b} bottomInset={bottomInset}>
-          {bar}
-        </Bar>
-      )}
+      {bar != null && <Bar style={barStyle(b, bottomInset)}>{bar}</Bar>}
     </Content>
   );
 };
@@ -167,12 +151,11 @@ const Frame = ({
 // The color is for text on the page. A number on the canvas takes only a color that the
 // person picked, because the canvas may replace it to keep the number legible.
 const useTextColor = ({
-  textColor,
+  look,
   fill,
-}: Pick<KindProps, "textColor" | "fill">): color.Color => {
-  const [picked] = Color.useValues([textColor]);
+}: Pick<KindProps, "look" | "fill">): color.Color => {
   const t = Theming.use();
-  return picked ?? theme.textOn(t, t.colors.gray.l11, fill);
+  return look.color ?? theme.textOn(t, t.colors.gray.l11, fill);
 };
 
 // At the right of a column, every kind of content ends at one line. At the left, a
@@ -193,7 +176,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     notation,
     units,
     borderRadius,
-    level,
+    look,
     redline,
     sparkline,
     place,
@@ -201,23 +184,22 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     stalenessTimeout,
     deleted,
     faded,
-    textColor,
     fill,
     bottomInset = 0,
   } = props;
-  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
-  const source = telem.streamChannelValue({ channel, rollingAverage });
+  const unitsProps = PText.usePageProps(readout.unitsLook(look.size));
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit, mismatched } = BaseReadout.useUnit(channel, units);
   const hasRedline = redline.bands.length > 0;
-  // A number with a sparkline has no fixed place to put its units beside.
-  const showUnits = units !== "" && !sparkline.visible;
   const {
     stale,
     received,
     groupWidth,
     width: unitsLeft,
-  } = Value.use({
-    look: { ...canvasLook(t, level), color: picked },
+    units: shown = unit,
+  } = BaseReadout.useNumeric({
+    look,
     fill,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
@@ -227,17 +209,23 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     notation,
     location: place,
     side: sideOf(t, place),
-    group: showUnits ? { width: box.width(b), units } : undefined,
+    // A sparkline leaves little room, so the units show beside one only when a person
+    // could take the number for one in the unit of the channel.
+    group:
+      unit === ""
+        ? undefined
+        : { width: box.width(b), units: unit, optional: sparkline.visible },
     sparkline: sparkline.visible
       ? {
-          ...Value.sparklineSources({
+          ...BaseReadout.sparklineSources({
             channel,
             others: sparkline.channels,
             timeSpan: sparkline.timeSpan,
+            units: unit,
           }),
           overlaid: sparkline.overlaid,
           filled: sparkline.style === "area",
-          redline: sparkline.redlineVisible ? redline : undefined,
+          redline: sparkline.redlineVisible && !mismatched ? redline : undefined,
         }
       : undefined,
     clip: true,
@@ -266,15 +254,14 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
         ) : undefined
       }
     >
-      {showUnits && groupWidth != null && !loading && !deleted && (
+      {groupWidth != null && !loading && !deleted && (
         <Text.Text
-          level={text.downLevel(level)}
-          weight={400}
+          {...unitsProps}
           color={theme.mutedTextOn(t, fill)}
           className={CSS.BE("table", "units")}
-          style={{ left: unitsLeft }}
+          style={{ ...unitsProps.style, left: unitsLeft }}
         >
-          {units}
+          {shown}
         </Text.Text>
       )}
     </Frame>
@@ -285,7 +272,7 @@ const TextReadout = (props: KindProps): ReactElement => {
   const {
     cellKey,
     channel,
-    level,
+    look,
     box: b,
     place,
     fill,
@@ -297,10 +284,10 @@ const TextReadout = (props: KindProps): ReactElement => {
   const t = Theming.use();
   const { base } = t.sizes;
   const height = box.height(b);
-  const middle = middleOf(t, { place, height, size: theme.fontSize(t, level) });
+  const middle = middleOf(t, { place, height, size: look.size });
   const half = Math.min(middle, height - middle);
-  const { stale, received } = StringValue.use({
-    look: { ...canvasLook(t, level), color },
+  const { stale, received } = BaseReadout.useText({
+    look: { ...look, color },
     fill,
     aetherKey: cellKey,
     box: box.construct(
@@ -317,8 +304,8 @@ const TextReadout = (props: KindProps): ReactElement => {
 };
 
 // Unnamed draws the number of a channel that names no entry where its name would show.
-const Unnamed = (props: Value.UseProps): null => {
-  Value.use(props);
+const Unnamed = (props: BaseReadout.UseNumericProps): null => {
+  BaseReadout.useNumeric(props);
   return null;
 };
 
@@ -327,19 +314,18 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     cellKey,
     channel,
     enumeration,
-    level,
+    look,
     box: b,
     place,
     stalenessTimeout,
     deleted,
     faded,
-    textColor,
     fill,
     bottomInset = 0,
   } = props;
-  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
   const nameColor = useTextColor(props);
+  const nameProps = PText.usePageProps(look);
   const { states, ready, entry, unnamed, stale, received } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
     loading,
@@ -347,30 +333,20 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     enumeration,
     stalenessTimeout,
   });
-  useShownText(
-    cellKey,
-    entry == null || deleted ? undefined : Options.optionName(entry),
-  );
-  const hasBar = states.some((s) => s.color != null);
-  const stateStyle = {
-    [STATE]: color.hex(entry?.color),
-    opacity: stale ? staleness.OPACITY : undefined,
-  };
+  const name = entry == null ? undefined : Options.optionName(entry);
+  useShownText(cellKey, deleted ? undefined : ready ? name : null);
+  const hasBar = Options.hasColors(states);
   return (
     <Frame
       {...props}
       stale={stale}
       received={received}
       unmatched={ready && received && entry == null}
-      bar={
-        hasBar ? (
-          <div className={CSS.BE("table", "state")} style={stateStyle} />
-        ) : undefined
-      }
+      bar={hasBar ? <StateFill value={entry?.color} /> : undefined}
     >
       {entry != null && !deleted && (
         <Text.Text
-          level={level}
+          {...nameProps}
           variant="numeric"
           overflow="fade"
           color={color.cssString(nameColor)}
@@ -379,11 +355,11 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
         </Text.Text>
       )}
       {ready && entry == null && !unnamed && !deleted && (
-        <BaseReadout.Placeholder look={pageLook(t, level)} fill={fill} />
+        <BaseReadout.Placeholder look={look} fill={fill} />
       )}
       {unnamed && (
         <Unnamed
-          look={{ ...canvasLook(t, level), color: picked }}
+          look={look}
           fill={fill}
           aetherKey={cellKey}
           box={b}
@@ -408,13 +384,12 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = ({
-  align,
-  ...props
-}: VariantProps<table.ReadoutCellConfig>): ReactElement => {
+export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
+  const { align, textStyle, textColor, ...rest } = props;
   const { kind, ...loaded } = BaseReadout.useKind(props);
+  const look = PText.useLook(textStyle, textColor);
   const faded = Problem.useIsFaded(props.cellKey);
   const Kind = KINDS[kind];
   const place = align ?? defaultPlace(props, kind === "text");
-  return <Kind {...props} {...loaded} place={place} faded={faded} />;
+  return <Kind {...rest} {...loaded} look={look} place={place} faded={faded} />;
 };

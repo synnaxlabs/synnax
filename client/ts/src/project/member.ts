@@ -14,7 +14,10 @@ import type { batch } from "@/batch";
 import type { group } from "@/group";
 import type { Key } from "@/project/types.gen";
 
-/** A record that belongs to a project, such as a visualization or a panel. */
+/**
+ * A record that can belong to a project, such as a visualization or a panel. One with
+ * no project is global.
+ */
 export interface Member {
   project?: Key;
 }

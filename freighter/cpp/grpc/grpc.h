@@ -183,6 +183,11 @@ const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 /// tries of a caller. The gRPC default grows to two minutes over a long outage.
 const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
 
+/// @brief the longest message in bytes that a client reads. A longer one fails its call
+/// with RESOURCE_EXHAUSTED. It is about twice the largest frame that the Core sends for
+/// a read: 256 MiB of samples and stamps, and one sample of up to 256 MiB.
+constexpr int MAX_RECEIVE_SIZE = 1 << 30;
+
 class Pool {
     std::mutex mu;
     /// @brief A map of channels to targets.
@@ -261,9 +266,7 @@ public:
             GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
             static_cast<int>(MAX_RECONNECT_BACKOFF.count())
         );
-        // The server bounds its messages. With the default of 4 MiB, a call that reads
-        // a longer sample fails each time.
-        args.SetMaxReceiveMessageSize(-1);
+        args.SetMaxReceiveMessageSize(MAX_RECEIVE_SIZE);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};

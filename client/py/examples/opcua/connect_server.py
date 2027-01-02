@@ -96,7 +96,7 @@ client = sy.Synnax()
 
 
 def create() -> list[str]:
-    rack = client.racks.retrieve_embedded_rack("opc")
+    rack = client.racks.retrieve_embedded("opc")
     print(f"Using rack: {rack.name} (key={rack.key})")
     connection = sy.opcua.server.Connection(endpoint=ENDPOINT)
     if SECURITY is not None:

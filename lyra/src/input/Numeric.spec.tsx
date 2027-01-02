@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,12 +38,12 @@ const pointer = (x: number) => ({
 // A drag sends its moves once per frame, so each move below runs the next frame.
 const dragTo = (el: HTMLElement, ...xs: number[]): void => {
   fireEvent.pointerDown(el, pointer(0));
-  xs.forEach((x) => {
+  for (const x of xs) {
     fireEvent.pointerMove(el, pointer(x));
     act(() => {
       vi.advanceTimersToNextFrame();
     });
-  });
+  }
 };
 
 const release = (el: HTMLElement, x: number): void => {
@@ -63,6 +64,16 @@ describe("Input.Numeric", () => {
   it("should mark its input as numeric so forms can narrow it", () => {
     const c = render(<Input.Numeric value={0} onChange={vi.fn()} />);
     expect(c.container.querySelector(`.${CSS.BM("input", "numeric")}`)).not.toBeNull();
+  });
+
+  it("should name its drag handle apart from the field", () => {
+    const c = render(
+      <Input.Item label="Rate">
+        <Input.Numeric value={0} onChange={vi.fn()} />
+      </Input.Item>,
+    );
+    expect(c.getByRole("button", { name: "Drag to adjust" })).toBe(dragButtonOf(c));
+    expect(c.getAllByLabelText("Rate")).toEqual([c.getByRole("textbox")]);
   });
 
   describe("drag handle", () => {
@@ -133,9 +144,9 @@ describe("Input.Numeric", () => {
       expect(onDragEnd).not.toHaveBeenCalled();
       release(btn, 100);
       expect(onDragEnd).toHaveBeenCalledOnce();
-      const [start] = onDragStart.mock.invocationCallOrder;
-      const [change] = onChange.mock.invocationCallOrder;
-      const [end] = onDragEnd.mock.invocationCallOrder;
+      const start = mustAt(onDragStart.mock.invocationCallOrder, 0);
+      const change = mustAt(onChange.mock.invocationCallOrder, 0);
+      const end = mustAt(onDragEnd.mock.invocationCallOrder, 0);
       expect(start).toBeLessThan(change);
       expect(change).toBeLessThan(end);
     });
@@ -262,8 +273,8 @@ describe("Input.Numeric", () => {
         const btn = dragButtonOf(c);
         dragTo(btn, 100);
         release(btn, 100);
-        const [change] = onChange.mock.invocationCallOrder;
-        const [end] = onDragEnd.mock.invocationCallOrder;
+        const change = mustAt(onChange.mock.invocationCallOrder, 0);
+        const end = mustAt(onDragEnd.mock.invocationCallOrder, 0);
         expect(change).toBeLessThan(end);
       });
 
@@ -378,6 +389,21 @@ describe("Input.Numeric", () => {
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });
+
+    it("should still discard typed text for a caller that handles keys", () => {
+      const onChange = vi.fn();
+      const onKeyDown = vi.fn();
+      const c = render(
+        <Input.Numeric value={10} onChange={onChange} onKeyDown={onKeyDown} />,
+      );
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: "25" } });
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(onKeyDown).toHaveBeenCalledOnce();
+      expect(input.value).toBe("10");
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("expression", () => {
@@ -402,10 +428,15 @@ describe("Input.Numeric", () => {
           <Input.Table
             value={value.map(([, v]) => [v])}
             onChange={(next) =>
-              setValue(next.map(([v], i) => [value[i]?.[0] ?? KEYS[i], v as number]))
+              setValue(
+                next.map(([v], i) => [
+                  value[i]?.[0] ?? KEYS[i] ?? String(i),
+                  v as number,
+                ]),
+              )
             }
             onRemove={(i) => setValue(value.filter((_, j) => j !== i))}
-            rowKey={keyed ? (i) => value[i][0] : undefined}
+            rowKey={keyed ? (i) => mustAt(value, i)[0] : undefined}
           >
             <Input.TableColumn name="Value" />
           </Input.Table>
@@ -422,7 +453,7 @@ describe("Input.Numeric", () => {
     };
 
     const remove = (row: number) => (c: RenderResult) =>
-      fireEvent.click(c.getAllByRole("row")[row + 1].querySelector("button")!);
+      fireEvent.click(mustAt(c.getAllByRole("row"), row + 1).querySelector("button")!);
 
     it("should keep a row that an add appends while the expression evaluates", async () => {
       const rows = await commitInTable(0, (c) =>
@@ -445,6 +476,20 @@ describe("Input.Numeric", () => {
 
     it("should drop the commit when the typed row with no key is removed", async () => {
       expect(await commitInTable(2, remove(2))).toEqual([[1], [2]]);
+    });
+
+    it("should keep text typed while an invalid expression evaluates", async () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={5} onChange={onChange} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "2 *" } });
+      fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+      fireEvent.change(input, { target: { value: "7" } });
+      await settleMath();
+      expect(input.value).toBe("7");
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(7);
     });
 
     it("should commit to the onChange of the render where the edit ended", async () => {

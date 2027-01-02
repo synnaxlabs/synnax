@@ -72,7 +72,9 @@ struct BaseWriter : Writer {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &ch: this->channels)
-            outs.push_back({ch.channel, std::nullopt, ch.command_type(), ch.name});
+            outs.push_back(
+                {ch.channel, std::nullopt, ch.command_type(), ch.name, ch.unit}
+            );
         return outs;
     }
 
@@ -360,15 +362,19 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
             cfg.field_err("channels", chs_err);
             return;
         }
-        std::unordered_map<synnax::channel::Key, std::string> names;
+        std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
         for (const auto &ch: chs)
-            names.emplace(ch.key, ch.name);
-        for (auto &ch: coils)
-            ch.name = names.at(ch.channel);
-        for (auto &ch: registers)
-            ch.name = names.at(ch.channel);
-        for (auto &ch: bits)
-            ch.name = names.at(ch.channel);
+            by_key.emplace(ch.key, ch);
+        const auto bind = [&by_key](auto &outputs) {
+            for (auto &out: outputs) {
+                const auto &ch = by_key.at(out.channel);
+                out.name = ch.name;
+                out.unit = common::unit_of(ch);
+            }
+        };
+        bind(coils);
+        bind(registers);
+        bind(bits);
         if (!coils.empty())
             writers.push_back(
                 std::make_unique<CoilWriter>(std::move(coils), this->props.requests)

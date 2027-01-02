@@ -30,11 +30,12 @@ import {
   type Endpoint,
   endpointsResponseZ,
   GET_ENDPOINTS_COMMAND_TYPE,
+  SCAN_TYPE,
 } from "@/feature/opcua/device/scan";
-import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
 import { SECURITY_POLICY_NAMES } from "@/feature/opcua/device/SelectSecurityPolicy";
 import { commandTimeout } from "@/feature/opcua/server/command";
 import type { FormValues } from "@/feature/opcua/server/form";
+import { Device } from "@/platform/device";
 
 const path = deep.path<FormValues>();
 
@@ -142,11 +143,15 @@ const findEndpoints = async (
   connection: opcua.server.Connection,
 ): Promise<Result> => {
   if (client == null) throw new DisconnectedError();
-  const res = await sendScanCommand(client, rack, {
-    type: GET_ENDPOINTS_COMMAND_TYPE,
-    timeout: commandTimeout(connection),
-    args: { serverConnection: connection },
-  });
+  const res = await Device.sendScanCommand(
+    client,
+    { type: SCAN_TYPE, rack },
+    {
+      type: GET_ENDPOINTS_COMMAND_TYPE,
+      timeout: commandTimeout(connection),
+      args: { serverConnection: connection },
+    },
+  );
   if (res.variant === "error") return { variant: "error", status: res };
   const { endpoints } = endpointsResponseZ.parse(res.details?.data);
   return { variant: "success", options: toOptions(endpoints) };

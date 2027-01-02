@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 """The outputs in this file were recorded on the stations."""
 
+import json
 import re
 import subprocess
 import sys
@@ -23,9 +24,10 @@ from check_station import (
     Item,
     ReadError,
     Reading,
+    Station,
+    compare,
     main,
     parse,
-    report,
     script,
     values,
 )
@@ -74,6 +76,12 @@ name = "W32Time"
 value = "Disabled"
 """
 WINDOWS_OUTPUT = "os\tok\t26200.10248\r\nwindows-time-service\tok\tDisabled\r\ndone\r\n"
+
+
+def report(station: Station, readings: dict[str, Reading]) -> tuple[int, list[str]]:
+    """Returns the exit code of a comparison, and its text for each item."""
+    results = compare(station, readings)
+    return max(code for code, _ in results), [text for _, text in results]
 
 
 def item(text: str) -> str:
@@ -152,6 +160,8 @@ class TestDifference:
             ("2.338.2", "2.339.1", True),
             ("26200.10248", "26200.9999", False),
             ("1:9.6p1-3ubuntu13.20", "1:9.6p1-3ubuntu13.21", True),
+            ("100 GB", "97 GB", False),
+            ("100 GB", "1204 GB", True),
         ],
     )
     def test_minimum(self, minimum: str, found: str, same: bool) -> None:
@@ -241,6 +251,16 @@ class TestReaders:
             ("opkg", {"opkg": "echo 'ntp - 4.2.8p17-r0.160 - Time'"}, Reading(OPKG)),
             ("opkg", {"opkg": "exit 0"}, Reading()),
             ("opkg", {"opkg": "echo no list >&2; exit 255"}, Reading(error="no list")),
+            (
+                "free-space",
+                {"df": "echo Filesystem; echo /dev/sda5 861000000 1 158000000 80% /"},
+                Reading("150 GB"),
+            ),
+            (
+                "free-space",
+                {"df": "echo no such disk >&2; exit 1"},
+                Reading(error="no such disk"),
+            ),
             ("unit", {"systemctl": "echo enabled"}, Reading("enabled")),
             ("unit", {"systemctl": "echo"}, Reading()),
             ("unit", {"systemctl": "echo no bus >&2; exit 1"}, Reading(error="no bus")),
@@ -363,22 +383,19 @@ ALL_MISSING = "printf 'os\\tok\\t\\nopenssh\\tok\\t\\nchrony\\tok\\t\\n'; echo d
 
 class TestMain:
     @pytest.mark.parametrize(
-        ("ssh", "code", "stdout", "stderr"),
+        ("ssh", "code", "stdout"),
         [
-            (ALL_MISSING, 1, "chrony: expected any version, found nothing", ""),
-            ("exit 255", 2, "", "was not checked: SSH could not connect"),
-            ("exit 1", 2, "", "was not checked: the station did not run"),
+            (ALL_MISSING, 1, "chrony: expected any version, found nothing"),
+            ("exit 255", 2, "was not checked: SSH could not connect"),
+            ("exit 1", 2, "was not checked: the station did not run"),
             (
                 "printf 'chrony\\terror\\tno access\\n'; echo done",
                 2,
                 "chrony: could not read: no access",
-                "",
             ),
         ],
     )
-    def test_exit_code(
-        self, tmp_path: Path, ssh: str, code: int, stdout: str, stderr: str
-    ) -> None:
+    def test_exit_code(self, tmp_path: Path, ssh: str, code: int, stdout: str) -> None:
         """Should tell a station that differs from one that it could not read."""
         stubs = {"ssh": f"#!/bin/sh\ncat > /dev/null\n{ssh}\n"}
         run = subprocess.run(
@@ -389,7 +406,35 @@ class TestMain:
         )
         assert run.returncode == code
         assert stdout in run.stdout
-        assert stderr in run.stderr
+
+    def test_output(self, tmp_path: Path) -> None:
+        """Should use the SSH configuration, and set the step output to the problems."""
+        answer = (
+            "printf 'os\\tok\\t24.04.5\\nopenssh\\tok\\t1\\n"
+            "chrony\\terror\\tno access\\n'"
+        )
+        stubs = {"ssh": f'#!/bin/sh\necho "$@" > "$ARGS"\n{answer}\necho done\n'}
+        output, args = tmp_path / "output", tmp_path / "args"
+        run = subprocess.run(
+            [
+                sys.executable,
+                SCRIPT,
+                "synnax-cx-1",
+                "--ssh-config=c",
+                "--output=cx_1",
+            ],
+            env=stub_env(
+                write_stubs(tmp_path, stubs), GITHUB_OUTPUT=str(output), ARGS=str(args)
+            ),
+        )
+        assert run.returncode == 2
+        assert " -F c synnax-cx-1 sh -s" in args.read_text()
+        name, _, problems = output.read_text().partition("=")
+        assert name == "cx_1"
+        assert json.loads(problems) == {
+            "differs": ["openssh: expected at least 1:9.6p1-3ubuntu13.20, found 1"],
+            "unread": ["chrony: could not read: no access"],
+        }
 
     @pytest.mark.parametrize("text", ["system = ", 'system = "linux"\nitems = 1'])
     def test_unusable_definition(
@@ -406,7 +451,7 @@ class TestMain:
         with pytest.raises(SystemExit) as exit_info:
             main()
         assert exit_info.value.code == 2
-        assert "a.toml is not a usable definition" in capsys.readouterr().err
+        assert "a.toml is not a usable definition" in capsys.readouterr().out
 
     @pytest.mark.parametrize(
         ("failure", "cause"),
@@ -432,7 +477,7 @@ class TestMain:
         with pytest.raises(SystemExit) as exit_info:
             main()
         assert exit_info.value.code == 2
-        assert f"synnax-cx-1 was not checked: {cause}" in capsys.readouterr().err
+        assert f"synnax-cx-1: was not checked: {cause}" in capsys.readouterr().out
 
 
 class TestDefinitions:

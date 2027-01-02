@@ -34,7 +34,7 @@ export interface Marks {
 const MAX_LINES = 60;
 
 export interface RangeMarksProps {
-  timeline: SavedData.TimelineState;
+  timeline: Pick<SavedData.TimelineState, "layout" | "drawn">;
   hovered?: string;
   /** The stretches of chosen time, when they get a fill. */
   taken: SavedData.View[];
@@ -98,7 +98,7 @@ export const RangeMarks = ({
 };
 
 export interface BarMarksProps {
-  timeline: SavedData.TimelineState;
+  timeline: SavedData.BarsProps["timeline"];
   taken: SavedData.View[];
   keepRanges: boolean;
   marks: Marks;

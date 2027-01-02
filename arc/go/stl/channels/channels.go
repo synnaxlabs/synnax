@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/zyn"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -145,21 +145,19 @@ func NewTimeSource(cfg node.Config, ps *ProgramState) (node.Node, error) {
 }
 
 // channelInput returns the index of the channel input of cfg, or -1 when it has none,
-// and the configured key of the channel.
+// and the configured key of the channel, which is 0 when a variable gives it at
+// runtime.
 func channelInput(cfg node.Config) (int, uint32, error) {
 	channelIdx := -1
-	if idx, terr := cfg.State.ResolveInput("channel"); terr == nil {
+	if idx, err := cfg.State.ResolveInput("channel"); err == nil {
 		channelIdx = idx
 	}
-	schema := valueFedSchema
-	if cfg.State.RefSourced(channelIdx) {
-		schema = edgeFedSchema
+	p, _ := cfg.Node.Inputs.Get("channel")
+	key, ok := p.Value.(uint32)
+	if !ok && !cfg.State.RefSourced(channelIdx) {
+		return 0, 0, validate.PathedError(validate.ErrRequired, "channel")
 	}
-	var inputs nodeInputs
-	if err := schema.Parse(cfg.Node.Inputs.ValueMap(), &inputs); err != nil {
-		return 0, 0, err
-	}
-	return channelIdx, inputs.Channel, nil
+	return channelIdx, key, nil
 }
 
 // newSource returns a source of the channel that cfg names. A source of times emits
@@ -203,27 +201,18 @@ func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sink{
+	s := &sink{
 		State:      cfg.State,
 		state:      ps,
 		key:        key,
 		inputIdx:   inputIdx,
 		channelIdx: channelIdx,
-	}, nil
-}
-
-// An unbound source or sink requires its channel key as an input value.
-var valueFedSchema = zyn.Object(map[string]zyn.Schema{
-	"channel": zyn.Uint32().Coerce(),
-})
-
-// An alias-bound source or sink takes its key from the binding edge at runtime.
-var edgeFedSchema = zyn.Object(map[string]zyn.Schema{
-	"channel": zyn.Uint32().Coerce().Optional(),
-})
-
-type nodeInputs struct {
-	Channel uint32 `json:"channel"`
+	}
+	in, ok := cfg.Node.Inputs.Get(ir.DefaultInputParam)
+	if ok && in.Type.Kind == types.KindSeries {
+		s.element, _ = in.Type.Unwrap().ToTelem()
+	}
+	return s, nil
 }
 
 // boundKey returns the channel a node currently targets: the binding edge's
@@ -287,6 +276,7 @@ func tail(s telem.Series, from int) telem.Series {
 		Alignment:         s.Alignment + telem.Alignment(uint32(from)*s.Multiple()),
 		AlignmentMultiple: s.AlignmentMultiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}
 }
 
@@ -517,6 +507,29 @@ type sink struct {
 	inputIdx int
 	// channelIdx is the channel ref input's index; -1 when not alias-bound.
 	channelIdx int
+	// element is the data type of the elements when the input carries series, else
+	// empty.
+	element telem.DataType
+	// elements holds the elements of every series of the cycle. It is reused.
+	elements []byte
+}
+
+// write buffers data for the channel of key. The elements of a series have no time of
+// their own, so they get stamps as the writes of a function body do.
+func (s *sink) write(key uint32, data, time telem.Series) error {
+	if s.element == "" {
+		return s.state.writeChannel(key, data, time)
+	}
+	// One write converts all of the elements or none.
+	s.elements = s.elements[:0]
+	for sample := range data.Samples() {
+		s.elements = append(s.elements, sample...)
+	}
+	if len(s.elements) == 0 {
+		return nil
+	}
+	s.state.writeValue(key, telem.Series{DataType: s.element, Data: s.elements})
+	return s.state.TakeWriteError()
 }
 
 func (s *sink) Next(ctx node.Context) {
@@ -540,7 +553,7 @@ func (s *sink) Next(ctx node.Context) {
 		))
 		return
 	}
-	if err := s.state.writeChannel(key, data, time); err != nil {
+	if err := s.write(key, data, time); err != nil {
 		ctx.ReportError(err)
 		return
 	}

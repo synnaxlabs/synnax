@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -142,7 +142,7 @@ var _ = Describe("Paths", func() {
 		ctx SpecContext,
 	) {
 		Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-			To(MatchError("stand.pt_02 does not exist"))
+			To(MatchError("channel stand.pt_02 does not exist"))
 	})
 
 	It("Should keep the import hint for a module that is not imported", func(
@@ -321,7 +321,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should report a path that names no stage or sequence",
 			func(ctx SpecContext, tail string) {
 				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).Error().
-					To(MatchError("a." + tail + " does not exist"))
+					To(MatchError("channel a." + tail + " does not exist"))
 			},
 			Entry("a missing member", "nope"),
 			Entry("a variable of the body", "count"),
@@ -659,7 +659,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should fail when no channel is at its path",
 			func(ctx SpecContext, path string) {
 				_, err := resolve(ctx, quoted(path))
-				Expect(err).To(MatchError(path + " does not exist"))
+				Expect(err).To(MatchError("channel " + path + " does not exist"))
 				Expect(diagnostics.Error(err, nil).Code).
 					To(Equal(codes.ChannelUndefined.Code))
 			},
@@ -738,7 +738,7 @@ var _ = Describe("Paths", func() {
 		) {
 			MustSucceed(resolve(ctx, parser.Name{Head: "valves", Tail: "limit"}))
 			Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-				To(MatchError("stand.pt_02 does not exist"))
+				To(MatchError("channel stand.pt_02 does not exist"))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})
 
@@ -867,6 +867,41 @@ var _ = Describe("Struct fields", func() {
 		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "size"})).
 			Error().
 			To(MatchError(ContainSubstring("struct 'tank' has no field 'size'")))
+	})
+
+	It("Should capture the path of a field of a struct variable", func() {
+		Expect(root.Captures("tank_a.vlv")).To(BeTrue())
+		Expect(root.ChannelText("tank_a.vlv")).To(Equal("'tank_a.vlv'"))
+		Expect(root.Captures("tank_a.size")).To(BeFalse())
+	})
+
+	It("Should capture the path of an exported field of a module struct", func(
+		ctx SpecContext,
+	) {
+		lib := &symbol.Symbol{Name: "lib", Kind: symbol.KindModule, UserDefined: true}
+		lib.AddChild(
+			&symbol.Symbol{
+				Name: "t", Kind: symbol.KindVariable, Struct: decl, Exported: true,
+			},
+			&symbol.Symbol{
+				Name:     symbol.FieldName("t", "pt"),
+				Kind:     symbol.KindVariable,
+				Type:     types.Chan(types.F64()),
+				Exported: true,
+			},
+			&symbol.Symbol{
+				Name: symbol.FieldName("t", "vlv"),
+				Kind: symbol.KindVariable,
+				Type: types.Chan(types.F64()),
+			},
+		)
+		MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "lib", Kind: symbol.KindModuleAlias, Target: lib,
+		}))
+		Expect(root.Captures("lib.t.pt")).To(BeTrue())
+		Expect(root.ChannelText("lib.t.pt")).To(Equal("'lib.t.pt'"))
+		Expect(root.Captures("lib.t.vlv")).To(BeFalse())
+		Expect(root.Captures("lib.t.size")).To(BeFalse())
 	})
 
 	It("Should reject a field that is also the path of a channel", func(

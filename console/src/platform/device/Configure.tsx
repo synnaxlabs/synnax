@@ -25,6 +25,7 @@ import * as z from "zod";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import type { Adapter, Configurable, SaveParams } from "@/platform/device/adapter";
+import { ConnectFrame } from "@/platform/device/ConnectFrame";
 import type { Hardware } from "@/platform/device/integration";
 import { LocationBadge } from "@/platform/device/LocationBadge";
 import {
@@ -81,8 +82,11 @@ const Internal = ({
     close();
   };
 
+  // As a step of the connect flow, it has the frame of the other steps.
+  const Frame = onBack == null ? Modal.Frame : ConnectFrame;
+
   return (
-    <Modal.Frame className={CSS.B("configure")}>
+    <Frame className={CSS.B("configure")}>
       <Modal.Header
         icon={icon}
         badge={
@@ -149,7 +153,7 @@ const Internal = ({
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>
-    </Modal.Frame>
+    </Frame>
   );
 };
 

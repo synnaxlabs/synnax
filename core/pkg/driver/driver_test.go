@@ -174,6 +174,17 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
+// hookedFS calls onRead before each read of the Driver binary.
+type hookedFS struct {
+	fs.FS
+	onRead func()
+}
+
+func (h hookedFS) ReadFile(name string) ([]byte, error) {
+	h.onRead()
+	return fs.ReadFile(h.FS, name)
+}
+
 var _ = Describe("Integrations", func() {
 	It("Should hold each integration that the Driver runs on some platform", func() {
 		Expect(driver.Integrations()).To(Equal([]string{
@@ -232,6 +243,44 @@ var _ = Describe("Open", func() {
 				// margin. With a 30s mock delay, exceeding 5s here would indicate
 				// the kill escalation is broken.
 				Expect(elapsed).To(BeNumerically("<", 5*time.Second))
+			},
+		)
+
+		It(
+			"Should not count the extraction of the binary as part of the start",
+			func(ctx SpecContext) {
+				const startTimeout = 3 * time.Second
+				logger, _ := newTestLogger()
+				d := openMockDriver(ctx, logger, driver.Config{
+					FS: hookedFS{FS: mockFS, onRead: func() {
+						time.Sleep(startTimeout + 200*time.Millisecond)
+					}},
+					StartTimeout: startTimeout,
+				})
+				Expect(d.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should stop the start when the context is canceled during the extraction",
+			func(ctx SpecContext) {
+				openCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				logger, buffer := newTestLogger()
+				Expect(driver.Open(openCtx, mockConfig(logger), driver.Config{
+					// The extraction ends only after Open sees the cancel.
+					FS: hookedFS{FS: mockFS, onRead: func() {
+						defer GinkgoRecover()
+						cancel()
+						Eventually(buffer.String, 5*time.Second).Should(
+							ContainSubstring("stopping embedded Driver"),
+						)
+					}},
+					StartTimeout: time.Minute,
+				})).Error().To(SatisfyAll(
+					MatchError(context.Canceled),
+					MatchError(ContainSubstring("failed to start embedded Driver")),
+				))
 			},
 		)
 
@@ -965,21 +1014,33 @@ var _ = Describe("Open", func() {
 			Expect(os.ReadFile(extractedBinary(binDir))).To(Equal(changed))
 		})
 
-		It("Should remove old binaries and keep temp files", func(ctx SpecContext) {
-			logger, _ := newTestLogger()
-			// A '[' is pattern syntax to filepath.Glob.
-			binDir := filepath.Join(binaryDir(), "cache[")
-			Expect(os.Mkdir(binDir, 0o700)).To(Succeed())
-			stale := filepath.Join(binDir, oldBinaryName())
-			Expect(os.WriteFile(stale, []byte("old"), 0o700)).To(Succeed())
-			temp := filepath.Join(binDir, oldBinaryName()+".123.tmp")
-			Expect(os.WriteFile(temp, []byte("partial"), 0o600)).To(Succeed())
-			Expect(openMockDriver(ctx, logger, driver.Config{BinaryDirname: binDir}).
-				Close()).To(Succeed())
-			Expect(stale).ToNot(BeAnExistingFile())
-			Expect(temp).To(BeAnExistingFile())
-			Expect(extractedBinary(binDir)).To(BeAnExistingFile())
-		})
+		DescribeTable(
+			"Should remove old binaries and keep other files",
+			func(ctx SpecContext, prefix string) {
+				logger, _ := newTestLogger()
+				// A '[' is pattern syntax to filepath.Glob.
+				binDir := filepath.Join(binaryDir(), "cache[")
+				Expect(os.Mkdir(binDir, 0o700)).To(Succeed())
+				name := prefix + "0000000000000000" + filepath.Ext(driverName())
+				stale := filepath.Join(binDir, name)
+				Expect(os.WriteFile(stale, []byte("old"), 0o700)).To(Succeed())
+				temp := filepath.Join(binDir, name+".123.tmp")
+				Expect(os.WriteFile(temp, []byte("partial"), 0o600)).To(Succeed())
+				other := filepath.Join(binDir, prefix+"notes"+filepath.Ext(name))
+				Expect(os.WriteFile(other, []byte("other"), 0o600)).To(Succeed())
+				Expect(
+					openMockDriver(ctx, logger, driver.Config{BinaryDirname: binDir}).
+						Close(),
+				).To(Succeed())
+				Expect(stale).ToNot(BeAnExistingFile())
+				Expect(temp).To(BeAnExistingFile())
+				Expect(other).To(BeAnExistingFile())
+				Expect(os.Remove(other)).To(Succeed())
+				Expect(extractedBinary(binDir)).To(BeAnExistingFile())
+			},
+			Entry("with the current name", "synnax-driver-"),
+			Entry("with the name from a Core up to 0.62", "driver-"),
+		)
 
 		DescribeTable(
 			"Should start when old binaries cannot be cleaned up",
@@ -1049,7 +1110,7 @@ func driverName() string {
 
 // oldBinaryName returns the name of a binary that another Driver version extracted.
 func oldBinaryName() string {
-	return "driver-0000000000000000" + filepath.Ext(driverName())
+	return "synnax-driver-0000000000000000" + filepath.Ext(driverName())
 }
 
 // extractedBinary returns the path of the only Driver binary in binDir.
@@ -1057,7 +1118,7 @@ func extractedBinary(binDir string) string {
 	GinkgoHelper()
 	var binaries []string
 	for _, e := range MustSucceed(os.ReadDir(binDir)) {
-		if strings.HasPrefix(e.Name(), "driver-") &&
+		if strings.HasPrefix(e.Name(), "synnax-driver-") &&
 			!strings.HasSuffix(e.Name(), ".tmp") {
 			binaries = append(binaries, filepath.Join(binDir, e.Name()))
 		}

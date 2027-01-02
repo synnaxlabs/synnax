@@ -17,3 +17,7 @@ export const isLoopback = (host: string): boolean => {
     /^127(\.\d{1,3}){3}$/.test(bare)
   );
 };
+
+/** @returns the reason that nobody else can reach a Core on host, or null. */
+export const localOnlyReason = (host: string): string | null =>
+  isLoopback(host) ? "This Core's address works only on this computer" : null;

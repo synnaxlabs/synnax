@@ -21,12 +21,14 @@
 namespace arc::runtime::state {
 namespace {
 /// @brief returns the data type of the series that a value slot of type t holds, or
-/// nullopt for a type that holds no samples. A channel slot holds channel keys, and a
-/// series slot holds samples of its element.
+/// nullopt for a type that holds no samples. A channel slot holds channel keys. Each
+/// sample of a series slot holds one whole series, as the bytes of its elements.
 std::optional<x::telem::DataType> slot_data_type(const types::Type &t) {
     if (t.kind == types::Kind::Chan) return x::telem::UINT32_T;
-    if (t.kind == types::Kind::Series && t.elem.has_value())
-        return slot_data_type(*t.elem);
+    if (t.kind == types::Kind::Series && t.elem.has_value()) {
+        if (!t.elem->telem().has_value()) return std::nullopt;
+        return x::telem::BYTES_T;
+    }
     return t.telem();
 }
 }

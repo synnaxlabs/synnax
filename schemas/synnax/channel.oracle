@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,6 +47,72 @@ UnitKey uint16 {
     @key
 }
 
+UnitUse struct {
+    channel Key     {
+        @doc value     "is the channel."
+        @ref kind      use
+        @ref on_delete weak
+    }
+    unit    UnitKey {
+        @doc value "is the unit, as its key in the units of the channel."
+    }
+
+    @doc value  "is the unit that a program reads and writes a channel in."
+    @go marshal
+    @go output  "core/pkg/service/channel"
+}
+
+ProgramChange struct {
+    line     uint32 = 0 {
+        @doc value """
+            is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+            calculation, or the program as a whole.
+        """
+    }
+    message  string {
+        @doc value "is what changes, such as that 50psi is 3.44738 bar."
+    }
+    refused  bool = false {
+        @doc value "is true when the program does not compile with the change."
+    }
+    blocking bool = false {
+        @doc value "is true when the Core refuses the change because of the program."
+    }
+
+    @cpp omit
+    @doc value """
+        is one place where a program takes other numbers, loses samples, or does not
+        compile, after a change of a channel.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
+AffectedProgram struct {
+    record  resource.ID     {
+        @doc value """
+            is the Arc, the channel that the calculation writes, or the task that sends
+            out commands.
+        """
+    }
+    name    string          {
+        @doc value "is the name of the record."
+    }
+    changes ProgramChange[] {
+        @doc value """
+            is each change in the program of the record, in the order of its text.
+        """
+    }
+
+    @cpp omit
+    @doc value """
+        is a record that takes other numbers, loses samples or commands, or does not
+        compile, after a change of a channel.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
 Name = string {
     @doc value """
         is a human-readable name for a channel. It can hold any visible text, but no '.'
@@ -56,21 +122,27 @@ Name = string {
 }
 
 Tombstone struct {
-    key     Key          {
+    key     Key                  {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name         {
+    name    Name                 {
         @doc value "is the name of the deleted channel."
     }
-    group   group.Key?   {
+    group   group.Key?           {
         @doc value "is the group of the deleted channel, if any."
     }
-    project project.Key? {
+    project project.Key?         {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
             a channel deleted from a group or from the top of the Global tier.
         """
+    }
+    unit    UnitKey              {
+        @doc value "is the unit that the new samples of the deleted channel were in."
+    }
+    units   map<UnitKey, string> {
+        @doc value "is the text of each unit that the deleted channel had, by key."
     }
 
     @cpp omit
@@ -114,7 +186,6 @@ Channel struct {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
-        @group tiered
         @ref kind         place
         @ref on_delete    detach
     }
@@ -170,8 +241,9 @@ Channel struct {
         }
 
         @doc value """
-            gives a channel that has no unit one for its new samples. The samples that
-            it has keep theirs. To correct a wrong unit, use LabelUnit.
+            changes the unit of the new samples of the channel. The samples that it has
+            keep theirs. Each program, screen, and limit that uses the channel keeps the
+            unit that its numbers are in. To correct a wrong unit, use LabelUnit.
         """
     }
 
@@ -196,6 +268,7 @@ Channel struct {
         clients should use APIChannel instead.
     """
     @go entry
+    @go imex         hand
     @go marshal
     @go migrate
     @go output       "core/pkg/service/channel"
@@ -306,7 +379,6 @@ APIChannel struct {
         @pb number 17
     }
     units       map<UnitKey, string>? {
-        @cpp omit
         @doc value """
             is the text of each unit that the channel has had. Key 0 is for the samples
             from before the channel had a unit. Samples whose unit a repair lost have
@@ -316,7 +388,6 @@ APIChannel struct {
         @pb number 18
     }
     unit_key    UnitKey = 0 {
-        @cpp omit
         @doc value """
             is the entry of units that new samples are in. Its text is unit. Two entries
             can have one text, so the text alone does not name the entry.
@@ -414,6 +485,34 @@ Use struct {
     @pb omit
 }
 
+CountWithinRequest struct {
+    within group.Key[] {
+        @doc value "are the groups to count the channels of."
+    }
+
+    @cpp omit
+    @doc value "asks how many channels each of some groups holds."
+    @go output "core/pkg/api/channel"
+    @pb omit
+    @py omit
+}
+
+CountWithinResponse struct {
+    counts uint32[] {
+        @doc value """
+            are how many channels each group of the request holds, in its order, with
+            the channels of every group under it. Zero for a group that is missing or
+            that the caller cannot retrieve.
+        """
+    }
+
+    @cpp omit
+    @doc value "holds the count of the channels in each of some groups."
+    @go output "core/pkg/api/channel"
+    @pb omit
+    @py omit
+}
+
 CountLimitedResponse struct {
     count uint32 {
         @doc value "is how many channels count against the license channel limit."
@@ -492,6 +591,12 @@ Where filter Channel {
             matches the channels that tasks read or write on any of the given devices.
             Tasks the caller cannot retrieve count. A device the caller cannot retrieve
             matches no channel.
+        """
+    }
+    global      bool                 {
+        @cpp omit
+        @doc value """
+            matches the channels in no project, or the channels in a project when false.
         """
     }
 

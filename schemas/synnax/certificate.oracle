@@ -62,7 +62,7 @@ Base struct {
         @index sibling
         @search
     }
-    name   string         {
+    name   resource.Name  {
         @doc value     "is a human-readable name for the certificate."
         @index sibling
         @index sorted
@@ -96,6 +96,7 @@ Certificate union on source secret.Source extends Base {
         }
         details     Details     {
             @doc value "describes the leaf, as the Core read it from the PEM."
+            @go imex   omit
         }
 
         @doc value "is a certificate whose contents the Core stores."
@@ -109,9 +110,11 @@ Certificate union on source secret.Source extends Base {
         }
         details          Details? {
             @doc value "describes the leaf, as the file browser read it."
+            @go imex   omit
         }
         rack             rack.Key {
             @doc value         "is the rack that reads the files."
+            @go imex           omit
             @ref kind          use
             @ref on_delete     cascade
             @validate required
@@ -171,6 +174,7 @@ Certificate union on source secret.Source extends Base {
         private key that proves it when there is one.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type "certificate"

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -37,12 +38,14 @@ class RetrieveResponse;
 }
 
 namespace service::channel::pb {
+class UnitUse;
 class Where;
 }
 
 namespace synnax::channel {
 
 struct Where;
+struct UnitUse;
 struct Channel;
 struct Cursor;
 struct Order;
@@ -120,6 +123,23 @@ struct Where {
     from_proto(const ::service::channel::pb::Where &pb);
 };
 
+/// @brief UnitUse is the unit that a program reads and writes a channel in.
+struct UnitUse {
+    /// @brief channel is the channel.
+    Key channel = 0;
+    /// @brief unit is the unit, as its key in the units of the channel.
+    UnitKey unit = 0;
+
+    static UnitUse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::channel::pb::UnitUse;
+    [[nodiscard]] std::pair<::service::channel::pb::UnitUse, x::errors::Error>
+    to_proto() const;
+    static std::pair<UnitUse, x::errors::Error>
+    from_proto(const ::service::channel::pb::UnitUse &pb);
+};
+
 /// @brief Channel is a logical collection of samples emitted by or representing values
 /// from a single source. Channels are the fundamental unit of telemetry storage and
 /// streaming in Synnax.
@@ -152,6 +172,13 @@ struct Channel {
     /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
     /// unit.
     std::string unit = "";
+    /// @brief units is the text of each unit that the channel has had. Key 0 is for the
+    /// samples from before the channel had a unit. Samples whose unit a repair lost
+    /// have key 65535, which never has an entry.
+    std::optional<std::unordered_map<UnitKey, std::string>> units;
+    /// @brief unit_key is the entry of units that new samples are in. Its text is unit.
+    /// Two entries can have one text, so the text alone does not name the entry.
+    UnitKey unit_key = UnitKey(0);
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

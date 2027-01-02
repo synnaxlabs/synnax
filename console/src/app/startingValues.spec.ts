@@ -131,7 +131,6 @@ const CASES: Record<string, Case> = {
   "Modbus server": {
     schema: modbus.server.serverZ,
     values: Modbus.Server.INITIAL_VALUES,
-    deliberate: { "connection.address.port": "The form shows the port of Modbus TCP" },
   },
   "Modbus RTU connection": {
     schema: modbus.server.connectionZ,

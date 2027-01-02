@@ -28,6 +28,30 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// claimConfig returns the config of a synced writer of keys from second 10.
+func claimConfig(keys channel.Keys) writer.Config {
+	return writer.Config{
+		ControlSubject: testSubject,
+		Keys:           keys,
+		Start:          10 * telem.SecondTS,
+		Sync:           new(true),
+	}
+}
+
+// openAsync opens a writer of cfg on db in the background and returns the channel that
+// receives the error of the open, closing the writer when the open succeeds.
+func openAsync(ctx context.Context, db *testDB, cfg writer.Config) <-chan error {
+	opened := make(chan error, 1)
+	go func() {
+		w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
+		if err == nil {
+			err = w.Close()
+		}
+		opened <- err
+	}()
+	return opened
+}
+
 // expectClaimAfterClose expects a delete claim on key to fail while w holds it, and to
 // succeed once w closes.
 func expectClaimAfterClose(db *testDB, w *writer.Writer, key cesium.ChannelKey) {
@@ -58,27 +82,8 @@ var _ = Describe("Claim", func() {
 		key = GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, virtualChannel(key))).To(Succeed())
 		keys = channel.Keys{channel.Key(key)}
-		cfg = writer.Config{
-			ControlSubject: testSubject,
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-		}
+		cfg = claimConfig(keys)
 	})
-
-	// openAsync opens a writer of cfg in the background and returns the channel that
-	// receives the error of the open, closing the writer when the open succeeds.
-	openAsync := func(ctx context.Context) <-chan error {
-		opened := make(chan error, 1)
-		go func() {
-			w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
-			if err == nil {
-				err = w.Close()
-			}
-			opened <- err
-		}()
-		return opened
-	}
 
 	It("Should refuse a claim on a leased virtual channel that a writer holds", func(
 		ctx SpecContext,
@@ -119,6 +124,35 @@ var _ = Describe("Claim", func() {
 			release()
 		})
 
+		It("Should let the unit change while the only writer names its own", func(
+			ctx SpecContext,
+		) {
+			db.addUnit(keys[0], 1, "psi")
+			cfg.Units = map[channel.Key]string{keys[0]: "psi"}
+			named := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			release()
+			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
+			cfg.Units = map[channel.Key]string{keys[0]: " "}
+			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("Second"))
+			Expect(second.Close()).To(Succeed())
+			Expect(named.Close()).To(Succeed())
+		})
+
+		DescribeTable("Should let the unit change while the writer names a key",
+			func(ctx SpecContext, unit uint16) {
+				db.addUnit(keys[0], 1, "psi")
+				cfg.UnitKeys = map[channel.Key]uint16{keys[0]: unit}
+				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+				release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+				release()
+				Expect(w.Close()).To(Succeed())
+			},
+			Entry("Of a unit that the channel had", uint16(1)),
+			Entry("Of samples with no unit", uint16(0)),
+		)
+
 		It("Should name the writer that is left when another one closes", func(
 			ctx SpecContext,
 		) {
@@ -135,7 +169,7 @@ var _ = Describe("Claim", func() {
 			ctx SpecContext,
 		) {
 			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
-			opened := openAsync(ctx)
+			opened := openAsync(ctx, db, cfg)
 			Consistently(opened).ShouldNot(Receive())
 			release()
 			Expect(receive(ctx, opened)).To(Succeed())
@@ -146,7 +180,7 @@ var _ = Describe("Claim", func() {
 		ctx SpecContext,
 	) {
 		release := MustSucceed(db.svc.ClaimDelete(keys))
-		opened := openAsync(ctx)
+		opened := openAsync(ctx, db, cfg)
 		Consistently(opened).ShouldNot(Receive())
 		release()
 		Expect(receive(ctx, opened)).To(Succeed())
@@ -156,7 +190,7 @@ var _ = Describe("Claim", func() {
 		"releases", func(ctx SpecContext) {
 		earlier := MustSucceed(db.svc.ClaimDelete(keys))
 		later := MustSucceed(db.svc.ClaimDelete(keys))
-		opened := openAsync(ctx)
+		opened := openAsync(ctx, db, cfg)
 		later()
 		Consistently(opened).ShouldNot(Receive())
 		earlier()
@@ -168,7 +202,7 @@ var _ = Describe("Claim", func() {
 			"removed the channel",
 		func(ctx SpecContext) {
 			release := MustSucceed(db.svc.ClaimDelete(keys))
-			opened := openAsync(ctx)
+			opened := openAsync(ctx, db, cfg)
 			Consistently(opened).ShouldNot(Receive())
 			db.dropRecord(key)
 			release()
@@ -203,27 +237,8 @@ var _ = Describe("Delete claim on a stored channel", func() {
 		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		key = db.createStored(ctx, telem.Int64T)
 		keys = channel.Keys{channel.Key(key)}
-		cfg = writer.Config{
-			ControlSubject: testSubject,
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-		}
+		cfg = claimConfig(keys)
 	})
-
-	// openAsync opens a writer of cfg in the background and returns the channel that
-	// receives the error of the open, closing the writer when the open succeeds.
-	openAsync := func(ctx context.Context) <-chan error {
-		opened := make(chan error, 1)
-		go func() {
-			w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
-			if err == nil {
-				err = w.Close()
-			}
-			opened <- err
-		}()
-		return opened
-	}
 
 	It("Should refuse a claim on a stored channel that a writer holds", func(
 		ctx SpecContext,
@@ -237,7 +252,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			"removed the channel",
 		func(ctx SpecContext) {
 			release := MustSucceed(db.svc.ClaimDelete(keys))
-			opened := openAsync(ctx)
+			opened := openAsync(ctx, db, cfg)
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			db.dropRecord(key)
@@ -256,7 +271,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			source := db.createStored(ctx, telem.Int64T)
 			cfg.TimeOf = channel.Key(source)
 			release := MustSucceed(db.svc.ClaimDelete(keys))
-			opened := openAsync(ctx)
+			opened := openAsync(ctx, db, cfg)
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{source})).To(Succeed())
 			db.dropRecord(source)

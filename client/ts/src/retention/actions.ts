@@ -8,17 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { patch, TimeSpan, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import { label } from "@/label";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/retention/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/retention/actions.gen";
 import type { Rule } from "@/retention/types.gen";
 
 // The fields that path actions edit. It checks shape but not validity: the Core
@@ -33,12 +27,9 @@ const documentZ = z.object({
     .array(),
 });
 
-const applyPath = (state: Draft<Rule>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { rule }) => actions.replace(state, rule),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

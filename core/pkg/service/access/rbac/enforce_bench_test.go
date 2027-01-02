@@ -12,12 +12,9 @@ package rbac_test
 import (
 	"strconv"
 	"testing"
-	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -142,20 +139,31 @@ func BenchmarkEnforceObjects(b *testing.B) {
 	}
 }
 
-// BenchmarkAllows measures the check of each row of a read: Allows runs once, and its
+// BenchmarkAllowed measures the check of each row of a read: Allowed runs once, and its
 // function runs on each of n rows.
-func BenchmarkAllows(b *testing.B) {
-	subject := user.ResourceID(uuid.New())
+func BenchmarkAllowed(b *testing.B) {
 	run := func(b *testing.B, objects, rows []resource.ID) {
 		b.Helper()
-		policies := []policy.Policy{{
-			Key:     uuid.New(),
-			Objects: objects,
-			Actions: []access.Action{access.ActionRetrieve},
-		}}
+		ctx := b.Context()
+		db, svc, userSvc, u := benchUser(b)
+		if _, err := rbactestutil.Grant(
+			ctx,
+			db,
+			svc.RBAC,
+			userSvc,
+			u.Key,
+			[]access.Action{access.ActionRetrieve},
+			objects...,
+		); err != nil {
+			b.Fatal(err)
+		}
+		rights, err := svc.RBAC.NewEnforcer(db).Rights(ctx, user.ResourceID(u.Key))
+		if err != nil {
+			b.Fatal(err)
+		}
 		b.ReportAllocs()
 		for b.Loop() {
-			allowed := rbac.Allows(subject, policies, access.ActionRetrieve)
+			allowed := rights.Allowed(access.ActionRetrieve)
 			for _, row := range rows {
 				if !allowed(row) {
 					b.Fatal("denied")

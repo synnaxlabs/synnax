@@ -138,8 +138,12 @@ public:
     /// @brief replaces the channels that the streamer streams. Safe to call while
     /// read() runs, but not with close(), close_send(), or itself. A streamer that
     /// fails to set them returns the error, and its next read() fails too.
-    virtual x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) = 0;
+    /// @param units the unit to get the samples of each channel in. A channel with no
+    /// entry keeps the unit that it had, and a new one takes the unit it has now.
+    virtual x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) = 0;
 
     /// @brief sets the callback of a streamer that reopens its Core half on its own.
     /// The streamer calls it from its own thread with each error it waits on, and with
@@ -188,8 +192,10 @@ public:
     void close_send() override;
 
     /// @brief implements pipeline::Streamer to set the channels of the streamer.
-    x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) override;
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) override;
 };
 
 /// @brief an implementation of the pipeline::StreamerFactory interface that is backed
@@ -292,10 +298,14 @@ public:
 
     /// @brief sets the channels that the streamer streams, on the open streamer and
     /// on each later open. Safe to call from any thread.
+    /// @param units the unit to get the samples of each channel in. A channel with no
+    /// entry keeps the unit that it had, and a new one takes the unit it has now.
     /// @returns the error of an open streamer that rejects the channels. The pipeline
     /// then keeps the channels it had.
-    [[nodiscard]] x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels);
+    [[nodiscard]] x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units = {}
+    );
 
     void run() override;
 

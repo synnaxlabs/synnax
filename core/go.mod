@@ -27,6 +27,7 @@ require (
 	github.com/onsi/gomega v1.47.1
 	github.com/pion/rtp v1.10.6
 	github.com/samber/lo v1.53.0
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sift-stack/sift/go v0.4.1-0.20261209215608-e169a4a4899e
 	github.com/soheilhy/cmux v0.1.5

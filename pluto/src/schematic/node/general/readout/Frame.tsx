@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,8 +12,8 @@ import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Shell } from "@/schematic/node/common/shell";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import type { text } from "@/text/aether";
 
@@ -40,8 +40,8 @@ export interface FrameProps
       | "selected"
       | "config"
       | "look"
+      | "deleted"
     >,
-    Pick<Shell.ShellProps, "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -80,13 +80,13 @@ export const Frame = ({
   missing,
   unmatched = false,
   unreadable = false,
+  deleted,
   ...rest
 }: FrameProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
     config: { channel, inlineSize, orientation },
-    deleted = false,
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
   // The default width of a number and the names of an entry load after the box mounts.
@@ -102,10 +102,10 @@ export const Frame = ({
       {...rest}
       grid={{ allowRotate: false, ...resize }}
       stale={stale ? [channel] : []}
-      // A deleted channel has its own badge.
-      missing={missing && !deleted ? [channel] : []}
-      unmatched={unmatched && !deleted ? [channel] : []}
-      unreadable={unreadable && !deleted ? [channel] : []}
+      missing={missing ? [channel] : []}
+      unmatched={unmatched ? [channel] : []}
+      unreadable={unreadable ? [channel] : []}
+      deleted={deleted ? [channel] : []}
     >
       <Primitive.Readout
         look={look}

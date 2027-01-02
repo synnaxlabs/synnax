@@ -10,6 +10,9 @@
  */
 
 .pluto-text-box {
+    /* Text with no color of its own reads in the brightest ink of the theme. */
+    --pluto-symbol-seed: var(--pluto-gray-l11-rgb);
+
     justify-content: center;
     padding: 2px;
     width: fit-content;

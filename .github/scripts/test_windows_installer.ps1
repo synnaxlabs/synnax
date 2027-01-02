@@ -39,6 +39,8 @@ $data = "$state\data"
 $password = "$data\root-password"
 $log = "$state\logs\synnax.log"
 $synnax = "$program\synnax-server.exe"
+# Why the last install failed.
+$failure = "$program\setup-error.txt"
 # Copies of the Cores that the installers put at $synnax.
 $newCore = "$env:TEMP\synnax-new.exe"
 $stableCore = "$env:TEMP\synnax-stable.exe"
@@ -187,7 +189,14 @@ function Install-Core([string]$installer, [string]$options = "/S") {
     $seconds = [int]((Get-Date) - $start).TotalSeconds
     $file = Split-Path -Leaf $installer
     Write-Host "$file $options exited with $code after $seconds s."
+    if (Test-Path $failure) { Write-Host (Get-Content $failure -Raw) }
     return $code
+}
+
+# Fails when the last install did not say why it failed.
+function Assert-Failure([string]$cause) {
+    $text = Get-Content $failure -Raw -ErrorAction SilentlyContinue
+    Assert ("$text".Contains($cause)) "the installer wrote '$text', not '$cause'"
 }
 
 # The uninstaller goes on in a copy of itself, so the wait is on what it removes.
@@ -481,9 +490,11 @@ Test-Check "A silent install of the same version keeps the Core running" {
 Test-Check "A silent install of the same version starts a stopped Core" {
     & $synnax service stop
     Assert ((Get-Core).State -eq "Stopped") "the command did not stop the service"
+    Set-Content $failure "A failure of an install before this one"
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
+    Assert (-not (Test-Path $failure)) "the installer left $failure"
 }
 
 Test-Check "A silent install puts back a Core that an update lost" {
@@ -505,6 +516,7 @@ Test-Check "A refused update exits with an error and keeps the Core running" {
     $process = (Get-Core).ProcessId
     $code = Install-Core $Old
     Assert ($code -ne 0) "an install of the older Core $oldVersion exited with 0"
+    Assert-Failure "Core $oldVersion is older than the installed Core $newVersion"
     $null = Wait-Core $newVersion
     Assert ((Get-Core).ProcessId -eq $process) "the installer restarted the service"
 }
@@ -673,6 +685,22 @@ Test-Check "A hold keeps the Core stopped until an administrator starts it" {
     $null = Wait-Core $newVersion
     $mode = (Get-Core).StartMode
     Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
+}
+
+Test-Check "New settings start a Core that is on hold" {
+    & $synnax service stop --hold
+    $set = Invoke-Core "service", "set", "port", "6000"
+    Assert ($set.Code -ne 0) "the Core took a port that browsers block"
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Disabled") "the refused change ended the hold"
+    $set = Invoke-Core "service", "set", "verbose", "on"
+    Assert ($set.Code -eq 0) "the change exited with $($set.Code)"
+    $null = Wait-Core $newVersion
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
+    $set = Invoke-Core "service", "set", "verbose", "off"
+    Assert ($set.Code -eq 0) "the change back exited with $($set.Code)"
+    $null = Wait-Core $newVersion
 }
 
 Test-Check "An undo puts the older Core back and starts it" {
@@ -929,6 +957,7 @@ Test-Check "An install that cannot replace the Core exits with an error" {
     $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
     try { $code = Install-Core $New } finally { $lock.Close() }
     Assert ($code -ne 0) "the installer kept the old file, but the exit code is 0"
+    Assert-Failure "$synnax is in use"
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
 }
 
@@ -990,6 +1019,7 @@ Test-Check "A fresh install that fails exits with an error" {
     New-Item -ItemType File $state | Out-Null
     $code = Install-Core $New
     Assert ($code -ne 0) "the install of the service failed, but the exit code is 0"
+    Assert-Failure "The Synnax service is not installed"
     Assert ($null -eq (Get-Core)) "the installer made the $name service"
 }
 
@@ -1088,6 +1118,7 @@ Test-Check "An updated Core starts by itself once its port is free" {
         $code = Install-Core $New
         Assert ((Receive-Job $taker) -eq "taken") "the other program has no port"
         Assert ($code -eq 2) "the installer exited with $code, not 2"
+        Assert-Failure "port $port is in use"
         Assert (-not (Test-Path "$data\UPDATE_FAILED")) "the data went back"
         Assert-Update "done" $stableVersion $newVersion $false
         Assert-Listed $newVersion

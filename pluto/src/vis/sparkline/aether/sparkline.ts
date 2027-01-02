@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import {
   type destructor,
   type dimensions,
   type location,
+  type MultiSeries,
   notation,
   type TimeStamp,
 } from "@synnaxlabs/x";
@@ -24,7 +25,6 @@ import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = z.object({
   /** The average of the channel, which the line draws. */
@@ -375,11 +375,11 @@ class Reader {
     extremes: ReturnType<telem.SeriesSource["value"]> | undefined,
   ): Point[] {
     const points: Point[] = [];
-    const means = average.data[1].series.at(0)?.data;
-    const stamps = average.time?.series.at(0)?.data;
+    const means = samplesOf(average.data[1]);
+    const stamps = samplesOf(average.time);
     if (means == null || stamps == null) return points;
-    const pairs = extremes?.data[1].series.at(0)?.data;
-    const pairStamps = extremes?.time?.series.at(0)?.data;
+    const pairs = samplesOf(extremes?.data[1]);
+    const pairStamps = samplesOf(extremes?.time);
     for (let i = 0, j = 0; i < means.length; i++) {
       const stamp = stamps[i];
       const mean = Number(means[i]);
@@ -400,6 +400,14 @@ class Reader {
     return points;
   }
 }
+
+// Returns every sample in time order. Points in two units come as two series.
+const samplesOf = (
+  m: MultiSeries | undefined,
+): ArrayLike<number | bigint> | undefined =>
+  m == null || m.series.length < 2
+    ? m?.series.at(0)?.data
+    : m.series.flatMap((s) => Array.from(s.data as ArrayLike<number | bigint>));
 
 const endOf = (end: TimeStamp): number => Number(end.valueOf());
 
@@ -542,18 +550,14 @@ export class Sparkline {
     };
   }
 
-  /** Draws the lines at opacity. */
+  /** Draws the lines at the opacity that the canvas has. */
   draw(
     canvas: draw2d.Canvas,
     { plot, behind, bleeds, base, line, others, bands, marks }: Layout,
-    opacity: number,
-    stale: boolean,
   ): void {
     const { styles, state } = this;
     if (styles == null || state == null) return;
-    canvas.globalAlpha = opacity;
     this.drawMarks(canvas, plot, marks, styles);
-    canvas.globalAlpha = stale ? opacity * staleness.OPACITY : opacity;
     const [left, width] = [box.left(plot), box.width(plot)];
     bands.forEach(({ top, bottom, fill, blend }) => {
       if (blend == null) canvas.fillStyle = fill;
@@ -616,7 +620,6 @@ export class Sparkline {
         canvas.fill();
       }
     }
-    canvas.globalAlpha = opacity;
   }
 
   private drawMarks(

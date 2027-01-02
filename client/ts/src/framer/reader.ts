@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,9 +25,11 @@ import {
   type ChannelRetriever,
   inProject,
   ReadAdapter,
+  type ReadUnitOptions,
   scopeAlignments,
 } from "@/framer/adapter";
-import { checkNoTime, Frame } from "@/framer/frame";
+import { Frame } from "@/framer/frame";
+import { unitSelectionZ } from "@/framer/types.gen";
 
 const READ_ENDPOINT = "/frame/read";
 const FRAME_ENCODING = { contentType: "application/vnd.synnax.frame" };
@@ -40,10 +42,11 @@ const reqZ = z.object({
   reduction: reductionZ.optional(),
   latest: z.number().optional(),
   earliest: z.number().optional(),
+  units: unitSelectionZ.optional(),
 });
 
 /** Options controlling how the Core resolves a read. */
-export interface ReadOptions extends channel.ProjectOptions {
+export interface ReadOptions extends channel.ProjectOptions, ReadUnitOptions {
   /** Reduces the samples of each channel. A read without one keeps every sample. */
   reduction?: Reduction;
   /** Reads only the newest count of samples of each channel. */
@@ -64,7 +67,7 @@ export interface ReadShape {
 }
 
 /** Options controlling how the Core resolves a CSV or TDMS read. */
-export interface ReadFileOptions extends channel.ProjectOptions {
+export interface ReadFileOptions extends channel.ProjectOptions, ReadUnitOptions {
   /** Keeps every factor-th sample of each channel. */
   reduction?: StrideReduction;
   /** Reads only the newest count of rows. */
@@ -109,9 +112,10 @@ export class Reader {
     const adapter = await ReadAdapter.open(
       inProject(this.retrieveChannels, opts.project),
       channels,
+      opts.unit,
     );
     const keys = Array.from(adapter.keys);
-    const stream = await this.download(keys, tr, FRAME_ENCODING, opts, {
+    const stream = await this.download(adapter, tr, FRAME_ENCODING, opts, {
       untimedKeys: untimed ? keys : undefined,
       contiguous,
     });
@@ -121,7 +125,7 @@ export class Reader {
       if (contiguous) scopeAlignments(part.series);
       frame.push(part);
     }
-    return adapter.adapt(frame);
+    return await adapter.adapt(frame);
   }
 
   /**
@@ -180,19 +184,16 @@ export class Reader {
     encoding: FileOptions["encoding"],
     opts: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    const lookups = channel.lookups(channels);
-    checkNoTime(lookups);
-    const payloads = await this.retrieveChannels(lookups, opts.project);
-    return await this.download(
-      [...new Set(payloads.map((c) => c.key))],
-      tr,
-      encoding,
-      opts,
+    const adapter = await ReadAdapter.open(
+      inProject(this.retrieveChannels, opts.project),
+      channels,
+      opts.unit,
     );
+    return await this.download(adapter, tr, encoding, opts);
   }
 
   private async download(
-    keys: channel.Key[],
+    adapter: ReadAdapter,
     tr: CrudeTimeRange | CrudeTimeRange[],
     encoding: FileOptions["encoding"],
     opts: ReadOptions,
@@ -201,12 +202,13 @@ export class Reader {
     return await this.file.download(
       READ_ENDPOINT,
       {
-        keys,
+        keys: Array.from(adapter.keys),
         ...shape,
         timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
         latest: opts.latest,
         earliest: opts.earliest,
+        units: adapter.takeUnits(),
       },
       reqZ,
       { encoding },

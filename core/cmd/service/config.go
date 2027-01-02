@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,11 +37,28 @@ import (
 
 // configKeysToExclude contains keys that should not be written to the config file.
 // These are either service-specific (not needed at runtime) or internal.
-var configKeysToExclude = set.New("auto-start", "delayed-start", flagEncrypt)
+var configKeysToExclude = set.New(
+	"auto-start", "delayed-start", "config", flagEncrypt, flagCopyData,
+)
 
 // flagEncrypt makes WriteConfig write the settings of a new Core that serves TLS to
 // programs on this computer. No key of the config file has that name.
 const flagEncrypt = "encrypt"
+
+// flagCopyData makes an install on macOS copy the data of a Core that a person starts
+// in a terminal into the folder of the service.
+const flagCopyData = "copy-data"
+
+// pathKeys contains the keys of paths that are relative to the working directory of the
+// Core.
+var pathKeys = []string{
+	cmdstart.FlagData,
+	cmdinst.FlagLogFilePath,
+	cert.FlagCertsDir,
+	cmdstart.FlagSecretsKeyFile,
+	cmdstart.FlagSecretsDir,
+	cmdstart.FlagLicenseFile,
+}
 
 // configKeysIfSet contains keys whose value the Core picks at each start when the
 // config file has no line for them: FIPS from the mode of the system, the disk reserve
@@ -132,21 +149,15 @@ func checkCAPair() error {
 	return factory.CheckCAPair()
 }
 
-// resolvePaths makes the data, log, certificate, secrets key, and secrets folder paths
-// in viper absolute against the working directory, because a service starts in another
-// directory. It leaves an empty path empty.
+// resolvePaths makes each path of pathKeys in viper absolute against the working
+// directory, because a service starts in another directory. It leaves an empty path
+// empty.
 func resolvePaths() error {
 	workDir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	for _, key := range []string{
-		cmdstart.FlagData,
-		cmdinst.FlagLogFilePath,
-		cert.FlagCertsDir,
-		cmdstart.FlagSecretsKeyFile,
-		cmdstart.FlagSecretsDir,
-	} {
+	for _, key := range pathKeys {
 		if p := viper.GetString(key); p != "" && !filepath.IsAbs(p) {
 			viper.Set(key, filepath.Join(workDir, p))
 		}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,14 @@
 
 import type { channel, framer, Synnax } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { errors, Size, sleep, TimeRange, TimeSpan } from "@synnaxlabs/x";
+import {
+  errors,
+  Size,
+  sleep,
+  TimeRange,
+  TimeSpan,
+  type TimeStamp,
+} from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
 import {
@@ -30,9 +37,22 @@ export const storedIn = ({ channels }: framer.DiskUsage): TimeRange | undefined 
   return stored.reduce((all, r) => TimeRange.merge(all, r));
 };
 
+const LIVE = TimeSpan.seconds(15);
+
+/** Whether the newest sample is new enough that more are likely to come. */
+export const isLive = (stored: TimeRange, now: TimeStamp): boolean =>
+  stored.end.span(now).lessThan(LIVE);
+
 /** Names a size that comes from a sum or a rate, so it can hold a part of a byte. */
 export const nameSize = (size: number): string =>
   new Size(Math.round(size)).toString("semantic");
+
+/**
+ * Puts the largest first. Sizes that read the same are equal, so that channels that
+ * record together do not trade places with each sample.
+ */
+export const compareSizes = (a: number, b: number): number =>
+  nameSize(a) === nameSize(b) ? 0 : b - a;
 
 /** A stretch of time whose data the bars measure apart from the rest. */
 export interface Piece extends View {
@@ -104,37 +124,60 @@ export interface Loaded<T> {
   last?: T;
   /** Whether value is the answer for the key now. */
   current: boolean;
-  /** Why the load for the key now failed. */
+  /** Why the newest load for the key now failed. After a refresh, value stays. */
   error?: Error;
   retry: () => void;
 }
 
 interface Answer<T> {
   key: string;
+  version?: string;
   /** When it came, in the milliseconds of performance.now. */
   at: number;
+  /** How many milliseconds the load took. */
+  took: number;
   value?: T;
   last?: T;
   error?: Error;
 }
 
-const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>> => {
+const answer = async <T>(
+  key: string,
+  version: string | undefined,
+  load: () => Promise<T>,
+): Promise<Answer<T>> => {
+  const start = performance.now();
+  const end = () => {
+    const at = performance.now();
+    return { key, version, at, took: at - start };
+  };
   try {
     const value = await load();
-    return { key, at: performance.now(), value, last: value };
+    return { ...end(), value, last: value };
   } catch (e) {
-    return { key, at: performance.now(), error: errors.fromUnknown(e) };
+    return { ...end(), error: errors.fromUnknown(e) };
   }
 };
+
+/** Adds to a failed answer what stays of the one before it. */
+const keep = <T>(failed: Answer<T>, prev?: Answer<T>): Answer<T> => {
+  const same = prev?.key === failed.key && prev.version === failed.version;
+  return { ...failed, value: same ? prev.value : undefined, last: prev?.last };
+};
+
+/** @returns how long to wait after an answer, from how long its load took. */
+export type Pause = (took: TimeSpan) => TimeSpan;
 
 export interface LoadOptions {
   /**
    * How long after each answer to load again. Absent for never. When it comes back, as
    * with a tab that shows again, an answer that is older loads at once.
    */
-  refresh?: TimeSpan;
+  refresh?: TimeSpan | Pause;
   /** Loads again when it changes. The answer stays current until the next one comes. */
   version?: string;
+  /** Loads again when it changes. As in a refresh, a failed load keeps the value. */
+  revision?: string;
 }
 
 /**
@@ -145,7 +188,7 @@ export interface LoadOptions {
 export const useLoaded = <T>(
   key: string | null,
   load: () => Promise<T>,
-  { refresh, version }: LoadOptions = {},
+  { refresh, version, revision }: LoadOptions = {},
 ): Loaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
@@ -157,14 +200,17 @@ export const useLoaded = <T>(
       }
       await sleep.sleep(SETTLE);
       if (signal.aborted) return;
-      const next = await answer(key, load);
+      const next = await answer(key, version, load);
       if (signal.aborted) return;
-      setState((prev) => (next.error == null ? next : { ...next, last: prev?.last }));
+      setState((prev) => (next.error == null ? next : keep(next, prev)));
     },
-    [key, attempt, version],
+    [key, attempt, version, revision],
   );
   const retry = () => setAttempt((n) => n + 1);
-  const delay = refresh?.milliseconds;
+  let delay: number | undefined;
+  if (refresh instanceof TimeSpan) delay = refresh.milliseconds;
+  else if (state != null)
+    delay = refresh?.(TimeSpan.milliseconds(state.took)).milliseconds;
   useEffect(() => {
     if (delay == null || state == null) return;
     const age = performance.now() - state.at;
@@ -176,7 +222,7 @@ export const useLoaded = <T>(
   return {
     value: state.value,
     last: state.last,
-    current: mine && state.error == null,
+    current: mine && (state.error == null || state.value !== undefined),
     error: mine ? state.error : undefined,
     retry,
   };

@@ -178,7 +178,7 @@ TEST_F(LogixWriteTest, WarnsAboutRefusals) {
     };
     ASSERT_EVENTUALLY_EQ(
         warning(),
-        missing.name +
+        "Channel " + missing.name +
             " (Missing): the controller has no tag or array element of this name."
     );
 }

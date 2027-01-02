@@ -9,10 +9,11 @@
 
 import { scale } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
+import { createDraft } from "@/scale/draft";
 
 const RESOURCE_NAME = "scale";
 const PLURAL_RESOURCE_NAME = "scales";
@@ -68,6 +69,32 @@ export const formSchema = scale.scaleZ.pick({
 });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
+
+export const createFormSchema = formSchema.extend({
+  key: scale.keyZ.optional(),
+  name: z.string().trim().min(1, "Name is required"),
+});
+
+export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
+
+/**
+ * A form that creates a scale when the caller saves it. The Core numbers a name that
+ * another scale has.
+ */
+export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
+  name: RESOURCE_NAME,
+  initialValues: createDraft("", "V", { lower: 0, upper: 10 }),
+  schema: createFormSchema,
+  update: async ({ client, value, reset }) => {
+    const values = value();
+    reset(
+      await client.scales.create(
+        { ...values, name: values.name.trim() },
+        { renameIfTaken: true },
+      ),
+    );
+  },
+});
 
 /** A form over the fields of a cached scale. */
 export const useForm = Flux.createDocumentForm<

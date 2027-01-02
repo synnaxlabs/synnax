@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,13 +9,15 @@
 
 import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
+import { deep, id, map, primitive, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
+import { readRows } from "@/table/readRows";
 import { Scope } from "@/table/scope";
+import { isWhole } from "@/table/window";
 
 const RESOURCE_NAME = "table";
 const PLURAL_RESOURCE_NAME = "tables";
@@ -61,6 +63,8 @@ export const useCurrent = Scope.bindHook(createSelector((t) => t));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
 export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
@@ -71,6 +75,114 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
+export interface CopyParams extends KeyParams {
+  selected: string[];
+}
+
+export interface CopyRead extends Pick<
+  table.ReadoutCellConfig,
+  "channel" | "precision" | "notation" | "units" | "enumeration"
+> {
+  key: string;
+  /** The cells that show the value. */
+  cells: string[];
+}
+
+export interface CopySources {
+  /** The cells that are always on the page, which draw their values. */
+  drawn: string[];
+  /** The values of the cells that can be off the page. */
+  reads: CopyRead[];
+}
+
+const copySourcesIn = (
+  { rows }: table.Table,
+  { selected }: Omit<CopyParams, "key">,
+): CopySources => {
+  if (selected.length === 0) return { drawn: [], reads: [] };
+  const keys = new Set(selected);
+  const isAllDrawn = isWhole(rows);
+  const drawn: string[] = [];
+  const reads = new Map<string, CopyRead>();
+  for (const { cells } of rows)
+    for (const { key: cell, config } of cells) {
+      if (!keys.has(cell) || Cell.textOf(config) != null) continue;
+      if (isAllDrawn || config.variant !== "readout" || Cell.staysMounted(config)) {
+        drawn.push(cell);
+        continue;
+      }
+      const { channel, precision, notation, enumeration } = config;
+      // The name of a value goes by the number that was recorded.
+      const units = enumeration == null ? config.units : "";
+      const key = [channel, precision, notation, enumeration, units].join(" ");
+      const read = reads.get(key);
+      if (read != null) read.cells.push(cell);
+      else
+        reads.set(key, {
+          key,
+          channel,
+          precision,
+          notation,
+          units,
+          enumeration,
+          cells: [cell],
+        });
+    }
+  return { drawn, reads: [...reads.values()] };
+};
+
+/** @returns where a copy gets the values that the configs of its cells do not hold. */
+export const useCopySources = Scope.bindHook(
+  createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
+);
+
+// The columns of the cells of a row that stay on the page.
+const keptOf = readRows(({ cells }) =>
+  cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [x] : [])),
+);
+
+const keptIn = (t: table.Table): xy.XY[] =>
+  keptOf(t).flatMap((columns, y) => columns.map((x) => ({ x, y })));
+
+/** @returns the places of the cells that stay on the page out of view. */
+export const useKept = Scope.bindHook(
+  createSelector<xy.XY[], KeyParams>(keptIn, deep.equal),
+);
+
+/** Readouts that lose their data the same way. */
+export interface ReadoutGroup extends Pick<
+  table.ReadoutCellConfig,
+  "channel" | "stalenessTimeout" | "enumeration"
+> {
+  key: string;
+  cells: string[];
+}
+
+const rowGroupsOf = readRows(({ cells }) => {
+  const groups = new Map<string, ReadoutGroup>();
+  for (const { key: cell, config } of cells) {
+    if (config.variant !== "readout" || primitive.isZero(config.channel)) continue;
+    const { channel, stalenessTimeout, enumeration } = config;
+    const key = [channel, stalenessTimeout, enumeration].join(" ");
+    const group = groups.get(key);
+    if (group != null) group.cells.push(cell);
+    else
+      groups.set(key, { key, channel, stalenessTimeout, enumeration, cells: [cell] });
+  }
+  return [...groups.values()];
+});
+
+const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
+  [...Map.groupBy(rowGroupsOf(t).flat(), ({ key }) => key).values()].map((parts) => ({
+    ...parts[0],
+    cells: parts.flatMap(({ cells }) => cells),
+  }));
+
+/** @returns the readouts of the table that have a channel, in groups. */
+export const useReadoutGroups = Scope.bindHook(
+  createSelector<ReadoutGroup[], KeyParams>(readoutGroupsIn, deep.equal),
+);
+
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
 );
@@ -78,20 +190,6 @@ export const useGridlines = Scope.bindHook(
 export interface CellParams extends KeyParams {
   cellKey: string;
 }
-
-export interface RowCellParams extends CellParams {
-  /** The key of the row that holds the cell. */
-  row: string;
-}
-
-const rowOf = (rows: table.Row[], cellKey: string): table.Row | undefined =>
-  rows.find((r) => r.cells.some((c) => c.key === cellKey));
-
-const cellIn = (
-  rows: table.Row[],
-  { row, cellKey }: Pick<RowCellParams, "row" | "cellKey">,
-): table.Cell | undefined =>
-  rows.find((r) => r.key === row)?.cells.find((c) => c.key === cellKey);
 
 export interface RowParams extends KeyParams {
   /** The key of the row. */
@@ -108,31 +206,7 @@ export const useRowCells = Scope.bindHook(
   ),
 );
 
-const useRowOf = Scope.bindHook(
-  createSelector<string | undefined, CellParams>(
-    ({ rows }, { cellKey }) => rowOf(rows, cellKey)?.key,
-  ),
-);
-
-const useDocumentCellForm = Flux.createDocumentForm<
-  table.Key,
-  table.Table,
-  typeof Cell.configZ,
-  RowCellParams
->({
-  name: "table cell",
-  schema: Cell.configZ,
-  domain: (client) => client.tables,
-  useEnsure,
-  toValues: ({ rows }, query) => cellIn(rows, query)?.config,
-  pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
-});
-
-const useCellFormBase = (query: CellParams) =>
-  useDocumentCellForm({ query: { ...query, row: useRowOf(query) ?? "" } });
-
-/** A form over one cell's config in the cached table. */
-export const useCellForm = Scope.bindHook(useCellFormBase);
+const NO_CONFIGS = new Map<string, Cell.Config>();
 
 export interface CellsParams extends KeyParams {
   cellKeys: string[];
@@ -143,6 +217,7 @@ export interface CellsParams extends KeyParams {
 // that need positional iteration should iterate cellKeys and look up via the map.
 export const useCells = Scope.bindHook(
   createSelector<Map<string, Cell.Config>, CellsParams>(({ rows }, { cellKeys }) => {
+    if (cellKeys.length === 0) return NO_CONFIGS;
     const configs = new Map<string, Cell.Config>();
     for (const row of rows) for (const c of row.cells) configs.set(c.key, c.config);
     const result = new Map<string, Cell.Config>();
@@ -247,23 +322,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
     return data;
   },
 });
-
-export const {
-  useDispatch,
-  useUndo: useUndoBase,
-  useRedo: useRedoBase,
-  useSingleDispatch: useSingleDispatchBase,
-} = Flux.createDispatch<table.Key, table.Table, table.Action>({
-  domain: (client) => client.tables,
-  tooLarge: {
-    message: "Too many cells to change at once",
-    description: "Add or change fewer rows or columns at once.",
-  },
-});
-
-export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
-export const useUndo = Scope.bindHook(useUndoBase);
-export const useRedo = Scope.bindHook(useRedoBase);
 
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });

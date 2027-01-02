@@ -67,6 +67,7 @@ class _Request(BaseModel):
     chunk_size: int | None = None
     reduction: Reduction | None = None
     contiguous: bool | None = None
+    units: channel.UnitSelection | None = None
 
 
 class _Response(BaseModel):
@@ -75,6 +76,8 @@ class _Response(BaseModel):
     ack: bool
     error: ExceptionPayload | None
     frame: FramePayload
+    # The unit of each channel, in the ack of an open.
+    units: channel.UnitSelection | None = None
 
 
 class _WSIteratorCodec(WSCodec):
@@ -115,12 +118,13 @@ def _open_request(
         chunk_size=chunk_size,
         reduction=reduction,
         contiguous=True,
+        units=adapter.take_units(),
     )
 
 
-def _adapt(adapter: ReadFrameAdapter, res: _Response) -> Frame:
+def _frame_of(res: _Response) -> Frame:
     scope_alignments(res.frame.series)
-    return adapter.adapt(Frame(channels=res.frame.keys, series=res.frame.series))
+    return Frame(channels=res.frame.keys, series=res.frame.series)
 
 
 class Iterator:
@@ -289,8 +293,9 @@ class Iterator:
         while True:
             r = self._stream.receive()
             if r.variant == _ResponseVariant.ACK:
+                self._adapter.fix_units(r.units)
                 return r.ack
-            self.value.append(_adapt(self._adapter, r))
+            self.value.append(self._adapter.adapt(_frame_of(r)))
 
 
 class AsyncIterator:
@@ -489,8 +494,12 @@ class AsyncIterator:
                 while True:
                     r = await self._stream.receive()
                     if r.variant == _ResponseVariant.ACK:
+                        self._adapter.fix_units(r.units)
                         break
-                    self.value.append(_adapt(self._adapter, r))
+                    fr = _frame_of(r)
+                    if not self._adapter.knows_units(fr):
+                        await asyncio.to_thread(self._adapter.learn_units, fr)
+                    self.value.append(self._adapter.adapt(fr))
             self._busy = False
             return r.ack
         except Exception as e:

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,20 +12,23 @@ import {
   type enumeration,
   type Synnax as Client,
   table,
+  type text as clientText,
 } from "@synnaxlabs/client";
-import type { Component } from "@synnaxlabs/lyra/component";
 import { Status } from "@synnaxlabs/lyra/status";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type bounds, text, unique } from "@synnaxlabs/x";
+import { type bounds, unique } from "@synnaxlabs/x";
 
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Merge } from "@/table/merge";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useRead } from "@/table/queries";
+import { Text } from "@/text";
+import { text } from "@/text/aether";
 import { Options } from "@/vis/options";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 // The numbers that a readout leaves room for, as its next value can be wider than the
 // one it shows. A column cannot grow, so it is wider than what a schematic starts from.
@@ -36,28 +39,34 @@ const BUTTON_ROOM = 15;
 const UNITS_GAP = 1;
 // The decimals of a readout that sets none.
 const DEFAULT_PRECISION = 2;
-const UNITS_WEIGHT = 400;
 // The room for a sparkline beside its number, in px.
 const SPARKLINE_ROOM = 120;
 
-interface FontOptions {
-  level: text.Level | Component.Size;
-  weight?: text.Weight;
+interface FontOptions
+  extends Pick<text.Look, "size">, Partial<Pick<text.Look, "weight">> {
   /** Gives every digit the same width, as a readout draws them. */
   tabular?: boolean;
 }
 
 type Measure = (value: string, options: FontOptions) => number;
 
+/** Reads the size and the weight that a text draws. */
+type ReadText = (ref: clientText.Ref) => Pick<text.Look, "size" | "weight">;
+
+const useReadText = (): ReadText => {
+  const read = Text.useRead();
+  return (ref) => read(ref) ?? text.UNLOADED;
+};
+
 // measureWith returns a function that measures text in the page. A canvas has no
 // tabular digits here, because only the drawing worker loads their face.
 const measureWith = (t: theme.ThemeSpec, probe: HTMLElement): Measure => {
   const widths = new Map<string, number>();
-  return (value, { level, weight = 400, tabular = false }) => {
-    const id = `${level} ${weight} ${tabular} ${value}`;
+  return (value, { size, weight = 400, tabular = false }) => {
+    const id = `${size} ${weight} ${tabular} ${value}`;
     const known = widths.get(id);
     if (known != null) return known;
-    probe.style.font = theme.fontString(t, { level });
+    probe.style.font = theme.fontString(t, { size });
     probe.style.fontWeight = `${weight}`;
     probe.style.fontVariantNumeric = tabular ? "tabular-nums" : "normal";
     probe.textContent = value;
@@ -79,9 +88,13 @@ const withMeasure = <R>(t: theme.ThemeSpec, fn: (measure: Measure) => R): R => {
 };
 
 const textWidth = (
-  { value, level, weight }: Cell.ConfigOf<"text">,
-  { theme: { sizes }, measure }: Pick<Context, "theme" | "measure">,
-): number => measure(value, { level, weight }) + TEXT_ROOM * sizes.base;
+  { value, textStyle }: Cell.ConfigOf<"text">,
+  {
+    theme: { sizes },
+    measure,
+    readText,
+  }: Pick<Context, "theme" | "measure" | "readText">,
+): number => measure(value, readText(textStyle)) + TEXT_ROOM * sizes.base;
 
 /** What readouts show that their configs only point at. */
 interface References {
@@ -114,6 +127,7 @@ const load = async (
 interface Context extends References {
   theme: theme.ThemeSpec;
   measure: Measure;
+  readText: ReadText;
   /** The current width of the column. */
   size: number;
 }
@@ -121,39 +135,37 @@ interface Context extends References {
 const readoutWidth = (
   config: Cell.ConfigOf<"readout">,
   {
-    theme: { sizes, typography },
+    theme: { sizes },
     measure,
+    readText,
     entries,
     textChannels,
     size: current,
   }: Context,
 ): number => {
-  const { level, notation, units, sparkline } = config;
+  const { textStyle, notation, units, sparkline } = config;
   const { precision = DEFAULT_PRECISION } = config;
-  const { size, weight } = typography[level];
-  const digits = { level, tabular: true };
+  const { size, weight } = readText(textStyle);
+  const digits = { size, weight, tabular: true };
   // A readout that names its states leaves room for the longest name.
   const names = entries.get(config.enumeration ?? "") ?? [];
   if (names.length > 0) {
-    const widths = names.map((e) =>
-      measure(Options.optionName(e), { ...digits, weight }),
-    );
+    const widths = names.map((e) => measure(Options.optionName(e), digits));
     return Math.max(...widths) + TEXT_ROOM * sizes.base;
   }
   // The next text can have any length, so the column never gets narrower.
   if (textChannels.has(config.channel)) return current;
   // A readout keeps this room on both sides for the sign. It drops decimals to do so.
-  const edge = value.groupEdge({
+  const edge = readout.groupEdge({
     base: sizes.base,
-    fontHeight: size * sizes.base,
+    fontHeight: size,
     signWidth: measure("-", digits),
   });
-  const widest = value.widestOf(precision, notation, WIDE_RANGE);
+  const widest = readout.widestOf(precision, notation, WIDE_RANGE);
   const number = measure(widest, digits) + 2 * edge;
   if (sparkline.visible) return number + (sparkline.overlaid ? 0 : SPARKLINE_ROOM);
   if (units === "") return number;
-  const options = { level: text.downLevel(level), weight: UNITS_WEIGHT };
-  return number + UNITS_GAP * sizes.base + measure(units, options);
+  return number + UNITS_GAP * sizes.base + measure(units, readout.unitsLook(size));
 };
 
 // contentWidth returns the width in px that shows all of a cell, or undefined for an
@@ -167,10 +179,10 @@ const contentWidth = (
   const { base } = context.theme.sizes;
   if (config.variant === "text")
     return config.value === "" ? undefined : textWidth(config, context);
-  const { minWidth } = Cell.REGISTRY[config.variant];
+  const minWidth = Cell.minWidthOf(config);
   if (config.variant !== "button") return minWidth;
-  const label = measure(config.label, { level: "small" });
-  return Math.max(minWidth ?? 0, label + BUTTON_ROOM * base);
+  const label = measure(config.label, { size: theme.fontSize(context.theme, "small") });
+  return Math.max(minWidth, label + BUTTON_ROOM * base);
 };
 
 // cellsIn leaves out a cell that is merged over several columns, as no one of them has
@@ -197,6 +209,7 @@ export const useFit = (): ((columns: string[]) => void) => {
   const dispatch = useSingleDispatch();
   const client = Synnax.use();
   const t = Theming.use();
+  const readText = useReadText();
   const handleError = Status.useErrorHandler();
 
   const fit = async (keys: string[]): Promise<void> => {
@@ -209,7 +222,7 @@ export const useFit = (): ((columns: string[]) => void) => {
     const actions = withMeasure(t, (measure) =>
       current.columns.flatMap(({ key, size }) => {
         if (!keys.includes(key)) return [];
-        const context = { ...references, theme: t, measure, size };
+        const context = { ...references, theme: t, measure, readText, size };
         const widths = cellsIn(current, [key])
           .map((config) => contentWidth(config, context))
           .filter((width) => width != null);
@@ -227,6 +240,9 @@ export const useFit = (): ((columns: string[]) => void) => {
 /** @returns a function that measures the width in px that a column needs for text. */
 export const useTextWidth = (): ((config: Cell.ConfigOf<"text">) => number) => {
   const t = Theming.use();
+  const readText = useReadText();
   return (config) =>
-    withMeasure(t, (measure) => Math.ceil(textWidth(config, { theme: t, measure })));
+    withMeasure(t, (measure) =>
+      Math.ceil(textWidth(config, { theme: t, measure, readText })),
+    );
 };

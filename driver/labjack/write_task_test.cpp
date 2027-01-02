@@ -59,7 +59,8 @@ protected:
     synnax::channel::Channel cmd_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
     synnax::channel::Channel state_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_2"),
@@ -125,8 +126,8 @@ protected:
     }
 };
 
-/// @brief it should give each output its command channel, the name of the channel, a
-/// float64 data type, and its state channel.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, a float64 data type, and its state channel.
 TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels();
@@ -136,6 +137,8 @@ TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     });
     ASSERT_NE(it, outs.end());
     EXPECT_EQ(it->name, cmd_ch.name);
+    EXPECT_EQ(it->unit.text, "psi");
+    EXPECT_EQ(it->unit.key, cmd_ch.unit_key);
     EXPECT_EQ(it->data_type, x::telem::FLOAT64_T);
     ASSERT_TRUE(it->state.has_value());
     EXPECT_EQ(it->state.value().key, state_ch.key);
@@ -676,6 +679,31 @@ TEST(WriteTaskConfigTest, testAcceptsADisabledEntryOnASharedChannel) {
         ASSERT_NIL(p.error());
         EXPECT_EQ(cfg.outputs.size(), 1);
     }
+}
+
+/// @brief it should refuse an enabled output whose port is a register that changes the
+/// device, and accept it when the output is disabled.
+TEST(WriteTaskConfigTest, testRefusesARegisterThatChangesTheDevice) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto shared = create_virtual_channel(*client);
+    auto j = outputs_on_one_channel(*client, "cmd_channel", shared);
+    j["channels"][0]["cmd_channel"] = create_virtual_channel(*client).key;
+    j["channels"][1]["port"] = "power_led";
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1.port");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "POWER_LED changes the device itself. Select an output port."
+    );
+
+    j["channels"][1]["disabled"] = true;
+    auto disabled = x::json::Parser(j);
+    const WriteTaskConfig disabled_cfg(client, disabled);
+    ASSERT_NIL(disabled.error());
 }
 
 /// @brief it should refuse an output whose scale does not exist, and name its channel.

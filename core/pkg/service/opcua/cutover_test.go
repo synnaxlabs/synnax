@@ -208,6 +208,56 @@ var _ = Describe("Cutover", func() {
 		Expect(c.Base().Name).To(Equal("Pump PLC server certificate"))
 	})
 
+	DescribeTable("Should pin the whole leaf of a text with other content", func(
+		ctx SpecContext,
+		text func(leaf string) string,
+	) {
+		pem, _ := certtestutil.NewPair()
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": text(pem),
+		})
+		pinned, ok := secured(s).ServerTrust.Variant.(server.PinnedTrust)
+		Expect(ok).To(BeTrue())
+		var c certificate.Certificate
+		Expect(e.certs.NewRetrieve().
+			Where(certificate.MatchKeys(pinned.Certificate)).
+			Entry(&c).
+			Exec(ctx, e.db)).To(Succeed())
+		stored, ok := c.Variant.(certificate.StoredCertificate)
+		Expect(ok).To(BeTrue())
+		Expect(stored.Pem).To(Equal(pem))
+	},
+		Entry("a cut certificate after it", func(leaf string) string {
+			return leaf + leaf[:100]
+		}),
+		Entry("a byte order mark after a comment", func(leaf string) string {
+			return "# Pump PLC\n\ufeff" + leaf
+		}),
+		Entry("a byte order mark after a comment and a cut certificate after it",
+			func(leaf string) string {
+				return "# Pump PLC\n\ufeff" + leaf + "\ufeff" + leaf[:100]
+			},
+		),
+	)
+
+	It("Should trust the first certificate when the stored leaf is cut", func(
+		ctx SpecContext,
+	) {
+		leaf, _ := certtestutil.NewPair()
+		ca, _ := certtestutil.NewPair()
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": leaf[:100] + "\n" + ca,
+		})
+		Expect(secured(s).ServerTrust.Variant).To(Equal(server.FirstUseTrust{}))
+		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+	})
+
 	It("Should trust the first certificate when the stored one does not parse", func(
 		ctx SpecContext,
 	) {

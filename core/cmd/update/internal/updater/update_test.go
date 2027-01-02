@@ -308,6 +308,19 @@ var _ = Describe("Update", func() {
 		Expect(h.update()).To(Equal(failed(installation.UpdateStepInstall, err)))
 	})
 
+	It("Should put the old Core back when the new binary is gone",
+		func(ctx SpecContext) {
+			// A virus scanner can remove it.
+			h.cfg.Stop = func() error {
+				return errors.Combine(h.stop(), os.Remove(h.cfg.Installation.New()))
+			}
+			err := from(ctx, false)
+			Expect(err).To(MatchError(os.ErrNotExist))
+			expectOld()
+			Expect(h.calls).To(Equal([]string{"stop 0.60.0", "start 0.60.0"}))
+			Expect(h.update()).To(Equal(failed(installation.UpdateStepInstall, err)))
+		})
+
 	It("Should update the Core when it cannot show the steps", func(ctx SpecContext) {
 		// No system can make a folder with a name this long.
 		h.cfg.StateDir += strings.Repeat("e", 300)
@@ -317,6 +330,16 @@ var _ = Describe("Update", func() {
 			HavePrefix("failed to show the update in the management tool: "),
 		))
 		Expect(h.installed()).To(Equal("0.61.0"))
+	})
+
+	It("Should keep no binary when it cannot show the wait", func(ctx SpecContext) {
+		// As above, no system can make this folder.
+		h.cfg.StateDir += strings.Repeat("e", 300)
+		Expect(from(ctx, true)).To(MatchError(
+			HavePrefix("failed to show the update in the management tool: "),
+		))
+		expectOld()
+		Expect(h.calls).To(BeEmpty())
 	})
 
 	Describe("A signed file", func() {

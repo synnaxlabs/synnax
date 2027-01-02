@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -95,6 +97,29 @@ var _ = Describe("Service", func() {
 			).Exec(ctx, tx)).To(Succeed())
 			Expect(res).To(ConsistOf(HaveField("Key", first.Key)))
 		})
+	})
+
+	Describe("RetrieveMake", func() {
+		It("Should retrieve the devices of a make in any case", func(ctx SpecContext) {
+			upper := newDevice("upper", rackSvc.EmbeddedKey)
+			upper.Make = "NI"
+			store(ctx, upper)
+			lower := newDevice("lower", rackSvc.EmbeddedKey)
+			lower.Make = "ni"
+			store(ctx, lower)
+			store(ctx, newDevice("other", rackSvc.EmbeddedKey))
+			Expect(svc.RetrieveMake(ctx, tx, "ni")).To(ConsistOf(
+				HaveField("Key", upper.Key),
+				HaveField("Key", lower.Key),
+			))
+		})
+
+		It("Should return no devices when no device has the make",
+			func(ctx SpecContext) {
+				store(ctx, newDevice("other", rackSvc.EmbeddedKey))
+				Expect(svc.RetrieveMake(ctx, tx, "NI")).To(BeEmpty())
+			},
+		)
 	})
 
 	Describe("Delete", func() {
@@ -175,6 +200,58 @@ var _ = Describe("Service", func() {
 		It("Should do nothing for a key that names no device", func(ctx SpecContext) {
 			Expect(svc.Delete(ctx, tx, "missing")).To(Succeed())
 		})
+	})
+
+	Describe("Move", func() {
+		It("Should move and delete each device, then report the renames",
+			func(ctx SpecContext) {
+				first := store(ctx, newDevice("first", rackSvc.EmbeddedKey))
+				second := store(ctx, newDevice("second", rackSvc.EmbeddedKey))
+				var moved []device.Key
+				Expect(svc.Move(
+					ctx, tx, alamos.Instrumentation{}, stat,
+					[]device.Device{first, second},
+					func(d device.Device, renames *device.Renames) error {
+						Expect(exists(ctx, d.Key)).To(BeTrue())
+						moved = append(moved, d.Key)
+						renames.Add(d.ResourceID(), d.Name, d.Name+" (1)")
+						return nil
+					},
+				)).To(Succeed())
+				Expect(moved).To(Equal([]device.Key{first.Key, second.Key}))
+				Expect(exists(ctx, first.Key)).To(BeFalse())
+				Expect(exists(ctx, second.Key)).To(BeFalse())
+				var sent []status.Status[any]
+				Expect(stat.NewRetrieve[any]().Entries(&sent).Exec(ctx, tx)).
+					To(Succeed())
+				Expect(sent).To(ContainElement(SatisfyAll(
+					HaveField("Message", "Renamed records with taken names"),
+					HaveField("Description", HaveSuffix(
+						"\n- device `first` is now `first (1)`"+
+							"\n- device `second` is now `second (1)`",
+					)),
+				)))
+			},
+		)
+
+		It("Should stop at the first failed move and keep that device",
+			func(ctx SpecContext) {
+				first := store(ctx, newDevice("first", rackSvc.EmbeddedKey))
+				second := store(ctx, newDevice("second", rackSvc.EmbeddedKey))
+				var moved []device.Key
+				Expect(svc.Move(
+					ctx, tx, alamos.Instrumentation{}, stat,
+					[]device.Device{first, second},
+					func(d device.Device, _ *device.Renames) error {
+						moved = append(moved, d.Key)
+						return errors.New("move failed")
+					},
+				)).To(MatchError("move failed"))
+				Expect(moved).To(Equal([]device.Key{first.Key}))
+				Expect(exists(ctx, first.Key)).To(BeTrue())
+				Expect(exists(ctx, second.Key)).To(BeTrue())
+			},
+		)
 	})
 
 	It("Should refuse to open the device table twice", func(ctx SpecContext) {

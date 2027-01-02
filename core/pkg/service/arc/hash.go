@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -70,11 +71,30 @@ func Hash(a Base) (string, error) {
 
 // HashProgram returns the xxhash64 of a compiled program as 16 lowercase hex
 // characters. The program holds the code of every module the Arc imports, so an
-// edit to a module at any depth moves the hash of each importer.
+// edit to a module at any depth moves the hash of each importer. A unit moves the hash
+// only when it changes what the program does.
 func HashProgram(p arc.Program) (string, error) {
+	p.IR = p.WithRuntimeUnits()
 	b, err := json.Marshal(p, json.Deterministic(true))
 	if err != nil {
 		return "", errors.Wrap(err, "failed to hash program")
+	}
+	return fmt.Sprintf("%016x", xxhash.Sum64(b)), nil
+}
+
+// hashUnits returns the hash of a program with the hash program that takes later
+// channels in a unit other than their first one. A first unit changes no number, so it
+// changes no hash.
+func hashUnits(program string, later []channel.UnitUse) (string, error) {
+	if len(later) == 0 {
+		return program, nil
+	}
+	b, err := json.Marshal(struct {
+		Program string            `json:"program"`
+		Units   []channel.UnitUse `json:"units"`
+	}{Program: program, Units: later}, json.Deterministic(true))
+	if err != nil {
+		return "", errors.Wrap(err, "failed to hash the units of a program")
 	}
 	return fmt.Sprintf("%016x", xxhash.Sum64(b)), nil
 }

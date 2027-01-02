@@ -37,6 +37,24 @@ var _ = Describe("AST Utilities", func() {
 		}
 	}
 
+	DescribeTable("GetMultiplicative",
+		func(code, expected string) {
+			product := parser.GetMultiplicative(parseExpr(code))
+			if expected == "" {
+				Expect(product).To(BeNil())
+				return
+			}
+			Expect(product.GetText()).To(Equal(expected))
+		},
+		Entry("Should return a product", "x * 2", "x*2"),
+		Entry("Should return a quotient", "x / 2", "x/2"),
+		Entry("Should remove parentheses and minus signs", "-(x * 2)", "x*2"),
+		Entry("Should return the outer product", "(x * 2) * 3", "(x*2)*3"),
+		Entry("Should return nil for a name", "x", ""),
+		Entry("Should return nil for a sum of products", "x * 2 + y * 2", ""),
+		Entry("Should return nil for a product in a call", "f(x * 2)", ""),
+	)
+
 	Describe("SoleOperand", func() {
 		DescribeTable("Should remove parentheses and minus signs",
 			func(code, name string, expected bool) {
@@ -595,7 +613,8 @@ var _ = Describe("AST Utilities", func() {
 		DescribeTable(
 			"Should return the source of the body before a qualified name in a body",
 			func(body, before string) {
-				statements := MustSucceed(parser.ParseBody(body)).AllStatement()
+				statements := MustSucceed(parser.ParseBody(body, freeLines)).
+					AllStatement()
 				expr := statements[len(statements)-1].Expression()
 				primaries := parser.CollectNamedPrimaries(expr, nil)
 				last := primaries[len(primaries)-1]

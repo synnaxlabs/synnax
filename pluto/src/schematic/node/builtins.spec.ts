@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -199,12 +199,12 @@ describe("Schematic.Node.insideOf", () => {
     [
       "an instrument bubble",
       { variant: "symbol", spec: { type: "builtin", name: "instrument_bubble" } },
-      { starts: true, holds: true },
+      { starts: true, holds: ["label"] },
     ],
     [
       "a valve",
       { variant: "symbol", spec: { type: "builtin", name: "gate_valve" } },
-      { starts: false, holds: false },
+      { starts: false, holds: [] },
     ],
     [
       "a custom symbol",
@@ -212,10 +212,10 @@ describe("Schematic.Node.insideOf", () => {
         variant: "symbol",
         spec: { type: "custom", key: "00000000-0000-0000-0000-000000000000" },
       },
-      { starts: false, holds: false },
+      { starts: false, holds: [] },
     ],
-    ["a tank", { variant: "tank" }, { starts: false, holds: true }],
-    ["a box", { variant: "box" }, { starts: false, holds: true }],
+    ["a tank", { variant: "tank" }, { starts: false, holds: ["label", "readout"] }],
+    ["a box", { variant: "box" }, { starts: false, holds: ["label"] }],
   ] as const)("should place the label of %s", (_, input, inside) => {
     expect(Node.insideOf(Node.createConfig(input))).toEqual(inside);
   });
@@ -1028,7 +1028,7 @@ describe("Schematic.Node.BUILTINS", () => {
     describe("ISO set", () => {
       const ISO_BODY = ".pluto-iso__body";
 
-      // Gray l11 of the light theme, which the strokes of a symbol with no color take.
+      // Gray l10 of the light theme, which the strokes of a symbol with no color take.
       let ink: color.Color;
       const FILLS: [string, number, string][] = [
         ["iso_valve", 1, ISO_BODY],
@@ -1043,7 +1043,7 @@ describe("Schematic.Node.BUILTINS", () => {
 
       beforeAll(() => {
         const { result } = renderHook(() => Theming.use(), { wrapper });
-        ink = Custom.grayOf("key", result.current);
+        ink = Custom.grayOf("text", result.current);
       });
 
       it.each(FILLS)(
@@ -1060,7 +1060,7 @@ describe("Schematic.Node.BUILTINS", () => {
       );
 
       it.each(FILLS)(
-        "should fill %s at %d in the theme's ink with no node color",
+        "should fill %s at %d in the color of its strokes with no node color",
         async (name, value, part) => {
           const selectors = [part];
           await expectPaints(name, value, [

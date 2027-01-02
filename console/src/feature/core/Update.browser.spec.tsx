@@ -83,7 +83,7 @@ describe("Core.Service update", () => {
       latest,
     });
     await renderService();
-    expect(await screen.findByText("v0.0.1")).toBeTruthy();
+    expect(await screen.findByText("dev")).toBeTruthy();
     await act(async () => {});
     expect(service.latest).not.toHaveBeenCalled();
   });

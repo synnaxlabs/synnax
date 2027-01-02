@@ -89,6 +89,14 @@ describe("Select.Single", () => {
     expect(c.getByText("Test Item")).toBeTruthy();
   });
 
+  it("should name its dialog and its list after the trigger", () => {
+    const { SelectSingle } = createSelectSingle();
+    const c = render(<SelectSingle initialVisible />);
+    const name = "Options for Test Item";
+    expect(c.getByRole("dialog", { name })).toBeTruthy();
+    expect(c.getByRole("listbox", { name })).toBeTruthy();
+  });
+
   it("should select the first entry when autoSelectOnNone is set", () => {
     const { SelectSingle, onChange } = createSelectSingle();
     render(<SelectSingle autoSelectOnNone virtual={false} />);
@@ -936,6 +944,19 @@ describe("Select.Single", () => {
       expect(dropHighlight(source)).toBe("light");
       expect(dropHighlight(target)).toBe("none");
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).not.toHaveBeenCalled();
+    });
+
+    // A right click must reach a read-only trigger, so a drag reaches it too.
+    it("should refuse every drag while a select is read-only", async () => {
+      const { source, target, mixed, onSingleChange, onMultipleChange } =
+        await renderPair({ preview: true }, { preview: true, value: ["1"] });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      for (const select of [source, target]) {
+        expect(dropHighlight(select)).toBe("none");
+        fireEvent.drop(select, { dataTransfer: new DataTransfer() });
+      }
+      expect(onSingleChange).not.toHaveBeenCalled();
       expect(onMultipleChange).not.toHaveBeenCalled();
     });
 

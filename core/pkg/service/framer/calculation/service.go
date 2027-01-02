@@ -13,6 +13,7 @@ package calculation
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -539,6 +540,7 @@ func (s *Service) load(
 			Keys:      keys,
 			Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: before},
 			ChunkSize: chunkSize,
+			Units:     framer.UnitSelection{Stored: true},
 		})
 	})
 	if errors.Is(err, query.ErrUnsupported) {
@@ -555,12 +557,21 @@ func (s *Service) openCalculator(
 	if err != nil {
 		return nil, err
 	}
+	unitReader, err := s.cfg.Framer.NewUnitReader(
+		ctx,
+		framer.UnitSelection{Keys: mod.Dependencies.Units},
+		mod.Dependencies.Reads.Slice(),
+	)
+	if err != nil {
+		return nil, err
+	}
 	calc, err := calculator.Open(
 		ctx,
 		calculator.Config{
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
 			Load:     s.load,
+			Units:    unitReader,
 		},
 	)
 	if err != nil {
@@ -581,12 +592,17 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 	)
 }
 
-// sameModule reports whether a and b run the same calculation on channels of the same
-// types and clocks. The names of the channels can differ.
+// sameModule reports whether a and b run the same calculation, with the same code, on
+// channels of the same types and clocks, each in the same unit. The names of the
+// channels can differ. The first unit of a channel says what its numbers already were,
+// so it changes nothing.
 func sameModule(a, b compiler.Module) bool {
+	output := a.Channel.Key()
 	return a.Channel.Equals(b.Channel, "Name") &&
+		a.Dependencies.Units[output] == b.Dependencies.Units[output] &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
+		a.SameCode(b) &&
 		// A primary with no stamps of its own is not in the Primary of the module.
 		reflect.DeepEqual(a.Calculation.Primary, b.Calculation.Primary) &&
 		slices.EqualFunc(
@@ -596,6 +612,7 @@ func sameModule(a, b compiler.Module) bool {
 		) &&
 		a.Clock == b.Clock &&
 		a.Primary == b.Primary &&
+		maps.Equal(a.Dependencies.LaterUnits, b.Dependencies.LaterUnits) &&
 		digests(a).Equal(digests(b))
 }
 

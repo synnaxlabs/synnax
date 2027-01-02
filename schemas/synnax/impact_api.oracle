@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/impact"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/telem"
 
@@ -105,6 +106,29 @@ Change union on type {
 
         @doc value "moves channel folders into a channel folder, or to the top."
     }
+    move_to_tier {
+        channels channel.Key[] {
+            @doc value "are the channels to move."
+        }
+        groups   group.Key[]   {
+            @doc value """
+                are the channel folders to move, each with every channel and folder in
+                it.
+            """
+        }
+        project  project.Key?  {
+            @doc value """
+                is the project to move them to. Absent moves them to the Global tier.
+            """
+        }
+
+        @doc value """
+            moves channels and channel folders to the top of a project or of the Global
+            tier, in one write, and heals each tombstone at a new path. A move that
+            leaves a link from one project to another, or from a global record to a
+            record of a project, fails.
+        """
+    }
 
     @doc value """
         is a change that a plan covers. The import of a file has upload routes of its
@@ -161,6 +185,13 @@ Response union on type {
         }
 
         @doc value "answers a move of channel folders."
+    }
+    move_to_tier {
+        plan impact.Plan {
+            @doc value "is the plan of the move."
+        }
+
+        @doc value "answers a move to a project or to the Global tier."
     }
     import {
         plan impact.Plan {
@@ -249,4 +280,121 @@ ImportApplyParams struct extends ImportPlanParams {
         are the params of the apply of an import, whose body is the file, as the import
         route takes it.
     """
+}
+
+TreeExportRequest struct {
+    projects project.Key[] {
+        @doc value "are the projects to export, each as one unit."
+    }
+    global   bool = false {
+        @doc value "exports the records that are in no project."
+    }
+
+    @doc value "names the units of a tree to export. With none, it exports every unit."
+}
+
+TreeSchemaResponse struct {
+    text string {
+        @doc value "is the text of the JSON Schema."
+    }
+
+    @doc value "holds one JSON Schema for every JSON file of a tree."
+}
+
+UnitFindRequest struct {
+    path     string              {
+        @doc value """
+            is the folder of the unit in the tree, or empty for the Global tier.
+        """
+    }
+    projects map<string, string> {
+        @doc value        """
+            maps the folder of each project in the tree to the name in its project.json.
+        """
+        @ts preserve_keys
+    }
+    pick     project.Key?        {
+        @doc value """
+            is the project that a person picked for the files. Absent lets the Core find
+            it.
+        """
+    }
+
+    @doc value "asks which project the files of a unit belong to."
+}
+
+UnitFindResponse struct {
+    project     project.Key?  {
+        @doc value """
+            is the project that the files belong to. Absent for the Global tier, and
+            when a person must pick one or make a new one.
+        """
+    }
+    candidates  project.Key[] {
+        @doc value """
+            are the projects that the files most likely belong to, when a person must
+            pick one.
+        """
+    }
+    commit      string?       {
+        @doc value """
+            is the hash of the commit that the unit last applied. Absent when it applied
+            none.
+        """
+    }
+    commit_path string?       {
+        @doc value "is the folder of the unit in the tree at that commit."
+    }
+
+    @doc value "names the project of a unit and the commit that it last applied."
+}
+
+UnitPlanParams struct {
+    path         string                     {
+        @doc value """
+            is the folder of the unit in the tree, or empty for the Global tier.
+        """
+    }
+    project      project.Key?               {
+        @doc value """
+            is the project that the files belong to. Absent for the Global tier, and to
+            make a new project.
+        """
+    }
+    commit       string                     {
+        @doc value "is the hash of the commit that holds the files."
+    }
+    base_commit  string?                    {
+        @doc value """
+            is the commit that the unit last applied, whose files the body holds in the
+            folder base. Absent applies with no base: the plan deletes nothing, and each
+            difference is a conflict.
+        """
+    }
+    picks        impact.UnitPick[]          {
+        @doc value "are the picks for the lines of the plan."
+    }
+    holder_picks map<string, impact.Effect> {
+        @doc value        """
+            maps the text form of a record that holds a deleted record to the pick for
+            it.
+        """
+        @ts preserve_keys
+    }
+
+    @doc value """
+        are the params of the plan of a unit. The body is a zip with these params in
+        params.json, the files of the unit in the folder files, and those of the last
+        apply in the folder base, each at its path from the root of the tree.
+    """
+}
+
+UnitApplyParams struct extends UnitPlanParams {
+    token string = "" {
+        @doc value """
+            is the token of the plan that the caller saw. Empty skips the check.
+        """
+    }
+
+    @doc value "are the params of the apply of a unit, whose body is that of its plan."
 }

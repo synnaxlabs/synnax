@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -25,14 +25,13 @@ _SCROLL_STEP = 200
 _SCROLL_SETTLE_MS = 150
 _POLL_MS = 100
 _DEFAULT_TIMEOUT_MS = 5000
-# A search result shows the name of its group after its own name. The name drops it.
+# A line can show more than its name, such as a value, a count, or the group of a search
+# result. These scripts read only the element that holds the name.
 _MOUNTED_JS = """(els) => els
     .filter((el) => el.checkVisibility())
     .map((el) => {
-        const text = el.innerText.trim();
-        const group = el.querySelector(".console-tree-item__group");
-        if (group == null) return [el.id, text];
-        return [el.id, text.slice(0, -group.innerText.length).trim()];
+        const name = el.querySelector("[id$='-name']") ?? el;
+        return [el.id, name.innerText.trim()];
     })"""
 _SCROLL_TO_TOP_JS = """(el) => {
     const tree = el.closest(".lyra-tree");
@@ -52,7 +51,9 @@ _NESTED_NAMES_JS = """(parent, prefix) => {
     const names = [];
     for (const el of items.slice(start + 1)) {
         if (Number(el.getAttribute("aria-level")) <= level) return [names, true];
-        if (el.id.startsWith(prefix)) names.push(el.innerText.trim());
+        if (!el.id.startsWith(prefix)) continue;
+        const name = el.querySelector("[id$='-name']") ?? el;
+        names.push(name.innerText.trim());
     }
     const virtualizer = tree.querySelector(".lyra-list__virtualizer");
     if (virtualizer == null) return [names, true];
@@ -141,19 +142,17 @@ class Tree:
                 return self.by_id(item_id)
         return None
 
-    def _scroll_to(self, offset: int) -> None:
-        self.page.locator(_CONTAINER).first.evaluate(
-            "(el, top) => { el.scrollTop = top; }", offset
-        )
+    def _scroll_to(self, tree: Locator, offset: int) -> None:
+        tree.evaluate("(el, top) => { el.scrollTop = top; }", offset)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
 
-    def _scroll_step(self) -> int:
+    def _scroll_step(self, tree: Locator) -> int:
         """Scroll distance that keeps every row inside some window of the sweep.
 
         The window mounts a viewport of rows plus an overscan on each side, so a step
         of one viewport never skips a row.
         """
-        height = self.page.locator(_CONTAINER).first.evaluate("(el) => el.clientHeight")
+        height = tree.evaluate("(el) => el.clientHeight")
         return max(_SCROLL_STEP, int(height))
 
     def find_by_name(
@@ -161,8 +160,9 @@ class Tree:
     ) -> Locator | None:
         """Find a tree item by its ID prefix and display name.
 
-        The tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
-        the tree from the top until the item mounts.
+        A tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
+        each visible tree from the top until the item mounts. A toolbar with a Global
+        section shows two trees.
 
         :param prefix: The ID prefix (e.g., 'role:', 'user:', 'channel:').
         :param name: The display name of the item.
@@ -172,16 +172,18 @@ class Tree:
         found = self._match(prefix, name, exact=exact)
         if found is not None:
             return found
-        virtualizer = self.page.locator(f"{_CONTAINER} {_VIRTUALIZER}").first
-        if virtualizer.count() == 0:
-            return None
-        total = virtualizer.evaluate("(el) => el.scrollHeight")
-        for offset in range(0, int(total), self._scroll_step()):
-            self._scroll_to(offset)
-            found = self._match(prefix, name, exact=exact)
-            if found is not None:
-                return found
-        self._scroll_to(0)
+        trees = self.page.locator(f"{_CONTAINER}:visible").filter(
+            has=self.page.locator(_VIRTUALIZER)
+        )
+        for i in range(trees.count()):
+            tree = trees.nth(i)
+            total = tree.locator(_VIRTUALIZER).evaluate("(el) => el.scrollHeight")
+            for offset in range(0, int(total), self._scroll_step(tree)):
+                self._scroll_to(tree, offset)
+                found = self._match(prefix, name, exact=exact)
+                if found is not None:
+                    return found
+            self._scroll_to(tree, 0)
         return None
 
     def wait_for_name(

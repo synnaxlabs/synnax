@@ -42,9 +42,8 @@ const RowFallback = (): null => null;
 const Row = (props: List.ItemProps<panel.Key>): ReactElement => {
   const name = Panel.useName({ key: props.itemKey });
   const icon = Panel.useIcon({ key: props.itemKey });
-  const resolve = Color.useResolve();
   const ref = Panel.useColor({ key: props.itemKey });
-  const color = resolve(ref);
+  const [color] = Color.useValues([ref]);
   return (
     <Select.Item {...props} align="center" gap="medium" className={ROW_CLASS}>
       {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
@@ -87,6 +86,7 @@ const Content = ({
       <Modal.Body empty>
         <Select.Frame<panel.Key> data={data} allowNone onChange={handleChange}>
           <Select.List
+            aria-label="Panels"
             className={CSS.BE("panel-move-picker", "list")}
             animateHeight={false}
           >

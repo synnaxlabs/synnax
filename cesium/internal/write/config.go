@@ -177,7 +177,8 @@ type WriterConfig struct {
 	// from Units has no unit, and keys that the writer does not write are ignored, as
 	// is a clock, whose stamps have none. A key may hold segments of another unit: the
 	// writer starts a new segment in its own, and older segments keep theirs. The
-	// writer does not read telem.Series.Unit. Cesium never reads the meaning of a unit.
+	// writer sets telem.Series.Unit of each series that it returns, and never reads it.
+	// Cesium never reads the meaning of a unit.
 	//
 	// [OPTIONAL]
 	Units map[channel.Key]uint16

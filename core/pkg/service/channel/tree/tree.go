@@ -97,6 +97,7 @@ const (
 	renameChange      = "rename_channel"
 	renameGroupChange = "rename_group"
 	moveGroupsChange  = "move_groups"
+	moveToTierChange  = "move_to_tier"
 )
 
 // OpenService opens a Service with the provided configurations. It indexes the text of
@@ -295,7 +296,7 @@ func (s *Service) channelFolders(
 		if f.Scope != resource.TypeChannel {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
-				"%s is not a channel folder",
+				"group %s is not a channel folder",
 				f.ResourceID(),
 			)
 		}

@@ -36,6 +36,14 @@ html {
     background: var(--pluto-gray-l0);
 }
 
+/* Geist Mono draws pairs such as "->" as one glyph, which a reader cannot type. Section
+   labels keep theirs. */
+code {
+    font-feature-settings:
+        "liga" 0,
+        "calt" 0;
+}
+
 /* The lighter blue is too faint on a light page. */
 a:not(.lyra-btn) {
     color: light-dark(var(--pluto-primary-z), var(--pluto-primary-p1));

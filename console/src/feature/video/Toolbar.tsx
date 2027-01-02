@@ -10,6 +10,7 @@
 import "@/feature/video/Toolbar.css";
 
 import { type channel, type ranger, video } from "@synnaxlabs/client";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -39,6 +40,10 @@ const LIVE_FOOTER = (
     Live
   </Select.Item>
 );
+
+const rangeMenu = Component.renderProp(Range.ContextMenu);
+
+const RANGE_TRIGGER_PROPS: Select.SingleTriggerProps = { menu: rangeMenu };
 
 const Internal = (): ReactElement => {
   const key = Video.useKey();
@@ -88,6 +93,9 @@ const Internal = (): ReactElement => {
               query={RANGE_QUERY}
               footer={LIVE_FOOTER}
               disabled={!editable}
+              menu={rangeMenu}
+              closeOnMenuItem
+              triggerProps={RANGE_TRIGGER_PROPS}
             />
           </Input.Item>
         </Flex.Box>

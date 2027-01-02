@@ -18,7 +18,7 @@ const report = (props: Partial<Reports.Report> = {}): Reports.Report => ({
   missing: [],
   unmatched: [],
   unreadable: [],
-  deleted: false,
+  deleted: [],
   ...props,
 });
 
@@ -57,6 +57,52 @@ describe("Reports", () => {
     expect(store.all().get("a")).toBe(newer);
     expect(store.has("stale", 1)).toBe(false);
     expect(store.has("stale", 2)).toBe(true);
+  });
+
+  it("should show an older report of the part again when the newer one leaves", () => {
+    const store = Reports.createStore();
+    const older = report({ stale: [1] });
+    store.report("a", older);
+    const leave = store.report("a", report({ stale: [2] }));
+    leave();
+    expect(store.all().get("a")).toBe(older);
+    expect(store.has("stale", 1)).toBe(true);
+    expect(store.has("stale", 2)).toBe(false);
+  });
+
+  it("should hold one report for each of its parts until they leave together", () => {
+    const store = Reports.createStore();
+    const shared = report({ stale: [1] });
+    const other = store.report("c", report({ stale: [1] }));
+    const leave = store.report(["a", "b"], shared);
+    expect([...store.all().keys()].sort()).toEqual(["a", "b", "c"]);
+    expect(store.all().get("b")).toBe(shared);
+    other();
+    expect(store.has("stale", 1)).toBe(true);
+    leave();
+    leave();
+    expect(store.has("stale", 1)).toBe(false);
+    expect(store.all().size).toBe(0);
+  });
+
+  it("should not tell a reader of a report for no part", async () => {
+    const store = Reports.createStore();
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    store.report([], report({ stale: [1] }))();
+    await scheduler.nextFrame();
+    expect(store.has("stale", 1)).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("should give the same reports until a change, and leave the old ones alone", () => {
+    const store = Reports.createStore();
+    store.report("a", report());
+    const before = store.all();
+    expect(store.all()).toBe(before);
+    store.report("b", report());
+    expect(before.size).toBe(1);
+    expect(store.all().size).toBe(2);
   });
 
   it("should wake a reader once for all the reports of a frame", async () => {

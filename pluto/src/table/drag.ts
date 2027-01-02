@@ -130,7 +130,9 @@ export const useDrag = ({
           by[dir] = past(pointer[dir], lower[dir], upper[dir]);
       if (xy.equals(by, xy.ZERO)) return;
       const { scrollLeft, scrollTop } = view;
-      const time = (RATE * Math.min(now - scrolledAt, MAX_STEP)) / 1000;
+      // On a busy page, the time of the first frame can be before the scroll began.
+      const passed = Math.min(Math.max(0, now - scrolledAt), MAX_STEP);
+      const time = (RATE * passed) / 1000;
       view.scrollBy(by.x * time, by.y * time);
       const moved = view.scrollLeft !== scrollLeft || view.scrollTop !== scrollTop;
       if (moved) report();

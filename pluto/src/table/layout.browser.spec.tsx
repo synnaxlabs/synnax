@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, table } from "@synnaxlabs/client";
+import { DataType, table, type text } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { box, color, id, notation, text, TimeSpan, type xy } from "@synnaxlabs/x";
+import { box, color, id, notation, TimeSpan, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -26,11 +26,10 @@ import { table as aetherTable } from "@/table/aether";
 import { Cell } from "@/table/cells";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -77,10 +76,9 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
     client,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
     },
     telemFactories: [],
@@ -142,12 +140,19 @@ const firstPaintedBox = async (): Promise<box.Box> =>
     mounted.observe(document.body, { childList: true, subtree: true });
   });
 
+const styleOf = (size: number, weight = 400): text.Ref => ({
+  type: "fixed",
+  size,
+  weight,
+});
+
 describe("Table layout", () => {
   describe("text that does not fit its row", () => {
     const LONG = "a name that is much longer than its column is wide ".repeat(3);
 
     interface TextOptions extends Pick<table.Cell, "align"> {
-      level?: table.TextCellConfig["level"];
+      /** The size of the text in px. */
+      textSize?: number;
       /** The text of the left and the right cell of each row. */
       texts?: [string, string];
       /** The height of each row. */
@@ -156,7 +161,7 @@ describe("Table layout", () => {
     }
 
     const show = async ({
-      level = "p",
+      textSize = 13,
       align,
       texts = [LONG, ""],
       size = 40,
@@ -172,7 +177,7 @@ describe("Table layout", () => {
           cells: ["left", "right"].map((col, i) => ({
             key: `${row}-${col}`,
             align,
-            config: { variant: "text", level, value: texts[i] },
+            config: { variant: "text", textStyle: styleOf(textSize), value: texts[i] },
           })),
         })),
         columns: [{ size: 100 }, { size: 100 }],
@@ -196,10 +201,10 @@ describe("Table layout", () => {
       return Array.from(range.getClientRects(), (line) => box.construct(line));
     };
 
-    it.each(["h1", "p"] as const)(
-      "should keep the stored height of its row in the size %s",
-      async (level) => {
-        await show({ level });
+    it.each([13, 33, 120])(
+      "should keep the stored height of its row round a text of %s px",
+      async (textSize) => {
+        await show({ textSize });
         const heights = ["top-left", "bottom-left"].map((c) => box.height(cellBox(c)));
         expect(heights).toEqual([40, 40]);
       },
@@ -224,7 +229,7 @@ describe("Table layout", () => {
     it.each(["top", "center", "bottom"] as const)(
       "should keep a line taller than its row in the middle when it is at the %s",
       async (y) => {
-        await show({ level: "h1", align: { x: "left", y }, texts: ["Tank", ""] });
+        await show({ textSize: 33, align: { x: "left", y }, texts: ["Tank", ""] });
         const [line] = linesOf("top-left");
         const cell = cellBox("top-left");
         expect(box.height(cell)).toBe(40);
@@ -273,10 +278,10 @@ describe("Table layout", () => {
       },
     );
 
-    it.each(["p", "h1"] as const)(
-      "should have no tooltip when a line in the size %s fits",
-      async (level) => {
-        await show({ level, texts: ["Tank", ""], size: 36 });
+    it.each([13, 33])(
+      "should have no tooltip when a line of %s px fits",
+      async (textSize) => {
+        await show({ textSize, texts: ["Tank", ""], size: 36 });
         const field = get("#top-left .lyra-text--editable");
         await userEvent.hover(field);
         expect(field.scrollWidth).toBeLessThanOrEqual(field.clientWidth);
@@ -325,6 +330,7 @@ describe("Table layout", () => {
       const size = table.MIN_CELL_DIM;
       const config = Cell.defaultConfig(variant);
       if ("level" in config) config.level = "h1";
+      if ("textStyle" in config) config.textStyle = styleOf(120);
       const project = await client.projects.create({ name: id.create() });
       const { key } = await client.tables.create({
         project: project.key,
@@ -702,9 +708,13 @@ describe("Table layout", () => {
     };
     const width = (cell: string): number => box.width(box.construct(get(`#${cell}`)));
 
-    const textOf = (level: text.Level, weight = 400) =>
-      table.cellConfigZ.parse({ variant: "text", value: LONG, level, weight });
-    const TEXT = textOf("p");
+    const textOf = (size: number, weight = 400) =>
+      table.cellConfigZ.parse({
+        variant: "text",
+        value: LONG,
+        textStyle: styleOf(size, weight),
+      });
+    const TEXT = textOf(13);
 
     /** @returns the width of text in the font of the page. */
     const measure = (value: string, style: Partial<CSSStyleDeclaration>): number => {
@@ -718,9 +728,9 @@ describe("Table layout", () => {
     };
 
     it.each<[string, table.CellConfig, string]>([
-      ["a heading", textOf("h2"), LONG],
-      ["bold text", textOf("p", 700), LONG],
-      ["small text", textOf("small"), LONG],
+      ["a heading", textOf(27), LONG],
+      ["bold text", textOf(13, 700), LONG],
+      ["small text", textOf(12), LONG],
       ["a button", table.cellConfigZ.parse({ variant: "button", label: LABEL }), LABEL],
     ])("should show the content of %s on one line", async (_, config, content) => {
       await renderNarrow([config]);
@@ -741,45 +751,74 @@ describe("Table layout", () => {
         table.cellConfigZ.parse({
           variant: "readout",
           units,
-          level: "p",
+          textStyle: styleOf(13),
         });
       await renderNarrow([readout(""), readout("degC")]);
       await fit("A");
       await fit("B");
       const { typography, sizes } = Theming.SYNNAX_LIGHT;
-      const fontOf = (level: text.Level): Partial<CSSStyleDeclaration> => ({
+      const fontOf = (size: number): Partial<CSSStyleDeclaration> => ({
         fontFamily: typography.family,
-        fontSize: `${typography[level].size * sizes.base}px`,
+        fontSize: `${size}px`,
       });
       const digits = measure("-8888.80-", {
-        ...fontOf("p"),
+        ...fontOf(13),
         fontVariantNumeric: "tabular-nums",
       });
       await expect.poll(() => width("c0")).toBeGreaterThan(digits);
       expect(width("c0")).toBeLessThan(digits + 4 * sizes.base);
-      const units = measure("degC", fontOf(text.downLevel("p")));
+      const units = measure("degC", fontOf(12));
       await expect.poll(() => width("c1")).toBeGreaterThan(width("c0") + units);
     });
+
+    it.each(["h5", "h2"] as const)(
+      "should show the state of a setpoint whose text has the size %s",
+      async (level) => {
+        const { key: stateChannel } = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          virtual: true,
+        });
+        const config = table.cellConfigZ.parse({
+          variant: "setpoint",
+          level,
+          stateChannel,
+        });
+        await renderNarrow([config]);
+        expect(get("#c0").querySelector(".pluto-table__control-state")).toBeNull();
+        await fit("A");
+        const { state } = Table.Cell.SETPOINT_WIDTHS[level];
+        await expect.poll(() => width("c0")).toBe(state);
+        await expect
+          .poll(() => get("#c0").querySelector(".pluto-table__control-state"))
+          .not.toBeNull();
+      },
+    );
 
     it.each<notation.Notation>(["scientific", "engineering"])(
       "should leave room for a long %s exponent",
       async (form) => {
-        const config = { variant: "readout", notation: form, level: "p", precision: 2 };
+        const config = {
+          variant: "readout",
+          notation: form,
+          textStyle: styleOf(13),
+          precision: 2,
+        };
         await renderNarrow([table.cellConfigZ.parse(config)]);
         await fit("A");
-        const { typography, sizes } = Theming.SYNNAX_LIGHT;
+        const { typography } = Theming.SYNNAX_LIGHT;
         const longest = measure(notation.stringifyNumber(-8.88e-88, 2, form), {
           fontFamily: typography.family,
-          fontSize: `${typography.p.size * sizes.base}px`,
+          fontSize: "13px",
           fontVariantNumeric: "tabular-nums",
         });
         await expect.poll(() => width("c0")).toBeGreaterThan(longest);
       },
     );
 
-    it.each<text.Level>(["p", "h2"])(
-      "should show the longest %s name of a readout that has no sample",
-      async (level) => {
+    it.each([13, 27])(
+      "should show the longest name of a readout of %s px that has no sample",
+      async (size) => {
         const names = await createEnumeration(client, [
           createEntry("Off", 0),
           createEntry("Waiting for the purge to end", 1),
@@ -788,13 +827,17 @@ describe("Table layout", () => {
           table.cellConfigZ.parse({
             variant: "readout",
             enumeration: names.key,
-            level,
+            textStyle: styleOf(size, 500),
           }),
         ]);
         await fit("A");
-        const name = document.createElement(level);
-        name.className = `lyra-text lyra-text--${level} lyra-text--numeric`;
-        name.style.width = "max-content";
+        const name = document.createElement("p");
+        name.className = "lyra-text lyra-text--p lyra-text--numeric";
+        Object.assign(name.style, {
+          fontSize: `${size}px`,
+          fontWeight: "500",
+          width: "max-content",
+        });
         name.textContent = "Waiting for the purge to end";
         get(".region").append(name);
         const longest = name.getBoundingClientRect().width;
@@ -875,12 +918,12 @@ describe("Table layout", () => {
         const config = table.cellConfigZ.parse({
           variant: "readout",
           enumeration: key,
-          level: "p",
+          textStyle: styleOf(13),
         });
-        const { typography, sizes } = Theming.SYNNAX_LIGHT;
+        const { typography } = Theming.SYNNAX_LIGHT;
         const longest = measure(name, {
           fontFamily: typography.family,
-          fontSize: `${typography.p.size * sizes.base}px`,
+          fontSize: "13px",
         });
         const fitted = await fitUnseen(config, 50);
         await expect.poll(async () => (await fitted())[1]).toBeGreaterThan(50);

@@ -28,7 +28,7 @@ func (h *Handle) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err = xmsgpack.Unmarshal(raw, (*alias)(h)); err != nil {
 		return err
 	}
-	if len(h.Node) == 0 {
+	if h.Node == "" {
 		var legacy struct {
 			Node  string
 			Param string

@@ -83,15 +83,18 @@ export const IconPicker = ({
   const indexOf = (key?: string): number => cells.findIndex((c) => c.key === key);
   const focusedIndex = focused == null ? -1 : indexOf(focused.key);
   const active = focusedIndex >= 0 ? focusedIndex : Math.max(indexOf(value), 0);
-  const focusCell = (index: number): void =>
-    cellRefs.current.get(cells[index].key)?.focus();
+  const focusCell = (index: number): void => {
+    const cell = cells[index];
+    if (cell != null) cellRefs.current.get(cell.key)?.focus();
+  };
 
   const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (cells.length === 0) return;
+    const [first] = cells;
+    if (first == null) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       focusCell(active);
-    } else if (e.key === "Enter" && term !== "") onChange(cells[0].key);
+    } else if (e.key === "Enter" && term !== "") onChange(first.key);
   };
 
   const handleGridKeyDown = (e: KeyboardEvent<HTMLElement>): void => {

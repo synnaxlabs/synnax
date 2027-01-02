@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, type task } from "@synnaxlabs/client";
+import { ni, rack, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { closedBounds } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -296,7 +296,7 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const ANALOG_READ_TYPE = `${PREFIX}_analog_read`;
 
@@ -319,7 +319,7 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const COUNTER_READ_TYPE = `${PREFIX}_counter_read`;
 
@@ -373,7 +373,7 @@ export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const DIGITAL_READ_TYPE = `${PREFIX}_digital_read`;
 

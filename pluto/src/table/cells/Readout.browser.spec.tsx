@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,21 +15,13 @@ import {
   DataType,
   type enumeration,
   table,
+  type text,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import {
-  box,
-  color,
-  id,
-  location,
-  scale,
-  type text,
-  TimeSpan,
-  xy,
-} from "@synnaxlabs/x";
+import { box, color, id, location, scale, TimeSpan, xy } from "@synnaxlabs/x";
 import { act } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -42,11 +34,9 @@ import { TestCell } from "@/table/cells/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { staleness } from "@/vis/staleness/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 // Stands in for the strip worker component, so the spec reads where the fill draws.
 class CapturingBandStrip extends aether.Leaf<typeof bandStrip.stateZ> {
@@ -80,7 +70,7 @@ describe("Cell.Readout redline", () => {
     const Wrapper = createSynnaxWrapper({
       client: null,
       additionalRegistry: {
-        ...value.REGISTRY,
+        ...readout.REGISTRY,
         [CapturingBandStrip.TYPE]: CapturingBandStrip,
       },
       telemFactories: [],
@@ -147,6 +137,8 @@ describe("Cell.Readout kinds", () => {
   };
   const RED = color.construct("#ff0000");
 
+  const styleOf = (size: number): text.Ref => ({ type: "fixed", size, weight: 400 });
+
   const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Key> =>
     (
       await client.channels.create({
@@ -177,12 +169,12 @@ describe("Cell.Readout kinds", () => {
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
     let textDrawn = (): box.Box | undefined => undefined;
-    let copied: string | undefined;
+    let copied: string | null | undefined;
     const publish: Cell.PublishText = (_, text) => {
       copied = text;
       return () => (copied = undefined);
     };
-    class NumberProbe extends value.Value {
+    class NumberProbe extends readout.Numeric {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         number = () => this.layout(LAYOUT)?.text;
@@ -194,7 +186,7 @@ describe("Cell.Readout kinds", () => {
         number = () => undefined;
       }
     }
-    class TextProbe extends stringValue.StringValue {
+    class TextProbe extends readout.Text {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         text = () => this.layout(LAYOUT)?.text.text;
@@ -209,8 +201,8 @@ describe("Cell.Readout kinds", () => {
       additionalRegistry: {
         ...bandStrip.REGISTRY,
         ...stateIndicator.REGISTRY,
-        [value.Value.TYPE]: NumberProbe,
-        [stringValue.StringValue.TYPE]: TextProbe,
+        [readout.Numeric.TYPE]: NumberProbe,
+        [readout.Text.TYPE]: TextProbe,
       },
       telemFactories: [factory],
       renderContext: canvasTest.record(),
@@ -537,7 +529,7 @@ describe("Cell.Readout kinds", () => {
       expect(() => s.find(".pluto-table__bar")).toThrow();
     });
 
-    it("should fade the bar once samples stop", async () => {
+    it("should keep the color of the bar once samples stop", async () => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(createEntry("Open", 1, { color: OPEN }));
       const s = await setup({
@@ -546,7 +538,13 @@ describe("Cell.Readout kinds", () => {
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
       });
       await s.send(1);
-      await expect.poll(() => s.state().opacity).toBe(String(staleness.OPACITY));
+      await expect
+        .poll(() => s.has(".pluto-stale-badge"), { timeout: 5000 })
+        .toBe(true);
+      expect(s.state()).toMatchObject({
+        backgroundColor: "rgb(0, 255, 0)",
+        opacity: "1",
+      });
     });
   });
 
@@ -613,7 +611,10 @@ describe("Cell.Readout kinds", () => {
     it("should cover no part of a number that fills its cell", async () => {
       const cell = box.construct(xy.ZERO, 110, 36);
       const channel = await createChannel();
-      const s = await setup({ channel, units: "°C", precision: 1, ...STALE }, { cell });
+      const s = await setup(
+        { channel, units: "°C", precision: 1, textStyle: styleOf(14), ...STALE },
+        { cell },
+      );
       await s.send(-183);
       await expectShown(s, { number: "183.0", page: "°C" });
       const badge = box.construct(await waitForBadge(s));
@@ -638,29 +639,33 @@ describe("Cell.Readout kinds", () => {
 
     interface Args {
       cell: box.Box;
-      level?: text.Level;
+      /** The size of the reading in px. */
+      size?: number;
     }
 
-    const showUnits = async ({ cell, level = "h5" }: Args) => {
+    const showUnits = async ({ cell, size = 14 }: Args) => {
       const channel = await createChannel();
       const s = await setup(
-        { channel, units: "psi", redline: REDLINE, level },
+        { channel, units: "psi", redline: REDLINE, textStyle: styleOf(size) },
         { cell },
       );
       await s.send(12);
       await expectShown(s, { number: "12.00", page: "psi" });
-      return { s, content: s.find(".pluto-table__units"), level };
+      return { s, content: s.find(".pluto-table__units"), size };
     };
 
-    const showName = async ({ cell, level = "h5" }: Args) => {
+    const showName = async ({ cell, size = 14 }: Args) => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(
         createEntry("Open", 1, { color: { type: "fixed", value: RED } }),
       );
-      const s = await setup({ channel, enumeration: names, level }, { cell });
+      const s = await setup(
+        { channel, enumeration: names, textStyle: styleOf(size) },
+        { cell },
+      );
       await s.send(1);
       await expectShown(s, { page: "Open" });
-      return { s, content: s.find("td .lyra-text"), level };
+      return { s, content: s.find("td .lyra-text"), size };
     };
 
     describe.each([
@@ -675,10 +680,10 @@ describe("Cell.Readout kinds", () => {
 
       it.each([
         ["a short cell", { cell: SHORT }],
-        ["a cell of large text", { cell: CELL, level: "h1" as const }],
+        ["a cell of large text", { cell: CELL, size: 33 }],
       ])("should clear the bar in %s", async (_, args) => {
-        const { s, content, level } = await show(args);
-        const digits = THEME.typography[level].size * THEME.sizes.base * 0.73;
+        const { s, content, size } = await show(args);
+        const digits = size * 0.73;
         const { y } = box.center(box.construct(content));
         const bar = box.construct(s.find(".pluto-table__bar"));
         expect(y + digits / 2).toBeLessThan(box.top(bar));
@@ -690,6 +695,8 @@ describe("Cell.Readout kinds", () => {
     const TALL = box.construct(xy.ZERO, 240, 72);
     // The space between the content of a cell and its side.
     const SIDE = 1.5 * THEME.sizes.base;
+    // One size for all kinds, so their text stands on lines of one height.
+    const textStyle = styleOf(14);
 
     // What a reader sees of an element: its text, without its padding.
     const inkOf = (el: Element): box.Box => {
@@ -701,7 +708,7 @@ describe("Cell.Readout kinds", () => {
     // Each kind returns its cell, and the box of the content in it.
     const showNumber = async (place: location.XY) => {
       const s = await setup(
-        { channel: await createChannel() },
+        { channel: await createChannel(), textStyle },
         { cell: TALL, align: place },
       );
       await s.send(12.34);
@@ -710,7 +717,10 @@ describe("Cell.Readout kinds", () => {
     };
     const showUnits = async (place: location.XY) => {
       const channel = await createChannel();
-      const s = await setup({ channel, units: "psi" }, { cell: TALL, align: place });
+      const s = await setup(
+        { channel, units: "psi", textStyle },
+        { cell: TALL, align: place },
+      );
       await s.send(12.34);
       await expectShown(s, { number: "12.34", page: "psi" });
       const units = s.find(".pluto-table__units");
@@ -727,7 +737,10 @@ describe("Cell.Readout kinds", () => {
     const showName = async (place: location.XY) => {
       const channel = await createChannel(DataType.UINT8);
       const enumeration = await createNames(createEntry("Open", 1));
-      const s = await setup({ channel, enumeration }, { cell: TALL, align: place });
+      const s = await setup(
+        { channel, enumeration, textStyle },
+        { cell: TALL, align: place },
+      );
       await s.send(1);
       await expectShown(s, { page: "Open" });
       const content = inkOf(s.find("td .lyra-text"));
@@ -735,7 +748,7 @@ describe("Cell.Readout kinds", () => {
     };
     const showChannelText = async (place: location.XY) => {
       const channel = await createChannel(DataType.STRING);
-      const s = await setup({ channel }, { cell: TALL, align: place });
+      const s = await setup({ channel, textStyle }, { cell: TALL, align: place });
       await s.sendText("Ready");
       await expectShown(s, { text: "Ready" });
       return { cell: box.construct(s.find("td")), content: s.textDrawn() };
@@ -746,7 +759,7 @@ describe("Cell.Readout kinds", () => {
           <tbody>
             <tr className="pluto-table__row">
               <TestCell
-                config={{ variant: "text", value: "Heading" }}
+                config={{ variant: "text", value: "Heading", textStyle }}
                 box={TALL}
                 align={place}
               />

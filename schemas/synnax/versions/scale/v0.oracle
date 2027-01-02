@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/curve/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -22,7 +23,12 @@ Scale struct {
         @doc value "is the key of the scale."
         @key
     }
-    name          string           {
+    handle        handle.Handle = "" {
+        @doc value """
+            names the scale in files, links, and scripts. It is unique in its project.
+        """
+    }
+    name          resource.Name    {
         @doc value           "is the name of the scale."
         @validate min_length 1
     }
@@ -62,7 +68,7 @@ Scale struct {
         also records the calibration of the sensor.
     """
     @go entry
-    @go imex       body
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "scale"

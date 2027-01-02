@@ -16,7 +16,7 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { deep, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -57,6 +57,7 @@ import {
   createTestClientWithGrants,
   fakePickedFile,
   findDialogTriggerByText,
+  getBySelector,
   getIconButton,
   interceptFilePicker,
   queryIconButton,
@@ -79,9 +80,11 @@ const DER = Uint8Array.from(
   (c) => c.charCodeAt(0),
 );
 
-const createStored = async (): Promise<certificate.StoredCertificate> => {
+const createStored = async (
+  name: string = uniqueName("certificate"),
+): Promise<certificate.StoredCertificate> => {
   const c = await client.certificates.create({
-    name: uniqueName("certificate"),
+    name,
     source: "stored",
     pem: CERTIFICATE.pem,
   });
@@ -90,7 +93,7 @@ const createStored = async (): Promise<certificate.StoredCertificate> => {
   return c;
 };
 
-const schema = z.object({ certificate: z.string() });
+const schema = z.object({ certificate: z.string().optional() });
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -98,7 +101,7 @@ interface FixtureProps {
   value: string;
   defaultName: string;
   rack: rack.Key;
-  onChange: (key: string) => void;
+  onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
   privateKeyRequired?: boolean;
@@ -135,7 +138,7 @@ Fixture.displayName = "Fixture";
 
 interface RenderedField {
   defaultName: string;
-  onChange: Mock<(key: string) => void>;
+  onChange: Mock<(key?: string) => void>;
   statuses: Status.NotificationSpec[];
   /** Renders the field again with another rack, as when the device's rack changes. */
   setRack: (rack: rack.Key) => void;
@@ -147,28 +150,39 @@ interface RenderOptions {
   rack?: rack.Key;
   allowNone?: boolean;
   privateKeyRequired?: boolean;
+  width?: string;
+  defaultName?: string;
 }
 
 const renderField = async (
   value: string = "",
-  { as = client, mode, rack = 0, allowNone, privateKeyRequired }: RenderOptions = {},
+  {
+    as = client,
+    mode,
+    rack = 0,
+    allowNone,
+    privateKeyRequired,
+    width,
+    defaultName = uniqueName("default"),
+  }: RenderOptions = {},
 ): Promise<RenderedField> => {
-  const defaultName = uniqueName("default");
-  const onChange = vi.fn<(key: string) => void>();
+  const onChange = vi.fn<(key?: string) => void>();
   const statuses: Status.NotificationSpec[] = [];
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
     <Haul.Provider>
       <FileDragSource />
-      <Fixture
-        value={value}
-        defaultName={defaultName}
-        rack={fieldRack}
-        onChange={onChange}
-        mode={mode}
-        allowNone={allowNone}
-        privateKeyRequired={privateKeyRequired}
-      />
+      <div style={{ width }}>
+        <Fixture
+          value={value}
+          defaultName={defaultName}
+          rack={fieldRack}
+          onChange={onChange}
+          mode={mode}
+          allowNone={allowNone}
+          privateKeyRequired={privateKeyRequired}
+        />
+      </div>
       <Modals.Stack />
       <CaptureStatuses
         onStatuses={(next) => statuses.splice(0, statuses.length, ...next)}
@@ -204,7 +218,7 @@ const typeInto = (label: string, value: string): void => {
 
 // Saves the create dialog and returns the stored certificate that the field selected.
 const saveCreated = async (
-  onChange: Mock<(key: string) => void>,
+  onChange: Mock<(key?: string) => void>,
 ): Promise<certificate.StoredCertificate> => {
   fireEvent.click(findButton("Create"));
   const key = await waitFor(() => {
@@ -235,12 +249,50 @@ const showDetails = async (): Promise<void> => {
 const openDownload = async (): Promise<void> => {
   await showDetails();
   fireEvent.click(getIconButton(document.body, "download"));
+  await screen.findByRole("dialog", { name: "Download certificate" });
 };
 
 const summaryOf = (c: certificate.Certificate): string => {
   const summary = Secret.Validity.summarizeCertificate(c, TimeStamp.now());
   if (summary == null) throw new Error(`${c.name} has no details`);
   return summary.text;
+};
+
+interface TriggerLayout {
+  name: HTMLElement;
+  /** The space between the parts of the trigger. */
+  gap: number;
+  /** The space between the name and the expiry. */
+  beforeExpiry: number;
+  /** The space between the expiry and the caret. */
+  afterExpiry: number;
+  /** The space between the caret and the inside edge of the trigger. */
+  afterCaret: number;
+}
+
+const measureTrigger = async (
+  c: certificate.StoredCertificate,
+): Promise<TriggerLayout> => {
+  const trigger = await findDialogTriggerByText(c.name);
+  const name = within(trigger).getByText(c.name);
+  const expiry = within(trigger).getByText(summaryOf(c)).getBoundingClientRect();
+  const caret = getBySelector(trigger, ".lyra-caret-animated");
+  const { left, width } = caret.getBoundingClientRect();
+  // The caret is drawn smaller than its box, around the same center.
+  const center = left + width / 2;
+  const half = parseFloat(getComputedStyle(caret).width) / 2;
+  const { columnGap, paddingRight, borderRightWidth } = getComputedStyle(trigger);
+  const inside =
+    trigger.getBoundingClientRect().right -
+    parseFloat(paddingRight) -
+    parseFloat(borderRightWidth);
+  return {
+    name,
+    gap: parseFloat(columnGap),
+    beforeExpiry: expiry.left - name.getBoundingClientRect().right,
+    afterExpiry: center - half - expiry.right,
+    afterCaret: inside - (center + half),
+  };
 };
 
 const fingerprintOf = (c: certificate.Certificate): string => {
@@ -254,6 +306,9 @@ describe("Certificate.Field", () => {
     await renderField();
     await open("Select a certificate");
     const option = await findOption("certificate", c.name);
+    const name = "Options for Certificate";
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name })).toBeTruthy();
     within(option).getByText(
       Secret.Validity.describeCertificate(c, TimeStamp.now()).text,
     );
@@ -295,6 +350,31 @@ describe("Certificate.Field", () => {
     expect(screen.getAllByText(summaryOf(c))).toEqual([badge]);
   });
 
+  it.each([
+    { name: "a wide select", width: "120rem", allowNone: false },
+    { name: "a select with a clear button", width: "120rem", allowNone: true },
+  ])("shows the expiry beside the caret in $name", async ({ width, allowNone }) => {
+    const c = await createStored();
+    await renderField(c.key, { width, allowNone });
+    const { gap, afterExpiry, afterCaret } = await measureTrigger(c);
+    expect(afterExpiry).toBeCloseTo(gap, 0);
+    expect(afterCaret).toBeCloseTo(0, 0);
+  });
+
+  it.each([
+    { name: "a wide select", width: "120rem" },
+    { name: "a narrow select", width: "48rem" },
+  ])("cuts a long name before the expiry in $name", async ({ width }) => {
+    const c = await createStored(uniqueName("Plant floor certificate ".repeat(8)));
+    await renderField(c.key, { width });
+    const { name, gap, beforeExpiry, afterExpiry, afterCaret } =
+      await measureTrigger(c);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(beforeExpiry).toBeCloseTo(gap, 0);
+    expect(afterExpiry).toBeCloseTo(gap, 0);
+    expect(afterCaret).toBeCloseTo(0, 0);
+  });
+
   it("shows the details of the certificate only while they are open", async () => {
     const c = await createStored();
     await renderField(c.key);
@@ -310,16 +390,16 @@ describe("Certificate.Field", () => {
     for (const value of [c.details.subject, fingerprintOf(c)])
       for (const el of screen.getAllByText(value))
         expect(treatment(el), value).toBe("prose");
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details", expanded: true }));
     expect(screen.queryByRole("term")).toBeNull();
-    screen.getByRole("button", { name: "Details" });
+    screen.getByRole("button", { name: "Details", expanded: false });
   });
 
   it("clears the certificate on Delete when it allows none", async () => {
     const c = await createStored();
     const { onChange } = await renderField(c.key, { allowNone: true });
     fireEvent.keyDown(await findDialogTriggerByText(c.name), { key: "Delete" });
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
   });
 
   it("offers no clear when it does not allow none", async () => {
@@ -437,6 +517,15 @@ describe("Certificate.Field", () => {
     );
   });
 
+  it("removes the space that a blank device name leaves in the default name", async () => {
+    await renderField("", { defaultName: " client certificate" });
+    await openCreate();
+    expect(screen.getByLabelText("Certificate name")).toHaveProperty(
+      "value",
+      "client certificate",
+    );
+  });
+
   it("creates a certificate from pasted PEM with its key and selects it", async () => {
     const { defaultName, onChange } = await renderField();
     await openCreate();
@@ -489,7 +578,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "empty.crt is empty.",
+          description: '"empty.crt" is empty.',
         }),
       ),
     );
@@ -527,7 +616,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "client.der is not a PEM file.",
+          description: '"client.der" is not a PEM file.',
         }),
       ),
     );
@@ -545,8 +634,19 @@ describe("Certificate.Field", () => {
       "placeholder",
       "None",
     );
+    const border = (label: string): string =>
+      computed(getPEMInput(label).closest(".console-pem-input")!, "border-top-color");
+    act(() => getPEMInput("Certificate").focus());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-primary-z)"));
+    act(() => getPEMInput("Certificate").blur());
+    expect(border("Certificate")).toBe(border("Private key"));
     fireEvent.click(findButton("Create"));
     await screen.findByText("Certificate is required");
+    act(() => getPEMInput("Certificate").blur());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-error-z)"));
+    act(() => getPEMInput("Certificate").focus());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-primary-z)"));
+    expect(border("Private key")).not.toBe(border("Certificate"));
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -700,6 +800,7 @@ describe("Certificate.Field", () => {
     setRack(other.key);
     const shown = await screen.findByText("File on another Driver");
     expect(shown.classList).toContain("lyra--status-error");
+    expect(trigger.classList).toContain("lyra--status-error");
     expect(trigger.contains(shown)).toBe(false);
     screen.getByText("·");
     screen.getByText("/etc/synnax/client.crt");

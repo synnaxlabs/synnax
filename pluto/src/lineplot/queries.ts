@@ -114,7 +114,8 @@ export interface ResolvedColor {
   // color is the color the element renders with: its stored color when set,
   // otherwise its auto color.
   color: xcolor.Color;
-  // pickedColor is the stored color reference, or undefined when the theme picks.
+  // pickedColor is the stored color reference. It is undefined when the theme picks or
+  // when the library does not hold the color.
   pickedColor?: color.Ref;
   // autoColor is the series color that the element takes when it has no stored color.
   autoColor: xcolor.Color;
@@ -157,10 +158,12 @@ const useResolvedColors = (
 ): ResolvedColor[] => {
   const t = Theming.use();
   const values = Color.useValues(stored);
-  return stored.map((pickedColor, i) => {
+  return stored.map((ref, i) => {
     const named = series.find((c) => c.key === auto[i]);
     const autoColor = named == null ? xcolor.TRANSPARENT : Theming.resolve(named, t);
-    return { color: values[i] ?? autoColor, pickedColor, autoColor };
+    const picked = values[i];
+    if (picked == null) return { color: autoColor, autoColor };
+    return { color: picked, pickedColor: ref, autoColor };
   });
 };
 
@@ -182,16 +185,17 @@ const useLinesBase = (params: KeyParams): DerivedLine[] => {
   }));
 };
 
-const useRangeColorsBase = (params: KeyParams): xcolor.Color[] => {
+const useRangeColorsBase = (params: KeyParams): ResolvedColor[] => {
   const stored = useRanges(params).map((r) => r.color);
   const series = Color.useSeries();
   const auto = autoKeys(stored, seriesKeys(series));
-  return useResolvedColors(stored, auto, series).map((r) => r.color);
+  return useResolvedColors(stored, auto, series);
 };
 
 /**
- * @returns the color that a relative x axis draws each of the plot's ranges in, in the
- * order of useRanges. A range with no stored color takes a series color.
+ * @returns the color that a relative x axis draws each of the plot's ranges in, with
+ * its stored color reference, in the order of useRanges. A range with no stored color
+ * takes a series color.
  */
 export const useRangeColors = Scope.bindHook(useRangeColorsBase);
 

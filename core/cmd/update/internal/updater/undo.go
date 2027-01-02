@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -69,7 +68,7 @@ func (u Updater) Undo(ctx context.Context, undo Undo) (err error) {
 		c.update.To = &old
 	}
 	// An undo replaces an update that waits, as a new update does.
-	if err = xfs.RemoveFile(inst.Waiting()); err != nil {
+	if err = installation.RemoveBinary(inst.Waiting()); err != nil {
 		return err
 	}
 	return c.finish(ctx, c.undoService(ctx, undo))

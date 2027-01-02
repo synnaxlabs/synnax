@@ -444,6 +444,63 @@ var _ = Describe("Stored samples", func() {
 		)
 	})
 
+	DescribeTable("Should return the end of what a delete left",
+		func(ctx SpecContext, begin, end int, expected telem.TimeStamp) {
+			Expect(svc.End(data.Key())).To(BeZero())
+			for _, second := range []telem.TimeStamp{1, 2, 8} {
+				write(ctx, telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(float32(second)))
+			}
+			Expect(svc.End(data.Key())).To(Equal(8*telem.SecondTS + 1))
+			Expect(node.Framer.DeleteTimeRange(
+				ctx, channel.Keys{data.Key()}, telem.NewRangeSeconds(begin, end),
+			)).To(Succeed())
+			Expect(svc.End(data.Key())).To(Equal(expected))
+		},
+		Entry("of older samples", 0, 2, 8*telem.SecondTS+1),
+		Entry("of the newest samples", 3, 9, 2*telem.SecondTS+1),
+		Entry("of all samples", 0, 9, telem.TimeStamp(0)),
+	)
+
+	It("Should return each unit of the stored samples of a channel once", func(
+		ctx SpecContext,
+	) {
+		write := func(second telem.TimeStamp, unit uint16) {
+			GinkgoHelper()
+			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					uint32(data.Key()): telem.Float32T,
+				},
+				Units: map[cesium.ChannelKey]uint16{uint32(data.Key()): unit},
+				Start: second * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], uint32(data.Key())},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second), telem.NewSeriesV[float32](1),
+				},
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		Expect(svc.StoredUnits(ctx, data.Key(), telem.TimeRangeMax)).To(BeEmpty())
+		write(1, 0)
+		write(2, 4)
+		write(3, 0)
+		Expect(svc.StoredUnits(ctx, data.Key(), telem.TimeRangeMax)).
+			To(Equal([]channel.UnitKey{0, 4}))
+		Expect(svc.StoredUnits(
+			ctx,
+			data.Key(),
+			(2 * telem.SecondTS).Range(3*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{4}))
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(svc.StoredUnits(ended, data.Key(), telem.TimeRangeMax)).Error().
+			To(MatchError(context.Canceled))
+	})
+
 	It("Should return no types for a channel with no stored samples", func(
 		ctx SpecContext,
 	) {

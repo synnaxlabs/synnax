@@ -133,6 +133,30 @@ var _ = Describe("Units", func() {
 			Expect(fr.Get(idx).Series).To(HaveEach(HaveField("Unit", BeZero())))
 		})
 
+		It("Should give the unit of the writer to each series that a write returns",
+			func(ctx SpecContext) {
+				keys := []cesium.ChannelKey{idx, data}
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    testutil.Types(withIndex(idx, data, telem.Float64T)...),
+					Units:    map[cesium.ChannelKey]uint16{idx: bar, data: psi},
+					Clock:    idx,
+					Channels: keys,
+					Start:    10 * s,
+				}))
+				values := telem.NewSeriesV(1.0, 2)
+				values.Unit = bar
+				written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					keys,
+					[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), values},
+				), nil))
+				Expect(written.Get(data).Series).
+					To(ConsistOf(HaveField("Unit", Equal(psi))))
+				Expect(written.Get(idx).Series).
+					To(ConsistOf(HaveField("Unit", BeZero())))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
 		DescribeTable("Should reduce each side of a change of unit alone",
 			func(
 				ctx SpecContext,
@@ -200,6 +224,57 @@ var _ = Describe("Units", func() {
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Series).To(ConsistOf(HaveField("Unit", BeZero())))
 		})
+
+		Describe("DB.Units", func() {
+			BeforeEach(func(ctx SpecContext) {
+				write(ctx, psi, 10, telem.NewSeriesV(1.0, 2, 3))
+				write(ctx, psi, 20, telem.NewSeriesV(4.0, 5))
+				write(ctx, bar, 30, telem.NewSeriesV(6.0, 7))
+				write(ctx, 0, 40, telem.NewSeriesV(8.0))
+				write(ctx, psi, 50, telem.NewSeriesV(9.0))
+			})
+
+			DescribeTable("Should give each unit of a time range once, in time order",
+				func(ctx SpecContext, tr telem.TimeRange, want ...uint16) {
+					Expect(db.Units(ctx, data, tr)).To(HaveExactElements(want))
+				},
+				Entry("over every sample", telem.TimeRangeMax, psi, bar, uint16(0)),
+				Entry("cut at both ends", (21*s).Range(31*s), psi, bar),
+				Entry("with no sample", (32*s).Range(40*s)),
+				Entry("of no length", (30*s).Range(30*s)),
+			)
+
+			It("Should give a unit between two stretches of another", func(
+				ctx SpecContext,
+			) {
+				write(ctx, bar, 15, telem.NewSeriesV(3.5))
+				Expect(db.Units(ctx, data, (0 * s).Range(25*s))).
+					To(Equal([]uint16{psi, bar}))
+			})
+
+			It("Should give nothing for a channel with no samples", func(
+				ctx SpecContext,
+			) {
+				Expect(db.Units(ctx, GenerateChannelKey(), telem.TimeRangeMax)).
+					To(BeEmpty())
+			})
+
+			It("Should return the error of a context that ended", func(
+				ctx SpecContext,
+			) {
+				ended, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(db.Units(ended, data, telem.TimeRangeMax)).Error().
+					To(MatchError(context.Canceled))
+			})
+		})
+	})
+
+	It("Should fail DB.Units after Close", func(ctx SpecContext) {
+		db := openDBOnFS(ctx, xfs.NewMem())
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.Units(ctx, 1, telem.TimeRangeMax)).Error().
+			To(MatchError(cesium.ErrDBClosed))
 	})
 
 	Describe("In a log, a head, and parts", func() {
@@ -275,6 +350,39 @@ var _ = Describe("Units", func() {
 			Entry("in the log", false),
 			Entry("in parts", true),
 		)
+
+		It(
+			"Should leave out a unit whose first sample comes after the time range",
+			func(
+				ctx SpecContext,
+			) {
+				expectUnits := func() {
+					GinkgoHelper()
+					Expect(r.db.Units(ctx, data, (10 * s).Range(13*s))).
+						To(Equal([]uint16{psi}))
+					Expect(r.db.Units(ctx, data, (12*s + 1).Range(13*s))).To(BeEmpty())
+				}
+				expectUnits()
+				park(ctx)
+				r.reopen(ctx)
+				expectUnits()
+			},
+		)
+
+		It("Should return the error of a part that it cannot read", func(
+			ctx SpecContext,
+		) {
+			park(ctx)
+			r.reopen(ctx)
+			r.hook.set(0, nil, errPartLoad)
+			Expect(r.db.Units(ctx, data, telem.TimeRangeMax)).Error().To(SatisfyAll(
+				MatchError(errPartLoad),
+				MatchError(ContainSubstring("channel 2 in parts")),
+			))
+			r.hook.set(0, nil, nil)
+			Expect(r.db.Units(ctx, data, telem.TimeRangeMax)).
+				To(Equal([]uint16{psi, bar, 0}))
+		})
 	})
 
 	It("Should keep the unit of each group over a rewrite and a reopen", func(

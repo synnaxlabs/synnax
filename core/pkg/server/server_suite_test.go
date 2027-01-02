@@ -17,8 +17,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -64,3 +68,23 @@ func port(a xnet.Address) string { return strconv.FormatUint(uint64(*a.Port), 10
 
 // onLoopback returns the IPv4 loopback address on the port of a.
 func onLoopback(a xnet.Address) string { return net.JoinHostPort("127.0.0.1", port(a)) }
+
+// secureProvider writes the certificates of a Core to fs, and returns a provider of
+// TLS configs that loads them.
+func secureProvider(fs xfs.FS) security.Provider {
+	GinkgoHelper()
+	testutil.GenerateCerts(fs)
+	return MustSucceed(security.NewProvider(security.ProviderConfig{
+		FS:       fs,
+		Insecure: new(false),
+	}))
+}
+
+// newCA returns a factory of certificates signed by the CA in fs, with small keys.
+func newCA(fs xfs.FS) *cert.Factory {
+	GinkgoHelper()
+	return MustSucceed(cert.NewFactory(cert.FactoryConfig{
+		FS:      fs,
+		KeySize: testutil.SmallKeySize,
+	}))
+}

@@ -18,6 +18,21 @@ cc_library(
 )
 
 cc_library(
+    name = "registers",
+    hdrs = ["registers.h"],
+    deps = ["@abseil-cpp//absl/strings"],
+)
+
+cc_test(
+    name = "registers_test",
+    srcs = ["registers_test.cpp"],
+    deps = [
+        ":registers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "labjack",
     srcs = [
         "factory.cpp",
@@ -35,6 +50,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":names",
+        ":registers",
         ":store",
         "//client/cpp:synnax",
         "//client/cpp/labjack",

@@ -27,6 +27,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/telem/frame.h"
 
 namespace driver::bypass {
@@ -48,12 +49,20 @@ struct Origin {
     std::vector<std::vector<synnax::channel::Key>> time_groups;
     /// @brief the position of the time group of each channel in time_groups.
     std::unordered_map<synnax::channel::Key, std::uint32_t> group_of;
+    /// @brief the unit of each channel that the writer names one for, or null when it
+    /// names none.
+    std::shared_ptr<const synnax::framer::Units> units;
 
-    Origin(
+    explicit Origin(
         const std::uint64_t writer,
-        std::vector<std::vector<synnax::channel::Key>> time_groups
+        std::vector<std::vector<synnax::channel::Key>> time_groups = {},
+        synnax::framer::Units units = {}
     ):
         writer(writer), time_groups(std::move(time_groups)) {
+        if (!units.empty())
+            this->units = std::make_shared<const synnax::framer::Units>(
+                std::move(units)
+            );
         for (std::uint32_t g = 0; g < this->time_groups.size(); g++)
             for (const auto key: this->time_groups[g])
                 this->group_of.emplace(key, g);
@@ -73,6 +82,16 @@ struct Origin {
     }
 };
 
+/// @brief a frame that a subscription delivers.
+struct Delivery {
+    x::telem::Frame frame;
+    /// @brief when the frame was published.
+    std::chrono::steady_clock::time_point at;
+    /// @brief the unit of each channel that the writer of the frame names one for, or
+    /// null when it names none.
+    std::shared_ptr<const synnax::framer::Units> units;
+};
+
 /// @brief a subscription to frames on a set of channel keys.
 class Subscription {
     struct Keys {
@@ -83,15 +102,9 @@ class Subscription {
             list(std::move(list)), set(this->list.begin(), this->list.end()) {}
     };
 
-    /// @brief a queued frame and when it was published.
-    struct Entry {
-        x::telem::Frame frame;
-        std::chrono::steady_clock::time_point at;
-    };
-
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::deque<Entry> queue;
+    std::deque<Delivery> queue;
     /// Guards only the keys pointer, so a publisher never waits on the queue to filter.
     mutable std::mutex keys_mu;
     std::shared_ptr<const Keys> keys;
@@ -111,16 +124,17 @@ public:
 
     /// @brief non-blocking pop. Returns true if a frame was available.
     bool try_pop(x::telem::Frame &frame) {
-        std::chrono::steady_clock::time_point at;
-        return this->try_pop(frame, at);
+        Delivery next;
+        if (!this->try_pop(next)) return false;
+        frame = std::move(next.frame);
+        return true;
     }
 
-    /// @brief non-blocking pop that also sets at to when the frame was published.
-    bool try_pop(x::telem::Frame &frame, std::chrono::steady_clock::time_point &at) {
+    /// @brief non-blocking pop. Returns true if a frame was available.
+    bool try_pop(Delivery &next) {
         std::lock_guard lock(this->mu);
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front().frame);
-        at = this->queue.front().at;
+        next = std::move(this->queue.front());
         this->queue.pop_front();
         return true;
     }
@@ -169,11 +183,13 @@ public:
     }
 
     /// @brief pushes the channels of frame that the subscription names, published at
-    /// at, with the time of each group that keeps a channel.
+    /// at, with the time of each group that keeps a channel and the units of its
+    /// writer.
     /// @returns true if any channel matched (frame was delivered).
     bool filter_and_push(
         const x::telem::Frame &frame,
-        const std::chrono::steady_clock::time_point at
+        const std::chrono::steady_clock::time_point at,
+        const std::shared_ptr<const synnax::framer::Units> &units
     ) {
         const auto keys = this->current_keys();
         const bool all_match = holds_all(*keys, frame);
@@ -182,16 +198,18 @@ public:
                                    return keys->set.contains(key);
                                });
         if (!all_match && out.empty()) return false;
-        this->push(std::move(out), at);
+        this->push(std::move(out), at, units);
         return true;
     }
 
     /// @brief pushes the series of frame whose channels the subscription holds, and
-    /// takes frame to do so without a copy. The frame was published at at.
+    /// takes frame to do so without a copy. The frame was published at at, by a writer
+    /// with units.
     /// @returns true if the subscription holds any channel of frame.
     bool filter_and_push(
         x::telem::Frame &&frame,
-        const std::chrono::steady_clock::time_point at
+        const std::chrono::steady_clock::time_point at,
+        const std::shared_ptr<const synnax::framer::Units> &units
     ) {
         const auto keys = this->current_keys();
         const bool all_match = holds_all(*keys, frame);
@@ -201,15 +219,16 @@ public:
             });
             if (frame.empty()) return false;
         }
-        this->push(std::move(frame), at);
+        this->push(std::move(frame), at, units);
         return true;
     }
 
-    /// @brief queues a frame published at at.
+    /// @brief queues a frame published at at, by a writer with units.
     void push(
         x::telem::Frame frame,
         const std::chrono::steady_clock::time_point at =
-            std::chrono::steady_clock::now()
+            std::chrono::steady_clock::now(),
+        std::shared_ptr<const synnax::framer::Units> units = nullptr
     ) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
@@ -222,7 +241,7 @@ public:
                 << (oldest.empty() ? 0 : oldest.channels->front());
             this->queue.pop_front();
         }
-        this->queue.push_back({std::move(frame), at});
+        this->queue.push_back({std::move(frame), at, std::move(units)});
         this->cv.notify_one();
         if (this->on_push) this->on_push();
     }
@@ -286,7 +305,7 @@ public:
     /// @brief publishes a frame of no writer to all subscribers with matching channel
     /// keys, in a stretch of its own.
     void publish(const x::telem::Frame &frame) {
-        static const Origin none(0, {});
+        static const Origin none(0);
         this->publish(frame, none);
     }
 
@@ -327,10 +346,12 @@ public:
                                              : std::chrono::steady_clock::now();
                     aligned = true;
                 }
-                if (held != nullptr) routed(held->filter_and_push(stamped, at));
+                if (held != nullptr)
+                    routed(held->filter_and_push(stamped, at, origin.units));
                 held = std::move(sub);
             }
-            if (held != nullptr) routed(held->filter_and_push(std::move(stamped), at));
+            if (held != nullptr)
+                routed(held->filter_and_push(std::move(stamped), at, origin.units));
         }
         if (has_expired) this->sweep_expired();
     }
@@ -410,6 +431,11 @@ private:
         };
         for (auto &s: *out.series)
             align(s);
+        if (origin.units != nullptr)
+            for (size_t i = 0; i < out.size(); i++)
+                if (const auto it = origin.units->find(out.channels->at(i));
+                    it != origin.units->end())
+                    out.series->at(i).unit_key = it->second.key;
         if (out.times != nullptr)
             for (auto &t: *out.times)
                 align(t.series);

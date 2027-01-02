@@ -7,17 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, resource, task } from "@synnaxlabs/client";
+import { type channel, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
+import { Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import type { Source } from "@/feature/channel/sources";
-import { Channel } from "@/platform/channel";
-import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 import { Search } from "@/platform/search";
@@ -77,7 +76,8 @@ const Entry = ({
       <span className={CSS.BE("channel-overview", "entry-end")}>{children}</span>
     </>
   );
-  const className = CSS.BE("channel-overview", "entry");
+  // A target with no key, so a right click opens no channel menu here.
+  const className = CSS.cls(CSS.BE("channel-overview", "entry"), Menu.CONTEXT_TARGET);
   if (!Item.selectable) return <div className={className}>{content}</div>;
   return (
     <Item.OnSelect>
@@ -146,12 +146,13 @@ const RecordEntry = ({ id }: Source): ReactElement | null => {
 interface RecordsProps {
   title: string;
   icon: Icon.ReactElement;
+  actions?: ReactNode;
   records: Source[];
 }
 
 /** The tasks and other records at one end of a channel. */
-export const Records = ({ title, icon, records }: RecordsProps): ReactElement => (
-  <RecordPage.Section title={title} icon={icon}>
+export const Records = ({ records, ...rest }: RecordsProps): ReactElement => (
+  <RecordPage.Section {...rest}>
     <div className={CSS.BE("channel-overview", "entries")}>
       {records.map((record) => {
         const key = resource.idToString(record.id);
@@ -164,41 +165,3 @@ export const Records = ({ title, icon, records }: RecordsProps): ReactElement =>
     </div>
   </RecordPage.Section>
 );
-
-interface CalculationProps {
-  ch: channel.Channel;
-}
-
-/** The expression that writes a calculated channel. */
-export const CalculationSection = ({ ch }: CalculationProps): ReactElement | null => {
-  const { calculation: key } = ch.payload;
-  const calculation = Calculation.useResult(key == null ? null : { key }).data;
-  const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
-  const openCalculated = Channel.useCalculatedModal();
-  if (calculation == null) return null;
-  return (
-    <RecordPage.Section
-      title="Calculation"
-      icon={<Icon.Calculation />}
-      actions={
-        canEdit &&
-        channel.isCalculationReadable(ch.payload) && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor={9}
-            tooltip="Edit calculation"
-            tooltipLocation="left"
-            onClick={() => openCalculated({ channelKey: ch.key })}
-          >
-            <Icon.Edit />
-          </Button.Button>
-        )
-      }
-    >
-      <div className={CSS.BE("channel-overview", "code")}>
-        <Code.Preview code={calculation.expression} language={Arc.NAME} />
-      </div>
-    </RecordPage.Section>
-  );
-};

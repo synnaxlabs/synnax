@@ -56,6 +56,7 @@ import {
   fakePickedFile,
   getBySelector,
   interceptFilePicker,
+  pickOption,
   renderSuspended,
   resolveFocusedTab,
 } from "@/testutil";
@@ -82,7 +83,11 @@ const renderEditor = async (
   if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
   // Until the editor knows which tasks use the ICD, a remove or a format change asks.
   if (usesLoaded) await as.icds.retrieve({ key: ic.key, includeUses: true });
-  const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
+  const { panelKey, tabKey } = await createResourceTab(
+    client,
+    icd.resourceID(ic.key),
+    ic.project,
+  );
   await primePanel(wrapper, panelKey);
   const ui = (
     <Panel.Scope.Provider value={panelKey}>
@@ -131,6 +136,11 @@ const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
   await renderEditor(ic, c, [], undefined, false, false);
   await screen.findByRole("button", { name: "Import" });
   await waitFor(() => expect(failed()).toBeGreaterThan(0));
+};
+
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
 };
 
 const cell = (column: string, row: number): HTMLInputElement =>
@@ -304,6 +314,23 @@ const expectFocusedAndSelected = async (value: string): Promise<void> => {
 };
 
 describe("ICD editor", () => {
+  it("should keep the header controls on the line of the name when it needs a name", async () => {
+    const { ic } = await createUsedICD();
+    await renderEditor(ic);
+    const name = await screen.findByLabelText("Name");
+    const controls = [
+      await screen.findByRole("button", { name: "Used by 1" }),
+      screen.getByRole("button", { name: "Import" }),
+    ];
+    const offsets = (): number[] => controls.map((c) => middle(c) - middle(name));
+    const before = offsets();
+    before.forEach((offset) => expect(Math.abs(offset)).toBeLessThan(1));
+    fireEvent.change(name, { target: { value: "" } });
+    fireEvent.blur(name);
+    await screen.findByText("Name is required");
+    expect(offsets()).toEqual(before);
+  });
+
   it("should add a message with a unique name, its name focused and selected", async () => {
     const ic = await createICD([createMessage([], "Message 1")]);
     await renderEditor(ic);
@@ -639,7 +666,7 @@ describe("ICD editor", () => {
     await chooseFromContextMenu(await findMessageItem("A"), "Duplicate");
     await screen.findByDisplayValue("A copy");
     const problem = (other: string): string =>
-      `message "${other}" matches the same CAN ID 0x100, so a task cannot read both ` +
+      `Message "${other}" matches the same CAN ID 0x100, so a task cannot read both ` +
       "from one source";
     await expectRefused(await screen.findByLabelText(/^ID/), "0x100", problem("A"));
     await userEvent.click(await findMessageItem("A"));
@@ -790,7 +817,7 @@ describe("ICD editor", () => {
       const ic = await renderField("unsigned", 8);
       const value = await typeText(/^Value$/, "300");
       await expectStored(ic.key, { type: "unsigned", value: "300" });
-      await expectRefused(value, "300", 'value 300 does not fit the field "Mode"');
+      await expectRefused(value, "300", 'Value 300 does not fit the field "Mode"');
     });
 
     it("should store a value above any signed integer as unsigned in a signed field", async () => {
@@ -800,7 +827,7 @@ describe("ICD editor", () => {
       await expectRefused(
         value,
         "9223372036854775808",
-        'value 9223372036854775808 does not fit the field "Mode"',
+        'Value 9223372036854775808 does not fit the field "Mode"',
       );
     });
 
@@ -881,7 +908,7 @@ describe("ICD editor", () => {
           identifier: { id: 0x800 },
         }),
       );
-      await expectRefused(id, "0x800", "id 0x800 exceeds the maximum 0x7FF");
+      await expectRefused(id, "0x800", "ID 0x800 exceeds the maximum 0x7FF");
     });
 
     it("should clear the bound error when Extended ID turns on", async () => {
@@ -968,7 +995,7 @@ describe("ICD editor", () => {
 
     it("should let a person fix a J1939 message that another client saved with a standard ID", async () => {
       const ic = await renderCAN(false, "j1939");
-      await screen.findByText("a J1939 message needs an extended identifier");
+      await screen.findByText("A J1939 message needs an extended identifier");
       const extended = screen.getByLabelText<HTMLInputElement>("Extended ID");
       expect(extended.disabled).toBe(false);
       fireEvent.click(extended);
@@ -980,7 +1007,7 @@ describe("ICD editor", () => {
       expect(extended.disabled).toBe(true);
       await waitFor(() =>
         expect(
-          screen.queryByText("a J1939 message needs an extended identifier"),
+          screen.queryByText("A J1939 message needs an extended identifier"),
         ).toBeNull(),
       );
     });
@@ -988,8 +1015,10 @@ describe("ICD editor", () => {
     it("should refuse a mask that is not a hex number", async () => {
       await renderCAN();
       const text = "0xZZ";
+      const { left } = (await screen.findByLabelText(/^Mask/)).getBoundingClientRect();
       const mask = await typeText(/^Mask/, text);
       await expectRefused(mask, text, "Mask must be a hex number, such as 0x7F0");
+      expect(mask.getBoundingClientRect().left).toBe(left);
     });
   });
 
@@ -1125,7 +1154,7 @@ describe("ICD editor", () => {
       );
     });
 
-    it("should say this message and this ICD for blank names", async () => {
+    it("should say this message for a blank name, and the saved name of the ICD", async () => {
       const engine = createMessage([createBinaryField("Rpm", 0)]);
       const { ic } = await createUsedICD([engine]);
       await renderEditor(ic, client, [engine.key]);
@@ -1136,7 +1165,7 @@ describe("ICD editor", () => {
       fireEvent.change(messageName, { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: "JSON" }));
       await screen.findByText("Change this message to JSON?");
-      await screen.findByText("Tasks that use this ICD");
+      await screen.findByText(`Tasks that use ${ic.name}`);
     });
 
     it("should say why it cannot list the tasks and still change the format", async () => {
@@ -1246,7 +1275,7 @@ describe("ICD editor", () => {
       expect((await retrieveMessage(ic.key)).cycleTime).toBeUndefined(),
     );
     await commit("Scale", 2, "0");
-    expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Scale must be non-zero/)).toBeTruthy();
   });
 
   it.each([
@@ -1575,7 +1604,7 @@ describe("ICD editor", () => {
     const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
     await renderEditor(ic);
     await commit("Min", 1, "low");
-    expect(await screen.findByText("Field 1: min is not valid")).toBeTruthy();
+    expect(await screen.findByText("Field 1: Min is not valid")).toBeTruthy();
     expect(cell("Min", 1).value).toBe("low");
   });
 
@@ -1621,7 +1650,7 @@ describe("ICD editor", () => {
     const ic = await createICD([message]);
     await renderEditor(ic);
     await commit("Default", 1, "fast");
-    expect(await screen.findByText("Field 1: default is not valid")).toBeTruthy();
+    expect(await screen.findByText("Field 1: Default is not valid")).toBeTruthy();
     expect(cell("Default", 1).value).toBe("fast");
     expect((await retrieveMessage(ic.key)).payload.fields[0]).toMatchObject({
       default: "fast",
@@ -1677,7 +1706,7 @@ describe("ICD editor", () => {
     const ic = await createICD([createJSONMessage([createJSONField("Temp", "/temp")])]);
     await renderEditor(ic);
     await commit("Name", 1, "");
-    await screen.findByText(/^Field 1: name is required/);
+    await screen.findByText(/^Field 1: Name is required/);
     fireEvent.click(await screen.findByText("Float"));
     fireEvent.click(await screen.findByText("String"));
     await commit("Name", 1, "State");
@@ -1737,12 +1766,7 @@ describe("ICD editor", () => {
 
     const pickEnumeration = async (name: string): Promise<void> => {
       await openPicker();
-      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
-        target: { value: name },
-      });
-      fireEvent.click(
-        await screen.findByRole("option", { name: new RegExp(`^${name}`) }),
-      );
+      await pickOption(name, "Search enumerations...");
     };
 
     it("should link a field to an enumeration and list its entries", async () => {
@@ -1766,6 +1790,49 @@ describe("ICD editor", () => {
       expect(within(lines[1]).getByText("1")).toBeTruthy();
       const options = screen.getByRole("button", { name: "Options 1" });
       expect(await within(options).findByText(e.name)).toBeTruthy();
+    });
+
+    it("should offer a global ICD no enumeration of a project", async () => {
+      const project = await client.projects.create({ name: uniqueName("project") });
+      const prefix = uniqueName("Valve");
+      const [shared, owned] = await client.enumerations.create([
+        { name: `${prefix}_shared`, entries: [] },
+        { name: `${prefix}_owned`, entries: [], project: project.key },
+      ]);
+      await renderEditor(await createLinkedICD());
+      await openOptions(1);
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByRole("option", { name: shared.name })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: owned.name })).toBeNull();
+    });
+
+    it("should offer an ICD of a project no enumeration of another project", async () => {
+      const [home, other] = await client.projects.create([
+        { name: uniqueName("home") },
+        { name: uniqueName("other") },
+      ]);
+      const prefix = uniqueName("Valve");
+      const [owned, foreign] = await client.enumerations.create([
+        { name: `${prefix}_owned`, entries: [], project: home.key },
+        { name: `${prefix}_foreign`, entries: [], project: other.key },
+      ]);
+      const state = { ...createJSONBase("State", "/state"), type: "integer" as const };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [createJSONMessage([state])],
+        project: home.key,
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByRole("option", { name: owned.name })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: foreign.name })).toBeNull();
     });
 
     it("should unlink a field on No enumeration", async () => {
@@ -2122,7 +2189,8 @@ describe("ICD editor", () => {
     const ic = await createICD([createJSONMessage([createJSONField("Temp", "/temp")])]);
     await renderEditor(ic);
     await openOptions(1);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    const dialog = await screen.findByRole("dialog", { name: "Field options" });
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "Optional" }));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({ default: 0 }),
     );
@@ -2399,7 +2467,7 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Scale", 2, "0");
-    expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Scale must be non-zero/)).toBeTruthy();
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).payload.fields[1].scale).toBe(0),
     );
@@ -2411,7 +2479,7 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Scale", 2, "0");
-    expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Scale must be non-zero/)).toBeTruthy();
   });
 
   it("should mark a blank name shortly after an edit", async () => {
@@ -2420,7 +2488,7 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Name", 2, "");
-    expect(await screen.findByText(/^Field 2: name is required/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Name is required/)).toBeTruthy();
   });
 
   it("should clear the mark when an edit fixes the problem", async () => {
@@ -2429,10 +2497,10 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Scale", 2, "0");
-    await screen.findByText(/^Field 2: scale must be non-zero/);
+    await screen.findByText(/^Field 2: Scale must be non-zero/);
     await commit("Scale", 2, "2");
     await waitFor(() =>
-      expect(screen.queryByText(/^Field 2: scale must be non-zero/)).toBeNull(),
+      expect(screen.queryByText(/^Field 2: Scale must be non-zero/)).toBeNull(),
     );
   });
 
@@ -2521,7 +2589,7 @@ describe("ICD editor", () => {
         { encoding: "tagged", name: "Field 1", tag: "" },
       ]),
     );
-    expect(await screen.findByText(/^Field 1: tag is required/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 1: Tag is required/)).toBeTruthy();
   });
 
   it("should set the default of a text field in its grid", async () => {

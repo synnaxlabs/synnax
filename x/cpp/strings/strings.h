@@ -249,4 +249,24 @@ join(const std::vector<std::string> &parts, const std::string_view sep) {
     return true;
 }
 
+/// @brief capitalizes text, such as the text of an error, when it starts with a word in
+/// lower case. A quoted value, a path, an address, or a name such as can0 or iOS at the
+/// start keeps its case.
+inline std::string start_sentence(std::string text) {
+    const auto lower = [](const char c) { return c >= 'a' && c <= 'z'; };
+    size_t end = 0;
+    while (end < text.size() && lower(text[end]))
+        end++;
+    if (end == 0) return text;
+    if (end + 1 < text.size() && text[end] == '\'' && lower(text[end + 1])) {
+        end++;
+        while (end < text.size() && lower(text[end]))
+            end++;
+    }
+    if (end < text.size() && std::string_view(".,:;!?").contains(text[end])) end++;
+    if (end < text.size() && text[end] != ' ' && text[end] != '\n') return text;
+    text[0] = static_cast<char>(text[0] - 'a' + 'A');
+    return text;
+}
+
 }

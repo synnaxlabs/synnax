@@ -106,9 +106,10 @@ back, zeros, and a table that ends the last block:
 
 Each sealed segment with 2 live blocks or more whose samples take 1, 2, 4, or 8 bytes. A
 clock is first tried as progressions, and packed when that does not halve it. Both are
-one try, so a clock gets its Kept record only when both fail. UUIDs, strings, bytes, and
-JSON stay raw, since no method takes them, and so does video, which is compressed
-already.
+one try, so a clock gets its Kept record only when both fail. A converted clock that
+repeats a stamp stays raw (RFC 0121 §5.1), because the search in a packed clock needs
+stamps that rise. UUIDs, strings, bytes, and JSON stay raw, since no method takes them,
+and so does video, which is compressed already.
 
 Progressions stay because they beat packing for a clock whose stamps are even inside
 each write. A 1 kHz clock with 40 stamps a write takes 1.7 MB as progressions and 7 to

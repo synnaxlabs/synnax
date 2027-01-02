@@ -94,20 +94,29 @@ type freeWriter struct {
 	writeRefused bool
 }
 
-// Flow implements confluence.Flow. A writer that holds leased virtual channels releases
-// its gates and its hold when it exits.
+// Flow implements confluence.Flow.
 func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(w.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		if w.release != nil {
-			defer func() {
-				w.svc.controls.notify(w.gates.release())
-				w.release()
-			}()
-		}
-		return w.run(ctx, w.exec)
-	}, o.Signal...)
+	sCtx.Go(w.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (w *freeWriter) Run(ctx context.Context) error {
+	defer w.Out.Close()
+	return w.serve(ctx)
+}
+
+// serve runs the requests. A writer that holds leased virtual channels releases its
+// gates and its hold when serve returns.
+func (w *freeWriter) serve(ctx context.Context) error {
+	if w.release != nil {
+		defer func() {
+			w.svc.controls.notify(w.gates.release())
+			w.release()
+		}()
+	}
+	return w.run(ctx, w.exec)
 }
 
 func (w *freeWriter) exec(
@@ -159,25 +168,37 @@ func (w *freeWriter) exec(
 	return 0, true, nil
 }
 
-// aligner sets the alignment of each series of a frame of channels that Cesium does not
-// store, and times the series from the host's clock. It is not safe for concurrent use.
+// aligner sets the alignment and the unit of each series of a frame of channels that
+// Cesium does not store, and times the series from the host's clock. It is not safe for
+// concurrent use.
 type aligner struct {
 	// alignments is the next alignment of each channel.
 	alignments map[channel.Key]telem.Alignment
-	stamper    *virtualStamper[channel.Key]
-	// kept is true when the aligner keeps the alignment and the time range of each
-	// series.
+	// units holds the unit of each channel that has one.
+	units   map[channel.Key]uint16
+	stamper *virtualStamper[channel.Key]
+	// kept is true when the aligner keeps the alignment, the time range, and the unit
+	// of each series.
 	kept bool
 }
 
-// newAligner returns the aligner of keys. reserved holds the first alignment of each.
+// newAligner returns the aligner of channels. reserved holds the first alignment of
+// each.
 func newAligner(
-	keys []channel.Key,
+	channels []channel.Channel,
 	reserved map[channel.Key]telem.Alignment,
 ) *aligner {
-	a := &aligner{alignments: make(map[channel.Key]telem.Alignment, len(keys))}
-	for _, key := range keys {
-		a.alignments[key] = reserved[key]
+	a := &aligner{
+		alignments: make(map[channel.Key]telem.Alignment, len(channels)),
+		units:      make(map[channel.Key]uint16),
+	}
+	keys := make([]channel.Key, len(channels))
+	for i, ch := range channels {
+		keys[i] = ch.Key()
+		a.alignments[ch.Key()] = reserved[ch.Key()]
+		if ch.Unit != 0 {
+			a.units[ch.Key()] = ch.Unit
+		}
 	}
 	a.stamper = newVirtualStamper(keys)
 	return a
@@ -212,7 +233,7 @@ func (a *aligner) align(fr frame.Frame) frame.Frame {
 			continue
 		}
 		key := fr.RawKeyAt(rawI)
-		s.Alignment = a.alignments[key]
+		s.Alignment, s.Unit = a.alignments[key], a.units[key]
 		a.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
 		fr.SetRawSeriesAt(rawI, s)
 	}

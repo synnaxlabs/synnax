@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -164,7 +164,9 @@ public:
         id(id),
         filter(std::move(filter)),
         bus(std::move(bus)),
-        origin(std::make_shared<const Origin>(id, this->cfg.time_groups)),
+        origin(
+            std::make_shared<const Origin>(id, this->cfg.time_groups, this->cfg.units)
+        ),
         publish([bus = this->bus,
                  origin = this->origin](const x::telem::Frame &f, const auto at) {
             bus->publish(f, *origin, at);
@@ -304,14 +306,15 @@ struct SpoolConfig {
 };
 
 /// @returns the header of a segment for a writer: base with the channels, time groups,
-/// and subject of the writer, and the time now. A channel takes the type that
-/// data_types names for it, else its retrieved type.
+/// and subject of the writer, and the time now. A channel takes the type and the unit
+/// that data_types and units name for it, else its retrieved ones.
 inline spool::Header segment_header(
     spool::Header base,
     const std::vector<synnax::channel::Channel> &channels,
     const x::control::WriterSubject &subject,
     const std::vector<std::vector<synnax::channel::Key>> &time_groups,
-    const std::unordered_map<synnax::channel::Key, x::telem::DataType> &data_types
+    const std::unordered_map<synnax::channel::Key, x::telem::DataType> &data_types,
+    const synnax::framer::Units &units
 ) {
     for (const auto &ch: channels) {
         base.channels.push_back(ch.key);
@@ -319,6 +322,10 @@ inline spool::Header segment_header(
         base.data_types.push_back(
             named == data_types.end() ? ch.data_type : named->second
         );
+        const auto unit = units.find(ch.key);
+        base.unit_keys.push_back(unit == units.end() ? ch.unit_key : unit->second.key);
+        if (unit != units.end() && unit->second.named())
+            base.unit_texts.emplace(ch.key, unit->second.text);
     }
     base.time_groups.assign(time_groups.begin(), time_groups.end());
     base.subject = subject;
@@ -397,12 +404,13 @@ public:
                 return (*filter)(fr);
             };
             forwarder_cfg.spool = this->spool.spool;
-            forwarder_cfg.segment_header = [opener,
-                                            base = this->spool.header,
-                                            subject = cfg.subject,
-                                            time_groups = cfg.time_groups,
-                                            data_types = cfg.data_types]()
-                -> std::pair<spool::Header, x::errors::Error> {
+            forwarder_cfg.segment_header =
+                [opener,
+                 base = this->spool.header,
+                 subject = cfg.subject,
+                 time_groups = cfg.time_groups,
+                 data_types = cfg.data_types,
+                 units = cfg.units]() -> std::pair<spool::Header, x::errors::Error> {
                 const auto channels = opener->channels();
                 if (channels.empty())
                     return {
@@ -414,7 +422,14 @@ public:
                         )
                     };
                 return {
-                    segment_header(base, channels, subject, time_groups, data_types),
+                    segment_header(
+                        base,
+                        channels,
+                        subject,
+                        time_groups,
+                        data_types,
+                        units
+                    ),
                     x::errors::NIL
                 };
             };
@@ -426,6 +441,14 @@ public:
             canceler
         );
         if (auto err = forwarder->opened()) return {nullptr, err};
+        // A channel that cfg does not name is in the unit that it has at the open, as
+        // in the Core. The Core and the spool have cfg without these names.
+        for (const auto &ch: opener->channels())
+            if (ch.unit_key != 0 || !ch.unit.empty())
+                cfg.units.try_emplace(
+                    ch.key,
+                    synnax::channel::Unit{.key = ch.unit_key, .text = ch.unit}
+                );
         // Writer closes the gate before it destroys the forwarder.
         this->states->open_gate(
             local,

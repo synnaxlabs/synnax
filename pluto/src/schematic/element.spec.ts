@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,11 +19,8 @@ const SERIES = [color.construct("#dc136c"), color.construct("#20a4f3")];
 
 describe("colorFallback", () => {
   it("should return the fallback the variant's spec declares", () => {
-    expect(Schematic.colorFallback("strokeColor", "gauge", THEME, SERIES)).toEqual(
-      SERIES[0],
-    );
-    expect(Schematic.colorFallback("textColor", "tank", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l10,
+    expect(Schematic.colorFallback("barColor", "gauge", THEME, SERIES)).toEqual(
+      THEME.colors.gray.l9,
     );
     expect(Schematic.colorFallback("fillColor", "button", THEME, SERIES)).toEqual(
       THEME.colors.primary.z,
@@ -38,22 +35,34 @@ describe("colorFallback", () => {
 
   it("should return the default for a stroke or text the variant does not override", () => {
     expect(Schematic.colorFallback("strokeColor", "polygon", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l11,
+      theme.symbolColor(THEME),
     );
     expect(Schematic.colorFallback("textColor", "readout", THEME, SERIES)).toEqual(
       THEME.colors.gray.l11,
     );
   });
 
-  it("should paint a gauge transparent while the series colors load", () => {
-    expect(Schematic.colorFallback("strokeColor", "gauge", THEME, [])).toEqual(
-      color.TRANSPARENT,
-    );
-  });
+  it.each(["pipe", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should return the default color of a symbol for a %s line",
+    (variant) => {
+      expect(Schematic.colorFallback("strokeColor", variant, THEME, SERIES)).toEqual(
+        theme.symbolColor(THEME),
+      );
+    },
+  );
 
-  it("should resolve the fallbacks of edge variants", () => {
-    expect(Schematic.colorFallback("strokeColor", "pipe", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l11,
+  it.each(["connection", "electric", "power", "data", "capillary"] as const)(
+    "should return one step lighter for a %s line",
+    (variant) => {
+      expect(Schematic.colorFallback("strokeColor", variant, THEME, SERIES)).toEqual(
+        THEME.colors.gray.l9,
+      );
+    },
+  );
+
+  it("should return the border of the box for the stroke of a readout", () => {
+    expect(Schematic.colorFallback("strokeColor", "readout", THEME, SERIES)).toEqual(
+      THEME.colors.gray.l6,
     );
   });
 });
@@ -93,6 +102,13 @@ describe("nameOf", () => {
   it("should return the text of a text box with no name", () => {
     const text = { variant: "text_box", value: "Purge first" } as const;
     expect(Schematic.nameOf(createNode(text))).toBe("Purge first");
+  });
+
+  it("should remove the whitespace at the ends", () => {
+    const text = { variant: "text_box", value: " Purge first\n" } as const;
+    expect(Schematic.nameOf(createNode(VALVE, " OX-MV-01 "))).toBe("OX-MV-01");
+    expect(Schematic.nameOf(createNode(text, "  "))).toBe("Purge first");
+    expect(Schematic.nameOf(createNode(VALVE, "  "))).toBe("Gate valve");
   });
 
   it.each([

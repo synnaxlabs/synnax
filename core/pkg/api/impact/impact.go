@@ -25,7 +25,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -63,6 +65,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Applier plans and applies the files of a unit.
+	//
+	// [REQUIRED]
+	Applier *session.Applier
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -75,6 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Resource = override.Nil(c.Resource, other.Resource)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Applier = override.Nil(c.Applier, other.Applier)
 	return c
 }
 
@@ -87,6 +94,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("resource", c.Resource)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("applier", c.Applier)
 	return v.Error()
 }
 
@@ -132,6 +140,15 @@ func named(c Change) []resource.ID {
 			ids = append(ids, group.ResourceID(*v.Parent))
 		}
 		return ids
+	case MoveToTierChange:
+		ids := slices.Concat(
+			channel.ResourceIDsFromKeys(v.Channels),
+			group.ResourceIDs(v.Groups),
+		)
+		if v.Project != nil {
+			ids = append(ids, project.ResourceID(*v.Project))
+		}
+		return ids
 	}
 	return nil
 }
@@ -163,6 +180,8 @@ func respond(c Change, plan impact.Plan) Response {
 		return Response{Variant: RenameGroupResponse{Plan: plan}}
 	case MoveGroupsChange:
 		return Response{Variant: MoveGroupsResponse{Plan: plan}}
+	case MoveToTierChange:
+		return Response{Variant: MoveToTierResponse{Plan: plan}}
 	}
 	return Response{Variant: DeleteResponse{Plan: plan}}
 }
@@ -191,7 +210,7 @@ func parsePicks(
 	if len(unparsed) > 0 {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is not a record",
+			"%q is not a record",
 			slices.Min(unparsed),
 		)
 	}
@@ -598,6 +617,8 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 		return s.cfg.Tree.RenameGroup(v.Group, v.Name), true
 	case MoveGroupsChange:
 		return s.cfg.Tree.MoveGroups(v.Groups, v.Parent), true
+	case MoveToTierChange:
+		return s.cfg.Tree.MoveToTier(v.Channels, v.Groups, v.Project), true
 	}
 	return tree.Edit{}, false
 }
@@ -702,7 +723,7 @@ func (s *Service) stopping(
 ) ([]resource.ID, error) {
 	switch req.Change.Variant.(type) {
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange,
-		RenameChannelChange, RenameGroupChange, MoveGroupsChange:
+		RenameChannelChange, RenameGroupChange, MoveGroupsChange, MoveToTierChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)

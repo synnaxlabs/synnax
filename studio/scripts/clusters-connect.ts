@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { capture, fixtures } from "@/index";
+
+export const devServer = true;
 
 const PROJECT = capture.PROJECT;
 const CORE_NAME = "Local Core";
@@ -47,13 +49,16 @@ const removeCore = async (
     .getByText(/^Remove/)
     .first()
     .click({ timeout: 5000 });
+  await session.page
+    .getByRole("button", { name: "Remove", exact: true })
+    .click({ timeout: 5000 });
   await session.waitForHidden(item);
 };
 
 /**
- * Docs `console/clusters/connect`: add a Core from the Cores list, fill its
- * name, host, and port, connect, then log in and land in the Console with the
- * connection indicator reporting the Core reachable.
+ * Docs `console/clusters/connect`: add a Core from the Cores list, fill its name, host,
+ * port, and security, connect, then log in and land in the Console with the connection
+ * indicator reporting the Core reachable.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -91,6 +96,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.type("localhost");
   // The port field defaults to 9090, the port this shot's Core runs on.
   await session.hold(800);
+  // This shot's Core serves no TLS.
+  await session.click(modal.getByText("TLS", { exact: true }).first());
+  await session.click(page.getByRole("option", { name: "None", exact: true }).first());
+  await session.hold(500);
 
   await capture.clickButton(session, "Connect");
   await session.waitForHidden(modal);

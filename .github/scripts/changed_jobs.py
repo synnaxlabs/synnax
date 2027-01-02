@@ -30,30 +30,18 @@ import yaml
 
 WORKFLOW = ".github/workflows/ci.yaml"
 FILTERS = ".github/filters.yaml"
-SHARED_JOBS = {"changes", "fail-fast", "ok"}
+SHARED_JOBS = {"changes", "ok"}
 FILTER_REF = re.compile(r"needs\.changes\.outputs\.(\w+)")
-
-
-class _Loader(yaml.SafeLoader):
-    """Keeps the document's anchors, which the composer drops at its end."""
-
-    kept: dict[str, yaml.Node]
-
-    def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
-        node = super().compose_node(parent, index)
-        if parent is None:
-            self.kept = dict(self.anchors)
-        return node
 
 
 def load(text: str) -> tuple[Any, dict[str, Any]]:
     """Returns the document with aliases resolved, and the value of each anchor."""
-    loader = _Loader(text)
+    loader = yaml.SafeLoader(text)
+    # The composer replaces this dict at the document's end and does not clear it.
+    nodes = loader.anchors
     try:
         data = loader.get_single_data()
-        anchors = {
-            k: loader.construct_object(n, deep=True) for k, n in loader.kept.items()
-        }
+        anchors = {k: loader.construct_object(n, deep=True) for k, n in nodes.items()}
     finally:
         loader.dispose()
     return data, anchors

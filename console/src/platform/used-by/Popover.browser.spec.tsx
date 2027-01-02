@@ -10,7 +10,7 @@
 import { channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Tree } from "@/platform/tree";
@@ -76,7 +76,11 @@ describe("UsedBy.Popover", () => {
       [{ id: channel.resourceID(reader.key) }],
       (count) => `Read by ${count} channel`,
     );
-    expect(await screen.findByText("Read by 1 channel")).toBeTruthy();
+    const count = await screen.findByText("Read by 1 channel");
+    await act(async () => {
+      fireEvent.click(count);
+    });
+    expect(await screen.findByRole("dialog", { name: "Used by" })).toBeTruthy();
   });
 
   it("should show no count when nothing uses the item", async () => {

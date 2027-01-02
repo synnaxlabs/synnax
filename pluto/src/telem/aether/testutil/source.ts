@@ -52,6 +52,7 @@ export class TestSource<V> implements Source<V>, Telem {
   /** The look-back that a value call serves when its props ask for one. */
   lookBack?: LookBack;
   private _value: V;
+  private shown: Pick<Result<V>, "unit" | "converted" | "mismatched"> = {};
   private _destructor: destructor.Destructor;
 
   constructor(initialValue: V) {
@@ -76,12 +77,19 @@ export class TestSource<V> implements Source<V>, Telem {
       appended,
       stretches,
       time,
+      ...this.shown,
       lookBack: props?.lookBack == null ? undefined : this.lookBack,
     };
   }
 
   setValue(v: V): void {
     this._value = v;
+    this.observer.notify();
+  }
+
+  /** Sets how the value shows in the unit that a screen asks for. */
+  setShown(shown: Pick<Result<V>, "unit" | "converted" | "mismatched">): void {
+    this.shown = shown;
     this.observer.notify();
   }
 

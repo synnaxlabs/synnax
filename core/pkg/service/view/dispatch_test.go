@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -215,16 +215,18 @@ var _ = Describe("Dispatch", func() {
 				To(Succeed())
 		})
 
-		It("Should store the edited where and grouping", func(ctx SpecContext) {
+		It("Should store the edited where, sort, and grouping", func(ctx SpecContext) {
 			where := channel.Where{Name: &filter.String{StartsWith: new("ox_")}}
 			Expect(apply(
 				ctx,
 				set("where", where),
+				set("sort", view.ChannelSortLargest),
 				set("grouping", view.ChannelGroupingDevice),
 			)).To(Succeed())
 			Expect(retrieve(ctx)).To(Equal(view.View{Variant: view.ChannelView{
 				Base:     view.Base{Key: v.GorpKey(), Name: "Channels"},
 				Where:    &where,
+				Sort:     view.ChannelSortLargest,
 				Grouping: view.ChannelGroupingDevice,
 			}}))
 		})
@@ -245,6 +247,11 @@ var _ = Describe("Dispatch", func() {
 				))
 				Expect(retrieve(ctx)).To(Equal(v))
 			},
+			Entry(
+				"of the sort",
+				set("sort", "random"),
+				"sort: invalid sort: random",
+			),
 			Entry(
 				"of the grouping",
 				set("grouping", "grid"),

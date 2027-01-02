@@ -48,6 +48,7 @@ describe("useTimeline", () => {
     vi.useFakeTimers();
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -110,11 +111,39 @@ describe("useTimeline", () => {
     });
   });
 
+  it("should start a zoom from the view when the first frame began before it", async () => {
+    let draw: FrameRequestCallback | undefined;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      draw = callback;
+      return 1;
+    });
+    const { result, rerender } = renderTimeline({ stored: between(1000, 1010) });
+    const { view } = result.current.layout;
+    const years = between(1000, 100_000_000);
+    rerender({ stored: years });
+    // A busy page draws a frame late, with the time when the frame began.
+    act(() => draw?.(performance.now() - 100));
+    expect(result.current.layout.view).toEqual(view);
+    act(() => draw?.(performance.now() + 1000));
+    expect(result.current.layout.view).toEqual(SavedData.viewFor(years));
+  });
+
   it("should show all the data when none is left in the view", async () => {
     const { result, rerender } = renderTimeline({ focus: RANGE });
     const other = between(0, 500);
     rerender({ focus: RANGE, stored: other });
     await finishZoom();
     expect(result.current.layout.view).toEqual(SavedData.viewFor(other));
+  });
+
+  it("should keep what it drew when the pointer moves", () => {
+    const { result } = renderTimeline({});
+    const { layout, ranges, drawn, bars } = result.current;
+    act(() => result.current.setPointer({ x: 10, y: 10 }));
+    expect(result.current.pointer).toEqual({ x: 10, y: 10 });
+    expect(result.current.layout).toBe(layout);
+    expect(result.current.ranges).toBe(ranges);
+    expect(result.current.drawn).toBe(drawn);
+    expect(result.current.bars).toBe(bars);
   });
 });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,6 +110,8 @@ const CANVAS: render.Canvas2DVariant = "lower2d";
 const CANVASES: render.CanvasVariant[] = [CANVAS];
 const STRIP_CANVASES: render.CanvasVariant[] = ["upper2d"];
 const ZOOM_SPEED = 0.002;
+// The opacity of a picture that is not the one of its time.
+const DIM_OPACITY = 0.4;
 
 interface InternalState {
   render: render.Context;
@@ -416,7 +418,7 @@ export class Video
     const canvas = ctx[CANVAS];
     canvas.save();
     try {
-      if (dim) canvas.globalAlpha = staleness.OPACITY;
+      if (dim) canvas.globalAlpha = DIM_OPACITY;
       const { displayWidth: width, displayHeight: height } = picture;
       canvas.image(picture, fit({ width, height }, region));
     } catch (e) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@
 package query
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -81,7 +80,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	entries := make(map[string]*outputEntry)
 	searched := make(set.Set[fieldDecl])
 	referenced := make(set.Set[fieldDecl])
-	rt := newResourceTypes(table)
+	targets := refdomain.NewTargets(table)
 	if err := checkNamespacedRetrieves(table); err != nil {
 		return nil, err
 	}
@@ -121,7 +120,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 
 	for _, e := range entries {
-		file, err := p.generateOutput(e, req, rt)
+		file, err := p.generateOutput(e, req, targets)
 		if err != nil {
 			return nil, err
 		}
@@ -135,7 +134,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 func (p *Plugin) generateOutput(
 	e *outputEntry,
 	req *plugin.Request,
-	rt resourceTypes,
+	targets refdomain.Targets,
 ) (plugin.File, error) {
 	// Every entry emits the same Retrieve, Filter, and MatchKeys names.
 	if len(e.structs) > 1 {
@@ -150,7 +149,7 @@ func (p *Plugin) generateOutput(
 		e.structs,
 		e.roots,
 		req.Resolutions,
-		rt,
+		targets,
 		req.RepoRoot,
 	)
 	if err != nil {
@@ -516,33 +515,17 @@ func generateRetrieveFile(
 	structs []resolution.Type,
 	roots []resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	repoRoot string,
 ) ([]byte, error) {
-	content, conflicts, err := renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, nil,
+	return types.RenderResolved(
+		outputPath, repoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return renderRetrieveFile(
+				outputPath, structs, roots, table, targets, repoRoot, aliasOverrides,
+			)
+		},
 	)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
-	}
-	// Two packages with one name derive the same alias. Rebind them and render again.
-	var conflicted []string
-	for _, paths := range conflicts {
-		conflicted = append(conflicted, paths...)
-	}
-	overrides := naming.ImportAliases(
-		conflicted,
-		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
-	)
-	content, conflicts, err = renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, overrides,
-	)
-	if err == nil && len(conflicts) > 0 {
-		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
-		)
-	}
-	return content, err
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
@@ -552,7 +535,7 @@ func renderRetrieveFile(
 	structs []resolution.Type,
 	roots []resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	repoRoot string,
 	aliasOverrides map[string]string,
 ) ([]byte, map[string][]string, error) {
@@ -577,7 +560,7 @@ func renderRetrieveFile(
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
 	infos, refRoots, err := extractInfos(
-		structs, roots, table, rt, r, ctx, imps, aliasOverrides,
+		structs, roots, table, targets, r, ctx, imps, aliasOverrides,
 	)
 	if err != nil || (len(infos) == 0 && len(refRoots) == 0) {
 		return nil, nil, err
@@ -589,11 +572,11 @@ func renderRetrieveFile(
 		References: refRoots,
 		Manager:    imps,
 	}
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+	content, err := plugin.Render(retrieveTemplate, data)
+	if err != nil {
 		return nil, nil, err
 	}
-	return buf.Bytes(), imps.Conflicts(), nil
+	return content, imps.Conflicts(), nil
 }
 
 // extractInfos returns the retrieves of structs and the references of roots.
@@ -601,7 +584,7 @@ func extractInfos(
 	structs []resolution.Type,
 	roots []resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 	imps *imports.Manager,
@@ -613,7 +596,7 @@ func extractInfos(
 	}
 	var infos []retrieveInfo
 	for _, typ := range structs {
-		info, err := extractRetrieveInfo(typ, table, rt, r, ctx)
+		info, err := extractRetrieveInfo(typ, table, targets, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -651,7 +634,7 @@ func extractInfos(
 	}
 	var refRoots []referencesInfo
 	for _, typ := range roots {
-		info, err := extractReferencesInfo(typ, table, rt, r, ctx)
+		info, err := extractReferencesInfo(typ, table, targets, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -826,7 +809,7 @@ func isDistinct(ref resolution.TypeRef, table *resolution.Table) bool {
 func extractRetrieveInfo(
 	typ resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (*retrieveInfo, error) {
@@ -835,7 +818,7 @@ func extractRetrieveInfo(
 		return nil, nil
 	}
 	indexesOnly := plugindomain.HasExprFromType(typ, "retrieve", "indexes")
-	c, err := newFieldCollector(typ, table, rt, r, ctx, indexesOnly)
+	c, err := newFieldCollector(typ, table, targets, r, ctx, indexesOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -894,7 +877,7 @@ func retrieveNoun(typ resolution.Type, name string) string {
 func newFieldCollector(
 	typ resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 	indexesOnly bool,
@@ -906,11 +889,11 @@ func newFieldCollector(
 	return &fieldCollector{
 		typ:         typ,
 		table:       table,
-		rt:          rt,
+		targets:     targets,
 		r:           r,
 		ctx:         ctx,
 		indexesOnly: indexesOnly,
-		ownTable:    plugindomain.GetStringFromType(typ, resourceDomain, "type"),
+		ownTable:    plugindomain.GetStringFromType(typ, "resource", "type"),
 		byField: lo.KeyBy(
 			matchers,
 			func(m matcher.Matcher) string { return m.Field.Name },
@@ -979,7 +962,7 @@ func retrieveTypeArgs(
 type fieldCollector struct {
 	typ         resolution.Type
 	table       *resolution.Table
-	rt          resourceTypes
+	targets     refdomain.Targets
 	r           *resolver.Resolver
 	ctx         *resolver.Context
 	indexesOnly bool
@@ -1014,7 +997,7 @@ func (c *fieldCollector) collect(
 		return err
 	}
 	nested, err := retrieveNestedRefs(
-		c.typ, c.ownTable, keyType, entry, c.rt, c.table, c.r, c.ctx,
+		c.typ, c.ownTable, keyType, entry, c.targets, c.table, c.r, c.ctx,
 	)
 	if err != nil {
 		return err
@@ -1210,7 +1193,16 @@ func (c *fieldCollector) addRef(field resolution.Field, hasIndex bool) error {
 			field.Name,
 		)
 	}
-	info, err := extractRef(c.typ, field, c.ownTable, false, c.rt, c.table, c.r, c.ctx)
+	info, err := extractRef(
+		c.typ,
+		field,
+		c.ownTable,
+		false,
+		c.targets,
+		c.table,
+		c.r,
+		c.ctx,
+	)
 	if err != nil {
 		return err
 	}
@@ -1388,7 +1380,7 @@ func retrieveNestedRefs(
 	typ resolution.Type,
 	ownTable, keyType string,
 	entry entryForm,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -1402,7 +1394,17 @@ func retrieveNestedRefs(
 			return strings.Contains(ref.path, ".")
 		})
 	}
-	return renderNestedRefs(typ, walked, ownTable, keyType, entry, rt, table, r, ctx)
+	return renderNestedRefs(
+		typ,
+		walked,
+		ownTable,
+		keyType,
+		entry,
+		targets,
+		table,
+		r,
+		ctx,
+	)
 }
 
 // checkSearchCollisions errors when an index or reference takes the name of the search

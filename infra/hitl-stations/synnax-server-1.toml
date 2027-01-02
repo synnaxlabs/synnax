@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# The Windows station. It runs the Core, the runner of `test.hitl.yaml`, and the NI,
-# LabJack, CAN, EtherCAT, and serial tests. `integration/tests/hitl/station.py` lists
-# its hardware. `.github/scripts/check_station.py` describes the fields.
+# The Windows station. It runs the Core, the runner of `test.hitl.yaml` and
+# `check.stations.yaml`, and the NI, LabJack, CAN, EtherCAT, and serial tests.
+# `integration/tests/hitl/station.py` lists its hardware.
+# `.github/scripts/check_station.py` describes the fields.
 
 system = "windows"
 
@@ -76,7 +77,23 @@ name = "PROCTHROTTLEMIN"
 value = "100"
 
 # A stuck `sshd-session` takes a whole core from the timing tests.
+# The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
 [items.stuck-ssh-cleanup]
 read = "task"
 name = "Stop stuck sshd-session"
+value = "True"
+
+# A full disk stops the Core and the hardware tests. The disk of WSL is on this drive,
+# and `wsl --manage Ubuntu-24.04 --resize 300GB` limits it.
+[items.free-disk-space]
+read = "free-space"
+name = "C"
+minimum = "100 GB"
+
+# It starts `scripts/clean_caches.py C:\ --cap-gb 40` each day as a normal user, and cron
+# starts it with `--cap-gb 160` in WSL. Neither starts while CI owns the hardware.
+# The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
+[items.cache-cleaner]
+read = "task"
+name = "Clean build caches"
 value = "True"

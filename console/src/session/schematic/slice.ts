@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { schematic, text } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
@@ -18,7 +18,7 @@ import {
   Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, narrow, sticky } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, record, sticky } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -45,8 +45,9 @@ const toolbarStateZ = z.object({
   selectedSymbolGroup: z.string().default("general"),
   /** The set of built-in symbols that the symbols tab offers. */
   symbolSet: Schematic.Node.symbolSetZ.default("full"),
-  /** The last tab selected in a symbol's properties form. */
-  propertiesTab: Properties.tabKeyZ.optional(),
+  /** The last tab selected in a symbol's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
+  propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   /** Whether a click in the symbols tab changes the selected symbols. */
   changing: z.boolean().default(false),
 });
@@ -126,8 +127,8 @@ const migrateV0 = (raw: unknown): unknown => {
 
 const copiedZ = z.object({
   config: schematic.elementConfigZ,
-  /** The size and the weight of each text style in the config, by the style's key. */
-  looks: z.record(text.keyZ, text.fixedRefZ),
+  /** What replaces each named reference in the config that a paste cannot keep. */
+  inlines: z.record(z.string(), record.unknownZ()),
 });
 export interface Copied extends z.infer<typeof copiedZ> {}
 

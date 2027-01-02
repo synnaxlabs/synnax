@@ -78,8 +78,10 @@ A table gives the reason, the count, and the list of a schematic. "Why data is l
 - A line of the list fades every other reading and control. The labels and the fills
   stay, so a person still reads which value is lost.
 - While a person edits, the clocks stay, and there is no count and no reason.
-- A setpoint or a select that is too narrow for its state does not show the state, so it
-  reports no problem with it.
+- A setpoint that is too narrow for its state does not show the state, so it reports no
+  problem with it. Neither does a select with no bar.
+- A button whose state channel was deleted shows an X in the corner of the clock,
+  because it still works and so has no "Deleted channel" text.
 
 ## Cell types and the menu
 
@@ -95,7 +97,9 @@ other.
 - A change asks first only when a cell loses content, and it names the content.
 - The right-click menu has the order of the schematic's menu and acts on every selected
   cell.
-- **Paste properties** never changes text, a channel, units, or an enumeration.
+- **Paste properties** never changes text, a channel, units, or an enumeration. A pasted
+  redline converts to the unit of the cell, so 800 psi pastes as 55.158 on a cell in
+  bar.
 
 ## Channels dropped on a table
 
@@ -187,11 +191,22 @@ and there is no fixed set of looks.
   the one beside it, but not the line between the two. At an edge of the table it takes
   the outer line. The line after the only row or column stays, as that one is the
   header.
-- Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
-  readout. A picked color never changes, except a number that would not be readable.
+- Text set to **Auto** takes the color of its text style. With none in the style either,
+  it turns light or dark to suit the fill behind it, as on a schematic readout. A picked
+  color never changes, except a number that would not be readable.
 - The format controls sit in the component toolbar, as on a schematic. With no cell
   selected, it shows the settings of the table.
 - A selection shows as one outline round the cells with a light tint over them.
+
+## Text
+
+- A text starts on the Label text style and a readout on Readout. A change of type moves
+  a cell on the style that its old type starts with to the one of the new type. Any
+  other style or size stays.
+- Bold (Ctrl+B) sets the weight of a cell alone, so it takes the cell off its style. The
+  size and the color stay as they were.
+- A setpoint has a size step, not a text style. With several cells selected, it has its
+  own Setpoint section.
 
 ## Alignment
 

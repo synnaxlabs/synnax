@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,6 +78,7 @@ type statusDocument struct {
 // channelDocument is the part of a channel view that path actions edit.
 type channelDocument struct {
 	document[channel.Where]
+	Sort     ChannelSort     `json:"sort"`
 	Grouping ChannelGrouping `json:"grouping"`
 }
 
@@ -118,6 +119,7 @@ func edit(v View, a patch.Action) (View, error) {
 		d, err := patch.Edit(
 			channelDocument{
 				document: newDocument(variant.Base, variant.Where),
+				Sort:     variant.Sort,
 				Grouping: variant.Grouping,
 			},
 			a,
@@ -126,7 +128,7 @@ func edit(v View, a patch.Action) (View, error) {
 			return View{}, err
 		}
 		variant.Base, variant.Where = d.base(variant.Key), d.Where
-		variant.Grouping = d.Grouping
+		variant.Sort, variant.Grouping = d.Sort, d.Grouping
 		return View{Variant: variant}, nil
 	}
 	return View{}, errors.Newf(

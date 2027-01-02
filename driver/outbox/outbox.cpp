@@ -33,6 +33,7 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/color/color.h"
@@ -140,7 +141,8 @@ read_cluster(const std::filesystem::path &path) {
 }
 
 bool rejected(const x::errors::Error &err) {
-    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED;
+    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED &&
+           !synnax::auth::refuses_login(err);
 }
 
 Outbox::Outbox(Config cfg): cfg(std::move(cfg)) {}
@@ -337,7 +339,10 @@ x::errors::Error Outbox::load(
         }
         if (record->type == HEADER_TYPE) continue;
         if (!cluster.has_value())
-            return x::errors::Error(CORRUPT, path.string() + " has no cluster");
+            return x::errors::Error(
+                CORRUPT,
+                "the file " + path.string() + " has no cluster"
+            );
         auto [request, decode_err] = decode(*record);
         if (*cluster != this->cfg.cluster) {
             // A call that does not decode still counts, as it is deleted too.

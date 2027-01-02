@@ -20,7 +20,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -44,16 +47,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var (
-	db         *gorp.DB
+	db *gorp.DB
+	// tsFS holds the samples. A spec that sets a fault must clear it.
+	tsFS       *FaultyFS
 	statusSvc  *status.Service
 	rackSvc    *rack.Service
 	deviceSvc  *device.Service
@@ -77,7 +86,7 @@ func TestSift(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	node := openNode(ctx)
 	db = node.DB
 	svcs := framertestutil.OpenServices(ctx, node)
 	labelSvc = svcs.Label
@@ -141,6 +150,28 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Configs: MustSucceed(taskconfig.NewRegistry(siftSvc.Stores()...)),
 	}))
 })
+
+// openNode opens a node that stores its samples in tsFS.
+func openNode(ctx context.Context) testutil.Node {
+	GinkgoHelper()
+	tsFS = WrapFaultyFS(xfs.NewMem())
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	layer := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{
+			TSFS: tsFS,
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		},
+	))
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	clocks.Bind(node.Channel)
+	return node
+}
 
 // factoryConfig returns the configuration of a factory on the services of the suite.
 func factoryConfig() sift.FactoryConfig {

@@ -6,7 +6,7 @@ description: "Channel properties, data types, name rules, and error messages."
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the properties of a [channel](/reference/channels) and of a calculation,
@@ -287,15 +287,80 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.List>
 
-<Problem.Item message={"channel <name> already has the unit <unit>"}>
+<Problem.Item
+  message={
+    "Change the unit in the scale or the input of each task that sets it, then deploy the task: <tasks>."
+  }
+>
   <Problem.Cause>
-    A `set_unit` action gives a first unit to the new samples of a channel. This channel
-    has a unit.
+    Each deploy of a task in the message sets the unit of the channel, so the next one
+    would undo your change.
   </Problem.Cause>
   <Problem.Fix>
-    If the unit is wrong, [correct
-    it](/reference/channels#can-i-change-the-unit-of-a-channel). For samples in another
-    unit, create another channel.
+    Change the unit in the [scale or the input](/reference/hardware/scales#units), then
+    deploy the task. If the old unit was wrong, pick **It was always** when the Console
+    asks.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Stop each running task that writes the channel, change the unit, and start it again: <tasks>."
+  }
+>
+  <Problem.Cause>
+    A running task that does not say the unit of its values, such as a Modbus read with
+    no scale, sends its samples in the unit that the channel had when the task started.
+  </Problem.Cause>
+  <Problem.Fix>
+    Stop each task in the message, change the unit, and start the tasks again. A
+    [correction](/reference/channels#can-i-change-the-unit-of-a-channel) of a wrong unit
+    works while a task runs.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Remove the channel from each task that sends it out, since the task cannot use the new unit: <tasks>."
+  }
+>
+  <Problem.Cause>
+    A write task that does not say the unit of its output, such as a Modbus write, sends
+    the numbers of the channel as they are. After the change, the device would get bar
+    where it takes psi. The message also names a task whose output takes a unit that the
+    new one does not convert to, such as an output in V when you give the channel psi.
+  </Problem.Cause>
+  <Problem.Fix>
+    Remove the channel from each task in the message, or create a channel in the new
+    unit for the other uses.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    'the calculation of channel "<name>" gives its results in <unit>, which does not convert to <unit>'
+  }
+>
+  <Problem.Cause>
+    You gave a calculated channel a unit of another kind than its results have, such as
+    V for a pressure.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the calculation first, or correct the unit with **It was always**.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    'the calculation of channel "<name>" gives whole numbers in <unit>, and in <unit> they have a fraction'
+  }
+>
+  <Problem.Cause>
+    The channel holds whole numbers, and a converted result such as 3.45 bar is not one.
+  </Problem.Cause>
+  <Problem.Fix>
+    Make the expression give an `f64`, such as `return f64(p_psi)`, then change the
+    unit.
   </Problem.Fix>
 </Problem.Item>
 
@@ -321,7 +386,7 @@ such as `next`. For example, `'PT-01'`.
   <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<path> does not exist"}>
+<Problem.Item message={"channel <path> does not exist"}>
   <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
   <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
 </Problem.Item>

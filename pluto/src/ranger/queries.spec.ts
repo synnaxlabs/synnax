@@ -687,12 +687,21 @@ describe("queries", () => {
       expect(await rng.metadata.get("operator")).toBe("Ada");
     });
 
-    it("should fail and keep the stored value for an existing key", async () => {
+    it.each([
+      ["a word", "operator", "operator already exists"],
+      ["a name with its own case", "pH", "pH already exists"],
+      ["a name with an underscore", "vehicle_id", "vehicle_id already exists"],
+    ])("should refuse an existing key that is %s", async (_, key, message) => {
       const { rng, result, fill } = await renderCreateMetadataForm("kv_existing");
-      await rng.metadata.create("operator", "Ada");
-      fill("operator", "Grace");
+      await rng.metadata.create(key, "Ada");
+      // The form keeps a refusal only when a field shows the key.
+      act(() => {
+        result.current.form.addFocusHandler(pair.key, () => {});
+      });
+      fill(key, "Grace");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
-      expect(await rng.metadata.get("operator")).toBe("Ada");
+      expect(result.current.form.get(pair.key).status.message).toBe(message);
+      expect(await rng.metadata.get(key)).toBe("Ada");
     });
 
     it("should fail with Key is required for a blank key", async () => {

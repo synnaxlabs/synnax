@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { logix } from "@/logix";
@@ -21,7 +22,7 @@ describe("whereZ", () => {
       or: [{ rack: { eq: 1 } }],
       not: { key: { in: [KEY] } },
     });
-    expect(where.and?.[0].name).toEqual({ contains: "PLC" });
+    expect(where.and?.[0]?.name).toEqual({ contains: "PLC" });
     expect(where.not?.key).toEqual({ in: [KEY] });
   });
 
@@ -59,7 +60,9 @@ describe("retrieveRequestZ", () => {
 });
 
 describe("compareCursors", () => {
-  const [low, high] = [uuid.create(), uuid.create()].sort(compare.uuids);
+  const keys = [uuid.create(), uuid.create()].sort(compare.uuids);
+  const low = mustAt(keys, 0);
+  const high = mustAt(keys, 1);
   const record = (key: string, name: string): logix.controller.Controller =>
     logix.controller.controllerZ.parse({
       key,

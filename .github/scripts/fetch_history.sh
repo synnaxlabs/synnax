@@ -14,9 +14,11 @@
 # filter instead fetches all blobs of the tree in one request that git never retries,
 # and GitHub drops that stream at times. A fetch normally takes 15 seconds. One that
 # moves under 1 KB/s for 60 s stops, and so does one that takes 2 minutes, because a
-# stream can stay slow for the whole job. A failed fetch runs again, up to three
-# attempts in total.
-# Usage: fetch_history.sh
+# stream can stay slow for the whole job. With a ref and a folder, the script also reads
+# the diff of the folder against the merge base with the ref, because Git never retries
+# the fetch of old blobs that a command starts. A failed fetch or read runs again, up to
+# three attempts in total.
+# Usage: fetch_history.sh [ref folder]
 
 set -euo pipefail
 
@@ -31,15 +33,27 @@ fetch() {
         '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
 }
 
-attempts=3
-attempt=1
-until fetch; do
-    if [ "$attempt" -eq "$attempts" ]; then
-        echo "::error::git fetch of the history failed $attempts times"
-        exit 1
-    fi
-    delay=$((attempt * 15))
-    echo "::warning::git fetch of the history failed, retrying in ${delay}s"
-    sleep "$delay"
-    attempt=$((attempt + 1))
-done
+read_diff() {
+    timeout -k 10 120 git -C "$2" diff --relative "$(git merge-base "$1" HEAD)" \
+        > /dev/null
+}
+
+retry() {
+    local name=$1 attempts=3 attempt=1 delay
+    shift
+    until "$@"; do
+        if [ "$attempt" -eq "$attempts" ]; then
+            echo "::error::$name failed $attempts times"
+            exit 1
+        fi
+        delay=$((attempt * 15))
+        echo "::warning::$name failed, retrying in ${delay}s"
+        sleep "$delay"
+        attempt=$((attempt + 1))
+    done
+}
+
+retry "git fetch of the history" fetch
+if [ "$#" -gt 0 ]; then
+    retry "git diff of $2 against $1" read_diff "$1" "$2"
+fi

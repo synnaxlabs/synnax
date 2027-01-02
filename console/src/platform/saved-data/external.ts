@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,15 +10,20 @@
 export * from "@/platform/saved-data/Card";
 export {
   type Bar,
+  compareSizes,
+  isLive,
   loadBars,
   type Loaded,
+  type LoadOptions,
   nameSize,
+  type Pause,
   type Piece,
   storedIn,
   useLoaded,
 } from "@/platform/saved-data/data";
 export * from "@/platform/saved-data/Dialog";
 export {
+  barAt,
   CHIP_WIDTH,
   chipLeft,
   createLayout,
@@ -36,6 +41,7 @@ export {
   nameBin,
   nameTime,
   type Step,
+  timeKey,
   toTimeRange,
   union,
   type View,

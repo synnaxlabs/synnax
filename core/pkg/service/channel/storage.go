@@ -84,6 +84,21 @@ func (s *Service) DataTypes(
 	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
 }
 
+// StoredUnits returns the key in Channel.Units of each unit of the stored samples of
+// the channel key in tr, with no repeats. It returns none for a channel with no stored
+// samples in tr.
+func (s *Service) StoredUnits(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]UnitKey, error) {
+	stored, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(stored, func(u uint16, _ int) UnitKey { return UnitKey(u) }), nil
+}
+
 // TimesWithData returns the parts of tr that storage holds samples of the channel key
 // for, in time order, with none that overlap or touch. The end of a domain, such as
 // when a device goes offline, ends a time range. It returns no time ranges for a
@@ -94,6 +109,13 @@ func (s *Service) TimesWithData(
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
 	return s.cfg.TS.TimesWithData(ctx, cesium.ChannelKey(key), tr)
+}
+
+// End returns the time after the last stored sample of the channel key, or zero for a
+// channel with none. Storage reports samples from before it that it gets later as a
+// change of the history of the channel, and others not.
+func (s *Service) End(key Key) telem.TimeStamp {
+	return s.cfg.TS.End(cesium.ChannelKey(key))
 }
 
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no

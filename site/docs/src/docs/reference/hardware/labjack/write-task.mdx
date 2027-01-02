@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A LabJack write task writes the values of command channels to the outputs of one LabJack
@@ -207,6 +207,24 @@ Two enabled channels use the same port.
 <Problem.Fix>
 
 Select a different port for one of the channels, or disable one of them.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"POWER_LED changes the device itself. Select an output port."}
+>
+<Problem.Cause>
+
+The port of a channel is a register that changes the device and not an output, such as a
+power, network, flash, stream, or watchdog setting. A write task does not write these
+registers, except `LUA_RUN` and `WATCHDOG_STRICT_CLEAR`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select an output port, or disable the channel. Change the settings of the device in
+Kipling, the LabJack configuration software.
 
 </Problem.Fix>
 </Problem.Item>

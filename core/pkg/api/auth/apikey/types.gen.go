@@ -12,11 +12,15 @@
 package apikey
 
 import (
+	"regexp"
+
 	authapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // APIKey is an API key as the API returns it: the stored record without its hash.
 type APIKey struct {
@@ -25,11 +29,20 @@ type APIKey struct {
 	// Subject is the user or rack the key logs in as.
 	Subject resource.ID `json:"subject" msgpack:"subject"`
 	// Name is a label that tells the subject's keys apart.
-	Name string `json:"name" msgpack:"name"`
-	// Created is when the key's current secret was created.
+	Name resource.Name `json:"name" msgpack:"name"`
+	// Created is when the key was created.
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
 	// Expires is when the key stops logging in. TimeStamp max means never.
 	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
+	// Rotated is when the key's current secret was set: at its last rotation, or at its
+	// creation when it has none.
+	Rotated telem.TimeStamp `json:"rotated" msgpack:"rotated"`
+	// LastUsed is about when the key last logged in or one of its sessions was last
+	// active. Absent when neither happened since the Core began to record it.
+	LastUsed *telem.TimeStamp `json:"last_used,omitzero" msgpack:"last_used,omitempty"`
+	// CreatedBy is the user or rack that created the key. Absent when the Core created
+	// it, when the creator was deleted, or when an earlier release created it.
+	CreatedBy *resource.ID `json:"created_by,omitzero" msgpack:"created_by,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -37,6 +50,12 @@ type APIKey struct {
 func (a APIKey) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", a.Name)
+	if a.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(a.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(a.Subject.Validate(), "subject") })
+	if a.CreatedBy != nil {
+		v.Exec(func() error { return validate.PathedError(a.CreatedBy.Validate(), "created_by") })
+	}
 	return v.Error()
 }

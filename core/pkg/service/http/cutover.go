@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -100,21 +100,17 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			devices, err := legacyServers(ctx, tx, legacy)
+			devices, err := legacy.RetrieveMake(ctx, tx, "http")
 			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range devices {
-				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
-				if err = m.run(ctx); err != nil {
-					return err
-				}
-				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			if err = renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+			if err = legacy.Move(
+				ctx, tx, ins, s.cfg.Status, devices,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{svc: s, tx: tx, ins: ins, d: d, renames: renames}
+					return m.run(ctx)
+				},
+			); err != nil {
 				return err
 			}
 			if err = clearMissingServers(
@@ -232,7 +228,10 @@ func (m *move) create(
 ) (bool, error) {
 	var err error
 	if next.Auth, err = m.auth(ctx, auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).WithRenameIfTaken(true).Create(ctx, next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			WithHandlesLater().
+			Create(ctx, next)
 	}
 	if err == nil {
 		m.renames.Add(next.ResourceID(), m.d.Name, next.Name)

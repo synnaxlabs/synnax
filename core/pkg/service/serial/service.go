@@ -32,9 +32,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// scanTaskType is the type of the task that lists the serial ports of the host of a
-// Driver.
-const scanTaskType = "serial_scan"
+// ScanTaskType is the type of the task that lists and tests the serial ports of the
+// host of a Driver.
+const ScanTaskType = "serial_scan"
 
 // ServiceConfig is the configuration for opening the serial service.
 type ServiceConfig struct {
@@ -134,18 +134,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ReadDevice:      func(c *ReadConfig) *port.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *port.Key { return c.Device },
 			DeviceID:        port.ResourceID,
-			DeviceName: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				key port.Key,
-			) (string, error) {
-				var d port.Port
-				err := s.Ports.NewRetrieve().
-					Where(port.MatchKeys(key)).
-					Entry(&d).
-					Exec(ctx, snap)
-				return d.Name, err
-			},
+			DeviceName:      s.portName,
 			HashDevice:      s.Ports.Hash,
 			DeviceTables:    port.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
@@ -160,7 +149,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            scanTaskType,
+			Type:            ScanTaskType,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
 			PatchEntry:      (*ScanConfig).Patch,
@@ -170,6 +159,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// portName returns the name of the serial port with key.
+func (s *Service) portName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key port.Key,
+) (string, error) {
+	var p port.Port
+	err := s.Ports.NewRetrieve().Where(port.MatchKeys(key)).Entry(&p).Exec(ctx, snap)
+	return p.Name, err
 }
 
 // Stores returns the config stores the service owns, for registry assembly.

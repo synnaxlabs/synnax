@@ -27,7 +27,6 @@ vi.mock("@/util/pages", () => {
       page("/reference/control/arc/reference", "Language reference"),
       page("/reference/control/arc/reference/syntax", "Syntax"),
     ],
-    POSTS: [],
   };
 });
 

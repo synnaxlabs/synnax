@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -58,6 +59,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Provision *provision.Service
+	// Move puts channels at other addresses.
+	//
+	// [REQUIRED]
+	Move *move.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -70,6 +75,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
 	c.Provision = override.Nil(c.Provision, other.Provision)
+	c.Move = override.Nil(c.Move, other.Move)
 	return c
 }
 
@@ -82,6 +88,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("stopper", c.Stopper)
 	v.NotNil("provision", c.Provision)
+	v.NotNil("move", c.Move)
 	return v.Error()
 }
 
@@ -92,6 +99,7 @@ type Service struct {
 	status    *status.Service
 	stopper   *task.Stopper
 	provision *provision.Service
+	move      *move.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -106,6 +114,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:    cfg.RBAC,
 		stopper:   cfg.Stopper,
 		provision: cfg.Provision,
+		move:      cfg.Move,
 	}, nil
 }
 
@@ -233,6 +242,8 @@ type ProvisionRequest struct {
 	Key task.Key `json:"key"`
 	// Actions are edits to apply to the stored task first.
 	Actions []task.Action `json:"actions"`
+	// CorrectUnits is as in provision.Writer.CorrectUnits.
+	CorrectUnits bool `json:"correct_units"`
 }
 
 // ProvisionResponse holds the task as it is stored.
@@ -255,6 +266,9 @@ func (s *Service) Provision(
 	req ProvisionRequest,
 ) (res ProvisionResponse, err error) {
 	w := s.provision.NewWriter(tx)
+	if req.CorrectUnits {
+		w = w.CorrectUnits()
+	}
 	hasKey := req.Key != (task.Key{})
 	switch {
 	case hasKey == (req.Task != nil):
@@ -334,15 +348,11 @@ func (s *Service) Retrieve(
 	}
 	if req.IncludeChannelSlots {
 		for i, t := range res.Tasks {
-			slots, err := s.provision.Plan(ctx, snap, t)
-			// A draft that cannot deploy yet has no slots to show.
-			if errors.Skip(err, validate.ErrValidation) != nil {
+			slots, err := s.provision.Slots(ctx, snap, t)
+			if err != nil {
 				return RetrieveResponse{}, err
 			}
-			res.Tasks[i].ChannelSlots = lo.Map(
-				slots,
-				func(p provision.PlannedSlot, _ int) task.ChannelSlot { return p.Slot },
-			)
+			res.Tasks[i].ChannelSlots = slots
 		}
 	}
 	return res, nil

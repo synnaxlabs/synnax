@@ -24,6 +24,10 @@ CONTROL = ROOT / "infra" / "runner-fleet" / "control_provision.sh"
 AGENT = ROOT / "scripts" / "runners" / "agent_install.sh"
 WINDOWS_AGENT = ROOT / "scripts" / "runners" / "agent_install.ps1"
 CORE = ROOT / "scripts" / "runners" / "core.ps1"
+SCRATCH = ROOT / "scripts" / "runners" / "nvme-scratch.ps1"
+IMAGE = ROOT / "infra" / "runner-images" / "install_windows.ps1"
+IMAGE_TEST = ROOT / "infra" / "runner-images" / "test_windows.ps1"
+ZSTD = ROOT / ".github" / "actions" / "setup-zstd" / "action.yaml"
 
 DATA = b"archive\n"
 SHA256 = hashlib.sha256(DATA).hexdigest()
@@ -199,6 +203,50 @@ class TestControlUpdate:
         assert not used
 
 
+class TestRunnerImage:
+    """Tests for the versions that the image of the Windows runners pins."""
+
+    def pins(self, suffix: str, value: str) -> dict[str, str]:
+        found = re.findall(
+            rf"^\$(\w+){suffix} = '({value})'$", IMAGE.read_text(), re.MULTILINE
+        )
+        return dict(found)
+
+    def test_should_check_a_hash_for_every_version(self) -> None:
+        hashes = self.pins("Sha256", "[0-9a-f]{64}")
+        # The URL of Visual Studio names its release.
+        assert self.pins("Version", "[^']+").keys() == hashes.keys() - {"Vs"}
+        text = IMAGE.read_text()
+        used = re.findall(r"= Get-Download .* \$(\w+)Sha256$", text, re.MULTILINE)
+        assert sorted(used) == sorted(hashes)
+
+    def test_should_pin_the_versions_of_the_repo(self) -> None:
+        versions = self.pins("Version", "[^']+")
+        seat = SEAT.read_text()
+        assert f"\nRUNNER_VERSION={versions['Runner']}\n" in seat
+        assert f"\nBAZELISK_VERSION={versions['Bazelisk']}\n" in seat
+        assert f"zstandard --version={versions['Zstd']}." in ZSTD.read_text()
+        python = (ROOT / ".python-version").read_text().strip()
+        assert versions["Python"].startswith(f"{python}.")
+
+    def test_should_keep_bazelisk_out_of_its_wrapper_folder(self) -> None:
+        folder = re.search(r"^\$Tools = '(.*)'$", IMAGE.read_text(), re.MULTILINE)
+        assert folder is not None
+        assert folder[1].rpartition("\\")[2].lower() != "tools"
+
+    def test_should_put_bazel_in_the_folder_on_the_fast_disk(self) -> None:
+        base = re.search(
+            r"'startup --output_base=(.*)'$", IMAGE.read_text(), re.MULTILINE
+        )
+        assert base is not None
+        link = base[1].replace("/", "\\")
+        assert f"@('{link}', 'D:" in SCRATCH.read_text()
+
+    @pytest.mark.parametrize("script", [IMAGE, IMAGE_TEST])
+    def test_should_have_no_image_builder_variable(self, script: Path) -> None:
+        assert not re.search(r"\{\{|\}\}", script.read_text())
+
+
 def powershell(
     tmp_path: Path, script: str, **values: str
 ) -> subprocess.CompletedProcess[str]:
@@ -228,7 +276,7 @@ class TestPowerShell:
         }
         return env, hashlib.sha256(served.read_bytes()).hexdigest()
 
-    @pytest.mark.parametrize("script", [WINDOWS_AGENT, CORE])
+    @pytest.mark.parametrize("script", [WINDOWS_AGENT, CORE, IMAGE, IMAGE_TEST])
     def test_should_parse(self, tmp_path: Path, script: Path) -> None:
         result = powershell(tmp_path, PARSE, SCRIPT=str(script))
         assert result.returncode == 0, result.stderr
@@ -260,6 +308,110 @@ class TestPowerShell:
         assert result.returncode != 0
         assert "SHA-256" in result.stderr
         assert not unpacked
+
+    def download_tool(
+        self, tmp_path: Path, sha256: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        env, served = self.serve(tmp_path)
+        block = section(IMAGE, r"^function Get-Download.*?^\}")
+        return powershell(
+            tmp_path,
+            f"{POWERSHELL_STUBS}\n$Downloads = '{tmp_path}'\n{block}\n"
+            f"Get-Download 'https://example.com/tool.exe' '{sha256 or served}'",
+            **env,
+        )
+
+    def test_should_return_an_image_tool_with_the_right_hash(
+        self, tmp_path: Path
+    ) -> None:
+        result = self.download_tool(tmp_path)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == str(tmp_path / "tool.exe")
+
+    def test_should_stop_on_an_image_tool_with_a_wrong_hash(
+        self, tmp_path: Path
+    ) -> None:
+        result = self.download_tool(tmp_path, WRONG)
+        assert result.returncode != 0
+        assert "SHA-256" in result.stderr
+
+    @pytest.mark.parametrize(
+        ("version", "file"),
+        [
+            ("2.57.0.windows.1", "Git-2.57.0-64-bit.exe"),
+            ("2.56.1.windows.2", "Git-2.56.1.2-64-bit.exe"),
+            ("2.56.1.windows.10", "Git-2.56.1.10-64-bit.exe"),
+        ],
+    )
+    def test_should_name_the_git_installer_as_its_release_does(
+        self, tmp_path: Path, version: str, file: str
+    ) -> None:
+        block = section(IMAGE, r"^function Get-GitFile.*?^\}")
+        result = powershell(tmp_path, f"{block}\nGet-GitFile '{version}'")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == file
+
+    def check_image(self, tmp_path: Path, check: str) -> str:
+        block = section(IMAGE_TEST, r"^function Test-Image.*?^\}")
+        result = powershell(
+            tmp_path,
+            f"$ErrorActionPreference = 'Stop'\n$failures = @()\n{block}\n"
+            f"Test-Image 'Tool' {{ {check} }}\n\"failures: $failures\"",
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    @pytest.mark.parametrize(
+        ("check", "reason"),
+        [
+            ("sh -c 'echo why; echo more; exit 3'", "exit code 3"),
+            ("'why'; 'more'; throw 'stopped'", "stopped"),
+        ],
+    )
+    def test_should_show_the_output_of_a_failed_image_check(
+        self, tmp_path: Path, check: str, reason: str
+    ) -> None:
+        assert self.check_image(tmp_path, check).splitlines() == [
+            "    why",
+            "    more",
+            f"FAILED: Tool, {reason}",
+            "failures: Tool",
+        ]
+
+    def test_should_fail_an_image_check_with_no_output(self, tmp_path: Path) -> None:
+        assert self.check_image(tmp_path, "").splitlines() == [
+            "FAILED: Tool, no result",
+            "failures: Tool",
+        ]
+
+    def test_should_pass_an_image_check(self, tmp_path: Path) -> None:
+        assert self.check_image(tmp_path, "sh -c 'echo 1.0'").splitlines() == [
+            "    1.0",
+            "ok: Tool",
+            "failures: ",
+        ]
+
+    @pytest.mark.parametrize(("code", "passed"), [(0, True), (3010, True), (5, False)])
+    def test_should_show_the_log_of_a_failed_image_installer(
+        self, tmp_path: Path, code: int, passed: bool
+    ) -> None:
+        block = section(IMAGE, r"^function Install-Program.*?^\}")
+        result = powershell(
+            tmp_path,
+            f"$ErrorActionPreference = 'Stop'\n"
+            # Linux keeps only the low byte of an exit code.
+            f"function Start-Process($File, $ArgumentList, [switch]$Wait, "
+            f"[switch]$PassThru) {{\n"
+            f"    $log = New-Item (Join-Path $env:TEMP 'setup.log') -Value 'why'\n"
+            # The clock of the file system can be behind Get-Date.
+            f"    $log.LastWriteTime = (Get-Date).AddMinutes(1)\n"
+            f"    [PSCustomObject]@{{ ExitCode = {code} }}\n}}\n"
+            f"{block}\nInstall-Program 'setup.exe' '/quiet'",
+            TEMP=str(tmp_path),
+        )
+        assert (result.returncode == 0) == passed, result.stderr
+        assert ("why" in result.stdout.splitlines()) != passed
+        assert ("setup.exe failed with 5" in result.stderr) != passed
 
     def download_core(
         self, tmp_path: Path, version: str, sha256: str | None = None

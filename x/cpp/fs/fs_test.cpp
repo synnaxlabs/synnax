@@ -238,7 +238,7 @@ TEST_F(FSTest, RefusesFileOverTheLimit) {
     std::filesystem::resize_file(empty_file, MAX_READ_SIZE + 1);
     const auto [content, err] = read_file(empty_file);
     ASSERT_OCCURRED_AS(err, READ_ERROR);
-    ASSERT_EQ(err.data(), empty_file + " is larger than 16 MiB");
+    ASSERT_EQ(err.data(), "the file " + empty_file + " is larger than 16 MiB");
     ASSERT_TRUE(content.empty());
 }
 
@@ -250,7 +250,7 @@ TEST_F(FSTest, RefusesFolder) {
     ASSERT_OCCURRED_AS(err, NOT_FOUND);
 #else
     ASSERT_OCCURRED_AS(err, INVALID_PATH);
-    ASSERT_EQ(err.data(), test_dir + " is not a regular file");
+    ASSERT_EQ(err.data(), "the path " + test_dir + " is not a regular file");
 #endif
     ASSERT_TRUE(content.empty());
 }

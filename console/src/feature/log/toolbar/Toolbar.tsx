@@ -13,7 +13,7 @@ import { log } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Log, Panel as PPanel, Text } from "@synnaxlabs/pluto";
+import { Log, Panel as PPanel, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Channels } from "@/feature/log/toolbar/Channels";
@@ -62,14 +62,14 @@ const Internal = (): ReactElement => {
           </Flex.Box>
         </Base.Header>
         <Base.Body>
-          <Tabs.Content itemKey="channels">
-            <Channels />
-          </Tabs.Content>
-          <Tabs.Content itemKey="properties">
-            <Text.ProjectProvider value={project}>
+          <Project.DocumentProvider value={project}>
+            <Tabs.Content itemKey="channels">
+              <Channels />
+            </Tabs.Content>
+            <Tabs.Content itemKey="properties">
               <Properties />
-            </Text.ProjectProvider>
-          </Tabs.Content>
+            </Tabs.Content>
+          </Project.DocumentProvider>
         </Base.Body>
       </Tabs.Frame>
     </Base.Content>

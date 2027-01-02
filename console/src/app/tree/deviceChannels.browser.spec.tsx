@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   newStoredChannel,
+  RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
@@ -30,6 +31,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { Task } from "@/app/task";
 import { Tree as App } from "@/app/tree";
 import { createBus, createBusRack } from "@/feature/can/testutil";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
@@ -40,12 +42,13 @@ import { createBroker } from "@/feature/mqtt/testutil";
 import { createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { createCamera, createRack as createCameraRack } from "@/feature/rtsp/testutil";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
-import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { createSocket } from "@/feature/udp/testutil";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import { Channel } from "@/platform/channel";
+import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import { findTreeRow } from "@/platform/tree/testutil";
+import { findTreeRow, openTreeRowContextMenu } from "@/platform/tree/testutil";
 import {
   awaitGranted,
   awaitTextEditingElement,
@@ -53,6 +56,7 @@ import {
 } from "@/testutil";
 
 const client = createTestClient();
+const roles = new RoleClients(client);
 
 const CONNECTED: connection.Status = {
   ...connection.DEFAULT_STATUS,
@@ -88,14 +92,17 @@ const renderRecordsFor = async (client: Client, ...records: Tree.Resource[]) => 
   render(
     <Synnax.TestProvider client={client} status={CONNECTED}>
       <Haul.Provider>
-        <App.Context>
-          <Channel.Values visible>
-            <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
-              <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
-            </div>
-          </Channel.Values>
-          <Target onDrop={onDrop} />
-        </App.Context>
+        <Task.Context>
+          <App.Context>
+            <Channel.Readouts visible>
+              <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
+                <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
+              </div>
+            </Channel.Readouts>
+            <Target onDrop={onDrop} />
+          </App.Context>
+        </Task.Context>
+        <Modals.Stack />
       </Haul.Provider>
     </Synnax.TestProvider>,
     { wrapper },
@@ -218,7 +225,7 @@ const WITH_CHANNELS: [resource.Type, Create][] = [
     "serial_port",
     async () => await createPort(client, (await createPortRack(client)).key),
   ],
-  ["tcp_server", async () => await createTCPServer(client, (await createRack()).key)],
+  ["tcp_server", async () => await createServer(client, (await createRack()).key)],
   ["udp_socket", async () => await createSocket(client)],
   [
     "websocket_server",
@@ -346,12 +353,15 @@ describe("channels of a device", () => {
     await waitFor(() => expect(screen.queryByText("Rename")).toBeNull());
   });
 
-  it("should drag a channel out of its device, and not into another device", async () => {
+  it("should drag a channel out of its device, and not into another kind", async () => {
     const on = await createRack();
-    const [device, other] = [await createLabJack(on), await createLabJack(on)];
+    const [device, other] = [await createLabJack(on), await createOPCUAServer(on)];
     const ch = await newStoredChannel(client);
     await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
-    const { onDrop } = await renderRecords(toResource(device), toResource(other));
+    const { onDrop } = await renderRecords(
+      toResource(device),
+      Tree.toResource("opcua_server")(other),
+    );
     await open(device.name);
     const dragged = await findTreeRow(ch.name);
     fireEvent.dragStart(dragged, { dataTransfer: new DataTransfer() });
@@ -364,7 +374,64 @@ describe("channels of a device", () => {
     );
   });
 
-  it("should show the ports of a channel that uses several as a count", async () => {
+  it("should offer Change source in the menu of a channel", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await openTreeRowContextMenu(ch.name);
+    fireEvent.click(await screen.findByText("Change source"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(`Change source of ${ch.name}`)).toBeVisible();
+  });
+
+  it("should change the sources of the selected channels dropped on a device", async () => {
+    const on = await createRack();
+    const [device, other] = [await createLabJack(on), await createLabJack(on)];
+    const [a, b] = [await newStoredChannel(client), await newStoredChannel(client)];
+    await createReadTask(on, device, [
+      { port: "AIN0", channel: a },
+      { port: "AIN1", channel: b },
+    ]);
+    await renderRecords(toResource(device), toResource(other));
+    await open(device.name);
+    fireEvent.click(await findTreeRow(a.name));
+    fireEvent.click(await findTreeRow(b.name), { ctrlKey: true });
+    const dragged = await findTreeRow(a.name);
+    fireEvent.dragStart(dragged, { dataTransfer: new DataTransfer() });
+    const row = await findTreeRow(other.name);
+    fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+    expect(row).toHaveAttribute("data-drag-over");
+    fireEvent.drop(row, { dataTransfer: new DataTransfer() });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Change sources of 2 channels")).toBeVisible();
+    expect(await within(dialog).findByText(other.name)).toBeVisible();
+  });
+
+  it("should change only the source on the device that the drag left", async () => {
+    const on = await createRack();
+    const [left, right] = [await createLabJack(on), await createLabJack(on)];
+    const other = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, left, [{ port: "AIN0", channel: ch }]);
+    await createReadTask(on, right, [{ port: "AIN7", channel: ch }]);
+    await renderRecords(toResource(left), toResource(right), toResource(other));
+    await open(left.name);
+    fireEvent.dragStart(await findTreeRow(ch.name), {
+      dataTransfer: new DataTransfer(),
+    });
+    const row = await findTreeRow(other.name);
+    fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+    fireEvent.drop(row, { dataTransfer: new DataTransfer() });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(`Change source of ${ch.name}`)).toBeVisible();
+    const port = within(dialog).getByLabelText(`Port of ${ch.name}`);
+    await waitFor(() => expect(port).toHaveTextContent("AIN0"));
+  });
+
+  it("should show the addresses of a channel that has several as a count", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
     const ch = await newStoredChannel(client);
@@ -372,8 +439,8 @@ describe("channels of a device", () => {
     await createReadTask(on, device, [{ port: "AIN3", channel: ch }]);
     await renderRecords(toResource(device));
     await open(device.name);
-    const ports = await screen.findByText("2 ports");
-    fireEvent.pointerOver(ports, { pointerType: "mouse" });
+    const count = await screen.findByText("2 addresses");
+    fireEvent.pointerOver(count, { pointerType: "mouse" });
     expect((await screen.findByRole("tooltip")).textContent).toBe("AIN3, AIN12");
     expect(linesOf(ch)).toHaveLength(1);
   });
@@ -651,10 +718,11 @@ describe("channels of a device", () => {
       await open(device.name);
       await findTreeRow(ch.name);
       fireEvent.click(await findCount(1, 39));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("dialog", { name: "Free ports" });
       expect(within(dialog).getByText("Free ports")).toBeVisible();
-      expect(within(dialog).getByText("AIN0–2, 4–13")).toBeVisible();
-      expect(within(dialog).getByText("FIO0–7")).toBeVisible();
+      expect(within(dialog).getByRole("button", { name: "Use AIN4" })).toBeVisible();
+      expect(within(dialog).queryByRole("button", { name: "Use AIN3" })).toBeNull();
+      expect(within(dialog).getByRole("button", { name: "Use FIO7" })).toBeVisible();
       expect(linesOf(ch)).toHaveLength(1);
     });
 
@@ -734,8 +802,24 @@ describe("channels of a device", () => {
       await open(device.name);
       fireEvent.click(await findCount(2, 38));
       const dialog = await screen.findByRole("dialog");
-      expect(within(dialog).getByText("ai0, 2–8, 10–15")).toBeVisible();
-      expect(within(dialog).getByText("port1/line0–7")).toBeVisible();
+      expect(within(dialog).getByRole("button", { name: "Use ai0" })).toBeVisible();
+      expect(within(dialog).queryByRole("button", { name: "Use ai1" })).toBeNull();
+      expect(within(dialog).queryByRole("button", { name: "Use ai9" })).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Use port1/line7" }));
+      expect(
+        await screen.findByText(`Use port1/line7 on ${device.name}`),
+      ).toBeVisible();
+    });
+
+    it("should list the free ports as text for a user who cannot change a task", async () => {
+      const on = await createRack();
+      const device = await createLabJack(on);
+      await renderRecordsFor(await roles.get("Viewer"), toResource(device));
+      await open(device.name);
+      fireEvent.click(await findCount(0, 39));
+      const dialog = await screen.findByRole("dialog", { name: "Free ports" });
+      expect(within(dialog).getByText("AIN")).toBeVisible();
+      expect(within(dialog).queryByRole("button")).toBeNull();
     });
 
     describe("for a user who cannot see the tasks", () => {

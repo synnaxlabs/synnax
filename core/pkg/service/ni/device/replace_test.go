@@ -107,18 +107,41 @@ var _ = Describe("Replace", func() {
 		Expect(devices[0].Chassis).To(BeNil())
 	})
 
-	It("Should name every difference in one error and change nothing", func(
+	It("Should give the device the model and the ports of the replacement", func(
+		ctx SpecContext,
+	) {
+		next.Model = "NI 9201"
+		next.Hardware = &device.Hardware{
+			AnalogInputs: []device.AnalogInputPort{{Port: 0}},
+		}
+		create(ctx)
+		Expect(svc.NewWriter(tx).Replace(ctx, old.Key, next.Key)).To(Succeed())
+		devices := retrieve(ctx)
+		Expect(devices).To(HaveLen(1))
+		Expect(devices[0].Model).To(Equal("NI 9201"))
+		Expect(devices[0].Hardware.AnalogInputs).To(HaveLen(1))
+	})
+
+	DescribeTable("Should keep the ports only when the replacement has the same model",
+		func(ctx SpecContext, model string, matcher OmegaMatcher) {
+			next.Model = model
+			create(ctx)
+			Expect(svc.NewWriter(tx).Replace(ctx, old.Key, next.Key)).To(Succeed())
+			Expect(retrieve(ctx)).To(HaveExactElements(HaveField("Hardware", matcher)))
+		},
+		Entry("the same model", "NI 9205", Not(BeNil())),
+		Entry("another model", "NI 9201", BeNil()),
+	)
+
+	It("Should refuse a replacement on another rack and change nothing", func(
 		ctx SpecContext,
 	) {
 		other := rack.Rack{Name: "Other"}
 		Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-		next.Model, next.Rack, next.Chassis = "NI 9201", other.Key, nil
+		next.Rack, next.Chassis = other.Key, nil
 		create(ctx)
 		Expect(svc.NewWriter(tx).Replace(ctx, old.Key, next.Key)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"NI 9205 is a NI 9201, but Pressures is a NI 9205",
-			)),
 			MatchError(ContainSubstring(
 				"NI 9205 must be on the same rack as Pressures",
 			)),

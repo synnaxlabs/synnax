@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, schematic } from "@synnaxlabs/client";
+import { connection, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -41,13 +41,20 @@ import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
+
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+  message: "Connected",
+};
 
 const PUMP: schematic.New["nodes"] = [
   {
@@ -62,6 +69,7 @@ interface RenderOptions {
   editable?: boolean;
   lens?: Lens.Key;
   registry?: aether.ComponentRegistry;
+  connectionStatus?: connection.Status;
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
@@ -81,6 +89,7 @@ const renderSchematic = async (
     editable = true,
     lens,
     registry = {},
+    connectionStatus,
     edges,
     selected = [],
     onSelectionChange = () => {},
@@ -101,6 +110,7 @@ const renderSchematic = async (
   });
   const wrapper = await createAsyncSynnaxWrapper({
     client,
+    connectionStatus,
     additionalRegistry: { ...diagram.REGISTRY, ...registry },
     renderContext: canvasTest.record(),
     telemFactories: [],
@@ -160,7 +170,7 @@ const STUB_SAMPLE_REGISTRY: aether.ComponentRegistry = {
 
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
   ...STUB_SAMPLE_REGISTRY,
 };
 
@@ -536,11 +546,10 @@ describe("Schematic", () => {
         expect(
           utils.queryAllByRole("menuitem", { name: /^Zoom/, hidden: true }),
         ).toHaveLength(items.length);
-        items.forEach((item) =>
+        for (const item of items)
           expect(
             utils.getByRole("menuitem", { name: new RegExp(`^${item}`), hidden: true }),
-          ).toBeTruthy(),
-        );
+          ).toBeTruthy();
       },
     );
 
@@ -752,9 +761,17 @@ describe("Schematic", () => {
     });
   });
 
-  it("should size a group box from the nodes it holds", async () => {
+  it("should size a group box of 0.62 from the nodes it holds", async () => {
     const { utils } = await renderSchematic([
-      { key: "g1", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+      {
+        key: "g1",
+        position: { x: -20, y: -40 },
+        config: {
+          variant: "group_box",
+          label: { hidden: true },
+          padding: { top: 40, right: 20, bottom: 20, left: 20 },
+        },
+      },
       {
         key: "n1",
         position: { x: 0, y: 0 },
@@ -1462,17 +1479,68 @@ describe("Schematic", () => {
   });
 
   it.each([
-    ["button", "Abort"],
-    ["setpoint", "Set"],
+    ["alone", CONNECTED, /^Deleted channelPick another channel\.$/],
+    // The connection is then the one reason, and it does not name the channel.
+    [
+      "under a lost connection",
+      connection.DEFAULT_STATUS,
+      /^CoreDisconnected.*Deleted channelStale timeout/,
+    ],
+  ])(
+    "should say %s in the tooltip that the channel was deleted",
+    async (_, connectionStatus, text) => {
+      const { key } = await client.channels.create({
+        name: `gone_${id.create()}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      await client.channels.delete(key);
+      const { utils } = await renderSchematic(
+        [
+          {
+            key: "v1",
+            position: xy.ZERO,
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              states: [{ key: "active", source: { type: "channel", key } }],
+            },
+          },
+        ],
+        {
+          editable: false,
+          registry: { ...symbolNode.REGISTRY, ...STUB_SAMPLE_REGISTRY },
+          connectionStatus,
+        },
+      );
+      await utils.findByRole("img", { name: "Deleted channel" }, { timeout: 3000 });
+      const node = utils.container.querySelector(".react-flow__node");
+      assertDefined(node);
+      await userEvent.hover(node);
+      const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
+      await waitFor(() => expect(tooltip.textContent).toMatch(text), { timeout: 5000 });
+    },
+  );
+
+  it.each([
+    ["button", "button"],
+    ["setpoint", "textbox"],
   ] as const)(
     "should say over a grayed out %s that it has no channel",
-    async (variant, text) => {
+    async (variant, role) => {
       const { utils } = await renderSchematic(
         [{ key: "c1", name: "Abort", position: xy.ZERO, config: { variant } }],
-        { editable: false, registry: { ...button.REGISTRY, ...STALE_REGISTRY } },
+        {
+          editable: false,
+          registry: {
+            ...button.REGISTRY,
+            ...stateIndicator.REGISTRY,
+            ...STALE_REGISTRY,
+          },
+        },
       );
-      const control = await utils.findByRole("button", { name: text });
-      expect(control.classList).toContain("lyra--disabled");
+      const control = await utils.findByRole(role);
+      expect(control.closest(".lyra--disabled")).not.toBeNull();
       await userEvent.hover(control);
       const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
       const reason = await within(tooltip).findByText("No channel set");

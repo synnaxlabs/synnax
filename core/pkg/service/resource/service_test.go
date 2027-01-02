@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -298,6 +299,22 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Placed", func() {
+		It("Should return every record of the type", func(ctx SpecContext) {
+			Expect(MustSucceed(svc.Placed(ctx, db, resource.TypeRack))).To(ConsistOf(
+				resource.Placed{ID: racks.id("1"), Name: "pump"},
+				resource.Placed{ID: racks.id("2"), Name: "pump station rack"},
+			))
+		})
+
+		It("Should refuse a type with no Provider", func(ctx SpecContext) {
+			Expect(svc.Placed(ctx, db, resource.TypeLog)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`unknown resource type "log"`)),
+			))
+		})
+	})
+
 	Describe("Retrieve", func() {
 		It(
 			"Should return the resources in the order of the IDs",
@@ -489,6 +506,26 @@ var _ = Describe("Service", func() {
 				resource.DeniedError{ID: channelID("3"), Refused: channelID("3")},
 			),
 		)
+	})
+
+	Describe("Named", func() {
+		It("Should return the IDs of the records of a type with a name", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Named(ctx, db, resource.TypeRack, "pump")).
+				To(Equal([]resource.ID{racks.id("1")}))
+		})
+
+		It("Should return none for a name that only another type has", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Named(ctx, db, resource.TypeRack, "valve")).To(BeEmpty())
+		})
+
+		It("Should refuse a type with no Provider", func(ctx SpecContext) {
+			Expect(svc.Named(ctx, db, resource.TypeUser, "pump")).Error().
+				To(MatchError(`type: unknown resource type "user"`))
+		})
 	})
 
 	Describe("Names", func() {

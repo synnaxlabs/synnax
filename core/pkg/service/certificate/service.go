@@ -149,6 +149,8 @@ type Service struct {
 	indexes indexes
 	closer  xio.MultiCloser
 	cfg     ServiceConfig
+	// failures keeps a certificate that stays unreadable from filling the log.
+	failures readFailures
 	// guard orders Run against Close.
 	guard lifetime.Guard
 }
@@ -157,7 +159,10 @@ type Service struct {
 // updates the expiry status of every certificate, and of each certificate that the node
 // presents. If the error is nil, the Service must be closed with Close after use.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
-	s = &Service{indexes: newIndexes()}
+	s = &Service{
+		indexes:  newIndexes(),
+		failures: readFailures{last: make(map[Key]readFailure)},
+	}
 	if s.cfg, err = config.New(DefaultServiceConfig, cfgs...); err != nil {
 		return nil, err
 	}
@@ -174,6 +179,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
+	ok(nil, xio.NoFailCloserFunc(s.cfg.DB.Observe().OnChange(s.followCommit)))
 	if s.cfg.Signals != nil {
 		if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Certificate]{
 			Changes:  s.table.Changes,
@@ -249,7 +255,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		named:      s.indexes.named(s.table),
 		handled:    s.indexes.handled(s.table),
-		secrets:    s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
+		secrets:    s.cfg.Secret,
+		keys:       s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
 		statuses:   s.cfg.Status.NewWriter(tx),
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),

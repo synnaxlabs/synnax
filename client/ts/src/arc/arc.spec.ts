@@ -11,6 +11,7 @@ import { crdt, id, uuid } from "@synnaxlabs/x";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
+import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { status } from "@/status";
@@ -335,7 +336,204 @@ describe("arc", () => {
     });
   });
 
+  describe("retrieveAffectedPrograms", () => {
+    // An automation that compares a channel in psi with 50psi.
+    const createReader = async (): Promise<[channel.Channel, arc.Arc]> => {
+      const [input, output] = await client.channels.create([
+        { name: `p_${id.create()}`, dataType: "float32", virtual: true, unit: "psi" },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const reader = await client.arcs.create({
+        name: `reader-${id.create()}`,
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+        },
+      });
+      return [input, reader];
+    };
+
+    it("should name what a corrected label changes", async () => {
+      const [input, reader] = await createReader();
+      const actions = [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" })];
+      await expect
+        .poll(
+          async () =>
+            await client.arcs.retrieveAffectedPrograms({ channel: input.key, actions }),
+        )
+        .toEqual({
+          programs: [
+            {
+              record: arc.resourceID(reader.key),
+              name: reader.name,
+              changes: [
+                {
+                  line: 1,
+                  message: "50psi is 3.44738 bar",
+                  refused: false,
+                  blocking: false,
+                },
+              ],
+            },
+          ],
+          hidden: 0,
+          unitMoves: [],
+        });
+      expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
+    });
+
+    it("should name what a new unit stops, and nothing for one that converts", async () => {
+      const [input, reader] = await createReader();
+      const retrieve = async (unit: string) =>
+        await client.arcs.retrieveAffectedPrograms({
+          channel: input.key,
+          actions: [channel.setUnit({ unit })],
+        });
+      await expect
+        .poll(async () => await retrieve("V"))
+        .toEqual({
+          programs: [
+            {
+              record: arc.resourceID(reader.key),
+              name: reader.name,
+              changes: [
+                {
+                  line: 0,
+                  message: "skips each new sample, since V does not convert to psi",
+                  refused: false,
+                  blocking: false,
+                },
+              ],
+            },
+          ],
+          hidden: 0,
+          unitMoves: [{ channel: input.key, name: input.name, old: "psi", new: "V" }],
+        });
+      expect(await retrieve("bar")).toMatchObject({ programs: [], hidden: 0 });
+      expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
+    });
+
+    describe("of another data type", () => {
+      // A task on an int16 channel that an automation copies to another int16 channel.
+      const createCopier = async (): Promise<[channel.Channel, arc.Arc, task.Task]> => {
+        const [input, output] = await client.channels.create(
+          ["level", "copy"].map((name) => ({
+            name: `${name}_${id.create()}`,
+            dataType: "int16",
+            virtual: true,
+          })),
+        );
+        const copier = await client.arcs.create({
+          name: `copier-${id.create()}`,
+          type: "automation",
+          source: { mode: "text", text: { raw: `${input.name} -> ${output.name}` } },
+        });
+        const { key: rack } = await client.racks.create({
+          name: `rack-${id.create()}`,
+        });
+        const { key: device } = await client.labjack.devices.create({
+          rack,
+          name: `t7-${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+        });
+        const read = await client.tasks.create({
+          name: `read-${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device,
+            channels: [
+              { key: "a", type: "analog", port: "AIN0", range: 10, channel: input.key },
+            ],
+          },
+        });
+        return [input, copier, read];
+      };
+
+      // The list that names only the copier.
+      const refuses = ([input, copier]: [channel.Channel, arc.Arc, ...unknown[]]) => ({
+        programs: [
+          {
+            record: arc.resourceID(copier.key),
+            name: copier.name,
+            changes: [
+              {
+                line: 1,
+                message: expect.stringContaining(`type mismatch: ${input.name}`),
+                refused: true,
+                blocking: false,
+              },
+            ],
+          },
+        ],
+        hidden: 0,
+        unitMoves: [],
+      });
+
+      it("should name what an edit of the type stops", async () => {
+        const made = await createCopier();
+        await expect
+          .poll(
+            async () =>
+              await client.arcs.retrieveAffectedPrograms({
+                channel: made[0].key,
+                actions: [channel.set({ path: ["data_type"], value: "float64" })],
+              }),
+          )
+          .toEqual(refuses(made));
+      });
+
+      it("should name what a deploy of a task stops, and change nothing", async () => {
+        const made = await createCopier();
+        await expect
+          .poll(
+            async () =>
+              await client.arcs.retrieveAffectedPrograms({ tasks: [made[2].key] }),
+          )
+          .toEqual(refuses(made));
+        const { dataType } = await client.channels.retrieve(made[0].key);
+        expect(dataType.toString()).toBe("int16");
+      });
+    });
+
+    it("should name nothing for an Arc that reads its channels in their units", async () => {
+      const [, reader] = await createReader();
+      expect(await client.arcs.retrieveAffectedPrograms({ arc: reader.key })).toEqual({
+        programs: [],
+        hidden: 0,
+        unitMoves: [],
+      });
+    });
+  });
+
   describe("updateTask", () => {
+    it("should make the arc read its channels in their units", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const [input, output] = await client.channels.create([
+        { name: `p_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const { key } = await client.arcs.create({
+        name: `before-units-${id.create()}`,
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+        },
+      });
+      await client.arcs.updateTask(key, { rack: rack.key });
+      await client.channels.dispatch(
+        input.key,
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+      );
+      const read = async () => await createTestClient().arcs.retrieve(key);
+      expect(arc.ignoresUnits(await read())).toBe(true);
+      await client.arcs.updateTask(key, { useUnits: true });
+      expect(arc.ignoresUnits(await read())).toBe(false);
+    });
+
     it("creates the task stamped with the arc's hash", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`set-rack-${id.create()}`));
@@ -566,7 +764,7 @@ describe("arc", () => {
       const deployed = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (deployed == null) throw new Error("expected a deployment task");
       await expect(client.arcs.rename(created.key, taken.name)).rejects.toThrow(
-        "is already used in this directory",
+        "is already used in this folder",
       );
       const fresh = createTestClient();
       expect((await fresh.arcs.retrieve(created.key)).name).toEqual(created.name);
@@ -574,19 +772,29 @@ describe("arc", () => {
     });
   });
 
-  describe("module name", () => {
+  describe("module", () => {
     const newModule = (name: string): arc.New => ({
       name,
       type: "module",
       source: { mode: "text" },
     });
 
-    const rejection = 'Name "bad name" must start with a letter or underscore';
+    it("should make the handle of a module from its name", async () => {
+      const suffix = id.create();
+      const created = await client.arcs.create(newModule(`Pump Start ${suffix}`));
+      expect(created.handle).toEqual(`Pump_Start_${suffix}`);
+      expect(await client.arcs.retrieve({ handle: created.handle })).toEqual([created]);
+    });
 
-    it("should reject a module whose name is not an identifier", async () => {
-      const created = client.arcs.create(newModule("bad name"));
+    it("should refuse a handle that another module has in other letters", async () => {
+      const handle = `m_${id.create()}`;
+      await client.arcs.create({ ...newModule(id.create()), handle });
+      const created = client.arcs.create({
+        ...newModule(id.create()),
+        handle: handle.toUpperCase(),
+      });
       await expect(created).rejects.toSatisfy(ValidationError.matches);
-      await expect(created).rejects.toThrow(rejection);
+      await expect(created).rejects.toThrow(`handle "${handle}" is already used`);
     });
 
     it("should drop the channel lists that a record holds, as the Core sets them", async () => {
@@ -601,18 +809,13 @@ describe("arc", () => {
       expect(created.writes).toEqual([]);
     });
 
-    it("should create an automation whose name is not an identifier", async () => {
-      const name = `bad name ${id.create()}`;
-      expect((await client.arcs.create(newTextArc(name))).name).toEqual(name);
-    });
-
-    it("should reject a module rename to a name that is not an identifier", async () => {
-      const name = `m_${id.create().replace(/-/g, "_")}`;
-      const created = await client.arcs.create(newModule(name));
-      const renamed = client.arcs.rename(created.key, "bad name");
-      await expect(renamed).rejects.toSatisfy(ValidationError.matches);
-      await expect(renamed).rejects.toThrow(rejection);
-      expect((await client.arcs.retrieve(created.key)).name).toEqual(created.name);
+    it("should keep the handle of a module that is renamed", async () => {
+      const created = await client.arcs.create(newModule(`m_${id.create()}`));
+      const name = `Pump Start ${id.create()}`;
+      await client.arcs.rename(created.key, name);
+      const renamed = await createTestClient().arcs.retrieve(created.key);
+      expect(renamed.name).toEqual(name);
+      expect(renamed.handle).toEqual(created.handle);
     });
   });
 

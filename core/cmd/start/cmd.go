@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
-	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -90,12 +89,12 @@ func start(cmd *cobra.Command, opts Options) error {
 	return err
 }
 
-// stopCore stops core, then exits at once if signalsToForce more stop signals
-// arrive on sigC before the shutdown completes.
+// stopCore stops core, then exits the program if signalsToForce more stop signals
+// arrive on sigC before stopped closes.
 func stopCore(
 	ins alamos.Instrumentation,
 	core *Core,
-	forceCtx xsignal.Context,
+	stopped <-chan struct{},
 	sigC <-chan os.Signal,
 	signalsToForce int,
 ) {
@@ -103,17 +102,16 @@ func stopCore(
 		"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
 	)
 	core.Stop()
-	forceCtx.Go(func(ctx context.Context) error {
+	go func() {
 		for range signalsToForce {
 			select {
 			case <-sigC:
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-stopped:
+				return
 			}
 		}
 		ins.L.Fatal("received a second stop signal, exiting before shutdown completes")
-		return nil
-	}, xsignal.WithKey("force_exit"))
+	}()
 }
 
 func run(cmd *cobra.Command, opts Options) (err error) {
@@ -177,12 +175,6 @@ func serve(
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
-	sCtx, cancel := xsignal.WithCancel(
-		ctx,
-		xsignal.WithInstrumentation(ins),
-	)
-	defer cancel()
-
 	stdinC := watchStdin()
 
 	cfg, err := GetCoreConfigFromViper(ins, defaultServiceConfigPath)
@@ -196,29 +188,27 @@ func serve(
 		return err
 	}
 
-	sCtx.Go(core.Run, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
-
-	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
-	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		err = core.Run(ctx)
+	}()
 
 	restart := false
 	select {
 	case <-restarts:
 		restart = true
-		stopCore(ins, core, forceCtx, sigC, 1)
+		stopCore(ins, core, stopped, sigC, 1)
 	case <-sigC:
-		stopCore(ins, core, forceCtx, sigC, 1)
+		stopCore(ins, core, stopped, sigC, 1)
 	case <-stdinC:
 		// Stdin requests never count toward a forced exit: the Desktop supervisor
 		// sends the stop keyword, then closes stdin.
-		stopCore(ins, core, forceCtx, sigC, 2)
-	case <-sCtx.Stopped():
+		stopCore(ins, core, stopped, sigC, 2)
+	case <-stopped:
 	}
 
-	err = sCtx.Wait()
-	if fErr := forceExit.Close(); fErr != nil {
-		ins.L.Fatal("failed to stop the force exit routine", zap.Error(fErr))
-	}
+	<-stopped
 	if err != nil && !errors.Is(err, context.Canceled) {
 		ins.L.Zap().Sugar().Errorf(
 			"\033[31mSynnax has encountered an error and is shutting down: %v\033[0m",
@@ -283,6 +273,9 @@ func GetCoreConfigFromViper(
 		return CoreConfig{}, err
 	}
 	if cfg.taskWorkerCount, err = taskWorkerCountFromViper(); err != nil {
+		return CoreConfig{}, err
+	}
+	if cfg.profilerPort, err = profilerPortFromViper(); err != nil {
 		return CoreConfig{}, err
 	}
 	if cfg.oidcProviders, err = parseOIDCProviders(); err != nil {
@@ -378,6 +371,7 @@ func setDurations(cfg *CoreConfig) error {
 		{FlagSessionIdleTimeout, &cfg.sessionIdleTimeout},
 		{FlagIdempotencyTTL, &cfg.idempotencyTTL},
 		{FlagKeyMaxLifetime, &cfg.apiKeyMaxLifetime},
+		{FlagHSTSMaxAge, &cfg.hstsMaxAge},
 		{FlagTaskOpTimeout, &cfg.taskOpTimeout},
 		{FlagTaskPollInterval, &cfg.taskPollInterval},
 		{FlagTaskShutdownTimeout, &cfg.taskShutdownTimeout},
@@ -404,6 +398,20 @@ func taskWorkerCountFromViper() (uint8, error) {
 		)
 	}
 	return uint8(taskWorkerCount), nil
+}
+
+// profilerPortFromViper returns the profiler port flag, which must fit in a uint16.
+func profilerPortFromViper() (uint16, error) {
+	port := viper.GetInt(FlagProfilerPort)
+	if port < 0 || port > math.MaxUint16 {
+		return 0, errors.Wrapf(
+			validate.ErrValidation,
+			"--%s must be a port from 0 to %d",
+			FlagProfilerPort,
+			math.MaxUint16,
+		)
+	}
+	return uint16(port), nil
 }
 
 func parseOIDCProviders() ([]oidc.Provider, error) {
@@ -443,8 +451,8 @@ func parseOIDCProviders() ([]oidc.Provider, error) {
 				p.ClientID, err = asType[string](field, v)
 			case "client-secret":
 				p.ClientSecret, err = asType[string](field, v)
-			case "user-creation-disabled":
-				p.UserCreationDisabled, err = asType[bool](field, v)
+			case "user-creation-enabled":
+				p.UserCreationEnabled, err = asType[bool](field, v)
 			case "pictures-disabled":
 				p.PicturesDisabled, err = asType[bool](field, v)
 			default:

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *LinePlot]
 	named      group.NamedTable[Key, *LinePlot]
+	handled    group.HandledTable[Key, *LinePlot]
 	dispatcher actions.Dispatcher[Key, Action]
 	color      *color.Service
 	ranger     *ranger.Service
@@ -53,14 +54,44 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // Create creates the given line plot, assigning a new key when lp.Key is zero. Each
 // line and rule with no color gets a series color, and a repeated range reference is
-// dropped. The x1 kind must match the data type of the x1 channel. The line plot must
-// belong to a project. A line plot in a group belongs to the project that holds the
-// group. Create returns an error wrapping validate.ErrValidation when a line plot with
-// lp.Key exists, or another one has its name in its group or project.
+// dropped. The x1 kind must match the data type of the x1 channel. A line plot with no
+// project is global, and one in a group belongs to the project that holds the group.
+// Create returns an error wrapping validate.ErrValidation when a line plot with lp.Key
+// exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if lp.Key == uuid.Nil() {
 		lp.Key = uuid.New()
 	}
+	return w.write(ctx, lp, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, lp, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, lp)
+	})
+}
+
+// replace gives lp the key and the handle of the stored line plot id and writes lp in
+// its place, by the rules of Create. It returns an error wrapping query.ErrNotFound
+// when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, lp *LinePlot) (err error) {
+	if lp.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, lp, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *LinePlot](lp.Key)).
+		Change(func(_ gorp.Context, stored *LinePlot) *LinePlot {
+			lp.Handle = stored.Handle
+			return lp
+		}).
+		Exec))
+}
+
+// write fills in and checks lp, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	lp *LinePlot,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if lp.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, lp.Group, resource.TypeLineplot)
 		if err != nil {
@@ -85,10 +116,7 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if err = w.checkKind(ctx, *lp); err != nil {
 		return err
 	}
-	if err := project.CheckMember(lp.Project); err != nil {
-		return err
-	}
-	if err := w.named.Create(ctx, w.tx, lp); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -99,31 +127,22 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	return nil
 }
 
-// setProject moves the line plots with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *LinePlot](keys...),
-			gorp.Match(func(_ gorp.Context, e *LinePlot) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *LinePlot) *LinePlot {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+// setProject moves the line plots with keys into p, or makes them global when p is nil.
+// It attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *LinePlot) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
@@ -160,6 +179,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
+				return nil, err
+			}
 			colored, err := w.fillColors(ctx, next)
 			if err != nil {
 				return nil, err
@@ -191,7 +213,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return nil, err
 				}
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

@@ -16,8 +16,9 @@
 // cspell:words Nanokelvins Nanopascals Nanovolts Picoamperes Picokelvins Picometers
 // cspell:words Picopascals Picovolts ustrain µstrain
 
-@go output "x/go/unit"
-@ts output "x/ts/src/unit"
+@cpp output "x/cpp/unit"
+@go output  "x/go/unit"
+@ts output  "x/ts/src/unit"
 
 Kind enum {
     pressure               = "pressure"

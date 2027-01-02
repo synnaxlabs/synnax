@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import {
   type AxisLayoutContext,
   BaseAxis,
   baseAxisStateZ,
+  inUnits,
   type KeptY,
   type SegmentSnapshot,
 } from "@/lineplot/aether/axis";
@@ -213,9 +214,9 @@ export class YAxis
   heldValues(props: HeldProps): HeldY | null {
     const { drawn, frames } = this.kept(props);
     const { lines } = this;
-    const frame = [frames.get(props.yFrame), drawn].find(
-      (f) => f != null && isOf(f, lines),
-    );
+    const frame = [frames.get(props.yFrame), drawn]
+      .map((y) => this.inOwnUnits(y))
+      .find((y) => y != null && isOf(y, lines));
     if (frame == null) return null;
     const { lower, upper } = bounds.construct(box.yBounds(props.viewport));
     const span = bounds.span(frame);
@@ -223,6 +224,7 @@ export class YAxis
       lower: frame.lower + lower * span,
       upper: frame.lower + upper * span,
       lines: frame.lines,
+      units: frame.units,
     };
   }
 
@@ -233,7 +235,7 @@ export class YAxis
   findByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
       ...el.findByXValue(lineProps(layout, el.key), target),
-      units: this.state.label,
+      axisLabel: this.state.label,
     }));
   }
 
@@ -248,7 +250,7 @@ export class YAxis
         target,
         layout.lines.get(el.key),
       ),
-      units: this.state.label,
+      axisLabel: this.state.label,
     }));
   }
 
@@ -260,6 +262,15 @@ export class YAxis
       .scale(1)
       .translate(-box.root(viewport)[dir])
       .magnify(1 / box.dim(viewport, dir));
+  }
+
+  // inOwnUnits returns the values y in the unit of the axis, or null when they mean
+  // nothing in it. They keep their own unit until the axis has one.
+  private inOwnUnits(y: HeldY | null | undefined): HeldY | null {
+    const { units } = this.state;
+    if (y == null || units === "" || y.units === units) return y ?? null;
+    const b = inUnits(y, y.units, units);
+    return b == null ? null : { ...y, lower: b.lower, upper: b.upper, units };
   }
 
   // kept returns the bounds that the axis keeps since the last reset, which start as
@@ -280,12 +291,15 @@ export class YAxis
     const { hold, coordinates, held, wasHeld, yFrame, viewport } = ctx;
     const { lines } = this;
     const prev = this.kept(ctx, wasHeld && this.internal.kept == null);
-    const { drawn, frames, fits } = prev;
-    const frame = frames.get(yFrame);
+    const { frames, fits } = prev;
+    const drawn = this.inOwnUnits(prev.drawn);
+    const stored = frames.get(yFrame);
+    const frame = this.inOwnUnits(stored);
     // keep returns what the axis keeps of the bounds b that a frame draws. Bounds of
     // data that still loads are not final, so the axis keeps the last ones.
     const keep = (b: bounds.Bounds, loaded: boolean): KeptY => {
-      const y = { lower: b.lower, upper: b.upper, lines: lineKeys(lines) };
+      const { lower, upper } = b;
+      const y = { lower, upper, lines: lineKeys(lines), units: this.state.units };
       if (!held)
         return {
           ...prev,
@@ -307,10 +321,17 @@ export class YAxis
     const still = { error: null, segmentSnapshot: null };
     if (held) {
       if (frame != null && isOf(frame, lines))
-        return { ...still, bounds: frame, kept: prev };
+        return {
+          ...still,
+          bounds: frame,
+          kept:
+            frame === stored
+              ? prev
+              : { ...prev, frames: withFrame(frames, yFrame, frame) },
+        };
       if (frame == null && drawn != null && isOf(drawn, lines))
         return { ...still, bounds: drawn, kept: keep(drawn, true) };
-      if (frame != null || fits) {
+      if (stored != null || fits) {
         // The normal bounds of the data at the times in view fill the viewport.
         const shown = bounds.construct(coordinates.reverse(0), coordinates.reverse(1));
         const [normal, error] = normalIn(shown, false);

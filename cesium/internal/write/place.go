@@ -456,6 +456,7 @@ func (w *groupWriter) writeData(
 			lk, s := w.byKey[keys[i]], whole[i]
 			to := w.cuts[i] + sampleBytes(s, w.cuts[i], p.samples)
 			s.Data, s.Alignment = s.Data[w.cuts[i]:to], p.alignment
+			s.Unit = lk.unit
 			if w.streamed || w.stamps.source != 0 {
 				s.Clock = p.clock
 			}

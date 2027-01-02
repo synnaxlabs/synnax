@@ -29,7 +29,14 @@ from synnax.retention.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    key_of,
+    request_where,
+    returns_one,
+    sole,
+)
 from x import filter
 from x.lists import normalize
 from x.telem import CrudeTimeSpan, TimeSpan
@@ -67,10 +74,11 @@ class _AppliedResponse(BaseModel):
 
 def _target_id(target: Target) -> ID:
     if isinstance(target, project.Project):
-        return project.resource_id(target.key)
+        return project.resource_id(key_of("project", target))
     if isinstance(target, group.Group):
         return group.resource_id(target.key)
     if isinstance(target, channel.Channel):
+        key_of("channel", target)
         return target.resource_id
     return ID(target)
 
@@ -235,7 +243,9 @@ class Client:
         :raises AccessDeniedError: If the caller may not read a channel.
         """
         crude = channels if isinstance(channels, Sequence) else [channels]
-        keys = [c.key if isinstance(c, channel.Channel) else c for c in crude]
+        keys = [
+            key_of("channel", c) if isinstance(c, channel.Channel) else c for c in crude
+        ]
         res = self._client.send(
             "/retention/rule/applied", _AppliedRequest(keys=keys), _AppliedResponse
         )

@@ -23,7 +23,6 @@ import (
 	apischematic "github.com/synnaxlabs/synnax/pkg/api/schematic"
 	apisymbol "github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -142,7 +141,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                db,
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
-		Shipped:           apitext.ShippedRecords(),
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
@@ -156,6 +154,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
+		Resource: MustSucceed(resource.NewService(resource.ServiceConfig{
+			Providers: map[resource.Type]resource.Provider{
+				resource.TypeChannel: channelSvc.Resources(),
+			},
+		})),
 	}))
 	importFile = bind.WriteRights(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ var _ = Describe("Value", func() {
 		flags.Bool("bool", false, "")
 		flags.Int("int", 0, "")
 		flags.Int64("int64", 0, "")
+		flags.Uint16("uint16", 0, "")
 		flags.String("string", "", "")
 		flags.StringSlice("list", nil, "")
 	})
@@ -41,6 +42,7 @@ var _ = Describe("Value", func() {
 		Entry("a boolean", "bool", true),
 		Entry("a boolean as text", "bool", "true"),
 		Entry("a number as text", "int64", "12"),
+		Entry("a port as text", "uint16", "65535"),
 		Entry("a text as a number", "string", 12),
 		Entry("a list", "list", []any{"a", "b"}),
 	)
@@ -58,11 +60,19 @@ var _ = Describe("Value", func() {
 		Entry("a number", "int", "big", `invalid --int: "big" is not a number`),
 		Entry("a large number", "int64", []any{1},
 			"invalid --int64: the value is not a number"),
+		Entry("a port", "uint16", "http",
+			`invalid --uint16: "http" is not a number from 0 to 65535`),
 		Entry("a text", "string", []any{"a"},
 			"invalid --string: the value is not text"),
 		Entry("a list", "list", map[string]any{"a": 1},
 			"invalid --list: the value is not a list of text"),
 	)
+
+	It("Check should panic for a flag of an unknown type", func() {
+		flags.Float64("ratio", 0, "")
+		Expect(func() { _ = value.Check(flags.Lookup("ratio")) }).
+			To(PanicWith("unknown type float64 of --ratio"))
+	})
 
 	Describe("CheckAll", func() {
 		It("Should accept flags with no value", func() {

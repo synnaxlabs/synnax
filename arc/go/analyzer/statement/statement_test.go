@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,7 +81,7 @@ var _ = Describe("Statement", func() {
 					`x := 3.14`,
 					true,
 					func(ctx context.Context[parser.IStatementContext]) {
-						Expect(*ctx.Diagnostics).To(BeEmpty())
+						Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 						sym := MustSucceed(ctx.Scope.Resolve(ctx, "x"))
 						Expect(sym.Type.Kind).To(Equal(types.KindVariable))
 						Expect(sym.Type.Constraint).ToNot(BeNil())
@@ -210,7 +210,6 @@ var _ = Describe("Statement", func() {
 				func(bCtx SpecContext) {
 					ctx := analyzeInStage(bCtx, `counter $= 0`)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(*ctx.Diagnostics).To(BeEmpty())
 					sym := MustSucceed(ctx.Scope.Resolve(ctx, "counter"))
 					Expect(sym.Kind).To(Equal(symbol.KindStatefulVariable))
 					Expect(sym.Type.Kind).To(Equal(types.KindVariable))
@@ -226,7 +225,6 @@ var _ = Describe("Statement", func() {
 				func(bCtx SpecContext) {
 					ctx := analyzeInStage(bCtx, `total f32 $= 0.0`)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(*ctx.Diagnostics).To(BeEmpty())
 					sym := MustSucceed(ctx.Scope.Resolve(ctx, "total"))
 					Expect(sym.Type).To(Equal(types.F32()))
 				},
@@ -1231,7 +1229,6 @@ var _ = Describe("Statement", func() {
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-				Expect(*ctx.Diagnostics).To(BeEmpty())
 			},
 			Entry("simple if", `if true { x := 42 }`),
 			Entry(
@@ -1354,7 +1351,6 @@ var _ = Describe("Statement", func() {
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			statement.AnalyzeBlock(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
 		DescribeTable("should reject a series condition",
@@ -1393,7 +1389,7 @@ var _ = Describe("Statement", func() {
 						(*ctx.Diagnostics)[0].Message,
 					).To(ContainSubstring(errorSubstring))
 				} else if expectOk {
-					Expect(*ctx.Diagnostics).To(BeEmpty())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				}
 			},
 			Entry("multiple statements", `{
@@ -1427,7 +1423,6 @@ var _ = Describe("Statement", func() {
 				Expect(scope).ToNot(BeNil())
 				statement.Analyze(ctx)
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-				Expect(*ctx.Diagnostics).To(BeEmpty())
 			},
 		)
 
@@ -1562,7 +1557,6 @@ var _ = Describe("Statement", func() {
 					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil, channels...))
 					statement.Analyze(ctx)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(*ctx.Diagnostics).To(BeEmpty())
 					varScope := MustSucceed(ctx.Scope.Resolve(ctx, "current"))
 					Expect(varScope.Type).To(Equal(expectedType))
 				},
@@ -1780,7 +1774,6 @@ var _ = Describe("Statement", func() {
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(*ctx.Diagnostics).To(BeEmpty())
 				},
 				Entry("i64 plus equals", `{
 					x i64 := 10
@@ -1821,7 +1814,6 @@ var _ = Describe("Statement", func() {
 				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 				statement.AnalyzeBlock(ctx)
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-				Expect(*ctx.Diagnostics).To(BeEmpty())
 			})
 		})
 
@@ -1982,7 +1974,6 @@ var _ = Describe("Statement", func() {
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(*ctx.Diagnostics).To(BeEmpty())
 				},
 				Entry("i32 plus equals", `{
 					arr series i32 := [1, 2, 3]
@@ -2074,7 +2065,6 @@ var _ = Describe("Statement", func() {
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(*ctx.Diagnostics).To(BeEmpty())
 				},
 				Entry("series += scalar f64", `{
 					s series f64 := [1.0, 2.0, 3.0]
@@ -2164,7 +2154,6 @@ var _ = Describe("Statement", func() {
 			setupFunctionContext(ctx)
 			statement.AnalyzeBlock(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
 		It("should properly track types through assignments", func(bCtx SpecContext) {
@@ -2176,7 +2165,6 @@ var _ = Describe("Statement", func() {
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			statement.AnalyzeBlock(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
 		It(
@@ -2800,7 +2788,6 @@ var _ = Describe("Statement", func() {
 			setupFunctionContext(ctx)
 			statement.AnalyzeBlock(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
 		It(
@@ -3336,13 +3323,13 @@ var _ = Describe("Statement", func() {
 				Expect(removed).To(Equal(
 					fmt.Sprintf("func f(%s) {\n    return\n}\n", params),
 				))
-				Expect(*analyze(bCtx, removed).Diagnostics).To(BeEmpty())
+				Expect(analyze(bCtx, removed).Diagnostics).To(HaveNoDiagnostics())
 				Expect(fixes[1].Title).To(Equal("Add return type `" + returnType + "`"))
 				added := testutil.ApplyFix(source, fixes[1])
 				Expect(added).To(Equal(fmt.Sprintf(
 					"func f(%s) %s {\n    return %s\n}\n", params, returnType, value,
 				)))
-				Expect(*analyze(bCtx, added).Diagnostics).To(BeEmpty())
+				Expect(analyze(bCtx, added).Diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("integer literal", "", "1", "i64"),
 			Entry("float literal", "", "1.5", "f64"),
@@ -3532,7 +3519,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 		"Should accept a channel path that starts with the name of the variable",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("at the top level", "a := run()\nt := a.trig\nt -> out"),
 		Entry("in a stage", "a := run()\nstage holder() {\n t := a.trig\n t -> out\n}"),
@@ -3547,7 +3534,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			Expect(d.Message).To(ContainSubstring(message))
 		},
 		Entry("a name that does not exist", "a := run()\nb := a.nope",
-			codes.ChannelUndefined, "a.nope does not exist"),
+			codes.ChannelUndefined, "channel a.nope does not exist"),
 		Entry("a stage that is also a channel", "a := run()\nb := a.close",
 			codes.PathClash, "a.close (variable a)"),
 	)
@@ -3608,10 +3595,10 @@ var _ = Describe("Unit checks", func() {
 			"incompatible dimensions: cannot write s to 'ys' (psi)"),
 		Entry("a time span for a rate", "x i64 s)", "r i64 hz := 1hz\nr = x",
 			"incompatible dimensions: cannot write s to 'r' (hz)"),
-		Entry("a compound product of an integer series by a factor that is not whole",
-			")", "xs := [5psi]\nxs *= 1Pa",
-			"invalid operand: a series of i64 in psi does not convert to Pa, use a "+
-				"float series or the same unit"),
+		Entry("a series", "xs series i64 s)", "ys := [1psi]\nys = xs",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
+		Entry("a series product", ")", "ys series i64 psi := [1s] * 2",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
 	)
 
 	DescribeTable(
@@ -3634,6 +3621,33 @@ var _ = Describe("Unit checks", func() {
 			}), float64(250)),
 		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
+	)
+
+	DescribeTable("Should say why a literal gives no constant of a type",
+		func(source string, t types.Type, want string) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(statement.ConstantError(expr, t)).
+				To(MatchError(ContainSubstring(want)))
+		},
+		Entry("a literal", "300", types.I8(), "out of range for i8"),
+		Entry("a cast of a literal", "i8(300)", types.I8(), "out of range for i8"),
+		Entry("a cast that does not fit in the unit of the target", "i8 s(1)",
+			types.WithUnit(types.I8(), &types.Unit{
+				Dimensions: types.DimTime, Scale: 1e6, Name: "ms",
+			}), "out of range"),
+		Entry("a cast of a calculation", "i8(2 * 3)", types.I8(),
+			"not a compile-time constant"),
+		Entry("a calculation", "2 * 3", types.I8(), "not a compile-time constant"),
+	)
+
+	DescribeTable("Should give no reason for a constant",
+		func(source string) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(statement.ConstantError(expr, types.I8())).To(Succeed())
+		},
+		Entry("a literal", "5"),
+		Entry("a negative literal", "-128"),
+		Entry("a cast of a literal", "i8(5)"),
 	)
 })
 

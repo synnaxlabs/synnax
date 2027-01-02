@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -150,6 +151,79 @@ TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
     ASSERT_EQ(script->requests.size(), 2);
     const auto &keys = script->requests.at(1).keys();
     EXPECT_EQ(std::vector(keys.begin(), keys.end()), (std::vector<std::uint32_t>{1}));
+}
+
+/// @returns the unit key that request names for each channel.
+std::map<std::uint32_t, std::uint32_t>
+unit_keys_of(const grpc::framer::StreamerRequest &request) {
+    const auto &keys = request.units().keys();
+    return {keys.begin(), keys.end()};
+}
+
+/// @brief it should ask the Core for the unit of each channel that the config names, by
+/// its key, key 0 included, or by its text when it has no key.
+TEST(StreamerStream, RequestsTheUnitsOfTheConfig) {
+    const auto script = script_of({});
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(
+        StreamerConfig{
+            .channels = {1, 2, 3},
+            .units = {
+                {1, {.key = 4, .text = "psi"}},
+                {2, {.key = 0, .text = "V"}},
+                {3, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            },
+        }
+    ));
+    EXPECT_EQ(
+        unit_keys_of(script->requests.at(0)),
+        (std::map<std::uint32_t, std::uint32_t>{{1, 4}, {2, 0}})
+    );
+    const auto &texts = script->requests.at(0).units().texts();
+    EXPECT_EQ(
+        (std::map<std::uint32_t, std::string>{texts.begin(), texts.end()}),
+        (std::map<std::uint32_t, std::string>{{3, "bar"}})
+    );
+}
+
+/// @brief it should ask for no unit when the config names none, so the Core gives each
+/// channel in the unit it has now.
+TEST(StreamerStream, RequestsNoUnitsWhenTheConfigNamesNone) {
+    const auto script = script_of({});
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    EXPECT_FALSE(script->requests.at(0).has_units());
+}
+
+/// @brief it should keep the unit of a channel that stays, take the unit that
+/// set_channels names, and drop the unit of a channel that goes.
+TEST(StreamerStream, SetChannelsKeepsTheUnitOfAChannelThatStays) {
+    const auto keys_after = [](const Units &units) {
+        const auto script = script_of({});
+        const auto client = scripted_client(
+            script,
+            channel::Client(channel_retrieve({CHANNEL}), nullptr)
+        );
+        auto streamer = ASSERT_NIL_P(client.open_streamer(
+            StreamerConfig{
+                .channels = {1, 2},
+                .units = {{1, {.key = 4, .text = "psi"}}, {2, {.key = 5, .text = "V"}}},
+            }
+        ));
+        EXPECT_NIL(streamer.set_channels({1}, units));
+        return unit_keys_of(script->requests.at(1));
+    };
+    using Keys = std::map<std::uint32_t, std::uint32_t>;
+    EXPECT_EQ(keys_after({}), (Keys{{1, 4}}));
+    EXPECT_EQ(keys_after({{1, {.key = 6, .text = "bar"}}}), (Keys{{1, 6}}));
+}
+
+/// @brief it should ignore the unit of a channel that is not in the set.
+TEST(StreamerConfigTest, SetChannelsIgnoresTheUnitOfAnotherChannel) {
+    StreamerConfig config{.channels = {1}};
+    config.set_channels({2}, {{3, {.key = 1, .text = "psi"}}});
+    EXPECT_EQ(config.channels, (std::vector<channel::Key>{2}));
+    EXPECT_TRUE(config.units.empty());
 }
 
 /// @brief it should return the error that the stream ends with after the frames in

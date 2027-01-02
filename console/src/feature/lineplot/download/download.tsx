@@ -35,12 +35,14 @@ const channelsOf = (lines: Line[]): channel.Key[] =>
   );
 
 /**
- * @returns a line to export for each of yChannels, drawn over xChannel. A deleted
- * channel is left out, since the Core fails a read of one.
+ * @returns a line to export for each line of the plot. A deleted channel is left out,
+ * since the Core fails a read of one.
  */
-export const useLines = (xChannel: channel.Key, yChannels: channel.Key[]): Line[] => {
+export const useLines = (key: string): Line[] => {
+  const yChannels = LinePlot.useLines({ key }).map(({ yChannel }) => yChannel);
+  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" }) ?? 0;
   const deleted = Channel.useDeletedKeys([xChannel, ...yChannels]);
-  const live = (key: channel.Key) => (deleted.has(key) ? 0 : key);
+  const live = (ch: channel.Key) => (deleted.has(ch) ? 0 : ch);
   const x = live(xChannel);
   return yChannels.map((y) => ({ channels: { x, y: live(y) } }));
 };
@@ -55,38 +57,47 @@ export const use = (): ((params: Params) => void) => {
     });
 };
 
-export const usePlot = (key: string): (() => void) => {
+type ChannelDownload = Pick<Framer.DownloadModalParams, "channels" | "name">;
+
+/**
+ * @returns a download on the time that the plot shows, of the channels given, or of
+ * every line of the plot.
+ */
+export const usePlot = (key: string): ((given?: ChannelDownload) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
-  const derived = LinePlot.useLines({ key });
-  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
-  const lines = useLines(
-    xChannel ?? 0,
-    derived.map((d) => d.yChannel),
-  );
+  const openModal = Framer.useDownloadModal();
+  const lines = useLines(key);
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);
+  const relative = LinePlot.isRelative(LinePlot.useXAxis({ key, axisKey: "x1" }));
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden({ key });
   const openBreaks = Session.LinePlot.useSelectOpenBreaks({ key });
-  return () =>
+  return (given) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      const live = windows.some((w) => w.variant === "dynamic");
+      const live = !relative && windows.some((w) => w.variant === "dynamic");
       // A live window ends at the newest sample of the lines, or now with none.
       const newest = live ? await Framer.readNewest(client, channelsOf(lines)) : null;
       const end = newest ?? TimeStamp.now();
+      let timeRanges: TimeRange[] = [];
+      // Relative time shows each range apart, with no breaks and no live window.
+      if (relative)
+        timeRanges = windows
+          .filter((w) => w.variant === "static")
+          .map((w) => resolveWindow(w, end));
+      else if (!breaksHidden)
+        timeRanges = LinePlot.shownSpans(windows, {
+          now: TimeStamp.now(),
+          newest: end,
+          open: openBreaks,
+        });
       // A merge of no ranges runs from the end of time back to its start.
-      const timeRanges = breaksHidden
-        ? windows.length === 0
-          ? []
-          : [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
-        : LinePlot.shownSpans(windows, {
-            now: TimeStamp.now(),
-            newest: end,
-            open: openBreaks,
-          });
-      download({ timeRanges, lines, name });
+      else if (windows.length > 0)
+        timeRanges = [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))];
+      if (given == null) return download({ timeRanges, lines, name });
+      openModal({ ...given, timeRanges, icon: <Icon.Channel /> });
     }, "Failed to download plot data");
 };

@@ -34,12 +34,18 @@ class ChannelUnaryClient:
     lookups of each request are in requests.
     """
 
+    _by_ref: dict[int | str, Payload]
+
     def __init__(self, channels: list[Payload]) -> None:
-        self._by_ref: dict[int | str, Payload] = {}
+        self.replace(channels)
+        self.requests: list[list[int | str]] = []
+
+    def replace(self, channels: list[Payload]) -> None:
+        """Answers the later lookups from channels."""
+        self._by_ref = {}
         for ch in channels:
             self._by_ref[ch.key] = ch
             self._by_ref[ch.name] = ch
-        self.requests: list[list[int | str]] = []
 
     def use(self, *middleware: Middleware) -> None:
         pass

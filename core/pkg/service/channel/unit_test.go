@@ -11,7 +11,9 @@ package channel_test
 
 import (
 	"context"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,15 +26,57 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
+// fullUnits returns units with no entry left for a unit after the first one.
+func fullUnits() map[channel.UnitKey]string {
+	units := make(map[channel.UnitKey]string)
+	for key := channel.UnitKey(1 << 15); key < math.MaxUint16-1; key++ {
+		units[key] = "psi"
+	}
+	return units
+}
+
 var _ = Describe("Unit", func() {
 	type units = map[channel.UnitKey]string
+	const (
+		// firstPSI is the key of a first unit.
+		firstPSI channel.UnitKey = 7483
+		// laterBar is the key of a unit after the first one.
+		laterBar channel.UnitKey = 55294
+		// laterNone is the key of the first stretch with no unit after a unit.
+		laterNone channel.UnitKey = 41535
+	)
+
+	Describe("ParseUnit", func() {
+		DescribeTable("Should return the form that the Core stores",
+			func(text, expected string) {
+				Expect(channel.ParseUnit(text)).To(Equal(expected))
+			},
+			Entry("the symbol of a known unit", "PSI", "psi"),
+			Entry("the text of another one", " widgets ", "widgets"),
+			Entry("no unit", " ", ""),
+		)
+
+		DescribeTable("Should refuse a text that is no unit",
+			func(text, message string) {
+				Expect(channel.ParseUnit(text)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("two lines", "a\nb", "must be one line of text"),
+			Entry("bytes that are no text", "\xff", "must be valid UTF-8"),
+			Entry("a long text", strings.Repeat("a", 129), "128"),
+		)
+	})
 
 	Describe("Set", func() {
 		number := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
@@ -55,11 +99,9 @@ var _ = Describe("Unit", func() {
 				Expect(next.Units).To(Equal(expected))
 			},
 			Entry("a first unit", channel.UnitKey(0), nil, "psi",
-				channel.UnitKey(1), units{1: "psi"}),
+				firstPSI, units{firstPSI: "psi"}),
 			Entry("another way to write a known unit", channel.UnitKey(0), nil, " PSI ",
-				channel.UnitKey(1), units{1: "psi"}),
-			Entry("text that no list holds", channel.UnitKey(0), nil, " widgets ",
-				channel.UnitKey(1), units{1: "widgets"}),
+				firstPSI, units{firstPSI: "psi"}),
 			Entry("no unit for a channel with none", channel.UnitKey(0), nil, " ",
 				channel.UnitKey(0), nil),
 			Entry("the unit it has", channel.UnitKey(1), units{1: "psi"}, "psi",
@@ -69,12 +111,27 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(1),
 				units{1: ""},
 				"bar",
-				channel.UnitKey(2),
-				units{1: "", 2: "bar"},
+				laterBar,
+				units{1: "", laterBar: "bar"},
 			),
 			Entry("the unit of labeled old data", channel.UnitKey(1),
 				units{0: "V", 1: ""}, "V",
 				channel.UnitKey(0), units{0: "V", 1: ""}),
+			Entry("another unit", channel.UnitKey(0), units{0: "psi"}, "bar",
+				laterBar, units{0: "psi", laterBar: "bar"}),
+			Entry("a unit that it had", channel.UnitKey(1),
+				units{0: "psi", 1: "bar"}, "psi",
+				channel.UnitKey(0), units{0: "psi", 1: "bar"}),
+			Entry("no unit after one", channel.UnitKey(0), units{0: "psi"}, " ",
+				laterNone, units{0: "psi", laterNone: ""}),
+			Entry(
+				"no unit once more, apart from the first time",
+				channel.UnitKey(2),
+				units{0: "psi", laterNone: "", 2: "bar"},
+				"",
+				laterNone+1,
+				units{0: "psi", laterNone: "", 2: "bar", laterNone + 1: ""},
+			),
 		)
 
 		It("Should not change the units of the channel it was given", func() {
@@ -86,28 +143,54 @@ var _ = Describe("Unit", func() {
 
 		It("Should refuse a unit when no entry is left", func() {
 			ch := number
-			ch.Units = units{math.MaxUint16 - 1: "psi"}
+			ch.Units = fullUnits()
 			Expect(set(ch, "bar")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`channel "pt_1" has had too many units`)),
 			))
 		})
 
-		DescribeTable(
-			"Should refuse to leave the unit of a channel",
-			func(text string) {
+		It("Should find the last entry that is left", func() {
+			ch := number
+			ch.Units = fullUnits()
+			delete(ch.Units, laterBar-1)
+			Expect(MustSucceed(set(ch, "bar")).Unit).To(Equal(laterBar - 1))
+		})
+
+		DescribeTable("Should take the key from the text",
+			func(before units, text string, key channel.UnitKey) {
 				ch := number
-				ch.Units = units{0: "psi"}
-				Expect(set(ch, text)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						`channel "pt_1" already has the unit "psi"`,
-					)),
-				))
+				ch.Unit, ch.Units = 1, before
+				Expect(MustSucceed(set(ch, text)).Unit).To(Equal(key))
 			},
-			Entry("for another unit", "bar"),
-			Entry("for none", " "),
+			Entry("of a first unit with no samples", nil, "psi", firstPSI),
+			Entry("of a first unit with samples", units{0: ""}, "psi", firstPSI),
+			Entry("of a later unit", units{0: "V", firstPSI: ""}, "bar", laterBar),
+			Entry("with characters of several bytes",
+				units{0: "V", 1: ""}, "°C", channel.UnitKey(36218)),
+			Entry("that no list holds",
+				units{0: "V", 1: ""}, "widgets", channel.UnitKey(43230)),
+			Entry("when another unit has the key",
+				units{0: "V", 1: "", laterBar: "kPa"}, "bar", laterBar+1),
+			Entry("of a unit after a first one that lost its text",
+				units{firstPSI: ""}, "bar", laterBar),
+			Entry("above the lowest unit with text",
+				units{0: "", laterBar: "bar"}, "kPa", channel.UnitKey(60093)),
+			Entry("when the last key is taken",
+				units{0: "V", 1: "", math.MaxUint16 - 2: "K"}, "unit 4798",
+				channel.UnitKey(1<<15)),
 		)
+
+		It("Should refuse a unit when each key above the first one is taken", func() {
+			ch := number
+			ch.Units = units{0: "", math.MaxUint16 - 2: "K"}
+			Expect(channel.Reduce(ch, channel.NewSetUnitAction(
+				channel.SetUnitPayload{Unit: "bar"},
+			))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("has had too many units")),
+			))
+		})
 	})
 
 	DescribeTable(
@@ -202,22 +285,24 @@ var _ = Describe("Unit", func() {
 			Expect(apply(ctx, ch.Key(), set(" PSI"))).To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.UnitText()).To(Equal("psi"))
-			Expect(stored.Units).To(Equal(units{1: "psi"}))
+			Expect(stored.Units).To(Equal(units{firstPSI: "psi"}))
 			Expect(last()).To(Equal([]channel.Action{set("psi")}))
 		})
 
-		It("Should refuse another unit until its numbers can keep theirs", func(
+		It("Should give the channel another unit, and keep the text of each one", func(
 			ctx SpecContext,
 		) {
 			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"))).Error().ToNot(HaveOccurred())
-			Expect(apply(ctx, ch.Key(), set("bar"))).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`already has the unit "psi"`)),
-			))
-			Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
-			Expect(retrieveChannel(ctx, svc, db, ch.Key()).Units).
-				To(Equal(units{1: "psi"}))
+			MustSucceed(apply(ctx, ch.Key(), set("psi")))
+			MustSucceed(apply(ctx, ch.Key(), set("bar")))
+			stored := retrieveChannel(ctx, svc, db, ch.Key())
+			Expect(stored.UnitText()).To(Equal("bar"))
+			Expect(stored.Units).To(Equal(units{firstPSI: "psi", laterBar: "bar"}))
+			By("Going back to a unit that it had")
+			MustSucceed(apply(ctx, ch.Key(), set("psi")))
+			stored = retrieveChannel(ctx, svc, db, ch.Key())
+			Expect(stored.Unit).To(Equal(firstPSI))
+			Expect(stored.Units).To(Equal(units{firstPSI: "psi", laterBar: "bar"}))
 		})
 
 		Describe("While a writer has the channel open", func() {
@@ -252,6 +337,21 @@ var _ = Describe("Unit", func() {
 				stored := retrieveChannel(ctx, svc, db, ch.Key())
 				Expect(stored.UnitText()).To(BeEmpty())
 				Expect(stored.Units).To(BeEmpty())
+			})
+
+			It("Should set the unit in a deploy", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				open(ctx, ch)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).
+						ForDeploy(resource.ID{Type: resource.TypeTask, Key: "1"}).
+						Apply(ctx, ch.Key(), set("psi"))
+					return err
+				})).To(Succeed())
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+					To(Equal("psi"))
 			})
 
 			It("Should set the unit of a virtual channel", func(ctx SpecContext) {
@@ -302,7 +402,7 @@ var _ = Describe("Unit", func() {
 			Expect(series).To(HaveLen(2))
 			Expect(series[0].Unit).To(Equal(uint16(channel.UnlabeledUnit)))
 			Expect(series[0].Unmarshal[float32]()).To(Equal([]float32{1.5}))
-			Expect(series[1].Unit).To(Equal(uint16(1)))
+			Expect(series[1].Unit).To(Equal(uint16(firstPSI)))
 			Expect(series[1].Unmarshal[float32]()).To(Equal([]float32{20}))
 		})
 
@@ -312,29 +412,105 @@ var _ = Describe("Unit", func() {
 			ch := create(ctx)
 			Expect(apply(ctx, ch.Key(), label(0, "V"), label(0, ""), set("psi"))).
 				To(BeEmpty())
-			Expect(apply(ctx, ch.Key(), label(1, ""), label(0, "psi"), set("psi"))).
+			Expect(
+				apply(ctx, ch.Key(), label(firstPSI, ""), label(0, "psi"), set("psi")),
+			).
 				To(BeEmpty())
-			Expect(apply(ctx, ch.Key(), label(1, "psi"))).To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), label(firstPSI, "psi"))).To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.Unit).To(Equal(channel.UnitKey(0)))
-			Expect(stored.Units).To(Equal(units{0: "psi", 1: "psi"}))
+			Expect(stored.Units).To(Equal(units{0: "psi", firstPSI: "psi"}))
+		})
+
+		Describe("AddUnits", func() {
+			add := func(ctx context.Context, added map[channel.Key]string) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).AddUnits(ctx, added)
+				})
+			}
+
+			It("Should add a unit that the channel never had, and leave its unit", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
+				Expect(add(ctx, map[channel.Key]string{ch.Key(): " BAR"})).To(Succeed())
+				stored := retrieveChannel(ctx, svc, db, ch.Key())
+				Expect(stored.UnitText()).To(Equal("psi"))
+				Expect(stored.Units).To(Equal(units{firstPSI: "psi", laterBar: "bar"}))
+				Expect(last()).To(Equal([]channel.Action{label(laterBar, "bar")}))
+			})
+
+			It("Should add nothing for a unit that the channel had, or for no unit",
+				func(ctx SpecContext) {
+					had, none := create(ctx), create(ctx)
+					Expect(apply(ctx, had.Key(), set("psi"))).To(BeEmpty())
+					sent := len(rec.Snapshot())
+					Expect(add(ctx, map[channel.Key]string{
+						had.Key(): "PSI", none.Key(): " ",
+					})).To(Succeed())
+					Expect(rec.Snapshot()).To(HaveLen(sent))
+					Expect(retrieveChannel(ctx, svc, db, had.Key()).Units).
+						To(Equal(units{firstPSI: "psi"}))
+					Expect(retrieveChannel(ctx, svc, db, none.Key()).Units).
+						To(BeEmpty())
+				},
+			)
+
+			It("Should fail for a key with no channel", func(ctx SpecContext) {
+				Expect(
+					add(ctx, map[channel.Key]string{create(ctx).Key() + 10_000: "psi"}),
+				).
+					To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should fail when the channel has no entry left", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Units:    fullUnits(),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				Expect(add(ctx, map[channel.Key]string{ch.Key(): "bar"})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("has had too many units")),
+				))
+			})
+
+			It("Should refuse text that is not one short line, at the channel", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				Expect(add(ctx, map[channel.Key]string{
+					ch.Key(): strings.Repeat("x", 129),
+				})).To(MatchError(ContainSubstring(
+					ch.Key().String() + ".unit: must be at most 128 characters long",
+				)))
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).Units).To(BeEmpty())
+			})
 		})
 
 		It("Should empty a wrong label", func(ctx SpecContext) {
 			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"), label(1, " "))).To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), set("psi"), label(firstPSI, " "))).To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.UnitText()).To(BeEmpty())
-			Expect(stored.Units).To(Equal(units{1: ""}))
+			Expect(stored.Units).To(Equal(units{firstPSI: ""}))
 		})
 
 		It("Should correct a wrong label in place", func(ctx SpecContext) {
 			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"), label(1, "BAR"))).To(BeEmpty())
+			Expect(
+				apply(ctx, ch.Key(), set("psi"), label(firstPSI, "BAR")),
+			).To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
-			Expect(stored.Unit).To(Equal(channel.UnitKey(1)))
-			Expect(stored.Units).To(Equal(units{1: "bar"}))
-			Expect(last()).To(Equal([]channel.Action{set("psi"), label(1, "bar")}))
+			Expect(stored.Unit).To(Equal(firstPSI))
+			Expect(stored.Units).To(Equal(units{firstPSI: "bar"}))
+			Expect(
+				last(),
+			).To(Equal([]channel.Action{set("psi"), label(firstPSI, "bar")}))
 		})
 
 		It("Should label the samples from before the channel had a unit", func(
@@ -345,7 +521,7 @@ var _ = Describe("Unit", func() {
 				To(BeEmpty())
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.UnitText()).To(Equal("psi"))
-			Expect(stored.Units).To(Equal(units{0: "V", 1: "psi"}))
+			Expect(stored.Units).To(Equal(units{0: "V", firstPSI: "psi"}))
 		})
 
 		It("Should give a channel its unit when the label is of its new samples", func(
@@ -385,6 +561,336 @@ var _ = Describe("Unit", func() {
 		},
 			Entry("to another number type", "float64"),
 			Entry("to text", "string"),
+		)
+	})
+
+	Describe("Labels", Ordered, func() {
+		type (
+			texts  = map[channel.Key]string
+			labels = map[channel.Key]channel.UnitLabel
+		)
+		var (
+			db      *gorp.DB
+			svc     *channel.Service
+			seen    []labels
+			moved   []channel.UnitMove
+			hookErr error
+		)
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			node := testutil.NewNode(ctx)
+			db = node.DB
+			svc = openService(ctx, node, channel.ServiceConfig{
+				UnitsLabeled: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					given labels,
+					keep func(holder gorp.Target) bool,
+				) error {
+					Expect(keep).To(BeNil())
+					keys := slices.Collect(maps.Keys(given))
+					stored, err := svc.UnitTexts(ctx, tx, keys...)
+					if err != nil {
+						return err
+					}
+					// The hook sees the label in the transaction that sets it.
+					for key, label := range given {
+						Expect(stored[key]).To(Equal(label.New))
+					}
+					seen = append(seen, given)
+					return hookErr
+				},
+				UnitMoved: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					key channel.Key,
+					move channel.UnitMove,
+					_ func(gorp.Target) bool,
+				) error {
+					stored, err := svc.UnitTexts(ctx, tx, key)
+					if err != nil {
+						return err
+					}
+					// The hook sees the change in the transaction that makes it.
+					Expect(stored[key]).To(Equal(move.New))
+					moved = append(moved, move)
+					return hookErr
+				},
+			})
+		})
+		BeforeEach(func() { seen, moved, hookErr = nil, nil, nil })
+		create := func(ctx context.Context, has units) channel.Key {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Float32T, Units: has,
+			}
+			Create(ctx, db, svc, &ch)
+			return ch.Key()
+		}
+		apply := func(ctx context.Context, key channel.Key, acts ...channel.Action) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, key, acts...)
+				return err
+			})
+		}
+		add := func(ctx context.Context, added texts) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).AddUnits(ctx, added)
+			})
+		}
+		set := func(text string) channel.Action {
+			return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
+		}
+		labelOf := func(key channel.UnitKey, text string) channel.Action {
+			return channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: key, Unit: text},
+			)
+		}
+		label := func(text string) channel.Action {
+			return labelOf(channel.UnlabeledUnit, text)
+		}
+
+		It("Should call the hook for a set", func(ctx SpecContext) {
+			key := create(ctx, nil)
+			Expect(apply(ctx, key, set("PSI"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {New: "psi"}}}))
+		})
+
+		DescribeTable(
+			"Should call the hook of a move for each new unit after the first",
+			func(
+				ctx SpecContext,
+				has units,
+				acts []channel.Action,
+				expected []channel.UnitMove,
+				labeled int,
+			) {
+				key := create(ctx, has)
+				Expect(apply(ctx, key, acts...)).To(Succeed())
+				Expect(moved).To(Equal(expected))
+				Expect(seen).To(HaveLen(labeled))
+			},
+			Entry("to another unit",
+				units{0: "psi"}, []channel.Action{set("bar")},
+				[]channel.UnitMove{{Key: 0, Old: "psi", New: "bar"}}, 0),
+			Entry("to another unit and back",
+				units{0: "psi"}, []channel.Action{set("bar"), set("psi")},
+				[]channel.UnitMove{
+					{Key: 0, Old: "psi", New: "bar"},
+					{Key: laterBar, Old: "bar", New: "psi"},
+				}, 0),
+			Entry("to another unit after a label fix",
+				units{0: "psi"},
+				[]channel.Action{labelOf(0, "kPa"), set("bar")},
+				[]channel.UnitMove{{Key: 0, Old: "kPa", New: "bar"}}, 1),
+			Entry("but not to its own unit",
+				units{0: "psi"}, []channel.Action{set("psi")}, nil, 0),
+			Entry("but not to its first unit",
+				nil, []channel.Action{set("psi")}, nil, 1),
+			Entry("but not to none while numbers stay in the only unit",
+				units{0: "psi"}, []channel.Action{set("")}, nil, 0),
+			Entry("to a second unit after none",
+				units{0: "psi"}, []channel.Action{set(""), set("bar")},
+				[]channel.UnitMove{{Key: 0, Old: "psi", New: "bar"}}, 0),
+		)
+
+		It("Should change nothing when the hook of a move fails", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, units{0: "psi"})
+			hookErr = errors.New("the move failed")
+			Expect(apply(ctx, key, set("bar"))).To(MatchError("the move failed"))
+			hookErr = nil
+			Expect(retrieveChannel(ctx, svc, db, key).UnitText()).To(Equal("psi"))
+		})
+
+		It("Should call the hook for a label", func(ctx SpecContext) {
+			key := create(ctx, nil)
+			Expect(apply(ctx, key, label("psi"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {New: "psi"}}}))
+		})
+
+		It("Should call the hook once for the units that a writer adds", func(
+			ctx SpecContext,
+		) {
+			a, b, had := create(ctx, nil), create(ctx, nil), create(ctx, units{0: "V"})
+			Expect(add(ctx, texts{a: "psi", b: "bar", had: "mV"})).To(Succeed())
+			Expect(seen).To(Equal([]labels{{a: {New: "psi"}, b: {New: "bar"}}}))
+		})
+
+		It("Should call the hook with the old text for a corrected label", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, key, label("bar"))).To(Succeed())
+			By("Taking the label away")
+			Expect(apply(ctx, key, label(""))).To(Succeed())
+			By("Giving the channel its first unit again")
+			Expect(apply(ctx, key, set("kPa"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{
+				{key: {Old: "psi", New: "bar"}},
+				{key: {Old: "bar"}},
+				{key: {New: "kPa"}},
+			}))
+		})
+
+		It("Should call the hook for the only unit that samples have", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			// A writer in psi leaves the new samples of the channel without a unit.
+			Expect(add(ctx, texts{key: "psi"})).To(Succeed())
+			seen = nil
+			Expect(apply(ctx, key, labelOf(firstPSI, "bar"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {Old: "psi", New: "bar"}}}))
+		})
+
+		It("Should not call the hook for a unit after the first", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			Expect(add(ctx, texts{key: "psi"})).To(Succeed())
+			seen = nil
+			By("Labeling the new samples")
+			Expect(apply(ctx, key, label("bar"))).To(Succeed())
+			By("Correcting a unit that the new samples do not have")
+			Expect(apply(ctx, key, labelOf(firstPSI, "kPa"))).To(Succeed())
+			By("Adding the unit of a writer")
+			Expect(add(ctx, texts{key: "V"})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
+		It("Should not call the hook for a unit after psi, then none", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Unit:     1,
+				Units:    units{0: "psi", 1: ""},
+			}
+			Create(ctx, db, svc, &ch)
+			Expect(apply(ctx, ch.Key(), set("bar"))).To(Succeed())
+			Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).To(Equal("bar"))
+			Expect(seen).To(BeEmpty())
+		})
+
+		It("Should not call the hook for an edit that gives no unit", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			Expect(apply(ctx, key, set(" "), label(""), channel.NewSetAction(
+				channel.SetPayload{Path: []string{"description"}, Value: "d"},
+			))).To(Succeed())
+			Expect(add(ctx, texts{key: ""})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
+		DescribeTable("Should store no unit when the hook fails", func(
+			ctx SpecContext,
+			change func(context.Context, channel.Key) error,
+		) {
+			key := create(ctx, nil)
+			hookErr = errors.New("hook failed")
+			Expect(change(ctx, key)).To(MatchError(hookErr))
+			Expect(retrieveChannel(ctx, svc, db, key).Units).To(BeEmpty())
+		},
+			Entry("for a set", func(ctx context.Context, key channel.Key) error {
+				return apply(ctx, key, set("psi"))
+			}),
+			Entry("for a unit of a writer", func(
+				ctx context.Context, key channel.Key,
+			) error {
+				return add(ctx, texts{key: "psi"})
+			}),
+		)
+
+		It(
+			"Should return the unit of each channel that has one",
+			func(ctx SpecContext) {
+				none := create(ctx, nil)
+				old := create(ctx, units{0: "psi"})
+				// A writer in bar leaves the new samples of the channel without a unit.
+				written := create(ctx, nil)
+				Expect(add(ctx, texts{written: "bar"})).To(Succeed())
+				cleared := create(ctx, units{0: ""})
+				both := create(ctx, units{0: "V"})
+				Expect(add(ctx, texts{both: "mV"})).To(Succeed())
+				missing := channel.Key(1<<20 | 999_999)
+				expected := texts{old: "psi", written: "bar", both: "V"}
+				Expect(
+					svc.UnitTexts(ctx, db, none, old, written, cleared, both, missing),
+				).
+					To(Equal(expected))
+			},
+		)
+
+		It("Should return the same unit after a writer adds another one", func(
+			ctx SpecContext,
+		) {
+			// A person emptied the label of the first unit.
+			key := create(ctx, units{0: "", laterBar: "bar"})
+			Expect(add(ctx, texts{key: "kPa"})).To(Succeed())
+			Expect(svc.UnitTexts(ctx, db, key)).To(Equal(texts{key: "bar"}))
+		})
+
+		It("Should return each move from the first unit", func(ctx SpecContext) {
+			none := create(ctx, nil)
+			first := create(ctx, units{0: "psi"})
+			// A person emptied the label of the first unit.
+			later := create(ctx, units{0: "", laterBar: "bar"})
+			moved := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, moved, set("bar"))).To(Succeed())
+			// The numbers beside a channel stay in its last unit.
+			cleared := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, cleared, set(""))).To(Succeed())
+			missing := channel.Key(1<<20 | 999_999)
+			Expect(svc.UnitMoves(
+				ctx, db, none, first, later, moved, cleared, missing,
+			)).To(Equal(map[channel.Key]channel.UnitMove{
+				moved: {Key: 0, Old: "psi", New: "bar"},
+			}))
+		})
+	})
+
+	Describe("UnitMove", func() {
+		const (
+			a, b    = channel.Key(1), channel.Key(2)
+			ignored = channel.UnitKey(telem.UnknownUnit)
+		)
+		type uses = []channel.UnitUse
+		heal := map[channel.UnitKey]channel.UnitKey{0: 9, 7: ignored}
+
+		DescribeTable("Uses", func(move channel.UnitMove, before, after uses) {
+			given := slices.Clone(before)
+			Expect(move.Uses(before, a)).To(Equal(after))
+			Expect(before).To(Equal(given))
+		},
+			Entry("should name the unit that the move leaves",
+				channel.UnitMove{Key: 3, Old: "psi", New: "bar"},
+				uses{{Channel: b, Unit: 1}},
+				uses{{Channel: b, Unit: 1}, {Channel: a, Unit: 3}}),
+			Entry("should keep a unit that the program names",
+				channel.UnitMove{Key: 3, Old: "psi", New: "bar"},
+				uses{{Channel: a, Unit: 1}}, uses{{Channel: a, Unit: 1}}),
+			Entry("should name the same unit of the other channel after a heal",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: b}, {Channel: a}},
+				uses{{Channel: b}, {Channel: a, Unit: 9}}),
+			Entry("should ignore units when nobody knows the one of the other channel",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: a, Unit: 7}}, uses{{Channel: a, Unit: ignored}}),
+			Entry("should ignore units for a unit that the deleted channel never had",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: a, Unit: 5}}, uses{{Channel: a, Unit: ignored}}),
+			Entry("should keep ignoring units after a heal",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: a, Unit: ignored}}, uses{{Channel: a, Unit: ignored}}),
+			Entry("should follow the other channel when no number moves",
+				channel.UnitMove{Healed: heal}, uses{}, uses{}),
+			Entry("should name the unit of the deleted channel when numbers move",
+				channel.UnitMove{Key: 9, Old: "psi", New: "bar", Healed: heal},
+				nil, uses{{Channel: a, Unit: 9}}),
 		)
 	})
 })

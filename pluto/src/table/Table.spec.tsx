@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,10 +45,10 @@ import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -56,10 +56,10 @@ const SURFACE_WIDTH = 1000;
 const SURFACE_HEIGHT = 600;
 const COL_SIZE = 72;
 const ROW_SIZE = 36;
-// A value cell that draws its text in a fixed color.
+// A readout cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
   variant: "readout",
-  level: "h5",
+  textStyle: { type: "fixed", size: 14, weight: 400 },
   textColor: { type: "fixed", value: "#000000" },
 } as const;
 
@@ -117,7 +117,7 @@ describe("Table", () => {
       client: viewer,
       additionalRegistry: {
         ...aetherTable.REGISTRY,
-        ...value.REGISTRY,
+        ...readout.REGISTRY,
         ...bandStrip.REGISTRY,
         ...setpoint.REGISTRY,
         ...button.REGISTRY,
@@ -134,7 +134,7 @@ describe("Table", () => {
     recorder = canvasTest.record();
     wrapper = await createWrapper();
     const project = await client.projects.create({ name: `center ${id.create()}` });
-    // A value cell, not a text cell: value is the variant that draws on the
+    // A readout cell, not a text cell: readout is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
     // canvas path alongside the DOM margin.
     const created = await client.tables.create({
@@ -166,7 +166,6 @@ describe("Table", () => {
     return {
       frame: query(".pluto-table-frame"),
       scroller: query(".pluto-table-surface__scroll"),
-      probe: query(".pluto-table-surface__canvas"),
     };
   };
 
@@ -198,7 +197,7 @@ describe("Table", () => {
     return scissor;
   };
 
-  // The value cell clips its canvas draw to its own box, so the latest scissor
+  // The readout cell clips its canvas draw to its own box, so the latest scissor
   // call on the upper2d canvas carries the box the cell last drew at.
   const lastCellBox = (): box.Box => lastScissor().args[0] as box.Box;
 
@@ -295,11 +294,6 @@ describe("Table", () => {
         pumpRender();
         expect(drawnAt()).toEqual(expected);
       });
-
-    it("measures the region from outside the scroll container", () => {
-      const { scroller, probe } = renderTable(false);
-      expect(scroller().contains(probe())).toBe(false);
-    });
 
     it("shifts drawn values by the scroll offset", async () => {
       const { scroller } = renderTable(false);
@@ -715,7 +709,7 @@ describe("Table", () => {
       [name]: RADIUS,
     });
 
-    // Renders a fresh grid of value cells and returns the clip radius each one drew
+    // Renders a fresh grid of readout cells and returns the clip radius each one drew
     // with, in row-major order.
     const renderGrid = async (
       name: string,
@@ -1011,7 +1005,7 @@ describe("Table", () => {
         client,
         additionalRegistry: {
           ...aetherTable.REGISTRY,
-          ...value.REGISTRY,
+          ...readout.REGISTRY,
           ...bandStrip.REGISTRY,
         },
         renderContext: recorder,
@@ -1398,7 +1392,7 @@ describe("Table", () => {
       await expectStored(tableKey, CELLS);
     });
 
-    it("should blank the value cells a move displaces until it ends", async () => {
+    it("should blank the readout cells a move displaces until it ends", async () => {
       const keys = ["a", "b", "c"];
       const band = { key: "low", threshold: 0, color: "#ff0000" };
       const redline = { bands: [band], smooth: false };
@@ -1450,8 +1444,7 @@ describe("Table", () => {
     });
 
     it("should blank the state of a setpoint cell that a move displaces", async () => {
-      // Wide enough for a setpoint to show its state.
-      const size = 160;
+      const size = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
       const keys = ["a", "b", "c"];
       const [command, state] = await client.channels.create(
         ["command", "state"].map((name) => ({
@@ -1996,9 +1989,9 @@ describe("Table", () => {
   });
 
   describe("sparse cell configs", () => {
-    // A value cell stored with only its variant takes every other field from the
+    // A readout cell stored with only its variant takes every other field from the
     // schema defaults, so it renders instead of crashing on missing fields.
-    it("renders a value cell carrying only its variant", async () => {
+    it("renders a readout cell carrying only its variant", async () => {
       const project = await client.projects.create({ name: `sparse ${id.create()}` });
       const created = await client.tables.create({
         project: project.key,

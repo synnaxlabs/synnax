@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,12 +11,12 @@ package iterator
 
 import (
 	"context"
-	"sync/atomic"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -55,6 +55,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	UntimedKeys channel.Keys
+	// Units names the unit that the iterator sends each channel in.
+	//
+	// [OPTIONAL] - Defaults to the unit of each channel at the open.
+	Units units.Selection
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
@@ -83,6 +87,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// Resolver looks up the records of the channels of a read.
+	//
+	// [REQUIRED]
+	Resolver channel.Resolver
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - defaults to noop instrumentation.
@@ -94,6 +102,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.TS = override.Nil(cfg.TS, other.TS)
+	cfg.Resolver = override.Nil(cfg.Resolver, other.Resolver)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
@@ -102,21 +111,13 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (cfg ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("ts", cfg.TS)
+	v.NotNil("resolver", cfg.Resolver)
 	return v.Error()
 }
 
 // Service is the distribution layer entry point for using iterators within Synnax.
 // Iterators allow for reading chunks of historical data from channels.
-type Service struct {
-	// resolver finds the virtual channels of a read. Set once at startup via
-	// SetChannelResolver; an open fails until it is set.
-	resolver atomic.Pointer[channel.Resolver]
-	cfg      ServiceConfig
-}
-
-// SetChannelResolver injects the resolver that finds the virtual channels of a read. It
-// must be called before opening iterators.
-func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
+type Service struct{ cfg ServiceConfig }
 
 // NewService opens a new iterator service using the provided configuration. If the
 // configuration is invalid, NewService returns a nil service and an error.

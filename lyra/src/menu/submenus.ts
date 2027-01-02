@@ -11,6 +11,7 @@ import { type destructor, state, type xy } from "@synnaxlabs/x";
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { context } from "@/context";
+import { useCombinedStateAndRef } from "@/hooks";
 
 /** How long the pointer rests on an item before its submenu opens. */
 const REST_MS = 100;
@@ -34,14 +35,15 @@ interface Aim {
 
 const inside = (polygon: xy.XY[], p: xy.XY): boolean => {
   let result = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i];
-    const b = polygon[j];
+  let b = polygon.at(-1);
+  for (const a of polygon) {
     if (
+      b != null &&
       a.y > p.y !== b.y > p.y &&
       p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
     )
       result = !result;
+    b = a;
   }
   return result;
 };
@@ -134,11 +136,10 @@ export const [SubContext, useSubContext] = context.create<SubContextValue>({
 export const useSubmenus = (): Submenus => {
   const [{ open, swap }, setState] = useState<State>(ZERO_STATE);
   const [aiming, setAiming] = useState(false);
-  const [hovered, setHovered] = useState<string | null>(null);
+  const [hovered, hover, hoveredRef] = useCombinedStateAndRef<string | null>(null);
   const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const aimTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const aim = useRef<Aim | null>(null);
-  const hoveredRef = useRef<string | null>(null);
   const contents = useRef(new Map<string, RefObject<HTMLElement | null>>());
 
   useEffect(
@@ -151,11 +152,6 @@ export const useSubmenus = (): Submenus => {
 
   const transitionTo = (next: string | null): void =>
     setState((prev) => transition(prev, next));
-
-  const hover = (key: string | null): void => {
-    hoveredRef.current = key;
-    setHovered(key);
-  };
 
   const endAim = (): void => {
     aim.current = null;

@@ -21,10 +21,12 @@ from synnax import (
     color as color_,
     group as group_,
     project as project_,
+    resource,
+    text,
     vis,
 )
 from synnax.resource import ID
-from x import filter, spatial, telem, text
+from x import filter, handle as handle_, spatial, telem, text as text_
 from x.filter import shorthand
 
 GRIDLINES_ALWAYS: Literal["always"] = "always"
@@ -137,6 +139,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         groups: Matches the tables in any of the given groups.
         grouped: Matches the tables in a group, or in no group when false.
         projects: Matches the tables in any of the given projects.
@@ -148,6 +151,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
@@ -167,6 +171,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
@@ -184,7 +189,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class TextCellConfig(BaseModel):
@@ -192,16 +197,23 @@ class TextCellConfig(BaseModel):
 
     variant: Literal["text"] = "text"
     value: str = ""
-    level: text.Level = "h5"
-    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
     text_color: color_.Ref | None = None
+    text_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+    )
 
 
 class ReadoutCellConfig(vis.ReadoutConfig):
     """Is the configuration for a cell that shows the value of a channel."""
 
     variant: Literal["readout"] = "readout"
-    level: text.Level = "h5"
+    text_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("6872c917-96da-4ec1-9353-f997de10c101")
+        )
+    )
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
 
 
@@ -222,7 +234,7 @@ class SetpointCellConfig(vis.SetpointConfig):
     """Is the configuration for a cell that sends a number."""
 
     variant: Literal["setpoint"] = "setpoint"
-    level: text.Level = "h5"
+    level: text_.Level = "h5"
 
 
 class SelectCellConfig(vis.SelectConfig):
@@ -294,7 +306,8 @@ class Cell(BaseModel):
             control fills its cell, so it has no place.
         merge: Is the same for each cell of a merged cell. The cells that share it show
             as one cell when they fill a rectangle and only the first one has content.
-            Else each one shows on its own.
+            Else each one shows on its own. A cell added among them needs the same value
+            to join them.
     """
 
     key: str
@@ -325,11 +338,9 @@ class Table(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this table.
+        handle: Names the table in files, links, and scripts. It is unique in its
+            folder.
         name: Is a human-readable name for the table.
-        rows: Are the table rows in display order, top to bottom.
-        columns: Are the table columns in display order, left to right.
-        group: Is the group the table sits in, if any.
-        project: Is the project that holds the table.
         gridlines: Is when the table shows the thin lines between its cells.
         frozen_row: Is the key of the last row that stays in view while the other rows
             scroll. The rows above it stay too. Absent, or the key of no row, keeps
@@ -337,17 +348,24 @@ class Table(BaseModel):
         frozen_column: Is the key of the last column that stays in view while the other
             columns scroll. The columns to the left of it stay too. Absent, or the key
             of no column, keeps none.
+        rows: Are the table rows in display order, top to bottom.
+        columns: Are the table columns in display order, left to right.
+        group: Is the group the table sits in, if any.
+        project: Is the project that holds the table.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
+    gridlines: Gridlines = "always"
+    frozen_row: str | None = Field(default=None, min_length=1)
+    frozen_column: str | None = Field(default=None, min_length=1)
     rows: list[Row] = Field(default_factory=list)
     columns: list[Column] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
-    gridlines: Gridlines = "always"
-    frozen_row: str | None = Field(default=None, min_length=1)
-    frozen_column: str | None = Field(default=None, min_length=1)
 
     @_override
     def __hash__(self) -> int:

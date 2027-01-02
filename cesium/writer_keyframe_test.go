@@ -1346,12 +1346,15 @@ var _ = Describe("Video files", func() {
 				Expect(changes).To(ConsistOf(
 					cesium.HistoryChange{
 						Key: video, TimeRange: stamp(3).Range(stamp(20)),
+						Kind: cesium.HistoryDeleted,
 					},
 					cesium.HistoryChange{
 						Key: other, TimeRange: stamp(3).Range(stamp(24)),
+						Kind: cesium.HistoryDeleted,
 					},
 					cesium.HistoryChange{
 						Key: sensor, TimeRange: stamp(3).Range(stamp(27)),
+						Kind: cesium.HistoryDeleted,
 					},
 				))
 			})
@@ -1370,6 +1373,7 @@ var _ = Describe("Video files", func() {
 				Expect(values(ctx, sensor)).To(Equal(numbers(22, 27)))
 				Expect(changes).To(ConsistOf(cesium.HistoryChange{
 					Key: sensor, TimeRange: stamp(22).Range(stamp(27)),
+					Kind: cesium.HistoryDeleted,
 				}))
 			})
 

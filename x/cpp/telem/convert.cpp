@@ -36,6 +36,7 @@ Series keep_fields(Series out, const Series &s) {
     out.alignment = s.alignment;
     out.time_range = s.time_range;
     out.clock = s.clock;
+    out.unit_key = s.unit_key;
     return out;
 }
 

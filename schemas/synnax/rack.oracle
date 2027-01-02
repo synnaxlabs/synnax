@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/group"
+import "schemas/synnax/resource"
 import "schemas/synnax/role"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -48,12 +49,11 @@ Rack struct {
         @key
         @validate required
     }
-    name         string        {
-        @doc value         "is a human-readable name for the rack."
+    name         resource.Name {
+        @doc value    "is a human-readable name for the rack."
         @filter
         @index sorted
         @search
-        @validate required
     }
     embedded     bool = false {
         @doc value "is true if this rack is embedded within the Synnax server process."

@@ -176,7 +176,11 @@ const StageButton = ({
         <I />
         {STAGE_NAMES[stage]}
       </Dialog.Trigger>
-      <Dialog.Dialog className={CSS.BE("stage-button", "menu")} background={1}>
+      <Dialog.Dialog
+        aria-label="Stage"
+        className={CSS.BE("stage-button", "menu")}
+        background={1}
+      >
         <StageMenu
           value={value}
           onChange={(next) => {

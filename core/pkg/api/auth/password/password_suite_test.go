@@ -12,6 +12,7 @@ package password_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -29,6 +31,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 func TestPassword(t *testing.T) {
@@ -76,7 +80,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	apiKeySvc, rbacSvc = services.APIKey, services.RBAC
 	authSvc = services.OpenAuth(ctx, nil)
 	createUser, createKey, grant = services.CreateUser, services.CreateKey, services.Grant
-	apiSvc = newService(authSvc)
+	apiSvc = newService(authSvc, newClock())
 	binder := services.NewBinder()
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
 	createPassword = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)
@@ -93,7 +97,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 // configuredRoot is the root username of the test Core, which no user holds.
 const configuredRoot = "configured-root"
 
-func newService(svc *auth.Service) *apipassword.Service {
+// newClock returns a clock that stands still.
+func newClock() *timetestutil.Clock {
+	return timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+}
+
+func newService(svc *auth.Service, clock xtime.Clock) *apipassword.Service {
 	GinkgoHelper()
 	return MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
 		DB:           db,
@@ -101,6 +110,7 @@ func newService(svc *auth.Service) *apipassword.Service {
 		Password:     passwordSvc,
 		User:         userSvc,
 		RBAC:         rbacSvc,
+		Throttle:     MustSucceed(throttle.New(throttle.Config{Clock: clock})),
 		RootUsername: configuredRoot,
 	}))
 }

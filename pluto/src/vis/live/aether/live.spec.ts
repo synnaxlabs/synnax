@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,12 +20,11 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { fade } from "@/vis/fade/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
 import type { live } from "@/vis/live/aether";
+import { readout } from "@/vis/readout/aether";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
@@ -45,17 +44,41 @@ interface Part {
 const NUMBERS: Part["samples"] = [NaN, 1, 2];
 
 const PARTS: Array<[string, Part]> = [
-  ["a value", { type: value.Value.TYPE, registry: value.REGISTRY, samples: NUMBERS }],
+  [
+    "a value",
+    { type: readout.Numeric.TYPE, registry: readout.REGISTRY, samples: NUMBERS },
+  ],
   [
     "a string value",
     {
-      type: stringValue.StringValue.TYPE,
-      registry: stringValue.REGISTRY,
+      type: readout.Text.TYPE,
+      registry: readout.REGISTRY,
       samples: ["", "IDLE", "ARMED"],
     },
   ],
-  ["a gauge", { type: gauge.Gauge.TYPE, registry: gauge.REGISTRY, samples: NUMBERS }],
-  ["a scale", { type: scale.Scale.TYPE, registry: scale.REGISTRY, samples: NUMBERS }],
+  [
+    "a gauge",
+    {
+      type: gauge.Gauge.TYPE,
+      registry: gauge.REGISTRY,
+      samples: NUMBERS,
+      state: {
+        track: { variant: "round", shape: "two_thirds" },
+        size: "medium",
+        scale: REDLINE,
+        position: box.topLeft(BOX),
+      },
+    },
+  ],
+  [
+    "a level",
+    {
+      type: level.Level.TYPE,
+      registry: level.REGISTRY,
+      samples: NUMBERS,
+      state: { outline: "M0,0H200V200H0Z" },
+    },
+  ],
   [
     "a band strip",
     {
@@ -122,7 +145,9 @@ describe.each(PARTS)("Live under %s", (_, part) => {
     const { h, source, recorder } = setup(part, { faded: true });
     source.setValue(first);
     h.component.render();
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    const alphas = [recorder.upper2d, recorder.lower2d]
+      .flatMap(({ calls }) => calls)
+      .filter(({ op }) => op === "set:globalAlpha");
     expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
   });
 
@@ -152,6 +177,18 @@ describe.each(PARTS)("Live under %s", (_, part) => {
     source.status = telem.DELETED_STATUS;
     source.setValue(first);
     expect(frames()).toEqual([DATA_FRAME]);
+  });
+
+  it("should ask for a frame when only the unit of an equal value changes", () => {
+    const { source, frames } = setup(part);
+    source.setValue(first);
+    frames();
+    source.setShown({ unit: "psi" });
+    expect(frames()).toEqual([DATA_FRAME]);
+    source.setShown({ unit: "psi", converted: true });
+    expect(frames()).toEqual([DATA_FRAME]);
+    source.setShown({ unit: "psi", converted: true });
+    expect(frames()).toEqual([]);
   });
 
   it("should report each staleness transition and draw it", () => {
@@ -238,11 +275,11 @@ describe("Live", () => {
     const h = renderAether(View, {
       state: { name: "first" },
       render: canvasTest.record(),
-      registry: value.REGISTRY,
-      children: { v: { type: value.Value.TYPE, state } },
+      registry: readout.REGISTRY,
+      children: { v: { type: readout.Numeric.TYPE, state } },
     });
     h.setState({ name: "second" });
-    h.setChildState("v", value.Value.TYPE, { ...state, faded: true });
+    h.setChildState("v", readout.Numeric.TYPE, { ...state, faded: true });
     source.setValue(1);
     h.component.asked.length = 0;
     vi.advanceTimersByTime(1250);

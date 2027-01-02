@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ package apikey
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
@@ -74,13 +73,19 @@ var (
 )
 
 func apiKeyForward(k apikey.APIKey) *grpcauth.APIKey {
-	return &grpcauth.APIKey{
-		Key:     k.Key.String(),
-		Subject: grpcauth.SubjectForward(k.Subject),
-		Name:    k.Name,
-		Created: int64(k.Created),
-		Expires: int64(k.Expires),
+	pb := &grpcauth.APIKey{
+		Key:      k.Key.String(),
+		Subject:  grpcauth.SubjectForward(k.Subject),
+		Name:     k.Name,
+		Created:  int64(k.Created),
+		Expires:  int64(k.Expires),
+		Rotated:  int64(k.Rotated),
+		LastUsed: (*int64)(k.LastUsed),
 	}
+	if k.CreatedBy != nil {
+		pb.CreatedBy = grpcauth.SubjectForward(*k.CreatedBy)
+	}
+	return pb
 }
 
 func (createRequestTranslator) Backward(
@@ -140,13 +145,9 @@ func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	r *grpcauth.APIKeyDeleteRequest,
 ) (apikey.DeleteRequest, error) {
-	keys := make([]uuid.UUID, 0, len(r.Keys))
-	for _, k := range r.Keys {
-		key, err := uuid.Parse(k)
-		if err != nil {
-			return apikey.DeleteRequest{}, common.Invalid(err, "keys")
-		}
-		keys = append(keys, key)
+	keys, err := common.ParseKeys(r.Keys)
+	if err != nil {
+		return apikey.DeleteRequest{}, err
 	}
 	return apikey.DeleteRequest{Keys: keys}, nil
 }

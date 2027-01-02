@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,10 +18,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -50,14 +52,29 @@ type Service struct {
 	relay    *relay.Relay
 	writer   *writer.Service
 	iterator *iterator.Service
-	// resolver looks up the records of the channels of a delete. Set once at startup
-	// via SetChannelResolver; a delete of a channel that is not free fails until it is
-	// set.
-	resolver atomic.Pointer[channel.Resolver]
+	resolver lateResolver
 	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
 	// delete of samples that a clock times fails until it is set.
 	clocks atomic.Pointer[Clocks]
 	cfg    ServiceConfig
+}
+
+// lateResolver passes each lookup to the resolver of SetChannelResolver, and fails
+// until there is one. The channel service, which has it, opens after the framer.
+type lateResolver struct {
+	inner atomic.Pointer[channel.Resolver]
+}
+
+// Resolve implements channel.Resolver.
+func (r *lateResolver) Resolve(
+	ctx context.Context,
+	keys channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	resolver := r.inner.Load()
+	if resolver == nil {
+		return nil, errors.New("no channel resolver configured")
+	}
+	return (*resolver).Resolve(ctx, keys)
 }
 
 // ServiceConfig is the configuration for the Service.
@@ -119,6 +136,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
 		Instrumentation: cfg.Child("iterator"),
 		TS:              cfg.TS,
+		Resolver:        &s.resolver,
 	}); err != nil {
 		return nil, err
 	}
@@ -126,12 +144,14 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	if s.relay, err = relay.Open(relay.Config{
 		Instrumentation: cfg.Child("relay"),
 		Writes:          writes,
+		Resolver:        &s.resolver,
 	}); err != nil {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
 		Instrumentation: cfg.Child("writer"),
 		TS:              cfg.TS,
+		Resolver:        &s.resolver,
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
 		DiskFull:        cfg.DiskFull,
@@ -232,13 +252,27 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that iterators, writers, and deletes use to
-// look up the records of channels. It must be called before opening iterators or
-// writers, or deleting time ranges of channels that are not free.
+// NewUnitReader returns a reader that converts the samples of keys, each into the unit
+// that s names, or the unit that the channel has now. A unit in s for another channel
+// has no effect. It returns an error wrapping validate.ErrValidation when s is not
+// valid, or names a unit that a channel does not have.
+func (s *Service) NewUnitReader(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (*UnitReader, error) {
+	r := units.NewReader(&s.resolver)
+	if err := r.Update(ctx, selection, keys); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// SetChannelResolver injects the resolver that iterators, streamers, writers, unit
+// readers, and deletes use to look up the records of channels. It must be called before
+// opening one of them, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
-	s.iterator.SetChannelResolver(resolver)
-	s.writer.SetChannelResolver(resolver)
-	s.resolver.Store(&resolver)
+	s.resolver.inner.Store(&resolver)
 }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
@@ -252,7 +286,8 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 // ClaimUnit claims key, a stored or leased virtual channel, for a change of its unit
 // and returns the function that releases the claim, which the caller calls once. While
 // the claim holds, a writer open on key waits. ClaimUnit fails with an error that wraps
-// validate.ErrValidation and names a writer that holds key.
+// validate.ErrValidation when a writer has key open and names no unit for it. The error
+// names that writer.
 func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
 	return s.writer.ClaimUnit(key)
 }

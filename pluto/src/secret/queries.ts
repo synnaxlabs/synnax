@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, secret } from "@synnaxlabs/client";
+import { rack, resource, secret } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -61,7 +61,7 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 // The form holds the fields of both sources, so a switch keeps what was entered.
 const createFieldsZ = z.object({
   key: secret.keyZ.optional(),
-  name: z.string().trim().min(1, "Name is required"),
+  name: resource.nameZ,
   value: z.string(),
   filename: z.string(),
   rack: rack.keyZ,
@@ -94,8 +94,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value: getValue, set }) => {
-    const { source, value, filename, rack, ...rest } = getValue();
-    const name = rest.name.trim();
+    const { name, source, value, filename, rack } = getValue();
     const { key } = await client.secrets.create(
       source === "stored" ? { name, source, value } : { name, source, filename, rack },
     );

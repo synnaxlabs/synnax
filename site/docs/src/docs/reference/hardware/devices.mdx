@@ -1,14 +1,14 @@
 ---
 title: "Devices"
-description: "Connect a device, set its identifier, and read its status."
+description: "Connect or replace a device, move its channels, and read its status."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 A device is one piece of hardware or one server that the Driver reads from or writes to,
@@ -72,19 +72,24 @@ names.
 
 ## Replace a device
 
-When a LabJack, NI, or EtherCAT device breaks, a new device of the same model can take
-its place. The name, the identifier, the tasks, and the channels stay the same, so your
-plots and schematics keep working. The new device must be on the same Driver, and an
-EtherCAT module must be on the same network.
+When a LabJack, NI, or EtherCAT device breaks, a new one can take its place. The name,
+the identifier, the tasks, and the channels stay the same, so your plots and schematics
+keep working. The new device must be on the same Driver.
+
+The new LabJack or NI device can be another model, such as a T4 in the place of a T7.
+You then pick a port for each channel that does not fit it. A new EtherCAT module must
+be the same model, on the same network.
 
 <Client.Tabs>
   <Fragment slot="console">
 
 1. Disconnect the old device and connect the new one.
 2. In the "... connected" notification, click **Replace** and the name of the old
-   device. You can also right-click the old device in the devices toolbar and select
-   **Replace device**.
-3. Start the tasks of the device again.
+   device. For another model, right-click the old device in the devices toolbar, select
+   **Replace device**, and select the new device.
+3. If the dialog lists channels that do not fit the new device, select a port for each
+   one. A channel with no port stays in its task, switched off.
+4. Start the tasks of the device again.
 
   </Fragment>
   <Fragment slot="python">
@@ -93,6 +98,22 @@ Pass the key of the old device, then the key of the new one:
 
 ```python
 client.labjack.devices.replace(old.key, new.key)
+```
+
+If the new device is another model, first ask which channels do not fit it:
+
+```python
+plan = client.labjack.devices.replace(old.key, new.key, dry_run=True)
+for unfit in plan.unfit:
+    print(unfit.address, unfit.reason)
+```
+
+Then give each of those channels a port, or `None` to switch it off:
+
+```python
+client.labjack.devices.replace(
+    old.key, new.key, ports={"fuel_line_pt": "AIN8", "ox_line_tc": None}
+)
 ```
 
   </Fragment>
@@ -104,15 +125,103 @@ Pass the key of the old device, then the key of the new one:
 await client.labjack.devices.replace(old.key, replacement.key);
 ```
 
+If the new device is another model, first ask which channels do not fit it:
+
+```typescript
+const { unfit } = await client.labjack.devices.replace(old.key, replacement.key, {
+  dryRun: true,
+});
+unfit.forEach(({ address, reason }) => console.log(address, reason));
+```
+
+Then give each of those channels a port. A channel with no port is switched off:
+
+```typescript
+await client.labjack.devices.replace(old.key, replacement.key, {
+  ports: [{ channel: "fuel_line_pt", port: "AIN8" }, { channel: "ox_line_tc" }],
+});
+```
+
   </Fragment>
 </Client.Tabs>
 
-In code, `client.ni.devices` and `client.ethercat.slaves` have the same method.
+In code, `client.ni.devices` has the same method. `client.ethercat.slaves` has it
+without the ports.
 
 - The name and the settings of the new device go away. A device that a task uses cannot
   be the new device.
 - For an EtherCAT module, Synnax first stops each EtherCAT task on the network.
 - If the old device is still connected, it comes back as a new device.
+
+<Divider.Divider x />
+
+## Change the source of a channel
+
+When you wire a sensor to another port or another device, change the source of its
+channel. When a valve moves, change the output of its command channel. The channel keeps
+its name and its data, so your plots and schematics keep working. This works between
+devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradley.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar or the channels toolbar, right-click the channel and select
+   **Change source**, or **Change output** for a command channel. To change several at
+   once, select them first. You can also drag channels onto another device of the same
+   type, or click the pencil in the **Source** or **Output** section of the channel's
+   page.
+2. Select the device and the new place on it: a port, an EtherCAT entry, a Modbus
+   address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
+   channel that uses it.
+3. Click **Change source**, or click **Change and deploy** to also restart the running
+   tasks. Until a task restarts, it uses the old source. The Console asks first when an
+   automation or calculation
+   [will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel)
+   with the new data type of a channel. If you cancel, the new source stays saved.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Pass the path of the channel and its new address:
+
+```python
+client.tasks.change_source("engine.ox_pt_1", 9)
+client.tasks.change_source("engine.ox_pt_1", "AIN9", device="DAQ right", deploy=True)
+```
+
+To change several channels at once, pass a list of `sy.task.SourceChange`. Set `dry_run`
+to see what would change. When several projects have a channel at the same path, set
+`project` to the name of the project.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Pass the path of the channel and its new address:
+
+```typescript
+await client.tasks.changeSource({ channel: "engine.ox_pt_1", address: 9 });
+await client.tasks.changeSource(
+  { channel: "engine.ox_pt_1", address: "AIN9", device: "DAQ right" },
+  { deploy: true },
+);
+```
+
+To change several channels at once, pass a list of changes. Set `dryRun` to see what
+would change. When several projects have a channel at the same path, set `project` to
+the name of the project.
+
+  </Fragment>
+</Client.Tabs>
+
+- If another channel of the task is at the new address, the two channels swap. An output
+  also swaps with an output of another task. In code, set `swap` to allow this. Without
+  it, an address in use is an error.
+- An output moves together with its state channel.
+- On another device, the channel joins the task that uses the device. If several do,
+  select one. If none does, the task changes its device when all its channels move.
+  Otherwise, the channel gets a new task with the same settings.
+- A thermocouple keeps the port of its cold junction, and a counter keeps the terminals
+  that you set. Check them after a change to another device.
 
 <Divider.Divider x />
 
@@ -126,10 +235,30 @@ location, and a status dot.
 Click a device to show the channels that tasks read from it or write to it. The channels
 are in the order of their ports, and each one shows its port, its name, and its newest
 value. A channel that tasks use on two devices shows under both. Right-click a channel
-to plot, rename, or delete it, or drag it onto a line plot, a log, or a schematic.
+to plot, rename, or delete it, or to
+[change its source](#change-the-source-of-a-channel). You can also drag it onto a line
+plot, a log, a schematic, or another device.
+
+To find a device or a channel, click <Icon.Search /> and type its name. Each channel
+shows its port and its device.
+
+### Add a channel on a free port
 
 An open LabJack or NI device also shows how many of its ports your tasks use, such as
-"4/16". Click the count to list the free ports.
+"4/16". To add a channel on a free one:
+
+1. Click the count, then click a port. If the port can be an input or an output, select
+   which one.
+2. Enter a name for the new channel. To use a channel that exists, select it under
+   **Channel**. If it already has a source,
+   [**Change source**](#change-the-source-of-a-channel) opens with the port filled in.
+3. Click **Create and deploy**. The channel joins the task that already uses the device,
+   with the settings of its last channel of the same kind, and the task restarts. To
+   deploy later, click **Create channel**.
+
+If the task is stopped, **Create and deploy** starts it. If no task fits, both buttons
+also create the task. A digital or analog output gets a command channel and a state
+channel.
 
 <Video
   id="hardware/devices/toolbar"
@@ -180,22 +309,24 @@ To fix a warning or an error, see
 
 ## Device menu
 
-Right-click a device in the devices toolbar to open its menu.
+Right-click a device in the devices toolbar, or in the device field of a task, to open
+its menu. In a task, the menu has no **Move to new folder**.
 
 | Item                                | What it does                                                                                                                                             |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rename                              | Changes the device name.                                                                                                                                 |
+| Change handle                       | Changes the handle of the device. Files and scripts name the device by its handle, so the old one stops working.                                         |
 | Move to new folder                  | Puts the selected devices in a new folder. Not for an NI module in a chassis or an EtherCAT module.                                                      |
 | Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.                  |
 | Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                                             |
-| [Replace device](#replace-a-device) | Puts a new LabJack, NI, or EtherCAT device of the same model in the place of this one.                                                                   |
+| [Replace device](#replace-a-device) | Puts a new LabJack, NI, or EtherCAT device in the place of this one.                                                                                     |
 | Edit connection                     | Changes the address and settings of an Allen-Bradley, Modbus, OPC UA, HTTP, MQTT, Kafka, CAN, serial, TCP, UDP, WebSocket, RTSP, or Sift device.         |
 | Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                                           |
 | Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                                           |
 | Copy                                | Copies the names of the selected devices.                                                                                                                |
 | Copy link                           | Copies a link to the device. Only for Allen-Bradley, Modbus, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices, and not in Synnax Desktop.        |
 | Copy as JSON                        | Copies the device properties to the clipboard as JSON. Only for Allen-Bradley, Modbus, OPC UA, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices. |
-| Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.                                                                |
+| Delete                              | Removes a device that no task uses. The Driver adds found hardware back as a new device at its next scan.                                                |
 
 Creating a task for a device that is not configured opens **Configure** first.
 
@@ -212,4 +343,4 @@ Right-click a Driver to open its menu:
 | Manage sign-in                 | Lists the API keys of the Driver. You can create and delete keys.                                                              |
 | Copy                           | Copies the names of the selected Drivers.                                                                                      |
 | Copy as JSON                   | Copies the Driver properties to the clipboard as JSON.                                                                         |
-| Delete                         | Removes the Driver.                                                                                                            |
+| Delete                         | Removes a Driver that holds no devices or tasks. Otherwise it lists them.                                                      |

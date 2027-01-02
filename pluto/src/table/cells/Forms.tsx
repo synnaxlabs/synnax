@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,11 +18,10 @@ import { type color, type CrudeTimeSpan, deep, TimeSpan } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
-import { Color } from "@/color";
+import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
-import { Value } from "@/vis/value";
 
 const path = deep.path<table.ReadoutCellConfig>();
 const textPath = deep.path<table.TextCellConfig>();
@@ -123,7 +122,7 @@ const SparklineForm = () => {
 
 const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
   const { length } = Form.useFieldValue(path.sparkline.channels);
-  const full = length >= Value.MAX_SPARKLINE_CHANNELS;
+  const full = length >= Readout.MAX_SPARKLINE_CHANNELS;
   return (
     <Form.Field<channel.Key[]>
       path={path.sparkline.channels}
@@ -136,9 +135,9 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
         <Channel.SelectMultiple
           value={value}
           onChange={(keys: channel.Key[]) =>
-            onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
+            onChange(keys.slice(0, Readout.MAX_SPARKLINE_CHANNELS))
           }
-          query={Value.SPARKLINE_CHANNEL_QUERY}
+          query={Readout.NUMBER_CHANNEL_QUERY}
         />
       )}
     </Form.Field>
@@ -164,18 +163,11 @@ export const ReadoutForm = ({
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Form.Sections x>
-          <Form.Section title="Appearance">
-            <Color.Field
-              path={path.textColor}
-              label="Text"
-              fallback={colorFallbacks.textColor(t, fill)}
-            />
-            {fillField}
-            <Form.Field path={path.level} label="Size" padHelpText={false}>
-              {(p) => <Select.Text.Level {...p} />}
-            </Form.Field>
+          <Form.Section title="Text">
+            <Text.FormFields path={path} fallback={colorFallbacks.textColor(t, fill)} />
             {alignField}
           </Form.Section>
+          <Form.Section title="Appearance">{fillField}</Form.Section>
           {bordersSection}
           {isNumber && <SparklineForm />}
         </Form.Sections>
@@ -186,7 +178,7 @@ export const ReadoutForm = ({
         </Form.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} />
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
       <ArrangeContent>{sizeSection}</ArrangeContent>
     </Properties.Tabs>
@@ -211,22 +203,13 @@ export const TextForm = ({
         <Form.Sections x>
           <Form.Section title="Text">
             <Form.TextField path={textPath.value} label="Text" padHelpText={false} />
-            <Form.Field path={textPath.level} label="Size" padHelpText={false}>
-              {(p) => <Select.Text.Level {...p} />}
-            </Form.Field>
-            <Form.Field path={textPath.weight} label="Weight" padHelpText={false}>
-              {(p) => <Select.Text.Weight {...p} />}
-            </Form.Field>
-            {alignField}
-          </Form.Section>
-          <Form.Section title="Appearance">
-            <Color.Field
-              path={textPath.textColor}
-              label="Text"
+            <Text.FormFields
+              path={textPath}
               fallback={colorFallbacks.textColor(t, fill)}
             />
-            {fillField}
+            {alignField}
           </Form.Section>
+          <Form.Section title="Appearance">{fillField}</Form.Section>
           {bordersSection}
         </Form.Sections>
       </Tabs.Content>

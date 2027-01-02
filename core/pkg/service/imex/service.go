@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -133,14 +133,6 @@ func notFoundError[T ~string](typ T, kind string) error {
 	)
 }
 
-// ExporterRegistered reports whether an Exporter is registered for t.
-func (s *Service) ExporterRegistered(t resource.Type) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	_, ok := s.exporters[t]
-	return ok
-}
-
 // ResolveType returns the registration type string Import will route envelope to. A
 // non-empty envelope.Type passes through; a typeless envelope's body is offered to
 // every Importer's Match in sorted type order, first claim winning. It returns a
@@ -168,6 +160,27 @@ func (s *Service) RequiresLinks(envelope Envelope) (bool, error) {
 		return false, err
 	}
 	return importer.RequiresLinks(), nil
+}
+
+// Format returns the Importer.Format of the type that envelope holds. It returns a
+// validation error scoped to "type" when nothing is registered for it.
+func (s *Service) Format(envelope Envelope) (Format, error) {
+	s.mu.RLock()
+	importer, ok := s.importers[envelope.Type]
+	s.mu.RUnlock()
+	if !ok {
+		return Format{}, notFoundError(envelope.Type, "importer")
+	}
+	return importer.Format(envelope.Type), nil
+}
+
+// Formats returns the Importer.Format of each type that has an Importer, by the type.
+func (s *Service) Formats() map[string]Format {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return lo.MapValues(s.importers, func(i Importer, typ string) Format {
+		return i.Format(typ)
+	})
 }
 
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
@@ -210,7 +223,7 @@ func (s *Service) Decode(
 	}
 	write, err := importer.Decode(ctx, envelope)
 	if err != nil {
-		return nil, errors.Wrap(err, "import envelope")
+		return nil, err
 	}
 	return func(
 		ctx context.Context,
@@ -223,10 +236,21 @@ func (s *Service) Decode(
 		}
 		id, err := write(ctx, tx, opts)
 		if err != nil {
-			return resource.ID{}, errors.Wrap(err, "import envelope")
+			return resource.ID{}, err
 		}
 		return id, nil
 	}, nil
+}
+
+// Lift routes envelope to its Importer, which returns it with the body that an export
+// of its record has today (Importer.Lift). It returns a validation error scoped to
+// "type" when nothing is registered.
+func (s *Service) Lift(ctx context.Context, envelope Envelope) (Envelope, error) {
+	importer, _, err := s.importerOf(envelope)
+	if err != nil {
+		return Envelope{}, err
+	}
+	return importer.Lift(ctx, envelope)
 }
 
 // PlanMove reports whether the import of envelope with opts moves a link that reads
@@ -249,7 +273,7 @@ func (s *Service) PlanMove(
 }
 
 // Import decodes envelope as Decode does, with opts.Filename, then persists it on tx
-// and returns the created resource's ID.
+// and returns the ID of the resource.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

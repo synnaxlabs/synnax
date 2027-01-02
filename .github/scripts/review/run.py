@@ -281,7 +281,8 @@ def _numbered(diff: str) -> str:
     out: list[str] = []
     n = 0
     hunk = False
-    for line in diff.splitlines():
+    # `str.splitlines` also splits inside a line, as at a form feed.
+    for line in diff.removesuffix("\n").split("\n"):
         if line.startswith("diff --git "):
             hunk = False
         elif m := _HUNK.match(line):

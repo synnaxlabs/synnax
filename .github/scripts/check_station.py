@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -16,7 +16,8 @@ and an `items` table. Each item has these fields:
 - `name`: what to read, such as a package or a path from the home directory.
 - `version`: the version it must have, as precise as it is written. For software that a
   person installs.
-- `minimum`: the oldest version it may have. For software that updates itself.
+- `minimum`: the oldest version it may have, for software that updates itself, or the
+  smallest amount.
 - `value`: the exact text of a setting.
 
 An item with none of the last three must only be present. The check then prints what it
@@ -28,16 +29,21 @@ permission, the check prints the cause and does not call the software missing.
 It only reads. A definition picks a reader and gives it a name, so it cannot hold a
 command.
 
-Usage: check_station.py <host> [--local]. It connects with SSH, and `--local` reads this
-machine instead. Exits with 1 when the station differs, and with 2 when it could not
-read the definition, the station, or one of its items.
+Usage: check_station.py <host> [--local] [--ssh-config <file>] [--output <name>]. It
+connects with SSH, and `--local` reads this machine instead. `--output` also sets that
+GitHub step output to the problems, which report_stations.py reads. Exits with 1 when
+the station differs, and with 2 when it could not read the definition, the station, or
+one of its items.
 """
 
 import argparse
+import json
+import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -68,6 +74,11 @@ show() {
 }
 cd
 """
+# The free space of the disk that holds a path.
+_FREE_SPACE = (
+    "v=$(df -Pk {name}) || exit;"
+    " printf '%s\\n' \"$v\" | awk 'NR == 2 { printf \"%d GB\\n\", $4 / 1048576 }'"
+)
 _LINUX = {
     "os": '. /etc/os-release && known "${VERSION%% *}" "os-release has no version"',
     # It exits with 1 when no package has the name, and with 2 for an error.
@@ -81,6 +92,7 @@ _LINUX = {
     ' "the target of the link has no version"',
     # Only below /sys, so a definition cannot print a key into the log.
     "sys": "need /sys/{name}; cat /sys/{name}",
+    "free-space": _FREE_SPACE,
     "unit": "systemctl show -P UnitFileState {name}",
     # The version of a module for the kernel that GRUB starts next, its first entry.
     "next-kernel-module": "g=$(sudo -n cat /boot/grub/grub.cfg) || exit;"
@@ -95,6 +107,7 @@ _LINUX = {
 }
 _MACOS = {
     "os": "sw_vers -productVersion",
+    "free-space": _FREE_SPACE,
     "sshd": 'v=$(/usr/sbin/sshd -V 2>&1) || fail "$v";'
     " known \"$(printf '%s\\n' \"$v\" | sed -nE 's/^OpenSSH_([^ ,]+).*/\\1/p')\""
     ' "sshd printed no version"',
@@ -145,6 +158,7 @@ _WINDOWS = {
     "task": "$t = New-Object -ComObject Schedule.Service; $t.Connect();"
     " try { [string]$t.GetFolder('\\').GetTask({name}).Enabled }"
     " catch [System.IO.FileNotFoundException] { return }",
+    "free-space": "'{0} GB' -f [math]::Floor((Get-PSDrive {name}).Free / 1GB)",
     # A processor setting of the active power plan on AC power, in percent.
     "power": "$o = powercfg /query SCHEME_CURRENT SUB_PROCESSOR {name};"
     ' if ($LASTEXITCODE) { throw "powercfg failed with $LASTEXITCODE" };'
@@ -304,43 +318,60 @@ def values(output: str) -> dict[str, Reading]:
     return readings
 
 
-def report(station: Station, readings: Mapping[str, Reading]) -> tuple[int, list[str]]:
-    """Returns the exit code for the station, and one line for each item."""
-    code = 0
-    lines = []
+def compare(station: Station, readings: Mapping[str, Reading]) -> list[tuple[int, str]]:
+    """Returns the exit code and the text of each item."""
+    results = []
     for item in station.items:
         reading = readings.get(item.key, Reading(error="the station gave no answer"))
         if reading.error is not None:
-            code = 2
-            lines.append(f"{item.key}: could not read: {reading.error}")
+            results.append((2, f"{item.key}: could not read: {reading.error}"))
         elif difference := item.difference(reading.found):
-            code = max(code, 1)
-            lines.append(f"{item.key}: {difference}")
+            results.append((1, f"{item.key}: {difference}"))
         else:
-            lines.append(f"{item.key}: ok, {reading.found}")
-    return code, lines
+            results.append((0, f"{item.key}: ok, {reading.found}"))
+    return results
 
 
-def _read(station: Station, host: str | None) -> str:
+def _read(station: Station, host: str | None, config: str | None) -> str:
     shell = _SHELLS[station.system]
     command = shlex.split(shell)
     if host is not None:
         ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+        if config is not None:
+            ssh += ["-F", config]
         command = [*ssh, host, shell]
+    # Windows OpenSSH does not exit while its output is a pipe, so it writes to a file.
+    with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as output:
+        source.write(script(station).encode())
+        source.seek(0)
+        try:
+            run = subprocess.run(
+                command,
+                stdin=source,
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+                timeout=_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ReadError(f"no answer in {_TIMEOUT} s") from e
+        except OSError as e:
+            raise ReadError(f"{command[0]} did not start: {e.strerror}") from e
+        if run.returncode == 255:
+            raise ReadError("SSH could not connect")
+        output.seek(0)
+        return output.read().decode(errors="replace")
+
+
+def _check(host: str, local: bool, config: str | None) -> list[tuple[int, str]]:
+    path = STATIONS / f"{host}.toml"
     try:
-        run = subprocess.run(
-            command,
-            input=script(station).encode(),
-            capture_output=True,
-            timeout=_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired as e:
-        raise ReadError(f"no answer in {_TIMEOUT} s") from e
-    except OSError as e:
-        raise ReadError(f"{command[0]} did not start: {e.strerror}") from e
-    if run.returncode == 255:
-        raise ReadError("SSH could not connect")
-    return run.stdout.decode(errors="replace")
+        station = parse(path.read_text(encoding="utf-8"))
+        readings = values(_read(station, None if local else host, config))
+    except (DefinitionError, OSError, UnicodeDecodeError) as e:
+        return [(2, f"{path.name} is not a usable definition: {e}")]
+    except ReadError as e:
+        return [(2, f"was not checked: {e}")]
+    return compare(station, readings)
 
 
 def main() -> None:
@@ -348,20 +379,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Checks a hardware test station.")
     parser.add_argument("host", choices=hosts)
     parser.add_argument("--local", action="store_true", help="read this machine")
+    parser.add_argument("--ssh-config", help="the SSH configuration file to use")
+    parser.add_argument("--output", help="the GitHub step output to set")
     args = parser.parse_args()
-    path = STATIONS / f"{args.host}.toml"
-    try:
-        station = parse(path.read_text(encoding="utf-8"))
-        readings = values(_read(station, None if args.local else args.host))
-    except (DefinitionError, OSError, UnicodeDecodeError) as e:
-        print(f"{path.name} is not a usable definition: {e}", file=sys.stderr)
-        sys.exit(2)
-    except ReadError as e:
-        print(f"{args.host} was not checked: {e}", file=sys.stderr)
-        sys.exit(2)
-    code, lines = report(station, readings)
-    print("\n".join(f"{args.host}: {line}" for line in lines))
-    sys.exit(code)
+    results = _check(args.host, args.local, args.ssh_config)
+    print("\n".join(f"{args.host}: {text}" for _, text in results))
+    if args.output is not None:
+        problems = {
+            "differs": [text for code, text in results if code == 1],
+            "unread": [text for code, text in results if code == 2],
+        }
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+            file.write(f"{args.output}={json.dumps(problems)}\n")
+    sys.exit(max(code for code, _ in results))
 
 
 if __name__ == "__main__":

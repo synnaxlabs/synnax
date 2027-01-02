@@ -25,7 +25,7 @@ import (
 const constantKeyword = "const"
 
 // constantLangs are the languages that Oracle generates constants for.
-var constantLangs = []string{"go", "ts"}
+var constantLangs = []string{"go", "ts", "cpp"}
 
 // constantPrimitives are the primitives that a constant can hold. A 64-bit integer is
 // not one of them, because TypeScript has no number that holds all its values. Nor are
@@ -116,8 +116,8 @@ func validateConstantOutputs(c *analysisCtx, constant resolution.Constant) {
 		}
 		c.report(diagnostics.Errorf(
 			nil,
-			"constant %q has a @%s output, but Oracle generates constants only for Go "+
-				"and TypeScript; add @%s omit to it",
+			"constant %q has a @%s output, but Oracle generates constants only for "+
+				"Go, TypeScript, and C++; add @%s omit to it",
 			constant.Name,
 			lang,
 			lang,

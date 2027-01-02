@@ -56,8 +56,9 @@ constexpr std::uint8_t CLOCKS_DECLARED = 1 << 3;
 constexpr std::uint8_t RESERVED_EXTENSION_FLAGS = 0b1111'0100;
 constexpr std::uint8_t TYPE_KIND = 1 << 0;
 constexpr std::uint8_t CLOCK_KIND = 1 << 1;
+constexpr std::uint8_t UNIT_KIND = 1 << 2;
 /// @brief the override kinds that no codec sets yet.
-constexpr std::uint8_t RESERVED_KINDS = 0b1111'1100;
+constexpr std::uint8_t RESERVED_KINDS = 0b1111'1000;
 /// @brief the next override ordinal that ends the chain.
 constexpr std::uint32_t NO_OVERRIDE = 0xFFFFFFFF;
 
@@ -153,6 +154,13 @@ public:
         return this->buf[this->off++];
     }
 
+    std::uint16_t u16() {
+        this->need(2);
+        const auto lo = this->buf[this->off++];
+        const auto hi = this->buf[this->off++];
+        return static_cast<std::uint16_t>(lo | (hi << 8));
+    }
+
     std::uint32_t u32() {
         this->need(4);
         std::uint32_t v = 0;
@@ -199,6 +207,7 @@ Codec::State::State(const std::vector<channel::Key> &keys):
     const auto n = this->keys.size();
     this->dec.data_types.assign(n, x::telem::DataType());
     this->dec.clocks.assign(n, 0);
+    this->dec.units.assign(n, 0);
     this->dec.all = this->keys;
 }
 
@@ -211,6 +220,7 @@ Codec::State::State(
     const auto n = this->keys.size();
     this->enc.data_types.assign(n, x::telem::DataType());
     this->enc.clocks.assign(n, 0);
+    this->enc.units.assign(n, 0);
     this->enc.all = this->keys;
     for (std::size_t i = 0; i < keys.size(); i++)
         this->enc.data_types[this->index.at(keys[i])] = data_types[i];
@@ -258,13 +268,14 @@ Codec::Codec(
 
 namespace {
 /// @brief the extension flags, type codes, overrides, and declared clocks of one frame.
-/// clocks holds values only when the frame has overrides, and declared and all only
-/// when it declares clocks, so a steady frame allocates nothing.
+/// clocks and units hold values only when the frame has overrides, and declared and all
+/// only when it declares clocks, so a steady frame allocates nothing.
 struct Plan {
     std::uint8_t ext = 0;
     std::vector<std::uint8_t> codes;
     std::vector<std::uint8_t> kinds;
     std::vector<std::uint32_t> clocks;
+    std::vector<std::uint16_t> units;
     std::vector<channel::Key> declared;
     std::vector<channel::Key> all;
 };
@@ -398,13 +409,14 @@ x::errors::Error Codec::encode(
         }
         const auto &ser = series_of(e);
         const auto i = static_cast<std::size_t>(e.index);
-        if (ser.clock != ag.clocks[i] ||
+        if (ser.clock != ag.clocks[i] || ser.unit_key != ag.units[i] ||
             needs_type_override(ag.data_types[i], ser.data_type()))
             overrides = true;
     }
     if (overrides) {
         plan.ext |= OVERRIDES_PRESENT;
         plan.clocks = ag.clocks;
+        plan.units = ag.units;
         for (const auto &e: this->entries) {
             std::uint8_t kinds = 0;
             if (e.index >= 0) {
@@ -418,6 +430,10 @@ x::errors::Error Codec::encode(
                 if (ser.clock != plan.clocks[i]) {
                     kinds |= CLOCK_KIND;
                     plan.clocks[i] = ser.clock;
+                }
+                if (ser.unit_key != plan.units[i]) {
+                    kinds |= UNIT_KIND;
+                    plan.units[i] = ser.unit_key;
                 }
             }
             plan.kinds.push_back(kinds);
@@ -492,6 +508,7 @@ x::errors::Error Codec::encode(
         byte_array_size += 5;
         if (kinds & TYPE_KIND) byte_array_size += 1;
         if (kinds & CLOCK_KIND) byte_array_size += 4;
+        if (kinds & UNIT_KIND) byte_array_size += 2;
     }
 
     x::binary::Writer buf(output, byte_array_size);
@@ -530,6 +547,7 @@ x::errors::Error Codec::encode(
             if (kinds & TYPE_KIND)
                 buf.uint8(static_cast<std::uint8_t>(ser.data_type().code()));
             if (kinds & CLOCK_KIND) buf.uint32(ser.clock);
+            if (kinds & UNIT_KIND) buf.uint16(ser.unit_key);
             buf.uint32(next_override(i + 1));
         }
         const auto byte_size = ser.byte_size();
@@ -556,7 +574,10 @@ x::errors::Error Codec::encode(
             buf.uint32(std::max<std::uint32_t>(ser.alignment_multiple, 1));
     }
     ag.types_declared = true;
-    if (overrides) ag.clocks = std::move(plan.clocks);
+    if (overrides) {
+        ag.clocks = std::move(plan.clocks);
+        ag.units = std::move(plan.units);
+    }
     if (plan.ext & CLOCKS_DECLARED) {
         ag.declared = std::move(plan.declared);
         ag.all = std::move(plan.all);
@@ -684,6 +705,7 @@ Codec::decode(const uint8_t *data, const size_t size) {
         const auto decode_series = [&](const channel::Key key) {
             x::telem::DataType dt = x::telem::TIMESTAMP_T;
             std::uint32_t clock = key;
+            std::uint16_t unit = 0;
             const auto it = state->index.find(key);
             const bool requested = it != state->index.end();
             if (requested) {
@@ -693,6 +715,7 @@ Codec::decode(const uint8_t *data, const size_t size) {
                     const auto kinds = read_kinds();
                     if (kinds & TYPE_KIND) dt = r.data_type();
                     if (kinds & CLOCK_KIND) ag.clocks[i] = r.u32();
+                    if (kinds & UNIT_KIND) ag.units[i] = r.u16();
                     next = r.u32();
                     if (next != NO_OVERRIDE && next <= ordinal)
                         throw Invalid{
@@ -701,6 +724,7 @@ Codec::decode(const uint8_t *data, const size_t size) {
                         };
                 }
                 clock = ag.clocks[i];
+                unit = ag.units[i];
             } else {
                 if (!std::ranges::binary_search(ag.declared, key))
                     throw Invalid{"unknown channel key: " + std::to_string(key)};
@@ -721,9 +745,15 @@ Codec::decode(const uint8_t *data, const size_t size) {
             const std::uint32_t len = flags.equal_lens ? shared_len : r.u32();
             const auto n = x::telem::Series::byte_count(dt, len);
             auto s = x::telem::Series::from_bytes(dt, len, {r.bytes(n), n});
+            if (dt.is_variable() && s.byte_size() != n)
+                throw Invalid{
+                    "remote sent a " + dt.name() + " series for channel " +
+                    std::to_string(key) + " with a sample that passes its end"
+                };
             s.time_range = ref_tr;
             s.alignment = ref_alignment;
             s.clock = clock;
+            s.unit_key = unit;
             if (!flags.equal_time_ranges) {
                 s.time_range.start = x::telem::Timestamp(
                     static_cast<std::int64_t>(r.u64())

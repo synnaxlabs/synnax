@@ -179,6 +179,8 @@ struct Output {
     synnax::channel::Key channel;
     /// @brief the name of the command channel, for errors. Bound at configure.
     std::string name;
+    /// @brief the unit of the command channel. Bound at configure.
+    synnax::channel::Unit unit;
 
     explicit Output(const ::synnax::modbus::BaseWriteChannel &cfg):
         address(cfg.address), channel(cfg.channel) {}

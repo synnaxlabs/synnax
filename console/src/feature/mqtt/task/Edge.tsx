@@ -49,7 +49,6 @@ const Properties = () => (
         inputProps={AUTHORITY_INPUT_PROPS}
       />
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 
@@ -92,61 +91,66 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   };
 
   return (
-    <Select.Item {...props} justify="between" align="center" x>
-      <PForm.Field
-        path={path.channel}
-        showLabel={false}
-        padHelpText={false}
-        onChange={handleChannelChange}
-      >
-        {renderSelectChannel}
-      </PForm.Field>
-      <PForm.TextField
-        path={path.name}
-        showLabel={false}
-        padHelpText={false}
-        inputProps={NAME_INPUT_PROPS}
-        grow
-      />
-      <SparkplugTypeField
-        path={path.tagType}
-        showLabel={false}
-        showHelpText={false}
-        className={CSS.B("field-data-type")}
-      />
-      <Flex.Box
-        x
-        align="center"
-        grow
-        justify="end"
-        className={CSS.BE("mqtt-tag", "command")}
-      >
-        {command.type === "none" ? (
-          <Text.Text level="small" color={9}>
-            No command channel
-          </Text.Text>
-        ) : (
-          <>
-            <Task.ChannelName
-              channel={command.type === "channel" ? command.channel : 0}
-              path={commandPath}
-              namePath={
-                command.type === "create"
-                  ? deep.variant(path.command, "type", "create").name
-                  : undefined
-              }
-              skipped={tag.disabled}
-              id={Task.getChannelNameID(itemKey, "cmd")}
-            />
-            <Task.ChannelSelectButton
-              path={commandPath}
-              fieldPath={path.command}
-              onPick={handleCommandPick}
-              aria-label="Command channel"
-            />
-          </>
-        )}
-        <Task.EnabledCheckbox path={path.disabled} />
+    <Select.Item {...props}>
+      {/* A list item centers its content, so the row aligns in a box of its own. */}
+      <Flex.Box x justify="between" align="start" full="x">
+        <PForm.Field
+          path={path.channel}
+          showLabel={false}
+          padHelpText={false}
+          onChange={handleChannelChange}
+        >
+          {renderSelectChannel}
+        </PForm.Field>
+        <PForm.TextField
+          path={path.name}
+          showLabel={false}
+          padHelpText={false}
+          inputProps={NAME_INPUT_PROPS}
+          grow
+        />
+        <SparkplugTypeField
+          path={path.tagType}
+          showLabel={false}
+          padHelpText={false}
+          className={CSS.B("field-data-type")}
+        />
+        {/* As tall as the name, whose error shows under it and moves nothing. */}
+        <Flex.Box
+          x
+          align="center"
+          size="medium"
+          grow
+          justify="end"
+          className={CSS.BE("mqtt-tag", "command")}
+        >
+          {command.type === "none" ? (
+            <Text.Text level="small" color={9}>
+              No command channel
+            </Text.Text>
+          ) : (
+            <>
+              <Task.ChannelName
+                channel={command.type === "channel" ? command.channel : 0}
+                path={commandPath}
+                namePath={
+                  command.type === "create"
+                    ? deep.variant(path.command, "type", "create").name
+                    : undefined
+                }
+                skipped={tag.disabled}
+                id={Task.getChannelNameID(itemKey, "cmd")}
+              />
+              <Task.ChannelSelectButton
+                path={commandPath}
+                fieldPath={path.command}
+                onPick={handleCommandPick}
+                aria-label="Command channel"
+              />
+            </>
+          )}
+          <Task.EnabledCheckbox path={path.disabled} />
+        </Flex.Box>
       </Flex.Box>
     </Select.Item>
   );
@@ -234,6 +238,7 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
+    foreignNames
   />
 );
 

@@ -91,18 +91,17 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, stored.Key)).To(Equal(stored))
 		})
 
-		It(
-			"Should reject a table with no project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				t := defaults.Fill(table.Table{Name: "test"})
-				Expect(
-					svc.NewWriter(tx).Create(ctx, &t),
-				).To(MatchError(ContainSubstring(
-					"project: must belong to a project",
-				)))
-			},
-		)
+		It("Should create a global table", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			t := defaults.Fill(table.Table{Name: "global"})
+			Expect(svc.NewWriter(tx).Create(ctx, &t)).To(Succeed())
+			var res table.Table
+			Expect(svc.NewRetrieve().
+				Where(table.MatchKeys(t.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
 
 		DescribeTable(
 			"Should reject a table with a line that is not 1 to 8 px wide",
@@ -343,14 +342,16 @@ var _ = Describe("Writer", func() {
 			s := seed(ctx)
 			Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
 				table.NewSetAction(table.SetPayload{
-					Path:  []string{"rows", "r0", "cells", "a", "config", "weight"},
-					Value: 0,
+					Path: []string{"rows", "r0", "cells", "a", "config", "text_style"},
+					Value: map[string]any{
+						"type": "fixed", "size": 7, "weight": 400,
+					},
 				}),
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(
-					ContainSubstring("weight: must be greater than or equal to 1"),
-				),
+				MatchError(ContainSubstring(
+					"text_style.size: must be greater than or equal to 8",
+				)),
 			))
 			Expect(retrieve(ctx, s.Key).Rows).To(Equal(s.Rows))
 		})

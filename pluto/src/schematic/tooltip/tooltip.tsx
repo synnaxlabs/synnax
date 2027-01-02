@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -91,6 +91,8 @@ export interface PanelProps {
   commandChannels: channel.Key[];
   /** Shows first, such as why the symbol has no data. It waits for no channel. */
   header?: ReactElement | null;
+  /** Whether header says that a channel of the symbol was deleted. */
+  deletedExplained?: boolean;
 }
 
 const PREFER: Tooltip.FrameProps["prefer"] = [
@@ -185,6 +187,7 @@ export const Panel = ({
   stateChannels,
   commandChannels,
   header,
+  deletedExplained = false,
 }: PanelProps): ReactElement | null => {
   const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
@@ -207,6 +210,9 @@ export const Panel = ({
   const keys = channelRows.map(({ key }) => key);
   // The symbol reads the same answers, so the tooltip and the symbol agree.
   const deleted = Channel.useDeletedKeys(keys);
+  // The header then says it all: the symbol has no channel left to name or to time out.
+  const isGone =
+    deletedExplained && keys.length > 0 && keys.every((key) => deleted.has(key));
   // A null query holds the fetch until the delay passes, so mouse sweeps fire nothing.
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
@@ -217,7 +223,7 @@ export const Panel = ({
     const ch = data?.find((c) => c.key === key);
     if (ch == null) {
       // A retrieve also leaves out a channel the user cannot read.
-      if (!deleted.has(key)) return [];
+      if (!deleted.has(key) || isGone) return [];
       return (
         <Row
           key={`${role}-${key}`}
@@ -258,6 +264,9 @@ export const Panel = ({
   const fields = FIELD_ROWS.flatMap(({ field, label }) => {
     const value = values[field];
     if (value == null) return [];
+    // A control that reads no state has nothing to time out.
+    if (field === "stalenessTimeout" && (isGone || values.stateChannel === 0))
+      return [];
     // A zero click delay means none, so the row would only be noise.
     if (field === "onClickDelay" && value === 0) return [];
     const text = SPAN_FIELDS.has(field)

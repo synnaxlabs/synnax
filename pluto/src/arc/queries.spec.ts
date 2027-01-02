@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, NotFoundError, query, status, task } from "@synnaxlabs/client";
+import { arc, channel, NotFoundError, query, status, task } from "@synnaxlabs/client";
 import { createTestClient, expectLive } from "@synnaxlabs/client/testutil";
 import { crdt, id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -15,6 +15,7 @@ import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import { Arc } from "@/arc";
+import type { Channel } from "@/channel";
 import { Flux } from "@/flux";
 import {
   createAsyncSynnaxWrapper,
@@ -219,6 +220,22 @@ describe("Arc queries", () => {
       });
     });
 
+    it("should start the reason of a refused create with a capital", async () => {
+      const taken = {
+        name: `taken-${id.create()}`,
+        type: "automation",
+        source: { mode: "text" },
+      } as const;
+      await client.arcs.create(taken);
+      const { result } = renderHook(() => Arc.useCreate(), { wrapper });
+      await act(async () => {
+        expect(await result.current.updateAsync(taken)).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        `Name "${taken.name}" is already used in this folder`,
+      );
+    });
+
     it("does not attach a deployment task", async () => {
       const { result } = renderHook(() => Arc.useCreate(), { wrapper });
       const name = `arc_no_task_${id.create()}`;
@@ -384,6 +401,20 @@ describe("Arc queries", () => {
       expect(created.source.mode).toEqual("text");
     });
 
+    it("should create an arc without the spaces at the ends of its name", async () => {
+      const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      const name = `form-arc-${id.create()}`;
+      act(() => result.current.form.set(path.name, ` ${name} `));
+      await act(async () => {
+        result.current.save();
+      });
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect((await client.arcs.retrieve(key)).name).toBe(name);
+    });
+
     it("should not create an arc when the name is empty", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
 
@@ -397,20 +428,21 @@ describe("Arc queries", () => {
       expect(result.current.form.get(path.name).status.variant).toBe("error");
     });
 
-    it("should not create a module whose name is not an identifier", async () => {
+    it("should create a module whose name is not a handle", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
       await waitFor(() => expect(result.current.variant).toBe("success"));
+      const suffix = id.create();
       act(() => {
-        result.current.form.set(path.name, "bad name");
+        result.current.form.set(path.name, `Pump Start ${suffix}`);
         result.current.form.set(path.type, "module");
       });
       await act(async () => {
         result.current.save();
       });
-      expect(result.current.form.value().key).toBeUndefined();
-      const { status } = result.current.form.get(path.name);
-      expect(status.variant).toBe("error");
-      expect(status.message).toContain("must start with a letter or underscore");
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect((await client.arcs.retrieve(key)).handle).toEqual(`Pump_Start_${suffix}`);
     });
   });
 
@@ -468,6 +500,24 @@ describe("Arc queries", () => {
 
       const retrieved = await client.arcs.retrieve(testArc.key);
       expect(retrieved.name).toBe(newName);
+    });
+
+    it("should start the reason of a refused rename with a capital", async () => {
+      const [first, second] = await client.arcs.create(
+        ["first", "second"].map((prefix) => ({
+          name: `${prefix}-${id.create()}`,
+          type: "automation" as const,
+          source: { mode: "text" as const },
+        })),
+      );
+      const { result } = renderHook(() => Arc.useRename(), { wrapper });
+      await act(async () => {
+        const data = { key: second.key, name: first.name };
+        expect(await result.current.updateAsync(data)).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        `Name "${first.name}" is already used in this folder`,
+      );
     });
   });
 
@@ -644,6 +694,87 @@ describe("Arc queries", () => {
     });
   });
 
+  describe("units", () => {
+    const createReader = async (
+      unit = "",
+    ): Promise<{ ch: channel.Channel; arc: arc.Arc }> => {
+      const [ch, out] = await client.channels.create([
+        { name: `pressure_${id.create()}`, dataType: "float32", virtual: true, unit },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const created = await createTestArc({
+        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${out.name}` } },
+      });
+      await expect
+        .poll(async () => (await client.arcs.retrieve(created.key)).reads)
+        .toEqual([ch.key]);
+      return { ch, arc: created };
+    };
+
+    const labelUnit = async (ch: channel.Channel, unit: string): Promise<void> =>
+      await act(async () => {
+        await client.channels.dispatch(
+          ch.key,
+          channel.labelUnit({ key: channel.UNLABELED_UNIT, unit }),
+        );
+      });
+
+    it("useIgnoresUnits follows the first unit of a channel", async () => {
+      const { ch, arc: a } = await createReader();
+      await loadArc(a.key);
+      const { result } = renderHook(() => Arc.useIgnoresUnits({ key: a.key }), {
+        wrapper,
+      });
+      expect(result.current).toBe(false);
+      await labelUnit(ch, "bar");
+      await waitFor(() => expect(result.current).toBe(true));
+    });
+
+    it("useResultAffectedPrograms asks again once its answer is discarded", async () => {
+      const { ch, arc: a } = await createReader("bar");
+      const query = {
+        key: ch.key,
+        unitLabels: [{ key: channel.UNLABELED_UNIT, unit: "bar" }],
+      };
+      const initialProps: { query: Channel.EditParams | null } = { query };
+      const { result, rerender } = renderHook(
+        (props: typeof initialProps) => ({
+          changes: Arc.useResultAffectedPrograms(props.query),
+          invalidate: Arc.useInvalidateAffectedPrograms(),
+        }),
+        { wrapper, initialProps },
+      );
+      await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
+      rerender({ query: null });
+      await labelUnit(ch, "psi");
+      result.current.invalidate(query);
+      rerender({ query });
+      await waitFor(() =>
+        expect(result.current.changes.data?.programs).toEqual([
+          {
+            record: arc.resourceID(a.key),
+            name: a.name,
+            changes: [
+              {
+                line: 1,
+                message: "50psi is 3.44738 bar",
+                refused: false,
+                blocking: false,
+              },
+            ],
+          },
+        ]),
+      );
+    });
+
+    it("useResultAffectedPrograms reads nothing without a query", () => {
+      const { result } = renderHook(() => Arc.useResultAffectedPrograms(null), {
+        wrapper,
+      });
+      expect(result.current.variant).toBe("disabled");
+    });
+  });
+
   describe("selector memoization & stability", () => {
     it("useName keeps its value when an unrelated change occurs", async () => {
       const isolated = await createAndLoadArc();
@@ -807,7 +938,7 @@ describe("Arc queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.arc.name).toEqual(isolated.name));
-      // Names are unique in a directory, and the Core outlives one run of the spec.
+      // Names are unique in a folder, and the Core outlives one run of the spec.
       const name = `renamed_${id.create()}`;
       await act(async () => {
         await result.current.rename.updateAsync({ key: isolated.key, name });

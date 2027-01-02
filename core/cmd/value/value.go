@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,8 @@
 package value
 
 import (
+	"fmt"
+
 	"github.com/spf13/cast"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -35,9 +37,13 @@ func convertWith[T any](f func(any) (T, error)) func(any) error {
 
 // settingTypes holds each type of a flag of the synnax commands, by its name.
 var settingTypes = map[string]settingType{
-	"bool":        {name: "true or false", convert: convertWith(cast.ToBoolE)},
-	"int":         {name: "a number", convert: convertWith(cast.ToIntE)},
-	"int64":       {name: "a number", convert: convertWith(cast.ToInt64E)},
+	"bool":  {name: "true or false", convert: convertWith(cast.ToBoolE)},
+	"int":   {name: "a number", convert: convertWith(cast.ToIntE)},
+	"int64": {name: "a number", convert: convertWith(cast.ToInt64E)},
+	"uint16": {
+		name:    "a number from 0 to 65535",
+		convert: convertWith(cast.ToUint16E),
+	},
 	"string":      {name: "text", convert: convertWith(cast.ToStringE)},
 	"duration":    {name: "text", convert: convertWith(cast.ToStringE)},
 	"stringSlice": {name: "a list of text", convert: convertWith(cast.ToStringSliceE)},
@@ -46,14 +52,17 @@ var settingTypes = map[string]settingType{
 // Check returns validate.ErrValidation when the command line, an environment variable,
 // or the config file gives the flag a value of another type, which the getters of viper
 // read as zero with no error. No value and empty text are valid. The error shows a
-// value that is text.
+// value that is text. Check panics for a flag whose type has no entry in settingTypes.
 func Check(flag *pflag.Flag) error {
+	t, ok := settingTypes[flag.Value.Type()]
+	if !ok {
+		panic(fmt.Sprintf("unknown type %s of --%s", flag.Value.Type(), flag.Name))
+	}
 	value := viper.Get(flag.Name)
 	text, isText := value.(string)
 	if value == nil || (isText && text == "") {
 		return nil
 	}
-	t := settingTypes[flag.Value.Type()]
 	if t.convert(value) == nil {
 		return nil
 	}

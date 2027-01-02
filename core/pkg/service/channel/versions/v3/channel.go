@@ -45,12 +45,20 @@ func (c Channel) UnitText() string { return c.Units[c.Unit] }
 // Distribution returns the minimal distribution-layer representation of the channel,
 // carrying only the storage and routing metadata the distribution layer needs.
 func (c Channel) Distribution() channel.Channel {
+	var units map[uint16]string
+	if len(c.Units) > 0 {
+		units = make(map[uint16]string, len(c.Units))
+		for key, text := range c.Units {
+			units[uint16(key)] = text
+		}
+	}
 	return channel.Channel{
 		RawKey:   c.RawKey,
 		Name:     c.Name,
 		DataType: c.DataType,
 		Virtual:  c.Virtual,
 		Unit:     uint16(c.Unit),
+		Units:    units,
 	}
 }
 
