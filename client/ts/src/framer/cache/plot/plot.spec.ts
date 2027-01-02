@@ -461,7 +461,7 @@ describe("Plot", () => {
       expect(points.value().end).toBeUndefined();
       release();
       await loads(points);
-      expect(points.value().series.length).toBe(0);
+      expect(points.value().series.length).toBeGreaterThan(0);
       expect(points.value().end).toEqual(LAST);
     });
 
@@ -1377,6 +1377,129 @@ describe("Plot", () => {
         await drawsAll(core, points, span);
       },
     );
+
+    // An xy line sends no view.
+    describe("with no view", () => {
+      // Returns the stamps drawn in the span that ends at the newest sample written.
+      const drawnIn = (
+        core: SyntheticCore,
+        points: plot.Plot,
+        span: TimeSpan,
+      ): bigint[] => {
+        const newest = core.readLatest([core.index.key], 1).series[0].at(-1, true);
+        const from = (newest as bigint) - span.valueOf();
+        return points
+          .value()
+          .series.series.flatMap((s) => Array.from(s) as bigint[])
+          .filter((t) => t > from);
+      };
+
+      const holdsAll = async (
+        core: SyntheticCore,
+        points: plot.Plot,
+        span: TimeSpan,
+      ): Promise<void> =>
+        await expect
+          .poll(() => new Set(drawnIn(core, points, span)).size, POLL)
+          .toBe(Number(span.valueOf() / PERIOD));
+
+      it.each<Late>([
+        {
+          name: "0.8 s late in a 500 ms window",
+          span: TimeSpan.milliseconds(500),
+          lag: TimeSpan.milliseconds(800),
+        },
+        {
+          name: "40 s late in a 30 s window",
+          span: TimeSpan.seconds(30),
+          lag: TimeSpan.seconds(40),
+        },
+        {
+          name: "10 min late in a 30 s window",
+          span: TimeSpan.seconds(30),
+          lag: TimeSpan.minutes(10),
+        },
+        {
+          name: "10 min late in a 5 min window",
+          span: TimeSpan.minutes(5),
+          lag: TimeSpan.minutes(10),
+        },
+      ])("should draw each sample of a writer $name", async ({ span, lag }) => {
+        const core = createCore({ now: EDGE.add(TimeSpan.minutes(10)), lag });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.index.key, dynamicWindow(span), RAW);
+        await h.joined(core.index.key);
+        await loads(points);
+        await holdsAll(core, points, span);
+        await streamOn(core, 20, DEBOUNCE);
+        await holdsAll(core, points, span);
+      });
+
+      it("should keep the newest samples of a writer that stopped", async () => {
+        const end = EDGE.add(TimeSpan.seconds(30));
+        const core = createCore({ now: end, end });
+        await using h = createPlot(core);
+        const span = TimeSpan.seconds(30);
+        const points = h.subscribe(core.index.key, dynamicWindow(span), RAW);
+        await h.joined(core.index.key);
+        await loads(points);
+        for (let i = 0; i < 10; i++) {
+          core.advance(TimeSpan.minutes(1));
+          points.value();
+          await sleep.sleep(DEBOUNCE);
+        }
+        await holdsAll(core, points, span);
+      });
+
+      it("should keep its end while it reads the newest sample again", async () => {
+        const core = createCore();
+        const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+        let gated = false;
+        await using h = createPlot(core, {
+          onLatest: async () => {
+            if (gated) await gate;
+          },
+        });
+        const { key } = core.index;
+        const points = h.subscribe(key, LIVE, RAW);
+        await h.joined(key);
+        await loads(points);
+        for (let i = 0; i < 10; i++) {
+          core.advance(TimeSpan.minutes(1));
+          points.value();
+          await sleep.sleep(DEBOUNCE);
+        }
+        gated = true;
+        const reads = h.latest.length;
+        h.store.invalidate(key, TimeRange.MAX);
+        await expect.poll(() => h.latest.length, POLL).toBeGreaterThan(reads);
+        await sleep.sleep(QUIET);
+        // The plot can draw the whole raw block that holds the start of its window.
+        const from = core.now().sub(TimeSpan.minutes(2));
+        expect(points.value().series.bounds.lower).toBeGreaterThan(Number(from));
+        release();
+        await holdsAll(core, points, TimeSpan.seconds(30));
+      });
+
+      it("should drop the samples before a pause once the writer goes on", async () => {
+        const core = createCore();
+        await using h = createPlot(core);
+        const { key } = core.index;
+        const points = h.subscribe(key, LIVE, RAW);
+        await h.joined(key);
+        await loads(points);
+        const paused = core.now().valueOf();
+        core.pause([key], TimeSpan.minutes(3));
+        expect(points.value().series.length).toBeGreaterThan(0);
+        core.advance(TimeSpan.milliseconds(100));
+        await expect
+          .poll(() => {
+            const { series } = points.value();
+            return [series.length, series.bounds.lower >= Number(paused)];
+          }, POLL)
+          .toEqual([10, true]);
+      });
+    });
 
     const FIVE = TimeSpan.minutes(5);
     const TWO_MINUTES = TimeSpan.minutes(2);

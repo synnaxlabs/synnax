@@ -66,12 +66,18 @@ export interface Props {
 
 const DEFAULT_LATE_INTERVAL = TimeSpan.seconds(1);
 
+// The most whole raw blocks before the one of the commit point that a narrow dynamic
+// window draws raw. It holds each window of a writer on time.
+const MAX_RAW_BLOCKS = 3;
+
 interface Memo {
   snapshot: Snapshot;
   // The store's epoch of the channel when the snapshot was built.
   epoch: number;
-  // When the clock moves the window across a grid edge.
+  // When the clock moves the raw blocks or the commit point across a grid edge.
   validUntil: bigint;
+  // The end of a dynamic window that moves it off its first tile or raw series.
+  slidesAt: bigint;
   // The samples a waiting join held when the snapshot was built.
   tail: Series[];
   // The time of each served series, while each is known.
@@ -175,6 +181,8 @@ export class Plot {
   private memo: Memo | null = null;
   // newest counts only while the window streams.
   private newest: Newest = { failure: null };
+  // streamedTo is the end of the newest sample streamed since the last such read began.
+  private streamedTo = TimeStamp.MIN;
   // tileKeys holds what tilesOf gave for the limit since the last rebuild or boundary
   // move, so a view that slides works out its tiles once per update.
   private tileKeys: string | null = null;
@@ -284,7 +292,8 @@ export class Plot {
     if (
       memo == null ||
       memo.epoch !== this.props.store.epoch(this.key) ||
-      now.valueOf() >= memo.validUntil
+      now.valueOf() >= memo.validUntil ||
+      this.slid(memo.slidesAt, now)
     )
       return this.rebuild(now);
     const status = this.status();
@@ -319,6 +328,7 @@ export class Plot {
         snapshot,
         epoch,
         validUntil: TimeStamp.MAX.valueOf(),
+        slidesAt: TimeStamp.MAX.valueOf(),
         tail: [],
         growing: -1,
         grown: false,
@@ -372,6 +382,7 @@ export class Plot {
       snapshot,
       epoch: this.props.store.epoch(this.key),
       validUntil: this.edgeAfter(now, home),
+      slidesAt: this.slideAfter(home),
       tail: tailSeries,
       times,
       growing: growing < 0 ? -1 : tiled.length + growing,
@@ -429,8 +440,8 @@ export class Plot {
     return open == null ? clock.stampsOf(s) : open.timeOf(s, clock);
   }
 
-  // Returns when the clock next moves the window across a grid edge that changes its
-  // raw blocks, its tiles, or the commit point.
+  // Returns when the clock next crosses a grid edge that changes the raw blocks or the
+  // commit point, or commits the end of a static window.
   private edgeAfter(now: TimeStamp, home: TimeRange): bigint {
     const commitMargin = this.props.store.commitMargin(this.key);
     const margin = commitMargin.valueOf();
@@ -438,17 +449,19 @@ export class Plot {
     let until = nextEdge(now, block.RAW_LEVEL);
     const commit = nextEdge(committed, block.RAW_LEVEL) + margin;
     if (commit < until) until = commit;
-    if (!this.dynamic) {
-      const end = home.end.valueOf() + margin;
-      return home.end.after(committed) && end < until ? end : until;
-    }
+    if (this.dynamic) return until;
+    const end = home.end.valueOf() + margin;
+    return home.end.after(committed) && end < until ? end : until;
+  }
+
+  // Returns the end of a dynamic window that next moves it off its first tile, or off
+  // its first raw series.
+  private slideAfter(home: TimeRange): bigint {
+    if (!this.dynamic) return TimeStamp.MAX.valueOf();
     const span = home.span.valueOf();
     const start = nextEdge(home.start, grid.level(home)) + span;
-    if (start < until) until = start;
-    // A window drops its first raw series once the window starts after it.
     const first = this.raw[0]?.timeRange.end.valueOf();
-    if (first != null && first + span < until) until = first + span;
-    return until;
+    return first != null && first + span < start ? first + span : start;
   }
 
   // Marks the snapshot out of date and tells the consumer.
@@ -473,7 +486,27 @@ export class Plot {
   }
 
   private home(): TimeRange {
-    return resolveWindow(this.window, this.props.now());
+    return resolveWindow(this.window, this.windowEnd(this.props.now()));
+  }
+
+  // Returns where a dynamic window ends: at the newest sample, or at now until one is
+  // known. The view of a limit ends at the newest sample already, so its window covers
+  // the time up to now.
+  private windowEnd(now: TimeStamp): TimeStamp {
+    if (!this.dynamic || this.limit.view != null) return now;
+    const newest = TimeStamp.max(this.newest.end ?? TimeStamp.MIN, this.streamedTo);
+    return newest.equals(TimeStamp.MIN) ? now : TimeStamp.min(newest, now);
+  }
+
+  // Returns true once the window ends at or after the time. Every draw asks, so it
+  // compares without a new time stamp.
+  private slid(at: bigint, now: TimeStamp): boolean {
+    if (now.valueOf() < at) return false;
+    if (!this.dynamic || this.limit.view != null) return true;
+    const stored = this.newest.end?.valueOf() ?? TimeStamp.MIN.valueOf();
+    const streamed = this.streamedTo.valueOf();
+    if (stored >= at || streamed >= at) return true;
+    return stored === TimeStamp.MIN.valueOf() && streamed === stored;
   }
 
   // Returns the view of the limit, or the home view when it has none. Tiles stop at
@@ -544,7 +577,15 @@ export class Plot {
   // the channel for good.
   private async readStored(): Promise<void> {
     const read = { ...this.newest };
+    // The window keeps its end until the read lands.
+    if (
+      this.dynamic &&
+      read.end !== undefined &&
+      this.streamedTo.after(read.end ?? TimeStamp.MIN)
+    )
+      read.end = this.streamedTo;
     this.newest = read;
+    this.streamedTo = TimeStamp.MIN;
     const current = (): boolean =>
       !this.closed && read === this.newest && this.streaming;
     const brk = createBreaker(this.notifier, this.props.breaker);
@@ -554,8 +595,11 @@ export class Plot {
         const frame = await this.props.readLatest([this.key], 1, tr);
         if (!current()) return;
         const newest = frame.get(this.key).series.findLast((s) => !s.timeRange.isZero);
+        const first = read.end === undefined;
         read.end = newest?.timeRange.end ?? null;
         read.failure = null;
+        // The window can end before now, where the boundary did not start.
+        if (first && this.dynamic && this.limit.view == null) this.moveBoundary();
         if (newest != null && newest.clock !== 0)
           this.joinClock(this.props.store.clock(this.key) ?? newest.clock);
         this.changed();
@@ -600,8 +644,8 @@ export class Plot {
     this.live = { demand, leave, abort: new AbortController() };
   }
 
-  // Records the streamed samples where tiles draw, or where one was read. A writer on
-  // time sends none.
+  // Moves streamedTo to the streamed samples, and records those where tiles draw, or
+  // where one was read. A writer on time sends none of those.
   private recordLate(series: Series[], timeOf: join.TimeOf): void {
     const tiledTo = this.props.store.tiledTo(this.key);
     for (const s of series) {
@@ -611,7 +655,8 @@ export class Plot {
         if (time == null) continue;
         ({ timeRange } = block.withStamps(s, time));
       }
-      const { start } = timeRange;
+      const { start, end } = timeRange;
+      if (end.after(this.streamedTo)) this.streamedTo = end;
       if (!start.before(this.boundary) && !start.before(tiledTo)) continue;
       this.late = this.late == null ? timeRange : TimeRange.merge(this.late, timeRange);
       this.readLate();
@@ -661,22 +706,24 @@ export class Plot {
   }
 
   // rawFrom is where raw samples start. A dynamic window no wider than two raw blocks
-  // draws only raw samples, from the edge of its level's tile before its start. Other
-  // windows draw them from the raw block edge before the commit point, or from the end
-  // of a static window once the end commits. They keep the block before that edge while
-  // it holds the newest sample, since a tile would miss the samples of a writer that
+  // draws only raw samples, from the edge of its level's tile before its start, but no
+  // more than MAX_RAW_BLOCKS back when its writer is late or stopped. Other windows
+  // draw them from the raw block edge before the commit point, or from the end of a
+  // static window once the end commits. They keep the block before that edge while it
+  // holds the newest sample, since a tile would miss the samples of a writer that
   // trails the commit point. Raw samples never start before the floor of the store.
   private rawFrom(home: TimeRange): TimeStamp {
     const committed = this.props.store.commitPoint(this.key);
     if (!this.dynamic && !home.end.after(committed)) return home.end;
     const floor = this.floor()?.start ?? TimeStamp.MIN;
     const level = grid.level(home);
+    let tile = block.rawTile(committed);
     if (this.dynamic && level <= block.RAW_LEVEL)
       return TimeStamp.max(
         grid.tileRange({ level, tile: grid.tileAt(home.start, level) }).start,
+        grid.tileRange({ level: block.RAW_LEVEL, tile: tile - MAX_RAW_BLOCKS }).start,
         floor,
       );
-    let tile = block.rawTile(committed);
     if (this.props.store.newestBlock(this.key) === tile - 1) tile--;
     const edge = grid.tileRange({ level: block.RAW_LEVEL, tile }).start;
     return TimeStamp.max(home.start, edge, floor);
