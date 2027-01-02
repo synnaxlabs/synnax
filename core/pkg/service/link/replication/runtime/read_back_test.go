@@ -18,12 +18,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -251,6 +255,96 @@ var _ = Describe("Read back", func() {
 		Expect(here.Stored(ctx, keys[0])[:3]).To(Equal([]int64{1, 2, 0}))
 	})
 
+	It("Should show samples that are not back before a warning", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1, 2)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		here.apply(ctx, only(to, channel.ResourceID(keys[1])))
+		deleteChannel(ctx, here.Core, keys[1])
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "The policies name nothing to copy"),
+			))
+		here.lose(ctx, keys[:1])
+		w := MustOpen(here.openWriter(ctx, keys[:1]))
+		MustSucceed(w.Write(secondsFrame(w, keys[:1], 1)))
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Some samples are not back"),
+				describes("Samples of 1 channel are not back"),
+			))
+	})
+
+	It("Should warn while a failed read-back tries again by itself", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		here.lose(ctx, keys)
+		accept := other.RefuseCalls("/api/v1/frame/read")
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Some samples are not back"),
+				describes("answered 503 Service Unavailable. It tries again."),
+			))
+		accept()
+		here.regain(ctx, keys, 1, 2)
+	})
+
+	It("Should show an error while the user of the link may not read there", func(
+		ctx SpecContext,
+	) {
+		as := other.CreateUser(ctx)
+		grant := func(actions []access.Action, typ resource.Type) policy.Policy {
+			GinkgoHelper()
+			return MustSucceed(rbactestutil.Grant(
+				ctx, other.DB, other.RBAC, other.User, as, actions,
+				resource.ID{Type: typ},
+			))
+		}
+		// The first grant takes the role that the user has until then.
+		grant(access.AllActions, resource.TypeProject)
+		grant(access.AllActions, resource.TypeGroup)
+		grant(access.AllActions, resource.TypeChannel)
+		grant([]access.Action{access.ActionCreate}, resource.TypeFramer)
+		read := grant([]access.Action{access.ActionRetrieve}, resource.TypeFramer)
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		to := here.LinkAs(ctx, other, "Lab", as)
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		here.settle(ctx, keys, 1)
+		here.lose(ctx, keys)
+		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return other.RBAC.Policy.NewWriter(tx, false).Delete(ctx, read.Key)
+		})).To(Succeed())
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Some samples are not back"),
+				describes("The user of the link cannot read the samples back."),
+			))
+		grant([]access.Action{access.ActionRetrieve}, resource.TypeFramer)
+		here.regain(ctx, keys, 1, 2)
+	})
+
 	It("Should name the channels whose time a writer holds", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01", "p_02")
 		here.store(ctx, keys[:1], 1, 2)
@@ -266,7 +360,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Some samples are not back"),
 				describes("Samples of 1 channel are not back"),
 			))
@@ -291,7 +385,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				describes("Samples of 1 channel are not back"),
 				describes("leaves out 1 channel whose copy once got at most 0.5 Hz"),
 			))
@@ -301,7 +395,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Some samples are not back"),
 				HaveField("Description", HavePrefix("Samples of 1 channel")),
 			))
@@ -357,8 +451,11 @@ var _ = Describe("Read back", func() {
 		source.readBack(ctx, to, all)
 		Eventually(source.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes(
-				"The samples to read back wait for free disk space on this Core.",
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				describes(
+					"The samples to read back wait for free disk space on this Core.",
+				),
 			))
 		Expect(source.Stored(ctx, keys[0])).To(BeEmpty())
 		setFree(testutil.DiskSize)
@@ -461,7 +558,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantError),
 				describes("leaves out 1 channel whose copy once got at most 0.5 Hz."),
 			))
 		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
@@ -691,7 +788,7 @@ var _ = Describe("Read back", func() {
 		)
 		isBack := describes("The samples of this copy are back.")
 		misses := SatisfyAll(
-			HaveField("Variant", status.VariantWarning),
+			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Some samples are not back"),
 			describes("Samples of 1 channel are not back"),
 			HaveField("Details.ReadsBack", BeFalse()),

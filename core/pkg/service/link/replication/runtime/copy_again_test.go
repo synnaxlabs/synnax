@@ -245,7 +245,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			Eventually(here.statusOf).WithArguments(ctx, toC).
 				WithTimeout(20 * time.Second).
 				Should(SatisfyAll(
-					HaveField("Variant", status.VariantWarning),
+					HaveField("Variant", status.VariantError),
 					HaveField("Message", "The disk of Core C is full"),
 					HaveField("Details.Owing", uint32(1)),
 				))

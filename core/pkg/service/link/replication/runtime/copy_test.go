@@ -1138,7 +1138,7 @@ var _ = Describe("Copy", func() {
 			Eventually(here.statusOf).WithArguments(ctx, line).
 				WithTimeout(10 * time.Second).
 				Should(SatisfyAll(
-					HaveField("Variant", status.VariantWarning),
+					HaveField("Variant", status.VariantError),
 					HaveField("Message", "1 channel not copied"),
 					HaveField("Description", SatisfyAll(
 						ContainSubstring("Core B refused the units of `p_01`"),
@@ -1256,7 +1256,7 @@ var _ = Describe("Copy", func() {
 			Eventually(here.statusOf).WithArguments(ctx, line).
 				WithTimeout(10 * time.Second).
 				Should(SatisfyAll(
-					HaveField("Variant", status.VariantWarning),
+					HaveField("Variant", status.VariantError),
 					HaveField("Message", "1 channel was deleted on Core B"),
 					HaveField("Description", ContainSubstring("choose \"Copy again\"")),
 				))
@@ -1624,14 +1624,27 @@ var _ = Describe("Copy", func() {
 			values := []int64{1}
 			// A sample from before the copy streams goes there as a late one, which the
 			// operator does not keep out.
-			Eventually(func() (string, error) {
+			says := func() (string, error) {
 				next := values[len(values)-1] + 1
 				here.store(ctx, keys, next)
 				values = append(values, next)
 				stat, err := here.statusOf(ctx, toC)
-				return stat.Message, err
-			}).WithTimeout(20 * time.Second).WithPolling(200 * time.Millisecond).
-				Should(Equal("Another writer controls copies on Core C"))
+				return string(stat.Variant) + ": " + stat.Message, err
+			}
+			Eventually(says).WithTimeout(20 * time.Second).
+				WithPolling(200 * time.Millisecond).
+				Should(Equal("warning: Another writer controls copies on Core C"))
+
+			By("Showing first what waits for a person")
+			newChannel(ctx, other, channel.Channel{Name: "p_02"})
+			here.channels(ctx, nil, "p_02")
+			Eventually(says).WithTimeout(20 * time.Second).
+				WithPolling(200 * time.Millisecond).
+				Should(Equal("error: 1 path is not free on Core C"))
+			Consistently(says).WithTimeout(2 * time.Second).
+				WithPolling(200 * time.Millisecond).
+				Should(Equal("error: 1 path is not free on Core C"))
+			here.apply(ctx, only(toC, channel.ResourceID(keys[0])))
 			Expect(operator.Close()).To(Succeed())
 			cleared(ctx, other, values...)
 		})
@@ -1662,7 +1675,7 @@ var _ = Describe("Copy", func() {
 			Eventually(here.statusOf).WithArguments(ctx, toC).
 				WithTimeout(20 * time.Second).
 				Should(SatisfyAll(
-					HaveField("Variant", status.VariantWarning),
+					HaveField("Variant", status.VariantError),
 					HaveField("Message", "The disk of Core C is full"),
 				))
 			setFree(testutil.DiskSize)
@@ -1695,9 +1708,9 @@ var _ = Describe("Copy", func() {
 			Eventually(func() (string, error) {
 				write()
 				stat, err := here.statusOf(ctx, toC)
-				return stat.Message, err
+				return string(stat.Variant) + ": " + stat.Message, err
 			}).WithTimeout(30 * time.Second).WithPolling(80 * time.Millisecond).
-				Should(Equal("The connection to Core C is too slow"))
+				Should(Equal("warning: The connection to Core C is too slow"))
 			setRate(0)
 			cleared(ctx, target, values...)
 			last := telem.TimeStamp(values[len(values)-1]) * telem.SecondTS

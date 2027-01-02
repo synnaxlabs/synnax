@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/breaker"
@@ -71,6 +72,8 @@ type progress struct {
 	refused map[ranger.Key]refusal
 	// problem is why the last pass failed.
 	problem string
+	// denied is true when the last pass failed since the user of the link lacks access.
+	denied bool
 	// stored is true while the table holds the progress.
 	stored bool
 	// unsaved is true while a change waits for a save.
@@ -112,7 +115,7 @@ func (p *progress) forgetLocked() {
 	p.sent, p.added = make(set.Set[ranger.Key]), make(set.Set[ranger.Key])
 	p.changed = make(set.Set[ranger.Key])
 	p.doubted, p.refused = make(set.Set[ranger.Key]), make(map[ranger.Key]refusal)
-	p.sending, p.problem = nil, ""
+	p.sending, p.problem, p.denied = nil, "", false
 }
 
 // forget deletes the progress, without a read of what the table holds.
@@ -250,7 +253,7 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	clear(p.doubted)
 	p.link, p.store = t.Link, t.Identity.StoreKey
 	p.start = t.From
-	p.problem = ""
+	p.problem, p.denied = "", false
 	p.markLocked()
 	return nil
 }
@@ -312,7 +315,7 @@ func (p *progress) report(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.problem != problem {
-		p.problem = problem
+		p.problem, p.denied = problem, errors.Is(err, access.ErrDenied)
 		p.markLocked()
 	}
 }
@@ -568,13 +571,23 @@ func (p *progress) state() State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	added, changed := p.owedLocked()
-	return State{Waiting: len(added) + len(changed), Problem: p.problemLocked()}
+	return State{
+		Waiting: len(added) + len(changed),
+		Problem: p.problemLocked(),
+		Refused: len(p.refused),
+		Denied:  p.denied,
+	}
 }
 
 // problemLocked says what stops ranges. p.mu must be held.
 func (p *progress) problemLocked() string {
 	var text []string
-	if p.problem != "" {
+	switch {
+	case p.denied:
+		text = append(text, "The user of the link cannot copy ranges. They go on once "+
+			"that user has access there. The error is: "+
+			strings.TrimSuffix(p.problem, ".")+".")
+	case p.problem != "":
 		text = append(text, "The last try to send ranges failed, and this Core tries "+
 			"again by itself: "+strings.TrimSuffix(p.problem, ".")+".")
 	}

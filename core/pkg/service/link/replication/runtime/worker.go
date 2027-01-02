@@ -72,8 +72,7 @@ func unreadError(err error) error {
 		description: "Nothing is copied, so that nothing comes back that a person " +
 			"deleted on the other Core. " + holds + " To go on, choose \"Copy again\". " +
 			"That also copies again what was deleted there, and replaces old samples " +
-			"there with what the policies say now. The error is: " +
-			err.Error(),
+			"there with what the policies say now. " + errorText(err),
 	}
 }
 
@@ -696,26 +695,31 @@ func (w *worker) retryUnits(ctx context.Context, there *there, to target) bool {
 }
 
 // retry tries again what the other Core refused, and returns true when it takes some of
-// that now. The copy must then start again, from after when it is not nil.
+// that now. The copy must then start again, from after when it is not nil. Otherwise to
+// gets the paths that are taken now.
 func (w *worker) retry(
 	ctx context.Context,
 	there *there,
-	to target,
+	to *target,
 ) (after *next, changed bool) {
-	if w.retryUnits(ctx, there, to) {
+	if w.retryUnits(ctx, there, *to) {
 		return nil, true
 	}
 	if len(to.taken) == 0 && to.unlicensed == 0 {
 		return nil, false
 	}
 	// The copy itself shows the error of a call, since it calls the same Core.
-	after, err := w.ahead(ctx, there, to)
+	after, err := w.ahead(ctx, there, *to)
 	if err != nil {
 		return nil, errors.Is(err, errChanged)
 	}
-	if len(after.taken) < len(to.taken) || after.unlicensed < to.unlicensed {
+	// One path can stop many channels, so the number of paths says nothing.
+	if !to.waiting().IsSubsetOf(after.waiting()) || after.unlicensed < to.unlicensed {
 		return after, true
 	}
+	shown := *to.placement
+	shown.taken, shown.unlicensed = after.taken, after.unlicensed
+	to.placement = &shown
 	after.close()
 	return nil, false
 }
@@ -779,7 +783,7 @@ func (w *worker) report(
 			to.failure = err
 			w.changed.Store(true)
 		case <-retries.C:
-			after, changed := w.retry(ctx, there, to)
+			after, changed := w.retry(ctx, there, &to)
 			if changed && ctx.Err() == nil {
 				return after, true
 			}

@@ -340,8 +340,33 @@ func (t *there) plan(
 
 // makeCopies makes what the other Core, which holds held, lacks of p, and gives the
 // copies there the name, data type, and description of their channel. unknown holds the
-// channels whose copy it must make.
+// channels whose copy it must make. Something else can take a path after the look at
+// held, so makeCopies looks once more when the other Core refuses one.
 func (t *there) makeCopies(
+	ctx context.Context,
+	p *placement,
+	held holdings,
+	unknown []copied,
+) error {
+	if err := t.tryCopies(ctx, p, held, unknown); err != nil || !p.isStale {
+		return err
+	}
+	held, err := t.holdings(ctx, held.store)
+	if err != nil {
+		return err
+	}
+	made := p.channels
+	p.projects, p.folders, p.channels, p.renames = nil, nil, nil, nil
+	p.taken, p.takenAt, p.unlicensed = nil, make(map[string]int), 0
+	if err = t.tryCopies(ctx, p, held, unknown); err != nil {
+		return err
+	}
+	p.channels = append(made, p.channels...)
+	return nil
+}
+
+// tryCopies does what makeCopies does, with one look at the other Core.
+func (t *there) tryCopies(
 	ctx context.Context,
 	p *placement,
 	held holdings,
@@ -353,7 +378,15 @@ func (t *there) makeCopies(
 	if err := t.update(ctx, p, held.copies); err != nil {
 		return err
 	}
-	return t.create(ctx, p)
+	if err := t.create(ctx, p); err != nil {
+		return err
+	}
+	for i, at := range p.taken {
+		p.taken[i].isMissing = lo.SomeBy(at.channels, func(ch channel.Key) bool {
+			return !lo.HasKey(held.copies, ch)
+		})
+	}
+	return nil
 }
 
 // create makes what p plans. What the other Core refuses goes to the taken paths of p,

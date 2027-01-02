@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,10 +17,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 )
 
-// gate serves a handler, and can hold its answers on one path.
+// gate serves a handler, and can hold its answers on one path, and refuse the calls on
+// another.
 type gate struct {
 	http.Handler
-	held atomic.Pointer[held]
+	held    atomic.Pointer[held]
+	refused atomic.Pointer[string]
 }
 
 type held struct {
@@ -36,7 +38,21 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.ask()
 		<-h.open
 	}
+	if p := g.refused.Load(); p != nil && r.URL.Path == *p {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	g.Handler.ServeHTTP(w, r)
+}
+
+// RefuseCalls makes a Core of Serve answer each new call on path with the status 503,
+// until accept or until the end of the spec. Its links stay up meanwhile.
+func (c *Core) RefuseCalls(path string) (accept func()) {
+	GinkgoHelper()
+	c.gate.refused.Store(&path)
+	accept = func() { c.gate.refused.Store(nil) }
+	DeferCleanup(accept)
+	return accept
 }
 
 // HoldAnswers makes a Core of Serve answer no new call on path until release, or until

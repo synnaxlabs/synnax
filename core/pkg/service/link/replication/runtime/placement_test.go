@@ -107,11 +107,12 @@ var _ = Describe("Placement", func() {
 		here.store(ctx, added, 1)
 		return added
 	}
-	// statusIs waits until the status of the link with key warns with message, and its
-	// description holds each of whys.
-	statusIs := func(
+	// statusWith waits until the status of the link with key has variant and message,
+	// and its description holds each of whys.
+	statusWith := func(
 		ctx context.Context,
 		key link.Key,
+		variant status.Variant,
 		message string,
 		whys ...string,
 	) {
@@ -119,7 +120,7 @@ var _ = Describe("Placement", func() {
 		Eventually(here.statusOf).WithArguments(ctx, key).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", variant),
 				HaveField("Message", message),
 				HaveField("Description", SatisfyAll(lo.Map(
 					whys,
@@ -128,6 +129,16 @@ var _ = Describe("Placement", func() {
 					},
 				)...)),
 			))
+	}
+	// statusIs is statusWith for an error.
+	statusIs := func(
+		ctx context.Context,
+		key link.Key,
+		message string,
+		whys ...string,
+	) {
+		GinkgoHelper()
+		statusWith(ctx, key, status.VariantError, message, whys...)
 	}
 
 	It("Should copy samples to the paths that the channels have here", func(
@@ -294,6 +305,98 @@ var _ = Describe("Placement", func() {
 			Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Valves.p_01"))
 		})
 
+		// giveWay replaces the channel on other with key, which has the path of the
+		// folder Tanks, by that folder in the project there, with the channel name in
+		// it.
+		giveWay := func(
+			ctx context.Context,
+			key channel.Key,
+			there project.Key,
+			name string,
+		) {
+			GinkgoHelper()
+			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := other.Channel.NewWriter(tx)
+				if err := w.Delete(ctx, key, false); err != nil {
+					return err
+				}
+				folder := group.Group{
+					Name:   "Tanks",
+					Scope:  resource.TypeChannel,
+					Parent: new(project.ResourceID(there)),
+				}
+				if err := other.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
+					return err
+				}
+				return w.Create(ctx, &channel.Channel{
+					Name: name, Group: &folder.Key, DataType: telem.Int64T,
+				})
+			})).To(Succeed())
+		}
+
+		It("Should copy a channel that gets free while another one stays taken", func(
+			ctx SpecContext,
+		) {
+			there := newProject(ctx, other, "Engine 1.2")
+			held := newChannel(
+				ctx, other, channel.Channel{Name: "Tanks", Project: &there},
+			)
+			here.channels(ctx, &tanks, "p_02")
+			here.apply(ctx, wholeCore(line))
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks` (2 channels)",
+			)
+			giveWay(ctx, held, there, "p_02")
+			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks.p_02` (1 channel)",
+			)
+		})
+
+		It("Should show the path that is taken now", func(ctx SpecContext) {
+			there := newProject(ctx, other, "Engine 1.2")
+			held := newChannel(
+				ctx, other, channel.Channel{Name: "Tanks", Project: &there},
+			)
+			here.apply(ctx, wholeCore(line))
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks` (1 channel)",
+			)
+			giveWay(ctx, held, there, "p_01")
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks.p_01` (1 channel)",
+			)
+		})
+
+		It("Should use a folder that something else makes at the same moment", func(
+			ctx SpecContext,
+		) {
+			// The next try is an hour away, so only the start can use the folder.
+			here.isSlow = true
+			here.reopen(ctx)
+			here.channels(ctx, &tanks, "p_02")
+			// The first look makes this one, and the second look must not lose it.
+			ambient := here.channels(ctx, nil, "ambient")
+			here.store(ctx, ambient, 1, 2, 3)
+			there := newProject(ctx, other, "Engine 1.2")
+			asked, release := other.HoldAnswers("/api/v1/group/create")
+			here.apply(ctx, wholeCore(line))
+			Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
+			in := newFolder(ctx, other, "Tanks", new(project.ResourceID(there)))
+			newChannel(ctx, other, channel.Channel{Name: "p_02", Group: &in})
+			release()
+			here.arrive(ctx, other, append(ambient, p01), 1, 2, 3)
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks.p_02` (1 channel)",
+				"A channel of Core B has this path.",
+			)
+		})
+
 		It("Should be one entry for every channel under it", func(ctx SpecContext) {
 			newChannel(ctx, other, channel.Channel{
 				Name: "Tanks", Project: new(newProject(ctx, other, "Engine 1.2")),
@@ -334,8 +437,8 @@ var _ = Describe("Placement", func() {
 			here.arrive(ctx, other, keys, 1, 5)
 			Expect(pathOf(ctx, keys[0])).To(Equal("p_01"))
 			Expect(pathOf(ctx, keys[1])).To(Equal("p_02"))
-			statusIs(
-				ctx, line, "2 paths are not free on Core B",
+			statusWith(
+				ctx, line, status.VariantWarning, "2 paths are not free on Core B",
 				"1 more path cannot be used.",
 				"Until then the copy has the name p_0",
 			)
@@ -465,10 +568,52 @@ var _ = Describe("Placement", func() {
 			}))
 			return err
 		})).To(Succeed())
-		statusIs(ctx, weak, "2 paths are not free on Weak", "Weak refused it")
+		statusWith(
+			ctx, weak, status.VariantWarning, "2 paths are not free on Weak",
+			"Weak refused it",
+		)
 		here.store(ctx, keys, 10)
 		here.arrive(ctx, other, keys, 1, 2, 3, 10)
 		Expect(pathOf(ctx, keys[0])).To(Equal("ambient"))
+	})
+
+	It("Should show an error while the user of the link may not write there", func(
+		ctx SpecContext,
+	) {
+		as := other.CreateUser(ctx)
+		grant := func(typ resource.Type) {
+			GinkgoHelper()
+			MustSucceed(rbactestutil.Grant(
+				ctx, other.DB, other.RBAC, other.User, as, access.AllActions,
+				resource.ID{Type: typ},
+			))
+		}
+		// The first grant takes the role that the user has until then.
+		grant(resource.TypeProject)
+		grant(resource.TypeGroup)
+		grant(resource.TypeChannel)
+		weak := here.LinkAs(ctx, other, "Weak", as)
+		here.apply(ctx, wholeCore(weak))
+		statusIs(ctx, weak, "The user of the link cannot copy")
+		// The text of a read-back can follow the error.
+		Expect(here.statusOf(ctx, weak)).To(HaveField("Description", And(
+			ContainSubstring("The error is: "), HaveSuffix("."),
+			Not(HaveSuffix("..")),
+		)))
+		grant(resource.TypeFramer)
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+	})
+
+	It("Should warn while a failed copy tries again by itself", func(ctx SpecContext) {
+		accept := other.RefuseCalls("/api/v1/channel/retrieve")
+		here.apply(ctx, wholeCore(line))
+		statusWith(
+			ctx, line, status.VariantWarning, "Cannot copy now",
+			"This Core tries again by itself. The error is: ",
+			"answered 503 Service Unavailable.",
+		)
+		accept()
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 	})
 
 	It("Should copy as many channels as the license there allows", func(

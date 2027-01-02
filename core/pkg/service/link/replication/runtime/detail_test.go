@@ -156,7 +156,7 @@ var _ = Describe("Copies with at most some samples a second", func() {
 			Eventually(here.statusOf).WithArguments(ctx, line).
 				WithTimeout(10 * time.Second).
 				Should(SatisfyAll(
-					HaveField("Variant", status.VariantWarning),
+					HaveField("Variant", status.VariantError),
 					HaveField("Description", ContainSubstring(
 						"leaves out 1 channel whose copy once got at most 0.25 Hz",
 					)),
