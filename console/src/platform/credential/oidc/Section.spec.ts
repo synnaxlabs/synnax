@@ -354,7 +354,7 @@ describe("OIDC section", () => {
       await waitFor(() => expect(server.invites).toHaveLength(1));
       expect(
         await screen.findByText(
-          "A browser can't reach a CNSA 2.0 Core, so share the code.",
+          "Most browsers can't reach a CNSA 2.0 Core, so share the code.",
         ),
       ).toBeTruthy();
       expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();

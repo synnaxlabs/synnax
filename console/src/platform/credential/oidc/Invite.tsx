@@ -101,8 +101,9 @@ const noLinkReason = (
   // A browser logs in through a provider only over HTTPS.
   if (core.insecure && !passwordAccepted)
     return "A link needs a Core with TLS or password login, so share the code.";
-  // No browser offers ML-KEM-1024.
-  if (core.cnsa2) return "A browser can't reach a CNSA 2.0 Core, so share the code.";
+  // Edge and Firefox offer ML-KEM-1024 only with a policy, and Safari never does.
+  if (core.cnsa2)
+    return "Most browsers can't reach a CNSA 2.0 Core, so share the code.";
   return null;
 };
 
