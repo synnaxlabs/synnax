@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,11 +51,7 @@ Client::create(std::vector<Chassis> &chassis, const CreateOptions &options) cons
 }
 
 x::errors::Error Client::create(Chassis &chassis, const CreateOptions &options) const {
-    std::vector list{chassis};
-    if (const auto err = this->create(list, options)) return err;
-    chassis.key = list[0].key;
-    chassis.name = list[0].name;
-    return x::errors::NIL;
+    return common::create_one(*this, chassis, options);
 }
 
 std::pair<Chassis, x::errors::Error>

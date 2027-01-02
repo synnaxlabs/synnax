@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,6 +49,18 @@ read_while_writing(Streamer &streamer, Writer &writer, const x::telem::Frame &fr
         }
     }
     return read.get();
+}
+
+/// @brief expects streamer to read the frame of 1.0 that a new writer of key writes.
+void expect_streams(const Synnax &client, Streamer &streamer, const channel::Key key) {
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config({key}, x::telem::Timestamp::now())
+    ));
+    const auto frame = x::telem::Frame(key, x::telem::Series(1.0f));
+    const auto res = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
+    ASSERT_EQ(res.size(), 1);
+    ASSERT_EQ(res.series->at(0).values<float>()[0], 1.0);
+    ASSERT_NIL(writer.close());
 }
 
 /// @brief it should correctly receive a frame of streamed telemetry from the DB.
@@ -257,14 +269,7 @@ TEST(StreamerTests, SetChannelsMissingKeyKeepsChannels) {
         client.telem.open_streamer(synnax::framer::StreamerConfig{{data.key}})
     );
     ASSERT_OCCURRED_AS(streamer.set_channels({data.key, 1000}), x::errors::NOT_FOUND);
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::Timestamp::now())
-    ));
-    const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
-    auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
-    ASSERT_EQ(res_frame.size(), 1);
-    ASSERT_EQ(res_frame.series->at(0).values<float>()[0], 1.0);
-    ASSERT_NIL(writer.close());
+    expect_streams(client, streamer, data.key);
     ASSERT_NIL(streamer.close());
 }
 
@@ -285,14 +290,7 @@ TEST(StreamerTests, StreamSetSameChannels) {
         client.telem.open_streamer(synnax::framer::StreamerConfig{{data.key}})
     );
     ASSERT_NIL(streamer.set_channels({data.key}));
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::Timestamp::now())
-    ));
-    const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
-    auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
-    ASSERT_EQ(res_frame.size(), 1);
-    ASSERT_EQ(res_frame.series->at(0).values<float>()[0], 1.0);
-    ASSERT_NIL(writer.close());
+    expect_streams(client, streamer, data.key);
     ASSERT_NIL(streamer.close());
 }
 
@@ -305,14 +303,7 @@ TEST(StreamerTests, StreamSetChannelsAfterNone) {
     );
     ASSERT_NIL(streamer.set_channels({}));
     ASSERT_NIL(streamer.set_channels({data.key}));
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::Timestamp::now())
-    ));
-    const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
-    auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
-    ASSERT_EQ(res_frame.size(), 1);
-    ASSERT_EQ(res_frame.series->at(0).values<float>()[0], 1.0);
-    ASSERT_NIL(writer.close());
+    expect_streams(client, streamer, data.key);
     ASSERT_NIL(streamer.close());
 }
 

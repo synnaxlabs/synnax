@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,11 +51,7 @@ Client::create(std::vector<Device> &devices, const CreateOptions &options) const
 }
 
 x::errors::Error Client::create(Device &device, const CreateOptions &options) const {
-    std::vector devices{device};
-    if (const auto err = this->create(devices, options)) return err;
-    device.key = devices[0].key;
-    device.name = devices[0].name;
-    return x::errors::NIL;
+    return common::create_one(*this, device, options);
 }
 
 std::pair<Device, x::errors::Error>

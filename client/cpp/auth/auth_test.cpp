@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,6 +101,16 @@ std::shared_ptr<Middleware> middleware_with(
         std::move(create),
         std::move(del),
         password_proof("synnax", "seldon")
+    );
+}
+
+/// @returns a middleware that logs in through create with an API key.
+std::shared_ptr<Middleware>
+api_key_middleware(std::unique_ptr<SessionCreateClient> create) {
+    return std::make_shared<Middleware>(
+        std::move(create),
+        nullptr,
+        api_key_proof("syk_key")
     );
 }
 }
@@ -302,11 +312,7 @@ TEST(TestAuth, FailsWithoutProof) {
 TEST(TestAuth, LoginSendsAPIKeyProof) {
     auto mock_create_client = login_client();
     auto *create = mock_create_client.get();
-    const auto mw = std::make_shared<Middleware>(
-        std::move(mock_create_client),
-        nullptr,
-        api_key_proof("syk_key")
-    );
+    const auto mw = api_key_middleware(std::move(mock_create_client));
     ASSERT_NIL(mw->authenticate());
     ASSERT_EQ(create->requests.size(), 1);
     ASSERT_EQ(create->requests[0].proof().method(), "api_key");
@@ -389,11 +395,7 @@ TEST(TestAuth, RevocationKeepsAPIKey) {
     for (const auto &revoked: REVOKED_ERRORS) {
         auto mock_create_client = two_login_client();
         auto *create = mock_create_client.get();
-        const auto mw = std::make_shared<Middleware>(
-            std::move(mock_create_client),
-            nullptr,
-            api_key_proof("syk_key")
-        );
+        const auto mw = api_key_middleware(std::move(mock_create_client));
         auto mock_client = freighter::testutil::UnaryClient<int, int>{
             {1, 1},
             {x::errors::Error(revoked, "ended"), x::errors::NIL}
@@ -417,13 +419,11 @@ public:
 /// @brief it should return an error that a caller retries when a stream of a client
 /// with an API key ends, so that a rack comes back.
 TEST(TestAuth, RevocationIsTransientWithAPIKey) {
-    const auto mw = std::make_shared<Middleware>(
+    const auto mw = api_key_middleware(
         std::make_unique<MockCreateClient>(
             std::vector(10, session_response("abc")),
             std::vector(10, x::errors::NIL)
-        ),
-        nullptr,
-        api_key_proof("syk_key")
+        )
     );
     auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
     mock_client.use(mw);
@@ -457,11 +457,7 @@ TEST(TestAuth, SessionEndedAsksWhyWithPassword) {
 TEST(TestAuth, SessionEndedReturnsWithoutRetry) {
     auto mock_create_client = two_login_client();
     auto *create = mock_create_client.get();
-    const auto mw = std::make_shared<Middleware>(
-        std::move(mock_create_client),
-        nullptr,
-        api_key_proof("syk_key")
-    );
+    const auto mw = api_key_middleware(std::move(mock_create_client));
     auto mock_client = freighter::testutil::UnaryClient<int, int>{
         {1, 1},
         {x::errors::Error(ERR_SESSION_ENDED, ""), x::errors::NIL}
@@ -630,11 +626,7 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
         std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
     );
     auto *create = mock_create_client.get();
-    const auto mw = std::make_shared<Middleware>(
-        std::move(mock_create_client),
-        nullptr,
-        api_key_proof("syk_key")
-    );
+    const auto mw = api_key_middleware(std::move(mock_create_client));
     ASSERT_OCCURRED_AS(mw->authenticate(), x::uuid::INVALID);
     ASSERT_TRUE(mw->current_session().key.is_nil());
     ASSERT_NIL(mw->authenticate());
