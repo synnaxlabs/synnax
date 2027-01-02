@@ -212,15 +212,14 @@ class AccessClient(ResourceClient):
         # every field lookup stays inside the dialog.
         modal = self.layout.page.locator(self.layout.MODAL_SELECTOR)
         modal.wait_for(state="visible", timeout=5000)
+        modal.get_by_text("Set a password", exact=True).click()
         fields = (
             ("Name", name if name is not None else username),
             ("Username", username),
             ("Password", password),
         )
         for label, value in fields:
-            modal.locator(f"text={label}").locator("..").locator(
-                "input, textarea"
-            ).first.fill(value)
+            modal.get_by_label(label).first.fill(value)
 
         self._role_picker(modal).click()
         self.layout.select_from_dropdown(role_name, placeholder="Search")

@@ -12,7 +12,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential } from "@synnaxlabs/pluto";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Address } from "@/platform/address";
 import { Code } from "@/platform/code";
@@ -168,6 +168,8 @@ export interface InviteProps {
   onMessage: (message: string | null) => void;
   /** Receives whether a new code shows. The modal stays open while one does. */
   onIssuedChange: (issued: boolean) => void;
+  /** Whether to create an invite at once, for a user registered to be invited. */
+  createOnMount?: boolean;
 }
 
 interface CodesProps extends InviteProps {
@@ -199,6 +201,7 @@ const Codes = ({
   grants,
   onMessage,
   onIssuedChange,
+  createOnMount = false,
 }: CodesProps): ReactElement => {
   const query = { subject };
   const invalidate = Credential.OIDC.Invite.useInvalidate();
@@ -235,6 +238,12 @@ const Codes = ({
     onMessage(null);
     create.update(subject.key);
   };
+  const createdRef = useRef(false);
+  useEffect(() => {
+    if (!createOnMount || createdRef.current) return;
+    createdRef.current = true;
+    handleCreate();
+  }, []);
   const confirm = Modals.useConfirm();
   const handleReplace = async (): Promise<void> => {
     const confirmed = await confirm({
