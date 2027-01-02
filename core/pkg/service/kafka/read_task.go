@@ -373,9 +373,8 @@ func (t *readTask) open(
 }
 
 // consumeAndFill reads new records, and fills the gaps beside that, until ending
-// closes,
-// ctx ends, or a read fails. It then commits the marked offsets under ctx, and closes
-// the client and the writer.
+// closes, ctx ends, or a read fails. It then commits the marked offsets under ctx, and
+// closes the client and the writer.
 func (t *readTask) consumeAndFill(
 	ctx context.Context,
 	ending <-chan struct{},
