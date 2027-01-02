@@ -264,7 +264,7 @@ var _ = Describe("Applier.Compare", func() {
 
 	It("Should name a folder again when its directory stays", func(ctx SpecContext) {
 		c.write(ctx, func(tx gorp.Tx) error {
-			return c.Group.NewWriter(tx).Rename(ctx, feed.Key, "FEED")
+			return setName(ctx, c.Group.NewWriter(tx), feed.Key, "FEED")
 		})
 		files := changed(ctx)
 		Expect(files).To(HaveLen(1))
@@ -279,7 +279,7 @@ var _ = Describe("Applier.Compare", func() {
 		ctx SpecContext,
 	) {
 		c.write(ctx, func(tx gorp.Tx) error {
-			return c.Group.NewWriter(tx).Rename(ctx, feed.Key, "feed")
+			return setName(ctx, c.Group.NewWriter(tx), feed.Key, "feed")
 		})
 		files := changed(ctx)
 		Expect(files).To(HaveLen(1))
@@ -409,7 +409,12 @@ var _ = Describe("Applier.Compare", func() {
 			ctx SpecContext,
 		) {
 			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Group.NewWriter(tx).Rename(ctx, color.SeriesPalette, "SERIES")
+				return setName(
+					ctx,
+					c.Group.NewWriter(tx),
+					color.SeriesPalette,
+					"SERIES",
+				)
 			})
 			files := changed(ctx)
 			Expect(slices.Collect(maps.Keys(files))).To(HaveExactElements(series))
@@ -456,7 +461,7 @@ var _ = Describe("Applier.Compare", func() {
 		rename := func(ctx SpecContext, name string) {
 			GinkgoHelper()
 			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Group.NewWriter(tx).Rename(ctx, lines.Key, name)
+				return setName(ctx, c.Group.NewWriter(tx), lines.Key, name)
 			})
 		}
 		BeforeEach(func(ctx SpecContext) {
@@ -469,46 +474,51 @@ var _ = Describe("Applier.Compare", func() {
 				ctx, "feed_pt", telem.Float32T, lines, &stand.Key, nil,
 			)
 			tree = texts(ctx)
-			Expect(tree).To(SatisfyAll(HaveKey(channels), HaveKey(ofFolder)))
+			Expect(tree).To(SatisfyAll(HaveKey(channels), Not(HaveKey(ofFolder))))
 		})
 
 		DescribeTable("Should find only the file of the target of a rule", func(
 			ctx SpecContext,
 			target func() resource.ID,
 			at string,
+			exists bool,
 		) {
-			beItsFile := HaveExactElements(SatisfyAll(
-				HaveField("Path", at), HaveField("Exists", BeTrue()),
-			))
-			expectChange := func() {
+			expectChange := func(exists bool) {
 				GinkgoHelper()
 				files := changed(ctx)
-				Expect(slices.Collect(maps.Values(files))).To(beItsFile)
+				Expect(
+					slices.Collect(maps.Values(files)),
+				).To(HaveExactElements(SatisfyAll(
+					HaveField("Path", at), HaveField("Exists", exists),
+				)))
 				commit(files)
 				Expect(tree).To(Equal(texts(ctx)))
 				Expect(changed(ctx)).To(BeEmpty())
 			}
 			rule := createRule(ctx, new(target()))
-			expectChange()
+			expectChange(exists)
 			keepLonger(ctx, rule)
-			expectChange()
+			expectChange(true)
 			deleteRule(ctx, rule)
-			expectChange()
+			expectChange(true)
 		},
 			Entry(
 				"of a project",
 				func() resource.ID { return stand.ResourceID() },
 				root+"project.json",
+				true,
 			),
 			Entry(
-				"of a folder",
+				"of a folder, which has no file without one",
 				func() resource.ID { return lines.ResourceID() },
 				ofFolder,
+				false,
 			),
 			Entry(
 				"of a channel",
 				func() resource.ID { return feed.ResourceID() },
 				channels,
+				true,
 			),
 		)
 
@@ -546,37 +556,17 @@ var _ = Describe("Applier.Compare", func() {
 			Expect(changed(ctx)).To(BeEmpty())
 		})
 
-		It("Should keep the rule in the tree with a new name of its folder", func(
-			ctx SpecContext,
-		) {
-			rule := createRule(ctx, new(lines.ResourceID()))
-			tree = texts(ctx)
-			rename(ctx, "LINES")
-			keepLonger(ctx, rule)
-			files := changed(ctx)
-			Expect(slices.Collect(maps.Keys(files))).
-				To(ConsistOf(channels, ofFolder))
-			commit(map[string]session.Compared{channels: files[channels]})
-			Expect(tree[ofFolder]).To(SatisfyAll(
-				ContainSubstring(`"LINES"`), ContainSubstring(`"30d"`),
-			))
-			files = changed(ctx)
-			Expect(slices.Collect(maps.Keys(files))).To(HaveExactElements(ofFolder))
-			commit(files)
-			Expect(tree).To(Equal(texts(ctx)))
-		})
-
-		It("Should keep the rule in the tree when its directory has the name", func(
-			ctx SpecContext,
-		) {
-			createRule(ctx, new(lines.ResourceID()))
-			tree = texts(ctx)
-			rename(ctx, "lines")
-			files := changed(ctx)
-			commit(map[string]session.Compared{channels: files[channels]})
-			Expect(changed(ctx)).To(BeEmpty())
-			Expect(tree).To(Equal(texts(ctx)))
-		})
+		DescribeTable("Should change no file for a new name that gives the same handle",
+			func(ctx SpecContext, name string) {
+				createRule(ctx, new(lines.ResourceID()))
+				tree = texts(ctx)
+				rename(ctx, name)
+				Expect(changed(ctx)).To(BeEmpty())
+				Expect(texts(ctx)).To(Equal(tree))
+			},
+			Entry("in another case", "LINES"),
+			Entry("as its directory", "lines"),
+		)
 
 		It("Should move the rule with a folder to another directory", func(
 			ctx SpecContext,
@@ -624,7 +614,7 @@ var _ = Describe("Applier.Compare", func() {
 				}
 			},
 			Entry("that a person gave it", "spare", "Spare", "spare (1)"),
-			Entry("that both names give", "lines", "LINES", "lines (1)"),
+			Entry("that both names give", "lines", "LINES", "lines_2"),
 		)
 
 		It("Should stay in the directory that a person named", func(ctx SpecContext) {
