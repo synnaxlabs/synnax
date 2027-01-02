@@ -12,6 +12,7 @@ package session_test
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -597,32 +598,41 @@ var _ = Describe("Applier with device files", func() {
 				To(HaveValue(Equal(password.Base().Key)))
 		})
 
-		It("Should keep and list a secret that the subject cannot read", func(
+		It("Should mark a file with a secret that the subject cannot read", func(
 			ctx SpecContext,
 		) {
-			id := password.ResourceID()
-			readable := func(other resource.ID) bool { return other != id }
 			files := MustSucceed(applier.Export(ctx, c.db, session.Units{
 				Projects: []project.Key{proj.Key},
-			}, readable))
-			file := MustBeOK(lo.Find(files, func(f session.TreeFile) bool {
-				return f.Path == standFolder+"/"+apiFile
-			}))
-			Expect(file.Unnamed).To(ConsistOf(SatisfyAll(
-				HaveField("Path", []string{"auth", "password"}),
-				HaveField("Target", id),
-			)))
-			unit := applied(ctx)
-			at := standFolder + "/" + apiFile
-			unit.Files[at] = strings.Replace(
-				contents(files)[at], "fridge.example.com", "stand.example.com", 1,
-			)
-			MustSucceed(apply(ctx, unit, session.UnitOptions{Retrievable: readable}))
-			Expect(export(ctx, proj)[at]).To(SatisfyAll(
-				ContainSubstring("stand.example.com"),
-				ContainSubstring("API password"),
+			}, func(id resource.ID) bool { return id != password.ResourceID() }))
+			marked := lo.Filter(files, func(f session.TreeFile, _ int) bool {
+				return f.HiddenLink
+			})
+			Expect(marked).To(ConsistOf(
+				HaveField("Path", standFolder+"/"+apiFile),
 			))
 		})
+
+		It("Should keep a secret that the subject cannot read and the file leaves out",
+			func(ctx SpecContext) {
+				unit := applied(ctx)
+				at := standFolder + "/" + apiFile
+				unit.Files[at] = regexp.MustCompile(`,\s*"password":\s*"API password"`).
+					ReplaceAllString(unit.Files[at], "")
+				Expect(unit.Files[at]).ToNot(ContainSubstring("password"))
+				unit.Files[at] = strings.Replace(
+					unit.Files[at], "fridge.example.com", "stand.example.com", 1,
+				)
+				MustSucceed(apply(ctx, unit, session.UnitOptions{
+					Retrievable: func(id resource.ID) bool {
+						return id != password.ResourceID()
+					},
+				}))
+				Expect(export(ctx, proj)[at]).To(SatisfyAll(
+					ContainSubstring("stand.example.com"),
+					ContainSubstring("API password"),
+				))
+			},
+		)
 
 		It("Should refuse a device that names a secret whose file is gone", func(
 			ctx SpecContext,
