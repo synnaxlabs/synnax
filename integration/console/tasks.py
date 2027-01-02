@@ -138,7 +138,7 @@ class TaskClient(ResourceClient):
         item = self.get_item(name)
         item.wait_for(state="visible", timeout=5000)
         item.click()
-        self.ctx_menu.action(item, "Copy link")
+        self.ctx_menu.sub_action(item, "Copy", "Link")
         return self.layout.read_clipboard()
 
     def start(self, name: str) -> None:

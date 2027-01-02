@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,17 +15,16 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
+import { Copy } from "@/feature/task/Copy";
 import { DataSaving } from "@/feature/task/dataSaving";
 import { useCommand } from "@/feature/task/useCommand";
 import { useDelete } from "@/feature/task/useDelete";
 import { Arc } from "@/platform/arc";
 import { ContextMenu as Base } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
 import { Framer } from "@/platform/framer";
 import { Handle } from "@/platform/handle";
-import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
 
@@ -109,7 +108,6 @@ const TaskMenu = ({
   const handleDelete = useDelete();
   const setDataSaving = DataSaving.useSet();
   const openResource = Panel.useOpenResource();
-  const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.useResource();
   // A click on empty space, or tasks that still load, leave nothing to act on.
   if (tasks.length === 0)
@@ -220,11 +218,7 @@ const TaskMenu = ({
           <Export.ContextMenuItem
             onClick={() => handleExport(task.resourceID(single.key))}
           />
-          <Link.CopyContextMenuItem
-            onClick={() =>
-              handleLink({ name: single.name, resourceID: task.resourceID(single.key) })
-            }
-          />
+          <Copy task={single} />
         </>
       )}
       {extraMenuItems}
