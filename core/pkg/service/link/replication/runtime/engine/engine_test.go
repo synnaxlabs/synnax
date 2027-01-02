@@ -212,12 +212,13 @@ var _ = Describe("Engine", func() {
 		fills.Start(0)
 		attempts.Store(0)
 		cfg = engine.Config{
-			Remote:  line,
-			Framer:  from.Framer,
-			Channel: from.Channel,
-			Fills:   fills,
-			Deletes: deletes,
-			Asked:   engine.NewAsked(),
+			Remote:   line,
+			Framer:   from.Framer,
+			Channel:  from.Channel,
+			Fills:    fills,
+			Deletes:  deletes,
+			Asked:    engine.NewAsked(),
+			AskFirst: engine.NewAskFirst(),
 			Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 				attempts.Add(1)
 				held := make(map[channel.Key]engine.Copy, len(keys))
@@ -874,6 +875,84 @@ var _ = Describe("Engine", func() {
 		start(ctx)
 		arrive(ctx, 10, 11, 12)
 		Expect(line.asked).To(BeNumerically(">=", len(keys)))
+	})
+
+	Describe("AskFirst", func() {
+		// lates counts the writers of late samples that opened.
+		var lates atomic.Int64
+		BeforeEach(func() {
+			lates.Store(0)
+			line.onLate = func(channel.Keys) { lates.Add(1) }
+		})
+		asked := func() (asked int) {
+			line.set(func() { asked = line.asked })
+			return asked
+		}
+
+		It("Should send nothing that the other Core holds", func(ctx SpecContext) {
+			store(ctx, svcframer.WriterModePersistOnly, 10, 11)
+			storeThere(ctx, 10, 11)
+			cfg.AskFirst.Add(at(10).Range(at(12)), keys...)
+			start(ctx)
+			Eventually(asked).WithTimeout(10 * time.Second).Should(Equal(len(keys)))
+			arrive(ctx, 10, 11)
+			Expect(lates.Load()).To(BeZero())
+		})
+
+		It("Should send what the other Core lacks", func(ctx SpecContext) {
+			storeThere(ctx, 10)
+			store(ctx, svcframer.WriterModePersistOnly, 10)
+			store(ctx, svcframer.WriterModePersistOnly, 12)
+			cfg.AskFirst.Add(at(10).Range(at(13)), keys...)
+			start(ctx)
+			arrive(ctx, 10, 12)
+			Expect(asked()).To(BeNumerically(">=", len(keys)))
+			Expect(lates.Load()).To(BeNumerically(">", 0))
+		})
+
+		It("Should ask only once for the time of a sample", func(ctx SpecContext) {
+			storeThere(ctx, 10)
+			store(ctx, svcframer.WriterModePersistOnly, 10)
+			cfg.AskFirst.Add(at(10).Range(at(11)), keys...)
+			start(ctx)
+			Eventually(asked).WithTimeout(10 * time.Second).Should(Equal(len(keys)))
+			arrive(ctx, 10)
+			Expect(from.Framer.DeleteTimeRange(ctx, keys, at(10).Range(at(11)))).
+				To(Succeed())
+			arrive(ctx)
+			before := asked()
+			store(ctx, svcframer.WriterModePersistOnly, 10)
+			arrive(ctx, 10)
+			Expect(asked()).To(Equal(before))
+		})
+
+		It("Should keep the time of samples that come after a question", func(
+			ctx SpecContext,
+		) {
+			storeThere(ctx, 10)
+			storeThere(ctx, 12)
+			store(ctx, svcframer.WriterModePersistOnly, 10)
+			cfg.AskFirst.Add(at(10).Range(at(13)), keys...)
+			start(ctx)
+			Eventually(asked).WithTimeout(10 * time.Second).Should(Equal(len(keys)))
+			store(ctx, svcframer.WriterModePersistOnly, 12)
+			Eventually(asked).WithTimeout(10 * time.Second).Should(Equal(2 * len(keys)))
+			arrive(ctx, 10, 12)
+			Expect(lates.Load()).To(BeZero())
+		})
+
+		It("Should ask for too much once it holds many times of a channel", func(
+			ctx SpecContext,
+		) {
+			for n := range int64(17) {
+				cfg.AskFirst.Add(at(100+10*n).Range(at(101+10*n)), keys...)
+			}
+			// No time holds this sample, which lies between two of them.
+			store(ctx, svcframer.WriterModePersistOnly, 105)
+			start(ctx)
+			arrive(ctx, 105)
+			Expect(asked()).To(Equal(len(keys)))
+		})
 	})
 
 	It("Should go on when samples land there after an answer", func(ctx SpecContext) {

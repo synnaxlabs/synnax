@@ -10,6 +10,7 @@
 package runtime_test
 
 import (
+	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/x/telem"
 )
+
+// sendsNothing expects that s sent no samples over the link with key in the last
+// seconds, once s owes none up to second last to any Core.
+func sendsNothing(
+	ctx context.Context,
+	s *sender,
+	key link.Key,
+	last telem.TimeStamp,
+) {
+	GinkgoHelper()
+	Eventually(s.runtime.Owed).WithArguments(ctx).WithTimeout(20 * time.Second).
+		Should(HaveEach(HaveField(
+			"TimeRange.Start", BeNumerically(">", last*telem.SecondTS),
+		)))
+	Consistently(s.Link.Traffic).WithTimeout(2 * time.Second).Should(ContainElement(
+		And(HaveField("Link", key), HaveField("Sent", BeZero())),
+	))
+}
 
 var _ = Describe("Traffic", func() {
 	It("Should count the bytes of the copies in the direction that they go", func(
@@ -44,6 +63,38 @@ var _ = Describe("Traffic", func() {
 		rebuilt.readBack(ctx, to, new(telem.TimeStamp(0).Range(2000*telem.SecondTS)))
 		rebuilt.regain(ctx, keys, seconds...)
 		expect(rebuilt, to, HaveField("Received", rate))
+		sendsNothing(ctx, rebuilt, to, 1000)
+	})
+
+	It("Should send what comes back only to the Cores that lack it", func(
+		ctx SpecContext,
+	) {
+		here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
+		third := testutil.Serve(ctx, "Archive")
+		seconds := lo.RangeFrom(int64(1), 1000)
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, seconds...)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, seconds...)
+
+		rebuilt := here.rebuild(ctx, here.Backup(ctx), to)
+		archive := rebuilt.linkTo(ctx, third, "Archive")
+		rebuilt.apply(ctx, wholeCore(archive))
+		rebuilt.readBack(ctx, to, new(telem.TimeStamp(0).Range(2000*telem.SecondTS)))
+		rebuilt.regain(ctx, keys, seconds...)
+		// Each sample is 8 bytes, and so is its time. A rate covers 10 seconds.
+		all := BeNumerically(">=", 1600)
+		Eventually(rebuilt.Link.Traffic).WithTimeout(10 * time.Second).Should(ConsistOf(
+			And(HaveField("Link", to), HaveField("Received", all)),
+			And(
+				HaveField("Link", archive),
+				HaveField("Sent", all),
+				HaveField("Received", BeZero()),
+			),
+		))
+		rebuilt.arrive(ctx, third, keys, seconds...)
+		sendsNothing(ctx, rebuilt, to, 1000)
 	})
 
 	It("Should count what a copy of averages gets, not what this Core stores", func(

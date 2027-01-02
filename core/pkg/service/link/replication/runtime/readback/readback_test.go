@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -193,10 +193,11 @@ var _ = Describe("Run", func() {
 				}
 				return nil
 			},
-			Deletes:   []*engine.Deletes{deletes},
-			Name:      "Samples from Lab",
-			TimeRange: telem.TimeStamp(0).Range(100 * telem.SecondTS),
-			OnState:   func(readback.State) {},
+			BeforeStore: func(telem.TimeRange, channel.Keys) {},
+			Deletes:     []*engine.Deletes{deletes},
+			Name:        "Samples from Lab",
+			TimeRange:   telem.TimeStamp(0).Range(100 * telem.SecondTS),
+			OnState:     func(readback.State) {},
 		}
 	})
 
@@ -208,6 +209,35 @@ var _ = Describe("Run", func() {
 			Expect(here.Stored(ctx, key)).To(HaveExactElements(
 				int64(1), int64(2), int64(3), int64(60), int64(61),
 			))
+		}
+	})
+
+	It("Should tell the times of samples before it stores them", func(ctx SpecContext) {
+		store(ctx, other, copies, 1, 1, 2)
+		store(ctx, other, copies, 60, 60)
+		told := make(map[channel.Key][]telem.TimeRange)
+		holds := func(key channel.Key, at telem.TimeStamp) bool {
+			return slices.ContainsFunc(told[key], func(tr telem.TimeRange) bool {
+				return tr.ContainsStamp(at)
+			})
+		}
+		cfg.BeforeStore = func(tr telem.TimeRange, channels channel.Keys) {
+			for _, key := range channels {
+				for _, second := range here.Stored(ctx, key) {
+					at := telem.TimeStamp(second) * telem.SecondTS
+					Expect(tr.ContainsStamp(at)).To(BeFalse())
+				}
+				told[key] = append(told[key], tr)
+			}
+		}
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		for _, key := range keys {
+			seconds := here.Stored(ctx, key)
+			Expect(seconds).To(HaveExactElements(int64(1), int64(2), int64(60)))
+			for _, second := range seconds {
+				at := telem.TimeStamp(second) * telem.SecondTS
+				Expect(holds(key, at)).To(BeTrue())
+			}
 		}
 	})
 
@@ -660,6 +690,8 @@ var _ = Describe("Run", func() {
 			func(c *readback.Config) { c.Copies = nil }, "copies"),
 		Entry("the function that takes units",
 			func(c *readback.Config) { c.TakeUnits = nil }, "take_units"),
+		Entry("the function that gets the times to store",
+			func(c *readback.Config) { c.BeforeStore = nil }, "before_store"),
 		Entry("the deletes",
 			func(c *readback.Config) { c.Deletes = nil }, "deletes"),
 		Entry("the commit interval",

@@ -177,7 +177,9 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 // say what it holds.
 func (s *lateSender) unknown(free [][]telem.TimeRange, part telem.TimeRange) []*span {
 	return lo.Filter(s.spans, func(sp *span, i int) bool {
-		return !sp.asked && s.replaces(sp.Channel) && len(within(free[i], part)) > 0
+		sends := within(free[i], part)
+		return !sp.asked && len(sends) > 0 &&
+			(s.replaces(sp.Channel) || s.cfg.AskFirst.overlaps(sp.Channel, sends))
 	})
 }
 
@@ -351,6 +353,7 @@ func (s *lateSender) ask(ctx context.Context, spans []*span) (bool, error) {
 		held := answers[i]
 		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
 		sp.asked, sp.held = true, held
+		s.cfg.AskFirst.drop(sp.Channel, sp.ranges)
 		if !s.replaces(sp.Channel) {
 			sp.ranges = without(sp.ranges, held)
 		}

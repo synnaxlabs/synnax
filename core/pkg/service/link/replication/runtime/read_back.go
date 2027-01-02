@@ -184,6 +184,11 @@ func (w *worker) tryReadBack(
 		) error {
 			return w.takeUnits(ctx, held, keys)
 		},
+		// The other Core holds what comes back from it. Only this link knows that: the
+		// samples can be new to the Core of another link.
+		BeforeStore: func(tr telem.TimeRange, keys channel.Keys) {
+			to.progress.askFirst.Add(tr, keys...)
+		},
 		Deletes:   to.progress.backDeletes(to.destination),
 		Name:      engineName,
 		TimeRange: ask.TimeRange,

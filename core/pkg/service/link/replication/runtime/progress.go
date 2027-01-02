@@ -297,6 +297,9 @@ type progress struct {
 	// asked holds the channels to copy again because a person asked, until the other
 	// Core is owed nothing old of them.
 	asked *engine.Asked
+	// askFirst holds the times that came back from the other Core, which a restart may
+	// forget.
+	askFirst *engine.AskFirst
 	// coverage puts what leaves this Core in deletes.
 	coverage *cover.Coverage
 	// sinceAsk holds the deletes here of every channel since a person asked for the
@@ -348,6 +351,7 @@ func newProgress(
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
 		asked:     engine.NewAsked(),
+		askFirst:  engine.NewAskFirst(),
 		coverage:  cover.New(deletes, commits),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
