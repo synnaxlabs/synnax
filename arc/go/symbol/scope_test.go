@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -859,6 +859,32 @@ var _ = Describe("Scope", func() {
 						MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
 					).To(Equal("ch"))
 				},
+			)
+
+			DescribeTable("Should hint what to write in place of a call",
+				func(ctx SpecContext, name, hint string) {
+					root := symbol.NewRoot(nil, []*symbol.Symbol{
+						{
+							Name:     "gt",
+							Kind:     symbol.KindFunction,
+							Internal: true,
+							Instead:  "use the > operator",
+						},
+						{Name: "math", Kind: symbol.KindModule},
+					})
+					fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+						Name: "f", Kind: symbol.KindFunction,
+					}))
+					_, err := fn.ResolveCallee(ctx, name, "")
+					Expect(
+						MustBeOK(
+							errors.AsType[*symbol.UndefinedSymbolError](err),
+						).GetHint(),
+					).To(Equal(hint))
+				},
+				Entry("a function that only the compiler calls",
+					"gt", "use the > operator"),
+				Entry("a name that no function has", "zzzzzz", ""),
 			)
 
 			It(

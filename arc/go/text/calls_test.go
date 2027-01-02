@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -174,6 +174,12 @@ var _ = Describe("Stored calls", func() {
 					strings.ReplaceAll(newestF64, "time.of", "time_1.of"),
 				Newest: []string{"x"},
 			}),
+		Entry("two reads of one channel",
+			"z -> on(channel=x) -> y\nu -> on(channel=x) -> y\n", text.StoredCalls{
+				Raw: "import time\n\nz -> newest_f64(c=x) -> y\n" +
+					"u -> newest_f64(c=x) -> y" + newestF64,
+				Newest: []string{"x"},
+			}),
 		Entry("a read of a channel that a sequence takes",
 			"sequence run(c chan f64) {\n\tstage {\n\t\tz -> on(channel=c) -> y\n"+
 				"\t}\n}\nu => run(c=x)\n", text.StoredCalls{
@@ -212,6 +218,17 @@ var _ = Describe("Stored calls", func() {
 		Entry("after a node in a table entry",
 			twoWay+"x -> split() -> {high: split() -> write(channel=y) -> u}\n"),
 	)
+
+	It("Should keep a second write in the middle of one flow", func(ctx SpecContext) {
+		Expect(replace(
+			ctx, "x -> write(channel=y) -> write(channel=u) -> u\n", false,
+		)).To(Equal(text.StoredCalls{
+			Raw: "x -> pass_f64() -> {value: y, " +
+				"value: one_f64() -> write(channel=u) -> u}" + forwardF64 + oneF64,
+			Counts:  []string{"y"},
+			Unsplit: []string{"u"},
+		}))
+	})
 
 	It("Should write a comparison before a channel that does not exist", func(
 		ctx SpecContext,
