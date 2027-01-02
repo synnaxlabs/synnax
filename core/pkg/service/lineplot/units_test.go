@@ -161,7 +161,7 @@ var _ = Describe("Units", func() {
 		Expect(stored(ctx, plot.Key)).To(Equal(plot))
 	})
 
-	Describe("KeepUnits", func() {
+	Describe("ChangeUnits for a move", func() {
 		keep := func(ctx context.Context, key channel.Key) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -202,6 +202,9 @@ var _ = Describe("Units", func() {
 			Entry("but not in place of its own", func(p *lineplot.LinePlot) {
 				p.Axes.Y1.Units = "kPa"
 			}, "kPa"),
+			Entry("in place of a text that names no unit", func(p *lineplot.LinePlot) {
+				p.Axes.Y1.Units = "gauge"
+			}, "psi"),
 		)
 
 		It("Should give an axis the unit of its first channel with one", func(
