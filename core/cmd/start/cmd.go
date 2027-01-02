@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -241,9 +241,9 @@ func readLicenseKey() (string, error) {
 }
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
-// the defaults. This is used by the Windows service to start the Core with the config
-// loaded from a YAML file. serviceConfigPath is the config file of the Core service,
-// or an empty string for none.
+// the defaults. The start command and the service of the Core use it.
+// serviceConfigPath is the config file of the Core service, or an empty string for
+// none.
 func GetCoreConfigFromViper(
 	ins alamos.Instrumentation,
 	serviceConfigPath string,

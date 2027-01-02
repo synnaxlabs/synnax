@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,8 +41,9 @@ const (
 // padded so that names sort by time, and the version of the data.
 var backupFile = regexp.MustCompile(`^((\d{10})-(.+))\.tar$`)
 
-// Backup is a copy of the metadata in a data directory: the key-value store and the
-// metadata of each Cesium channel. It holds no telemetry.
+// Backup is a copy of the metadata in a data directory: the key-value store, and the
+// metadata of each Cesium channel when the database is not on the pointer log or the
+// update converts it. It holds no telemetry.
 type Backup struct {
 	// Name names the backup. Its archive in the backups directory is Name with a .tar
 	// extension.
