@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,15 +110,49 @@ std::unique_ptr<Resources> create_resources(
         rack
     );
 }
+
+/// @returns a scanned chassis on rack and a module linked to it.
+std::pair<Device, Device> linked(const synnax::rack::Key rack) {
+    auto chassis = scanned(rack, false);
+    chassis.is_chassis = true;
+    chassis.provides_link_name = "link";
+    auto module = scanned(rack, false);
+    module.connects_to_link_name = "link";
+    return {chassis, module};
 }
+}
+
+class ResourcesTest : public ::testing::Test {
+protected:
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    synnax::rack::Rack rack{.name = "ni_resources_rack"};
+
+    void SetUp() override { ASSERT_NIL(this->client->racks.create(this->rack)); }
+
+    /// @returns the stored chassis of serial.
+    [[nodiscard]] synnax::ni::chassis::Chassis
+    stored_chassis(const std::string &serial) const {
+        return ASSERT_NIL_P(this->client->ni.chassis.retrieve(
+            synnax::ni::chassis::Where{.serial = serial},
+            x::filter::one
+        ));
+    }
+
+    /// @returns the stored device of serial.
+    [[nodiscard]] synnax::ni::device::Device
+    stored_device(const std::string &serial) const {
+        return ASSERT_NIL_P(this->client->ni.devices.retrieve(
+            synnax::ni::device::Where{.serial = serial},
+            x::filter::one
+        ));
+    }
+};
 
 /// @brief it should split chassis from devices and put each module under its chassis.
 TEST(FoundDevices, PutsModulesUnderTheirChassis) {
-    auto chassis = scanned(1, false);
-    chassis.is_chassis = true;
-    chassis.provides_link_name = "link";
-    auto module = scanned(1, false);
-    module.connects_to_link_name = "link";
+    const auto [chassis, module] = linked(1);
     const auto standalone = scanned(1, true);
     const std::vector scan{chassis, module, standalone};
     const auto chassis_key = x::uuid::create();
@@ -142,75 +176,43 @@ TEST(FoundDevices, PutsModulesUnderTheirChassis) {
 }
 
 /// @brief it should store a scanned chassis and its module under it.
-TEST(Resources, StoresChassisAndModule) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
-    auto chassis = scanned(rack.key, false);
-    chassis.is_chassis = true;
-    chassis.provides_link_name = "link";
-    auto module = scanned(rack.key, false);
-    module.connects_to_link_name = "link";
+TEST_F(ResourcesTest, StoresChassisAndModule) {
+    auto [chassis, module] = linked(rack.key);
     module.hardware = synnax::ni::device::Hardware{.terminals = {"PFI0"}};
     const auto resources = create_resources(client, rack.key);
     ASSERT_NIL(resources->sync({chassis, module}));
-    const auto stored_chassis = ASSERT_NIL_P(client->ni.chassis.retrieve(
-        synnax::ni::chassis::Where{.serial = chassis.key},
-        x::filter::one
-    ));
-    const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
-        synnax::ni::device::Where{.serial = module.key},
-        x::filter::one
-    ));
+    const auto stored_chassis = this->stored_chassis(chassis.key);
+    const auto stored_module = this->stored_device(module.key);
     ASSERT_EQ(stored_module.chassis, stored_chassis.key);
     ASSERT_EQ(resources->stored_hardware(module).value().terminals.at(0), "PFI0");
 }
 
 /// @brief it should store the new alias of a device renamed in NI MAX on the next sync.
-TEST(Resources, StoresRenamedAlias) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
+TEST_F(ResourcesTest, StoresRenamedAlias) {
     auto dev = scanned(rack.key, false);
     const auto resources = create_resources(client, rack.key);
     ASSERT_NIL(resources->sync({dev}));
     dev.alias = "Renamed" + dev.resource_name.substr(0, 4);
     ASSERT_NIL(resources->sync({dev}));
-    const auto stored = ASSERT_NIL_P(client->ni.devices.retrieve(
-        synnax::ni::device::Where{.serial = dev.key},
-        x::filter::one
-    ));
+    const auto stored = this->stored_device(dev.key);
     ASSERT_EQ(stored.alias, dev.alias);
 }
 
 /// @brief it should store the alias of a chassis, and its new alias after a rename in
 /// NI MAX.
-TEST(Resources, StoresChassisAlias) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
+TEST_F(ResourcesTest, StoresChassisAlias) {
     auto chassis = scanned(rack.key, false);
     chassis.is_chassis = true;
     const auto resources = create_resources(client, rack.key);
-    const auto stored_alias = [&] {
-        return ASSERT_NIL_P(client->ni.chassis.retrieve(
-                                synnax::ni::chassis::Where{.serial = chassis.key},
-                                x::filter::one
-                            ))
-            .alias;
-    };
     ASSERT_NIL(resources->sync({chassis}));
-    ASSERT_EQ(stored_alias(), chassis.alias);
+    ASSERT_EQ(this->stored_chassis(chassis.key).alias, chassis.alias);
     chassis.alias = "Renamed" + chassis.resource_name.substr(0, 4);
     ASSERT_NIL(resources->sync({chassis}));
-    ASSERT_EQ(stored_alias(), chassis.alias);
+    ASSERT_EQ(this->stored_chassis(chassis.key).alias, chassis.alias);
 }
 
 /// @brief it should track a device that a set signal carries.
-TEST(Resources, TracksSetSignal) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
+TEST_F(ResourcesTest, TracksSetSignal) {
     const auto dev = scanned(rack.key, true);
     const auto resources = create_resources(client, rack.key);
     ASSERT_NIL(resources->sync({dev}));
@@ -226,9 +228,8 @@ TEST(Resources, TracksSetSignal) {
 }
 
 /// @brief it should refuse a channel that is not an NI signal.
-TEST(Resources, RefusesUnknownSignal) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto resources = create_resources(client, 1);
+TEST_F(ResourcesTest, RefusesUnknownSignal) {
+    const auto resources = create_resources(client, rack.key);
     synnax::channel::Channel ch;
     ch.name = "sy_device_set";
     ASSERT_THROW(
@@ -238,15 +239,8 @@ TEST(Resources, RefusesUnknownSignal) {
 }
 
 /// @brief it should keep the chassis of stored modules when the chassis sync fails.
-TEST(Resources, KeepsModuleChassisWhenChassisSyncFails) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
-    auto chassis = scanned(rack.key, false);
-    chassis.is_chassis = true;
-    chassis.provides_link_name = "link";
-    auto module = scanned(rack.key, false);
-    module.connects_to_link_name = "link";
+TEST_F(ResourcesTest, KeepsModuleChassisWhenChassisSyncFails) {
+    auto [chassis, module] = linked(rack.key);
     ASSERT_NIL(create_resources(client, rack.key)->sync({chassis, module}));
     auto failing = std::make_unique<TestChassisStore>(client);
     failing->fail = true;
@@ -259,22 +253,13 @@ TEST(Resources, KeepsModuleChassisWhenChassisSyncFails) {
         restarted.sync({chassis, module}),
         x::errors::Error("unreachable", "")
     );
-    const auto stored_chassis = ASSERT_NIL_P(client->ni.chassis.retrieve(
-        synnax::ni::chassis::Where{.serial = chassis.key},
-        x::filter::one
-    ));
-    const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
-        synnax::ni::device::Where{.serial = module.key},
-        x::filter::one
-    ));
+    const auto stored_chassis = this->stored_chassis(chassis.key);
+    const auto stored_module = this->stored_device(module.key);
     ASSERT_EQ(stored_module.chassis, stored_chassis.key);
 }
 
 /// @brief it should stop tracking a device that a delete signal names.
-TEST(Resources, DropsDeletedDevice) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
+TEST_F(ResourcesTest, DropsDeletedDevice) {
     auto dev = scanned(rack.key, true);
     dev.hardware = synnax::ni::device::Hardware{.terminals = {"PFI0"}};
     const auto resources = create_resources(client, rack.key);
@@ -291,9 +276,8 @@ TEST(Resources, DropsDeletedDevice) {
 }
 
 /// @brief it should skip a set signal sample that does not parse.
-TEST(Resources, SkipsUnparsableSetSignal) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto resources = create_resources(client, 1);
+TEST_F(ResourcesTest, SkipsUnparsableSetSignal) {
+    const auto resources = create_resources(client, rack.key);
     for (const auto &name:
          {synnax::ni::device::SET_CHANNEL, synnax::ni::chassis::SET_CHANNEL}) {
         synnax::channel::Channel ch;
@@ -303,40 +287,24 @@ TEST(Resources, SkipsUnparsableSetSignal) {
 }
 
 /// @brief it should keep the chassis of a module when another rack holds the chassis.
-TEST(Resources, KeepsModuleChassisWhileAnotherRackHoldsIt) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
+TEST_F(ResourcesTest, KeepsModuleChassisWhileAnotherRackHoldsIt) {
     synnax::rack::Rack other{.name = "ni_resources_other_rack"};
     ASSERT_NIL(client->racks.create(other));
-    auto chassis = scanned(rack.key, false);
-    chassis.is_chassis = true;
-    chassis.provides_link_name = "link";
-    auto module = scanned(rack.key, false);
-    module.connects_to_link_name = "link";
+    auto [chassis, module] = linked(rack.key);
     const auto resources = create_resources(client, rack.key);
     ASSERT_NIL(resources->sync({chassis, module}));
-    const auto stored_chassis = ASSERT_NIL_P(client->ni.chassis.retrieve(
-        synnax::ni::chassis::Where{.serial = chassis.key},
-        x::filter::one
-    ));
+    const auto stored_chassis = this->stored_chassis(chassis.key);
     ASSERT_NIL(client->ni.chassis.dispatch(
         stored_chassis.key,
         {synnax::ni::chassis::set({.path = {"rack"}, .value = other.key})}
     ));
     ASSERT_NIL(resources->sync({chassis, module}));
-    const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
-        synnax::ni::device::Where{.serial = module.key},
-        x::filter::one
-    ));
+    const auto stored_module = this->stored_device(module.key);
     ASSERT_EQ(stored_module.chassis, stored_chassis.key);
 }
 
 /// @brief it should name both a chassis and a device that the Core refused.
-TEST(Resources, NamesARefusedChassisAndDevice) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
+TEST_F(ResourcesTest, NamesARefusedChassisAndDevice) {
     auto chassis = scanned(rack.key, false);
     chassis.is_chassis = true;
     const auto dev = scanned(rack.key, false);
@@ -352,15 +320,8 @@ TEST(Resources, NamesARefusedChassisAndDevice) {
 }
 
 /// @brief it should store the modules of a chassis that the Core refused.
-TEST(Resources, StoresModulesOfRefusedChassis) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::rack::Rack rack{.name = "ni_resources_rack"};
-    ASSERT_NIL(client->racks.create(rack));
-    auto chassis = scanned(rack.key, false);
-    chassis.is_chassis = true;
-    chassis.provides_link_name = "link";
-    auto module = scanned(rack.key, false);
-    module.connects_to_link_name = "link";
+TEST_F(ResourcesTest, StoresModulesOfRefusedChassis) {
+    auto [chassis, module] = linked(rack.key);
     auto refusing = std::make_unique<TestChassisStore>(client);
     refusing->refuse = true;
     Resources resources(
@@ -369,10 +330,7 @@ TEST(Resources, StoresModulesOfRefusedChassis) {
         rack.key
     );
     ASSERT_OCCURRED_AS(resources.sync({chassis, module}), common::REFUSED_ERROR);
-    const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
-        synnax::ni::device::Where{.serial = module.key},
-        x::filter::one
-    ));
+    const auto stored_module = this->stored_device(module.key);
     ASSERT_FALSE(stored_module.chassis.has_value());
 }
 }
