@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 type streamServer struct {
@@ -100,6 +101,39 @@ func startPair() (
 	return server, client, addr
 }
 
+type serverStream = freighter.ServerStream[testutil.Request, testutil.Response]
+
+// heldStream is a discardStream whose Send and Recv close entered, then block until
+// release closes. It takes one call.
+type heldStream struct {
+	discardStream
+	entered, release chan struct{}
+}
+
+func (s heldStream) Send(*v1.Response) error {
+	close(s.entered)
+	<-s.release
+	return nil
+}
+
+func (s heldStream) Recv() (*v1.Request, error) {
+	close(s.entered)
+	<-s.release
+	return nil, io.EOF
+}
+
+// headerlessStream is a discardStream that calls leave and fails when the server sends
+// its header.
+type headerlessStream struct {
+	discardStream
+	leave func()
+}
+
+func (s headerlessStream) SendHeader(metadata.MD) error {
+	s.leave()
+	return io.ErrClosedPipe
+}
+
 var _ = Describe("Stream", Ordered, Serial, func() {
 	var (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
@@ -134,12 +168,12 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			server, client, addr := startPair()
 			errs := make(chan error, 2)
 			server.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				errs <- err
-				_, err = stream.Receive()
+				_, err = stream.Receive(ctx)
 				errs <- err
 				return nil
 			})
@@ -147,7 +181,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			Expect(stream.CloseSend()).To(Succeed())
 			Eventually(errs).Should(Receive(MatchError(io.EOF)))
 			Eventually(errs).Should(Receive(MatchError(io.EOF)))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 		},
 	)
 
@@ -161,11 +195,11 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			handlerEntered := make(chan struct{})
 			received := make(chan error, 1)
 			server.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				close(handlerEntered)
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				received <- err
 				return err
 			})
@@ -173,7 +207,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			Eventually(handlerEntered).Should(BeClosed())
 			close(endSession)
 			Eventually(received).Should(Receive(MatchError(errEnded)))
-			Expect(stream.Receive()).Error().
+			Expect(stream.Receive(ctx)).Error().
 				To(MatchError(ContainSubstring("session ended")))
 		},
 	)
@@ -207,11 +241,11 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				payload  = strings.Repeat("x", 256*1024)
 			)
 			server.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				for {
-					if err := stream.Send(
+					if err := stream.Send(ctx,
 						testutil.Response{Message: payload},
 					); err != nil {
 						sendErr <- err
@@ -232,6 +266,136 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			Expect(stream.CloseSend()).To(Succeed())
 		},
 	)
+
+	It("Should keep the stream open when the context of a Receive ends", func(
+		ctx SpecContext,
+	) {
+		server, client, addr := startPair()
+		errGaveUp := errors.New("gave up")
+		gaveUp := make(chan error, 1)
+		server.BindHandler(func(
+			ctx context.Context,
+			stream freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			callCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errGaveUp)
+			_, err := stream.Receive(callCtx)
+			gaveUp <- err
+			req, err := stream.Receive(ctx)
+			if err != nil {
+				return err
+			}
+			return stream.Send(ctx, testutil.Response(req))
+		})
+		stream := MustSucceed(client.Stream(ctx, addr))
+		Eventually(gaveUp).Should(Receive(MatchError(errGaveUp)))
+		Expect(stream.Send(ctx, testutil.Request{ID: 3})).To(Succeed())
+		Expect(stream.Receive(ctx)).To(Equal(testutil.Response{ID: 3}))
+	})
+
+	It("Should fail every Send after one whose context ended in flight", func(
+		ctx SpecContext,
+	) {
+		server, client, addr := startPair()
+		var (
+			errGaveUp = errors.New("gave up")
+			sendErrs  = make(chan error, 2)
+			payload   = strings.Repeat("x", 256*1024)
+		)
+		server.BindHandler(func(
+			ctx context.Context,
+			stream freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			send := func() error {
+				callCtx, cancel := context.WithTimeoutCause(
+					ctx,
+					100*time.Millisecond,
+					errGaveUp,
+				)
+				defer cancel()
+				return stream.Send(callCtx, testutil.Response{Message: payload})
+			}
+			// The client never reads, so flow control blocks a Send in the end.
+			err := send()
+			for err == nil {
+				err = send()
+			}
+			sendErrs <- err
+			sendErrs <- stream.Send(ctx, testutil.Response{ID: 1})
+			return nil
+		})
+		MustSucceed(client.Stream(ctx, addr))
+		Eventually(sendErrs).Should(Receive(MatchError(errGaveUp)))
+		Eventually(sendErrs).Should(Receive(MatchError(errGaveUp)))
+	})
+
+	It("Should return context.Canceled after the handler returns", func(
+		ctx SpecContext,
+	) {
+		server, client, addr := startPair()
+		kept := make(
+			chan freighter.ServerStream[testutil.Request, testutil.Response],
+			1,
+		)
+		server.BindHandler(func(
+			_ context.Context,
+			stream freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			kept <- stream
+			return nil
+		})
+		stream := MustSucceed(client.Stream(ctx, addr))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
+		var ended freighter.ServerStream[testutil.Request, testutil.Response]
+		Expect(kept).To(Receive(&ended))
+		Expect(ended.Receive(ctx)).Error().To(MatchError(context.Canceled))
+		Expect(ended.Send(ctx, testutil.Response{})).To(MatchError(context.Canceled))
+	})
+
+	DescribeTable("Should end a call in flight when the handler returns",
+		func(ctx SpecContext, call func(context.Context, serverStream) error) {
+			held := heldStream{
+				ctx:     ctx,
+				entered: make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			DeferCleanup(func() { close(held.release) })
+			callErr := make(chan error, 1)
+			server := newStreamServer()
+			server.BindHandler(func(_ context.Context, stream serverStream) error {
+				go func() { callErr <- call(ctx, stream) }()
+				<-held.entered
+				return nil
+			})
+			Expect(server.Handler(ctx, held)).To(Succeed())
+			Eventually(callErr).Should(Receive(MatchError(context.Canceled)))
+		},
+		Entry("Send", func(ctx context.Context, stream serverStream) error {
+			return stream.Send(ctx, testutil.Response{ID: 1})
+		}),
+		Entry("Receive", func(ctx context.Context, stream serverStream) error {
+			_, err := stream.Receive(ctx)
+			return err
+		}),
+	)
+
+	It("Should run the handler when the client leaves before the header", func(
+		ctx SpecContext,
+	) {
+		errLeft := errors.New("client left")
+		leftCtx, cancel := context.WithCancelCause(ctx)
+		server := newStreamServer()
+		var receiveErr error
+		server.BindHandler(func(ctx context.Context, stream serverStream) error {
+			_, receiveErr = stream.Receive(ctx)
+			return nil
+		})
+		Expect(server.Handler(
+			leftCtx,
+			headerlessStream{leave: func() { cancel(errLeft) }},
+		)).To(Succeed())
+		Expect(receiveErr).To(MatchError(errLeft))
+	})
 
 	It("Should release the stream when a server middleware rejects it", func() {
 		server, client, addr := startPair()
@@ -267,7 +431,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		timeoutCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		defer cancel()
 		stream := MustSucceed(client.Stream(timeoutCtx, addr))
-		Expect(stream.Receive()).Error().To(MatchError(context.DeadlineExceeded))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(context.DeadlineExceeded))
 	})
 
 	It("Should return context.Canceled when cancelled before opening", func(

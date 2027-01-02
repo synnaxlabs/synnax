@@ -121,7 +121,7 @@ func receiveUnderContext[M freighter.Payload](
 	results := make(chan received[M])
 	go func() {
 		for {
-			msg, err := r.Receive()
+			msg, err := r.Receive(ctx)
 			select {
 			case results <- received[M]{msg: msg, err: err}:
 			case <-ctx.Done():

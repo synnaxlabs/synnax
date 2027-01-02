@@ -105,10 +105,10 @@ var _ = Describe("Calculation batch", func() {
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 			})
-			Expect(client.Send(apiframer.StreamerRequest{
+			Expect(client.Send(ctx, apiframer.StreamerRequest{
 				Keys: channel.Keys{actions.Key()},
 			})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+			Expect(MustSucceed(client.Receive(ctx)).Frame.Empty()).To(BeTrue())
 			setExpression := func(format, name string) calculation.Action {
 				return calculation.NewSetExpressionAction(
 					calculation.SetExpressionPayload{
@@ -136,7 +136,7 @@ var _ = Describe("Calculation batch", func() {
 			for !slices.ContainsFunc(received, func(s string) bool {
 				return strings.Contains(s, marker)
 			}) {
-				res := MustSucceed(client.Receive())
+				res := MustSucceed(client.Receive(ctx))
 				for _, series := range res.Frame.Get(actions.Key()).Series {
 					for sample := range series.Samples() {
 						received = append(received, string(sample))

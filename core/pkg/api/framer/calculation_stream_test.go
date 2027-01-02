@@ -55,7 +55,7 @@ var _ = Describe("Calculation change stream", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
-		for !slices.ContainsFunc(receiveSamples(fence, ch), func(s []byte) bool {
+		for !slices.ContainsFunc(receiveSamples(ctx, fence, ch), func(s []byte) bool {
 			return bytes.Contains(s, []byte(l.Key.String()))
 		}) {
 		}
@@ -123,7 +123,7 @@ var _ = Describe("Calculation change stream", func() {
 	}
 	// count counts the samples of ch that the stream receives from now on, and records
 	// a missed marker.
-	count := func(ch channel.Channel) *tally {
+	count := func(ctx SpecContext, ch channel.Channel) *tally {
 		var t tally
 		// Nothing joins the goroutine, and a later spec replaces client, so it reads
 		// only the stream that it was started on.
@@ -131,7 +131,7 @@ var _ = Describe("Calculation change stream", func() {
 		go func() {
 			defer GinkgoRecover()
 			for {
-				res, err := stream.Receive()
+				res, err := stream.Receive(ctx)
 				if err != nil {
 					return
 				}
@@ -180,7 +180,7 @@ var _ = Describe("Calculation change stream", func() {
 				_, err = w.Apply(ctx, c.Key, setExpression(times(visible, 3)))
 				return err
 			})).To(Succeed())
-			received := receiveSamples(client, ch.Key())
+			received := receiveSamples(ctx, client, ch.Key())
 			Expect(received).ToNot(BeEmpty())
 			for _, s := range received {
 				Expect(s).ToNot(ContainSubstring(secret.Name))
@@ -210,11 +210,11 @@ var _ = Describe("Calculation change stream", func() {
 			for i := range edits {
 				edit(ctx, c, times(in, i+3))
 			}
-			Expect(receiveSamples(client, ch.Key())).To(HaveLen(1))
+			Expect(receiveSamples(ctx, client, ch.Key())).To(HaveLen(1))
 			// A change checked ahead keeps the answer of its check after the check
 			// leaves the window.
 			for i := range ahead {
-				received := receiveSamples(client, ch.Key())
+				received := receiveSamples(ctx, client, ch.Key())
 				Expect(received).To(HaveLen(1))
 				Expect(received[0]).To(ContainSubstring(times(in, i+4) + `"`))
 			}
@@ -228,7 +228,7 @@ var _ = Describe("Calculation change stream", func() {
 			next := make(chan [][]byte, 1)
 			go func() {
 				defer GinkgoRecover()
-				next <- receiveSamples(client, ch.Key())
+				next <- receiveSamples(ctx, client, ch.Key())
 			}()
 			select {
 			case received := <-next:
@@ -239,7 +239,7 @@ var _ = Describe("Calculation change stream", func() {
 			case <-ctx.Done():
 				Fail("the stream sent no next frame before the spec timed out")
 			}
-			count(ch)
+			count(ctx, ch)
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(ctx, done).Should(Receive(BeNil()))
 		},
@@ -283,7 +283,7 @@ var _ = Describe("Calculation change stream", func() {
 				return svc.Calculation.NewWriter(tx).
 					Delete(ctx, readable.Key, denied.Key)
 			})).To(Succeed())
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			var keys []uuid.UUID
 			for _, series := range res.Frame.Get(ch.Key()).Series {
 				for sample := range series.Samples() {
@@ -306,7 +306,7 @@ var _ = Describe("Calculation change stream", func() {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
 		}
-		accounted(ctx, count(ch), creates)
+		accounted(ctx, count(ctx, ch), creates)
 	}, SpecTimeout(2*time.Minute))
 
 	DescribeTable(
@@ -321,7 +321,7 @@ var _ = Describe("Calculation change stream", func() {
 			for i := range edits {
 				edit(ctx, c, times(in, i+3))
 			}
-			accounted(ctx, count(ch), edits)
+			accounted(ctx, count(ctx, ch), edits)
 		},
 		Entry("a calculation set", "sy_calculation_set", SpecTimeout(2*time.Minute)),
 		Entry(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,10 +117,10 @@ func benchOpen[RQ, RS freighter.Payload](
 			defer cancel()
 			done <- serve(ctx, server)
 		}()
-		if err := client.Send(req); err != nil {
+		if err := client.Send(streamCtx, req); err != nil {
 			b.Fatal(err)
 		}
-		if _, err := client.Receive(); err != nil {
+		if _, err := client.Receive(streamCtx); err != nil {
 			b.Fatal(errors.Join(err, <-done))
 		}
 		if err := client.CloseSend(); err != nil {

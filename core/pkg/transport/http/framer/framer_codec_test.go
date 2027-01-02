@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -320,11 +320,11 @@ var _ = Describe("FramerCodec", func() {
 			)
 			received := make(chan error, 3)
 			server.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[framer.WriterRequest, framer.WriterResponse],
 			) error {
 				for {
-					if _, err := stream.Receive(); err != nil {
+					if _, err := stream.Receive(ctx); err != nil {
 						received <- err
 						return err
 					}

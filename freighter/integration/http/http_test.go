@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	"github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
@@ -301,26 +302,105 @@ type wsMessage struct {
 	Type    string         `json:"type"`
 }
 
-var _ = Describe("Test error over a stream", func() {
-	It("Should decode the test error a client closes with", func(ctx SpecContext) {
-		app := MustSucceed(ihttp.New())
-		StartRun(app.Run)
-		srv := httptest.NewServer(app)
-		DeferCleanup(srv.Close)
-		conn, _ := MustSucceed2(testutil.Dial(
-			ctx,
-			websocket.DefaultDialer,
-			"ws://"+srv.Listener.Addr().String()+"/stream/echo",
-			http.Header{"Content-Type": {"application/json"}},
-		))
-		DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-		var open wsMessage
-		Expect(conn.ReadJSON(&open)).To(Succeed())
-		Expect(open.Type).To(Equal("open"))
-		pld := errors.Payload{Type: "integration.error", Data: "7,boom"}
-		Expect(conn.WriteJSON(wsMessage{Type: "close", Error: pld})).To(Succeed())
-		var closed wsMessage
-		Expect(conn.ReadJSON(&closed)).To(Succeed())
-		Expect(closed).To(Equal(wsMessage{Type: "close", Error: pld}))
+// dial serves a new integration server and opens the stream at path. It returns the
+// connection after the open message, and the server.
+func dial(ctx SpecContext, path string) (*websocket.Conn, *ihttp.Server) {
+	GinkgoHelper()
+	app := MustSucceed(ihttp.New())
+	StartRun(app.Run)
+	srv := httptest.NewServer(app)
+	DeferCleanup(srv.Close)
+	conn, _ := MustSucceed2(testutil.Dial(
+		ctx,
+		websocket.DefaultDialer,
+		"ws://"+srv.Listener.Addr().String()+path,
+		http.Header{"Content-Type": {"application/json"}},
+	))
+	Expect(read(conn).Type).To(Equal("open"))
+	return conn, app
+}
+
+func read(conn *websocket.Conn) wsMessage {
+	GinkgoHelper()
+	var msg wsMessage
+	Expect(conn.ReadJSON(&msg)).To(Succeed())
+	return msg
+}
+
+var _ = Describe("Streams", func() {
+	var (
+		data = func(text string, id int) wsMessage {
+			return wsMessage{Type: "data", Payload: message{Message: text, ID: id}}
+		}
+		hellos = func(n int) []wsMessage {
+			out := make([]wsMessage, n)
+			for i := range out {
+				out[i] = data("hello", i)
+			}
+			return out
+		}
+		boom       = errors.Payload{Type: "integration.error", Data: "7,boom"}
+		unexpected = errors.Payload{
+			Type: "integration.error",
+			Data: "1,unexpected error",
+		}
+	)
+	DescribeTable("Should answer the messages of a client",
+		func(ctx SpecContext, path string, sent, received []wsMessage) {
+			conn, _ := dial(ctx, path)
+			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
+			for _, msg := range sent {
+				Expect(conn.WriteJSON(msg)).To(Succeed())
+			}
+			for _, msg := range received {
+				Expect(read(conn)).To(Equal(msg))
+			}
+		},
+		Entry("echo",
+			"/stream/echo",
+			[]wsMessage{data("a", 1), data("b", 5)},
+			[]wsMessage{data("a", 2), data("b", 6)},
+		),
+		Entry("echo of a client that closes with a test error",
+			"/stream/echo",
+			[]wsMessage{{Type: "close", Error: boom}},
+			[]wsMessage{{Type: "close", Error: boom}},
+		),
+		Entry("ten messages", "/stream/respondWithTenMessages", nil, hellos(10)),
+		Entry("an answer to the second message",
+			"/stream/eventuallyResponseWithMessage",
+			[]wsMessage{data("a", 1), data("b", 2)},
+			[]wsMessage{data("hello", 1)},
+		),
+		Entry("an answer after the client closes its side",
+			"/stream/sendMessageAfterClientClose",
+			[]wsMessage{{Type: "close"}},
+			[]wsMessage{data("Close Acknowledged", 0)},
+		),
+		Entry("an error after the first message",
+			"/stream/receiveAndExitWithErr",
+			[]wsMessage{data("a", 1)},
+			[]wsMessage{{Type: "close", Error: unexpected}},
+		),
+	)
+
+	It("Should record a slammed client that leaves", func(ctx SpecContext) {
+		conn, app := dial(ctx, "/stream/slamMessages")
+		Expect(conn.WriteJSON(data("leaver", 0))).To(Succeed())
+		Expect(read(conn)).To(Equal(data("hello", 0)))
+		Expect(conn.Close()).To(Succeed())
+		body := MustSucceed(json.Marshal(message{Message: "leaver"}))
+		Eventually(func() message {
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/unary/slamMessagesTimeoutCheck",
+				bytes.NewReader(body),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			var msg message
+			Expect(json.UnmarshalRead(serveOne(app, req).Body, &msg)).To(Succeed())
+			return msg
+		}).WithTimeout(5 * time.Second).Should(HaveField("Message", "timeout"))
 	})
 })

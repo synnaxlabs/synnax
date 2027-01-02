@@ -19,10 +19,9 @@ import (
 // a series of requests and responses between a client and server.
 type StreamClient[RQ, RS Payload] interface {
 	Transport
-	// Stream opens a stream to the target server using the given context. If
-	// the stream cannot be opened (ex. the server cannot be reached), Stream
-	// will return an error. For the semantics of stream operation, see the
-	// ClientStream interface.
+	// Stream opens a stream to the target server using the given context. If the stream
+	// cannot be opened (ex. the server cannot be reached), Stream will return an error.
+	// For the semantics of stream operation, see the ClientStream interface.
 	Stream(ctx context.Context, target address.Address) (ClientStream[RQ, RS], error)
 }
 
@@ -30,14 +29,14 @@ type StreamClient[RQ, RS Payload] interface {
 // a series of requests and responses between a client and server.
 type StreamServer[RQ, RS Payload] interface {
 	Transport
-	// BindHandler is called by the server to handle a request from the client. If
-	// the context is cancelled, the server is expected to discard unprocessed
-	// requests, free resources related to the stream, and return an error to
-	// the caller (ideally this error should wrap a context error in some form).
+	// BindHandler is called by the server to handle a request from the client. If the
+	// context is cancelled, the server is expected to discard unprocessed requests,
+	// free resources related to the stream, and return an error to the caller (ideally
+	// this error should wrap a context error in some form).
 	//
 	// Transient errors (errors that may be fatal to a request, but not to the stream)
-	// should be returned as part of the response itself. This is typically in the
-	// form of an 'Details' struct field in the response type RS.
+	// should be returned as part of the response itself. This is typically in the form
+	// of an 'Details' struct field in the response type RS.
 	//
 	// Fatal errors (errors that prevent the server from processing any future requests)
 	// should be returned from the handle function itself (handler). If the handle
@@ -54,45 +53,43 @@ type StreamServer[RQ, RS Payload] interface {
 // the client has an explicit CloseSend method to let the server know that it is done
 // sending messages.
 type ClientStream[RQ, RS Payload] interface {
-	// StreamReceiver - Receive blocks until a message is received from the
-	// server or the stream is closed.
+	// StreamReceiver - Receive blocks until a message is received from the server or
+	// the stream is closed.
 	//
 	// Failure Behavior:
 	//
-	// 1. If the server closed the stream -> If the server closed the
-	// stream with a nil error, returns io.EOF. Otherwise, returns
-	// the error the server closed with.
+	// 1. If the server closed the stream -> If the server closed the stream with a nil
+	// error, returns io.EOF. Otherwise, returns the error the server closed with.
 	//
 	// 2. If the client called CloseSend -> Has no effect on the behavior of Receive.
 	//
-	// 3. If the context is cancelled by either the client or server -> Returns
-	// the context error.
+	// 3. If the context is cancelled by either the client or server -> Returns the
+	// context error.
 	//
-	// 4. If the transport fails -> Returns the error that caused the transport
-	// to fail.
+	// 4. If the transport fails -> Returns the error that caused the transport to fail.
 	//
-	// Repeated calls to Receive will immediately return the same error
-	// the stream closed with.
+	// Repeated calls to Receive will immediately return the same error the stream
+	// closed with. The end of the context of one call does not close the stream, so a
+	// later call can return a message.
 	StreamReceiver[RS]
 	// StreamSenderCloser -
 	//
-	// Send sends a message to the server. Send is non-blocking,
-	// meaning that the message is not guaranteed to be received by the server even if
-	// send returns.
+	// Send sends a message to the server. Send is non-blocking, meaning that the
+	// message is not guaranteed to be received by the server even if send returns.
 	//
 	// Failure Behavior:
 	//
-	// 1. If the server closed the stream -> Returns a io.EOF error
-	// regardless of the error the server exited with (even a nil error).
-	// The caller can discover the error by calling Receive.
+	// 1. If the server closed the stream -> Returns a io.EOF error regardless of the
+	// error the server exited with (even a nil error). The caller can discover the
+	// error by calling Receive.
 	//
 	// 2. If the client called CloseSend -> Returns a freighter.ErrStreamClosed error.
 	//
-	// 3. If the transport fails -> Returns the error that caused the transport
-	// to fail.
+	// 3. If the transport fails -> Returns the error that caused the transport to fail.
 	//
-	// If the client continues to call Send after receiving an error,
-	// Send will continue to return the same error.
+	// If the client continues to call Send after receiving an error, Send will continue
+	// to return the same error. This excludes a call whose context ended before the
+	// transport took the message.
 	//
 	// CloseSend lets the server know it's time to shut down. If the client attempts to
 	// call Send after CloseSend, Send will return ErrStreamClosed. The client is free
@@ -104,21 +101,22 @@ type ClientStream[RQ, RS Payload] interface {
 // is provided to the caller within a Stream handle. As a result, ServerStream
 // provides no `Close` method to the caller.
 type ServerStream[RQ, RS Payload] interface {
-	// StreamReceiver - Receive blocks until a message is received from the
-	// client or the stream closes.
+	// StreamReceiver - Receive blocks until a message is received from the client or
+	// the stream closes.
 	//
 	// Failure Behavior:
 	//
 	// 1. If the client called CloseSend -> Returns a io.EOF error.
 	//
-	// 2. If the server handler has returned -> This is most likely a programming
-	// error where a separate goroutine is writing to the stream after the handler
-	// returns. In this case, the server will return a context.Canceled error.
+	// 2. If the server handler has returned -> This is most likely a programming error
+	// where a separate goroutine is writing to the stream after the handler returns. In
+	// this case, the server will return a context.Canceled error.
 	//
-	// 3. If the transport fails -> Returns the error that caused the transport
-	// to fail.
+	// 3. If the transport fails -> Returns the error that caused the transport to fail.
 	//
-	// Repeated calls to Receive will immediately return the same error.
+	// Repeated calls to Receive will immediately return the same error. The end of the
+	// context of one call does not close the stream, so a later call can return a
+	// message.
 	StreamReceiver[RQ]
 	// StreamSender - Send sends a message to the client. Send is non-blocking, meaning
 	// the message is not guaranteed to be delivered even if Send returns.
@@ -132,21 +130,26 @@ type ServerStream[RQ, RS Payload] interface {
 	// this case, the server will return either a context.Canceled or
 	// freighter.ErrStreamClosed error.
 	//
-	// 3. If the transport fails -> Returns the error that caused the transport
-	// to fail.
+	// 3. If the transport fails -> Returns the error that caused the transport to fail.
 	//
-	// Repeated calls to Send will immediately return the same error.
+	// Repeated calls to Send will immediately return the same error. This excludes a
+	// call whose context ended before the transport took the message.
 	StreamSender[RS]
 }
 
 // StreamReceiver is an entity that can receive payloads.
 type StreamReceiver[P Payload] interface {
-	Receive() (P, error)
+	// Receive returns the next payload. ctx bounds the work of this call, such as the
+	// translation of the payload. The end of ctx does not end the stream, and a
+	// transport that cannot stop a read ignores it.
+	Receive(ctx context.Context) (P, error)
 }
 
 // StreamSender is an entity that can send payloads.
 type StreamSender[P Payload] interface {
-	Send(payload P) error
+	// Send sends payload. ctx bounds the work of this call, such as the translation of
+	// the payload. A Send that ctx interrupts can end the sending side of the stream.
+	Send(ctx context.Context, payload P) error
 }
 
 // StreamSenderCloser is a type that can send messages as well as close the

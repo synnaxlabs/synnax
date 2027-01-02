@@ -123,7 +123,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			defer GinkgoRecover()
 			defer close(stopped)
 			for {
-				res, err := client.Receive()
+				res, err := client.Receive(ctx)
 				if err != nil {
 					return
 				}

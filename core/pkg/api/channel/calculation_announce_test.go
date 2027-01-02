@@ -122,11 +122,11 @@ var _ = Describe("Calculation announcements", func() {
 	// until returns the batches that the stream receives before the rename of witness.
 	// The stream can receive the batches of a commit from before it opened, such as the
 	// create of witness, so only a rename marks a point in the stream.
-	until := func(witness channel.Channel) []batch {
+	until := func(ctx SpecContext, witness channel.Channel) []batch {
 		GinkgoHelper()
 		var out []batch
 		for {
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			for _, series := range res.Frame.Get(actionCh.Key()).Series {
 				for sample := range series.Samples() {
 					var b batch
@@ -158,12 +158,12 @@ var _ = Describe("Calculation announcements", func() {
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 		})
-		Expect(client.Send(apiframer.StreamerRequest{
+		Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys: channel.Keys{actionCh.Key()},
 		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+		Expect(MustSucceed(client.Receive(ctx)).Frame.Empty()).To(BeTrue())
 		rename(ctx, witness)
-		until(witness)
+		until(ctx, witness)
 	}
 	// paths returns the first segment of the path of each set in b.
 	paths := func(b batch) []string {
@@ -253,7 +253,7 @@ var _ = Describe("Calculation announcements", func() {
 					Rename(ctx, open2.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			rename(ctx, witness)
-			received := until(witness)
+			received := until(ctx, witness)
 			Expect(sets("calculation", received)).To(Equal(map[channel.Key][]any{
 				open1.Key(): {calcOf(ctx, open1.Key()).Key.String()},
 			}))
@@ -291,7 +291,7 @@ var _ = Describe("Calculation announcements", func() {
 				return w.Delete(ctx, c.Key)
 			})).To(Succeed())
 			rename(ctx, witness)
-			received := until(witness)
+			received := until(ctx, witness)
 			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				output.Key(): {true, false},
@@ -324,7 +324,7 @@ var _ = Describe("Calculation announcements", func() {
 					Delete(ctx, hidden.Key, uuid.New(), shown.Key, shown.Key)
 			})).To(Succeed())
 			rename(ctx, witness)
-			received := until(witness)
+			received := until(ctx, witness)
 			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				shownOut.Key():  {false},
 				hiddenOut.Key(): {false},
@@ -371,7 +371,7 @@ var _ = Describe("Calculation announcements", func() {
 				return err
 			})).To(Succeed())
 			rename(ctx, witness)
-			received := until(witness)
+			received := until(ctx, witness)
 			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(slices.ContainsFunc(received, func(b batch) bool {
 				return b.Key == out.Key() && slices.Contains(paths(b), "group")
@@ -389,7 +389,7 @@ var _ = Describe("Calculation announcements", func() {
 			open(ctx, reader(ctx, resource.ID{Type: resource.TypeChannel}), witness)
 			out := createCalculated(ctx, double(input))
 			rename(ctx, witness)
-			received := until(witness)
+			received := until(ctx, witness)
 			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(sets("calculated", received)[out.Key()]).To(Equal([]any{true}))
 		},
@@ -420,7 +420,7 @@ var _ = Describe("Calculation announcements", func() {
 				return layer.Calculation.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 			rename(ctx, witness)
-			received := until(witness)
+			received := until(ctx, witness)
 			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				output.Key(): {true, false},
@@ -432,11 +432,15 @@ var _ = Describe("Calculation announcements", func() {
 	Describe("A create that retypes an existing output", func() {
 		// framesOf returns the batches of key in each frame that the stream receives
 		// before the batch of witness.
-		framesOf := func(key channel.Key, witness channel.Channel) [][]batch {
+		framesOf := func(
+			ctx SpecContext,
+			key channel.Key,
+			witness channel.Channel,
+		) [][]batch {
 			GinkgoHelper()
 			var out [][]batch
 			for {
-				res := MustSucceed(client.Receive())
+				res := MustSucceed(client.Receive(ctx))
 				var (
 					frame []batch
 					done  bool
@@ -482,7 +486,7 @@ var _ = Describe("Calculation announcements", func() {
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
 			rename(ctx, witness)
-			frames := framesOf(output.Key(), witness)
+			frames := framesOf(ctx, output.Key(), witness)
 			out := make([][][]string, 0, len(frames))
 			for _, frame := range frames {
 				batches := make([][]string, 0, len(frame))

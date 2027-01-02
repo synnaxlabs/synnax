@@ -603,7 +603,7 @@ func (s *Service) openIterator(
 	ctx context.Context,
 	stream IteratorStream,
 ) (framer.StreamIterator, error) {
-	req, err := stream.Receive()
+	req, err := stream.Receive(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +629,7 @@ func (s *Service) openIterator(
 	if err != nil {
 		return nil, err
 	}
-	if err := stream.Send(IteratorResponse{
+	if err := stream.Send(ctx, IteratorResponse{
 		Variant: framer.IteratorResponseVariantAck,
 		Ack:     true,
 		Units:   units,
@@ -708,7 +708,7 @@ func (s *Service) openStreamer(
 	subject resource.ID,
 	stream StreamerStream,
 ) (framer.Streamer, StreamerRequest, error) {
-	req, err := stream.Receive()
+	req, err := stream.Receive(ctx)
 	if err != nil {
 		return nil, req, err
 	}
@@ -964,7 +964,7 @@ func (s *Service) openWriter(
 	session svcauth.Session,
 	stream WriterStream,
 ) (_ framer.StreamWriter, endActivity func(), err error) {
-	req, err := stream.Receive()
+	req, err := stream.Receive(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1012,7 +1012,7 @@ func (s *Service) openWriter(
 	}
 
 	// Let the client know the writer is ready to receive segments.
-	if err := stream.Send(WriterResponse{
+	if err := stream.Send(ctx, WriterResponse{
 		Command:    framer.WriterCommandOpen,
 		Err:        errors.Payload{Type: errors.TypeNil},
 		Clocks:     replied,

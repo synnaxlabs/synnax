@@ -43,18 +43,18 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 			func(_ context.Context, req int) (int, error) { return req + 1, nil },
 		)
 		router.NewStreamServer[int, int]("/api/echo").BindHandler(func(
-			_ context.Context,
+			ctx context.Context,
 			stream freighter.ServerStream[int, int],
 		) error {
 			for {
-				req, err := stream.Receive()
+				req, err := stream.Receive(ctx)
 				if errors.Is(err, io.EOF) {
 					return nil
 				}
 				if err != nil {
 					return err
 				}
-				if err = stream.Send(req + 1); err != nil {
+				if err = stream.Send(ctx, req+1); err != nil {
 					return err
 				}
 			}

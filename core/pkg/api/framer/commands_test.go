@@ -110,15 +110,15 @@ var _ = Describe("Task commands", func() {
 		](ctx)
 		done := make(chan error, 1)
 		go func() { done <- api.Write(subjectCtx(ctx, subject), server) }()
-		Expect(client.Send(apiframer.WriterRequest{
+		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Config: apiframer.WriterConfig{
 				Keys:           channel.Keys{key},
 				ControlSubject: testWriter,
 			},
 		})).To(Succeed())
-		Expect(client.Receive()).
+		Expect(client.Receive(ctx)).
 			To(HaveField("Command", svcframer.WriterCommandOpen))
-		Expect(client.Send(apiframer.WriterRequest{
+		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: svcframer.WriterCommandWrite,
 			Frame:   frame.NewUnary(key, MustSucceed(telem.NewJSONSeries(samples))),
 		})).To(Succeed())

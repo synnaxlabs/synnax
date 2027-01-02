@@ -307,7 +307,7 @@ func (s *clientStream) read() (fhttp.WSMessage[testutil.Response], error) {
 	return msg, err
 }
 
-func (s *clientStream) Send(req testutil.Request) error {
+func (s *clientStream) Send(_ context.Context, req testutil.Request) error {
 	if s.peerClosed() {
 		return io.EOF
 	}
@@ -324,7 +324,7 @@ func (s *clientStream) Send(req testutil.Request) error {
 	return err
 }
 
-func (s *clientStream) Receive() (testutil.Response, error) {
+func (s *clientStream) Receive(context.Context) (testutil.Response, error) {
 	if err := s.peerError(); err != nil {
 		return testutil.Response{}, err
 	}

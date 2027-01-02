@@ -28,8 +28,8 @@ type errSenderCloser struct {
 	sendErr error
 }
 
-func (e *errSenderCloser) Send(_ int) error { return e.sendErr }
-func (e *errSenderCloser) CloseSend() error { return nil }
+func (e *errSenderCloser) Send(context.Context, int) error { return e.sendErr }
+func (e *errSenderCloser) CloseSend() error                { return nil }
 
 var _ = Describe("Sender", func() {
 	var net *testutil.Network[int, int]

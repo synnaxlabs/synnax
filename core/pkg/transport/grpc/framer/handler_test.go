@@ -106,13 +106,13 @@ func serve[RQ, RS freighter.Payload](
 		requests = make(chan RQ, count)
 		errs     = make(chan error, 1)
 	)
-	srv.BindHandler(func(_ context.Context, s freighter.ServerStream[RQ, RS]) error {
-		if !receive(s, count, requests, errs) {
+	srv.BindHandler(func(ctx context.Context, s freighter.ServerStream[RQ, RS]) error {
+		if !receive(ctx, s, count, requests, errs) {
 			// Ending the stream cleanly lets the client still read io.EOF.
 			return nil
 		}
 		for _, res := range responses {
-			if err := s.Send(res); err != nil {
+			if err := s.Send(ctx, res); err != nil {
 				return err
 			}
 		}
@@ -124,13 +124,14 @@ func serve[RQ, RS freighter.Payload](
 // receive reads count requests from s into requests. On a failed read it sends the
 // error to errs and returns false.
 func receive[RQ, RS freighter.Payload](
+	ctx context.Context,
 	s freighter.ServerStream[RQ, RS],
 	count int,
 	requests chan<- RQ,
 	errs chan<- error,
 ) bool {
 	for range count {
-		req, err := s.Receive()
+		req, err := s.Receive(ctx)
 		if err != nil {
 			errs <- err
 			return false

@@ -89,12 +89,12 @@ func BenchmarkStreamWrite(b *testing.B) {
 	received := make(chan int, 1)
 	router.NewStreamServer[testutil.Request, testutil.Response]("/write").
 		BindHandler(func(
-			_ context.Context,
+			ctx context.Context,
 			stream freighter.ServerStream[testutil.Request, testutil.Response],
 		) error {
 			n := 0
 			for {
-				if _, err := stream.Receive(); err != nil {
+				if _, err := stream.Receive(ctx); err != nil {
 					received <- n
 					return errors.Skip(err, io.EOF)
 				}
@@ -110,7 +110,7 @@ func BenchmarkStreamWrite(b *testing.B) {
 	b.SetBytes(1024)
 	b.ResetTimer()
 	for range b.N {
-		if err := stream.Send(req); err != nil {
+		if err := stream.Send(b.Context(), req); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -128,15 +128,15 @@ func BenchmarkStreamEcho(b *testing.B) {
 	router := newBenchRouter(b)
 	router.NewStreamServer[testutil.Request, testutil.Response]("/echo").
 		BindHandler(func(
-			_ context.Context,
+			ctx context.Context,
 			stream freighter.ServerStream[testutil.Request, testutil.Response],
 		) error {
 			for {
-				req, err := stream.Receive()
+				req, err := stream.Receive(ctx)
 				if err != nil {
 					return errors.Skip(err, io.EOF)
 				}
-				if err := stream.Send(testutil.Response(req)); err != nil {
+				if err := stream.Send(ctx, testutil.Response(req)); err != nil {
 					return err
 				}
 			}
@@ -151,10 +151,10 @@ func BenchmarkStreamEcho(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		start := time.Now()
-		if err := stream.Send(req); err != nil {
+		if err := stream.Send(b.Context(), req); err != nil {
 			b.Fatal(err)
 		}
-		if _, err := stream.Receive(); err != nil {
+		if _, err := stream.Receive(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 		latencies = append(latencies, time.Since(start))
@@ -163,7 +163,7 @@ func BenchmarkStreamEcho(b *testing.B) {
 	if err := stream.CloseSend(); err != nil {
 		b.Fatal(err)
 	}
-	if _, err := stream.Receive(); !errors.Is(err, io.EOF) {
+	if _, err := stream.Receive(b.Context()); !errors.Is(err, io.EOF) {
 		b.Fatalf("stream ended with %v", err)
 	}
 	reportLatency(b, latencies)
@@ -190,7 +190,7 @@ func BenchmarkStreamOpen(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := stream.Receive(); !errors.Is(err, io.EOF) {
+		if _, err := stream.Receive(b.Context()); !errors.Is(err, io.EOF) {
 			b.Fatalf("stream ended with %v", err)
 		}
 		latencies = append(latencies, time.Since(start))

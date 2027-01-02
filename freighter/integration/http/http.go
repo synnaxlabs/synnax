@@ -276,22 +276,22 @@ func write(w io.Writer, body []byte) {
 	}
 }
 
-func streamEcho(_ context.Context, stream serverStream) error {
+func streamEcho(ctx context.Context, stream serverStream) error {
 	for {
-		msg, err := stream.Receive()
+		msg, err := stream.Receive(ctx)
 		if err != nil {
 			return err
 		}
 		msg.ID++
-		if err := stream.Send(msg); err != nil {
+		if err := stream.Send(ctx, msg); err != nil {
 			return err
 		}
 	}
 }
 
-func streamRespondWithTenMessages(_ context.Context, stream serverStream) error {
+func streamRespondWithTenMessages(ctx context.Context, stream serverStream) error {
 	for i := range 10 {
-		if err := stream.Send(message{Message: "hello", ID: i}); err != nil {
+		if err := stream.Send(ctx, message{Message: "hello", ID: i}); err != nil {
 			return err
 		}
 	}
@@ -301,13 +301,13 @@ func streamRespondWithTenMessages(_ context.Context, stream serverStream) error 
 func streamSlamMessages(
 	timeouts *seen,
 ) func(context.Context, serverStream) error {
-	return func(_ context.Context, stream serverStream) error {
-		msg, err := stream.Receive()
+	return func(ctx context.Context, stream serverStream) error {
+		msg, err := stream.Receive(ctx)
 		if err != nil {
 			return err
 		}
 		for i := range 1_000_000 {
-			if err := stream.Send(message{Message: "hello", ID: i}); err != nil {
+			if err := stream.Send(ctx, message{Message: "hello", ID: i}); err != nil {
 				timeouts.add(msg.Message)
 				return err
 			}
@@ -318,13 +318,16 @@ func streamSlamMessages(
 
 // streamEventuallyResponseWithMessage answers only after the client sends a second
 // message, so the client controls when the answer arrives.
-func streamEventuallyResponseWithMessage(_ context.Context, stream serverStream) error {
+func streamEventuallyResponseWithMessage(
+	ctx context.Context,
+	stream serverStream,
+) error {
 	for range 2 {
-		if _, err := stream.Receive(); err != nil {
+		if _, err := stream.Receive(ctx); err != nil {
 			return err
 		}
 	}
-	return stream.Send(message{Message: "hello", ID: 1})
+	return stream.Send(ctx, message{Message: "hello", ID: 1})
 }
 
 func slamMessagesTimeoutCheckHandler(
@@ -338,11 +341,11 @@ func slamMessagesTimeoutCheckHandler(
 	}
 }
 
-func streamSendMessageAfterClientClose(_ context.Context, stream serverStream) error {
+func streamSendMessageAfterClientClose(ctx context.Context, stream serverStream) error {
 	for {
-		msg, err := stream.Receive()
+		msg, err := stream.Receive(ctx)
 		if errors.Is(err, io.EOF) {
-			return stream.Send(message{Message: "Close Acknowledged"})
+			return stream.Send(ctx, message{Message: "Close Acknowledged"})
 		}
 		if err != nil {
 			return err
@@ -351,8 +354,8 @@ func streamSendMessageAfterClientClose(_ context.Context, stream serverStream) e
 	}
 }
 
-func streamReceiveAndExitWithErr(_ context.Context, stream serverStream) error {
-	_, err := stream.Receive()
+func streamReceiveAndExitWithErr(ctx context.Context, stream serverStream) error {
+	_, err := stream.Receive(ctx)
 	if err != nil {
 		return err
 	}

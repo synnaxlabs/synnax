@@ -99,11 +99,11 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	// until returns the batches that the stream receives up to and with the first
 	// rename of witness. The stream can receive the batches of a commit from before it
 	// opened, so only a rename marks a point in the stream.
-	until := func(witness channel.Key) []batch {
+	until := func(ctx SpecContext, witness channel.Key) []batch {
 		GinkgoHelper()
 		var out []batch
 		for seen := false; !seen; {
-			for _, sample := range receiveSamples(client, ch.Key()) {
+			for _, sample := range receiveSamples(ctx, client, ch.Key()) {
 				var b batch
 				Expect(json.Unmarshal(sample, &b)).To(Succeed())
 				out = append(out, b)
@@ -218,7 +218,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				HaveField("Calculation", BeNil()),
 			))
 			rename(ctx, witness)
-			until(witness.Key())
+			until(ctx, witness.Key())
 			dispatch(ctx, output.Key(), calculation.NewSetAction(calculation.SetPayload{
 				Path:  []string{"operations"},
 				Value: []calculation.Operation{},
@@ -226,7 +226,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			Expect(retrieveAs(ctx, reader, output.Key()).Calculation).
 				To(HaveValue(Equal(calculationOf(ctx, output.Key()))))
 			rename(ctx, witness)
-			announced := onKey(until(witness.Key()), output.Key())
+			announced := onKey(until(ctx, witness.Key()), output.Key())
 			Expect(announced).ToNot(BeEmpty())
 			Expect(announced).To(ContainElement(Satisfy(setsPath("calculation"))))
 		},
@@ -257,14 +257,14 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			)
 			Expect(retrieveAs(ctx, reader, output.Key()).Calculation).To(BeNil())
 			rename(ctx, witness)
-			until(witness.Key())
+			until(ctx, witness.Key())
 			dispatch(ctx, output.Key(), calculation.NewSetExpressionAction(
 				calculation.SetExpressionPayload{Expression: double(in)},
 			))
 			Expect(retrieveAs(ctx, reader, output.Key()).Calculation).
 				To(HaveValue(Equal(calculationOf(ctx, output.Key()))))
 			rename(ctx, witness)
-			announced := onKey(until(witness.Key()), output.Key())
+			announced := onKey(until(ctx, witness.Key()), output.Key())
 			Expect(announced).ToNot(BeEmpty())
 			Expect(announced).To(ContainElement(Satisfy(setsPath("calculation"))))
 		},

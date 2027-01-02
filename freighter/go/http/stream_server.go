@@ -426,7 +426,7 @@ func (s *serverStream[RQ, RS]) keepAlive(interval time.Duration) (stop func()) {
 }
 
 // Send implements the freighter.ServerStream interface.
-func (s *serverStream[RQ, RS]) Send(res RS) error {
+func (s *serverStream[RQ, RS]) Send(_ context.Context, res RS) error {
 	err := s.send(WSMessage[RS]{Payload: res, Type: WSMessageTypeData})
 	if errors.IsAny(err, ws.ErrCloseSent, syscall.EPIPE, syscall.ECONNRESET) {
 		return freighter.ErrStreamClosed

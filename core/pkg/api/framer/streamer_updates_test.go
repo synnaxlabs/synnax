@@ -66,7 +66,9 @@ type updatingStream struct {
 	acks chan struct{}
 }
 
-func (s *updatingStream) Receive() (apiframer.StreamerRequest, error) {
+func (s *updatingStream) Receive(
+	context.Context,
+) (apiframer.StreamerRequest, error) {
 	if s.received == s.updates+1 {
 		close(s.taken)
 	}
@@ -94,7 +96,10 @@ func (s *updatingStream) Receive() (apiframer.StreamerRequest, error) {
 	return decoded.Payload, err
 }
 
-func (s *updatingStream) Send(res apiframer.StreamerResponse) error {
+func (s *updatingStream) Send(
+	_ context.Context,
+	res apiframer.StreamerResponse,
+) error {
 	msg := http.WSMessage[apiframer.StreamerResponse]{
 		Type:    http.WSMessageTypeData,
 		Payload: res,

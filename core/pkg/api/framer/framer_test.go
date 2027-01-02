@@ -62,9 +62,11 @@ var errClientGone = errors.New("client gone")
 
 type goneStream[RQ, RS freighter.Payload] struct{ request RQ }
 
-func (s goneStream[RQ, RS]) Receive() (RQ, error) { return s.request, nil }
+func (s goneStream[RQ, RS]) Receive(context.Context) (RQ, error) {
+	return s.request, nil
+}
 
-func (s goneStream[RQ, RS]) Send(RS) error { return errClientGone }
+func (s goneStream[RQ, RS]) Send(context.Context, RS) error { return errClientGone }
 
 var _ = Describe("Framer", func() {
 	Describe("Open acks", func() {
@@ -164,7 +166,7 @@ var _ = Describe("Framer", func() {
 				go func() {
 					done <- apiSvc.Iterate(subjectCtx(ctx, u.ResourceID()), server)
 				}()
-				Expect(client.Send(apiframer.IteratorRequest{
+				Expect(client.Send(ctx, apiframer.IteratorRequest{
 					Keys:   channel.Keys{calc.Key()},
 					Bounds: telem.TimeRangeMax,
 				})).To(Succeed())
@@ -193,7 +195,7 @@ var _ = Describe("Framer", func() {
 				DeferCleanup(client.CloseSend)
 				done := make(chan error, 1)
 				go func() { done <- apiSvc.Iterate(readerCtx(ctx, output), server) }()
-				Expect(client.Send(apiframer.IteratorRequest{
+				Expect(client.Send(ctx, apiframer.IteratorRequest{
 					Keys:   channel.Keys{output.Key()},
 					Bounds: telem.TimeRangeMax,
 				})).To(Succeed())
@@ -211,15 +213,15 @@ var _ = Describe("Framer", func() {
 			](ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Iterate(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Keys:   channel.Keys{data.Key()},
 				Bounds: telem.TimeRangeMax,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandSeekFirst,
 			})).To(Succeed())
-			Expect(client.Receive()).To(And(
+			Expect(client.Receive(ctx)).To(And(
 				HaveField("Command", apiframer.IteratorCommandSeekFirst),
 				HaveField("Ack", BeTrue()),
 				HaveField("Error", Equal(errors.Payload{Type: errors.TypeNil})),
@@ -239,26 +241,26 @@ var _ = Describe("Framer", func() {
 			](ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Iterate(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Keys:   channel.Keys{data.Key()},
 				Bounds: telem.TimeRangeMax,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandSeekFirst,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
 			faultyFS.SetOptions(WithFailReadAt())
 			DeferCleanup(func() { faultyFS.SetOptions() })
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandNext,
 				Span:    apiframer.IteratorAutoSpan,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeFalse()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeFalse()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandError,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Error", MatchError(SatisfyAll(
+			Expect(client.Receive(ctx)).To(HaveField("Error", MatchError(SatisfyAll(
 				ContainSubstring(fmt.Sprintf("channel %q", data.Name)),
 				ContainSubstring(ErrFault.Error()),
 			))))
@@ -287,7 +289,7 @@ var _ = Describe("Framer", func() {
 			DeferCleanup(client.CloseSend)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Iterate(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Keys:   channel.Keys{calc.Key()},
 				Bounds: telem.TimeRangeMax,
 				Reduction: telem.Reduction{Variant: telem.LimitReduction{
@@ -295,11 +297,11 @@ var _ = Describe("Framer", func() {
 					PointLimit:  2,
 				}},
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
 			faultyFS.SetOptions(WithFailReadAt())
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			// Setting bounds counts the samples in them, and the count fails.
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandSetBounds,
 				Bounds:  telem.TimeRangeMax,
 			})).To(Succeed())
@@ -321,20 +323,20 @@ var _ = Describe("Framer", func() {
 			](ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Iterate(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Keys:   channel.Keys{calc.Key()},
 				Bounds: telem.TimeRangeMax,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandSeekFirst,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandNext,
 				Span:    apiframer.IteratorAutoSpan,
 			})).To(Succeed())
-			Eventually(client.Receive).WithTimeout(5 * time.Second).Should(And(
+			Eventually(ctx, client.Receive).WithTimeout(5 * time.Second).Should(And(
 				HaveField("Variant", apiframer.IteratorResponseVariantAck),
 				HaveField("Ack", BeFalse()),
 			))
@@ -718,7 +720,7 @@ var _ = Describe("Framer", func() {
 				Entry(&ch).
 				Exec(ctx, db)).To(Succeed())
 			client, server := newStreams(ctx)
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{ch.Key()},
 					ControlSubject: testWriter,
@@ -734,7 +736,7 @@ var _ = Describe("Framer", func() {
 			"Should refuse a writer on a key that has no channel",
 			func(ctx SpecContext) {
 				client, server := newStreams(ctx)
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{distchannel.NewKey(1, 999999)},
 						ControlSubject: testWriter,
@@ -750,7 +752,7 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			client, server := newStreams(ctx)
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: apiframer.WriterCommandWrite,
 			})).To(Succeed())
 			Expect(apiSvc.Write(rootCtx(ctx), server)).
@@ -767,13 +769,13 @@ var _ = Describe("Framer", func() {
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{c.Key()},
 					ControlSubject: testWriter,
 				},
 			})).To(Succeed())
-			Expect(client.Receive()).
+			Expect(client.Receive(ctx)).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
@@ -787,10 +789,10 @@ var _ = Describe("Framer", func() {
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(sessionCtx(ctx, session), server) }()
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{Keys: channel.Keys{c.Key()}},
 			})).To(Succeed())
-			Expect(client.Receive()).
+			Expect(client.Receive(ctx)).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
 			states := lo.Filter(
 				dist.Framer.ControlStates(),
@@ -866,13 +868,13 @@ var _ = Describe("Framer", func() {
 
 		// openedClock receives the reply to an open command, and returns the one clock
 		// that it holds.
-		openedClock := func(client freighter.ClientStream[
+		openedClock := func(ctx SpecContext, client freighter.ClientStream[
 			apiframer.WriterRequest,
 			apiframer.WriterResponse,
 		],
 		) channel.Key {
 			GinkgoHelper()
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Command).To(Equal(svcframer.WriterCommandOpen))
 			Expect(res.Clocks).To(HaveLen(1))
 			return res.Clocks[0]
@@ -902,7 +904,7 @@ var _ = Describe("Framer", func() {
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{c.Key()},
 						Start:          telem.SecondTS,
@@ -910,7 +912,7 @@ var _ = Describe("Framer", func() {
 						Mode:           mode,
 					},
 				})).To(Succeed())
-				Expect(client.Receive()).
+				Expect(client.Receive(ctx)).
 					To(HaveField("Command", svcframer.WriterCommandOpen))
 				want := Not(ContainElement(entry))
 				if listed {
@@ -932,15 +934,15 @@ var _ = Describe("Framer", func() {
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{data.Key()},
 					Start:          telem.SecondTS,
 					ControlSubject: testWriter,
 				},
 			})).To(Succeed())
-			clock := openedClock(client)
-			Expect(client.Send(apiframer.WriterRequest{
+			clock := openedClock(ctx, client)
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: apiframer.WriterCommandWrite,
 				Frame: frame.NewMulti(
 					channel.Keys{clock, data.Key()},
@@ -950,10 +952,10 @@ var _ = Describe("Framer", func() {
 					},
 				),
 			})).To(Succeed())
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: apiframer.WriterCommandCommit,
 			})).To(Succeed())
-			Expect(client.Receive()).To(And(
+			Expect(client.Receive(ctx)).To(And(
 				HaveField("Command", apiframer.WriterCommandCommit),
 				HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
 				HaveField("End", 3*telem.SecondTS+1),
@@ -967,7 +969,7 @@ var _ = Describe("Framer", func() {
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{data.Key()},
 					Start:          telem.SecondTS,
@@ -975,11 +977,11 @@ var _ = Describe("Framer", func() {
 					SkipsLate:      true,
 				},
 			})).To(Succeed())
-			clock := openedClock(client)
+			clock := openedClock(ctx, client)
 			for _, stamps := range []telem.Series{
 				telem.NewSeriesSecondsTSV(3), telem.NewSeriesSecondsTSV(2, 4),
 			} {
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Command: apiframer.WriterCommandWrite,
 					Frame: frame.NewMulti(
 						channel.Keys{clock, data.Key()},
@@ -990,7 +992,7 @@ var _ = Describe("Framer", func() {
 					),
 				})).To(Succeed())
 			}
-			Expect(client.Receive()).To(And(
+			Expect(client.Receive(ctx)).To(And(
 				HaveField("Command", apiframer.WriterCommandWrite),
 				HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
 				HaveField("Late", Equal([]svcframer.WriterLate{{
@@ -1001,10 +1003,10 @@ var _ = Describe("Framer", func() {
 					Last:    3 * telem.SecondTS,
 				}})),
 			))
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: apiframer.WriterCommandCommit,
 			})).To(Succeed())
-			Expect(client.Receive()).To(And(
+			Expect(client.Receive(ctx)).To(And(
 				HaveField("Command", apiframer.WriterCommandCommit),
 				HaveField("End", 4*telem.SecondTS+1),
 				HaveField("Late", BeEmpty()),
@@ -1029,20 +1031,22 @@ var _ = Describe("Framer", func() {
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- validating.Write(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.WriterSubject{Name: "lengths"},
-				Keys:           channel.Keys{data.Key()},
-				Start:          telem.SecondTS,
-			}})).To(Succeed())
-			clock := openedClock(client)
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(
+				client.Send(ctx, apiframer.WriterRequest{Config: apiframer.WriterConfig{
+					ControlSubject: control.WriterSubject{Name: "lengths"},
+					Keys:           channel.Keys{data.Key()},
+					Start:          telem.SecondTS,
+				}}),
+			).To(Succeed())
+			clock := openedClock(ctx, client)
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: svcframer.WriterCommandWrite,
 				Frame: frame.NewMulti(channel.Keys{clock, data.Key()}, []telem.Series{
 					telem.NewSeriesSecondsTSV(1, 2, 3),
 					telem.NewSeriesV[float32](1, 2),
 				}),
 			})).To(Succeed())
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Err.Type).To(Equal("sy.validation"))
 			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				"channel %q: frame must have the same length for all series. The "+
@@ -1068,19 +1072,21 @@ var _ = Describe("Framer", func() {
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- validating.Write(rootCtx(ctx), server) }()
-			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.WriterSubject{Name: "no time"},
-				Keys:           channel.Keys{data.Key()},
-				Start:          telem.SecondTS,
-			}})).To(Succeed())
 			Expect(
-				client.Receive(),
+				client.Send(ctx, apiframer.WriterRequest{Config: apiframer.WriterConfig{
+					ControlSubject: control.WriterSubject{Name: "no time"},
+					Keys:           channel.Keys{data.Key()},
+					Start:          telem.SecondTS,
+				}}),
+			).To(Succeed())
+			Expect(
+				client.Receive(ctx),
 			).To(HaveField("Command", svcframer.WriterCommandOpen))
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Command: svcframer.WriterCommandWrite,
 				Frame:   frame.NewUnary(data.Key(), telem.NewSeriesV[float32](1, 2)),
 			})).To(Succeed())
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Err.Type).To(Equal("sy.validation"))
 			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				`channel %q: has no time in the write. Add "time", or open the writer `+
@@ -1100,16 +1106,18 @@ var _ = Describe("Framer", func() {
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
 			source := control.Reference{Type: "schematic", Key: uuid.New().String()}
-			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.WriterSubject{
-					Name:   "Engine (ana)",
-					Group:  3,
-					Source: &source,
-				},
-				Keys:  channel.Keys{data.Key()},
-				Start: telem.SecondTS,
-			}})).To(Succeed())
-			opened := MustSucceed(client.Receive())
+			Expect(
+				client.Send(ctx, apiframer.WriterRequest{Config: apiframer.WriterConfig{
+					ControlSubject: control.WriterSubject{
+						Name:   "Engine (ana)",
+						Group:  3,
+						Source: &source,
+					},
+					Keys:  channel.Keys{data.Key()},
+					Start: telem.SecondTS,
+				}}),
+			).To(Succeed())
+			opened := MustSucceed(client.Receive(ctx))
 			Expect(opened.Command).To(Equal(svcframer.WriterCommandOpen))
 			MustSucceed(uuid.Parse(opened.SubjectKey))
 			states := dist.Framer.ControlStates()
@@ -1130,7 +1138,7 @@ var _ = Describe("Framer", func() {
 			func(ctx SpecContext, source control.Reference, path, message string) {
 				data := createStored(ctx, telem.Float32T)
 				client, server := newStreams(ctx)
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
 						ControlSubject: control.WriterSubject{Source: &source},
 						Keys:           channel.Keys{data.Key()},
@@ -1173,15 +1181,15 @@ var _ = Describe("Framer", func() {
 				done := make(chan error, 1)
 				subject := subjectCtx(ctx, u.ResourceID())
 				go func() { done <- apiSvc.Write(subject, server) }()
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
 						ControlSubject: control.WriterSubject{Name: "hidden"},
 						Keys:           keys,
 						Start:          telem.SecondTS,
 					},
 				})).To(Succeed())
-				clock := openedClock(client)
-				Expect(client.Send(apiframer.WriterRequest{
+				clock := openedClock(ctx, client)
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Command: svcframer.WriterCommandWrite,
 					Frame: frame.NewMulti(
 						channel.Keys{clock, data.Key()},
@@ -1191,7 +1199,7 @@ var _ = Describe("Framer", func() {
 						},
 					),
 				})).To(Succeed())
-				res := MustSucceed(client.Receive())
+				res := MustSucceed(client.Receive(ctx))
 				Expect(res.Err.Data).To(expected(data))
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
@@ -1292,14 +1300,14 @@ var _ = Describe("Framer", func() {
 						go func() {
 							done <- api.Write(subjectCtx(ctx, u.ResourceID()), server)
 						}()
-						Expect(client.Send(apiframer.WriterRequest{
+						Expect(client.Send(ctx, apiframer.WriterRequest{
 							Config: apiframer.WriterConfig{
 								ControlSubject: control.WriterSubject{Name: "clocks"},
 								Keys:           keys,
 								Start:          10 * telem.SecondTS,
 							},
 						})).To(Succeed())
-						ack = MustSucceed(client.Receive())
+						ack = MustSucceed(client.Receive(ctx))
 						Expect(
 							ack,
 						).To(HaveField("Command", svcframer.WriterCommandOpen))
@@ -1382,7 +1390,7 @@ var _ = Describe("Framer", func() {
 							"channel under the clock",
 						func(ctx SpecContext) {
 							client, done := open(ctx, data)
-							Expect(client.Send(apiframer.WriterRequest{
+							Expect(client.Send(ctx, apiframer.WriterRequest{
 								Command: apiframer.WriterCommandWrite,
 								Frame: frame.NewMulti(
 									channel.Keys{ack.Clocks[0], data.Key()},
@@ -1392,10 +1400,10 @@ var _ = Describe("Framer", func() {
 									},
 								),
 							})).To(Succeed())
-							Expect(client.Send(apiframer.WriterRequest{
+							Expect(client.Send(ctx, apiframer.WriterRequest{
 								Command: apiframer.WriterCommandCommit,
 							})).To(Succeed())
-							Expect(client.Receive()).To(And(
+							Expect(client.Receive(ctx)).To(And(
 								HaveField("Command", apiframer.WriterCommandCommit),
 								HaveField(
 									"Err",
@@ -1438,7 +1446,7 @@ var _ = Describe("Framer", func() {
 				go func() {
 					done <- apiSvc.Write(subjectCtx(ctx, u.ResourceID()), server)
 				}()
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
 						ControlSubject: control.WriterSubject{Name: "arrival"},
 						Keys:           channel.Keys{data.Key()},
@@ -1447,19 +1455,19 @@ var _ = Describe("Framer", func() {
 					},
 				})).To(Succeed())
 				Expect(
-					client.Receive(),
+					client.Receive(ctx),
 				).To(HaveField("Command", svcframer.WriterCommandOpen))
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Command: apiframer.WriterCommandWrite,
 					Frame: frame.NewUnary(
 						data.Key(),
 						telem.NewSeriesV[float32](1, 2, 3),
 					),
 				})).To(Succeed())
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Command: apiframer.WriterCommandCommit,
 				})).To(Succeed())
-				Expect(client.Receive()).To(And(
+				Expect(client.Receive(ctx)).To(And(
 					HaveField("Command", apiframer.WriterCommandCommit),
 					HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
 				))
@@ -1568,9 +1576,9 @@ var _ = Describe("Framer", func() {
 			}
 			return series
 		}
-		received := func() []string {
+		received := func(ctx SpecContext) []string {
 			GinkgoHelper()
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			var out []string
 			for _, series := range res.Frame.Get(records.Key()).Series {
 				for sample := range series.Samples() {
@@ -1612,8 +1620,10 @@ var _ = Describe("Framer", func() {
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 			})
-			Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+			Expect(
+				client.Send(ctx, apiframer.StreamerRequest{Keys: keys}),
+			).To(Succeed())
+			Expect(MustSucceed(client.Receive(ctx)).Frame.Empty()).To(BeTrue())
 			writer = MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
 				Start:          telem.SecondTS,
 				Keys:           keys,
@@ -1629,7 +1639,7 @@ var _ = Describe("Framer", func() {
 				Expect(writer.Write(frame.NewUnary(
 					records.Key(), samples(denied, readable, denied),
 				))).To(BeTrue())
-				Expect(received()).To(Equal([]string{readable.String()}))
+				Expect(received(ctx)).To(Equal([]string{readable.String()}))
 			},
 		)
 
@@ -1643,7 +1653,7 @@ var _ = Describe("Framer", func() {
 			Expect(writer.Write(frame.NewUnary(
 				records.Key(), samples(readable),
 			))).To(BeTrue())
-			Expect(received()).To(Equal([]string{readable.String()}))
+			Expect(received(ctx)).To(Equal([]string{readable.String()}))
 		})
 
 		It("Should keep the other channels of a frame", func(ctx SpecContext) {
@@ -1652,7 +1662,7 @@ var _ = Describe("Framer", func() {
 				channel.Keys{records.Key(), other.Key()},
 				[]telem.Series{samples(denied), telem.NewSeriesV[float32](1)},
 			))).To(BeTrue())
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Frame.Get(records.Key()).Series).To(BeEmpty())
 			Expect(res.Frame.Get(other.Key()).Series).To(HaveLen(1))
 		})
@@ -1664,7 +1674,7 @@ var _ = Describe("Framer", func() {
 				Expect(writer.Write(frame.NewUnary(
 					other.Key(), telem.NewSeriesV[float32](1, 2),
 				))).To(BeTrue())
-				res := MustSucceed(client.Receive())
+				res := MustSucceed(client.Receive(ctx))
 				Expect(res.Frame.Get(other.Key()).Series).To(HaveLen(1))
 			},
 		)
@@ -1691,7 +1701,9 @@ var _ = Describe("Framer", func() {
 					Expect(client.CloseSend()).To(Succeed())
 					Eventually(stopped).WithTimeout(5 * time.Second).Should(BeClosed())
 				})
-				Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
+				Expect(
+					client.Send(ctx, apiframer.StreamerRequest{Keys: keys}),
+				).To(Succeed())
 				return client, done
 			}
 
@@ -1719,9 +1731,9 @@ var _ = Describe("Framer", func() {
 						channel.Keys{readable.Key()},
 					)
 					Expect(
-						MustSucceed(streamer.Receive()).Frame.Empty(),
+						MustSucceed(streamer.Receive(ctx)).Frame.Empty(),
 					).To(BeTrue())
-					Expect(streamer.Send(apiframer.StreamerRequest{
+					Expect(streamer.Send(ctx, apiframer.StreamerRequest{
 						Keys: channel.Keys{readable.Key(), secret.Key()},
 					})).To(Succeed())
 					Eventually(done).WithTimeout(5 * time.Second).
@@ -1739,13 +1751,13 @@ var _ = Describe("Framer", func() {
 						channel.Keys{first.Key()},
 					)
 					Expect(
-						MustSucceed(streamer.Receive()).Frame.Empty(),
+						MustSucceed(streamer.Receive(ctx)).Frame.Empty(),
 					).To(BeTrue())
-					Expect(streamer.Send(apiframer.StreamerRequest{
+					Expect(streamer.Send(ctx, apiframer.StreamerRequest{
 						Keys:         channel.Keys{first.Key(), second.Key()},
 						AckRequested: true,
 					})).To(Succeed())
-					Expect(MustSucceed(streamer.Receive()).Ack).To(BeTrue())
+					Expect(MustSucceed(streamer.Receive(ctx)).Ack).To(BeTrue())
 					w := MustOpen(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
 						Start:          telem.SecondTS,
 						Keys:           channel.Keys{second.Key()},
@@ -1754,7 +1766,7 @@ var _ = Describe("Framer", func() {
 					Expect(w.Write(frame.NewUnary(
 						second.Key(), telem.NewSeriesV[float32](1),
 					))).To(BeTrue())
-					res := MustSucceed(streamer.Receive())
+					res := MustSucceed(streamer.Receive(ctx))
 					Expect(res.Frame.Get(second.Key()).Series).To(HaveLen(1))
 				},
 			)
@@ -1815,22 +1827,22 @@ var _ = Describe("Framer", func() {
 			](ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Iterate(ctx, server) }()
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Keys:   channel.Keys{ch.Key()},
 				Bounds: telem.TimeRangeMax,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandSeekFirst,
 			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			Expect(client.Send(apiframer.IteratorRequest{
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(ctx, apiframer.IteratorRequest{
 				Command: apiframer.IteratorCommandNext,
 				Span:    apiframer.IteratorAutoSpan,
 			})).To(Succeed())
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Variant).To(Equal(apiframer.IteratorResponseVariantData))
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+			Expect(client.Receive(ctx)).To(HaveField("Ack", BeTrue()))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 			return res.Frame
@@ -1847,7 +1859,7 @@ var _ = Describe("Framer", func() {
 				Keys: channel.Keys{ch.Key()},
 			})
 			clock := write(spec, 10*telem.SecondTS)
-			return MustSucceed(client.Receive()).Frame, clock
+			return MustSucceed(client.Receive(ctx)).Frame, clock
 		}
 
 		It("Should read the time of a channel for a subject that may read only the "+
@@ -1988,12 +2000,12 @@ var _ = Describe("Framer", func() {
 				done := make(chan error, 1)
 				go func() { done <- apiSvc.Iterate(reqCtx, server) }()
 				named := map[channel.Key]string{data.Key(): "psi"}
-				Expect(client.Send(apiframer.IteratorRequest{
+				Expect(client.Send(ctx, apiframer.IteratorRequest{
 					Keys:   channel.Keys{data.Key()},
 					Bounds: telem.TimeRangeMax,
 					Units:  apiframer.UnitSelection{Texts: named},
 				})).To(Succeed())
-				Expect(MustSucceed(client.Receive()).Units.Texts).To(Equal(named))
+				Expect(MustSucceed(client.Receive(ctx)).Units.Texts).To(Equal(named))
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).
 					Should(Receive(BeNil()))
@@ -2010,7 +2022,7 @@ var _ = Describe("Framer", func() {
 			](reqCtx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(reqCtx, server) }()
-			Expect(client.Send(apiframer.WriterRequest{
+			Expect(client.Send(ctx, apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Start:          telem.SecondTS,
 					Keys:           channel.Keys{data.Key()},
@@ -2018,7 +2030,7 @@ var _ = Describe("Framer", func() {
 					Units:          map[channel.Key]string{data.Key(): "psi"},
 				},
 			})).To(Succeed())
-			Expect(client.Receive()).
+			Expect(client.Receive(ctx)).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
@@ -2156,13 +2168,13 @@ var _ = Describe("Framer", func() {
 			client := openStream(sCtx, apiframer.StreamerRequest{
 				Keys: channel.Keys{other.Key()},
 			})
-			Expect(client.Send(apiframer.StreamerRequest{
+			Expect(client.Send(ctx, apiframer.StreamerRequest{
 				Keys:         channel.Keys{other.Key(), data.Key()},
 				AckRequested: true,
 			})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
+			Expect(MustSucceed(client.Receive(ctx)).Ack).To(BeTrue())
 			clock := write(ctx, 10*telem.SecondTS)
-			Expect(MustSucceed(client.Receive()).Frame.KeysSlice()).
+			Expect(MustSucceed(client.Receive(ctx)).Frame.KeysSlice()).
 				To(ConsistOf(clock, data.Key()))
 		})
 	})

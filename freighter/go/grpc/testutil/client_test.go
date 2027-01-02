@@ -209,23 +209,25 @@ var _ = Describe("StreamClient", func() {
 	It("Should send requests and receive responses", func(ctx SpecContext) {
 		fake.responses = []*v1.Response{{Id: 2}}
 		stream := MustSucceed(client.Stream(ctx, addr))
-		Expect(stream.Send(&v1.Request{Id: 1})).To(Succeed())
+		Expect(stream.Send(ctx, &v1.Request{Id: 1})).To(Succeed())
 		Expect(fake.sent).To(HaveLen(1))
-		Expect(MustSucceed(stream.Receive()).Id).To(Equal(int32(2)))
+		Expect(MustSucceed(stream.Receive(ctx)).Id).To(Equal(int32(2)))
 		Expect(stream.CloseSend()).To(Succeed())
-		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 	})
 
 	It("Should not send after CloseSend", func(ctx SpecContext) {
 		stream := MustSucceed(client.Stream(ctx, addr))
 		Expect(stream.CloseSend()).To(Succeed())
-		Expect(stream.Send(&v1.Request{})).To(MatchError(freighter.ErrStreamClosed))
+		Expect(
+			stream.Send(ctx, &v1.Request{}),
+		).To(MatchError(freighter.ErrStreamClosed))
 	})
 
 	It("Should return the error of the request translator", func(ctx SpecContext) {
 		client.RequestTranslator = identity[*v1.Request]{fail: true}
 		stream := MustSucceed(client.Stream(ctx, addr))
-		Expect(stream.Send(&v1.Request{})).To(MatchError(errTranslate))
+		Expect(stream.Send(ctx, &v1.Request{})).To(MatchError(errTranslate))
 	})
 
 	It("Should return the error of the stream constructor", func(ctx SpecContext) {
