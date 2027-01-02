@@ -137,8 +137,9 @@ var _ = Describe("Search by point", func() {
 		node testutil.Node
 		svc  *channel.Service
 		// valve is at AIN2 of left, pump at DIO8 of left, which is also EIO0, and tank
-		// at AIN2 of right. The name of named holds "daq left ain2".
-		valve, pump, tank, named channel.Channel
+		// at AIN2 of right, and heater at AIN12 of left. The name of named holds "daq
+		// left ain2".
+		valve, pump, tank, heater, named channel.Channel
 		// asked holds the devices of each call to DevicePoints, and read the snapshots
 		// of each call to SearchDevices and DevicePoints.
 		asked [][]resource.ID
@@ -177,6 +178,7 @@ var _ = Describe("Search by point", func() {
 	) ([]channel.Point, error) {
 		asked, read = append(asked, devices), append(read, snap)
 		points := []channel.Point{
+			{Device: left, Address: "AIN12", Channel: heater.Key()},
 			{Device: left, Address: "AIN2", Channel: valve.Key()},
 			{
 				Device:  left,
@@ -197,7 +199,7 @@ var _ = Describe("Search by point", func() {
 		node = testutil.NewNode(ctx)
 		svc = openService(ctx, node, cfg)
 		chs := lo.Map(
-			[]string{"valve", "pump", "tank", "daq_left_ain2"},
+			[]string{"valve", "pump", "tank", "heater", "daq_left_ain2"},
 			func(name string, _ int) channel.Channel {
 				return channel.Channel{
 					Name:     name,
@@ -209,7 +211,7 @@ var _ = Describe("Search by point", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).CreateMany(ctx, &chs)
 		})).To(Succeed())
-		valve, pump, tank, named = chs[0], chs[1], chs[2], chs[3]
+		valve, pump, tank, heater, named = chs[0], chs[1], chs[2], chs[3], chs[4]
 	}
 	full := channel.ServiceConfig{
 		DevicePoints:  devicePoints,
@@ -247,7 +249,7 @@ var _ = Describe("Search by point", func() {
 			Except: func(id resource.ID) bool { return !allowed(id) },
 		}))
 		names := map[resource.ID]string{}
-		for _, ch := range []channel.Channel{valve, pump, tank, named} {
+		for _, ch := range []channel.Channel{valve, pump, tank, heater, named} {
 			names[ch.ResourceID()] = ch.Name
 		}
 		return lo.Map(res.Keys, func(id resource.ID, _ int) string { return names[id] })
@@ -265,6 +267,8 @@ var _ = Describe("Search by point", func() {
 		Entry("words joined by dots", "daq_right.ain2", []string{"tank"}),
 		Entry("the other name of an address", "left eio0", []string{"pump"}),
 		Entry("the start of an address", "left dio", []string{"pump"}),
+		Entry("the start of two addresses, in the order of the addresses",
+			"daq left ain", []string{"daq_left_ain2", "valve", "heater"}),
 		Entry("an address one digit off", "right ain3", []string{"daq_left_ain2"}),
 		Entry("the name of a device alone", "daq right", []string{"daq_left_ain2"}),
 		Entry("an address alone", "dio8", []string{}),

@@ -10,7 +10,9 @@
 package channel
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -84,11 +86,11 @@ func MatchDevices(devices ...resource.ID) Filter {
 // ByPoint makes MatchSearch also match the channels that a task reads or writes at a
 // point that the term names: each word matches the name of the device or the address,
 // with no typos, and the name of the device alone does not match every word. So "daq
-// left ain2" finds
-// the channel at AIN2 of the device "DAQ left", while "daq left" finds only names. A
-// name that matches as well comes first. The query matches by no device and no task
-// that Allow refuses. Call ByPoint before Where. A search fails when the Service has no
-// DevicePoints or no SearchDevices.
+// left ain2" finds the channel at AIN2 of the device "DAQ left", while "daq left" finds
+// only names. A name that matches as well comes first, and points that match as well
+// come in the order of their addresses, AIN2 before AIN12. The query matches by no
+// device and no task that Allow refuses. Call ByPoint before Where. A search fails when
+// the Service has no DevicePoints or no SearchDevices.
 func (r Retrieve) ByPoint() Retrieve {
 	r.indexes.search = r.indexes.search.Extend(func(
 		ctx context.Context,
@@ -142,19 +144,27 @@ func (s pointSource) search(
 	if err != nil || len(devices) == 0 || search.Matches(term, devices[0].Name) {
 		return search.Result[Key]{}, err
 	}
-	names := make(map[resource.ID]string, len(devices))
+	places := make(map[resource.ID]int, len(devices))
 	ids := make([]resource.ID, len(devices))
 	for i, d := range devices {
-		names[d.ID], ids[i] = d.Name, d.ID
+		places[d.ID], ids[i] = i, d.ID
 	}
 	points, err := s.devicePoints(ctx, snap, ids, allowed)
 	if err != nil {
 		return search.Result[Key]{}, err
 	}
+	// The index keeps this order among equal matches.
+	slices.SortStableFunc(points, func(a, b Point) int {
+		return cmp.Or(
+			cmp.Compare(places[a.Device], places[b.Device]),
+			cmp.Compare(len(a.Address), len(b.Address)),
+			cmp.Compare(a.Address, b.Address),
+		)
+	})
 	idx := search.New[int]()
 	for i, p := range points {
 		idx.SetText(i, search.Text{
-			Primary:   []string{names[p.Device]},
+			Primary:   []string{devices[places[p.Device]].Name},
 			Secondary: append([]string{p.Address}, p.Names...),
 		})
 	}
