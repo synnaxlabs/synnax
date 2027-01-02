@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -127,7 +127,7 @@ describe("useConfirmDeploy", () => {
       });
       const { result } = await ask(await createRead(ch));
       await screen.findByText(
-        "sends the numbers as they are, so its channel must stay in psi",
+        "sends the numbers as they are, so the unit of its channel must not change",
       );
       expect(findButton("Deploy")).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(screen.getByText("It was always V"));

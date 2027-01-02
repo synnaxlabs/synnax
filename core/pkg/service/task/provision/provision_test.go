@@ -1720,7 +1720,8 @@ var _ = Describe("Service", func() {
 					"psi",
 					func(ch channel.Channel) channel.Channel { return inUnit(ch, "bar") },
 					false,
-					"sends the numbers as they are, so its channel must stay in psi",
+					"sends the numbers as they are, so the unit of its channel must not "+
+						"change",
 				),
 			)
 
@@ -1793,6 +1794,11 @@ var _ = Describe("Service", func() {
 						}},
 					}}))
 					Expect(by(ctx, true, c)).To(BeEmpty())
+					typed := ch
+					typed.DataType = telem.Float64T
+					Expect(
+						affected(ctx, channel.Change{Prev: ch, Next: typed}),
+					).To(BeEmpty())
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						Expect(svc.CheckUnit(ctx, tx, c, true)).To(Succeed())
 						return svc.CheckUnit(ctx, tx, c, false)
@@ -1808,6 +1814,11 @@ var _ = Describe("Service", func() {
 				ch := in(ctx, "psi")
 				t := readTask(dev, digital("a", "DIO4", entry{"channel": ch.Key()}))
 				store(ctx, &t)
+				stopped := readTask(
+					dev,
+					digital("a", "DIO5", entry{"channel": ch.Key()}),
+				)
+				store(ctx, &stopped)
 				c := channel.Change{Prev: ch, Next: inUnit(ch, "bar")}
 				Expect(affected(ctx, c)).To(BeEmpty())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

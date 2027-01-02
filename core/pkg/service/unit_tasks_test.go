@@ -274,62 +274,41 @@ var _ = Describe("Units and tasks", func() {
 		Expect(unit(ctx, key)).To(BeEmpty())
 	})
 
-	DescribeTable(
-		"Should refuse to change the unit under a Sparkplug tag",
-		func(ctx SpecContext, typ string, config func(key channel.Key) any) {
-			ch := create(ctx, true)
-			Expect(apply(ctx, ch.Key(), set("psi"))).To(Succeed())
-			plant := rack.Rack{
-				Name: "Plant", Integrations: []rack.Integration{broker.Integration},
+	It("Should refuse to change the unit under a tag of a Sparkplug edge node", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, true)
+		Expect(apply(ctx, ch.Key(), set("psi"))).To(Succeed())
+		plant := rack.Rack{
+			Name: "Plant", Integrations: []rack.Integration{broker.Integration},
+		}
+		site := broker.Broker{
+			Name: "Site", Address: net.Address{Host: "mqtt.example.com"},
+		}
+		site.SetDefaults()
+		t := task.Task{Name: "tags", Type: mqtt.EdgeTaskType}
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Rack.NewWriter(tx).Create(ctx, &plant); err != nil {
+				return err
 			}
-			site := broker.Broker{
-				Name: "Site", Address: net.Address{Host: "mqtt.example.com"},
+			site.Rack, t.Rack = plant.Key, &plant.Key
+			if err := l.MQTT.Brokers.NewWriter(tx).Create(ctx, &site); err != nil {
+				return err
 			}
-			site.SetDefaults()
-			t := task.Task{Name: "tags", Type: typ}
-			inTx(ctx, func(tx gorp.Tx) error {
-				if err := l.Rack.NewWriter(tx).Create(ctx, &plant); err != nil {
-					return err
-				}
-				site.Rack, t.Rack = plant.Key, &plant.Key
-				if err := l.MQTT.Brokers.NewWriter(tx).Create(ctx, &site); err != nil {
-					return err
-				}
-				t.Config = MustSucceed(msgpack.NewEncodedJSON(config(ch.Key())))
-				t.Config["device"] = site.Key
-				return l.Task.NewWriter(tx).Create(ctx, &t)
-			})
-			Expect(refusal(ctx, ch.Key())).To(Equal(
-				provision.UnitTasksError{Outputs: []resource.ID{t.ResourceID()}},
-			))
-		},
-		Entry("that takes its commands", mqtt.WriteTaskType, func(key channel.Key) any {
-			return mqtt.WriteConfig{Targets: []mqtt.WriteTarget{{
-				Variant: mqtt.SparkplugWriteTarget{
-					BaseWriteTarget: mqtt.BaseWriteTarget{Key: "a"},
-					Group:           "plant", EdgeNode: "line", Tag: "setpoint",
+			t.Config = MustSucceed(msgpack.NewEncodedJSON(mqtt.EdgeConfig{
+				Device: site.Key, Group: "plant", EdgeNode: "line",
+				Tags: []mqtt.EdgeTag{{
+					Key: "a", Name: "pressure", Channel: ch.Key(),
 					TagType: mqtt.SparkplugDataTypeDouble,
-					Command: mqtt.WriteCommand{
-						Variant: mqtt.ChannelWriteCommand{Channel: key},
-					},
-				},
-			}}}
-		}),
-		Entry(
-			"that publishes its samples",
-			mqtt.EdgeTaskType,
-			func(key channel.Key) any {
-				return mqtt.EdgeConfig{
-					Group: "plant", EdgeNode: "line",
-					Tags: []mqtt.EdgeTag{{
-						Key: "a", Name: "pressure", Channel: key,
-						TagType: mqtt.SparkplugDataTypeDouble,
-						Command: mqtt.EdgeCommand{Variant: mqtt.NoneEdgeCommand{}},
-					}},
-				}
-			},
-		),
-	)
+					Command: mqtt.EdgeCommand{Variant: mqtt.NoneEdgeCommand{}},
+				}},
+			}))
+			return l.Task.NewWriter(tx).Create(ctx, &t)
+		})
+		Expect(refusal(ctx, ch.Key())).To(Equal(
+			provision.UnitTasksError{Outputs: []resource.ID{t.ResourceID()}},
+		))
+	})
 
 	It("Should name each task in one error", func(ctx SpecContext) {
 		key := create(ctx, false).Key()

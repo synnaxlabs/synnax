@@ -97,6 +97,8 @@ var _ = Describe("Units of a program", func() {
 			map[channel.UnitKey]string{0: "psi", 1: "psi"}, channel.UnitKey(0), true),
 		Entry("older samples in another unit",
 			map[channel.UnitKey]string{0: "kPa", 1: "psi"}, channel.UnitKey(0), false),
+		Entry("older samples before a unit without its text",
+			map[channel.UnitKey]string{0: "kPa", 1: ""}, channel.UnitKey(0), true),
 		Entry("samples with no unit",
 			map[channel.UnitKey]string{1: "psi"}, channel.UnitKey(0), true),
 		Entry("a channel with no unit", nil, channel.UnitKey(0), true),

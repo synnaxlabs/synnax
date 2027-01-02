@@ -163,8 +163,8 @@ func (u unitUse) effect(deploy bool, refused *UnitTasksError) (string, *[]resour
 	had, has := prev.UnitText(), next.UnitText()
 	switch {
 	case u.reads && u.stated == "" && u.change.Moves():
-		return "sends the numbers as they are, so its channel must stay in " +
-			cmp.Or(had, "no unit"), &refused.Outputs
+		return "sends the numbers as they are, so the unit of its channel must not " +
+			"change", &refused.Outputs
 	case u.reads && u.stated != "" && has != "" && !unit.Converts(has, u.stated):
 		return fmt.Sprintf(
 			"takes commands in %s, so its channel needs a unit that converts to %s",

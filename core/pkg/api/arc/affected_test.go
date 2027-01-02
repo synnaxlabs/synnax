@@ -357,7 +357,7 @@ var _ = Describe("AffectedPrograms", func() {
 				},
 			)
 
-			It("Should not return another task that sets the unit", func(
+			It("Should return another task that sets the unit only for an edit", func(
 				ctx SpecContext,
 			) {
 				pressure := MustSucceed(scaletestutil.Create(ctx, db, svc.Scale, "V"))
@@ -380,11 +380,19 @@ var _ = Describe("AffectedPrograms", func() {
 				})).To(Succeed())
 				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 					task.ResourceID(read.Key), other.ResourceID())
-				Expect(MustSucceed(apiSvc.AffectedPrograms(
-					AuthedCtx(ctx, reader), request(),
-				)).Programs).ToNot(ContainElement(
-					HaveField("Record", other.ResourceID()),
-				))
+				edit := apiarc.AffectedProgramsRequest{
+					Channel: whole.Key(),
+					Actions: []channel.Action{
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "V"}),
+					},
+				}
+				isListed := ContainElement(HaveField("Record", other.ResourceID()))
+				Expect(MustSucceed(
+					apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), edit),
+				).Programs).To(isListed)
+				Expect(MustSucceed(
+					apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), request()),
+				).Programs).ToNot(isListed)
 			})
 
 			It("Should return the Arcs that skip samples in the new unit", func(
