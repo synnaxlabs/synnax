@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { dimensions, TimeSpan, xy } from "@synnaxlabs/x";
+import type { dimensions, xy } from "@synnaxlabs/x";
+
+import { UNKNOWN_STEP } from "@/feature/cluster/step";
 
 /** The width of the circle of a Core, before the picture scales. */
 export const CORE_SIZE = 224;
@@ -20,35 +22,29 @@ const LINK_GAP = 32;
 /** The distance between two Cores with no way between them. */
 const APART = CORE_SIZE + 280;
 
-/** A link between two Cores, by their places in the list of Cores. */
-export interface Edge {
+/** The two Cores of a link, by their places in the list of Cores. */
+export interface Ends {
   a: number;
   b: number;
-  /** How long an answer takes over the link. Unknown while it is absent. */
-  delay?: TimeSpan;
+}
+
+/** A link between two Cores. */
+export interface Edge extends Ends {
+  /** The step of its delay. Unknown while it is absent. */
+  step?: number;
 }
 
 /** An edge with the distance that it asks for between the centers of its two Cores. */
-interface Line extends Edge {
+interface Line extends Ends {
   length: number;
 }
 
 const MIN_LENGTH = CORE_SIZE + 92;
-/** What each doubling of a delay adds to its link. */
-const DOUBLING = 54;
-/** The delay, in milliseconds, at which a link has grown by one doubling. */
-const FIRST_DOUBLING = 10;
-/** A link of unknown delay is as long as one of 20 ms. */
-const UNKNOWN_DELAY = 20;
+/** What each step of a delay adds to its link. */
+const STEP_LENGTH = 27;
 
-/**
- * @returns the distance between two Cores. It follows the logarithm of the delay, so a
- * link within a room and one over a satellite fit in the same picture.
- */
-const lengthOf = (delay?: TimeSpan): number => {
-  const ms = Math.max(0, delay?.milliseconds ?? UNKNOWN_DELAY);
-  return MIN_LENGTH + DOUBLING * Math.log2(1 + ms / FIRST_DOUBLING);
-};
+/** @returns the distance that a link asks for between its two Cores. */
+const lengthOf = (step = UNKNOWN_STEP): number => MIN_LENGTH + STEP_LENGTH * step;
 
 /** The space that six Cores need, in square pixels. */
 const ROOM_AREA = 980 * 640;
@@ -61,7 +57,7 @@ const reachOf = ({ width, height }: dimensions.Dimensions): xy.XY => ({
   y: Math.max(1, height / 2 - CORE_RADIUS),
 });
 
-const degreesOf = (count: number, edges: Edge[]): number[] => {
+const degreesOf = (count: number, edges: Ends[]): number[] => {
   const degrees = Array.from({ length: count }, () => 0);
   for (const { a, b } of edges) {
     degrees[a]++;
@@ -87,7 +83,7 @@ const ringOf = (room: dimensions.Dimensions): number => {
  */
 const createRoom = (
   count: number,
-  edges: Edge[],
+  edges: Ends[],
   shape: number,
 ): dimensions.Dimensions => {
   const ring = Math.max(0, ...degreesOf(count, edges));
@@ -113,7 +109,7 @@ const nearestOn = (p: xy.XY, a: xy.XY, b: xy.XY): xy.XY => {
 const sideOf = (p: xy.XY, q: xy.XY, r: xy.XY): number =>
   Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
 
-const isCrossing = (points: xy.XY[], l: Edge, m: Edge): boolean => {
+const isCrossing = (points: xy.XY[], l: Ends, m: Ends): boolean => {
   if (l.a === m.a || l.a === m.b || l.b === m.a || l.b === m.b) return false;
   const [p, q, r, s] = [points[l.a], points[l.b], points[m.a], points[m.b]];
   return sideOf(p, q, r) !== sideOf(p, q, s) && sideOf(r, s, p) !== sideOf(r, s, q);
@@ -130,6 +126,8 @@ interface Plan {
   ways: number[][];
   /** How far from the middle the center of a Core can be. */
   reach: xy.XY;
+  /** The places that hold the Cores back, so that a change stays near its link. */
+  held?: xy.XY[];
 }
 
 /** Makes the links of a Core with many of them long enough for a ring around it. */
@@ -179,12 +177,14 @@ const push = (p: xy.XY, from: xy.XY, by: number): void => {
 
 /** How much more a link counts than the way between two Cores with no link. */
 const LINK_WEIGHT = 12;
+/** How much the place that holds a Core counts beside the way to another Core. */
+const HOLD_WEIGHT = 4 / (MIN_LENGTH * MIN_LENGTH);
 
 /** Moves one Core to where its distances to all others fit best. */
 const pull = (
   points: xy.XY[],
   i: number,
-  { ways, edges, links, isLinked }: Plan,
+  { ways, edges, links, isLinked, held }: Plan,
 ): void => {
   const p = points[i];
   let [x, y, sum] = [0, 0, 0];
@@ -199,6 +199,11 @@ const pull = (
     x += weight * (q.x + (length * (p.x - q.x)) / far);
     y += weight * (q.y + (length * (p.y - q.y)) / far);
     sum += weight;
+  }
+  if (held != null) {
+    x += HOLD_WEIGHT * held[i].x;
+    y += HOLD_WEIGHT * held[i].y;
+    sum += HOLD_WEIGHT;
   }
   if (sum === 0) return;
   const before = { ...p };
@@ -329,10 +334,14 @@ const DRAWS = 20;
 const QUICK_STEPS = 30;
 const FINAL_STEPS = 300;
 const FINALISTS = 3;
-
-/** The same Cores and links, whatever their delays, start from the same picture. */
-const withoutDelay = ({ a, b }: Edge): Line => ({ a, b, length: lengthOf() });
-const withLength = (edge: Edge): Line => ({ ...edge, length: lengthOf(edge.delay) });
+/** The steps of a round, in which each Core is held near its place before the round. */
+const ROUND_STEPS = 10;
+/** The rounds after which a picture of 50 Cores is at rest. */
+const FIRST_ROUNDS = 12;
+/** A new delay gets fewer rounds: the links near it change, and the rest stays. */
+const NEXT_ROUNDS = 4;
+/** A round that moves no Core further than this, in pixels, is the last one. */
+const RESTING = 1;
 
 /** Where each Core is, from the middle of a room. */
 export interface Picture {
@@ -341,15 +350,18 @@ export interface Picture {
 }
 
 /**
- * Places Cores so that few links cross, and each is as long as its delay asks for. The
- * same Cores, links, and shape always give the same picture. A delay stretches that
- * picture and never turns it, so the eye can follow.
+ * Places Cores so that few links cross. The same Cores, links, and shape always give
+ * the same picture. It knows no delays: {@link stretch} puts them in.
  * @param shape - The width of the picture over its height.
  */
-export const arrange = (count: number, edges: Edge[], shape: number): Picture => {
+export const arrange = (count: number, edges: Ends[], shape: number): Picture => {
   const room = createRoom(count, edges, shape);
   if (count === 0) return { points: [], room };
-  const plan = planOf(count, edges.map(withoutDelay), room);
+  const plan = planOf(
+    count,
+    edges.map(({ a, b }) => ({ a, b, length: lengthOf() })),
+    room,
+  );
   const dice = createDice();
   const degrees = degreesOf(count, edges);
   const hub = degrees.indexOf(Math.max(...degrees));
@@ -373,9 +385,32 @@ export const arrange = (count: number, edges: Edge[], shape: number): Picture =>
   const finalists = rank(starts.map((start) => solve(start, plan, QUICK_STEPS)))
     .slice(0, FINALISTS)
     .map((points) => polish(solve(points, plan, FINAL_STEPS), plan));
-  const stretched = planOf(count, edges.map(withLength), room);
-  const points = solve(rank(finalists)[0], stretched, FINAL_STEPS);
-  return { points: polish(points, stretched), room };
+  return { points: rank(finalists)[0], room };
+};
+
+/**
+ * Makes each link as long as its delay asks for, from the places in a picture. It never
+ * turns the picture, so the eye can follow.
+ * @param isFirst - Whether the picture still has no delays in it.
+ */
+export const stretch = (
+  { points, room }: Picture,
+  edges: Edge[],
+  isFirst: boolean,
+): Picture => {
+  const isEven = edges.every(({ step = UNKNOWN_STEP }) => step === UNKNOWN_STEP);
+  if (isFirst && isEven) return { points, room };
+  const lines = edges.map(({ a, b, step }) => ({ a, b, length: lengthOf(step) }));
+  const plan = planOf(points.length, lines, room);
+  const rounds = isFirst ? FIRST_ROUNDS : NEXT_ROUNDS;
+  let now = points;
+  for (let round = 0; round < rounds; round++) {
+    const next = polish(solve(now, { ...plan, held: now }, ROUND_STEPS), plan);
+    const moved = Math.max(0, ...next.map((p, i) => distance(p, now[i])));
+    now = next;
+    if (moved < RESTING) break;
+  }
+  return { points: now, room };
 };
 
 /** Opens a small picture by at most this much, so that it fills its space. */
