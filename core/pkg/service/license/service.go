@@ -70,8 +70,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to time.Now
 	Now func() time.Time
-	// CheckInterval is how often the service records the clock and repeats its warning.
-	// While the clock is behind, the service checks it every minute instead.
+	// CheckInterval is how often the service records the clock, then updates and
+	// repeats its warning. While the clock is behind, the service checks it every
+	// minute instead.
 	//
 	// [OPTIONAL] - Defaults to 1 hour
 	CheckInterval time.Duration
@@ -618,9 +619,29 @@ func (s *Service) logState() {
 	}
 }
 
-// monitor checks the clock and repeats the warning on every check interval. The state
-// changes here only when a clock that was behind catches up: a Core that opened covered
-// stays covered until it restarts.
+// refreshWarning updates the warning of the applied license to the current time. It
+// never changes the state. Past the grace period, a license whose version cap does not
+// cover this Core keeps its last warning.
+func (s *Service) refreshWarning(ctx context.Context) {
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+	info := s.Retrieve()
+	if info.State != StateOk {
+		return
+	}
+	next := s.evaluate(*info.License, s.cfg.Version)
+	if next.State != StateOk || next.Warning == info.Warning {
+		return
+	}
+	s.mu.Lock()
+	s.mu.info = next
+	s.mu.Unlock()
+	s.changes.Notify(ctx, ResourceKey)
+}
+
+// monitor checks the clock, then updates and repeats the warning, on every check
+// interval. The state changes here only when a clock that was behind catches up: a Core
+// that opened covered stays covered until it restarts.
 func (s *Service) monitor(ctx context.Context) {
 	for {
 		interval := s.cfg.CheckInterval
@@ -653,6 +674,7 @@ func (s *Service) monitor(ctx context.Context) {
 			s.logState()
 			continue
 		}
+		s.refreshWarning(ctx)
 		if info := s.Retrieve(); info.State == StateOk && info.Warning != "" {
 			s.cfg.L.Warn(info.Warning)
 		}
