@@ -425,6 +425,7 @@ var _ = Describe("Units", func() {
 				resource.TypeDevice,
 				resource.TypeEnumeration,
 				resource.TypeGroup,
+				resource.TypeModbusServer,
 				resource.TypePolicy,
 				resource.TypeRole,
 				resource.TypeTask,

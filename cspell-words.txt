@@ -744,6 +744,7 @@ spctl
 splitn
 spsc
 srcs
+ssim
 stageless
 startf
 startupinfoexw
@@ -917,6 +918,7 @@ vcan
 vcruntime
 vdisk
 versionless
+veryfast
 vhdx
 vlat
 vmsgpack

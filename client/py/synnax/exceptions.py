@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -268,13 +268,29 @@ class PathError(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.path"
     path: list[str]
     error: Exception
+    prefix: str
+    """The text before the path, such as the name of a file, or an empty string."""
+    others: list[Exception]
+    """The other errors that the Core sent with this one. Each has a line in the
+    message."""
 
-    def __init__(self, path: str | list[str], error: Exception):
+    def __init__(
+        self,
+        path: str | list[str],
+        error: Exception,
+        prefix: str = "",
+        others: list[Exception] | None = None,
+    ):
         if isinstance(path, str):
             path = path.split(".")
         self.path = path
         self.error = error
-        super().__init__(f"{'.'.join(path)}: {error}")
+        self.prefix = prefix
+        self.others = others or []
+        message = f"{'.'.join(path)}: {error}"
+        if prefix:
+            message = f"{prefix}: {message}"
+        super().__init__("\n".join([message, *map(str, self.others)]))
 
 
 def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
@@ -317,9 +333,15 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 decoded_err = registry.decode(ExceptionPayload(**data["error"]))
                 if decoded_err is None:
                     return UnexpectedError(encoded.data)
+                others = [
+                    registry.decode(ExceptionPayload(**o))
+                    for o in data.get("others", [])
+                ]
                 return PathError(
                     data["path"],
                     decoded_err,
+                    prefix=data.get("prefix", ""),
+                    others=[o for o in others if o is not None],
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")

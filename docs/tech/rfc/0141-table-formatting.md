@@ -162,7 +162,7 @@ moves to the center. The table measures its container before the first paint ins
 Text with no color of its own takes the light or the dark text color, whichever reads
 better on the fill behind it. A picked color never changes, except that a number still
 turns gray under a contrast of 1.5, as today. The rule covers cells and the number,
-text, and name readouts of a schematic (`pluto/src/vis/value/aether/value.ts` and
+text, and name readouts of a schematic (`pluto/src/vis/readout/aether/numeric.ts` and
 `pluto/src/schematic/node/general/readout`).
 
 ### 3.7 Sizes and selection
@@ -303,11 +303,11 @@ Phases 2 to 6 are a stack, because each one edits the same panel, menu, and clip
   and never sets a command channel. #13047 (a strip for the view toolbar) fits, but
   phase 1 hides the letters that its read-only specs check.
 
-| Phase | Scope                                          | Touches                                                                                                                                                                          | Depends on |
-| ----- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Center tables and hide letters when not edited | `console/src/session/table`, `console/src/feature/table`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                                | -          |
-| 2     | Give table cells borders and fills             | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src/table`, `pluto/src/vis/value`, `pluto/src/schematic/node`, `console/src/feature/table`, `docs/agents/ux`, `site/docs` | -          |
-| 3     | Size and style several table cells at once     | `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                                                                    | 1, 2       |
-| 4     | Add a cell types tab and properties to paste   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`, `docs/agents/ux`, `site/docs`                                                                       | 3          |
-| 5     | Fill a table from dropped channels             | `pluto/src/channel`, `pluto/src/schematic/drop`, `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                   | 4          |
-| 6     | Continue a series of channels with a handle    | `pluto/src/table`, `docs/agents/ux`, `site/docs`                                                                                                                                 | 5          |
+| Phase | Scope                                          | Touches                                                                                                                                                                            | Depends on |
+| ----- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Center tables and hide letters when not edited | `console/src/session/table`, `console/src/feature/table`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                                  | -          |
+| 2     | Give table cells borders and fills             | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src/table`, `pluto/src/vis/readout`, `pluto/src/schematic/node`, `console/src/feature/table`, `docs/agents/ux`, `site/docs` | -          |
+| 3     | Size and style several table cells at once     | `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                                                                      | 1, 2       |
+| 4     | Add a cell types tab and properties to paste   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`, `docs/agents/ux`, `site/docs`                                                                         | 3          |
+| 5     | Fill a table from dropped channels             | `pluto/src/channel`, `pluto/src/schematic/drop`, `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                     | 4          |
+| 6     | Continue a series of channels with a handle    | `pluto/src/table`, `docs/agents/ux`, `site/docs`                                                                                                                                   | 5          |

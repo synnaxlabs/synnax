@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,13 +104,10 @@ func linkMiddleware(
 		next freighter.Next,
 	) (freighter.Context, error) {
 		oCtx, err := next(ctx)
-		if err == nil {
-			return oCtx, nil
-		}
-		if described := d.describe(ctx, err); described != nil {
-			return oCtx, described
-		}
-		return oCtx, err
+		return oCtx, validate.Replace(err, func(err error) (error, bool) {
+			described := d.describe(ctx, err)
+			return described, described != nil
+		})
 	})
 }
 
@@ -123,17 +120,8 @@ type linkDescriber struct {
 }
 
 // describe rewrites the gorp.RestrictError, gorp.OwnerError, or service.UnitTasksError
-// in err, alone or under a validate.PathError, to name the records involved. It returns
-// nil when err holds none of them.
+// in err to name the records involved. It returns nil when err holds none of them.
 func (d linkDescriber) describe(ctx context.Context, err error) error {
-	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
-		described := d.describe(ctx, pathErr.Err)
-		if described == nil {
-			return nil
-		}
-		pathErr.Err = described
-		return pathErr
-	}
 	if restrict, ok := errors.AsType[gorp.RestrictError](err); ok {
 		return d.describeRestrict(ctx, restrict)
 	}

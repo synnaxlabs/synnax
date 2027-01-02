@@ -69,6 +69,7 @@ from synnax.impact.types_gen import (
     UnitPlan,
     UnitPlanParams,
     UnitSide,
+    UnmatchedLink,
 )
 
 __all__ = [
@@ -123,6 +124,7 @@ __all__ = [
     "UnitPlan",
     "UnitPlanParams",
     "UnitSide",
+    "UnmatchedLink",
     "delete_channels",
     "delete_groups",
     "import_file",

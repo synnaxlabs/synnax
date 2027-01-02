@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import type { table } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { location } from "@synnaxlabs/x";
 
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 /**
  * The space between the content of a cell and its sides, as a multiple of the base
@@ -43,7 +43,7 @@ export const defaultPlace = (config: table.CellConfig, isText: boolean): locatio
     ? location.CENTER_LEFT
     : location.CENTER;
 
-export interface MiddleOptions extends Pick<value.MiddleOptions, "height"> {
+export interface MiddleOptions extends Pick<readout.MiddleOptions, "height"> {
   place: location.XY;
   /** The size of the font in px. */
   size: number;
@@ -59,7 +59,7 @@ export const middleOf = (
   { sizes: { base } }: Pick<theme.ThemeSpec, "sizes">,
   { place, height, size, footer = 0 }: MiddleOptions,
 ): number =>
-  value.middleOf({
+  readout.middleOf({
     y: place.y,
     height,
     footer,

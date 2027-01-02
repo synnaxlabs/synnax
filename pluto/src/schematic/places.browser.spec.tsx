@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,13 +24,12 @@ import { backdrop } from "@/vis/backdrop/aether";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 type NewNode = NonNullable<schematic.New["nodes"]>[number];
 type NewEdge = NonNullable<schematic.New["edges"]>[number];
@@ -267,12 +266,11 @@ describe("Schematic places", () => {
         ...diagram.REGISTRY,
         ...backdrop.REGISTRY,
         ...symbolNode.REGISTRY,
-        ...value.REGISTRY,
+        ...readout.REGISTRY,
         ...bandStrip.REGISTRY,
         ...gauge.REGISTRY,
-        ...scale.REGISTRY,
+        ...level.REGISTRY,
         ...stateIndicator.REGISTRY,
-        ...stringValue.REGISTRY,
         ...setpoint.REGISTRY,
       },
       renderContext: canvasTest.record(),
