@@ -283,7 +283,13 @@ var _ = Describe("Middleware", func() {
 			))
 			Expect(ran).To(BeFalse())
 		},
-		Entry("another scheme", "Basic abc", auth.ErrAuth, "authorization token"),
+		Entry(
+			"another scheme",
+			"Basic abc",
+			auth.ErrAuth,
+			"invalid authorization token. Format should be "+
+				"'Authorization: Bearer <token>'",
+		),
 		Entry("not text", 12, auth.ErrMissingCredentials, "no authentication token"),
 		Entry("an unknown token", "Bearer nope", auth.ErrInvalidToken, "invalid token"),
 	)

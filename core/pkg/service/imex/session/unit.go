@@ -422,31 +422,42 @@ func nameDefaults(
 	return &named, err
 }
 
-// readCore returns the records of the unit as the Core holds them, read from the files
-// that an export writes.
-func (w *unitApply) readCore() (unitRecords, error) {
+// storedFiles returns the files of the unit as the Core holds it: those that an export
+// writes, and those of the folders with a retention rule and no channel, since the tree
+// to apply can give such a folder its channels again.
+func (w *unitApply) storedFiles() ([]TreeFile, error) {
 	w.stored = w.tree()
+	w.stored.ruled = true
 	header, err := w.stored.Header()
 	if err != nil {
-		return unitRecords{}, err
+		return nil, err
 	}
 	files, err := w.stored.Files(w.types...)
 	if err != nil {
-		return unitRecords{}, err
+		return nil, err
 	}
 	if w.unit.Path == "" {
 		rule, err := w.stored.coreRule()
 		if err != nil {
-			return unitRecords{}, err
+			return nil, err
 		}
 		files = append(files, rule...)
 	}
+	return append(files, header), nil
+}
+
+// readCore returns the records of the unit as the Core holds them.
+func (w *unitApply) readCore() (unitRecords, error) {
+	files, err := w.storedFiles()
+	if err != nil {
+		return unitRecords{}, err
+	}
 	var (
-		texts   = make(map[string]string, len(files)+1)
-		holding = make(map[string][]resource.ID, len(files)+1)
+		texts   = make(map[string]string, len(files))
+		holding = make(map[string][]resource.ID, len(files))
 		shown   = make(set.Set[resource.ID])
 	)
-	for _, f := range append(files, header) {
+	for _, f := range files {
 		if f.Text != nil {
 			texts[f.Path] = *f.Text
 			continue
