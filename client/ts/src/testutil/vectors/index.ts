@@ -9,4 +9,4 @@
 
 // Not in the testutil barrel: it reads the file system, and browser specs load that
 // barrel.
-export * as vectors from "@/testutil/vectors/external";
+export * as vectors from "@/testutil/vectors/vectors";
