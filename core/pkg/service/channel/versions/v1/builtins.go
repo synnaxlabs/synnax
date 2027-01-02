@@ -165,10 +165,10 @@ func (b Builtins) nameOf(
 	id identifier,
 ) (string, bool, error) {
 	// No built-in function has an input or an output with one of these names.
-	switch id.label {
-	case labelLocal:
+	if id.label == labelLocal {
 		return b.names[id.name], true, nil
-	case labelMember:
+	}
+	if id.label == labelMember {
 		return b.shared[id.name], true, nil
 	}
 	if imports.bound.Contains(id.name) {
@@ -191,15 +191,9 @@ func (b Builtins) nameOf(
 
 // callable reports whether a text can call sym.
 func callable(sym *symbol.Symbol) bool {
-	switch sym.Kind {
-	case symbol.KindFunction, symbol.KindSequence, symbol.KindStage:
-		return true
-	}
-	switch sym.Type.Kind {
-	case types.KindFunction, types.KindSequence, types.KindStage:
-		return true
-	}
-	return false
+	return sym.Kind == symbol.KindFunction || sym.Kind == symbol.KindSequence ||
+		sym.Kind == symbol.KindStage || sym.Type.Kind == types.KindFunction ||
+		sym.Type.Kind == types.KindSequence || sym.Type.Kind == types.KindStage
 }
 
 // importedNames are the names of Builtins that the imports of a text use.
