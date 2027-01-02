@@ -37,8 +37,8 @@ import (
 // newNode opens a node of a new Core.
 func newNode(ctx context.Context) testutil.Node { return testutil.NewNode(ctx) }
 
-// linkHolder holds channel keys in each of the places that an exported file holds
-// them: a field, a list, a map value, and a field of a frozen version.
+// linkHolder holds channel keys in each of the places that an exported file holds them:
+// a field, a list, a map value, and a field of a frozen version.
 type linkHolder struct {
 	Channel channel.Key            `json:"channel"`
 	List    []channel.Key          `json:"list,omitzero"`

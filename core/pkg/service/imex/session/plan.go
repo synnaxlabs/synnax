@@ -84,8 +84,8 @@ func PlanImport(
 // ApplyImport imports f in tx with the picks of opts, as PlanImport plans it, and
 // returns a plan whose records hold the record that it wrote. It fails with an
 // impact.PlanChangedError before any write when opts.Token names another plan; an empty
-// token skips the check. With no picks and no token, the plan holds no entries, and
-// the import writes what the import route writes: it drops the keys that Import.DropNew
+// token skips the check. With no picks and no token, the plan holds no entries, and the
+// import writes what the import route writes: it drops the keys that Import.DropNew
 // drops, and reports the rest through ReportKeyLinks. Each link of an entry that takes
 // drop or detach holds 0 when the importer writes the record.
 func ApplyImport(
