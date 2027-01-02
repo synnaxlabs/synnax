@@ -172,10 +172,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
-	if slices.ContainsFunc(acts, func(a Action) bool {
-		return a.Type == ActionTypeSetUnit
-	}) {
-		computed = append(computed, unitActions(next)...)
+	if slices.ContainsFunc(acts, func(a Action) bool { return a.SetUnit != nil }) {
+		// A client takes the text of the unit from the units, so they go first.
+		computed = append(computed,
+			NewSetAction(SetPayload{Path: []string{"units"}, Value: next.Units}),
+			NewSetAction(SetPayload{Path: []string{"unit_key"}, Value: next.Unit}),
+		)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
 	if typed {
@@ -381,16 +383,6 @@ func projectAction(p *project.Key) Action {
 // dataTypeAction returns the action that sets the data type of a channel to dt.
 func dataTypeAction(dt telem.DataType) Action {
 	return NewSetAction(SetPayload{Path: []string{"data_type"}, Value: dt})
-}
-
-// unitActions returns the actions that give clients the units of c and the entry that
-// new samples take. The paths name the fields that a client reads, and Apply refuses
-// them. The units go first, because the text of the entry comes from them.
-func unitActions(c Channel) []Action {
-	return []Action{
-		NewSetAction(SetPayload{Path: []string{"units"}, Value: c.Units}),
-		NewSetAction(SetPayload{Path: []string{"unit_key"}, Value: c.Unit}),
-	}
 }
 
 // Create creates a single channel, as CreateMany does.
