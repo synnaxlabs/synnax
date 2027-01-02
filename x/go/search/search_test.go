@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -658,3 +658,18 @@ var _ = Describe("Index", func() {
 		Expect(idx.Search(search.Query[int]{Term: "final"}).Keys).To(Equal([]int{1}))
 	})
 })
+
+var _ = DescribeTable("Matches",
+	func(term string, text []string, expected bool) {
+		Expect(search.Matches(term, text...)).To(Equal(expected))
+	},
+	Entry("every word", "daq left", []string{"DAQ left"}, true),
+	Entry("words in any order", "left daq", []string{"DAQ left"}, true),
+	Entry("the start of a word", "da le", []string{"DAQ left"}, true),
+	Entry("a word one edit away", "dag left", []string{"DAQ left"}, true),
+	Entry("words across texts", "daq ain2", []string{"DAQ left", "AIN2"}, true),
+	Entry("one word of two", "daq ain2", []string{"DAQ left"}, false),
+	Entry("no word", "valve", []string{"DAQ left"}, false),
+	Entry("a term with no words", " . ", []string{"DAQ left"}, true),
+	Entry("no text", "daq", nil, false),
+)

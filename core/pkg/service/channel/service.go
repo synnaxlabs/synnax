@@ -152,12 +152,14 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to keeping no such channel.
 	Internal func(Channel) bool
-	// DeviceChannels returns the keys of the channels that tasks read or write on any
-	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
-	// MatchDevices matches these channels.
+	// DevicePoints finds the points of MatchDevices and Retrieve.ByPoint.
 	//
-	// [OPTIONAL] - Defaults to none. A query with MatchDevices then fails.
-	DeviceChannels DeviceChannelsFunc
+	// [OPTIONAL] - Defaults to none. A query with one of them then fails.
+	DevicePoints DevicePointsFunc
+	// SearchDevices finds the devices whose points Retrieve.ByPoint matches.
+	//
+	// [OPTIONAL] - Defaults to none. A search with ByPoint then fails.
+	SearchDevices SearchDevicesFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -195,7 +197,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.CheckUnit = override.Nil(c.CheckUnit, other.CheckUnit)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.Internal = override.Nil(c.Internal, other.Internal)
-	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
+	c.DevicePoints = override.Nil(c.DevicePoints, other.DevicePoints)
+	c.SearchDevices = override.Nil(c.SearchDevices, other.SearchDevices)
 	return c
 }
 
@@ -221,6 +224,7 @@ type Service struct {
 	// replaces the set under mu, so a read takes no lock.
 	builtins atomic.Pointer[builtinSet]
 	filters  queryFilters
+	points   pointSource
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -327,6 +331,9 @@ func newService(cfg ServiceConfig) *Service {
 	s.builtins.Store(&builtinSet{})
 	s.filters.builtin = newBuiltinFilters(&s.builtins)
 	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	s.points = pointSource{
+		devicePoints: cfg.DevicePoints, searchDevices: cfg.SearchDevices,
+	}
 	return s
 }
 
@@ -383,7 +390,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		access:  &access{},
 		filters: &s.filters,
 		groups:  s.cfg.Group,
-		devices: s.cfg.DeviceChannels,
+		points:  s.points,
 		host:    s.cfg.HostKey,
 	}
 }

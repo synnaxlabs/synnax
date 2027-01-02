@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -239,6 +239,19 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	res.complete = complete
 	idx.release(s)
 	return res
+}
+
+// Matches reports whether every word of term matches a word of text by the rules of
+// Index. A term with no words matches any text.
+func Matches(term string, text ...string) bool {
+	words := tokenize(firstWords(term, maxQueryWords))
+	if len(words) == 0 {
+		return true
+	}
+	idx := New[struct{}]()
+	idx.Set(struct{}{}, text...)
+	matches := idx.matchWords(words).matches
+	return len(matches) > 0 && int(matches[0].matched) == len(words)
 }
 
 // Match returns the tiers of the entries that match term, leaving out the keys for

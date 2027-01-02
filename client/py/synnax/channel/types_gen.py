@@ -273,6 +273,9 @@ class RetrieveRequest(BaseModel):
         limit: Is the most channels to return.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
+        by_point: Makes the search term also match a channel by the name of a device and
+            the address where a task uses it there, such as "daq left ain2". It is for
+            lists that a person reads.
         project: Is the project to read each path of the where in, and each name of a
             strict where: from the top of the project and of the Global tier. An absent
             project reads them in every project. A project that does not exist fails as
@@ -294,6 +297,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_uses: bool = False
     include_path: bool = False
+    by_point: bool = False
     project: project_.Key | None = None
     strict: bool = False
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -492,7 +492,11 @@ func (s *Service) retrieve(
 		return s.lookUp(ctx, snap, req.Project, req.Where)
 	}
 	var res []channel.Channel
-	q, err := ApplyRetrieve(req, s.visible(snap, req.Project).Entries(&res))
+	r := s.visible(snap, req.Project)
+	if req.ByPoint {
+		r = r.ByPoint()
+	}
+	q, err := ApplyRetrieve(req, r.Entries(&res))
 	if err != nil {
 		return nil, err
 	}
