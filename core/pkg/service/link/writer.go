@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,8 +63,7 @@ func (w Writer) Create(ctx context.Context, l *Link) error {
 	if err := w.named.Create(ctx, w.tx, l); err != nil {
 		return err
 	}
-	// The text of a link that is not open yet never names this Core.
-	st := newStatus(*l, "", telem.Now(), unopened(*l))
+	st := newStatus(*l, telem.Now(), unopened(*l))
 	if err := w.status.Set(ctx, &st); err != nil {
 		return err
 	}

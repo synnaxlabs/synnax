@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -412,7 +412,7 @@ describe("CoreLink", () => {
         address: () => ({ host: "127.0.0.1", port: 1 }),
         transport: PLAINTEXT,
         text: (name: string) =>
-          `cannot reach ${name} at 127.0.0.1:1. Check the address, and that ${name} is on.`,
+          `This Core cannot reach ${name} at 127.0.0.1:1. Check the address, and that ${name} is on.`,
       },
     ])(
       "should say why and delete the link when $reason",
@@ -458,7 +458,7 @@ describe("CoreLink", () => {
       const { key, name, route } = await connect();
       await expect(
         CoreLink.reroute({ here, key, address: NO_CORE, transport: PLAINTEXT }),
-      ).rejects.toThrow(`cannot reach ${name} at 127.0.0.1:1.`);
+      ).rejects.toThrow(`This Core cannot reach ${name} at 127.0.0.1:1.`);
       expect((await retrieve(key)).route).toEqual(route);
       await vi.waitUntil(
         async () => (await retrieve(key)).status?.details.state === "connected",

@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -518,7 +518,7 @@ var _ = Describe("Pass", func() {
 			}).Should(want)
 		}
 		BeforeEach(func(ctx SpecContext) {
-			give(ctx, "9.41.0", passOnlyUpdate("Core A", "Core B"))
+			give(ctx, "9.41.0", passOnlyUpdate("Core A"))
 		})
 
 		DescribeTable("Should pass a call for an update",
@@ -620,7 +620,7 @@ var _ = Describe("Pass", func() {
 				Eventually(func() (link.Status, error) {
 					c.clock.Advance(maxWait)
 					return c.statusOf(ctx, toB)
-				}).Should(passOnlyUpdate("Core B", "Core C"))
+				}).Should(passOnlyUpdate("Core B"))
 				Expect(callA(ctx, "installation/retrieve")).Error().
 					To(MatchError(link.ErrDown))
 			})
@@ -692,7 +692,7 @@ var _ = Describe("Pass", func() {
 					return
 				}
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(passOnlyUpdate("Core A", "Core B"))
+					Should(passOnlyUpdate("Core A"))
 				isRefused := MatchError(ContainSubstring("Core A runs 9.41.0"))
 				Expect(refusal(ctx, "channel/retrieve")).To(isRefused)
 				Expect(refusalOf(openingStream(ctx))).To(isRefused)

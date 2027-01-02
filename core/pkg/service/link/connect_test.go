@@ -698,13 +698,13 @@ func notConnected(variant status.Variant, reason string) OmegaMatcher {
 }
 
 // passOnlyUpdate matches the status of a link that is up to the Core with the given
-// name, which has the release 9.41.0. The Core with the name here reports it.
-func passOnlyUpdate(name, here string) OmegaMatcher {
+// name, which has the release 9.41.0.
+func passOnlyUpdate(name string) OmegaMatcher {
 	const release = "9.41.0"
 	return SatisfyAll(
 		HaveField("Variant", status.VariantWarning),
 		HaveField("Message", "Needs an update"),
-		HaveField("Description", name+" runs "+release+" and "+here+" runs "+
+		HaveField("Description", name+" runs "+release+" and this Core runs "+
 			version.Get()+". Between two minor releases, a link passes only an "+
 			"update. Update the Core that has the older release."),
 		HaveField("Details.State", link.StateOtherRelease),
@@ -1103,7 +1103,7 @@ var _ = Describe("Connections", func() {
 					key := b.dial(ctx, a, "Core A", false)
 					b.keep()
 					Eventually(b.statusOf).WithArguments(ctx, key).
-						Should(passOnlyUpdate("Core A", "Core B"))
+						Should(passOnlyUpdate("Core A"))
 					Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
 						MatchError(link.ErrDown), MatchError(HavePrefix(reason)),
 					))
@@ -1116,7 +1116,7 @@ var _ = Describe("Connections", func() {
 				b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(a.statusOf).WithArguments(ctx, key).
-					Should(passOnlyUpdate("Core B", "Core A"))
+					Should(passOnlyUpdate("Core B"))
 				Expect(a.get(ctx, key, "/name")).Error().
 					To(MatchError(ContainSubstring("Core B runs 9.41.0")))
 			})
@@ -1126,7 +1126,7 @@ var _ = Describe("Connections", func() {
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(passOnlyUpdate("Core A", "Core B"))
+					Should(passOnlyUpdate("Core A"))
 				Eventually(updated(ctx, key, version.Get())).Should(beConnected())
 				Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
 			})
@@ -1138,7 +1138,7 @@ var _ = Describe("Connections", func() {
 					Eventually(b.statusOf).WithArguments(ctx, key).
 						Should(beConnected())
 					Eventually(updated(ctx, key, "9.41.0")).
-						Should(passOnlyUpdate("Core A", "Core B"))
+						Should(passOnlyUpdate("Core A"))
 					Expect(b.get(ctx, key, "/name")).Error().
 						To(MatchError(HavePrefix(reason)))
 				})
@@ -1148,7 +1148,7 @@ var _ = Describe("Connections", func() {
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(passOnlyUpdate("Core A", "Core B"))
+					Should(passOnlyUpdate("Core A"))
 				a.link.Leave()
 				Eventually(b.statusOf).WithArguments(ctx, key).
 					Should(SatisfyAll(
@@ -1168,8 +1168,7 @@ var _ = Describe("Connections", func() {
 					b.keep()
 					Eventually(b.statusOf).WithArguments(ctx, key).
 						Should(SatisfyAll(
-							beDown("Core A runs 9.41.0 and Core B runs "+version.Get()),
-							beDown("an answer of another release"),
+							beDown(reason), beDown("an answer of another release"),
 						))
 				})
 
@@ -1459,20 +1458,17 @@ var _ = Describe("Connections", func() {
 				Should(beWaiting())
 		})
 
-		It(
-			"Should name itself and the address at which it cannot reach the other one",
-			func(
-				ctx SpecContext,
-			) {
-				a.server.Close()
-				key := b.dial(ctx, a, "Core A", false)
-				b.keep()
-				address := a.server.Listener.Addr().String()
-				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(HaveField("Description", "Core B cannot reach Core A at "+
-						address+". Check the address, and that Core A is on."))
-			},
-		)
+		It("Should say at which address this Core cannot reach the other one", func(
+			ctx SpecContext,
+		) {
+			a.server.Close()
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			address := a.server.Listener.Addr().String()
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(HaveField("Description", "This Core cannot reach Core A at "+
+					address+". Check the address, and that Core A is on."))
+		})
 
 		DescribeTable("Should say what to do about a link that is down",
 			func(ctx SpecContext, prepare, fail func(), want OmegaMatcher) {
@@ -1527,7 +1523,7 @@ var _ = Describe("Connections", func() {
 					return b.overTLS(ctx, a.serveTLS(nil), other.Leaf)
 				},
 				needRepair(
-					"Core B does not trust the certificate of Core A. Add the CA "+
+					"This Core does not trust the certificate of Core A. Add the CA "+
 						"certificate of Core A to this link.",
 				),
 			),
@@ -1599,36 +1595,6 @@ var _ = Describe("Connections", func() {
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(
 				needRepair("Core A uses TLS. Set this link to TLS."),
 			)
-		})
-
-		It("Should use its new name from the next report on", func(ctx SpecContext) {
-			a.server.Close()
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			description := func(start string) OmegaMatcher {
-				return HaveField("Description", HavePrefix(start))
-			}
-			Eventually(b.statusOf).WithArguments(ctx, key).
-				Should(description("Core B cannot reach Core A at "))
-			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return b.core.NewWriter(tx).Rename(ctx, "Test control")
-			})).To(Succeed())
-			Eventually(func() (link.Status, error) {
-				b.clock.Advance(maxWait)
-				return b.statusOf(ctx, key)
-			}).Should(description("Test control cannot reach Core A at "))
-		})
-
-		It("Should say this Core while it has no name", func(ctx SpecContext) {
-			a.server.Close()
-			key := b.dial(ctx, a, "Core A", false)
-			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[core.Key, *core.Core]().Exec(ctx, tx)
-			})).To(Succeed())
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(HaveField(
-				"Description", HavePrefix("This Core cannot reach Core A at "),
-			))
 		})
 
 		DescribeTable("Should say that this Core has no name",
@@ -2062,7 +2028,7 @@ var _ = Describe("Connections", func() {
 				func(w http.ResponseWriter, r *http.Request) {
 					a.version.Store(new("9.41.0"))
 					a.connect(w, r)
-				}, passOnlyUpdate("Core A", "Core B")),
+				}, passOnlyUpdate("Core A")),
 		)
 
 		It("Should keep the status over a restart of a Core that answers", func(

@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -661,10 +661,6 @@ func (s *Service) report(p *peer, cause error) {
 	}
 	p.reporting.Lock()
 	defer p.reporting.Unlock()
-	here, _, err := s.cfg.Core.Name(p.ctx, s.cfg.DB)
-	if err != nil && p.ctx.Err() == nil {
-		s.cfg.L.Error("failed to read the name of this Core", zap.Error(err))
-	}
 	if refusal := p.refusal.Load(); refusal != nil {
 		switch {
 		case cause == nil:
@@ -673,14 +669,13 @@ func (s *Service) report(p *peer, cause error) {
 			errors.IsAny(cause, conn.ErrShutDown, auth.ErrAuth):
 			p.refusal.Store(nil)
 		default:
-			variant, description := describe(cause, *p.link.Load(), here)
+			variant, description := describe(cause, *p.link.Load())
 			if variant == status.VariantError {
 				p.refusal.Store(nil)
 			} else {
 				// The releases differ, which can explain any other failure.
-				_, reason := describe(*refusal, *p.link.Load(), here)
-				cause = releaseError{unsentError: unsentError(
-					reason + " " + description,
+				cause = releaseError{unsentError(
+					(*refusal).Error() + " " + description,
 				)}
 			}
 		}
@@ -688,9 +683,7 @@ func (s *Service) report(p *peer, cause error) {
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
 		cause = conn.ErrShutDown
 	}
-	st := newStatus(
-		*p.link.Load(), here, telem.NewTimeStamp(s.cfg.Clock.Now()), cause,
-	)
+	st := newStatus(*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), cause)
 	st.Details.Version, st.Details.Cluster = p.version, p.cluster
 	if st.Details.State == p.reported.Details.State {
 		if !p.isUnstored &&
@@ -714,7 +707,7 @@ func (s *Service) report(p *peer, cause error) {
 		)
 	}
 	p.reported = st
-	if err = s.store(p); err != nil {
+	if err := s.store(p); err != nil {
 		s.cfg.L.Error("failed to set the status of a link", zap.Error(err))
 		s.notify()
 	}
@@ -777,8 +770,7 @@ func stateAfter(cause error) State {
 }
 
 // newStatus returns the status of l since at: up when cause is nil, or what is wrong.
-// here is the name of this Core, or empty when it has none.
-func newStatus(l Link, here string, at telem.TimeStamp, cause error) Status {
+func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 	st := Status{
 		Owner:   new(l.ResourceID()),
 		Name:    l.Name,
@@ -792,15 +784,15 @@ func newStatus(l Link, here string, at telem.TimeStamp, cause error) Status {
 		st.Variant, st.Message = status.VariantLoading, "Connecting"
 	case StateOtherRelease:
 		st.Message = "Needs an update"
-		st.Variant, st.Description = describe(cause, l, here)
+		st.Variant, st.Description = describe(cause, l)
 	case StateShutDown:
 		st.Message = "Shut down"
-		st.Variant, st.Description = describe(cause, l, here)
+		st.Variant, st.Description = describe(cause, l)
 	case StateDisconnected:
 		fallthrough
 	default:
 		st.Message = "Not connected"
-		st.Variant, st.Description = describe(cause, l, here)
+		st.Variant, st.Description = describe(cause, l)
 	}
 	return st
 }

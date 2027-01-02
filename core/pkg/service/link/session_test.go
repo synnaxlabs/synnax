@@ -346,7 +346,7 @@ var _ = Describe("Session", func() {
 				a.version.Store(new("9.41.0"))
 				other := b.dial(ctx, a, "Core A after its update", false)
 				Eventually(b.statusOf).WithArguments(ctx, other).
-					Should(passOnlyUpdate("Core A after its update", "Core B"))
+					Should(passOnlyUpdate("Core A after its update"))
 				Expect(b.link.Session(ctx, other)).Error().To(SatisfyAll(
 					MatchError(link.ErrDown),
 					MatchError(ContainSubstring("runs 9.41.0 and this Core runs")),
