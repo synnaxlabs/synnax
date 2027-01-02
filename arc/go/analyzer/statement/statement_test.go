@@ -3343,6 +3343,7 @@ var _ = Describe("Statement", func() {
 			Entry("series variable", "x series f32", "x", "series f32"),
 			Entry("series literal", "", "[1, 2]", "series i64"),
 			Entry("literal with a unit", "", "5psi", "i64 psi"),
+			Entry("product with a unit", "a f64 N, t f64 s", "a * t", "f64 N*s"),
 		)
 
 		DescribeTable(
@@ -3362,6 +3363,11 @@ var _ = Describe("Statement", func() {
 				"function with one named output",
 				"func f() a f64 {\n    a = 1.0\n    return 1\n}\n",
 				"func f() a f64 {\n    a = 1.0\n    return\n}\n",
+			),
+			Entry(
+				"unit that no type can hold",
+				"func f(p f64 psi) {\n    return 1 / p\n}\n",
+				"func f(p f64 psi) {\n    return\n}\n",
 			),
 		)
 	})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -131,6 +131,22 @@ var _ = Describe("AnalyzeCall", func() {
 				Expect(d.Notes[1].Message).To(HavePrefix("signature: "))
 			},
 		)
+
+		It("Should write the unit of a cast as source does", func(ctx SpecContext) {
+			ast := MustSucceed(parser.Parse(`
+				func process(x f32 N*s) {}
+				func main() {
+					x i32 := 5
+					process(x)
+				}
+			`))
+			aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+			analyzer.AnalyzeProgram(aCtx)
+			Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+			d := (*aCtx.Diagnostics)[0]
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Change to `f32 N*s(x)`"))
+		})
 
 		DescribeTable("a value for a channel parameter",
 			func(ctx SpecContext, body string) {

@@ -470,7 +470,7 @@ func checkReading[N, O antlr.ParserRuleContext](
 		operand,
 		"%s is a reading in %s, and a product or a power needs a difference, such as "+
 			"(%s - 0%s), or an absolute temperature",
-		name, unit.Name, name, basetypes.SourceUnit(unit).Name,
+		name, unit.Name, name, basetypes.LiteralUnit(unit).Name,
 	))
 }
 
@@ -985,7 +985,12 @@ func analyzeNamedPrimary(
 ) {
 	resolved, err := ctx.ResolveName(n)
 	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		d := diagnostics.Error(err, ctx.AST)
+		if _, ok := units.Resolve(n.String()); ok && !n.Callee &&
+			isLaterFactor(ctx.AST) {
+			d = d.WithFix(ctx.AST, "1"+n.String())
+		}
+		ctx.Diagnostics.Add(d)
 		return
 	}
 	if ctx.RejectStruct(resolved, n.String()) {
@@ -1007,6 +1012,17 @@ func analyzeNamedPrimary(
 		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
+}
+
+// isLaterFactor reports whether an operator of a product comes before node, as before h
+// in 50km/h.
+func isLaterFactor(node antlr.Tree) bool {
+	parent := node.GetParent()
+	for parent != nil && parent.GetChild(0) == node {
+		node, parent = parent, parent.GetParent()
+	}
+	_, ok := parent.(parser.IMultiplicativeExpressionContext)
+	return ok
 }
 
 // rejectNonValue reports the name n of a function or a module that is read as a value,

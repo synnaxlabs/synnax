@@ -1341,8 +1341,12 @@ func typeSource(t types.Type) (string, bool) {
 	}
 	unit := t.Unit
 	t = defaultLiteralType(t)
-	t.Unit = unit
-	if t.Kind == types.KindVariable || t.Unit != nil && t.Unit.Name == "" {
+	if unit != nil {
+		if t.Unit = types.SourceUnit(unit); t.Unit == nil {
+			return "", false
+		}
+	}
+	if t.Kind == types.KindVariable {
 		return "", false
 	}
 	if !t.IsNumeric() && t.Kind != types.KindBool && t.Kind != types.KindString {

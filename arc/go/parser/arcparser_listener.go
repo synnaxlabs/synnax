@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -195,6 +195,9 @@ type ArcParserListener interface {
 
 	// EnterUnitSuffix is called when entering the unitSuffix production.
 	EnterUnitSuffix(c *UnitSuffixContext)
+
+	// EnterUnitFactor is called when entering the unitFactor production.
+	EnterUnitFactor(c *UnitFactorContext)
 
 	// EnterPrimitiveType is called when entering the primitiveType production.
 	EnterPrimitiveType(c *PrimitiveTypeContext)
@@ -450,6 +453,9 @@ type ArcParserListener interface {
 
 	// ExitUnitSuffix is called when exiting the unitSuffix production.
 	ExitUnitSuffix(c *UnitSuffixContext)
+
+	// ExitUnitFactor is called when exiting the unitFactor production.
+	ExitUnitFactor(c *UnitFactorContext)
 
 	// ExitPrimitiveType is called when exiting the primitiveType production.
 	ExitPrimitiveType(c *PrimitiveTypeContext)

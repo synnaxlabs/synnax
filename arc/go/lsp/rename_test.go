@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/symbol"
@@ -170,6 +171,24 @@ var _ = Describe("Rename", func() {
 			for _, edit := range edits {
 				Expect(edit.NewText).To(Equal("value"))
 			}
+		})
+
+		It("Should not rename a unit with the name of a variable", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI, `func test() {
+    s := 2
+    x f64 m/s := 3m / 1s
+    y f64 s := 4s
+    z := x * s
+}`)
+			result := MustSucceed(rename(ctx, 1, 4, "value"))
+			lines := lo.Map(
+				result.Changes[docURI],
+				func(e protocol.TextEdit, _ int) uint32 { return e.Range.Start.Line },
+			)
+			Expect(lines).To(Equal([]uint32{1, 4}))
+			Expect(rename(ctx, 2, 12, "value")).To(BeNil())
 		})
 
 		It(

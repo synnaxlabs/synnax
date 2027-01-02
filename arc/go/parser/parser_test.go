@@ -2700,6 +2700,32 @@ struct tank {
 				Expect(fields[1].IDENTIFIER().GetText()).To(Equal("pt"))
 			})
 
+			DescribeTable("Should parse the unit of a type",
+				func(unit string, factors ...string) {
+					prog := mustParseProgram(
+						"struct tank { a f64 " + unit + ", b f32 }",
+					)
+					fields := prog.TopLevelItem(0).StructDeclaration().AllStructField()
+					Expect(fields).To(HaveLen(2))
+					suffix := fields[0].Type_().UnitSuffix()
+					found := make([]string, 0, len(factors))
+					for _, factor := range suffix.AllUnitFactor() {
+						found = append(found, factor.GetText())
+					}
+					Expect(found).To(Equal(factors))
+				},
+				Entry("a quotient", "km/h", "km", "h"),
+				Entry("a product with spaces", "N * m", "N", "m"),
+				Entry("powers", "kg*m^2/s^3", "kg", "m^2", "s^3"),
+			)
+
+			It("Should parse a cast to a composed unit as one operand", func() {
+				expr := mustParseExpression("f64 m/s(x) / y")
+				operands := parser.GetMultiplicative(expr).AllUnaryExpression()
+				Expect(operands).To(HaveLen(2))
+				Expect(operands[0].GetText()).To(Equal("f64m/s(x)"))
+			})
+
 			It("Should parse a declaration with no fields", func() {
 				prog := mustParseProgram(`struct tank {}`)
 				decl := prog.TopLevelItem(0).StructDeclaration()

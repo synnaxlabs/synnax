@@ -13,6 +13,11 @@ from tests.arc.arc import ArcCase
 ARC_UNITS_SOURCE = """
 import math
 
+func pace() f64 km/h {
+    return 36km / 2h
+}
+units_in_psi -> pace() -> units_pace
+
 units_in_psi -> units_flow_bar
 units_in_psi * 2.0 -> units_product_bar
 units_in_psi -> math.avg(count=1) -> units_average_bar
@@ -92,7 +97,8 @@ class Units(ArcCase):
 
     Verifies:
     1. A value of a channel in psi reaches a channel in bar in bar, from a flow, a
-       product, math.avg(), and the body of a function.
+       product, math.avg(), and the body of a function. The result of a function in
+       km/h reaches a channel in m/s in m/s.
     2. A number with no unit, which is a ratio of two literals or a variable, reaches
        a channel in any unit as it is.
     3. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
@@ -111,13 +117,14 @@ class Units(ArcCase):
         *NUMBERS,
         *RESULTS,
         "units_above",
+        "units_pace",
         "units_kept_out",
         "units_kept_above",
         "units_kept_count_above",
     ]
 
     def setup(self) -> None:
-        units = {"units_in_psi": "psi", "units_in_bar": "bar"}
+        units = {"units_in_psi": "psi", "units_in_bar": "bar", "units_pace": "m/s"}
         units.update(dict.fromkeys(OUTPUTS, "bar"))
         for channels in (NUMBERS, FACTORS, RESULTS):
             units.update({name: unit for name, (unit, _) in channels.items()})
@@ -185,6 +192,7 @@ class Units(ArcCase):
             self.log(f"Writing {bar} bar")
             self.writer.write("units_in_bar", bar)
             self.wait_for_eq("units_above", above)
+        self.wait_for_near("units_pace", 5.0, tolerance=1e-9)
 
         self.load_arc(
             ARC_KEPT_UNITS_SOURCE, name_prefix="ArcKeptUnits", units=self.kept

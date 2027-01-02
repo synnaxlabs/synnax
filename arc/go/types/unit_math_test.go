@@ -425,10 +425,28 @@ var _ = Describe("Unit math", func() {
 			expectSame(types.OperatorUnit("*", rate, read("s")), read("MiB"))
 		})
 
-		It("Should find no unit for another name", func() {
-			_, ok := types.NamedUnit("zzz")
-			Expect(ok).To(BeFalse())
-		})
+		DescribeTable("Should find a composed unit",
+			func(name, shown, same string) {
+				u := MustBeOK(types.NamedUnit(name))
+				Expect(u.Name).To(Equal(shown))
+				expectSame(u, read(same))
+			},
+			Entry("a listed quotient", "km/h", "km/h", "km/h"),
+			Entry("a quotient that is not listed", "psi/s", "psi/s", "psi/s"),
+			Entry("a unit with a name of its own", "V*A", "V·A", "W"),
+			Entry("powers", "kg/m/s^2", "kg/(m·s²)", "Pa"),
+			Entry("a difference in °C", "degC/min", "°C/min", "K/min"),
+			Entry("a name that only Arc has", "KB/s", "KB/s", "KiB/s"),
+		)
+
+		DescribeTable("Should find no unit",
+			func(name string) {
+				_, ok := types.NamedUnit(name)
+				Expect(ok).To(BeFalse())
+			},
+			Entry("another name", "zzz"),
+			Entry("a power past the limit", "m^200"),
+		)
 	})
 
 	DescribeTable("SourceUnit",
@@ -441,10 +459,33 @@ var _ = Describe("Unit math", func() {
 		Entry("a percent", "%", "pct"),
 		Entry("a unit with no size", "°C", "degC"),
 		Entry("a name that only Arc gives a size", "ton", "ton"),
+		Entry("a quotient", "km/h", "km/h"),
+		Entry("a listed power", "m/s²", "m/s^2"),
+		Entry("a product", "psi·s", "psi*s"),
+		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
 	)
 
-	It("Should have no source name for a unit that is no one name", func() {
-		Expect(types.SourceUnit(read("psi·s"))).To(BeNil())
-		Expect(types.SourceUnit(read("widgets"))).To(BeNil())
+	It("Should have a source name for each listed unit", func() {
+		for _, u := range unit.Units() {
+			source := types.SourceUnit(read(u.Symbol))
+			Expect(source).ToNot(BeNil(), u.Symbol)
+			named := MustBeOK(types.NamedUnit(source.Name))
+			Expect(named.Dimensions).To(Equal(source.Dimensions), u.Symbol)
+			Expect(named.Scale).
+				To(BeNumerically("~", source.Scale, 1e-12*source.Scale), u.Symbol)
+		}
+	})
+
+	DescribeTable("Should have no source name",
+		func(text string) { Expect(types.SourceUnit(read(text))).To(BeNil()) },
+		Entry("for one over a unit", "1/psi"),
+		Entry("for a fraction", "psi^0.5"),
+		Entry("for the text of a person", "widgets"),
+		Entry("for a product with the text of a person", "widgets·s"),
+	)
+
+	It("Should have a name after a number for a unit of one name only", func() {
+		Expect(types.LiteralUnit(read("µm"))).To(HaveField("Name", "um"))
+		Expect(types.LiteralUnit(read("m/s"))).To(BeNil())
 	})
 })

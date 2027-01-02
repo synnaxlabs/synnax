@@ -123,7 +123,8 @@ func extractSemanticTokens(
 			tokens = append(tokens, expandStringToken(ctx, t, docIR, cfg)...)
 			continue
 		}
-		if isRoutingKey(allTokens, i) {
+		// A unit such as min has the name of a symbol, and is not one.
+		if isRoutingKey(allTokens, i) || text.IsUnit(allTokens, i) {
 			continue
 		}
 		if _, isField := structFields[i]; isField {
@@ -374,17 +375,6 @@ func classifyTokenAt(
 		(antlrType == parser.ArcLexerIDENTIFIER || antlrType == parser.ArcLexerAUTHORITY) {
 		tokenType := uint32(semanticTokenTypeNamespace)
 		return &tokenType
-	}
-	// An IDENTIFIER immediately following a numeric literal is that literal's unit
-	// suffix (e.g. "min" in "3min"), which the parser attaches to the literal via
-	// an adjacency predicate rather than treating as a symbol reference. Emit no
-	// token and defer to the grammar; otherwise a unit whose name collides with a
-	// builtin (e.g. the "min" function) would be colored as that symbol, unlike
-	// units such as "s" or "h" that resolve to nothing.
-	if antlrType == parser.ArcLexerIDENTIFIER &&
-		(prevTokenType == parser.ArcLexerINTEGER_LITERAL ||
-			prevTokenType == parser.ArcLexerFLOAT_LITERAL) {
-		return nil
 	}
 	// IDENTIFIER (or FOR, in "stable.for") after DOT is the member part of a
 	// qualified name (e.g., "set_authority" in "control.set_authority").
@@ -683,7 +673,7 @@ func (e *fmtStrEmitter) emitInner(
 	}
 	runeStart = append(runeStart, len(seg.Text))
 	for i, it := range inner {
-		if it.GetTokenType() == antlr.TokenEOF {
+		if it.GetTokenType() == antlr.TokenEOF || text.IsUnit(inner, i) {
 			continue
 		}
 		var prev, next int
