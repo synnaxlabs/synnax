@@ -47,6 +47,7 @@
     "./outline/onThisPage": "./src/outline/onThisPage/index.ts",
     "./routes/consent": "./src/routes/consent.ts",
     "./rule": "./src/rule/index.ts",
+    "./shareImage": "./src/shareImage.ts",
     "./shiki": "./src/shiki.ts",
     "./sitemap": "./src/sitemap.ts",
     "./table/Table.astro": "./src/table/Table.astro",
