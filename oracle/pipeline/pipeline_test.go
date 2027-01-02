@@ -500,16 +500,14 @@ var _ = Describe("pipeline.DiscoverSchemas", func() {
 		Expect(pipeline.DiscoverSchemas(repoRoot)).To(BeEmpty())
 	})
 
-	It("returns a wrapped error when a schema subdirectory cannot be read", func(
-		ctx SpecContext,
-	) {
+	It("returns a wrapped error when a schema subdirectory cannot be read", func() {
 		repoRoot := MustSucceed(os.MkdirTemp("", "discover"))
 		DeferCleanup(func() {
 			Expect(os.RemoveAll(repoRoot)).To(Succeed())
 		})
 		locked := filepath.Join(repoRoot, "schemas", "locked")
 		Expect(os.MkdirAll(locked, 0o755)).To(Succeed())
-		DenyDirRead(ctx, locked)
+		DenyDirRead(locked)
 
 		Expect(pipeline.DiscoverSchemas(repoRoot)).Error().
 			To(MatchError(ContainSubstring("walk schema directory")))

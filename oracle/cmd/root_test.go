@@ -295,7 +295,7 @@ var _ = Describe("fmt command with explicit file arguments", Ordered, func() {
 })
 
 var _ = Describe("fmt command discovery error", Ordered, func() {
-	BeforeAll(func(ctx SpecContext) {
+	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
 		repoDir, cleanup := setupMiniRepo(map[string]string{
 			"synnax/user.oracle": "User struct {\n    key uuid\n}\n",
@@ -303,7 +303,7 @@ var _ = Describe("fmt command discovery error", Ordered, func() {
 		DeferCleanup(cleanup)
 		locked := filepath.Join(repoDir, "schemas", "locked")
 		Expect(os.MkdirAll(locked, 0o755)).To(Succeed())
-		DenyDirRead(ctx, locked)
+		DenyDirRead(locked)
 	})
 
 	It("propagates the recursive-discovery error when no arguments are given", func() {

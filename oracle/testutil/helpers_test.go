@@ -497,10 +497,10 @@ var _ = Describe("MustGenerate", func() {
 })
 
 var _ = Describe("DenyDirRead", func() {
-	It("should make directory listings fail", func(ctx SpecContext) {
+	It("should make directory listings fail", func() {
 		locked := filepath.Join(GinkgoT().TempDir(), "locked")
 		Expect(os.Mkdir(locked, 0o755)).To(Succeed())
-		DenyDirRead(ctx, locked)
+		DenyDirRead(locked)
 		Expect(os.ReadDir(locked)).Error().To(MatchError(os.ErrPermission))
 	})
 })
