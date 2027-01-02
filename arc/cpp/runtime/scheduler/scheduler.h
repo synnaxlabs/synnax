@@ -899,6 +899,8 @@ private:
             if (src == NO_INDEX) continue;
             const size_t tgt = this->lookup_node(edge.target.node);
             if (tgt == NO_INDEX) continue;
+            const auto &tgt_node = this->s->prog.nodes[tgt];
+            if (ir::writes_through(tgt_node, edge.target.param)) continue;
             auto &src_node = this->s->nodes[src];
             const size_t out_idx = this->get_or_create_output(
                 src_node,
@@ -906,7 +908,7 @@ private:
             );
             auto &out = src_node.outputs[out_idx];
             const bool conditional = edge.kind == ir::EdgeKind::Conditional;
-            if (!conditional && ir::holds_channel(this->s->prog.nodes[tgt]))
+            if (!conditional && ir::holds_channel(tgt_node))
                 out.bindings.push_back(tgt);
             else
                 out.edges.push_back(Scheduler::OutEdge{tgt, conditional});

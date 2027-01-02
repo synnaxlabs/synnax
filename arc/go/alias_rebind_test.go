@@ -361,10 +361,11 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			[]uint32{start}, nil, []uint8{2}, nil),
 	)
 
-	It("Should write to the earlier channel from a call above the assignment", func(
-		ctx SpecContext,
-	) {
-		Expect(run(ctx, `
+	DescribeTable("Should run a call with no trigger once each time its stage starts",
+		func(ctx SpecContext, source string, steps []uint32, a, b []uint8) {
+			Expect(run(ctx, source, steps...)).To(Equal([][]uint8{a, b, nil}))
+		},
+		Entry("above a line that changes the alias", `
 			func put(target chan u8) {
 				target = 2
 			}
@@ -373,13 +374,20 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				put(o)
 				o = b_out
 			}
-			start_cmd => hold()`, start)[0]).To(Equal([]uint8{2}))
-	})
-
-	It("Should write to the new channel from a call below a late assignment", func(
-		ctx SpecContext,
-	) {
-		written := run(ctx, `
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil),
+		Entry("below a line that changes the alias", `
+			func put(target chan u8) {
+				target = 3
+			}
+			stage hold() {
+				o := a_out
+				o = b_out
+				put(o)
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{3}),
+		Entry("below a write and a line that changes the alias", `
 			func put(target chan u8) {
 				target = 3
 			}
@@ -389,9 +397,114 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				o = b_out
 				put(o)
 			}
-			start_cmd => hold()`, start)
-		Expect(written[0]).To(Equal([]uint8{2}))
-		Expect(written[1]).To(And(Not(BeEmpty()), HaveEach(uint8(3))))
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, []uint8{3}),
+		Entry("on each entry, above a line that changes the alias", `
+			func put(target chan u8) {
+				target = 3
+			}
+			sequence main() {
+				stage hold {
+					o := a_out
+					put(o)
+					o = b_out
+					again => next
+				}
+				stage rest {
+					sensor => hold
+				}
+			}
+			start_cmd => main()`,
+			[]uint32{start, again, sensor}, []uint8{3, 3}, nil),
+		Entry("on each entry, below a line that changes the alias", `
+			func put(target chan u8) {
+				target = 3
+			}
+			sequence main() {
+				stage hold {
+					o := a_out
+					o = b_out
+					put(o)
+					again => next
+				}
+				stage rest {
+					sensor => hold
+				}
+			}
+			start_cmd => main()`,
+			[]uint32{start, again, sensor}, nil, []uint8{3, 3}),
+		Entry("when an earlier step changes the alias", `
+			func put(target chan u8) {
+				target = 2
+			}
+			sequence main() {
+				o := a_out
+				o = b_out
+				stage hold {
+					put(o)
+				}
+			}
+			start_cmd => main()`,
+			[]uint32{start}, nil, []uint8{2}),
+		Entry("when a condition changes the alias later", `
+			func put(target chan u8) {
+				target = 2
+			}
+			stage hold() {
+				o := a_out
+				put(o)
+				sensor => stage {
+					o = b_out
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start, sensor}, []uint8{2}, nil),
+		Entry("on each entry of the stage", `
+			func put(target chan u8) {
+				target = 2
+			}
+			sequence main() {
+				o := a_out
+				stage hold {
+					put(o)
+					again => next
+				}
+				stage rest {
+					o = b_out
+					sensor => hold
+				}
+			}
+			start_cmd => main()`,
+			[]uint32{start, again, sensor}, []uint8{2}, []uint8{2}),
+		Entry("when the channel is a field of a struct", `
+			struct valves {
+				out chan u8,
+			}
+			v := valves{out = a_out}
+			func put(target chan u8) {
+				target = 2
+			}
+			stage hold() {
+				put(v.out)
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil),
+	)
+
+	It("Should run a call that reads an alias on each sample of the new channel", func(
+		ctx SpecContext,
+	) {
+		Expect(run(ctx, `
+			func copy(from chan u8, to chan u8) {
+				to = from + 1
+			}
+			stage hold() {
+				i := sensor
+				copy(i, a_out)
+				i = sensor_b
+			}
+			start_cmd => hold()`, start, sensB, sensor, sensB)).
+			To(Equal([][]uint8{{2, 2}, nil, nil}))
 	})
 
 	It(

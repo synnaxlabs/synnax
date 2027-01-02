@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "arc/cpp/ir/format.h"
 #include "arc/cpp/ir/json.gen.h"
 #include "arc/cpp/ir/proto.gen.h"
@@ -39,10 +41,23 @@ inline const Node *find_node(const IR &ir, const std::string &key) {
     return nullptr;
 }
 
-/// @brief reports whether n is an entry node: it has no incoming edges and
-/// reads no channels. Entry nodes fire once per activation.
+/// @brief reports whether the input param of n names a channel and n reads no channel.
+/// An edge into param then gives n the channel to write and never runs n.
+inline bool writes_through(const Node &n, const std::string &param) {
+    return n.channels.read.empty() &&
+           std::ranges::any_of(n.inputs, [&](const types::Param &p) {
+               return p.name == param && p.type.kind == types::Kind::Chan;
+           });
+}
+
+/// @brief reports whether n is an entry node: it reads no channels and has no incoming
+/// edges, except the ones that name a channel that it writes. Entry nodes fire once per
+/// activation.
 inline bool is_entry_node(const IR &ir, const Node &n) {
-    return ir.edges_to(n.key).empty() && n.channels.read.empty();
+    if (!n.channels.read.empty()) return false;
+    for (const auto &e: ir.edges)
+        if (e.target.node == n.key && !writes_through(n, e.target.param)) return false;
+    return true;
 }
 
 /// @brief reports whether n is the variable node of a channel alias, which holds the

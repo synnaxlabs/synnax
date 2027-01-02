@@ -64,8 +64,7 @@ type node struct {
 	key string
 	// idx is the node's position in changedFlags and visitedFlags.
 	idx int
-	// entry marks a node with no incoming edges and no channel reads. Entry
-	// nodes fire once per activation.
+	// entry marks an ir.Node.IsEntryNode node, which fires once per activation.
 	entry bool
 	// once marks an entry node whose fired flag survives scope reset, so it
 	// fires on the first activation only.

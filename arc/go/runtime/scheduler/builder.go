@@ -242,6 +242,9 @@ func (b *builder) build(prog ir.IR) *Scheduler {
 		if !ok {
 			continue
 		}
+		if prog.Nodes[target].WritesThrough(edge.Target.Param) {
+			continue
+		}
 		conditional := edge.Kind == ir.EdgeKindConditional
 		oIdx := b.getOrCreateOutput(src, edge.Source.Param)
 		out := &src.outputs[oIdx]

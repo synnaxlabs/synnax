@@ -1687,6 +1687,95 @@ INSTANTIATE_TEST_SUITE_P(
             {}
         },
         alias_rebind::Case{
+            "FromACallBeforeTheAssignment",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    stage hold() {
+        o := %a_out%
+        put(o)
+        o = %b_out%
+    }
+    %start% => hold())",
+            {"start"},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "FromACallAfterTheAssignment",
+            R"(
+    func put(target chan u8) {
+        target = 3
+    }
+    stage hold() {
+        o := %a_out%
+        o = %b_out%
+        put(o)
+    }
+    %start% => hold())",
+            {"start"},
+            {},
+            {3}
+        },
+        alias_rebind::Case{
+            "FromACallAfterAWriteAndTheAssignment",
+            R"(
+    func put(target chan u8) {
+        target = 3
+    }
+    stage hold() {
+        o := %a_out%
+        u8(2) -> o
+        o = %b_out%
+        put(o)
+    }
+    %start% => hold())",
+            {"start"},
+            {2},
+            {3}
+        },
+        alias_rebind::Case{
+            "FromACallBeforeAConditionChangesTheAlias",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    stage hold() {
+        o := %a_out%
+        put(o)
+        %sensor% => stage {
+            o = %b_out%
+        }
+    }
+    %start% => hold())",
+            {"start", "sensor"},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "FromACallOnEachEntryOfTheStage",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    sequence main() {
+        o := %a_out%
+        stage hold {
+            put(o)
+            %again% => next
+        }
+        stage rest {
+            o = %b_out%
+            %sensor% => hold
+        }
+    }
+    %start% => main())",
+            {"start", "again", "sensor"},
+            {2},
+            {2}
+        },
+        alias_rebind::Case{
             "FromAFunctionBeforeTheAssignment",
             R"(
     func put(target chan u8) {
@@ -1707,53 +1796,6 @@ INSTANTIATE_TEST_SUITE_P(
         return info.param.name;
     }
 );
-
-/// @brief it should write to the earlier channel from a call above the assignment.
-TEST(AliasRebindCallTest, WritesToTheEarlierChannelFromACallAboveTheAssignment) {
-    Sequence h(
-        R"(
-    func put(target chan u8) {
-        target = 2
-    }
-    stage hold() {
-        o := %a_out%
-        put(o)
-        o = %b_out%
-    }
-    %start% => hold())",
-        u8_channels({"start", "a_out", "b_out"})
-    );
-    h.trigger("start");
-    const auto a_out = collect<std::uint8_t>(h.flush(), h.key("a_out"));
-    EXPECT_EQ(a_out, std::vector<std::uint8_t>{2});
-}
-
-/// @brief it should write to the new channel from a call below an assignment that waits
-/// for a write above it.
-TEST(AliasRebindCallTest, WritesToTheNewChannelFromACallBelowALateAssignment) {
-    Sequence h(
-        R"(
-    func put(target chan u8) {
-        target = 3
-    }
-    stage hold() {
-        o := %a_out%
-        u8(2) -> o
-        o = %b_out%
-        put(o)
-    }
-    %start% => hold())",
-        u8_channels({"start", "a_out", "b_out"})
-    );
-    h.trigger("start");
-    const auto fr = h.flush();
-    const auto a_out = collect<std::uint8_t>(fr, h.key("a_out"));
-    EXPECT_EQ(a_out, std::vector<std::uint8_t>{2});
-    const auto b_out = collect<std::uint8_t>(fr, h.key("b_out"));
-    ASSERT_FALSE(b_out.empty());
-    for (const auto v: b_out)
-        EXPECT_EQ(v, 3);
-}
 
 TEST(
     VariableReassignmentTest,

@@ -2564,6 +2564,36 @@ var _ = Describe("Scheduler", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should run a node again when the channel of an input changes",
+			func(ctx SpecContext, channels types.Channels, runs int) {
+				m := mock("target")
+				mock("alias").OnNext = func(ctx node.Context) { ctx.MarkChanged(0) }
+				target := irNode("target")
+				target.Channels = channels
+				target.Inputs = types.Params{
+					{Name: "channel", Type: types.Chan(types.U8())},
+				}
+				s := build(programOf(
+					[]ir.Node{target, irNode("alias", "output")},
+					[]ir.Edge{continuousEdge("alias", "output", "target", "channel")},
+					rootWithStrata(stratum(
+						ir.Member{NodeKey: new("target")},
+						ir.Member{NodeKey: new("alias")},
+					)),
+				))
+				s.Next(ctx, node.Cycle{
+					Elapsed: telem.Microsecond,
+					Reason:  node.ReasonTimerTick,
+				})
+				Expect(m.NextCalled).To(Equal(runs))
+			},
+			Entry("if it reads a channel",
+				types.Channels{Read: map[uint32]string{1: "ch"}}, 2),
+			Entry("but not if it only writes",
+				types.Channels{Write: map[uint32]string{1: "ch"}}, 1),
+		)
+
 		It(
 			"Should run the node that holds the channel of an alias at once",
 			func(ctx SpecContext) {

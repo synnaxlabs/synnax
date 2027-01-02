@@ -1043,7 +1043,9 @@ it leaves and re-enters it.
 
 **Entry nodes**: Fire once per scope activation, and again on re-entry. A node is an
 entry node when nothing flows into it and it reads no channels: a literal, or a call
-taking only `(...)` inputs.
+taking only `(...)` inputs. The channel of a `chan` input does not flow into the call.
+So `put(c)`, where `put` only writes `c`, runs once, also when `=` points `c` at another
+channel.
 
 ### Scope entry semantics
 
