@@ -253,11 +253,13 @@ var _ = Describe("Unit", func() {
 			computed []channel.Action,
 			err error,
 		) {
-			err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			if err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				computed, err = svc.NewWriter(tx).Apply(ctx, key, acts...)
 				return err
-			})
-			return computed, err
+			}); err != nil {
+				return nil, err
+			}
+			return computed, nil
 		}
 		last := func() []channel.Action {
 			GinkgoHelper()
