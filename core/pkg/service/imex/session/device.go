@@ -81,8 +81,8 @@ func (w *unitApply) matchDevices(m *matcher) error {
 	return nil
 }
 
-// freeDevices returns the devices with no file of the types of waiting: those of the
-// unit, and the global ones that the subject can read.
+// freeDevices returns the devices of the types of waiting that a file can still be:
+// those of the unit with no file, and the global ones that the subject can read.
 func (w *unitApply) freeDevices(
 	m *matcher,
 	waiting []*match,
@@ -184,9 +184,11 @@ func (m *matcher) pickDevice(
 }
 
 // waitForDevices leaves out l, the line of a record with a file, when the file names a
-// device that the apply leaves out. A record that the unit does not have applies by
-// default when the file names a device that came with this apply, since an earlier one
-// left out the two together. waitForDevices returns a validation error when a person
+// device that the apply leaves out. It applies l by default when the file names a
+// device
+// that an earlier apply left out and that this one brings, since the earlier one left
+// out the change of the record too. waitForDevices returns a validation error when a
+// person
 // picked the apply of a record that it leaves out. Call it for the devices first.
 func (w *unitApply) waitForDevices(l *unitLine) error {
 	if l.target == nil {
@@ -207,9 +209,16 @@ func (w *unitApply) waitForDevices(l *unitLine) error {
 	}
 	pick := w.picks[l.Path].Choice
 	if len(l.WaitsFor) == 0 {
-		if arrived && pick == nil && l.core == nil && l.base != nil {
-			l.Side, l.Choice = impact.UnitSideFiles, new(impact.UnitChoiceApply)
+		if !arrived || pick != nil || l.base == nil {
+			return nil
 		}
+		if l.core == nil {
+			l.Side = impact.UnitSideFiles
+		} else if l.Side == impact.UnitSideCore {
+			// A person can have changed the record since, so the plan shows both.
+			l.Side = impact.UnitSideBoth
+		}
+		l.Choice = new(impact.UnitChoiceApply)
 		return nil
 	}
 	if pick != nil && *pick == impact.UnitChoiceApply {
@@ -227,7 +236,7 @@ func (w *unitApply) waitForDevices(l *unitLine) error {
 }
 
 // findDevices sets the devices that l waits for, and reports whether the file of l
-// names a device that came with this apply.
+// names a device that an earlier apply left out and that this one brings.
 func (w *unitApply) findDevices(l *unitLine) (arrived bool, err error) {
 	if l.Type == resource.TypeProject || l.Type == resource.TypeRetentionRule {
 		return false, nil
@@ -249,12 +258,15 @@ func (w *unitApply) findDevices(l *unitLine) (arrived bool, err error) {
 	) (imex.Name, bool, error) {
 		device, ok := w.fresh[named{typ: link.Type, path: name.Text}]
 		if ok && device.applies() {
-			arrived = true
+			arrived = arrived || device.base != nil
 		} else if ok {
 			l.WaitsFor = append(l.WaitsFor, device.Path)
 		}
 		return name, true, nil
 	})
+	if err != nil {
+		return false, err
+	}
 	l.WaitsFor = lo.Uniq(l.WaitsFor)
-	return arrived, err
+	return arrived, nil
 }

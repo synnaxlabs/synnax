@@ -236,7 +236,8 @@ type UnitLine struct {
 	// more than one fits.
 	Racks []rack.Key `json:"racks" msgpack:"racks"`
 	// Devices are the devices that the file of a found device can be, when it has none
-	// yet: each device of its type with no file, in the unit or global.
+	// yet: each device of its type that the unit holds with no file, and each global
+	// one.
 	Devices []resource.ID `json:"devices" msgpack:"devices"`
 	// WaitsFor are the paths of the devices that the record uses and that the apply
 	// leaves out. The apply then leaves out the record too.

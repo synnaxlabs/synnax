@@ -212,7 +212,8 @@ UnitLine struct {
     devices     resource.ID[]   {
         @doc value """
             are the devices that the file of a found device can be, when it has none
-            yet: each device of its type with no file, in the unit or global.
+            yet: each device of its type that the unit holds with no file, and each
+            global one.
         """
     }
     waits_for   string[]        {

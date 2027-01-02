@@ -371,7 +371,8 @@ class UnitLine(BaseModel):
         racks: Are the racks that a person can pick for a new record that needs one,
             when more than one fits.
         devices: Are the devices that the file of a found device can be, when it has
-            none yet: each device of its type with no file, in the unit or global.
+            none yet: each device of its type that the unit holds with no file, and each
+            global one.
         waits_for: Are the paths of the devices that the record uses and that the apply
             leaves out. The apply then leaves out the record too.
         unmatched: Are the links of the file to records that the Core does not have: the

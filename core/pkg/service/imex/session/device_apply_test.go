@@ -61,10 +61,10 @@ var _ = Describe("Applier with device files", func() {
 		skid group.Group
 	)
 	// runs sets the integrations that the Driver of the rack r runs.
-	runs := func(ctx SpecContext, r rack.Key, all ...rack.Integration) {
+	runs := func(ctx SpecContext, all ...rack.Integration) {
 		GinkgoHelper()
 		c.write(ctx, func(tx gorp.Tx) error {
-			return c.Rack.NewWriter(tx).Apply(ctx, r, rack.NewSetAction(
+			return c.Rack.NewWriter(tx).Apply(ctx, embeddedRack, rack.NewSetAction(
 				rack.SetPayload{Path: []string{"integrations"}, Value: all},
 			))
 		})
@@ -72,7 +72,7 @@ var _ = Describe("Applier with device files", func() {
 	BeforeEach(func(ctx SpecContext) {
 		c = openCore(ctx)
 		applier = c.applier()
-		runs(ctx, embeddedRack, rack.IntegrationHTTP, rack.IntegrationModbus)
+		runs(ctx, rack.IntegrationHTTP, rack.IntegrationModbus)
 		proj = c.createProject(ctx, "Stand 3")
 		skid = c.createGroup(ctx, group.Group{
 			Name:   "Skid",
@@ -371,7 +371,7 @@ var _ = Describe("Applier with device files", func() {
 	) {
 		createModbus(ctx)
 		unit := copied(export(ctx, proj))
-		runs(ctx, embeddedRack, rack.IntegrationHTTP)
+		runs(ctx, rack.IntegrationHTTP)
 		Expect(plan(ctx, unit)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(plcFile)),
@@ -418,6 +418,7 @@ var _ = Describe("Applier with device files", func() {
 	Describe("Files of found devices", func() {
 		const (
 			modFile   = "devices/mod 1.json"
+			mod2File  = "devices/mod 2.json"
 			readFile  = "tasks/digital read.json"
 			panelFile = "panels/operations.json"
 			logFile   = "logs/events.json"
@@ -496,8 +497,23 @@ var _ = Describe("Applier with device files", func() {
 				Commit: secondCommit, Base: &unit.Commit, BaseFiles: unit.Files,
 			}
 		}
+		// onMod2 returns the next commit of Stand 4, which adds the file of a second
+		// module and moves the task to it.
+		onMod2 := func(ctx SpecContext) session.Unit {
+			GinkgoHelper()
+			next := again(ctx)
+			next.Files = maps.Clone(unit.Files)
+			for from, to := range map[string]string{
+				modFile: mod2File, readFile: readFile,
+			} {
+				next.Files[unit.Path+"/"+to] = strings.Replace(
+					unit.Files[unit.Path+"/"+from], "Mod 1", "Mod 2", 1,
+				)
+			}
+			return next
+		}
 		BeforeEach(func(ctx SpecContext) {
-			runs(ctx, embeddedRack, rack.IntegrationModbus, rack.IntegrationNI)
+			runs(ctx, rack.IntegrationModbus, rack.IntegrationNI)
 			d := createModule(ctx, "Mod 1", "1", &proj.Key, nil)
 			t := task.Task{
 				Name: "Digital read", Type: "ni_digital_read", Project: &proj.Key,
@@ -695,19 +711,44 @@ var _ = Describe("Applier with device files", func() {
 		) {
 			d := createModule(ctx, "Slot A", "2", nil, nil)
 			MustSucceed(apply(ctx, unit, pickDevice(modFile, d.ResourceID())))
-			next := again(ctx)
-			next.Files = maps.Clone(unit.Files)
-			was := next.Files[unit.Path+"/"+modFile]
-			next.Files[unit.Path+"/devices/mod 2.json"] = strings.Replace(
-				was, "Mod 1", "Mod 2", 1,
-			)
-			next.Files[unit.Path+"/"+readFile] = strings.Replace(
-				next.Files[unit.Path+"/"+readFile], "Mod 1", "Mod 2", 1,
-			)
-			res := MustSucceed(apply(ctx, next, leaveOut("devices/mod 2.json")))
-			Expect(lineAt(res, readFile).WaitsFor).
-				To(Equal([]string{"devices/mod 2.json"}))
-			Expect(tasksOf(ctx, stand4(ctx).Key)).To(ConsistOf(reads(d)))
+			next := onMod2(ctx)
+			res := MustSucceed(apply(ctx, next, leaveOut(mod2File)))
+			Expect(lineAt(res, readFile).WaitsFor).To(Equal([]string{mod2File}))
+			p := stand4(ctx).Key
+			Expect(tasksOf(ctx, p)).To(ConsistOf(reads(d)))
+
+			// The same files again, once a scan finds the module.
+			next.Commit, next.Base = firstCommit, new(secondCommit)
+			next.BaseFiles = next.Files
+			l := lineAt(MustSucceed(plan(ctx, next)), readFile)
+			Expect(l.WaitsFor).To(Equal([]string{mod2File}))
+			Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+			d2 := createModule(ctx, "Slot B", "3", nil, nil)
+			res = MustSucceed(apply(ctx, next, pickDevice(mod2File, d2.ResourceID())))
+			l = lineAt(res, readFile)
+			Expect(l.Side).To(Equal(impact.UnitSideBoth))
+			Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceApply)))
+			Expect(tasksOf(ctx, p)).To(ConsistOf(reads(d2)))
+		})
+
+		It("Should not bring back a deleted task with a device of a new file", func(
+			ctx SpecContext,
+		) {
+			d := createModule(ctx, "Slot A", "2", nil, nil)
+			MustSucceed(apply(ctx, unit, pickDevice(modFile, d.ResourceID())))
+			p := stand4(ctx).Key
+			gone := tasksOf(ctx, p)[0].Key
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Task.NewWriter(tx).Delete(ctx, gone, false)
+			})
+			d2 := createModule(ctx, "Slot B", "3", nil, nil)
+			res := MustSucceed(apply(
+				ctx, onMod2(ctx), pickDevice(mod2File, d2.ResourceID()),
+			))
+			l := lineAt(res, readFile)
+			Expect(l.Side).To(Equal(impact.UnitSideBoth))
+			Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+			Expect(tasksOf(ctx, p)).To(BeEmpty())
 		})
 
 		It("Should leave out the tasks of a device that a person sets up", func(
@@ -817,7 +858,7 @@ var _ = Describe("Applier with device files", func() {
 			create func(ctx SpecContext, tx gorp.Tx) (resource.ID, error),
 		) {
 			runs(
-				ctx, embeddedRack,
+				ctx,
 				rack.IntegrationNI, rack.IntegrationLabjack, rack.IntegrationEtherCAT,
 			)
 			var id resource.ID

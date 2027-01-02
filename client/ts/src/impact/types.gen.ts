@@ -474,7 +474,7 @@ const unitLineZSchema = z.object({
   racks: rack.keyZ.array().default(() => []),
   /**
    * devices are the devices that the file of a found device can be, when it has none
-   * yet: each device of its type with no file, in the unit or global.
+   * yet: each device of its type that the unit holds with no file, and each global one.
    */
   devices: resource.idZ.array().default(() => []),
   /**
