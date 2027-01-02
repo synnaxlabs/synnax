@@ -188,6 +188,7 @@ var _ = Describe("Rename", func() {
 				func(e protocol.TextEdit, _ int) uint32 { return e.Range.Start.Line },
 			)
 			Expect(lines).To(Equal([]uint32{1, 4}))
+			Expect(rename(ctx, 2, 12, "value")).To(BeNil())
 		})
 
 		It(

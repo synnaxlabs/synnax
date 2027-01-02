@@ -136,8 +136,8 @@ func LiteralUnit(u *Unit) *Unit { return sourceUnit(u, validate.IsIdentifier) }
 // sourceUnit returns u with the first of its names and others that valid accepts.
 func sourceUnit(u *Unit, valid func(string) bool, others ...string) *Unit {
 	shared, _ := unit.Find(u.Name)
-	names := slices.Concat([]string{u.Name, shared.Symbol}, shared.Aliases, others)
-	for _, name := range names {
+	names := []string{u.Name, shared.Symbol, superscripts.Replace(shared.Symbol)}
+	for _, name := range slices.Concat(names, shared.Aliases, others) {
 		if _, ok := NamedUnit(name); ok && valid(name) {
 			named := *u
 			named.Name = name

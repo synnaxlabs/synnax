@@ -538,6 +538,11 @@ var _ = Describe("Formatter", func() {
 			"v f64 m/s:=x*2",
 			"v f64 m/s := x * 2\n",
 		),
+		Entry(
+			"should keep a unit and a name with no comma between them apart",
+			"func f(a f64 m b f64) {}",
+			"func f(a f64 m b f64) {}\n",
+		),
 	)
 
 	DescribeTable(

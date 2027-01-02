@@ -198,30 +198,21 @@ var unitParts = []int{
 // IsUnit reports whether the token at i names a unit of a number or a type, as in 3s,
 // f64 s, and f64 m^2/s.
 func IsUnit(tokens []antlr.Token, i int) bool {
-	if tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
+	prev, ok := visible(tokens, i, -1)
+	if !ok || tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
 		return false
 	}
-	start := tokens[i].GetStart()
-	back := func() int {
-		i--
-		for i >= 0 && tokens[i].GetChannel() != antlr.TokenDefaultChannel {
-			i--
-		}
-		if i < 0 {
-			return antlr.TokenEOF
-		}
-		return tokens[i].GetTokenType()
-	}
-	tt := back()
-	if tt == parser.ArcLexerINTEGER_LITERAL || tt == parser.ArcLexerFLOAT_LITERAL {
-		return tokens[i].GetStop()+1 == start
-	}
-	if tt == parser.ArcLexerSTAR || tt == parser.ArcLexerSLASH {
-		for slices.Contains(unitParts, tt) {
-			tt = back()
+	switch prev.GetTokenType() {
+	case parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL:
+		return prev.GetStop()+1 == tokens[i].GetStart()
+	case parser.ArcLexerSTAR, parser.ArcLexerSLASH:
+		for ; i > 0 && slices.Contains(unitParts, prev.GetTokenType()); i-- {
+			if tokens[i-1].GetChannel() == antlr.TokenDefaultChannel {
+				prev = tokens[i-1]
+			}
 		}
 	}
-	switch tt {
+	switch prev.GetTokenType() {
 	case parser.ArcLexerI8, parser.ArcLexerI16, parser.ArcLexerI32, parser.ArcLexerI64,
 		parser.ArcLexerU8, parser.ArcLexerU16, parser.ArcLexerU32, parser.ArcLexerU64,
 		parser.ArcLexerF32, parser.ArcLexerF64, parser.ArcLexerSTR, parser.ArcLexerBOOL:

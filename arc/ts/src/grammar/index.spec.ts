@@ -46,7 +46,8 @@ describe("grammar", () => {
     const [unit] = JSON.parse(grammarRaw).repository.numbers.patterns;
     const pattern = new RegExp(`^${unit.match}$`);
     for (const text of ["5ms", "2.5gpm", "1_000degC"]) expect(text).toMatch(pattern);
-    for (const text of ["5", "1e5", "0x1F", "0b11"]) expect(text).not.toMatch(pattern);
+    for (const text of ["5", "1_000", "1e5", "0x1F", "0b11"])
+      expect(text).not.toMatch(pattern);
   });
 
   it("should color every scope it emits except meta scopes", () => {

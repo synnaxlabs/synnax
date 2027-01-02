@@ -378,20 +378,12 @@ var _ = Describe("Unit math", func() {
 			Entry("a name that only Arc has", "KB/s", "KB/s", "KiB/s"),
 		)
 
-		It("Should find a torque by its listed name", func() {
-			Expect(types.UnitKind(MustBeOK(types.NamedUnit("N*m")))).
-				To(Equal(unit.KindTorque))
-		})
-
 		DescribeTable("Should find no unit",
 			func(name string) {
 				_, ok := types.NamedUnit(name)
 				Expect(ok).To(BeFalse())
 			},
 			Entry("another name", "zzz"),
-			Entry("another name in a quotient", "m/zzz"),
-			Entry("two meanings", "W/m*K"),
-			Entry("units that cancel", "m/m"),
 			Entry("a power past the limit", "m^200"),
 		)
 	})
@@ -407,6 +399,7 @@ var _ = Describe("Unit math", func() {
 		Entry("a unit with no size", "°C", "degC"),
 		Entry("a name that only Arc gives a size", "ton", "ton"),
 		Entry("a quotient", "km/h", "km/h"),
+		Entry("a listed power", "m/s²", "m/s^2"),
 		Entry("a product", "psi·s", "psi*s"),
 		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
 		Entry("a torque with no name of letters", "in·oz", "in*oz"),

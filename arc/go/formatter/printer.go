@@ -394,7 +394,7 @@ func (p *printer) emitToken(
 	}
 
 	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
-	p.inTypeUnit = p.inTypeUnit && p.isUnitPart(tokType) ||
+	p.inTypeUnit = p.joinsUnit(tokType) ||
 		tokType == parser.ArcLexerIDENTIFIER && p.isType(p.lastTokenType)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
@@ -1350,7 +1350,7 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 	tokType := tok.GetTokenType()
 	prevType := p.lastTokenType
 
-	if p.isUnitSuffix(tok) || p.inTypeUnit && p.isUnitPart(tokType) {
+	if p.isUnitSuffix(tok) || p.joinsUnit(tokType) {
 		return false
 	}
 
@@ -1417,14 +1417,14 @@ func (p *printer) isUnitSuffix(tok antlr.Token) bool {
 	return p.tokensAdjacent(p.prevToken, tok)
 }
 
-// isUnitPart reports whether the unit of a type can hold a token of tokType.
-func (p *printer) isUnitPart(tokType int) bool {
-	switch tokType {
-	case parser.ArcLexerIDENTIFIER, parser.ArcLexerSTAR, parser.ArcLexerSLASH,
-		parser.ArcLexerCARET, parser.ArcLexerINTEGER_LITERAL:
-		return true
-	}
-	return false
+// joinsUnit reports whether a token of tokType continues the unit of a type.
+func (p *printer) joinsUnit(tokType int) bool {
+	return p.inTypeUnit && (isUnitOperator(tokType) || isUnitOperator(p.lastTokenType))
+}
+
+func isUnitOperator(tokType int) bool {
+	return tokType == parser.ArcLexerSTAR || tokType == parser.ArcLexerSLASH ||
+		tokType == parser.ArcLexerCARET
 }
 
 func (p *printer) tokensAdjacent(prev, curr antlr.Token) bool {
