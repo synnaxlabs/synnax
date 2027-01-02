@@ -127,7 +127,7 @@ type deleteOnSubscribe struct {
 }
 
 func (d deleteOnSubscribe) OnChange(
-	handler func(context.Context, []signals.Change),
+	handler func([]signals.Change),
 ) observe.Disconnect {
 	d.delete()
 	return d.Observable.OnChange(handler)
