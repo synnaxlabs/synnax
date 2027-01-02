@@ -182,11 +182,11 @@ func numberIn(value antlr.ParserRuleContext, target *types.Unit) (string, bool) 
 	if lit == nil || lit.NumericLiteral() == nil {
 		return "", false
 	}
-	num := lit.NumericLiteral()
 	signs, _, _ := strings.Cut(sourceText(value), sourceText(lit))
-	negative := (strings.Count(signs, "-")%2 == 1) != (num.MINUS() != nil)
 	parsed, err := literal.ParseNumericSigned(
-		num, negative, types.WithUnit(types.F64(), target),
+		lit.NumericLiteral(),
+		strings.Count(signs, "-")%2 == 1,
+		types.WithUnit(types.F64(), target),
 	)
 	number, isFloat := parsed.Value.(float64)
 	if err != nil || !isFloat {

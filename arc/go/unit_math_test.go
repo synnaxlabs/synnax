@@ -381,13 +381,26 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("in a product", "f64 K(tc) * 2 -> out", "K", 646.3),
 		Entry("in a whole number, with no fraction",
 			"f64(i32 K(tc)) -> out", "", 323.0),
-		// The factor 9/5 alone gives 13.99999999999994, which would be 13.
+		// A conversion through K gives 13.99999999999994, which would be 13.
 		Entry("in a whole number that the answer fits", `
 			func f(t f64 degC) f64 { return f64(i32 degF(t)) }
 			tc -> f(t=-10degC) -> out`, "", 14.0),
 		Entry("in a declaration", `
 			func f(t f64 degC) f64 { x f64 K := t return f64(x) }
 			tc -> f(t=tc) -> out`, "", 323.15),
+		Entry("in a literal of a function", `
+			func f(t f64 degC) f64 K { return 50degC }
+			tc -> f(t=tc) -> out`, "K", 323.15),
+		Entry("in a variable that starts as a literal", `
+			func f(t f64 degC) f64 { x := 50degC return f64(f64 K(x)) }
+			tc -> f(t=tc) -> out`, "", 323.15),
+		Entry("in a default", `
+			func f(t f64 degC, d f64 degF = -10degC) f64 { return f64(d) }
+			tc -> f(t=tc) -> out`, "", 14.0),
+		Entry("in an argument that is a constant of the program", `
+			limit f64 degC := 50degC
+			func f(t f64 degC, d f64 K) f64 { return f64(d) }
+			tc -> f(t=tc, d=limit) -> out`, "", 323.15),
 		Entry("in an assignment", `
 			func f(t f64 degC) f64 { x f64 K := 0.0 x = t return f64(x) }
 			tc -> f(t=tc) -> out`, "", 323.15),
@@ -416,6 +429,15 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("not in a difference with a name of its own",
 			"f64 delta_degC(tc - t0) -> out", "ΔK", 20.0),
 	)
+
+	It("Should give a temperature the exact number of its literal", func(ctx SpecContext) {
+		Expect(write(ctx, `
+			func f(t f64 degC) f64 {
+				if f64 degF(t) == -38.7degC { return 1 }
+				return 0
+			}
+			tc -> f(t=-38.7degC) -> out`, "")).To(Equal(1.0))
+	})
 
 	DescribeTable("Should compare readings of two temperatures in the unit of the left",
 		func(ctx SpecContext, comparison string, expected float64) {
