@@ -98,6 +98,8 @@ export const useHasText = Scope.bindHook(
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useHandle = Scope.bindHook(createSelector(({ handle }) => handle));
+
 export const useType = Scope.bindHook(createSelector(({ type }) => type));
 
 /** Whether the Arc in scope ignores the unit of a channel. */

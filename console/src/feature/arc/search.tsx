@@ -14,7 +14,6 @@ import type { ReactElement } from "react";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { Code } from "@/platform/code";
-import { Handle } from "@/platform/handle";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -81,15 +80,6 @@ const ModuleFields = ({ arcKey }: { arcKey: arc.Key }): ReactElement => {
   );
 };
 
-const Path = ({ prog: { folder, handle } }: { prog: arc.Arc }): ReactElement => {
-  const folders = PlatformArc.useFolders(folder);
-  return (
-    <Handle.Path
-      path={folders && [...folders.map((f) => f.handle), handle].join(".")}
-    />
-  );
-};
-
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const prog = Arc.useResult({ key: item.id.key }).data;
   const actions = useActions(item);
@@ -101,7 +91,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         title={item.name}
         aside={prog == null ? undefined : TYPE_LABELS[prog.type]}
       >
-        {prog != null && <Path prog={prog} />}
+        {prog != null && <PlatformArc.Path folder={prog.folder} handle={prog.handle} />}
         {prog != null &&
           (prog.type === "automation" ? (
             <AutomationFields arcKey={prog.key} name={prog.name} />
