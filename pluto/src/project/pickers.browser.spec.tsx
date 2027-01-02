@@ -108,9 +108,7 @@ describe.each(CASES)("The $picker picker", ({ picker, create, renderPicker }) =>
       </Project.DocumentProvider>,
       { wrapper },
     );
-    await page
-      .getByRole("button", { name: new RegExp(`select ${picker}`, "i") })
-      .click();
+    await page.getByRole("button", { name: new RegExp(`${picker}$`, "i") }).click();
     await page.getByPlaceholder(/^search/i).fill(prefix);
     return prefix;
   };

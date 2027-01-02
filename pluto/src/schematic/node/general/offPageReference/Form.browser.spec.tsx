@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { OffPageReference } from "@/schematic/node/general/offPageReference";
+import { Project } from "@/project";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 
 const path = deep.path<schematic.OffPageReferenceNodeConfig>();
@@ -136,7 +137,9 @@ describe("OffPageReferenceForm", () => {
       methods = Form.use<typeof CONFIG_Z>({ values, schema: CONFIG_Z });
       return (
         <SynnaxWrapper>
-          <Form.Form<typeof CONFIG_Z> {...methods}>{children}</Form.Form>
+          <Project.DocumentProvider value={proj.key}>
+            <Form.Form<typeof CONFIG_Z> {...methods}>{children}</Form.Form>
+          </Project.DocumentProvider>
         </SynnaxWrapper>
       );
     };
