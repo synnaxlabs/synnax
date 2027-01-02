@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@
 #include "x/cpp/fs/file.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/unit/unit.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/forwarder.h"
@@ -1121,10 +1122,16 @@ TEST(ForwarderTest, ReusesSentFramesForCopies) {
 /// old series of that one, and send each frame with only its own channels and data.
 TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     const auto server = factory();
+    // No frame goes to the Core before the first write returns, so that write has none
+    // to give back.
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
     // A commit after each frame confirms that the Core took it.
     Forwarder forwarder(server, {.channels = {1, 2}}, {.commit_frames = 1});
     auto fr = frame(0);
-    ASSERT_NIL(forwarder.write(fr));
+    const auto err = forwarder.write(fr);
+    gate.set_value();
+    ASSERT_NIL(err);
     ASSERT_EQ(fr.size(), 0);
     ASSERT_AWAITED_SAME(server->writes->size(), 1);
     // The forwarder thread gives back a sent frame after the Core confirms it, so a
@@ -8021,9 +8028,12 @@ TEST_F(ForwarderSpoolTest, CommitsTheSentFramesDuringAPause) {
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_AWAITED_SAME(server->persisted_values().size(), 4);
+    ASSERT_AWAITED_SAME(server->written_values().size(), 5);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
+    // The live writer stores a frame that comes after the reopen.
+    auto stored = server->written_values();
+    std::ranges::sort(stored);
+    ASSERT_EQ(stored, (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
@@ -12314,6 +12324,10 @@ TEST(ForwarderTest, CopiesTheTimeOfAFrameIntoASpentFrame) {
 /// filled again by emplace keeps the time of each group through the filter.
 TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
     const auto server = factory();
+    // No frame goes to the Core before the first write returns, so that write has none
+    // to give back.
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
     Forwarder forwarder(
         server,
         {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
@@ -12321,7 +12335,10 @@ TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
     );
     auto fr = three_groups(0, x::telem::Timestamp(1000));
     fr.writer = 7;
-    ASSERT_NIL(forwarder.write(fr));
+    const auto err = forwarder.write(fr);
+    gate.set_value();
+    ASSERT_NIL(err);
+    ASSERT_EQ(fr.channels, nullptr);
     ASSERT_TRUE(awaited(
         [&] { return same(server->writes->size(), 1); },
         "server->writes->size() == 1"
@@ -12615,6 +12632,37 @@ TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInItsUnitsAndTypes) {
     EXPECT_EQ(in_unit->header.unit_keys, other_unit.unit_keys);
     const auto in_type = ASSERT_NIL_P(this->spool->open_reader(left[1]));
     EXPECT_EQ(in_type->header.data_types, other_type.data_types);
+}
+
+/// @brief it should claim no segment in another unit than its writer names when only a
+/// text names both units.
+TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInTheTextOfItsUnit) {
+    auto kpa = task_header();
+    kpa.unit_keys = {x::unit::NAMED_KEY};
+    kpa.unit_texts = {{1, "kPa"}};
+    auto bar = kpa;
+    bar.unit_texts = {{1, "bar"}};
+    write_segment(*this->spool, kpa, 1);
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(bar));
+        ASSERT_NIL(writer->write(stamped(100)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = fixed_header(kpa)}
+    );
+    ASSERT_NIL(forwarder.write(stamped(300)));
+    ASSERT_AWAITED_AT_LEAST(server->written.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), std::vector<float>{0});
+    const auto left = this->spool->segments();
+    ASSERT_EQ(left.size(), 1);
+    const auto in_bar = ASSERT_NIL_P(this->spool->open_reader(left[0]));
+    EXPECT_EQ(in_bar->header.unit_texts, bar.unit_texts);
 }
 
 /// @brief it should name the unit that each spooled channel was written in for the

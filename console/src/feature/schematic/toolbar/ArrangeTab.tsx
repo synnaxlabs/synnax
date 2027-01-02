@@ -130,6 +130,34 @@ const useGaps = (
   return gaps;
 };
 
+interface ButtonsProps {
+  buttons: ArrangeButton[];
+  /** The keys of the selection. */
+  keys: string[];
+}
+
+const Buttons = ({ buttons, keys }: ButtonsProps): ReactElement[] => {
+  const arrange = Schematic.useArrange();
+  return buttons.map(({ command, tooltip, icon }) => (
+    <Button.Button
+      key={command}
+      tooltip={tooltip}
+      onClick={() => arrange(keys)?.run(command)}
+    >
+      {icon}
+    </Button.Button>
+  ));
+};
+
+/** RotateField turns each of the keys in place. */
+export const RotateField = ({ keys }: Pick<ButtonsProps, "keys">): ReactElement => (
+  <Input.Item label="Rotate">
+    <Flex.Box x>
+      <Buttons buttons={ROTATE_EACH} keys={keys} />
+    </Flex.Box>
+  </Input.Item>
+);
+
 /**
  * Aligns, spaces, and rotates several symbols, and resets the paths of lines. A typed
  * gap places the symbols exactly. A drag on a gap moves by grid steps, or freely while
@@ -174,15 +202,6 @@ export const ArrangeTab = ({
     drag.current = null;
     setLive(null);
   };
-  const renderButton = ({ command, tooltip, icon }: ArrangeButton): ReactElement => (
-    <Button.Button
-      key={command}
-      tooltip={tooltip}
-      onClick={() => arrange(keys)?.run(command)}
-    >
-      {icon}
-    </Button.Button>
-  );
   const lines = linesOf(configs);
   return (
     <Form.Sections x>
@@ -191,9 +210,9 @@ export const ArrangeTab = ({
           {alignable && (
             <Input.Item label="Align">
               <Flex.Box x>
-                {ALIGN_CENTERS.map(renderButton)}
+                <Buttons buttons={ALIGN_CENTERS} keys={keys} />
                 <Divider.Divider direction="y" />
-                {ALIGN_EDGES.map(renderButton)}
+                <Buttons buttons={ALIGN_EDGES} keys={keys} />
               </Flex.Box>
             </Input.Item>
           )}
@@ -229,14 +248,12 @@ export const ArrangeTab = ({
               </Flex.Box>
             </Input.Item>
           )}
-          {rotatable && (
-            <Input.Item label="Rotate">
-              <Flex.Box x>{ROTATE_EACH.map(renderButton)}</Flex.Box>
-            </Input.Item>
-          )}
+          {rotatable && <RotateField keys={keys} />}
           {movable.length >= 2 && (
             <Input.Item label="Rotate selection">
-              <Flex.Box x>{ROTATE_TOGETHER.map(renderButton)}</Flex.Box>
+              <Flex.Box x>
+                <Buttons buttons={ROTATE_TOGETHER} keys={keys} />
+              </Flex.Box>
             </Input.Item>
           )}
         </Form.Section>

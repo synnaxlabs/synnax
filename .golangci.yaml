@@ -155,6 +155,7 @@ linters:
       max: 13
     misspell:
       # Specs use these typos on purpose.
+      # cspell:ignore performnace
       ignore-rules:
         - performnace
         - teh
@@ -233,8 +234,10 @@ linters:
         type: "module"
         description: >
           Enforces goroutine leak checks in Ginkgo suites: every suite must register
-          ShouldNotLeakGoroutinesPerSpec, and every BeforeSuite/BeforeAll must call
-          ShouldNotLeakGoroutines first.
+          ShouldNotLeakGoroutinesPerSpec at package scope, and every BeforeSuite,
+          SynchronizedBeforeSuite, and BeforeAll function must call
+          ShouldNotLeakGoroutines first. Also reports a check in any other place, except
+          ShouldNotLeakGoroutines at the start of a BeforeEach.
       suiteconfig:
         type: "module"
         description: >

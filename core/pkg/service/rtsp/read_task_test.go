@@ -613,7 +613,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should stop after one refused login", func(ctx SpecContext) {
 			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "wrong"))
-			stat := eventually(ctx, t, status.VariantError, "refused the user name")
+			stat := eventually(ctx, t, status.VariantError, "refused the username")
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Description).ToNot(ContainSubstring("wrong"))
 			Expect(cam.logins.Load()).To(Equal(int64(1)))
@@ -669,7 +669,7 @@ var _ = Describe("Read task", func() {
 				ctx,
 				t,
 				status.VariantError,
-				"needs a login. Set the user name",
+				"needs a login. Set the username",
 			)
 			Expect(stat.Details.Running).To(BeFalse())
 		})

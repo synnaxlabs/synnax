@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -88,9 +89,14 @@ var _ = Describe("Edge task", func() {
 	})
 
 	// start configures and starts an edge task, and waits for its birth.
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) (driver.Task, task.Task) {
+	start := func(
+		ctx context.Context,
+		cfg msgpack.EncodedJSON,
+		slots ...task.ChannelSlot,
+	) (driver.Task, task.Task) {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, cfg)
+		t.ChannelSlots = slots
 		configured := configure(ctx, factory, t)
 		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 			To(Succeed())
@@ -1060,6 +1066,34 @@ var _ = Describe("Edge task", func() {
 			),
 		)
 
+		It("Should write a command in the unit that its channel had at the start",
+			func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				start(
+					ctx,
+					edgeConfig(dev, commandTag(createVirtual(ctx, telem.Float64T), ch)),
+					task.ChannelSlot{Channel: new(ch.Key()), UnitKey: new(ch.Unit)},
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}),
+					)
+					return err
+				})).To(Succeed())
+				host.sendCommand(commandMetric("setpoint", 0, 150.0))
+				Eventually(func() int64 { return stored(ctx, ch).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, ch)).To(MatchSeriesData(telem.NewSeriesV(1.5)))
+			},
+		)
+
 		It("Should not write a command value that the channel cannot take",
 			func(ctx SpecContext) {
 				cmdData := createChannels(ctx, telem.Float64T)
@@ -1331,7 +1365,7 @@ var _ = Describe("Edge task", func() {
 				host = startHost(broker)
 				key := createPassword(ctx, "valve-7")
 				dev = createBroker(
-					ctx, rackKey, broker.port, withPassword("operator", key),
+					ctx, rackKey, broker.port, withPassword(key),
 				)
 				start(ctx, edgeConfig(
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),

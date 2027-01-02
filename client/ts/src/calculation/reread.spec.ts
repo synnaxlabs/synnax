@@ -247,12 +247,15 @@ describe("the re-read of a calculation create and delete", () => {
     "should read no output that the client does not cache",
     { retry: RECONCILE_RETRY },
     async () => {
-      const [uncached] = (
-        await root.channels.create([
-          { name: id.create(), dataType: DataType.FLOAT64, virtual: true },
-        ])
-      ).map(({ key }) => key);
-      const [other] = await cacheOutputs(1);
+      const uncached = mustAt(
+        (
+          await root.channels.create([
+            { name: id.create(), dataType: DataType.FLOAT64, virtual: true },
+          ])
+        ).map(({ key }) => key),
+        0,
+      );
+      const other = mustAt(await cacheOutputs(1), 0);
       const count = await countRequests(client);
       frames.hold();
       const made = await client.calculations.create([
@@ -260,15 +263,15 @@ describe("the re-read of a calculation create and delete", () => {
         { name: id.create(), expression: INITIAL },
       ]);
       await client.calculations.delete(made.map(({ key }) => key));
-      expect(retrievesOf(count, [uncached, other, made[1].output])).toEqual([]);
+      expect(retrievesOf(count, [uncached, other, mustAt(made, 1).output])).toEqual([]);
       expect(client.channels.store.has(uncached)).toBe(false);
-      expect(client.channels.store.has(made[1].output)).toBe(false);
+      expect(client.channels.store.has(mustAt(made, 1).output)).toBe(false);
     },
   );
 
   it("should cache the calculation when its echo comes mid-read", async () => {
     const { store } = client.channels;
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     frames.hold();
     retrieves.hold();
     const create = client.calculations.create({ output, expression: INITIAL });
@@ -298,7 +301,7 @@ describe("the re-read of a calculation create and delete", () => {
       { output: a, expression: INITIAL },
       { output: b, expression: INITIAL },
     ]);
-    expect(cached(a).calculation).toEqual(made[0].key);
+    expect(cached(a).calculation).toEqual(mustAt(made, 0).key);
     frames.hold();
     await client.calculations.delete(made.map(({ key }) => key));
     expect(cached(a)).toEqual({ ...NONE, dataType: "int32" });
@@ -307,7 +310,7 @@ describe("the re-read of a calculation create and delete", () => {
 
   it("should cache no calculation when the echo comes mid-read", async () => {
     const { store } = client.channels;
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     await expect.poll(() => cached(output).calculation).toEqual(key);
     frames.hold();
@@ -327,7 +330,7 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should cache the calculation that replaced the deleted one", async () => {
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     frames.hold();
     await root.calculations.delete(key);
@@ -358,7 +361,7 @@ describe("the re-read of a calculation create and delete", () => {
   });
 
   it("should bring the output up to date at a second delete", async () => {
-    const [output] = await cacheOutputs(1);
+    const output = mustAt(await cacheOutputs(1), 0);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     frames.hold();
     retrieves.refuse();

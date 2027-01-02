@@ -37,12 +37,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Cluster.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Cluster.Select />;
 
 /** Stands in for the record key of a target whose records have no key. */
 const NO_KEY = "No key";
@@ -157,7 +152,6 @@ interface Sent {
 const duplicate = (target: WriteTarget): WriteTarget => ({
   ...target,
   key: id.create(),
-  message: ICD.Write.unbind(target.message),
 });
 
 interface TargetsProps {

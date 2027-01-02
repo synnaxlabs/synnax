@@ -80,6 +80,16 @@ Base struct {
     folder  uuid?             {
         @doc value "is the key of the folder that holds the Arc."
     }
+    handle  string = "" {
+        @doc value    """
+            names the Arc in files, links, and scripts. The handle of a module is the
+            last segment of its import path. It is unique in its folder. In a create, an
+            empty handle asks the Core to make one from the name.
+        """
+        @filter
+        @index sorted
+        @search
+    }
     reads   channel.Key[] = [] {
         @doc value """
             are the channels that the Arc reads, as the last compile of its source that
@@ -271,6 +281,15 @@ Arc union on type Type extends Base {
         """
     }
 
+    action FollowUnit {
+        channel channel.Key
+
+        @doc value """
+            takes the numbers of the Arc for the channel to be in the unit that the
+            channel has, in place of the one that units names.
+        """
+    }
+
     action Set = patch.Set {
         @doc value """
             replaces the Arc's name, or the value at a path in the graph's node inputs.
@@ -347,6 +366,7 @@ Type enum {
 
 Where filter Arc {
     key
+    handle
     name
     folders  uuid[]        {
         @doc value "matches the Arcs in any of the given folders."

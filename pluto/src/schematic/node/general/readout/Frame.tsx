@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,8 +12,8 @@ import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Shell } from "@/schematic/node/common/shell";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import type { text } from "@/text/aether";
 

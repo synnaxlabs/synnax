@@ -50,6 +50,10 @@ export interface AddHomeMessagesParams {
   create: (held: icd.Message[]) => icd.Message[];
 }
 
+/** @returns the name of the ICD of a task named name, or fallback for a blank name. */
+export const nameOfTask = (name: string, fallback: string): string =>
+  name.trim() || fallback;
+
 export interface AddHomeMessagesResult {
   icd: icd.Key;
   /** The messages that the ICD gains, in the order that create gives them. */

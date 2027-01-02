@@ -83,7 +83,7 @@ var _ = Describe("Server", func() {
 		Entry("with no name", with(func(s *server.Server) { s.Name = "" }), "name"),
 		Entry("with a blank name", with(func(s *server.Server) {
 			s.Name = "  "
-		}), "Name must contain a character that is not a space"),
+		}), "Name must contain text"),
 		Entry("with no host", with(func(s *server.Server) {
 			s.Address.Host = ""
 		}), "host"),

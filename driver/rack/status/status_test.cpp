@@ -13,7 +13,9 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -23,12 +25,14 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/loop/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/common/factory.h"
+#include "driver/common/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/status/status.h"
 #include "driver/task/task.h"
@@ -150,6 +154,25 @@ public:
         else if (this->beats++ == 0)
             return this->err;
         return x::errors::NIL;
+    }
+};
+
+/// @brief a status set transport that fails each rack heartbeat with the next error of
+/// script, where NIL echoes it, and echoes every other write and each later heartbeat.
+class OutageSetClient final : public EchoSetClient {
+    const synnax::resource::ID rack;
+    const std::vector<x::errors::Error> script;
+
+public:
+    std::atomic<int> beats = 0;
+
+    OutageSetClient(synnax::resource::ID rack, std::vector<x::errors::Error> script):
+        rack(std::move(rack)), script(std::move(script)) {}
+
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
+        if (!owns(this->rack, req.statuses(0))) return x::errors::NIL;
+        const auto beat = static_cast<size_t>(this->beats++);
+        return beat < this->script.size() ? this->script[beat] : x::errors::NIL;
     }
 };
 
@@ -468,6 +491,40 @@ TEST(stateTests, ResendsTaskStatusesOnlyWhenTheCoreCancelsAHeartbeat) {
         );
         EXPECT_EQ(transport->task_writes.load(), writes) << err;
     }
+}
+
+/// @brief it should log failed heartbeats 1, 2, 4, 8, and so on, and each one whose
+/// error has another type, and count from 1 again after a heartbeat that succeeds.
+TEST(stateTests, LogsFewerHeartbeatErrorsDuringAnOutage) {
+    std::vector script(9, freighter::UNREACHABLE);
+    script.push_back(x::errors::VALIDATION);
+    script.push_back(x::errors::NIL);
+    script.insert(script.end(), 3, freighter::UNREACHABLE);
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto transport = route_statuses<OutageSetClient>(*client, rack.key, script);
+    common::ErrorSink errors;
+    Task hb(
+        rack,
+        state_task(),
+        create_context(client, rack.key),
+        {},
+        {},
+        {},
+        {},
+        x::loop::fake_clock()
+    );
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    // The heartbeat after the script starts once the last failure is logged.
+    ASSERT_NO_FATAL_FAILURE(
+        await_beats(transport->beats, static_cast<int>(script.size()) + 1)
+    );
+    EXPECT_EQ(errors.count("error updating status"), 7);
+    EXPECT_EQ(errors.count("failure 1 in a row"), 2);
+    EXPECT_EQ(errors.count("failure 2 in a row"), 2);
+    EXPECT_EQ(errors.count("failure 4 in a row"), 1);
+    EXPECT_EQ(errors.count("failure 8 in a row"), 1);
+    EXPECT_EQ(errors.count("failure 10 in a row"), 1);
 }
 
 /// @brief it should send task statuses again after a heartbeat that succeeds more than

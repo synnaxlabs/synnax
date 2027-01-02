@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,10 +51,11 @@ export class Input
     i.stopListening = i.source.onChange(() => this.updateValue());
   }
 
-  // An empty string reads as null: string sources report it before the first sample.
+  // A source gives an empty string with no end before its first sample. A person can
+  // also send one, and that one has an end.
   private updateValue(): void {
-    const v = this.internal.source.value().data;
-    const next = v === "" ? null : v;
+    const { data, end } = this.internal.source.value();
+    const next = data === "" && end == null ? null : data;
     if (next !== this.state.value) this.setState((p) => ({ ...p, value: next }));
   }
 

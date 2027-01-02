@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,11 +130,10 @@ const setup = ({ average, extremes, others = [], state = {} }: SetupProps) => {
     });
   const draw = (
     props: Partial<sparkline.LayoutProps> = {},
-    { opacity = 1, stale = false }: { opacity?: number; stale?: boolean } = {},
   ): canvasTest.RecordingCanvas => {
     const { upper2d } = canvasTest.record();
     const next = layout(props);
-    if (next != null) line.draw(upper2d, next, opacity, stale);
+    if (next != null) line.draw(upper2d, next);
     return upper2d;
   };
   return { h, line, layout, draw, onChange };
@@ -556,11 +555,9 @@ describe("sparkline", () => {
       expect(callsOf(filled, "createLinearGradient")).toHaveLength(1);
     });
 
-    it("should fade a stale line and put the opacity back", () => {
-      const canvas = setup({ average: ramp() }).draw({}, { opacity: 0.5, stale: true });
-      expect(callsOf(canvas, "set:globalAlpha").map(([a]) => a)).toEqual([
-        0.5, 0.2, 0.5,
-      ]);
+    it("should draw at the opacity of its host", () => {
+      const canvas = setup({ average: ramp() }).draw();
+      expect(callsOf(canvas, "set:globalAlpha")).toHaveLength(0);
     });
 
     it("should draw the other lines while the value has no samples", () => {
@@ -666,25 +663,6 @@ describe("sparkline", () => {
       average.set([0, 123456789]);
       expect(layout()?.gutter).toBeGreaterThan(before ?? NaN);
       expect(value.mock.lastCall?.[0]?.points).toBe(points);
-    });
-
-    it("should draw the marks of a stale line at full opacity", () => {
-      const canvas = setup({ average: ramp(), state: marked }).draw(
-        {},
-        { stale: true },
-      );
-      const ops = canvas.calls.map(({ op }) => op);
-      expect(callsOf(canvas, "fillText").map(([text]) => text)).toEqual([
-        "127.00",
-        "0.00",
-      ]);
-      const alphas = callsOf(canvas, "set:globalAlpha").map(([a]) => a);
-      expect(alphas).toEqual([1, 0.4, 1]);
-      expect(ops.lastIndexOf("fillText")).toBeLessThan(
-        canvas.calls.findIndex(
-          ({ op, args }) => op === "set:globalAlpha" && args[0] !== 1,
-        ),
-      );
     });
 
     it("should draw no marks unless asked", () => {

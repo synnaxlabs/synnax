@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -265,10 +265,10 @@ export class YAxis
   }
 
   // inOwnUnits returns the values y in the unit of the axis, or null when they mean
-  // nothing in it.
+  // nothing in it. They keep their own unit until the axis has one.
   private inOwnUnits(y: HeldY | null | undefined): HeldY | null {
     const { units } = this.state;
-    if (y == null || y.units === units) return y ?? null;
+    if (y == null || units === "" || y.units === units) return y ?? null;
     const b = inUnits(y, y.units, units);
     return b == null ? null : { ...y, lower: b.lower, upper: b.upper, units };
   }

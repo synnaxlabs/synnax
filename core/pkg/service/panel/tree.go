@@ -70,6 +70,24 @@ func validateTree(root Node) error {
 	return validateNode(root, set.New[uuid.UUID](), set.New[resource.ID]())
 }
 
+// tabResources returns the resource of each resource tab under n.
+func tabResources(n Node) []resource.ID {
+	switch v := n.Variant.(type) {
+	case LeafNode:
+		var ids []resource.ID
+		for _, t := range v.Tabs {
+			if r, ok := t.Variant.(ResourceTab); ok {
+				ids = append(ids, r.Resource)
+			}
+		}
+		return ids
+	case SplitNode:
+		return append(tabResources(v.First), tabResources(v.Last)...)
+	default:
+		return nil
+	}
+}
+
 func validateNode(
 	n Node,
 	seen set.Set[uuid.UUID],

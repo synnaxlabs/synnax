@@ -41,11 +41,9 @@ const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
     ({ key, identifier }) => ({ key, configured: identifier != null }),
   );
 
-const getAnalogReadInitialValues: Task.GetInitialValues<AnalogReadSchemas> = async ({
-  client,
-  deviceKeys,
-  config,
-}) => {
+export const getAnalogReadInitialValues: Task.GetInitialValues<
+  AnalogReadSchemas
+> = async ({ client, deviceKeys, config }) => {
   const cfg = analogReadConfigZ.parse(config ?? {});
   if (config == null && deviceKeys.length === 0)
     cfg.channels = [Channel.createNextAI([])];
@@ -72,7 +70,7 @@ export const AnalogReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateAnalogRead,
 };
 
-const getAnalogWriteInitialValues: Task.GetInitialValues<AnalogWriteSchemas> = ({
+export const getAnalogWriteInitialValues: Task.GetInitialValues<AnalogWriteSchemas> = ({
   deviceKey,
   config,
 }) => {
@@ -94,7 +92,7 @@ export const AnalogWriteSelectable: Selector.Selectable = {
   useOnSelect: useCreateAnalogWrite,
 };
 
-const getCounterReadInitialValues: Task.GetInitialValues<CounterReadSchemas> = ({
+export const getCounterReadInitialValues: Task.GetInitialValues<CounterReadSchemas> = ({
   deviceKeys,
   config,
 }) => {
@@ -139,11 +137,9 @@ const createFirstChannels = async <C extends DigitalChannel>(
   return channels;
 };
 
-const getDigitalReadInitialValues: Task.GetInitialValues<DigitalReadSchemas> = async ({
-  client,
-  deviceKeys,
-  config,
-}) => {
+export const getDigitalReadInitialValues: Task.GetInitialValues<
+  DigitalReadSchemas
+> = async ({ client, deviceKeys, config }) => {
   const cfg = digitalReadConfigZ.parse(config ?? {});
   if (config == null)
     cfg.channels = await createFirstChannels(client, deviceKeys, Channel.createNextDI);
@@ -163,7 +159,7 @@ export const DigitalReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateDigitalRead,
 };
 
-const getDigitalWriteInitialValues: Task.GetInitialValues<
+export const getDigitalWriteInitialValues: Task.GetInitialValues<
   DigitalWriteSchemas
 > = async ({ client, deviceKeys, config }) => {
   const cfg = digitalWriteConfigZ.parse(config ?? {});
