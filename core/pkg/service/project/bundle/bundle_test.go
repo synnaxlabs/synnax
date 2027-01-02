@@ -659,8 +659,15 @@ var _ = Describe("Import", func() {
 		files := exportBundle(ctx, "Taken Arcs", map[string]resource.ID{
 			"startup.json": createArc(ctx, "Startup", "x := 1").ResourceID(),
 		})
-		Expect(importFiles(ctx, files, "Fallback.zip")).Error().
-			To(MatchError(ContainSubstring(`name "Startup" is already used`)))
+		codec := errors.NewCodec(validate.ErrorProvider())
+		Expect(importFiles(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			WithTransform(func(err error) error {
+				return codec.Decode(codec.Encode(err, false))
+			}, MatchError(
+				`"startup.json": name: an Arc named "Startup" already exists`,
+			)),
+		))
 	})
 
 	It("Should ignore files that are not members", func(ctx SpecContext) {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { describeFailure } from "@/arc/describeFailure";
+export { describeFailure, toFailure } from "@/arc/describeFailure";
 export * from "@/arc/folder";
 export * from "@/arc/language";
 export * from "@/arc/placeholderSuggest";

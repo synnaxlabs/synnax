@@ -156,7 +156,7 @@ describe("arc/Toolbar", () => {
       expect(onStatuses).toHaveBeenLastCalledWith([
         expect.objectContaining({
           message: "Failed to move resources",
-          description: `Name "${loose.name}" is already used in this folder`,
+          description: `An Arc named "${loose.name}" already exists in the folder "${folder.name}"`,
         }),
       ]),
     );
@@ -286,7 +286,7 @@ describe("arc/Toolbar", () => {
         expect(onStatuses).toHaveBeenLastCalledWith([
           expect.objectContaining({
             message: "Failed to create folder",
-            description: `Name "${taken.name}" is already used in this folder`,
+            description: "A folder with this name already exists",
           }),
         ]),
       );

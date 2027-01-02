@@ -922,6 +922,9 @@ var _ = Describe("Copier", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("arc/feed/interlock.json")),
+				MatchError(ContainSubstring(
+					`name: an Arc named "Feed" already exists`,
+				)),
 			))
 		})
 

@@ -232,7 +232,7 @@ func (s *Service) writeAlone(
 		return Key{}, err
 	}
 	a.SetBase(b)
-	if err = s.NewWriter(tx).Create(ctx, &a); err != nil {
+	if err = s.NewWriter(tx).WithNamesInErrors().Create(ctx, &a); err != nil {
 		return Key{}, err
 	}
 	return a.Base().Key, nil

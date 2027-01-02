@@ -232,7 +232,7 @@ describe("Arc queries", () => {
         expect(await result.current.updateAsync(taken)).toBe(false);
       });
       expect(result.current.status.description).toBe(
-        `Name "${taken.name}" is already used in this folder`,
+        "An Arc with this name already exists",
       );
     });
 
@@ -516,7 +516,7 @@ describe("Arc queries", () => {
         expect(await result.current.updateAsync(data)).toBe(false);
       });
       expect(result.current.status.description).toBe(
-        `Name "${first.name}" is already used in this folder`,
+        "An Arc with this name already exists",
       );
     });
   });

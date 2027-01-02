@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,7 +129,7 @@ describe("Arc.Folder", () => {
         expect(await result.current.updateAsync(data)).toBe(false);
       });
       expect(result.current.status.description).toBe(
-        `Name "${other.name}" is already used in this folder`,
+        "A folder with this name already exists",
       );
     });
 
@@ -142,7 +142,7 @@ describe("Arc.Folder", () => {
         );
       });
       expect(result.current.status.description).toBe(
-        `Name "${name}" is already used in this folder`,
+        "A folder with this name already exists",
       );
     });
   });

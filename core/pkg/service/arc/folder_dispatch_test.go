@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -134,13 +134,13 @@ var _ = Describe("Folder dispatch", func() {
 		) folder.Action {
 			createFolder(ctx, "taken", a.Key)
 			return set("name", "taken")
-		}, `name "taken" is already used`),
+		}, `name: a folder with this name already exists in the folder "dispatch_a"`),
 		Entry("to a parent that uses the name", func(
 			ctx context.Context,
 		) folder.Action {
 			createFolder(ctx, "lib", b.Key)
 			return set("parent", b.Key)
-		}, `name "lib" is already used`),
+		}, `name: a folder named "lib" already exists in the folder "dispatch_b"`),
 		Entry("to a parent below the folder", func(
 			ctx context.Context,
 		) folder.Action {

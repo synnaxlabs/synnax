@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -23,8 +24,9 @@ import (
 )
 
 // clashMiddleware puts the name of the project in the error of a write that gives a
-// global record a name that the project holds, when the caller can retrieve the
-// project. When it cannot read the name, it logs why and leaves the error as it is.
+// global record, an Arc, or an Arc folder a name that the project holds, when the
+// caller can retrieve the project. When it cannot read the name, it logs why and leaves
+// the error as it is.
 func clashMiddleware(
 	db *gorp.DB,
 	res *resource.Service,
@@ -36,7 +38,7 @@ func clashMiddleware(
 		next freighter.Next,
 	) (freighter.Context, error) {
 		oCtx, err := next(ctx)
-		return oCtx, group.NameProject(err, func(key uuid.UUID) (string, bool) {
+		name := func(key uuid.UUID) (string, bool) {
 			id := project.ResourceID(key)
 			names, _, nErr := visibleNames(ctx, db, res, rbacSvc, id)
 			if nErr != nil {
@@ -49,6 +51,7 @@ func clashMiddleware(
 			}
 			name, ok := names[id]
 			return name, ok
-		})
+		}
+		return oCtx, arc.NameProject(group.NameProject(err, name), name)
 	})
 }

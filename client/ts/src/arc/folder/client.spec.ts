@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
-import { NotFoundError, type Synnax, ValidationError } from "@/index";
+import { NotFoundError, PathError, type Synnax, ValidationError } from "@/index";
 import { query } from "@/query";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
@@ -271,7 +271,10 @@ describe("arc.folder", () => {
         arc.resourceID(a.key),
         arc.folder.resourceID(clash.key),
       ),
-    ).rejects.toSatisfy(ValidationError.matches);
+    ).rejects.toMatchObject({
+      type: PathError.TYPE,
+      path: ["requests", "1", "name"],
+    });
     const res = await createTestClient().arcs.retrieve({ key: a.key });
     expect(res.folder).toBe(root.key);
   });

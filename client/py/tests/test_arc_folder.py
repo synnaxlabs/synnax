@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -60,8 +60,9 @@ class TestArcFolder:
         d = folders.create(name, parent=root)
         renamed = f"dir_{uuid4().hex}"
         folders.rename(d.key, renamed)
-        with pytest.raises(sy.ValidationError, match="is already used in this folder"):
+        with pytest.raises(sy.PathError) as taken:
             folders.create(renamed, parent=root)
+        assert taken.value.path[-1] == "name"
         freed = folders.create(name, parent=root)
         folders.delete([d.key, freed.key])
 

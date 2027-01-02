@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -259,6 +260,58 @@ var _ = Describe("Writer", func() {
 			)).Entries(&retrieved).Exec(ctx, tx)).To(Succeed())
 			Expect(retrieved).To(HaveLen(2))
 		})
+
+		DescribeTable("Should put a refused name at the name of its Arc", func(
+			ctx SpecContext,
+			refused arc.Arc,
+			msg string,
+		) {
+			arcs := []arc.Arc{
+				newAutomation(arc.Base{
+					Name:   "taken",
+					Source: arc.Source{Variant: arc.TextSource{}},
+				}),
+				refused,
+			}
+			err := svc.NewWriter(tx).CreateMany(ctx, &arcs)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
+			Expect(pathErr.Err).To(MatchError(msg))
+		},
+			Entry("that another Arc has", newAutomation(arc.Base{
+				Name:   "taken",
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}), "an Arc with this name already exists"),
+			Entry("that is empty", newAutomation(arc.Base{
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}), "required"),
+		)
+
+		It("Should put another refusal at the position of its Arc", func(
+			ctx SpecContext,
+		) {
+			arcs := []arc.Arc{{}}
+			err := svc.NewWriter(tx).CreateMany(ctx, &arcs)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(HavePrefix("0: an Arc must be")))
+		})
+	})
+
+	It("Should return an error that is not a refusal from CreateMany as it is", func(
+		ctx SpecContext,
+	) {
+		closed := db.OpenTx()
+		Expect(closed.Close()).To(Succeed())
+		arcs := []arc.Arc{newAutomation(arc.Base{
+			Name:   "closed",
+			Source: arc.Source{Variant: arc.TextSource{}},
+		})}
+		err := svc.NewWriter(closed).CreateMany(ctx, &arcs)
+		Expect(err).To(MatchError(ContainSubstring("the transaction has ended")))
+		Expect(err).ToNot(MatchError(validate.ErrValidation))
+		_, pathed := errors.AsType[validate.PathError](err)
+		Expect(pathed).To(BeFalse())
 	})
 
 	Describe("Delete", func() {

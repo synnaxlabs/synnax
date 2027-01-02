@@ -193,7 +193,7 @@ func (s *Service) writeTree(
 	if b.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
 		return resource.ID{}, err
 	}
-	w := s.NewWriter(tx)
+	w := s.NewWriter(tx).WithNamesInErrors()
 	in, err := folderOf(opts, w.root)
 	if err != nil {
 		return resource.ID{}, err

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package arc_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -109,7 +110,9 @@ var _ = Describe("Folders", func() {
 			createArc(ctx, "shared", arc.TypeModule)
 			d := folder.Folder{Name: "shared"}
 			Expect(w.CreateFolder(ctx, &d, root)).
-				To(MatchError(ContainSubstring(`name "shared" is already used`)))
+				To(MatchError(HaveSuffix(
+					"name: an Arc with this name already exists",
+				)))
 		})
 		It("Should allow one name in two folders", func(ctx SpecContext) {
 			a := createFolder(ctx, "a", root)
@@ -148,7 +151,9 @@ var _ = Describe("Folders", func() {
 			createFolder(ctx, "taken", root)
 			lib := createFolder(ctx, "lib", root)
 			Expect(renameFolder(ctx, w, lib.Key, "taken")).
-				To(MatchError(ContainSubstring("already used")))
+				To(MatchError(HaveSuffix(
+					"name: a folder with this name already exists",
+				)))
 		})
 	})
 
@@ -240,7 +245,27 @@ var _ = Describe("Folders", func() {
 			Expect(w.Move(ctx, root, lib.Key, first.ResourceID())).To(Succeed())
 			second := createArc(ctx, "m", arc.TypeModule)
 			Expect(w.Move(ctx, root, lib.Key, second.ResourceID())).
-				To(MatchError(ContainSubstring(`name "m" is already used`)))
+				To(MatchError(ContainSubstring(
+					`name: an Arc named "m" already exists in the folder "lib"`,
+				)))
+		})
+		It("Should name only the nested folder that holds the name", func(
+			ctx SpecContext,
+		) {
+			outer := createFolder(ctx, "outer", root)
+			inner := createFolder(ctx, "inner", outer.Key)
+			first := createArc(ctx, "m", arc.TypeModule)
+			Expect(w.Move(ctx, root, inner.Key, first.ResourceID())).To(Succeed())
+			second := createArc(ctx, "m", arc.TypeModule)
+			Expect(w.Move(ctx, root, inner.Key, second.ResourceID())).
+				To(MatchError(
+					`name: an Arc named "m" already exists in the folder "inner"`,
+				))
+			d := folder.Folder{Name: "m"}
+			Expect(w.CreateFolder(ctx, &d, inner.Key)).
+				To(MatchError(
+					`name: an Arc with this name already exists in the folder "inner"`,
+				))
 		})
 		It("Should reject two legacy entries of one name moved together", func(
 			ctx SpecContext,
@@ -260,7 +285,7 @@ var _ = Describe("Folders", func() {
 				Entries(&[]*arc.Arc{&first, &second}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(w.Move(ctx, root, lib.Key, first.ResourceID(), second.ResourceID())).
-				To(MatchError(ContainSubstring(`name "dup" is already used`)))
+				To(MatchError(ContainSubstring(`two of the moved entries are named "dup"`)))
 		})
 		It("Should reject moving a folder into itself", func(ctx SpecContext) {
 			lib := createFolder(ctx, "lib", root)
@@ -309,7 +334,9 @@ var _ = Describe("Folders", func() {
 			Expect(setFolder(ctx, first, lib.Key)).To(Succeed())
 			second := createArc(ctx, "m", arc.TypeModule)
 			Expect(setFolder(ctx, second, lib.Key)).
-				To(MatchError(ContainSubstring(`name "m" is already used`)))
+				To(MatchError(ContainSubstring(
+					`name: an Arc named "m" already exists in the folder "lib"`,
+				)))
 			Expect(parentsOf(ctx, second.ResourceID())).
 				To(ConsistOf(folder.ResourceID(root)))
 		})
@@ -352,7 +379,9 @@ var _ = Describe("Folders", func() {
 				arc.Base{Name: "lib", Source: arc.Source{Variant: arc.TextSource{}}},
 			)
 			Expect(w.Create(ctx, &a)).
-				To(MatchError(ContainSubstring(`name "lib" is already used`)))
+				To(MatchError(HaveSuffix(
+					"name: a folder with this name already exists",
+				)))
 		})
 		It("Should reject a rename by upsert that duplicates a name", func(
 			ctx SpecContext,
@@ -362,8 +391,76 @@ var _ = Describe("Folders", func() {
 			b := a.Base()
 			b.Name = "taken"
 			a.SetBase(b)
-			Expect(w.Create(ctx, &a)).To(MatchError(ContainSubstring("already used")))
+			Expect(w.Create(ctx, &a)).To(MatchError(HaveSuffix(
+				"name: an Arc with this name already exists",
+			)))
 		})
+		It("Should reject a rename to a name used in the folder", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, "taken", arc.TypeAutomation)
+			a := createArc(ctx, "free", arc.TypeAutomation)
+			Expect(w.Apply(ctx, a.Base().Key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"name"}, Value: "taken"},
+			))).To(MatchError(HaveSuffix(
+				"name: an Arc with this name already exists",
+			)))
+		})
+	})
+
+	Describe("WithNamesInErrors", func() {
+		var taken, free arc.Arc
+		var inner folder.Folder
+		BeforeEach(func(ctx SpecContext) {
+			taken = createArc(ctx, "taken", arc.TypeAutomation)
+			free = createArc(ctx, "free", arc.TypeAutomation)
+			inner = createFolder(ctx, "inner", root)
+			d := folder.Folder{Name: "taken"}
+			Expect(w.CreateFolder(ctx, &d, inner.Key)).To(Succeed())
+		})
+		const (
+			short = "name: an Arc with this name already exists"
+			named = `name: an Arc named "taken" already exists`
+			moved = `name: a folder named "taken" already exists in the folder "inner"`
+		)
+		DescribeTable(
+			"Should put a used name in the error of each edit",
+			func(
+				ctx SpecContext,
+				edit func(context.Context, arc.Writer) error,
+				without, with string,
+			) {
+				Expect(
+					edit(ctx, w.WithNamesInErrors()),
+				).To(MatchError(HaveSuffix(with)))
+				Expect(edit(ctx, w)).To(MatchError(HaveSuffix(without)))
+			},
+			Entry("a create of an Arc", func(ctx context.Context, w arc.Writer) error {
+				a := newModule(arc.Base{
+					Name: "taken", Source: arc.Source{Variant: arc.TextSource{}},
+				})
+				return w.Create(ctx, &a)
+			}, short, named),
+			Entry(
+				"a create of a folder",
+				func(ctx context.Context, w arc.Writer) error {
+					d := folder.Folder{Name: "taken"}
+					return w.CreateFolder(ctx, &d, root)
+				},
+				short,
+				named,
+			),
+			Entry("a rename", func(ctx context.Context, w arc.Writer) error {
+				return w.Apply(ctx, free.Base().Key, arc.NewSetAction(
+					arc.SetPayload{Path: []string{"name"}, Value: "taken"},
+				))
+			}, short, named),
+			Entry("a move, which always names it", func(
+				ctx context.Context, w arc.Writer,
+			) error {
+				return w.Move(ctx, root, inner.Key, taken.ResourceID())
+			}, moved, moved),
+		)
 	})
 
 	Describe("Ownership", func() {
@@ -410,7 +507,9 @@ var _ = Describe("Dispatched Arc names", func() {
 			arc.NewSetAction(
 				arc.SetPayload{Path: []string{"name"}, Value: "dispatch_taken"},
 			),
-		})).To(MatchError(ContainSubstring("already used")))
+		})).To(MatchError(HaveSuffix(
+			"name: an Arc with this name already exists",
+		)))
 	})
 })
 

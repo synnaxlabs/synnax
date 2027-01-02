@@ -38,7 +38,7 @@ const TAB = {
   ),
   restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(client.arcs.watch(resource.key).getCached());
-    await client.arcs.create(corpse);
+    await Arc.describeFailure(() => client.arcs.create(corpse));
   },
   retrieveProject: async ({ client, key }) =>
     (await client.arcs.retrieve({ key })).project,

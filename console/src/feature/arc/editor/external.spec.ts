@@ -45,4 +45,22 @@ describe("Arc.TABS restore", () => {
     const restored = await createTestClient().arcs.retrieve(a.key);
     expect(restored.name).toEqual(a.name);
   });
+
+  it("should say where another Arc holds the name of the deleted Arc", async () => {
+    const { restore } = Arc.TABS[arc.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const name = uniqueName("restored");
+    const params = { name, type: "automation", source: { mode: "text" } } as const;
+    const a = await client.arcs.create(params);
+    await client.arcs.delete(a.key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.arcs.watch(a.key).getCached())).toBe(true),
+    );
+    await client.arcs.create(params);
+    await expect(
+      restore({ client, resource: arc.resourceID(a.key) }),
+    ).rejects.toMatchObject({
+      message: "An Arc with this name already exists",
+    });
+  });
 });

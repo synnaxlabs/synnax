@@ -143,8 +143,9 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   initialValues: ZERO_FORM_VALUES,
   update: async ({ client, value, set }) => {
     const { mode, ...rest } = value();
-    const res = await describeFailure(() =>
-      client.arcs.create({ ...rest, source: { mode } }),
+    const res = await describeFailure(
+      () => client.arcs.create({ ...rest, source: { mode } }),
+      { keepPath: true },
     );
     set(formPath.key, res.key);
   },

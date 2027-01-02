@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -56,7 +57,8 @@ type (
 
 // CreateFolder creates the folders, in order, so a folder may go in one
 // created before it. It returns an error wrapping validate.ErrValidation when the
-// request holds no folders or a folder has no parent.
+// request holds no folders, a folder has no parent, or its parent refuses its name. The
+// path of an error of one folder holds its position in the request.
 func (s *Service) CreateFolder(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -75,7 +77,13 @@ func (s *Service) CreateFolder(
 				validate.ErrRequired, "folders", strconv.Itoa(i), "parent",
 			)
 		}
-		if err := w.CreateFolder(ctx, d, *d.Parent); err != nil {
+		err := w.CreateFolder(ctx, d, *d.Parent)
+		if errors.Is(err, validate.ErrValidation) {
+			return CreateFolderResponse{}, validate.PathedError(
+				err, "folders", strconv.Itoa(i),
+			)
+		}
+		if err != nil {
 			return CreateFolderResponse{}, err
 		}
 	}

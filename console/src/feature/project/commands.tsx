@@ -12,6 +12,7 @@ import type { UploadBody } from "@synnaxlabs/freighter";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Project as PProject, Synnax } from "@synnaxlabs/pluto";
 
+import { importProject } from "@/feature/project/importBundle";
 import { useOpenSample } from "@/feature/project/useOpenSample";
 import { Command } from "@/platform/command";
 import { Export } from "@/platform/export";
@@ -34,11 +35,7 @@ const useOnImport = () => {
   const client = Synnax.use();
   const store = Session.useStore();
   return async (bundle: UploadBody, filename: string) => {
-    if (client == null) throw new DisconnectedError();
-    const imported = await client.projects.import(bundle, {
-      filename,
-      renameIfTaken: true,
-    });
+    const imported = await importProject(client, bundle, filename);
     store.dispatch(Session.Project.select(imported.key));
     return imported.name;
   };

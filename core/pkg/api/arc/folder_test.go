@@ -214,6 +214,24 @@ var _ = Describe("Folders", func() {
 					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			},
 		)
+		It("Should put a used name at the position of its folder", func(
+			ctx SpecContext,
+		) {
+			grantCreate(ctx, root)
+			name := uniqueName()
+			Expect(createFolder(
+				AuthedCtx(ctx, author),
+				apiarc.CreateFolderRequest{Folders: []folder.Folder{
+					{Name: name, Parent: &root},
+					{Name: name, Parent: &root},
+				}},
+			)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"folders.1.name: a folder with this name already exists",
+				),
+			))
+		})
 		It("Should reject a folder without a parent", func(ctx SpecContext) {
 			grantCreate(ctx, root)
 			Expect(createFolder(

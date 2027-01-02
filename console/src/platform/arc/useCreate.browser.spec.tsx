@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -131,6 +131,22 @@ describe("arc useCreate", () => {
       client,
       (t) => t.variant === "resource" && t.resource.key === retrieved.key,
     );
+    expect(statuses()).not.toContainEqual(
+      expect.objectContaining({ variant: "error" }),
+    );
+  });
+
+  it("should show a name that another Arc has at the name field, not in a toast", async () => {
+    const name = uniqueName("arc");
+    await client.arcs.create({
+      name,
+      type: "automation",
+      source: { mode: "text" },
+    });
+    const { open, statuses } = await setup();
+    await open();
+    await submit(name);
+    await screen.findByText("An Arc with this name already exists");
     expect(statuses()).not.toContainEqual(
       expect.objectContaining({ variant: "error" }),
     );

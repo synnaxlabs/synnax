@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
 import { channel } from "@/channel";
-import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
+import { AccessDeniedError, NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { status } from "@/status";
 import { task } from "@/task";
@@ -763,9 +763,10 @@ describe("arc", () => {
       const created = await client.arcs.create(newTextArc(`rename-${id.create()}`));
       const deployed = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (deployed == null) throw new Error("expected a deployment task");
-      await expect(client.arcs.rename(created.key, taken.name)).rejects.toThrow(
-        "is already used in this folder",
-      );
+      await expect(client.arcs.rename(created.key, taken.name)).rejects.toMatchObject({
+        type: PathError.TYPE,
+        path: expect.arrayContaining(["name"]),
+      });
       const fresh = createTestClient();
       expect((await fresh.arcs.retrieve(created.key)).name).toEqual(created.name);
       expect((await fresh.tasks.retrieve(deployed.key)).name).toEqual(deployed.name);

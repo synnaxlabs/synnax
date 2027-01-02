@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -89,7 +90,11 @@ func checkMoved(entries []entry, from folder.Key) error {
 	if dups := lo.FindDuplicatesBy(entries, func(e entry) string {
 		return e.name
 	}); len(dups) > 0 {
-		return errNameUsed(dups[0].name)
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"two of the moved entries are named %q",
+			dups[0].name,
+		)
 	}
 	if dups := lo.FindDuplicatesBy(entries, entry.foldedHandle); len(dups) > 0 {
 		return errHandleUsed(dups[0].handle, "in this folder")
@@ -236,7 +241,9 @@ func (w Writer) placeEntry(ctx context.Context, prev, next entry) (placement, er
 		return placement{}, err
 	}
 	if moved || renamed {
-		if err := near.checkName(next.name); err != nil {
+		if err := w.checkName(
+			ctx, near, next.name, w.namesInErrors || !renamed,
+		); err != nil {
 			return placement{}, err
 		}
 	}
@@ -266,7 +273,7 @@ func (w Writer) createEntry(
 	if err != nil {
 		return "", err
 	}
-	if err := near.checkName(e.name); err != nil {
+	if err := w.checkName(ctx, near, e.name, w.namesInErrors); err != nil {
 		return "", err
 	}
 	if e.handle != "" {
@@ -338,18 +345,27 @@ func (w Writer) neighborsAmong(at placement, beside []entry, id resource.ID) nei
 // and handles.
 func meets(a, b *project.Key) bool { return a == nil || b == nil || *a == *b }
 
-func (n neighbors) checkName(name string) error {
+// checkName returns an error wrapping validate.ErrValidation when an entry of n has
+// name. When quoted is true, the error holds the name, for an edit of several entries
+// or with no name field.
+func (w Writer) checkName(
+	ctx context.Context,
+	n neighbors,
+	name string,
+	quoted bool,
+) error {
 	e, ok := lo.Find(n.entries, func(e entry) bool { return e.name == name })
-	switch {
-	case !ok:
+	if !ok {
 		return nil
-	case sameProject(e.project, n.at.project):
-		return errNameUsed(name)
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation, "name %q is already used %s", name, n.tierOf(e),
-		)
 	}
+	kind, label := "an Arc", "with this name"
+	if e.id.Type == resource.TypeArcFolder {
+		kind = "a folder"
+	}
+	if quoted {
+		label = fmt.Sprintf("named %q", name)
+	}
+	return w.errNameHeld(ctx, n.at, e.project, kind+" "+label+" already exists")
 }
 
 // checkHandle returns an error wrapping validate.ErrValidation when h is the name of a
@@ -406,10 +422,69 @@ func errHandleUsed(h, where string) error {
 	), "handle")
 }
 
-func errNameUsed(name string) error {
-	return errors.Wrapf(
-		validate.ErrValidation, "name %q is already used in this folder", name,
-	)
+// errNameHeld returns the error for a name that an entry of the project owner holds at
+// at: text, then the folder or project of the holder. A global holder at the root has
+// neither. The error does not name a project, as the caller may not be able to retrieve
+// it (NameProject).
+func (w Writer) errNameHeld(
+	ctx context.Context,
+	at placement,
+	owner *project.Key,
+	text string,
+) error {
+	if at.folder != w.root {
+		var d folder.Folder
+		if err := w.folders.NewRetrieve().
+			Where(folder.MatchKeys(at.folder)).
+			Entry(&d).
+			Exec(ctx, w.tx); err != nil {
+			return err
+		}
+		return errName("%s in the folder %q", text, d.Name)
+	}
+	if owner == nil {
+		return errName("%s", text)
+	}
+	where := "a project"
+	if at.project != nil {
+		where = "this project"
+	}
+	return validate.PathedError(validate.WithCause(
+		heldInProject{project: *owner, text: text}, "%s in %s", text, where,
+	), "name")
+}
+
+// heldInProject is the cause of the error for a name that a project holds directly
+// under the root.
+type heldInProject struct {
+	project project.Key
+	// text is the message without the place.
+	text string
+}
+
+func (h heldInProject) Error() string { return h.text }
+
+// NameProject returns err with the name of the project in the text of each error in it
+// for the name of an Arc or a folder that a project holds outside every folder. It
+// keeps the text around each one. name returns that name, or false to leave the text as
+// it is. NameProject returns any other error unchanged, and calls name for none.
+func NameProject(err error, name func(project.Key) (string, bool)) error {
+	return validate.Replace(err, func(err error) (error, bool) {
+		held, ok := errors.AsType[heldInProject](err)
+		if !ok {
+			return nil, false
+		}
+		n, ok := name(held.project)
+		if !ok {
+			return nil, false
+		}
+		return validate.WithCause(held, "%s in the project %q", held.text, n), true
+	})
+}
+
+// errName returns a validation error at the path of a name.
+func errName(format string, args ...any) error {
+	return validate.PathedError(validate.Errorf(format, args...), "name")
 }
 
 func errRoot(verb string) error {

@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -355,26 +356,26 @@ var _ = Describe("Projects", func() {
 					return w.Create(ctx, &a)
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
+					MatchError(HaveSuffix(message)),
 				))
 			},
 			Entry(
 				"in one project",
 				func() *project.Key { return stand3 },
 				func() *project.Key { return stand3 },
-				`name "limits" is already used`,
+				"name: an Arc with this name already exists in this project",
 			),
 			Entry(
 				"in a project, held Core-wide",
 				func() *project.Key { return nil },
 				func() *project.Key { return stand3 },
-				`name "limits" is already used in Global`,
+				"name: an Arc with this name already exists",
 			),
 			Entry(
 				"Core-wide, held in a project",
 				func() *project.Key { return stand3 },
 				func() *project.Key { return nil },
-				`name "limits" is already used in a project`,
+				"name: an Arc with this name already exists in a project",
 			),
 		)
 
@@ -385,8 +386,8 @@ var _ = Describe("Projects", func() {
 			d := folder.Folder{Name: "limits", Project: stand3}
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.CreateFolder(ctx, &d, root)
-			})).To(MatchError(ContainSubstring(
-				`name "limits" is already used in Global`,
+			})).To(MatchError(HaveSuffix(
+				"name: an Arc with this name already exists",
 			)))
 		})
 
@@ -395,7 +396,7 @@ var _ = Describe("Projects", func() {
 				a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 				createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
 				Expect(moveArc(ctx, a, nil)).To(MatchError(ContainSubstring(
-					`name "limits" is already used in a project`,
+					`name: an Arc named "limits" already exists in a project`,
 				)))
 				Expect(storedArc(ctx, a).Project).To(Equal(stand3))
 			},
@@ -407,8 +408,99 @@ var _ = Describe("Projects", func() {
 			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
 			Expect(moveArc(ctx, a, stand4)).To(MatchError(ContainSubstring(
-				`name "limits" is already used`,
+				`name: an Arc named "limits" already exists in this project`,
 			)))
+		})
+
+		Describe("NameProject", func() {
+			name := func(key project.Key) (string, bool) {
+				return "stand_3", key == *stand3
+			}
+			// create makes the module limits in p.
+			create := func(ctx SpecContext, p *project.Key) error {
+				a := newModule(arc.Base{
+					Name:    "limits",
+					Project: p,
+					Source:  arc.Source{Variant: arc.TextSource{}},
+				})
+				return write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })
+			}
+
+			DescribeTable("Should name the project that holds the name", func(
+				ctx SpecContext,
+				made func() *project.Key,
+			) {
+				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				const named = "name: an Arc with this name already exists " +
+					`in the project "stand_3"`
+				err := arc.NameProject(create(ctx, made()), name)
+				Expect(err).To(SatisfyAll(
+					MatchError(validate.ErrValidation), MatchError(named),
+				))
+				codec := errors.NewCodec(validate.ErrorProvider())
+				Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(named))
+			},
+				Entry("for a new global Arc", func() *project.Key { return nil }),
+				Entry("for a new Arc of the project", func() *project.Key {
+					return stand3
+				}),
+			)
+
+			It("Should name the project in the error of a move", func(ctx SpecContext) {
+				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				a := createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+				Expect(arc.NameProject(moveArc(ctx, a, nil), name)).To(MatchError(
+					`name: an Arc named "limits" already exists in the project "stand_3"`,
+				))
+			})
+
+			It("Should keep the path of the error", func(ctx SpecContext) {
+				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				err := arc.NameProject(
+					validate.PathedError(create(ctx, nil), "0"), name,
+				)
+				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"0", "name"}))
+				Expect(err).To(MatchError(HaveSuffix(`in the project "stand_3"`)))
+			})
+
+			It("Should keep the text around each error that it names", func(
+				ctx SpecContext,
+			) {
+				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				held := create(ctx, nil)
+				Expect(arc.NameProject(errors.Join(
+					errors.Wrap(held, "a.json"), errors.New("b.json: another error"),
+				), name)).To(MatchError(
+					"a.json: name: an Arc with this name already exists " +
+						"in the project \"stand_3\"\nb.json: another error",
+				))
+			})
+
+			It("Should keep the text for a project with no name to show", func(
+				ctx SpecContext,
+			) {
+				createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+				err := create(ctx, nil)
+				Expect(err).To(MatchError(ContainSubstring("in a project")))
+				Expect(arc.NameProject(err, name)).To(Equal(err))
+			})
+
+			It("Should return any other error unchanged", func(ctx SpecContext) {
+				asked := false
+				unnamed := func(project.Key) (string, bool) {
+					asked = true
+					return "", false
+				}
+				Expect(arc.NameProject(nil, unnamed)).To(Succeed())
+				Expect(arc.NameProject(validate.ErrValidation, unnamed)).
+					To(Equal(validate.ErrValidation))
+				createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
+				err := create(ctx, stand3)
+				Expect(err).To(MatchError(HaveSuffix("already exists")))
+				Expect(arc.NameProject(err, unnamed)).To(Equal(err))
+				Expect(asked).To(BeFalse())
+			})
 		})
 
 		It("Should let a folder hold a name that the Core-wide part holds", func(

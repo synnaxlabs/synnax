@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -65,7 +66,9 @@ type Writer struct {
 	folderDispatcher actions.Dispatcher[folder.Key, folder.Action]
 	editedModules    *unsynced
 	pathChanges      *gorp.Attachment[struct{}]
-	rebuild          func(
+	// namesInErrors puts a used name in its error (WithNamesInErrors).
+	namesInErrors bool
+	rebuild       func(
 		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(
@@ -79,6 +82,13 @@ type Writer struct {
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	w.folderDispatcher = w.folderDispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithNamesInErrors returns a copy of the writer whose error for a used name holds the
+// name. It is for a write from files, which shows no field with the name.
+func (w Writer) WithNamesInErrors() Writer {
+	w.namesInErrors = true
 	return w
 }
 
@@ -160,10 +170,15 @@ func withDocument(src TextSource) TextSource {
 }
 
 // CreateMany creates the given Arcs. It returns an error wrapping
-// validate.ErrValidation when an Arc with one of their keys exists.
+// validate.ErrValidation when an Arc with one of their keys exists. The path of a
+// validation error starts with the position of the refused Arc in arcs.
 func (w Writer) CreateMany(ctx context.Context, arcs *[]Arc) error {
 	for i := range *arcs {
-		if err := w.Create(ctx, &(*arcs)[i]); err != nil {
+		err := w.Create(ctx, &(*arcs)[i])
+		if errors.Is(err, validate.ErrValidation) {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err != nil {
 			return err
 		}
 	}

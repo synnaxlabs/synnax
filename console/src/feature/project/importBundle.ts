@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,10 +7,36 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError } from "@synnaxlabs/client";
+import {
+  DisconnectedError,
+  PathError,
+  type project,
+  type Synnax,
+} from "@synnaxlabs/client";
+import type { UploadBody } from "@synnaxlabs/freighter";
+import { Arc } from "@synnaxlabs/pluto";
+import { errors } from "@synnaxlabs/x";
 
 import type { Import } from "@/platform/import";
 import { Session } from "@/session";
+
+/**
+ * Imports a zipped project through the Core. A refused name of an Arc or a folder in it
+ * throws an error with a text for a toast.
+ */
+export const importProject = async (
+  client: Synnax | null,
+  bundle: UploadBody,
+  filename: string,
+): Promise<project.Project> => {
+  if (client == null) throw new DisconnectedError();
+  try {
+    return await client.projects.import(bundle, { filename, renameIfTaken: true });
+  } catch (e) {
+    if (PathError.matchExact(e)) throw Arc.toFailure(e);
+    throw errors.fromUnknown(e);
+  }
+};
 
 /**
  * Imports a zipped project through the Core and selects the created project. The Core
@@ -21,10 +47,6 @@ export const importBundle: Import.BundleImporter = async (
   bundle,
   { client, store },
 ) => {
-  if (client == null) throw new DisconnectedError();
-  const imported = await client.projects.import(bundle, {
-    filename: name,
-    renameIfTaken: true,
-  });
+  const imported = await importProject(client, bundle, name);
   store.dispatch(Session.Project.select(imported.key));
 };

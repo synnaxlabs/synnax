@@ -556,7 +556,9 @@ func (w *writer) directory(names []string) (resource.ID, error) {
 			return resource.ID{}, err
 		}
 		d := folder.Folder{Name: name, Project: w.opts.project}
-		err = w.cfg.Arc.NewWriter(w.tx).CreateFolder(w.ctx, &d, parent)
+		err = w.cfg.Arc.NewWriter(w.tx).
+			WithNamesInErrors().
+			CreateFolder(w.ctx, &d, parent)
 		if err != nil {
 			return resource.ID{}, err
 		}

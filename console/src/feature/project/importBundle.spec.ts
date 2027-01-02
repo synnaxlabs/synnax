@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,5 +39,26 @@ describe("Project.importBundle", () => {
     expect(proj.name).toEqual(`${src.name} (1)`);
     const logs = await client.logs.retrieve({ projects: [imported] });
     expect(logs.map(({ name }) => name)).toEqual(["Metrics"]);
+  });
+
+  it("should name the file of an Arc whose name a global Arc has", async () => {
+    const src = await client.projects.create({ name: uniqueName("import") });
+    const params = {
+      name: uniqueName("arc"),
+      type: "automation",
+      source: { mode: "text" },
+    } as const;
+    const own = await client.arcs.create({ ...params, project: src.key });
+    const bundle = await exportBundle(src.key);
+    await client.arcs.delete(own.key);
+    await client.arcs.create(params);
+    const { store } = await createConsoleWrapper({ client });
+    await expect(
+      Project.importBundle(`${src.name}.zip`, bundle, { client, store }),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(
+        new RegExp(`\\.json: an Arc named "${params.name}" already exists$`),
+      ),
+    });
   });
 });
