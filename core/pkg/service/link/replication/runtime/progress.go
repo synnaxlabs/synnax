@@ -294,8 +294,6 @@ type progress struct {
 	memories *gorp.Table[uuid.UUID, *Memory]
 	fills    *late.Fills
 	deletes  *engine.Deletes
-	// adopted holds what the copies had when the link took them over.
-	adopted *engine.Adopted
 	// asked holds the channels to copy again because a person asked, until the other
 	// Core is owed nothing old of them.
 	asked *engine.Asked
@@ -320,9 +318,8 @@ type progress struct {
 	// rebuilt, and those to copy again, until a start made their copies. Nothing of
 	// them is sent.
 	lost set.Set[channel.Key]
-	// thinned holds the channels whose copy can hold fewer samples than this Core, with
-	// nothing on the copy that shows it.
-	thinned set.Set[channel.Key]
+	// copying holds in what detail each channel of positions is copied.
+	copying map[channel.Key]copying
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]
 	// refusedUnits holds why the other Core refused the units of channels here. Nothing
@@ -350,14 +347,13 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
-		adopted:   engine.NewAdopted(),
 		asked:     engine.NewAsked(),
 		coverage:  cover.New(deletes, commits),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
 		lost:      make(set.Set[channel.Key]),
-		thinned:   make(set.Set[channel.Key]),
+		copying:   make(map[channel.Key]copying),
 		left:      make(set.Set[channel.Key]),
 		onAsk:     func() {},
 	}
@@ -376,7 +372,11 @@ func (p *progress) load(m Memory) {
 	}
 	p.deleted = set.New(m.Deleted...)
 	p.lost = set.New(m.Lost...)
-	p.thinned = set.New(m.Thinned...)
+	for _, d := range m.Details {
+		for _, key := range d.Channels {
+			p.copying[key] = copying{detail: newDetail(d.Samples), since: d.Since}
+		}
+	}
 	p.asked.Add(m.Asked...)
 	p.trackLocked()
 	var fills []late.Fill
@@ -390,15 +390,6 @@ func (p *progress) load(m Memory) {
 		for _, key := range d.Channels {
 			p.deletes.Add(key, d.TimeRange, telem.TimeStampMax)
 		}
-	}
-	adopted := make(map[channel.Key][]telem.TimeRange)
-	for _, span := range m.Adopted {
-		for _, key := range span.Channels {
-			adopted[key] = append(adopted[key], span.TimeRange)
-		}
-	}
-	for key, ranges := range adopted {
-		p.adopted.Set(key, ranges)
 	}
 	if p.readsBackLocked() {
 		p.sinceAsk.TrackAll()
@@ -418,7 +409,6 @@ func (p *progress) trackLocked() {
 	keys := channel.Keys(slices.Collect(maps.Keys(p.positions)))
 	p.fills.Track(keys)
 	p.deletes.Track(keys)
-	p.adopted.Track(keys)
 	p.coverage.Track(keys)
 }
 
@@ -520,7 +510,7 @@ func (p *progress) forgetLocked() {
 	clear(p.positions)
 	clear(p.deleted)
 	clear(p.lost)
-	clear(p.thinned)
+	clear(p.copying)
 	clear(p.left)
 	p.refusedUnits = nil
 	p.coverage.Forget()
@@ -533,9 +523,8 @@ func (p *progress) forgetLocked() {
 // forgetCopies makes each copy of the progress and of covered a lost one with nothing
 // sent, so that the next start makes it again. covered holds the channels that a rule
 // of the link with key covers now: a person asked to replace only those. The deletes
-// that the other Core has not made stay, and new ones still go to it. What the progress
-// knows of thinned copies stays as well, and so does a read-back, since only a person
-// ends it. Nothing may copy meanwhile.
+// that the other Core has not made stay, and new ones still go to it. A read-back stays
+// as well, since only a person ends it. Nothing may copy meanwhile.
 func (p *progress) forgetCopies(
 	ctx context.Context,
 	key link.Key,
@@ -545,15 +534,11 @@ func (p *progress) forgetCopies(
 	defer p.mu.Unlock()
 	p.collectLocked()
 	lost := set.New(covered...).Add(lo.Keys(p.positions)...)
-	// This Core does not know what the copies of the others got.
-	thinned := set.New(p.memory.Thinned...).
-		Add(lo.Without(covered, lo.Keys(p.positions)...)...)
 	left := Memory{
 		Core:     p.memory.Core,
 		Link:     key,
 		Start:    p.memory.Start,
 		Lost:     slices.Sorted(maps.Keys(lost)),
-		Thinned:  slices.Sorted(maps.Keys(thinned)),
 		Asked:    slices.Sorted(slices.Values(covered)),
 		Deletes:  p.memory.Deletes,
 		ReadBack: p.memory.ReadBack,
@@ -574,28 +559,27 @@ func (p *progress) forgetCopies(
 		return err
 	}
 	// The next save takes the deletes since the commit.
-	p.memory, p.positions, p.lost, p.thinned = left, sent, lost, thinned
+	p.memory, p.positions, p.lost = left, sent, lost
+	clear(p.copying)
 	clear(p.deleted)
 	clear(p.left)
 	p.refusedUnits = nil
 	p.trackLocked()
 	p.fills.Start(left.Start)
-	p.adopted.Track(nil)
 	p.asked.Keep(func(channel.Key) bool { return false })
 	p.asked.Add(left.Asked...)
 	return nil
 }
 
-// askBack makes the samples in tr the ones to read back. A nil tr ends a read-back, and
-// forgets what the last one missed.
-func (p *progress) askBack(tr *telem.TimeRange) {
+// askBack makes the samples of ask the ones to read back. A nil ask ends a read-back,
+// and forgets what the last one missed.
+func (p *progress) askBack(ask *ReadBack) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.memory.ReadBack, p.back = nil, backState{}
+	p.memory.ReadBack, p.back = ask, backState{}
 	// A person who asks again also wants what was deleted before.
 	p.sinceAsk.Track(nil)
-	if tr != nil {
-		p.memory.ReadBack = &ReadBack{TimeRange: *tr}
+	if ask != nil {
 		p.sinceAsk.TrackAll()
 	}
 	p.onAsk()
@@ -634,10 +618,10 @@ func (p *progress) backDeletes(d replication.Destination) []*engine.Deletes {
 	return []*engine.Deletes{p.sinceAsk, p.deletes}
 }
 
-// backAsked returns the time range of the samples to read back, or nil when no
-// read-back goes on, or when key is not the link of the progress any more. The next
-// askBack over the link calls onAsk.
-func (p *progress) backAsked(key link.Key, onAsk func()) *telem.TimeRange {
+// backAsked returns what a person asked to read back, or nil when no read-back goes on,
+// or when key is not the link of the progress any more. The next askBack over the link
+// calls onAsk.
+func (p *progress) backAsked(key link.Key, onAsk func()) *ReadBack {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.memory.Link != key {
@@ -647,7 +631,10 @@ func (p *progress) backAsked(key link.Key, onAsk func()) *telem.TimeRange {
 	if !p.readsBackLocked() {
 		return nil
 	}
-	return new(p.memory.ReadBack.TimeRange)
+	return &ReadBack{
+		TimeRange:  p.memory.ReadBack.TimeRange,
+		Incomplete: p.memory.ReadBack.Incomplete,
+	}
 }
 
 // sayBack makes back say how the read-back of ctx goes, unless a person asked for
@@ -692,15 +679,14 @@ func (p *progress) older(here []copied, held holdings) channel.Keys {
 }
 
 // know drops the channels that this Core no longer has, and what the other Core, which
-// holds held, lost. adopted holds the times of each copy of older. It returns the
-// channels of here whose copy a start must make: those that the progress does not hold,
-// and the lost ones. No rule here deletes the samples of a lost channel, also while the
-// other Core does not take it again.
+// holds held, lost. It returns the channels of here whose copy a start must make: those
+// that the progress does not hold, and the lost ones. No rule here deletes the samples
+// of a lost channel, also while the other Core does not take it again. A channel that
+// is copied in another detail now keeps what its copy got before.
 func (p *progress) know(
 	here []copied,
 	stored set.Set[channel.Key],
 	held holdings,
-	adopted map[channel.Key][]telem.TimeRange,
 ) []copied {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -712,13 +698,10 @@ func (p *progress) know(
 		if !stored.Contains(key) {
 			delete(p.positions, key)
 			p.lost.Remove(key)
-			p.thinned.Remove(key)
+			delete(p.copying, key)
 			continue
 		}
 		if p.isLostLocked(key, held) {
-			if !p.asked.Contains(key) {
-				p.adopted.Set(key, adopted[key])
-			}
 			p.positions[key] = p.memory.Start
 			p.deleted.Remove(key)
 			p.lost.Add(key)
@@ -729,11 +712,13 @@ func (p *progress) know(
 		}
 	}
 	for _, c := range here {
-		_, known := p.positions[c.Key()]
-		// A start that ended early can leave a copy with no samples.
-		isOlder := !known && len(adopted[c.Key()]) > 0
-		if isOlder || c.every > 1 && !c.isReduced() {
-			p.thinned.Add(c.Key())
+		sent, known := p.positions[c.Key()]
+		before, ok := p.copying[c.Key()]
+		if known && !p.lost.Contains(c.Key()) && (!ok || !before.isSame(c.detail)) {
+			p.copying[c.Key()] = copying{
+				detail: c.detail, since: c.slot.RoundUp(sent),
+			}
+			p.unsaved.Store(true)
 		}
 	}
 	p.memory.Projects = fromPairs(p.pairsLocked(held))
@@ -815,9 +800,10 @@ func (p *progress) pairs() map[project.Key]project.Key {
 
 // begin makes the progress that of a start which made what the other Core lacked. pairs
 // are the pairs of projects, also after a project gets another name. The progress then
-// holds each of added, with nothing sent, and the adopted times of those that it did
-// not hold. The other Core must have their copies: a channel of the progress with no
-// copy counts as deleted there, unless it is lost.
+// holds each of added. adopted holds the times of the copies that nobody asked to
+// replace, which get what they lack. Nothing is sent to the others yet. The other Core
+// must have their copies: a channel of the progress with no copy counts as deleted
+// there, unless it is lost.
 func (p *progress) begin(
 	pairs map[project.Key]project.Key,
 	added []copied,
@@ -826,18 +812,38 @@ func (p *progress) begin(
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.memory.Projects = fromPairs(pairs)
-	started := make(map[channel.Key][]telem.TimeRange)
 	for _, c := range added {
-		if !lo.HasKey(p.positions, c.Key()) {
-			started[c.Key()] = adopted[c.Key()]
-		}
 		p.positions[c.Key()] = p.memory.Start
+		p.copying[c.Key()] = copying{detail: c.detail}
 		p.lost.Remove(c.Key())
 	}
 	p.trackLocked()
-	for key, ranges := range started {
-		p.adopted.Set(key, ranges)
+	for _, c := range added {
+		if held := adopted[c.Key()]; len(held) > 0 && c.slot > 0 {
+			p.takeOverLocked(c, held)
+		}
 	}
+}
+
+// takeOverLocked makes the copy of c, which holds samples at the times held in a detail
+// that this Core does not know, get a value of each slot of which it holds nothing.
+// p.mu must be held.
+func (p *progress) takeOverLocked(c copied, held []telem.TimeRange) {
+	var (
+		since = c.slot.RoundUp(held[len(held)-1].End)
+		// This Core reports no sample from its end on as late.
+		sent = max(min(since, p.cfg.Channel.End(c.Key())), p.memory.Start)
+		at   = p.memory.Start
+	)
+	for _, tr := range held {
+		tr = c.slot.Around(tr)
+		p.fills.Add(late.Fill{
+			Channel: c.Key(), TimeRange: at.Range(min(tr.Start, sent)),
+		})
+		at = max(at, tr.End)
+	}
+	p.positions[c.Key()] = sent
+	p.copying[c.Key()] = copying{detail: c.detail, since: since}
 }
 
 // cover makes the policies of from those that decide which deletes cross, and ends what
@@ -852,7 +858,16 @@ func (p *progress) cover(from *placement) {
 	covered := set.New(lo.Map(
 		from.here, func(c copied, _ int) channel.Key { return c.Key() },
 	)...)
-	p.asked.Keep(covered.Contains)
+	p.asked.Keep(func(key channel.Key) bool {
+		if covered.Contains(key) {
+			return true
+		}
+		// A later policy must not replace what the copy still has from before.
+		if lo.HasKey(p.positions, key) && !p.deleted.Contains(key) {
+			p.lost.Add(key)
+		}
+		return false
+	})
 	if p.coverage.Set(cover.Policies{
 		Seq:          from.seq,
 		Covered:      covered,
@@ -930,8 +945,7 @@ func (p *progress) collectLocked() {
 	}
 	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
-	p.memory.Thinned = slices.Sorted(maps.Keys(p.thinned))
-	p.memory.Adopted = p.keepAdoptedLocked()
+	p.memory.Details = toDetails(p.copying)
 	p.memory.Asked = p.keepAskedLocked()
 }
 
@@ -950,32 +964,30 @@ func (p *progress) keepAskedLocked() channel.Keys {
 	})
 }
 
-// keepAdoptedLocked drops the adopted times that the other Core is not owed any more,
-// and returns those left. The times before the start stay, since it can move back. p.mu
-// must be held, and the positions and the late data of the memory must be those of now.
-func (p *progress) keepAdoptedLocked() []Span {
-	adopted := p.adopted.Channels()
-	owed := make(map[channel.Key][]telem.TimeRange, len(adopted))
-	for _, key := range adopted {
-		owed[key] = []telem.TimeRange{
-			telem.TimeStampMin.Range(p.memory.Start),
-			p.positions[key].Range(telem.TimeStampMax),
-		}
+// copying is in what detail a channel is copied.
+type copying struct {
+	detail
+	// since is Detail.Since.
+	since telem.TimeStamp
+}
+
+// toDetails joins the channels that are copied in the same detail since the same time.
+func toDetails(channels map[channel.Key]copying) []Detail {
+	joined := make(map[copying]channel.Keys)
+	for key, c := range channels {
+		joined[c] = append(joined[c], key)
 	}
-	for _, span := range p.memory.Fills {
-		for _, key := range span.Channels {
-			if lo.HasKey(owed, key) {
-				owed[key] = append(owed[key], span.TimeRange)
-			}
-		}
+	details := make([]Detail, 0, len(joined))
+	for c, keys := range joined {
+		slices.Sort(keys)
+		details = append(details, Detail{
+			Channels: keys, Samples: c.samples(), Since: c.since,
+		})
 	}
-	var left []late.Fill
-	for _, key := range adopted {
-		for _, tr := range p.adopted.Keep(key, owed[key]) {
-			left = append(left, late.Fill{Channel: key, TimeRange: tr})
-		}
-	}
-	return toSpans(left)
+	slices.SortFunc(details, func(a, b Detail) int {
+		return cmp.Compare(a.Channels[0], b.Channels[0])
+	})
+	return details
 }
 
 // toDeletes returns the deletes as the memory holds them, without the kept ones: the
@@ -1080,17 +1092,17 @@ func (p *progress) copiesLocked(key channel.Key) bool {
 	return !p.deleted.Contains(key) && !p.lost.Contains(key) && !p.left.Contains(key)
 }
 
-// markReplaced marks those of copies that can hold fewer samples than this Core, with
-// nothing there that shows it.
-func (p *progress) markReplaced(copies map[channel.Key]engine.Copy) {
+// withSince returns copies with the time from which on each one holds samples in its
+// detail only.
+func (p *progress) withSince(
+	copies map[channel.Key]engine.Copy,
+) map[channel.Key]engine.Copy {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for key, c := range copies {
-		if p.thinned.Contains(key) {
-			c.Replaced = true
-			copies[key] = c
-		}
-	}
+	return lo.MapValues(copies, func(c engine.Copy, key channel.Key) engine.Copy {
+		c.Since = p.copying[key].since
+		return c
+	})
 }
 
 // refuseUnits replaces why the other Core refused the units of channels.

@@ -54,7 +54,6 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.Bool(c.Reduced)
 	return nil
 }
 
@@ -158,9 +157,6 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 			c.Origin = &hv
 		}
 	}
-	if c.Reduced, err = r.Bool(); err != nil {
-		return err
-	}
 	return nil
 }
 
@@ -168,11 +164,19 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 func (o Origin) EncodeOrc(w *orc.Writer) error {
 	w.Write(o.Core[:])
 	w.Uint32(uint32(o.Channel))
+	if o.Rate != nil {
+		w.Bool(true)
+		w.Float64(float64(*o.Rate))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(o.Reduced)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (o *Origin) DecodeOrc(r *orc.Reader) error {
+	var err error
 	if _, err := r.Read(o.Core[:]); err != nil {
 		return err
 	}
@@ -182,6 +186,26 @@ func (o *Origin) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		o.Channel = Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.Rate
+			{
+				rawV, err := r.Float64()
+				if err != nil {
+					return err
+				}
+				hv = telem.Rate(rawV)
+			}
+			o.Rate = &hv
+		}
+	}
+	if o.Reduced, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }

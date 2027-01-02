@@ -26,3 +26,6 @@ type ReadBack = v0.ReadBack
 // it, and it goes with the link, not with the last policy. Without it, this Core asks
 // the other one what it holds and sends the rest, also what a person deleted there.
 type Memory = v0.Memory
+
+// Detail is in what detail some channels are copied.
+type Detail = v0.Detail

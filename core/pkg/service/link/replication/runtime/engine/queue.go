@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,6 +151,13 @@ func (q *queue) wait(ctx context.Context, deleting <-chan struct{}) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// giveWay is wait for samples that must not be lost any more: it also returns nil once
+// deleting closes, so that they are written before the delete. It cannot hang on a live
+// sender that takes no frames: that one closes deleting before it waits for parts.
+func (q *queue) giveWay(ctx context.Context, deleting <-chan struct{}) error {
+	return errors.Skip(q.wait(ctx, deleting), errDeleting)
 }
 
 // backlog is how many frames the relay may hold until the queue takes them.

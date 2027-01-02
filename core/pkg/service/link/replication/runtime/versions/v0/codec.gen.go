@@ -19,6 +19,60 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (d Detail) EncodeOrc(w *orc.Writer) error {
+	w.Bool(d.Channels != nil)
+	if d.Channels != nil {
+		w.Uint32(uint32(len(d.Channels)))
+		for i := range d.Channels {
+			w.Uint32(uint32(d.Channels[i]))
+		}
+	}
+	if err := d.Samples.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Int64(int64(d.Since))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (d *Detail) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			d.Channels = make([]channel.Key, n)
+			for i := range d.Channels {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					d.Channels[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	if err = d.Samples.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		d.Since = telem.TimeStamp(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (mv Memory) EncodeOrc(w *orc.Writer) error {
 	w.Write(mv.Core[:])
 	w.Write(mv.Link[:])
@@ -65,18 +119,11 @@ func (mv Memory) EncodeOrc(w *orc.Writer) error {
 			w.Uint32(uint32(mv.Lost[i]))
 		}
 	}
-	w.Bool(mv.Thinned != nil)
-	if mv.Thinned != nil {
-		w.Uint32(uint32(len(mv.Thinned)))
-		for i := range mv.Thinned {
-			w.Uint32(uint32(mv.Thinned[i]))
-		}
-	}
-	w.Bool(mv.Adopted != nil)
-	if mv.Adopted != nil {
-		w.Uint32(uint32(len(mv.Adopted)))
-		for i := range mv.Adopted {
-			if err := mv.Adopted[i].EncodeOrc(w); err != nil {
+	w.Bool(mv.Details != nil)
+	if mv.Details != nil {
+		w.Uint32(uint32(len(mv.Details)))
+		for i := range mv.Details {
+			if err := mv.Details[i].EncodeOrc(w); err != nil {
 				return err
 			}
 		}
@@ -235,31 +282,9 @@ func (mv *Memory) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			mv.Thinned = make([]channel.Key, n)
-			for i := range mv.Thinned {
-				{
-					rawV, err := r.Uint32()
-					if err != nil {
-						return err
-					}
-					mv.Thinned[i] = channel.Key(rawV)
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			mv.Adopted = make([]Span, n)
-			for i := range mv.Adopted {
-				if err = mv.Adopted[i].DecodeOrc(r); err != nil {
+			mv.Details = make([]Detail, n)
+			for i := range mv.Details {
+				if err = mv.Details[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}
@@ -373,6 +398,7 @@ func (rb ReadBack) EncodeOrc(w *orc.Writer) error {
 	if err := rb.TimeRange.EncodeOrc(w); err != nil {
 		return err
 	}
+	w.Bool(rb.Incomplete)
 	w.Bool(rb.Deletes != nil)
 	if rb.Deletes != nil {
 		w.Uint32(uint32(len(rb.Deletes)))
@@ -390,6 +416,9 @@ func (rb ReadBack) EncodeOrc(w *orc.Writer) error {
 func (rb *ReadBack) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if err = rb.TimeRange.DecodeOrc(r); err != nil {
+		return err
+	}
+	if rb.Incomplete, err = r.Bool(); err != nil {
 		return err
 	}
 	{

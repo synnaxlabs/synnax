@@ -46,6 +46,21 @@ var _ = Describe("Traffic", func() {
 		expect(rebuilt, to, HaveField("Received", rate))
 	})
 
+	It("Should count what a copy of averages gets, not what this Core stores", func(
+		ctx SpecContext,
+	) {
+		here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, lo.RangeFrom(int64(1), 1000)...)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCoreAs(to, reduced(0.25, telem.AggregationAverage)))
+		// One average for each 4 samples, where every sample is over 1600.
+		Eventually(here.Link.Traffic).WithTimeout(20 * time.Second).
+			Should(ConsistOf(HaveField("Sent", And(
+				BeNumerically(">=", 390), BeNumerically("<", 600),
+			))))
+	})
+
 	It("Should not count the messages of a writer that hold no samples", func(
 		ctx SpecContext,
 	) {

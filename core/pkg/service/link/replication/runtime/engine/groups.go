@@ -10,9 +10,7 @@
 package engine
 
 import (
-	"cmp"
 	"context"
-	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -24,39 +22,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"golang.org/x/sync/errgroup"
 )
 
-// setting is what a copy holds of the samples here.
-type setting struct {
-	aggregation telem.Aggregation
-	size        uint32
-}
-
-func (s setting) String() string { return fmt.Sprintf("%s of %d", s.aggregation, s.size) }
-
-// groupSender sends the values of groups of samples to the copies with one setting. It
-// makes each value from the samples that this Core stores of the group, and keeps no
-// part of a group between two reads. A group goes out once the next one began, or once
-// its channel is quiet. When samples change here, the sender deletes the values of the
-// groups that they touch, and sends those of what is here now. It works on one thing at
+// groupSender sends averages or extremes to the copies with one setting. It makes each
+// value from the samples that this Core stores of a slot, and keeps no part of a slot
+// between two reads. A slot goes out once a sample of a later one came, or once its
+// channel is quiet. When samples change here, the sender deletes the values of the
+// slots that they touch, and sends those of what is here now. It works on one thing at
 // a time, and only while no live frame waits for the line.
 type groupSender struct {
-	*Engine
-	setting
-	owed
-	// copies holds the copies of this sender. Every of each one is 1.
-	copies map[channel.Key]writer.Copy
-	keys   channel.Keys
-	frames *queue
-	heads  map[channel.Key]*head
-	// window is the length of the next part of late spans.
-	window Window
-	// writer writes the values of new groups. It is nil until there is one.
+	*slotSender
+	keys  channel.Keys
+	heads map[channel.Key]*head
+	// reducer makes the values of new slots. It goes on from one search to the next, so
+	// that the values of a clock without a gap are one domain there.
+	reducer *reduce.Reducer
+	// writer writes the values of new slots. It is nil until there is one.
 	writer *writer.Writer
 	// wrote holds, for each channel, the time of the first value that writer wrote.
 	wrote map[channel.Key]telem.TimeStamp
@@ -73,12 +57,12 @@ type head struct {
 	// sent is the time before which the copy has the value of each sample here, or gets
 	// it with a late span.
 	sent telem.TimeStamp
-	// unsure is true while sent can lie inside a group, and while the copy can hold a
+	// unsure is true while sent can lie inside a slot, and while the copy can hold a
 	// value from sent on.
 	unsure bool
 	// stored is the end of what this Core stored at the last scan.
 	stored telem.TimeStamp
-	// quiet is when the last group goes out unless more samples come.
+	// quiet is when the last slot goes out unless more samples come.
 	quiet time.Time
 }
 
@@ -86,19 +70,17 @@ func newGroupSender(
 	e *Engine,
 	frames *queue,
 	with setting,
-	copies map[channel.Key]writer.Copy,
+	copies map[channel.Key]Copy,
 ) *groupSender {
-	return &groupSender{
-		Engine:  e,
-		setting: with,
-		owed:    e.owed(),
-		copies:  copies,
-		keys:    slices.Sorted(maps.Keys(copies)),
-		frames:  frames,
-		heads:   make(map[channel.Key]*head, len(copies)),
-		window:  Window{Span: telem.Second, Min: telem.Millisecond},
-		waiting: make(set.Set[channel.Key]),
+	s := &groupSender{
+		slotSender: newSlotSender(e, frames, with, copies),
+		keys:       slices.Sorted(maps.Keys(copies)),
+		heads:      make(map[channel.Key]*head, len(copies)),
+		reducer:    reduce.New(with.aggregation, with.slot),
+		waiting:    make(set.Set[channel.Key]),
 	}
+	s.before = s.closeBefore
+	return s
 }
 
 // run sends values until ctx ends or a call fails.
@@ -112,7 +94,7 @@ func (s *groupSender) run(ctx context.Context) (err error) {
 	for _, key := range s.keys {
 		s.heads[key] = &head{sent: positions[key], unsure: true}
 	}
-	// The groups from before the start can take days, and new ones must not wait for
+	// The slots from before the start can take days, and new ones must not wait for
 	// them.
 	if err = s.oweEnded(ctx, s.keys); err != nil {
 		return err
@@ -139,17 +121,23 @@ func (s *groupSender) run(ctx context.Context) (err error) {
 	}
 }
 
-// oweEnded makes the groups of keys that ended after the heads late spans.
+// oweEnded makes the slots of keys that ended after the heads late spans.
 func (s *groupSender) oweEnded(ctx context.Context, keys channel.Keys) error {
 	ended, err := s.scan(ctx, keys)
 	if err != nil {
 		return err
 	}
 	for key, tr := range ended {
-		s.owe([]late.Fill{{Channel: key, TimeRange: tr}})
-		s.heads[key].sent = tr.End
+		s.oweNew(key, tr)
 	}
 	return nil
+}
+
+// oweNew makes tr, which begins at the head of the channel with key or after it, a late
+// span.
+func (s *groupSender) oweNew(key channel.Key, tr telem.TimeRange) {
+	s.owe([]late.Fill{{Channel: key, TimeRange: tr}})
+	s.heads[key].sent = tr.End
 }
 
 // step does the next thing that waits, and returns false when nothing does.
@@ -170,31 +158,35 @@ func (s *groupSender) step(ctx, wCtx context.Context) (bool, error) {
 	if time.Since(s.scanned) >= s.cfg.ScanInterval.Duration() {
 		return true, s.sendNew(ctx, wCtx)
 	}
-	s.add(s.takeLate(s.copies))
+	s.add(s.takeLate(s.keys))
 	if err := s.load(ctx); err != nil {
 		return false, err
 	}
-	return s.sendPart(ctx)
+	return s.sendLate(ctx)
 }
 
-// split calls do with keys, and again with each half of them when a writer there holds
-// a time of their copies. A channel that is left alone waits, and the others do not.
+// split is splitHeld that makes the channels that are left alone wait.
 func (s *groupSender) split(keys channel.Keys, do func(channel.Keys) error) error {
-	err := do(keys)
-	if !errors.Is(err, control.ErrHeld) {
-		return err
-	}
-	s.waits(s.String(), err)
-	if len(keys) == 1 {
-		s.waiting.Add(keys[0])
-		return nil
-	}
-	for _, half := range lo.Chunk(keys, (len(keys)+1)/2) {
-		if err := s.split(half, do); err != nil {
-			return err
+	return splitHeld(keys, do, func(key channel.Key, err error) {
+		s.waiting.Add(key)
+		s.waits(s.String(), err)
+	})
+}
+
+// sendLate sends the newest part of the late spans. It drops the spans after the heads,
+// whose samples go out as new ones.
+func (s *groupSender) sendLate(ctx context.Context) (bool, error) {
+	limits := make(map[channel.Key]telem.TimeStamp, len(s.spans))
+	for _, sp := range s.spans {
+		if s.waiting.Contains(sp.Channel) {
+			continue
 		}
+		sent := s.heads[sp.Channel].sent
+		sp.ranges = within(sp.ranges, telem.TimeRange{End: sent})
+		limits[sp.Channel] = sent
 	}
-	return nil
+	s.confirm()
+	return s.sendPart(ctx, limits, s.split)
 }
 
 // settle takes the answers of the other Core. Once it answered all, the positions are
@@ -216,17 +208,16 @@ func (s *groupSender) settle() error {
 	return nil
 }
 
-// scan returns, for each of keys, the time of the samples after its head whose groups
-// go out: those of the groups that another one follows, and of the last one of a quiet
-// channel.
+// scan returns, for each of keys, the time of the samples after its head whose slots go
+// out: those of the slots before the last one, and of that one when the channel is
+// quiet.
 func (s *groupSender) scan(
 	ctx context.Context, keys channel.Keys,
 ) (map[channel.Key]telem.TimeRange, error) {
 	var (
-		now    = time.Now()
-		groups = make(map[channel.Key]telem.TimeRange)
-		more   channel.Keys
-		first  = make(map[channel.Key]telem.TimeStamp)
+		now   = time.Now()
+		quiet = max(s.cfg.QuietTime, telem.TimeSpan(s.slot)).Duration()
+		ended = make(map[channel.Key]telem.TimeRange)
 	)
 	for _, key := range keys {
 		h := s.heads[key]
@@ -239,31 +230,23 @@ func (s *groupSender) scan(
 		if len(held) == 0 {
 			continue
 		}
-		first[key] = held[0].Start
-		if stored := held[len(held)-1].End; stored != h.stored {
-			h.stored, more = stored, append(more, key)
-		} else if !now.Before(h.quiet) {
-			groups[key] = first[key].Range(stored)
+		first, stored := held[0].Start, held[len(held)-1].End
+		if stored == h.stored {
+			if !now.Before(h.quiet) {
+				ended[key] = first.Range(stored)
+			}
+			continue
+		}
+		h.stored, h.quiet = stored, now.Add(quiet)
+		if last := s.slot.Start(stored - 1); last > first {
+			ended[key] = first.Range(last)
 		}
 	}
-	last, err := s.findStarts(ctx, more, telem.TimeRangeMax, true)
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range more {
-		h, l := s.heads[key], last[key]
-		h.quiet = now.Add(max(s.cfg.QuietTime, l.after).Duration())
-		if l.at > first[key] {
-			groups[key] = first[key].Range(l.at)
-		}
-	}
-	return groups, nil
+	return ended, nil
 }
 
-// sendNew sends the values of the groups that ended since the last scan, and those of
-// the last groups of channels that are quiet.
-func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
-	defer func() { s.scanned = time.Now() }()
+// endWaits lets the channels that wait go on, and shows what the last scan found.
+func (s *groupSender) endWaits() {
 	if (s.writer == nil || len(s.writer.Unanswered()) == 0) &&
 		len(s.cfg.Fills.All()) == 0 {
 		// The attempt worked since the last scan, and the other Core has every value.
@@ -273,40 +256,86 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		s.waits(s.String(), nil)
 	}
 	clear(s.waiting)
+}
+
+// oweAll makes found, which does not fit in memory, late spans. They go out in parts
+// that fit, and hold the open slots too.
+func (s *groupSender) oweAll(found map[channel.Key]telem.TimeRange) {
+	s.reducer.End()
+	for key, tr := range found {
+		s.oweNew(key, tr)
+		s.heads[key].unsure = true
+	}
+}
+
+// oweOld takes what found holds from before Copy.Since out of it and makes that late
+// spans, as the copy can hold other samples there. The rest starts where a slot does.
+func (s *groupSender) oweOld(found map[channel.Key]telem.TimeRange) {
+	for key, tr := range found {
+		if since := s.all[key].Since; tr.Start < since {
+			s.oweNew(key, tr.Start.Range(min(tr.End, since)))
+			tr.Start = since
+		}
+		if tr.Start >= tr.End {
+			delete(found, key)
+			continue
+		}
+		tr.Start = max(s.slot.Start(tr.Start), s.all[key].Since, s.cfg.Start)
+		found[key] = tr
+	}
+}
+
+// sendNew sends the values of the slots that ended since the last scan, and those of
+// the last slots of channels that are quiet.
+func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
+	defer func() { s.scanned = time.Now() }()
+	s.endWaits()
 	found, err := s.scan(ctx, s.keys)
-	if err != nil || len(found) == 0 {
+	if err != nil {
 		return err
 	}
-	if err = s.fromParts(ctx, found); err != nil {
-		return err
+	s.oweOld(found)
+	if len(found) == 0 {
+		return nil
 	}
-	missing, err := s.missing(ctx, lo.MapValues(
+	slots := lo.MapValues(
 		found,
 		func(tr telem.TimeRange, _ channel.Key) []telem.TimeRange {
 			return []telem.TimeRange{tr}
 		},
-	))
+	)
+	batches, err := s.batches(ctx, slots)
 	if err != nil {
 		return err
 	}
-	batches, err := s.batches(ctx, missing)
-	if err != nil {
+	left := int64(mostHeld)
+	if err = s.fill(
+		ctx, batches, s.reducer, &left, s.wait(ctx),
+	); errors.Is(err, errTooLarge) {
+		s.oweAll(found)
+		return nil
+	} else if err != nil {
 		return err
 	}
 	unsure := lo.Filter(s.keys, func(key channel.Key, _ int) bool {
 		return lo.HasKey(found, key) && s.heads[key].unsure
 	})
 	if err = s.split(unsure, func(keys channel.Keys) error {
-		return s.deleteValues(ctx, only(batches, keys))
+		for _, key := range keys {
+			if err := s.closeBefore(channel.Keys{key}, found[key].End); err != nil {
+				return err
+			}
+		}
+		return s.lose(ctx, lo.PickByKeys(slots, keys))
 	}); err != nil {
 		return err
 	}
 	for key := range s.waiting {
 		delete(found, key)
-		// The next scan must find the groups again.
+		// The next scan must find the slots again.
 		s.heads[key].stored = 0
 	}
-	if err = s.writeNew(ctx, wCtx, only(batches, lo.Keys(found))); err != nil {
+	if err = s.writeNew(ctx, wCtx, withoutKeys(batches, s.waiting)); err != nil {
 		return err
 	}
 	for key, tr := range found {
@@ -314,108 +343,6 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		h.sent, h.unsure = tr.End, tr.End == h.stored
 	}
 	return nil
-}
-
-// fromParts makes each time in found start with the part of a group that the other Core
-// can hold a value of.
-func (s *groupSender) fromParts(
-	ctx context.Context, found map[channel.Key]telem.TimeRange,
-) error {
-	unsure := make(map[telem.TimeStamp]channel.Keys)
-	for key, tr := range found {
-		if s.heads[key].unsure {
-			unsure[tr.Start] = append(unsure[tr.Start], key)
-		}
-	}
-	for first, keys := range unsure {
-		starts, err := s.parts(ctx, keys, first+1)
-		if err != nil {
-			return err
-		}
-		for _, key := range keys {
-			tr := found[key]
-			tr.Start = max(starts[key].from(first), s.cfg.Start)
-			found[key] = tr
-		}
-	}
-	return nil
-}
-
-// batch is a part of the time of some channels which all have samples for the same
-// times in it, so one read gives whole groups with the same times for each.
-type batch struct {
-	keys channel.Keys
-	// held holds the parts with samples, in time order. There is at least one.
-	held []telem.TimeRange
-}
-
-// only returns the parts of batches for keys.
-func only(batches []batch, keys channel.Keys) []batch {
-	wanted := set.New(keys...)
-	return lo.FilterMap(batches, func(b batch, _ int) (batch, bool) {
-		b.keys = lo.Filter(b.keys, func(key channel.Key, _ int) bool {
-			return wanted.Contains(key)
-		})
-		return b, len(b.keys) > 0
-	})
-}
-
-// batches returns the parts of groups with samples, in time order.
-func (s *groupSender) batches(
-	ctx context.Context,
-	groups map[channel.Key][]telem.TimeRange,
-) ([]batch, error) {
-	var (
-		batches []batch
-		// starting holds the indexes of the batches that start at a time.
-		starting = make(map[telem.TimeStamp][]int)
-	)
-	for _, key := range slices.Sorted(maps.Keys(groups)) {
-		for _, tr := range groups[key] {
-			held, err := s.cfg.Channel.TimesWithData(ctx, key, tr)
-			if err != nil {
-				return nil, err
-			}
-			if len(held) == 0 {
-				continue
-			}
-			from := held[0].Start
-			at, ok := lo.Find(starting[from], func(i int) bool {
-				return slices.Equal(batches[i].held, held)
-			})
-			if ok {
-				batches[at].keys = append(batches[at].keys, key)
-				continue
-			}
-			starting[from] = append(starting[from], len(batches))
-			batches = append(batches, batch{keys: channel.Keys{key}, held: held})
-		}
-	}
-	slices.SortStableFunc(batches, func(a, b batch) int {
-		return cmp.Compare(a.held[0].Start, b.held[0].Start)
-	})
-	return batches, nil
-}
-
-// deleteValues deletes the values in batches from the copies, but not those of times
-// for which this Core has no samples, as it cannot make them again.
-func (s *groupSender) deleteValues(ctx context.Context, batches []batch) error {
-	for _, b := range batches {
-		if err := s.closeBefore(b.keys, b.held[len(b.held)-1].End); err != nil {
-			return err
-		}
-	}
-	deletes, ctx := errgroup.WithContext(ctx)
-	deletes.SetLimit(MaxAsks)
-	for _, b := range batches {
-		there := s.there(b.keys)
-		for _, tr := range b.held {
-			deletes.Go(func() error {
-				return s.cfg.Remote.DeleteTimeRange(ctx, there, tr)
-			})
-		}
-	}
-	return deletes.Wait()
 }
 
 // closeBefore closes the writer when it wrote a value of keys from before end, as the
@@ -430,57 +357,15 @@ func (s *groupSender) closeBefore(keys channel.Keys, end telem.TimeStamp) error 
 	return nil
 }
 
-// there returns the copies of keys.
-func (s *groupSender) there(keys channel.Keys) channel.Keys {
-	return lo.Map(keys, func(key channel.Key, _ int) channel.Key {
-		return s.copies[key].Key
-	})
-}
-
-// values gives the values of the groups in b, which are whole or end early, to each.
-func (s *groupSender) values(
-	ctx context.Context,
-	b batch,
-	each func(framer.Frame) error,
-) (err error) {
-	it, err := s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys: b.keys,
-		Bounds: telem.TimeRange{
-			Start: b.held[0].Start, End: b.held[len(b.held)-1].End,
-		},
-		ChunkSize: chunkSize,
-		Units:     framer.UnitSelection{Stored: true},
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, it.Close()) }()
-	reducer := reduce.New(s.aggregation, s.size)
-	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
-		if err := s.frames.wait(ctx, nil); err != nil {
-			return err
-		}
-		if points := reducer.Add(it.Value()); !points.Empty() {
-			if err := each(points); err != nil {
-				return err
-			}
-		}
-	}
-	if err := it.Error(); err != nil {
-		return err
-	}
-	if points := reducer.End(); !points.Empty() {
-		return each(points)
-	}
-	return nil
-}
-
 // writeNew writes the values of batches, which are newer than each one that the writer
 // wrote, and asks the other Core to store them.
 func (s *groupSender) writeNew(
 	ctx, wCtx context.Context,
 	batches []batch,
 ) (err error) {
+	if len(batches) == 0 {
+		return nil
+	}
 	if s.writer == nil {
 		if err = s.open(ctx, wCtx); err != nil {
 			return err
@@ -489,10 +374,13 @@ func (s *groupSender) writeNew(
 	for _, b := range batches {
 		for _, key := range b.keys {
 			if !lo.HasKey(s.wrote, key) {
-				s.wrote[key] = b.held[0].Start
+				s.wrote[key] = b.held.Start
 			}
 		}
-		if err = s.values(ctx, b, func(points framer.Frame) error {
+		if err = each(b.frames, func(points framer.Frame) error {
+			if err := s.frames.wait(ctx, nil); err != nil {
+				return err
+			}
 			return s.writer.Write(wCtx, points)
 		}); err != nil {
 			break
@@ -546,4 +434,66 @@ func (s *groupSender) close() error {
 		return err
 	}
 	return s.settle()
+}
+
+// deleteThere makes d, a delete here, on the other Core. The slots that d cut then get
+// the values of what is left of them, and of what came in the time of d since.
+func (s *groupSender) deleteThere(ctx context.Context, d Delete) error {
+	crossing, err := s.crossing(ctx, d)
+	if err != nil {
+		return err
+	}
+	if len(crossing) > 0 {
+		if err := s.loseThere(ctx, crossing, d.TimeRange); err != nil {
+			return err
+		}
+	}
+	cut := lo.Filter(d.Channels, func(key channel.Key, _ int) bool {
+		sent := s.heads[key].sent
+		return s.back(key, sent) < sent
+	})
+	// The writer writes no value older than its last one.
+	if err := s.closeBefore(cut, telem.TimeStampMax); err != nil {
+		return err
+	}
+	for _, key := range cut {
+		h := s.heads[key]
+		h.sent, h.unsure = s.back(key, h.sent), true
+	}
+	// Where the delete waited long, the copies have most of what came since.
+	if err := s.oweEnded(ctx, cut); err != nil {
+		return err
+	}
+	// The deletes must not lose an end that the positions do not hold yet.
+	s.update(func(st *State) {
+		for _, key := range cut {
+			st.Positions[key] = min(st.Positions[key], s.heads[key].sent)
+		}
+	})
+	s.cfg.Deletes.made(d)
+	return nil
+}
+
+// loseThere deletes the samples in tr of the copies of keys, and owes the values that
+// this changes.
+func (s *groupSender) loseThere(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) error {
+	if err := s.closeBefore(keys, tr.End); err != nil {
+		return err
+	}
+	there := lo.Map(keys, func(key channel.Key, _ int) channel.Key {
+		return s.copies[key].Key
+	})
+	if err := s.cfg.Remote.DeleteTimeRange(ctx, there, tr); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if cut, ok := s.changed(s.all[key], tr, s.heads[key].sent); ok {
+			s.owe([]late.Fill{{Channel: key, TimeRange: cut}})
+		}
+	}
+	return nil
 }

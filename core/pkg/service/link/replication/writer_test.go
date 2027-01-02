@@ -10,10 +10,12 @@
 package replication_test
 
 import (
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -22,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
@@ -278,34 +281,47 @@ var _ = Describe("Writer", func() {
 			})).To(beInvalid("except.0: must be a folder of channels"))
 		})
 
-		DescribeTable("Should refuse groups of samples that are too small",
-			func(ctx SpecContext, samples replication.Samples, message string) {
-				Expect(writer.Create(ctx, &replication.Rule{
-					Link: plant, Everything: true, Samples: samples,
-				})).To(beInvalid("samples.every: " + message))
+		DescribeTable("SlotOf",
+			func(samples replication.Samples, length telem.TimeSpan) {
+				Expect(MustBeOK(replication.SlotOf(samples))).
+					To(Equal(slot.Slot(length)))
 			},
-			Entry("one sample", reduced(1, telem.AggregationDecimate), "must be"),
-			Entry(
-				"two samples for a minimum and maximum",
-				reduced(2, telem.AggregationMinMax),
-				"must be an even number above 2 for a minimum and maximum",
-			),
-			Entry(
-				"an odd number for a minimum and maximum",
-				reduced(5, telem.AggregationMinMax),
-				"must be an even number above 2 for a minimum and maximum",
-			),
+			Entry("Should be zero for every sample", every(), telem.TimeSpan(0)),
+			Entry("Should hold one value of an average",
+				reduced(10, telem.AggregationAverage), 100*telem.Millisecond),
+			Entry("Should hold both values of extremes",
+				reduced(10, telem.AggregationMinMax), 200*telem.Millisecond),
 		)
 
-		DescribeTable("Should accept the smallest groups of samples",
-			func(ctx SpecContext, samples replication.Samples) {
+		It("Should give no slots for a rate of zero", func() {
+			Expect(lo.T2(
+				replication.SlotOf(reduced(0, telem.AggregationAverage)),
+			)).To(Equal(lo.T2(slot.Slot(0), false)))
+		})
+
+		DescribeTable("Should refuse a rate that gives no slots",
+			func(ctx SpecContext, rate telem.Rate, aggregation telem.Aggregation) {
 				Expect(writer.Create(ctx, &replication.Rule{
-					Link: plant, Everything: true, Samples: samples,
+					Link: plant, Everything: true, Samples: reduced(rate, aggregation),
+				})).To(beInvalid("samples.rate: "))
+			},
+			Entry("of zero", telem.Rate(0), telem.AggregationDecimate),
+			Entry("below zero", telem.Rate(-1), telem.AggregationAverage),
+			Entry("that is no number", telem.Rate(math.NaN()), telem.AggregationMinMax),
+			Entry("without end", telem.Rate(math.Inf(1)), telem.AggregationAverage),
+			Entry("above one a nanosecond", 2*telem.MaxRate, telem.AggregationAverage),
+			Entry("below one a lifetime", telem.Rate(1e-12), telem.AggregationMinMax),
+		)
+
+		DescribeTable("Should accept every rate that gives slots",
+			func(ctx SpecContext, rate telem.Rate, aggregation telem.Aggregation) {
+				Expect(writer.Create(ctx, &replication.Rule{
+					Link: plant, Everything: true, Samples: reduced(rate, aggregation),
 				})).To(Succeed())
 			},
-			Entry("for the first sample", reduced(2, telem.AggregationDecimate)),
-			Entry("for an average", reduced(2, telem.AggregationAverage)),
-			Entry("for a minimum and maximum", reduced(4, telem.AggregationMinMax)),
+			Entry("of one a nanosecond", telem.MaxRate, telem.AggregationDecimate),
+			Entry("of one a day", telem.Rate(1.0/86400), telem.AggregationAverage),
+			Entry("of a few a second", telem.Rate(2.5), telem.AggregationMinMax),
 		)
 	})
 
@@ -407,9 +423,9 @@ var _ = Describe("Writer", func() {
 			Entry("of the link", func() replication.Action {
 				return set("link", cloud)
 			}, "link"),
-			Entry("to groups that are too small", func() replication.Action {
-				return set("samples", reduced(2, telem.AggregationMinMax))
-			}, "samples.every"),
+			Entry("to a rate that gives no slots", func() replication.Action {
+				return set("samples", reduced(0, telem.AggregationMinMax))
+			}, "samples.rate"),
 			Entry("to a part outside the target", func() replication.Action {
 				return set("except", []resource.ID{group.ResourceID(rig)})
 			}, "except.0"),

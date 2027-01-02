@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package reduce_test
 
 import (
 	"math/rand/v2"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,7 +20,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 const (
@@ -81,12 +84,12 @@ func expectTimed(fr framer.Frame) {
 	}
 }
 
-// reduced returns what r makes of frames, with its open groups at the end.
+// reduced returns what r makes of frames, with its open slots at the end.
 func reduced(r *reduce.Reducer, frames ...framer.Frame) framer.Frame {
 	GinkgoHelper()
 	var out framer.Frame
 	for _, fr := range frames {
-		points := r.Add(fr)
+		points := MustSucceed(r.Add(fr))
 		expectTimed(points)
 		out = out.Extend(points)
 	}
@@ -108,18 +111,12 @@ func timed(from, to uint32, series map[channel.Key]telem.Series) framer.Frame {
 // at returns the time of sample i of a domain.
 func at(i int) telem.TimeStamp { return epoch + telem.TimeStamp(i)*telem.SecondTS }
 
-// points returns the alignments of n points of domain 1 that follow each other, the
-// first of which is point from.
-func points(from, n uint32) []telem.Alignment {
-	return lo.Times(int(n), func(i int) telem.Alignment {
-		return telem.NewAlignment(1, from+uint32(i))
+// points returns the first n alignments that a Reducer gives to points that follow each
+// other.
+func points(n int) []telem.Alignment {
+	return lo.Times(n, func(i int) telem.Alignment {
+		return telem.NewAlignment(1, uint32(i)+1)
 	})
-}
-
-// apart returns the alignment of the first point of a part that begins with sample
-// first of domain and not with its group. No other point follows on to it.
-func apart(domain, first uint32) telem.Alignment {
-	return telem.NewAlignment(domain, 1<<31|first)
 }
 
 var _ = DescribeTable("Supports",
@@ -136,82 +133,142 @@ var _ = DescribeTable("Supports",
 )
 
 var _ = Describe("Reducer", func() {
-	DescribeTable("Should give what one reduction of all samples gives",
-		func(aggregation telem.Aggregation, dataType telem.DataType) {
-			const count, size = 1003, 10
+	const seconds = slot.Slot(telem.SecondTS)
+
+	DescribeTable("Should give the value of all samples of each slot",
+		func(aggregation telem.Aggregation) {
+			const count = 1003
 			var (
 				random  = rand.New(rand.NewPCG(uint64(GinkgoRandomSeed()), 0))
-				samples telem.Series
+				samples = lo.Times(count, func(int) int32 { return random.Int32() })
+				frames  []framer.Frame
 			)
-			if dataType == telem.Float64T {
-				samples = telem.NewSeries(lo.Times(count, func(int) float64 {
-					return random.NormFloat64()
-				}))
-			} else {
-				samples = telem.NewSeries(lo.Times(count, func(int) int32 {
-					return random.Int32()
-				}))
-			}
-			var frames []framer.Frame
 			for from := uint32(0); from < count; {
 				to := min(from+1+random.Uint32N(25), count)
-				_, rest := samples.SplitAt(int64(from))
-				part, _ := rest.SplitAt(int64(to - from))
 				frames = append(frames, timed(from, to, map[channel.Key]telem.Series{
-					first: place(part, 1, from),
+					first: place(telem.NewSeries(samples[from:to]), 1, from),
 				}))
 				from = to
 			}
-			fr := reduced(reduce.New(aggregation, size), frames...)
-
-			whole, _, _ := place(samples, 1, 0).ReduceCut(aggregation, size)
-			timeOf := aggregation
-			if aggregation == telem.AggregationAverage {
-				timeOf = telem.AggregationDecimate
-			}
-			times, _, _ := stamps(1, 0, count).ReduceCut(timeOf, size)
-			gotTimes, gotAt := values[telem.TimeStamp](fr, clock)
-			Expect(
-				gotTimes,
-			).To(Equal(lo.Times(int(times.Len()), func(i int) telem.TimeStamp {
-				return times.ValueAt[telem.TimeStamp](i)
-			})))
-			Expect(gotAt).To(Equal(points(0, uint32(times.Len()))))
-			if dataType == telem.Float64T {
-				got, at := values[float64](fr, first)
-				Expect(at).To(Equal(gotAt))
-				for i, v := range got {
-					Expect(v).To(BeNumerically("~", whole.ValueAt[float64](i), 1e-9))
+			fr := reduced(reduce.New(aggregation, 10*seconds), frames...)
+			var (
+				expected []int32
+				times    []telem.TimeStamp
+			)
+			for i, in := range lo.Chunk(samples, 10) {
+				from := i * 10
+				low, high := slices.Index(
+					in,
+					slices.Min(in),
+				), slices.Index(
+					in,
+					slices.Max(in),
+				)
+				switch aggregation {
+				case telem.AggregationDecimate:
+					expected, times = append(expected, in[0]), append(times, at(from))
+				case telem.AggregationAverage:
+					sum := lo.SumBy(in, func(v int32) int64 { return int64(v) })
+					expected = append(expected, int32(sum/int64(len(in))))
+					times = append(times, at(from))
+				case telem.AggregationMinMax:
+					expected = append(expected, in[min(low, high)], in[max(low, high)])
+					times = append(times, at(from), at(from+len(in)-1))
+				default:
+					Fail("no such aggregation")
 				}
-				return
 			}
-			got, at := values[int32](fr, first)
-			Expect(at).To(Equal(gotAt))
-			Expect(got).To(Equal(lo.Times(int(whole.Len()), func(i int) int32 {
-				return whole.ValueAt[int32](i)
-			})))
+			got, places := values[int32](fr, first)
+			Expect(got).To(Equal(expected))
+			Expect(places).To(Equal(points(len(places))))
+			gotTimes, places := values[telem.TimeStamp](fr, clock)
+			Expect(gotTimes).To(Equal(times))
+			Expect(places).To(Equal(points(len(places))))
 		},
-		Entry("averages of decimals", telem.AggregationAverage, telem.Float64T),
-		Entry("averages of whole numbers", telem.AggregationAverage, telem.Int32T),
-		Entry("extremes of decimals", telem.AggregationMinMax, telem.Float64T),
-		Entry("extremes of whole numbers", telem.AggregationMinMax, telem.Int32T),
+		Entry("first samples", telem.AggregationDecimate),
+		Entry("averages", telem.AggregationAverage),
+		Entry("extremes", telem.AggregationMinMax),
 	)
 
-	It("Should leave out samples with no such values", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 2),
-			timed(0, 5, map[channel.Key]telem.Series{
-				first:  place(telem.NewSeriesV("a", "b", "c", "d", "e"), 1, 0),
-				second: place(telem.NewSeriesV[int32](0, 2, 4, 6, 8), 1, 0),
-			}),
-		)
-		Expect(fr.Get(first).Series).To(BeEmpty())
-		got, places := values[int32](fr, second)
-		Expect(got).To(Equal([]int32{1, 5, 8}))
-		Expect(places).To(Equal(points(0, 3)))
+	DescribeTable("Should give a long slot the same of its samples as of shorter slots",
+		func(aggregation telem.Aggregation) {
+			samples := timed(1, 28, map[channel.Key]telem.Series{
+				first: place(telem.NewSeries(lo.Times(27, func(i int) int32 {
+					return int32(i * 7 % 27)
+				})), 1, 1),
+			})
+			short := reduced(reduce.New(aggregation, 3*seconds), samples)
+			again, _ := values[int32](
+				reduced(reduce.New(aggregation, 9*seconds), short), first,
+			)
+			once, _ := values[int32](
+				reduced(reduce.New(aggregation, 9*seconds), samples), first,
+			)
+			Expect(again).To(Equal(once))
+		},
+		Entry("first samples", telem.AggregationDecimate),
+		Entry("extremes", telem.AggregationMinMax),
+	)
+
+	It("Should give the slots of one frame as one series", func() {
+		r := reduce.New(telem.AggregationAverage, 2*seconds)
+		fr := MustSucceed(r.Add(timed(0, 9, map[channel.Key]telem.Series{
+			first: place(telem.NewSeriesV[int32](0, 2, 4, 6, 8, 10, 12, 14, 16), 1, 0),
+		})))
+		Expect(fr.Get(first).Series).To(HaveLen(1))
+		got, _ := values[int32](fr, first)
+		Expect(got).To(Equal([]int32{1, 5, 9, 13}))
 	})
 
-	It("Should leave out the old type when the type changes inside a group", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 4),
+	It("Should give the same slots wherever the samples begin", func() {
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
+			timed(3, 9, map[channel.Key]telem.Series{
+				first: place(telem.NewSeriesV[int32](7, 1, 5, 4, 2, 9), 1, 3),
+			}),
+		)
+		times, _ := values[telem.TimeStamp](fr, clock)
+		Expect(times).To(Equal([]telem.TimeStamp{at(3), at(4), at(8)}))
+		got, _ := values[int32](fr, first)
+		Expect(got).To(Equal([]int32{7, 3, 9}))
+	})
+
+	It("Should give one point for extremes of one sample", func() {
+		fr := reduced(reduce.New(telem.AggregationMinMax, 4*seconds),
+			timed(3, 9, map[channel.Key]telem.Series{
+				first: place(telem.NewSeriesV[int32](7, 1, 5, 4, 2, 9), 1, 3),
+			}),
+		)
+		times, _ := values[telem.TimeStamp](fr, clock)
+		Expect(times).To(Equal([]telem.TimeStamp{at(3), at(4), at(7), at(8)}))
+		got, _ := values[int32](fr, first)
+		Expect(got).To(Equal([]int32{7, 1, 5, 9}))
+	})
+
+	DescribeTable("Should let samples stand for a slot that has no such value",
+		func(aggregation telem.Aggregation, expected ...string) {
+			fr := reduced(reduce.New(aggregation, 4*seconds),
+				timed(1, 3, map[channel.Key]telem.Series{
+					first: place(telem.NewSeriesV("b", "cc"), 1, 1),
+				}),
+				timed(3, 7, map[channel.Key]telem.Series{
+					first: place(telem.NewSeriesV("d", "", "ff", "g"), 1, 3),
+				}),
+			)
+			got := lo.FlatMap(fr.Get(first).Series, func(
+				s telem.Series, _ int,
+			) []string {
+				return s.Unmarshal[string]()
+			})
+			Expect(got).To(Equal(expected))
+		},
+		Entry("as the first sample", telem.AggregationDecimate, "b", ""),
+		Entry("in place of an average", telem.AggregationAverage, "b", ""),
+		Entry("in place of extremes", telem.AggregationMinMax,
+			"b", "d", "", "g"),
+	)
+
+	It("Should leave out the old type when the type changes inside a slot", func() {
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			timed(0, 2, map[channel.Key]telem.Series{
 				first: place(telem.NewSeriesV[int32](1000, 1000), 1, 0),
 			}),
@@ -219,18 +276,16 @@ var _ = Describe("Reducer", func() {
 				first: place(telem.NewSeriesV(2.5, 3.5), 1, 2),
 			}),
 		)
-		got, places := values[float64](fr, first)
+		got, _ := values[float64](fr, first)
 		Expect(got).To(Equal([]float64{3}))
-		Expect(places).To(Equal(points(0, 1)))
 		times, _ := values[telem.TimeStamp](fr, clock)
 		Expect(times).To(Equal([]telem.TimeStamp{at(0)}))
 	})
 
-	It("Should leave out the old unit when the unit changes inside a group", func() {
-		r := reduce.New(telem.AggregationAverage, 4)
+	It("Should leave out the old unit when the unit changes inside a slot", func() {
 		psi := place(telem.NewSeriesV[int64](2, 4), 1, 2)
 		psi.Unit = 1
-		fr := reduced(r,
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			timed(0, 2, map[channel.Key]telem.Series{
 				first: place(telem.NewSeriesV[int64](100, 100), 1, 0),
 			}),
@@ -243,187 +298,97 @@ var _ = Describe("Reducer", func() {
 		Expect(all).To(Equal([]int64{3}))
 	})
 
-	It("Should give one point for extremes of one sample", func() {
-		r := reduce.New(telem.AggregationMinMax, 4)
-		fr := reduced(r,
-			timed(3, 9, map[channel.Key]telem.Series{
-				first: place(telem.NewSeriesV[int32](7, 1, 5, 4, 2, 9), 1, 3),
-			}),
+	It("Should leave room where samples can still come between two points", func() {
+		fr := reduced(reduce.New(telem.AggregationMinMax, 4*seconds),
+			frame.NewUnary(clock, stamps(1, 0, 3)).
+				Append(clock, stamps(2, 3, 6)).
+				Append(clock, stamps(3, 8, 10)).
+				Append(first, place(telem.NewSeriesV[int32](0, 1, 2), 1, 0)).
+				Append(first, place(telem.NewSeriesV[int32](3, 4, 5), 2, 3)).
+				Append(first, place(telem.NewSeriesV[int32](8, 9), 3, 8)),
 		)
-		times, _ := values[telem.TimeStamp](fr, clock)
-		Expect(times).To(Equal([]telem.TimeStamp{at(3), at(4), at(7), at(8)}))
 		got, places := values[int32](fr, first)
-		Expect(got).To(Equal([]int32{7, 1, 5, 9}))
-		Expect(
-			places,
-		).To(Equal(append([]telem.Alignment{apart(1, 3)}, points(2, 3)...)))
+		Expect(got).To(Equal([]int32{0, 3, 4, 5, 8, 9}))
+		follows := lo.Times(len(places)-1, func(i int) bool {
+			return places[i]+1 == places[i+1]
+		})
+		Expect(follows).To(Equal([]bool{false, true, true, false, true}))
 	})
 
-	It("Should end a group where its stretch of the clock ends", func() {
-		r := reduce.New(telem.AggregationAverage, 4)
-		fr := frame.NewUnary(clock, stamps(1, 0, 6)).
-			Append(first, place(telem.NewSeriesV[int32](0, 1, 2, 3, 10, 20), 1, 0))
-		ended := r.Add(fr)
-		got, places := values[int32](ended, first)
-		Expect(got).To(Equal([]int32{1}))
-		Expect(places).To(Equal(points(0, 1)))
-		fr = frame.NewUnary(clock, stamps(2, 6, 8)).
-			Append(first, place(telem.NewSeriesV[int32](100, 200), 2, 6))
-		ended = r.Add(fr)
-		expectTimed(ended)
-		got, places = values[int32](ended, first)
-		Expect(got).To(Equal([]int32{15, 150}))
-		Expect(places).To(Equal([]telem.Alignment{
-			telem.NewAlignment(1, 1), apart(2, 6),
+	It("Should go on with the places after the end of the open slots", func() {
+		r := reduce.New(telem.AggregationAverage, 2*seconds)
+		one := reduced(r, timed(0, 4, map[channel.Key]telem.Series{
+			first: place(telem.NewSeriesV[int32](0, 2, 4, 6), 1, 0),
 		}))
-		Expect(r.End().Empty()).To(BeTrue())
+		two := reduced(r, timed(4, 6, map[channel.Key]telem.Series{
+			first: place(telem.NewSeriesV[int32](8, 10), 1, 4),
+		}))
+		_, before := values[int32](one, first)
+		got, after := values[int32](two, first)
+		Expect(got).To(Equal([]int32{9}))
+		Expect(after).To(Equal([]telem.Alignment{before[1] + 1}))
+		By("Leaving room when the samples begin again earlier")
+		again := reduced(r, timed(4, 7, map[channel.Key]telem.Series{
+			first: place(telem.NewSeriesV[int32](8, 10, 12), 1, 4),
+		}))
+		_, last := values[int32](again, first)
+		Expect(last[0]).To(BeNumerically(">", after[0]+1))
 	})
 
-	It("Should give the times of a group whose channel moves to another clock", func() {
-		r := reduce.New(telem.AggregationAverage, 4)
-		ended := r.Add(frame.NewUnary(first,
-			onOther(place(telem.NewSeriesV[int32](1, 3), 1, 0))).
-			Append(first, place(telem.NewSeriesV[int32](4, 6), 2, 0)).
-			Append(first, onOther(place(telem.NewSeriesV[int32](7, 9), 3, 0))).
-			Append(other, onOther(stamps(1, 0, 2))).
-			Append(clock, stamps(2, 0, 2)).
-			Append(other, onOther(stamps(3, 0, 2))),
-		)
-		expectTimed(ended)
-		got, _ := values[int32](ended, first)
-		Expect(got).To(Equal([]int32{2, 5}))
-		Expect(ended.Get(clock).Len()).To(BeEquivalentTo(1))
-		By("Going on with the group on the clock that came back")
-		ended = r.End()
-		expectTimed(ended)
-		got, _ = values[int32](ended, first)
-		Expect(got).To(Equal([]int32{8}))
-	})
-
-	It("Should go on with a group that one of its channels left", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 4),
-			frame.NewUnary(first, place(telem.NewSeriesV[int32](4, 6), 2, 0)).
-				Append(first, onOther(place(telem.NewSeriesV[int32](7), 3, 0))).
-				Append(second, place(telem.NewSeriesV[int32](1, 2, 3), 2, 0)).
-				Append(clock, stamps(2, 0, 3)).
-				Append(other, onOther(stamps(3, 0, 1))),
-			frame.NewUnary(second, place(telem.NewSeriesV[int32](6), 2, 3)).
-				Append(clock, stamps(2, 3, 4)),
+	It("Should give the value of each clock when a channel moves in a slot", func() {
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
+			frame.NewUnary(first, onOther(place(telem.NewSeriesV[int32](1, 3), 1, 0))).
+				Append(first, place(telem.NewSeriesV[int32](4, 6), 2, 2)).
+				Append(other, onOther(stamps(1, 0, 2))).
+				Append(clock, stamps(2, 2, 4)),
 		)
 		got, _ := values[int32](fr, first)
-		Expect(got).To(Equal([]int32{5, 7}))
-		got, _ = values[int32](fr, second)
-		Expect(got).To(Equal([]int32{3}))
-		times, _ := values[telem.TimeStamp](fr, clock)
-		Expect(times).To(HaveEach(at(0)))
+		Expect(got).To(Equal([]int32{2, 5}))
+		times, _ := values[telem.TimeStamp](fr, other)
+		Expect(times).To(Equal([]telem.TimeStamp{at(0)}))
+		times, _ = values[telem.TimeStamp](fr, clock)
+		Expect(times).To(Equal([]telem.TimeStamp{at(2)}))
 	})
 
-	It("Should end a group where the samples of a channel become text", func() {
-		text := func(domain, from uint32) telem.Series {
-			return place(telem.NewSeriesV("open", "closed"), domain, from)
-		}
-		By("Giving the values and their times in one frame")
-		r := reduce.New(telem.AggregationAverage, 4)
-		ended := r.Add(frame.NewUnary(first,
-			onOther(place(telem.NewSeriesV[int32](1, 3), 1, 0))).
-			Append(other, onOther(stamps(1, 0, 2))).
-			Append(first, text(2, 0)).
-			Append(clock, stamps(2, 0, 2)))
-		expectTimed(ended)
-		ended = ended.Extend(r.End())
-		expectTimed(ended)
-		got, _ := values[int32](ended, first)
+	It("Should give channels with the same samples the same places", func() {
+		fr := reduced(reduce.New(telem.AggregationAverage, 2*seconds),
+			frame.NewUnary(clock, stamps(1, 0, 5)).
+				Append(first, place(telem.NewSeriesV[int32](0, 2, 4, 6, 8), 1, 0)).
+				Append(second, place(telem.NewSeriesV("a", "b", "c", "d", "e"), 1, 0)),
+		)
+		_, a := values[int32](fr, first)
+		Expect(a).To(Equal(points(3)))
+		Expect(fr.Get(second).Series).To(HaveLen(2))
+		Expect(fr.Get(clock).Len()).To(BeEquivalentTo(3))
+	})
+
+	It("Should give each channel the times of its own samples", func() {
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
+			frame.NewUnary(clock, stamps(1, 0, 4)).
+				Append(clock, stamps(2, 1, 4)).
+				Append(first, place(telem.NewSeriesV[int32](0, 1, 2, 5), 1, 0)).
+				Append(second, place(telem.NewSeriesV[int32](1, 2, 3), 2, 1)),
+		)
+		got, _ := values[int32](fr, second)
 		Expect(got).To(Equal([]int32{2}))
-		By("Leaving out the numbers of a group that goes on as text")
-		r = reduce.New(telem.AggregationAverage, 4)
-		Expect(reduced(r,
-			timed(0, 2, map[channel.Key]telem.Series{
-				first: place(telem.NewSeriesV[int32](1, 3), 1, 0),
-			}),
-			timed(2, 4, map[channel.Key]telem.Series{first: text(1, 2)}),
-		).Get(first).Series).To(BeEmpty())
+		times, _ := values[telem.TimeStamp](fr, clock)
+		Expect(times).To(Equal([]telem.TimeStamp{at(0), at(1)}))
 	})
 
-	It("Should give each part of a group that late samples divide", func() {
-		r := reduce.New(telem.AggregationAverage, 4)
-		// The type of the second channel changes in the group, so it begins later.
-		fr := frame.NewUnary(clock, stamps(1, 0, 2)).
-			Append(clock, stamps(2, 0, 1)).
-			Append(clock, stamps(1, 3, 5)).
-			Append(clock, stamps(2, 1, 2)).
-			Append(clock, stamps(1, 5, 7)).
-			Append(first, place(telem.NewSeriesV[int32](1, 3), 1, 0)).
-			Append(first, place(telem.NewSeriesV[int32](10), 2, 0)).
-			Append(first, place(telem.NewSeriesV[int32](4, 6), 1, 3)).
-			Append(first, place(telem.NewSeriesV[int32](11), 2, 1)).
-			Append(first, place(telem.NewSeriesV[int32](7, 9), 1, 5)).
-			Append(second, place(telem.NewSeriesV("open", "closed"), 1, 0)).
-			Append(second, place(telem.NewSeriesV("open"), 2, 0)).
-			Append(second, place(telem.NewSeriesV("open"), 1, 3)).
-			Append(second, place(telem.NewSeriesV[int32](6), 1, 4)).
-			Append(second, place(telem.NewSeriesV[int32](11), 2, 1)).
-			Append(second, place(telem.NewSeriesV[int32](8, 10), 1, 5))
-		ended := r.Add(fr)
-		expectTimed(ended)
-		got, places := values[int32](ended, first)
-		Expect(got).To(Equal([]int32{2, 10, 4, 6, 11}))
-		Expect(lo.Uniq(places)).To(HaveLen(len(places)))
-		_, others := values[int32](ended, second)
-		Expect(others).To(Equal(places[3:]))
-		times, at2 := values[telem.TimeStamp](ended, clock)
-		Expect(at2).To(Equal(places))
-		Expect(times[2:4]).To(Equal([]telem.TimeStamp{at(3), at(4)}))
-		open := r.End()
-		expectTimed(open)
-		got, places = values[int32](open, first)
-		Expect(got).To(Equal([]int32{8}))
-		_, others = values[int32](open, second)
-		Expect(others).To(Equal(places))
+	It("Should return an error for samples without their times", func() {
+		r := reduce.New(telem.AggregationAverage, 4*seconds)
+		Expect(r.Add(frame.NewUnary(
+			first, place(telem.NewSeriesV[int32](1, 2), 1, 0),
+		))).Error().To(MatchError(reduce.ErrNoTimes))
 	})
 
-	DescribeTable("Should leave room around a group without its first samples",
-		func(a telem.Aggregation, expected ...telem.Alignment) {
-			// Sample 4 begins the second group, and sample 5 is the first one left.
-			fr := frame.NewUnary(clock, stamps(1, 0, 4)).
-				Append(clock, stamps(1, 5, 12)).
-				Append(first, place(telem.NewSeriesV[int32](0, 1, 2, 3), 1, 0)).
-				Append(first, place(telem.NewSeriesV[int32](5, 6, 7, 8, 9, 10, 11), 1, 5))
-			out := reduced(reduce.New(a, 4), fr)
-			_, places := values[int32](out, first)
-			Expect(places).To(Equal(expected))
-			times, places := values[telem.TimeStamp](out, clock)
-			Expect(places).To(Equal(expected))
-			Expect(times).To(ContainElement(at(5)))
-		},
-		Entry("with averages", telem.AggregationAverage,
-			telem.NewAlignment(1, 0), apart(1, 5), telem.NewAlignment(1, 2)),
-		Entry(
-			"with extremes",
-			telem.AggregationMinMax,
-			telem.NewAlignment(
-				1,
-				0,
-			),
-			telem.NewAlignment(1, 1),
-			apart(1, 5),
-			apart(1, 6),
-			telem.NewAlignment(1, 4),
-			telem.NewAlignment(1, 5),
-		),
-	)
-
-	It("Should forget the open groups once it ended them", func() {
-		r := reduce.New(telem.AggregationAverage, 4)
-		add := func(from, to uint32, samples ...int32) framer.Frame {
-			return r.Add(timed(from, to, map[channel.Key]telem.Series{
-				first: place(telem.NewSeries(samples), 1, from),
-			}))
-		}
-		Expect(add(0, 2, 10, 20).Empty()).To(BeTrue())
-		got, _ := values[int32](r.End(), first)
+	It("Should give nothing more once it ended the open slots", func() {
+		r := reduce.New(telem.AggregationAverage, 4*seconds)
+		fr := reduced(r, timed(0, 2, map[channel.Key]telem.Series{
+			first: place(telem.NewSeriesV[int32](10, 20), 1, 0),
+		}))
+		got, _ := values[int32](fr, first)
 		Expect(got).To(Equal([]int32{15}))
 		Expect(r.End().Empty()).To(BeTrue())
-		got, _ = values[int32](add(2, 4, 30, 40), first)
-		Expect(got).To(Equal([]int32{35}))
 	})
 })

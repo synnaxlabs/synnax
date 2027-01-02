@@ -51,8 +51,9 @@ var _ = Describe("Codec", func() {
 				Origin: new(v4.Origin{
 					Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 					Channel: v4.Key(13),
+					Rate:    new(telem.Rate(13.5)),
+					Reduced: false,
 				}),
-				Reduced: true,
 			}),
 			Entry("zero values", v4.Channel{
 				RawKey:      v4.Key(0),
@@ -65,7 +66,6 @@ var _ = Describe("Codec", func() {
 				Unit:        v4.UnitKey(0),
 				Units:       map[v4.UnitKey]string{},
 				Origin:      nil,
-				Reduced:     false,
 			}),
 			Entry("empty collections", v4.Channel{
 				RawKey:      v4.Key(2),
@@ -80,8 +80,9 @@ var _ = Describe("Codec", func() {
 				Origin: new(v4.Origin{
 					Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 					Channel: v4.Key(13),
+					Rate:    new(telem.Rate(13.5)),
+					Reduced: false,
 				}),
-				Reduced: true,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -103,8 +104,15 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v4.Origin{
 				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Channel: v4.Key(3),
+				Rate:    new(telem.Rate(3.5)),
+				Reduced: false,
 			}),
-			Entry("zero values", v4.Origin{Core: uuid.Nil(), Channel: v4.Key(0)}),
+			Entry("zero values", v4.Origin{
+				Core:    uuid.Nil(),
+				Channel: v4.Key(0),
+				Rate:    nil,
+				Reduced: false,
+			}),
 		)
 	})
 })
@@ -123,8 +131,9 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 		Origin: new(v4.Origin{
 			Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 			Channel: v4.Key(13),
+			Rate:    new(telem.Rate(13.5)),
+			Reduced: false,
 		}),
-		Reduced: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -145,6 +154,8 @@ func BenchmarkEncodeDecodeOrigin(b *testing.B) {
 	seed := v4.Origin{
 		Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Channel: v4.Key(3),
+		Rate:    new(telem.Rate(3.5)),
+		Reduced: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -176,8 +187,9 @@ func FuzzDecodeChannel(f *testing.F) {
 			Origin: new(v4.Origin{
 				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 				Channel: v4.Key(13),
+				Rate:    new(telem.Rate(13.5)),
+				Reduced: false,
 			}),
-			Reduced: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -197,7 +209,6 @@ func FuzzDecodeChannel(f *testing.F) {
 			Unit:        v4.UnitKey(0),
 			Units:       map[v4.UnitKey]string{},
 			Origin:      nil,
-			Reduced:     false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -219,8 +230,9 @@ func FuzzDecodeChannel(f *testing.F) {
 			Origin: new(v4.Origin{
 				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
 				Channel: v4.Key(13),
+				Rate:    new(telem.Rate(13.5)),
+				Reduced: false,
 			}),
-			Reduced: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -255,6 +267,8 @@ func FuzzDecodeOrigin(f *testing.F) {
 		seed := v4.Origin{
 			Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Channel: v4.Key(3),
+			Rate:    new(telem.Rate(3.5)),
+			Reduced: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -263,7 +277,12 @@ func FuzzDecodeOrigin(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.Origin{Core: uuid.Nil(), Channel: v4.Key(0)}
+		seed := v4.Origin{
+			Core:    uuid.Nil(),
+			Channel: v4.Key(0),
+			Rate:    nil,
+			Reduced: false,
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

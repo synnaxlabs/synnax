@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Rate } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
@@ -25,12 +26,12 @@ describe("replication.reduceAll", () => {
     const { next, inverse } = replication.reduceAll(prev, [
       replication.set({
         path: ["samples"],
-        value: { type: "reduced", every: 10, aggregation: "average" },
+        value: { type: "reduced", rate: 10, aggregation: "average" },
       }),
     ]);
     expect(next.samples).toEqual({
       type: "reduced",
-      every: 10,
+      rate: new Rate(10),
       aggregation: "average",
     });
     expect(replication.reduceAll(next, inverse).next).toEqual(prev);
@@ -75,13 +76,16 @@ describe("replication.reduceAll", () => {
 describe("replication.encode", () => {
   it("should send an edit that gives the same rule when the Core applies it", () => {
     const prev = createRule();
-    const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+    const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
     const action = replication.encode(
       prev,
       replication.set({ path: ["samples"], value: samples }),
     );
     expect(action).toMatchObject({ set: { path: ["samples"], value: samples } });
-    expect(replication.reduceAll(prev, [action]).next.samples).toEqual(samples);
+    expect(replication.reduceAll(prev, [action]).next.samples).toEqual({
+      ...samples,
+      rate: new Rate(10),
+    });
   });
 
   it("should leave the rule that a create carries as it is", () => {

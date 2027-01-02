@@ -89,13 +89,20 @@ func (x *UnitUse) GetUnit() uint32 {
 	return 0
 }
 
-// Origin names the channel on another Core that a channel is a copy of.
+// Origin names the channel on another Core that a channel is a copy of, and says what
+// the copy holds of its samples.
 type Origin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// core is the cluster key of the Core that the channel was copied from.
 	Core string `protobuf:"bytes,1,opt,name=core,proto3" json:"core,omitempty"`
 	// channel is the key of the channel on that Core.
-	Channel       uint32 `protobuf:"varint,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel uint32 `protobuf:"varint,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	// rate is the lowest rate at which the copy ever got samples. Absent when it got
+	// every sample. It only goes down.
+	Rate *float64 `protobuf:"fixed64,3,opt,name=rate,proto3,oneof" json:"rate,omitempty"`
+	// reduced is true when the copy holds, or once held, averages, minimums, or maximums
+	// of the samples of the channel.
+	Reduced       bool `protobuf:"varint,4,opt,name=reduced,proto3" json:"reduced,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -144,6 +151,20 @@ func (x *Origin) GetChannel() uint32 {
 	return 0
 }
 
+func (x *Origin) GetRate() float64 {
+	if x != nil && x.Rate != nil {
+		return *x.Rate
+	}
+	return 0
+}
+
+func (x *Origin) GetReduced() bool {
+	if x != nil {
+		return x.Reduced
+	}
+	return false
+}
+
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel struct {
@@ -171,11 +192,8 @@ type Channel struct {
 	// them. Samples whose unit a repair lost have key 65535, which never has an entry.
 	Units map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
-	// channel that was made on this Core. Only a create sets it.
-	Origin *Origin `protobuf:"bytes,10,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
-	// reduced is true for a copy that holds, or once held, averages, minimums, or
-	// maximums of the samples of its origin.
-	Reduced       bool `protobuf:"varint,11,opt,name=reduced,proto3" json:"reduced,omitempty"`
+	// channel that was made on this Core. Only a create says which one it is.
+	Origin        *Origin `protobuf:"bytes,10,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -278,13 +296,6 @@ func (x *Channel) GetOrigin() *Origin {
 		return x.Origin
 	}
 	return nil
-}
-
-func (x *Channel) GetReduced() bool {
-	if x != nil {
-		return x.Reduced
-	}
-	return false
 }
 
 type WhereList struct {
@@ -1074,10 +1085,13 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"7\n" +
 	"\aUnitUse\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x12\n" +
-	"\x04unit\x18\x02 \x01(\rR\x04unit\"6\n" +
+	"\x04unit\x18\x02 \x01(\rR\x04unit\"r\n" +
 	"\x06Origin\x12\x12\n" +
 	"\x04core\x18\x01 \x01(\tR\x04core\x12\x18\n" +
-	"\achannel\x18\x02 \x01(\rR\achannel\"\xc2\x03\n" +
+	"\achannel\x18\x02 \x01(\rR\achannel\x12\x17\n" +
+	"\x04rate\x18\x03 \x01(\x01H\x00R\x04rate\x88\x01\x01\x12\x18\n" +
+	"\areduced\x18\x04 \x01(\bR\areducedB\a\n" +
+	"\x05_rate\"\xa8\x03\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1089,8 +1103,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x04unit\x18\b \x01(\rR\x04unit\x12<\n" +
 	"\x05units\x18\t \x03(\v2&.service.channel.pb.Channel.UnitsEntryR\x05units\x127\n" +
 	"\x06origin\x18\n" +
-	" \x01(\v2\x1a.service.channel.pb.OriginH\x02R\x06origin\x88\x01\x01\x12\x18\n" +
-	"\areduced\x18\v \x01(\bR\areduced\x1a8\n" +
+	" \x01(\v2\x1a.service.channel.pb.OriginH\x02R\x06origin\x88\x01\x01\x1a8\n" +
 	"\n" +
 	"UnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
@@ -1244,6 +1257,7 @@ func file_core_pkg_service_channel_pb_channel_proto_init() {
 	if File_core_pkg_service_channel_pb_channel_proto != nil {
 		return
 	}
+	file_core_pkg_service_channel_pb_channel_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[7].OneofWrappers = []any{}
