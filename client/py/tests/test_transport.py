@@ -288,6 +288,20 @@ async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> No
 
 
 class TestTransport:
+    @pytest.mark.parametrize("contents", [None, "", "not a certificate"])
+    def test_ca_cert_that_does_not_load(
+        self, tmp_path: Path, contents: str | None
+    ) -> None:
+        """Should raise ValidationError, naming the file, when ca_cert is missing or
+        holds no certificate."""
+        path = tmp_path / "ca.crt"
+        if contents is not None:
+            path.write_text(contents, encoding="utf-8")
+        with pytest.raises(sy.ValidationError) as e:
+            _transport(URL(host="127.0.0.1", port=1), str(path))
+        assert str(e.value).startswith(f"Cannot load the CA certificate at {path}: ")
+        assert isinstance(e.value.__cause__, OSError)
+
     def test_ca_cert_insecure(self) -> None:
         """Should reject a CA certificate for an insecure connection."""
         with pytest.raises(ValueError, match="secure"):

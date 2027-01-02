@@ -45,7 +45,7 @@ from freighter import (
     async_instrumentation_middleware,
     instrumentation_middleware,
 )
-from synnax.exceptions import InProgressError
+from synnax.exceptions import InProgressError, ValidationError
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from x.codec import JSONCodec
 from x.exceptions import Registry
@@ -77,6 +77,15 @@ _GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024"
 _SUPPORTED_GROUPS = 10
 # The alerts that a Core sends when the client offers none of its groups.
 _HANDSHAKE_FAILURES = {"SSLV3_ALERT_HANDSHAKE_FAILURE", "TLS_ALERT_HANDSHAKE_FAILURE"}
+
+
+def _trust_ca(path: str) -> ssl.SSLContext:
+    """Returns a context that trusts only the CAs in the PEM file at path."""
+    try:
+        return ssl.create_default_context(cafile=path)
+    except OSError as e:
+        # An ssl.SSLError is an OSError. Neither names the file.
+        raise ValidationError(f"Cannot load the CA certificate at {path}: {e}") from e
 
 
 class PostQuantumTLSWarning(UserWarning):
@@ -411,6 +420,8 @@ class Transport:
         :raises ValueError: If ca_cert is set and secure is False, if keep_alive is
             under one second but not zero, or if keep_alive_timeout is not longer than a
             nonzero keep_alive.
+        :raises ValidationError: If the client cannot load ca_cert. The message names
+            the file.
         """
         if ca_cert is not None and not secure:
             raise ValueError("ca_cert requires TLS, so insecure must be False")
@@ -427,7 +438,7 @@ class Transport:
         )
         ssl_context: ssl.SSLContext | None = None
         if ca_cert is not None:
-            ssl_context = ssl.create_default_context(cafile=ca_cert)
+            ssl_context = _trust_ca(ca_cert)
         elif secure:
             ssl_context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         gap: str | None = None

@@ -299,6 +299,8 @@ class Synnax(framer.Client):
             password.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate, such as the ca.crt that the Core generates.
+        :raises ValidationError: If the options are not valid, or if the client cannot
+            load ca_cert. The message names the file.
         """
         if api_key and (username or password):
             raise ValidationError(

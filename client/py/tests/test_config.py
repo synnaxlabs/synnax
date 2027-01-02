@@ -315,6 +315,53 @@ class TestFile:
             File(config_dir=tmp_path)
         assert str(tmp_path / "config.json") in str(e.value)
 
+    @pytest.mark.parametrize("content", ["[]", "null", '"text"'])
+    def test_file_without_an_object(self, content: str, tmp_path: Path) -> None:
+        """Should name the file when it holds JSON that is not an object."""
+        (tmp_path / "config.json").write_text(content, encoding="utf-8")
+        with pytest.raises(
+            ConfigurationError, match="does not hold a JSON object"
+        ) as e:
+            File(config_dir=tmp_path)
+        assert str(tmp_path / "config.json") in str(e.value)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            {"clusters": None},
+            {"clusters": []},
+            {"clusters": {"default": []}},
+            {"clusters": {"default": {}}},
+            {"clusters": {"default": {"options": []}}},
+            {"clusters": {"default": {"options": {"host": "a.lab"}}}},
+            {"clusters": {"default": {"options": {"host": "a.lab", "port": "x"}}}},
+        ],
+    )
+    @pytest.mark.parametrize("folder", ["current", "legacy"])
+    def test_wrong_saved_login(
+        self, content: dict[str, Any], folder: str, tmp_path: Path
+    ) -> None:
+        """Should name the file that was read when it holds a login of a wrong
+        shape."""
+        path = tmp_path / folder / "config.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(content), encoding="utf-8")
+        clusters = Clusters(
+            File(config_dir=tmp_path / "current", legacy_dir=tmp_path / "legacy"),
+            MemoryKeyring(),
+        )
+        login = Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b"))
+        calls: list[Callable[[], object]] = [
+            clusters.get,
+            clusters.delete,
+            lambda: clusters.set(login),
+        ]
+        for call in calls:
+            with pytest.raises(ConfigurationError, match="Delete it") as e:
+                call()
+            assert str(path) in str(e.value)
+        assert json.loads(path.read_text(encoding="utf-8")) == content
+
     def test_failed_write_keeps_the_file(self, tmp_path: Path) -> None:
         """Should leave the saved config whole, and no other file, when a write
         fails.
@@ -457,6 +504,39 @@ class TestLoadDesktopOptions:
             load_desktop_options(desktop_file, FakeHelper())
         assert str(desktop_file) in str(e.value)
         assert isinstance(e.value.__cause__, OSError)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            [],
+            "text",
+            None,
+            {"api_key_helper": str(HELPER)},
+            {"api_key_helper": str(HELPER), "host": "127.0.0.1", "port": "abc"},
+            {"api_key_helper": 5, "host": "127.0.0.1", "port": 9090},
+        ],
+        ids=["list", "string", "null", "no-address", "bad-port", "bad-helper"],
+    )
+    def test_wrong_shape(self, content: Any, desktop_file: Path) -> None:
+        """Should name the file, and run no helper, when the file holds JSON that is
+        not the options of a Core.
+        """
+        desktop_file.write_text(json.dumps(content), encoding="utf-8")
+        helper = FakeHelper()
+        with pytest.raises(ConfigurationError, match="does not hold the options") as e:
+            load_desktop_options(desktop_file, helper)
+        assert str(desktop_file) in str(e.value)
+        assert helper.paths == []
+
+    def test_wrong_shape_with_a_given_core(self, desktop_file: Path) -> None:
+        """Should connect to a Core that the arguments name when desktop.json holds
+        JSON that is not an object.
+        """
+        desktop_file.write_text("[]", encoding="utf-8")
+        opts, embedded = load_options(
+            host="127.0.0.1", port=1, api_key="syk_k_s", desktop_file=desktop_file
+        )
+        assert (opts.host, opts.port, embedded) == ("127.0.0.1", 1, False)
 
     @pytest.mark.parametrize("content", [b"{", b"\xff"])
     def test_corrupt_file(self, content: bytes, desktop_file: Path) -> None:
