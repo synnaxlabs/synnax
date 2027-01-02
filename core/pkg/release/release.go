@@ -353,7 +353,7 @@ func fetch(ctx context.Context, cfg Config, url string) (io.ReadCloser, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	r := &stallReader{cancel: cancel, cfg: cfg, url: url}
 	defer r.startTimer().Stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return nil, errors.Combine(err, r.Close())
 	}

@@ -10,7 +10,8 @@
 package pipeline
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/x/set"
@@ -50,10 +51,9 @@ func topoLevels(registry *plugin.Registry) [][]plugin.Plugin {
 				level = append(level, p)
 			}
 		}
-		sort.Slice(
-			level,
-			func(i, j int) bool { return level[i].Name() < level[j].Name() },
-		)
+		slices.SortFunc(level, func(a, b plugin.Plugin) int {
+			return cmp.Compare(a.Name(), b.Name())
+		})
 		for _, p := range level {
 			placed.Add(p.Name())
 			delete(remaining, p.Name())

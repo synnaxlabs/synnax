@@ -84,7 +84,7 @@ describe("diff", () => {
     const at = (ports: unknown[]) => ({ ...base, ports });
     const expectRoundTrip = (next: unknown) => {
       const doc = structuredClone(base);
-      patch.diff(schema, base, next).forEach((a) => patch.apply(doc, a));
+      for (const a of patch.diff(schema, base, next)) patch.apply(doc, a);
       expect(doc).toEqual(next);
     };
 
@@ -238,7 +238,7 @@ describe("diff", () => {
     it("should turn base into next", () => {
       const next = { ...base, nozzles: { b: nozzle(0.1), a: nozzle(0.9) } };
       const doc = structuredClone(base);
-      patch.diff(schema, base, next).forEach((a) => patch.apply(doc, a));
+      for (const a of patch.diff(schema, base, next)) patch.apply(doc, a);
       expect(doc).toEqual(next);
     });
   });

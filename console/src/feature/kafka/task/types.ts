@@ -39,11 +39,11 @@ const validateRecords = (
   ctx: z.core.ParsePayload<Pick<ReadRecord, "disabled" | "recordKey">[]>,
 ) => {
   const seen = new Set<string>();
-  ctx.value.forEach(({ disabled, recordKey }, i) => {
-    if (disabled) return;
+  for (const [i, { disabled, recordKey }] of ctx.value.entries()) {
+    if (disabled) continue;
     if (!seen.has(recordKey)) {
       seen.add(recordKey);
-      return;
+      continue;
     }
     ctx.issues.push({
       continue: true,
@@ -55,7 +55,7 @@ const validateRecords = (
           : `Record key "${recordKey}" is used by another record`,
       path: [i, "recordKey"],
     });
-  });
+  }
 };
 
 const validateTopics = (
@@ -70,10 +70,10 @@ const validateTopics = (
       path: [],
     });
   const seen = new Set<string>();
-  ctx.value.forEach(({ name }, i) => {
+  for (const [i, { name }] of ctx.value.entries()) {
     if (!seen.has(name)) {
       seen.add(name);
-      return;
+      continue;
     }
     ctx.issues.push({
       continue: true,
@@ -82,7 +82,7 @@ const validateTopics = (
       message: `Topic "${name}" is listed more than once`,
       path: [i, "name"],
     });
-  });
+  }
 };
 
 export const deployReadConfigZ = kafka.readConfigZ.extend({
@@ -118,8 +118,8 @@ const validateTargets = (ctx: z.core.ParsePayload<WriteTarget[]>) => {
       message: "At least one target must be enabled",
       path: [],
     });
-  ctx.value.forEach(({ disabled, topic }, i) => {
-    if (disabled || topic !== "") return;
+  for (const [i, { disabled, topic }] of ctx.value.entries()) {
+    if (disabled || topic !== "") continue;
     ctx.issues.push({
       continue: true,
       code: "custom",
@@ -127,7 +127,7 @@ const validateTargets = (ctx: z.core.ParsePayload<WriteTarget[]>) => {
       message: "Topic is required",
       path: [i, "topic"],
     });
-  });
+  }
 };
 
 export const deployWriteConfigZ = kafka.writeConfigZ.extend({

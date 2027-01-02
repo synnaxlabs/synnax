@@ -111,7 +111,7 @@ func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 			certPath, keyPath = ca.Config().AbsoluteNodeCertPath(),
 				ca.Config().AbsoluteNodeKeyPath()
 		}
-		return file.NewSource(fs, certPath, keyPath)
+		return file.NewSource(ca.Config().Instrumentation, fs, certPath, keyPath)
 	case auto.SourceType:
 		return auto.NewSource(auto.Config{
 			Instrumentation: ca.Config().Instrumentation,

@@ -54,7 +54,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel creates the channels that tasks use.
+	// Channel creates the channels that tasks use, and gives the data types and the
+	// units that the config hash of a task covers. With none, the hash covers neither.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
@@ -208,8 +209,10 @@ func OpenService(
 				if gorp.IsMigrating(tx) {
 					return nil
 				}
-				_, err := s.NewWriter(tx).targetSet(ctx, key)
-				return err
+				return gorp.Derive(tx, func() error {
+					_, err := s.NewWriter(tx).targetSet(ctx, key)
+					return err
+				})
 			},
 		})
 	}
@@ -221,17 +224,10 @@ func OpenService(
 	return s, nil
 }
 
-// sendRewrite attaches to tx the fields of t that the delete of a folder or a channel
-// can change, because that delete rewrites t outside any task write.
+// sendRewrite attaches to tx the tares of t, because the delete of a channel rewrites
+// them outside any task write.
 func (s *Service) sendRewrite(_ context.Context, tx gorp.Tx, t *Task) error {
-	folder := NewRemoveAction(RemovePayload{Key: "channel_group"})
-	if t.ChannelGroup != nil {
-		folder = NewSetAction(SetPayload{
-			Path:  []string{"channel_group"},
-			Value: *t.ChannelGroup,
-		})
-	}
-	s.state.Dispatcher().Attach(tx, t.Key, folder, NewSetAction(
+	s.state.Dispatcher().Attach(tx, t.Key, NewSetAction(
 		SetPayload{Path: []string{"tares"}, Value: t.Tares},
 	))
 	return nil
@@ -384,6 +380,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
 		rackOf:     s.cfg.RackOf,
+		channels:   s.cfg.Channel,
 	}
 }
 

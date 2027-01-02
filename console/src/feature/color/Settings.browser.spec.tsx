@@ -36,6 +36,7 @@ import {
   dragOnto,
   HaulProvider,
   openContextMenu,
+  uniqueToken,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -118,7 +119,7 @@ describe("Color.Settings", () => {
   it("should create a palette and open a form for its first color", async () => {
     await renderColors();
     await clickAndSettle("Create palette");
-    const name = uniqueName("palette");
+    const name = uniqueToken();
     fireEvent.change(await screen.findByLabelText("Palette name"), {
       target: { value: name },
     });

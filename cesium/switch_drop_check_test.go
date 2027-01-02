@@ -63,8 +63,10 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				held:    make(chan struct{}),
 				release: make(chan struct{}),
 			}
-			clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			mu    sync.Mutex
+			clock = timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
+			mu sync.Mutex
 			// reported holds each error that the error handler of the first DB got.
 			reported []error
 		)

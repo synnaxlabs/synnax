@@ -165,7 +165,7 @@ func (f *factory) Name() string { return string(rack.IntegrationRTSP) }
 
 // InitialTasks implements driver.Factory.
 func (f *factory) InitialTasks() []task.Task {
-	return []task.Task{{Name: "RTSP Scanner", Type: scanTaskType}}
+	return []task.Task{{Name: "RTSP Scanner", Type: ScanTaskType}}
 }
 
 // autoStarter is a task that the factory starts when its config asks for it.
@@ -186,7 +186,7 @@ func (f *factory) ConfigureTask(
 		err        error
 	)
 	switch t.Type {
-	case scanTaskType:
+	case ScanTaskType:
 		configured, autoStart, err = f.configureScan(t)
 	case readTaskType:
 		configured, autoStart, err = f.configureRead(ctx, t)
@@ -218,8 +218,12 @@ func (f *factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		camera.Key, camera.Camera, *camera.Camera, camera.StatusDetails,
 	]{
-		Instrumentation:    f.cfg.Child("scan"),
-		Scanner:            scanner{cameras: f.cameras, timeout: f.cfg.Timeout},
+		Instrumentation: f.cfg.Child("scan"),
+		Scanner: scanner{
+			cameras: f.cameras,
+			rack:    *t.Rack,
+			timeout: f.cfg.Timeout,
+		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,

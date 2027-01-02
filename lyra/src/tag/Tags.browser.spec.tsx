@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { Fragment, type ReactElement, useState } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -96,7 +97,7 @@ const overflows = (frame: HTMLElement): boolean => {
 // to stack them.
 const renderWideAndNarrow = async (
   props: Omit<Tag.TagsProps, "children">,
-): Promise<HTMLElement[]> => {
+): Promise<[HTMLElement, HTMLElement]> => {
   const group = (width: number): ReactElement => (
     <div data-testid="frame" style={{ display: "flex", width: `${width}px` }}>
       <Tag.Tags {...props}>
@@ -114,11 +115,10 @@ const renderWideAndNarrow = async (
       {group(330)}
     </>,
   );
-  const frames = Array.from(
-    container.querySelectorAll<HTMLElement>("[data-testid=frame]"),
-  );
-  await expect.poll(() => stacked(frames[1])).toBe(true);
-  return frames;
+  const frames = container.querySelectorAll<HTMLElement>("[data-testid=frame]");
+  const narrow = mustAt(frames, 1);
+  await expect.poll(() => stacked(narrow)).toBe(true);
+  return [mustAt(frames, 0), narrow];
 };
 
 describe("Tags", () => {
@@ -240,9 +240,7 @@ describe("Tags", () => {
       const face =
         more.getBoundingClientRect().left +
         parseFloat(getComputedStyle(more, "::before").left);
-      expect(face).toBeGreaterThan(
-        shown[shown.length - 1].getBoundingClientRect().right,
-      );
+      expect(face).toBeGreaterThan(mustAt(shown, -1).getBoundingClientRect().right);
     },
   );
 
@@ -296,10 +294,10 @@ describe("Tags", () => {
       await userEvent.hover(tag);
       return look(tag, face);
     };
-    const full = await hovered(visible(wide)[0], false);
+    const full = await hovered(mustAt(visible(wide), 0), false);
     const shown = visible(narrow).filter(hasName);
-    expect(await hovered(shown[0], true)).toEqual(full);
-    expect(await hovered(shown[shown.length - 1], true)).toEqual(full);
+    expect(await hovered(mustAt(shown, 0), true)).toEqual(full);
+    expect(await hovered(mustAt(shown, -1), true)).toEqual(full);
   });
 
   it("should keep a capped name inside a stacked tag with no tag over it", async () => {
@@ -320,12 +318,12 @@ describe("Tags", () => {
       tag.querySelector(`.${CSS.B("text")}`)!.getBoundingClientRect().right <=
       tag.getBoundingClientRect().right;
     const shown = visible(frame).filter(hasName);
-    const last = shown[shown.length - 1];
+    const last = mustAt(shown, -1);
     expect(last.hasAttribute("data-last")).toBe(true);
     expect(inside(last)).toBe(true);
-    await userEvent.hover(shown[0]);
-    await expect.poll(() => shown[0].hasAttribute("data-lifted")).toBe(true);
-    expect(inside(shown[0])).toBe(true);
+    await userEvent.hover(mustAt(shown, 0));
+    await expect.poll(() => mustAt(shown, 0).hasAttribute("data-lifted")).toBe(true);
+    expect(inside(mustAt(shown, 0))).toBe(true);
   });
 
   it("should keep its width as it hides tags", async () => {
@@ -456,7 +454,7 @@ const fit = async (): Promise<void> => {
 };
 
 // Two groups of one list, fitted: one with every label, one with the first three.
-const renderStepped = async (width: number): Promise<HTMLElement[]> => {
+const renderStepped = async (width: number): Promise<[HTMLElement, HTMLElement]> => {
   const { container } = await renderThemed(
     <div data-testid="list" style={{ width: `${width}px` }}>
       <Tag.StepProvider>
@@ -466,7 +464,8 @@ const renderStepped = async (width: number): Promise<HTMLElement[]> => {
     </div>,
   );
   await fit();
-  return Array.from(container.querySelectorAll<HTMLElement>("[data-testid=group]"));
+  const groups = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+  return [mustAt(groups, 0), mustAt(groups, 1)];
 };
 
 // A box to the pixel. The lift's margin may round its neighbors by a fraction of one.
@@ -511,7 +510,8 @@ describe("Stepped tags", () => {
   it("should lift a hovered stacked tag without moving the others", async () => {
     const [all] = await renderStepped(330);
     expect(stacked(all)).toBe(true);
-    const [first, ...rest] = visible(all);
+    const [, ...rest] = visible(all);
+    const first = mustAt(visible(all), 0);
     const others = (): string[] =>
       [...rest, all.querySelector(`.${CSS.BE("tags", "more")}`)!].map(box);
     const before = others();
@@ -586,7 +586,7 @@ describe("Stepped tags", () => {
     const all = container.querySelector<HTMLElement>("[data-testid=group]")!;
     await fit();
     expect(stacked(all)).toBe(true);
-    const [first] = visible(all);
+    const first = mustAt(visible(all), 0);
     await userEvent.hover(first);
     await expect.poll(() => first.hasAttribute("data-lifted")).toBe(true);
     container.querySelector("[data-testid=clock]")!.firstChild!.nodeValue = "1";
@@ -626,7 +626,8 @@ describe("Stepped tags", () => {
     );
     const { container, rerender } = await renderThemed(list([LABELS, LABELS]));
     await fit();
-    const [, second] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    const groups = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    const second = mustAt(groups, 1);
     expect(count(second)).not.toBeNull();
     await rerender(list([LABELS, []]));
     await fit();
@@ -646,7 +647,8 @@ describe("Stepped tags", () => {
     await fit();
     await rerender(list(false));
     await fit();
-    const [all] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    const groups = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    const all = mustAt(groups, 0);
     expect(stacked(all)).toBe(true);
     const tags = all.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
     expect(visible(all).at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -664,7 +666,8 @@ describe("Stepped tags", () => {
       </div>,
     );
     await fit();
-    const [all] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    const groups = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    const all = mustAt(groups, 0);
     expect(named(all)).toEqual(LABELS);
     expect(count(all)).toBeNull();
   });
@@ -685,11 +688,11 @@ describe("Stepped tags", () => {
     const group = container.querySelector<HTMLElement>("[data-testid=group]")!;
     const tags = group.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
     const inner = tags.getBoundingClientRect();
-    visible(group).forEach((tag) => {
+    for (const tag of visible(group)) {
       const { left, right } = tag.getBoundingClientRect();
       expect(left).toBeGreaterThanOrEqual(inner.left - 0.5);
       expect(right).toBeLessThanOrEqual(inner.right + 0.5);
-    });
+    }
   });
 
   it("should keep a pressed group on the shared step", async () => {
