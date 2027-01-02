@@ -179,6 +179,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("units that only a part that does not fit would cancel",
 			"return f64((7 + 2.0min - 4.0hz) * 6ms)",
 			"return f64((7 + 2.0min - f64(4.0hz)) * 6ms)", 1.8e6),
+		Entry("units that a sum with a part that does not fit cancels",
+			"return f64(6hz * (7 + 2.0min - 4.0hz))",
+			"return f64(f64(6hz) * f64((7 + 2.0min - f64(4.0hz))))", 30.0),
 		Entry("units that cancel to 1", "return r * 2s", "return f64(r * 2s)", 14.0),
 		Entry("a product of a percent",
 			"return p * 50pct", "return f64(p * 50pct)", 350.0),
@@ -586,6 +589,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a literal in the unit of the other literal of an input",
 			"5V * 2.0 -> ge(b=3kV * 7mV ^ 1) -> number()",
 			"5V * 2.0 -> ge(b=3kV * f64(f64 kV(7mV) ^ 1)) -> number()"),
+		Entry("a quotient of a sum with a part that does not fit",
+			"10ft * ((3s - sensor + 2m) / 8ft) -> lt(b=9s) -> number()",
+			"10ft * ((3s - sensor + f32(2m)) / 8ft) -> lt(b=9s) -> number()"),
 	)
 
 	It("Should cast a flow into a plain variable", func(ctx SpecContext) {

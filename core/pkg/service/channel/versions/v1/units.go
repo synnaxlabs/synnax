@@ -249,13 +249,10 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	if w.typeOf(n).Unwrap().Kind != types.KindBool && (in.typed || !onlyLiterals(n)) {
 		start = hint{unit: w.taken(n, nil), typed: true}
 	}
-	unit := w.unit
-	if _, ok := n.(parser.IMultiplicativeExpressionContext); ok {
-		unit = w.held
-	}
-	left, series := unit(first), w.typeOf(first).Kind == types.KindSeries
+	left, held := w.unit(first), w.held(first)
+	series := w.typeOf(first).Kind == types.KindSeries
 	if parser.GetLiteralNode(first) != nil && types.UnitsConvertible(left, start.unit) {
-		left = start.unit
+		left, held = start.unit, start.unit
 	}
 	var plain []antlr.ParserRuleContext
 	for i, operator := range children[antlr.TerminalNode](n) {
@@ -263,7 +260,7 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 		next := hint{unit: w.taken(operand, left), typed: true}
 		w.read(operand, next)
 		product, sum := op == "*" || op == "/", op == "+" || op == "-"
-		a, b := left, unit(operand)
+		a, b := left, w.unit(operand)
 		if sum && !series && b == nil && in.unit != nil &&
 			types.UnitsConvertible(left, next.unit) && next.unit.Equal(*in.unit) {
 			// An operand with no unit still gave the sum the unit that they met in.
@@ -280,10 +277,12 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 			start.cut = start.cut || a == nil && b != nil &&
 				types.Concrete(w.typeOf(n).Unwrap()).IsInteger()
 			left = types.CommonUnit(a, b)
+			held = types.CommonUnit(held, w.held(operand))
 			continue
 		}
-		left = nil
-		if _, from := types.OperatorUnit(op, a, b); from != nil && !series {
+		_, from := types.OperatorUnit(op, held, w.held(operand))
+		left, held = nil, nil
+		if from != nil && !series {
 			// The operator converts here, so a cast of its result is too late.
 			w.cast(operand, operand, nil)
 			plain = append(plain, operands[i])
