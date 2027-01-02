@@ -21,6 +21,7 @@ import { copyFileSync, mkdirSync } from "fs";
 const FIREFOX_SPECS = [
   "src/haul/Haul.browser.spec.tsx",
   "src/select/rename.browser.spec.tsx",
+  "src/text/Editable.browser.spec.tsx",
 ];
 
 export default defineConfig({
