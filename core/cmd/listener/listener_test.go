@@ -45,6 +45,16 @@ func listenerObj(address, source string) map[string]any {
 	}
 }
 
+// warnRecorder records the source of each WarnCertificate call.
+type warnRecorder struct {
+	security.Provider
+	sources []cert.Source
+}
+
+func (r *warnRecorder) WarnCertificate(src cert.Source) {
+	r.sources = append(r.sources, src)
+}
+
 var _ = Describe("Listener", func() {
 	BeforeEach(func() {
 		viper.Reset()
@@ -817,6 +827,29 @@ var _ = Describe("Listener", func() {
 				Expect(listeners).To(HaveLen(1))
 			},
 		)
+
+		It("Should warn at start about each certificate but one of tailscaled", func() {
+			recorder := &warnRecorder{Provider: prov}
+			listeners := MustSucceed(listener.Configs{
+				{
+					Address:   addr("localhost", 9090),
+					Cert:      listener.CertConfig{Source: auto.SourceType},
+					Advertise: true,
+				},
+				{
+					Address: addr("node01.example-tailnet.ts.net", 9091),
+					Cert:    listener.CertConfig{Source: tailscale.SourceType},
+				},
+				{
+					Address: addr("localhost", 9092),
+					Cert:    listener.CertConfig{Source: auto.SourceType},
+				},
+			}.Resolve(recorder, coreFC, false, false))
+			Expect(recorder.sources).To(HaveExactElements(
+				BeIdenticalTo(listeners[0].Source),
+				BeIdenticalTo(listeners[2].Source),
+			))
+		})
 
 		It("Should sign an auto certificate for an advertised IPv6 host", func() {
 			listeners := MustSucceed(listener.Configs{

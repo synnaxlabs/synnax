@@ -34,6 +34,8 @@ type secureProvider struct {
 	classical onceSet
 	// future holds each remote host and reason that the next release will refuse.
 	future onceSet
+	// certificates holds each chain that the provider warned about in cnsa2.
+	certificates onceSet
 	ProviderConfig
 }
 
@@ -83,6 +85,9 @@ func newSecureProvider(cfg ProviderConfig) (Provider, error) {
 }
 
 func (p *secureProvider) TLSConfigFor(src cert.Source) *tls.Config {
+	if p.KeyExchange == KeyExchangeCNSA2 {
+		return p.baseTLSConfig(p.warnCertificates(src))
+	}
 	return p.baseTLSConfig(src.GetCertificate)
 }
 

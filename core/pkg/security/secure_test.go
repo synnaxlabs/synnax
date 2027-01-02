@@ -190,6 +190,16 @@ var _ = Describe("Key exchange", func() {
 			if !tlsOverlay {
 				Skip("cnsa2 needs a build of core/go.sh")
 			}
+			// The provider warns about a certificate that is not ML-DSA-87.
+			certFS = xfs.NewMem()
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:           certFS,
+				KeyAlgorithm: cert.KeyAlgorithmMLDSA87,
+				Hosts:        []string{"localhost"},
+			}))
+			Expect(f.CreateAll()).To(Succeed())
+			roots = x509.NewCertPool()
+			roots.AddCert(MustSucceed(f.Loader.LoadCAs())[0])
 		})
 
 		DescribeTable("Should accept a client that offers an ML-KEM-1024 group",

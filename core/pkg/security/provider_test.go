@@ -379,6 +379,7 @@ var _ = Describe("OtelProvider", func() {
 				}))
 				Expect(prov.VerifyCertHost(nil, "")).To(Succeed())
 				Expect(prov.VerifyCertTrustAnchors(nil)).To(Succeed())
+				prov.WarnCertificate(nil)
 			})
 		})
 	})
