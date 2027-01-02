@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,7 @@ import { Scale } from "@/schematic/node/general/scale";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createSynnaxWrapper } from "@/testutil";
 import { gauge } from "@/vis/gauge/aether";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -31,7 +31,7 @@ const Wrapper = createSynnaxWrapper({
   additionalRegistry: {
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
     ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
-    ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
+    ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
   },
   telemFactories: [],
 });
@@ -51,7 +51,7 @@ const SilentWrapper = createSynnaxWrapper({
   additionalRegistry: {
     ...createSilentRegistry(value.Value.TYPE, value.Value.z),
     ...createSilentRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
-    ...createSilentRegistry(scale.Scale.TYPE, scale.Scale.z),
+    ...createSilentRegistry(level.Level.TYPE, level.Level.z),
   },
   telemFactories: [],
 });

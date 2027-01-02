@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
@@ -33,6 +34,7 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 		Label:   schematic.LabelConfig{Text: label},
 		Places:  noPlaces(),
 		Nozzles: map[string]schematic.Nozzle{},
+		Redline: xcolor.Scale{Bands: []xcolor.Band{}},
 	}
 	if hex != "" {
 		cfg.StrokeColor = fixedColor(hex)

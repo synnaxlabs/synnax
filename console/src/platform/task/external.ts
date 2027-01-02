@@ -29,7 +29,12 @@ export * from "@/platform/task/Form";
 export * from "@/platform/task/getChannelNameID";
 export * from "@/platform/task/integration";
 export * from "@/platform/task/MoveChannels";
-export { useInheritFolder } from "@/platform/task/nameFields";
+export {
+  channelIn,
+  type NamedEntry,
+  nameFieldsOf,
+  useInheritFolder,
+} from "@/platform/task/nameFields";
 export { NewChannelNameField } from "@/platform/task/NewChannelNameField";
 export * from "@/platform/task/payload";
 export * from "@/platform/task/plot";

@@ -60,7 +60,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
         onChange
         highlight={highlight}
       />
-      <Tree.MatchGroup id={resource.id} />
+      <Tree.MatchGroup itemKey={resource.key} />
       <Rack.StatusIndicator status={status} />
     </PTree.Item>
   );

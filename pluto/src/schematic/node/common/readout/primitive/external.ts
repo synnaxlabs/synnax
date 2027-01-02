@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,4 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as Primitive from "@/schematic/node/general/readout/primitive/primitive";
+export * from "@/schematic/node/common/readout/primitive/primitive";
+export { Strip } from "@/schematic/node/common/readout/primitive/Strip";
