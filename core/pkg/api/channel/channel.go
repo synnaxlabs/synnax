@@ -985,6 +985,23 @@ func (s *Service) CountLimited(
 	return CountLimitedResponse{Count: s.internal.CountLimited()}, nil
 }
 
+// CountWithin returns how many channels each group of the request holds, with the
+// channels of every group under it. It counts only what the subject can retrieve, so a
+// group that the subject cannot retrieve counts zero and the others still count.
+func (s *Service) CountWithin(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req CountWithinRequest,
+) (CountWithinResponse, error) {
+	counts, err := s.internal.CountWithin(
+		ctx,
+		snap.Snapshot,
+		snap.Allowed,
+		req.Within...,
+	)
+	return CountWithinResponse{Counts: counts}, err
+}
+
 type DeleteRequest struct {
 	Keys  channel.Keys `json:"keys"`
 	Names []string     `json:"names"`

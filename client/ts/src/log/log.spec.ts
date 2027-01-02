@@ -116,10 +116,12 @@ describe("store", () => {
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    const [kept, dead] = await client.channels.create([
+    const channels = await client.channels.create([
       virtual(`log_${id.create()}`),
       virtual(`log_${id.create()}`),
     ]);
+    const kept = mustAt(channels, 0);
+    const dead = mustAt(channels, 1);
     const project = await client.projects.create({ name: `log-${id.create()}` });
     const log = await client.logs.create({
       project: project.key,

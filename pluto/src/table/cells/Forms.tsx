@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,6 @@ import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
-import { Value } from "@/vis/value";
 
 const path = deep.path<table.ReadoutCellConfig>();
 const textPath = deep.path<table.TextCellConfig>();
@@ -123,7 +122,7 @@ const SparklineForm = () => {
 
 const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
   const { length } = Form.useFieldValue(path.sparkline.channels);
-  const full = length >= Value.MAX_SPARKLINE_CHANNELS;
+  const full = length >= Readout.MAX_SPARKLINE_CHANNELS;
   return (
     <Form.Field<channel.Key[]>
       path={path.sparkline.channels}
@@ -136,9 +135,9 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
         <Channel.SelectMultiple
           value={value}
           onChange={(keys: channel.Key[]) =>
-            onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
+            onChange(keys.slice(0, Readout.MAX_SPARKLINE_CHANNELS))
           }
-          query={Value.SPARKLINE_CHANNEL_QUERY}
+          query={Readout.NUMBER_CHANNEL_QUERY}
         />
       )}
     </Form.Field>
@@ -179,7 +178,7 @@ export const ReadoutForm = ({
         </Form.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} />
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
       <ArrangeContent>{sizeSection}</ArrangeContent>
     </Properties.Tabs>

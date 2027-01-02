@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/stringer"
-	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -160,15 +159,7 @@ func testCluster(ctx context.Context, conn probeConnection) error {
 
 // settingsFailure returns the failure for err, the reason that the cluster settings
 // cannot open a client.
-func settingsFailure(err error) error {
-	// The text can start with a field path, which keeps its case.
-	reason := errors.MessageWithout(err, validate.ErrValidation)
-	reason = strings.TrimSuffix(reason, ".")
-	return driver.Failure{
-		Message:     "Invalid cluster settings",
-		Description: reason + ". Edit the cluster settings.",
-	}
-}
+func settingsFailure(err error) error { return driver.SettingsFailure("cluster", err) }
 
 // clusterFailure returns the failure for err, the error of a metadata request that a
 // client with the hook auth sent to the cluster of conn.

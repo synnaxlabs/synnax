@@ -101,7 +101,7 @@ const createFrameStreamer =
     let i = 0;
     return new MockHardenedStreamer([], async () => {
       if (i >= frames.length) return { done: true, value: undefined };
-      return { done: false, value: frames[i++] };
+      return { done: false, value: mustAt(frames, i++) };
     });
   };
 

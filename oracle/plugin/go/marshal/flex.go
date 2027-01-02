@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,9 +10,9 @@
 package marshal
 
 import (
-	"bytes"
 	"text/template"
 
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -74,11 +74,11 @@ func generateFlexMethods(fc flexCodec) (string, error) {
 	if err != nil {
 		return "", errors.Wrap(err, "failed to parse flex template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
+	content, err := plugin.Render(tmpl, data)
+	if err != nil {
 		return "", errors.Wrap(err, "failed to execute flex template")
 	}
-	return buf.String(), nil
+	return string(content), nil
 }
 
 const flexTemplate = `

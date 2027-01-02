@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, table } from "@synnaxlabs/client";
-import { Value } from "@synnaxlabs/pluto";
+import { Readout } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -33,7 +33,7 @@ describe("the pane of a table", () => {
       virtual: true,
     });
 
-  // Renders the pane of a table with one value cell, whose sparkline draws the extra
+  // Renders the pane of a table with one readout cell, whose sparkline draws the extra
   // channels.
   const renderCell = async (visible: boolean, count: number = 1) => {
     const value = await createChannel();
@@ -69,7 +69,7 @@ describe("the pane of a table", () => {
   });
 
   it("should leave out the extra channels that the sparkline does not draw", async () => {
-    await renderCell(true, Value.MAX_SPARKLINE_CHANNELS + 1);
+    await renderCell(true, Readout.MAX_SPARKLINE_CHANNELS + 1);
     // The cell shows its own channel and four extra ones. The pane names four of them.
     expect(await screen.findByText("and 1 more")).toBeTruthy();
   });

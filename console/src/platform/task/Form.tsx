@@ -42,6 +42,7 @@ import {
   formPath,
   type SaveRule,
 } from "@/platform/task/types";
+import { useConfirmDeploy } from "@/platform/task/useConfirmDeploy";
 import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
@@ -108,12 +109,14 @@ export interface DeployParams {
   signal: AbortSignal;
   /** The open project, in which a channel path is read. */
   openProject?: project.Key;
+  options?: task.ProvisionOptions;
 }
 
 /** The form of a task type, with the deploy of its tasks. */
 export interface TaskForm extends FC<FormTabProps> {
   /**
    * Deploys and starts the stored task as Start in the form does, with no form open.
+   * It does not ask about the programs that the deploy affects.
    * @returns false when the signal aborted before the start command went out.
    * @throws {ConfigFieldError} if the config fails a check of the form.
    */
@@ -283,9 +286,10 @@ const provision = async (
   client: Synnax,
   key: task.Key,
   configZ: z.ZodType,
+  options?: task.ProvisionOptions,
 ): Promise<void> => {
   try {
-    await client.tasks.provision(key);
+    await client.tasks.provision(key, [], options);
   } catch (e) {
     if (!(e instanceof PathError) || e.path[0] !== "config")
       throw errors.fromUnknown(e);
@@ -340,6 +344,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const deployChecked = useRef(false);
     const deploys = useDeploys();
     const runDeploy = useDeploy();
+    const confirmDeploy = useConfirmDeploy();
 
     const failure = deploys.failureOf(taskKey);
     useEffect(() => {
@@ -386,7 +391,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           if (!(await flush())) return;
           await client.tasks.settled(taskKey);
         }
-        await provision(client, taskKey, schemas.config);
+        const options = await confirmDeploy(client, [taskKey]);
+        if (options == null || signal.aborted) return;
+        await provision(client, taskKey, schemas.config, options);
       }
       if (signal.aborted) return;
       // A pinned start runs only the config this form shows. The Driver refuses it
@@ -466,6 +473,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       key,
       signal,
       openProject,
+      options,
     }: DeployParams): Promise<boolean> => {
       // An open form can hold an edit that the Core has not stored yet.
       await client.tasks.settled(key);
@@ -494,7 +502,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         if (changes.length > 0) await client.tasks.dispatch(key, changes);
         await client.tasks.settled(key);
       }
-      await provision(client, key, schemas.config);
+      await provision(client, key, schemas.config, options);
       if (signal.aborted) return false;
       const { configHash } = await client.tasks.retrieve({ key });
       await client.tasks.executeCommand({

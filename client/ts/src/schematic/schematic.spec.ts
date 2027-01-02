@@ -74,13 +74,15 @@ describe("Schematic", () => {
   describe("create", () => {
     it("should preserve separate levels and dimensions in a tank assembly", async () => {
       const { proj, schem } = await newProjectSchematic(client);
-      const [liquid, coolant] = await client.channels.create(
+      const channels = await client.channels.create(
         ["liquid", "coolant"].map((name) => ({
           name: name + id.create(),
           dataType: "float32" as const,
           virtual: true,
         })),
       );
+      const liquid = mustAt(channels, 0);
+      const coolant = mustAt(channels, 1);
       const symbol = (name: string, settings: object) =>
         nodeCfg({
           variant: "symbol",
@@ -798,10 +800,12 @@ describe("Schematic", () => {
     });
 
     test("round-trips telem args through dispatch", async () => {
-      const [state, command] = await client.channels.create([
+      const channels = await client.channels.create([
         { name: `state_${id.create()}`, dataType: "float32", virtual: true },
         { name: `command_${id.create()}`, dataType: "float32", virtual: true },
       ]);
+      const state = mustAt(channels, 0);
+      const command = mustAt(channels, 1);
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({
@@ -826,7 +830,7 @@ describe("Schematic", () => {
       const { config } = mustAt(res.nodes, 0);
       expect(config.variant).toBe("symbol");
       if (config.variant !== "symbol") return;
-      expect(config.states[0].source).toEqual({
+      expect(mustAt(config.states, 0).source).toEqual({
         type: "channel",
         key: state.key,
         command: command.key,

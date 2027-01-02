@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -116,6 +117,7 @@ x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
                 );
             [[fallthrough]];
         case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
             return x::errors::Error(
                 http::errors::TEMPORARY_ERROR.sub(code_str),
                 curl_easy_strerror(code)
@@ -146,18 +148,52 @@ int Processor::sockopt_callback(void *data, curl_socket_t, curlsocktype) {
     return keeps_origin(*t) ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
 }
 
+bool Processor::repeats_request(ActiveTransfer &t) {
+    long request_size = 0;
+    // Counts each request that follows a response, but not one that curl repeats.
+    long follows = 0;
+    curl_easy_getinfo(t.handle, CURLINFO_REQUEST_SIZE, &request_size);
+    curl_easy_getinfo(t.handle, CURLINFO_REDIRECT_COUNT, &follows);
+    const bool sent = request_size > std::exchange(t.request_size, request_size);
+    const bool answered = follows > std::exchange(t.follows, follows);
+    return sent && !answered;
+}
+
 int Processor::prereq_callback(void *data, char *, char *, int, int) {
     auto *t = static_cast<ActiveTransfer *>(data);
+    t->sent_after = t->stopwatch.elapsed();
     if (!keeps_origin(*t)) return CURL_PREREQFUNC_ABORT;
     if (t->idempotent) return CURL_PREREQFUNC_OK;
+    const bool repeats = repeats_request(*t);
     // Holds the status of the previous response, or 0 before the first request.
     long status_code = 0;
     curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
     // curl sends a GET after a 302 or 303, and keeps it for every later hop.
     if (status_code == 302 || status_code == 303) t->sends_get = true;
-    if (status_code != 301 || t->sends_get) return CURL_PREREQFUNC_OK;
+    if (t->sends_get) return CURL_PREREQFUNC_OK;
+    if (repeats) {
+        t->refused_repeat = true;
+        return CURL_PREREQFUNC_ABORT;
+    }
+    if (status_code != 301) return CURL_PREREQFUNC_OK;
     t->moved_to = path(effective_url(t->handle));
     return CURL_PREREQFUNC_ABORT;
+}
+
+std::size_t Processor::header_callback(
+    char *line,
+    const std::size_t size,
+    const std::size_t nitems,
+    void *data
+) {
+    const auto bytes = size * nitems;
+    // Each response starts with a status line, a redirect or a 1xx included. curl
+    // accepts its prefix in any letter case.
+    if (absl::StartsWithIgnoreCase(std::string_view(line, bytes), "HTTP/")) {
+        auto *t = static_cast<ActiveTransfer *>(data);
+        t->answered_after = t->stopwatch.elapsed();
+    }
+    return bytes;
 }
 
 std::pair<Response, x::errors::Error>
@@ -167,6 +203,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
+    const auto end = t.start + elapsed;
     long request_size = 0;
     curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
     const char *scheme = nullptr;
@@ -187,13 +224,34 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             "the device moved the endpoint to " + t.moved_to +
                 " (301 Moved Permanently). Set the endpoint path to it."
         );
+    else if (t.refused_repeat)
+        err = parse_curl_error(CURLE_GOT_NOTHING, tls);
     else if (result_code != CURLE_OK)
         err = parse_curl_error(result_code, tls);
+    // A refusal stays a refusal when its response ends early.
+    if (result_code == CURLE_PARTIAL_FILE)
+        if (const auto refusal = http::errors::from_status(
+                static_cast<int>(status_code)
+            ))
+            err = x::errors::Error(
+                refusal,
+                "returned " + std::to_string(status_code) +
+                    ", and the connection closed mid-response"
+            );
     return {
         Response{
             .status_code = static_cast<int>(status_code),
             .body = std::move(t.response_body),
-            .time_range = {t.start, t.start + elapsed},
+            .time_range = {t.start, end},
+            // end is by the clock of curl, which starts just after ours.
+            .sample_time = std::min(
+                x::telem::Timestamp::midpoint(
+                    t.start + t.sent_after,
+                    // A request with no answer can still hold the time of a redirect.
+                    t.start + std::max(t.sent_after, t.answered_after)
+                ),
+                end
+            ),
             .sent = request_size > 0,
         },
         err,
@@ -232,6 +290,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     // The callback data is set after the transfer is in its final location (see
     // dispatch()) to avoid a dangling pointer from std::move.
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback);
+    curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, header_callback);
     curl_easy_setopt(handle, CURLOPT_RESOLVER_START_FUNCTION, resolver_callback);
     curl_easy_setopt(handle, CURLOPT_SOCKOPTFUNCTION, sockopt_callback);
     curl_easy_setopt(handle, CURLOPT_PREREQFUNCTION, prereq_callback);
@@ -309,6 +368,7 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     // Set the callback data after emplace so it points to the transfer at its final
     // address in the map.
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &it->second.response_body);
+    curl_easy_setopt(handle, CURLOPT_HEADERDATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_RESOLVER_START_DATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_SOCKOPTDATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_PREREQDATA, &it->second);

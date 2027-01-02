@@ -1,0 +1,88 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/color"
+
+@go output "core/pkg/service/enums"
+@pb
+
+Variant enum {
+    success = "success"
+    error   = "error"
+
+    @doc value "is the kind of a status."
+}
+
+Rate enum {
+    none        = 0
+    baud_230400 = 230400
+    huge        = 2147483648
+}
+
+Size enum {
+    one  = 1
+    four = 4
+}
+
+EdgeKind enum {
+    unspecified = 0
+    continuous  = 1
+}
+
+Parity enum {
+    none = "none"
+    even = "even"
+}
+
+Port enum {
+    dio0 = "DIO0"
+
+    @unknown drop
+}
+
+Alias = Parity
+
+XAxis enum {
+    x1 = "x1"
+    x2 = "x2"
+}
+
+YAxis enum {
+    y1 = "y1"
+    y2 = "y2"
+}
+
+Axis enum extends XAxis, YAxis {
+    z = "z"
+}
+
+Hidden enum {
+    a = "a"
+
+    @pb omit
+}
+
+Request struct {
+    variant Variant?
+
+    @go output "core/pkg/api/enums"
+}
+
+Holder struct {
+    variant Variant
+    rate    Rate
+    size    Size
+    kind    EdgeKind
+    parity  Parity
+    axis    Axis
+    ports   Port[]
+    color   color.Color
+    modes   map<Parity, uint32>
+    aliased map<Alias, uint32>
+}

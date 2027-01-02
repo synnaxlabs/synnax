@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import {
 } from "@/view/actions.gen";
 import {
   channelGroupingZ,
+  channelSortZ,
   rangeLayoutZ,
   rangeSortZ,
   statusSortZ,
@@ -51,6 +52,7 @@ const DOCUMENTS: Record<Type, z.ZodObject> = {
   channel: z.object({
     ...BASE,
     where: zod.nullToUndefined(channel.whereZ),
+    sort: channelSortZ,
     grouping: channelGroupingZ,
   }),
 };
@@ -66,7 +68,7 @@ const handlers: Handlers = {
 /**
  * Applies actions to a view in order. Path actions edit only the view's name, icon,
  * color, and filter, the sort and layout of a range view, the sort of a status view,
- * and the layout of a channel view.
+ * and the sort and grouping of a channel view.
  * @throws {Error} if the view cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

@@ -32,12 +32,6 @@ describe("TimeRange", () => {
     );
     expect(c.getByText("Started Jan 1, 1970 10:00:00")).toBeTruthy();
   });
-  it("should show Today for current date", () => {
-    const now = TimeStamp.now();
-    const range = new TimeRange(now, now.add(TimeSpan.hours(4)));
-    const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
-    expect(c.container.textContent).toContain("Today");
-  });
   describe("at local noon", () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -45,6 +39,12 @@ describe("TimeRange", () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+    });
+    it("should show Today for current date", () => {
+      const now = TimeStamp.now();
+      const range = new TimeRange(now, now.add(TimeSpan.hours(4)));
+      const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
+      expect(c.container.textContent).toContain("Today");
     });
     it("should lowercase today after Started", () => {
       const earlier = TimeStamp.now().sub(TimeSpan.minutes(5));
@@ -66,6 +66,18 @@ describe("TimeRange", () => {
         vi.advanceTimersByTime(TimeSpan.seconds(30).milliseconds);
       });
       expect(c.container.textContent).toMatch(/^Started today /);
+    });
+    it("should drop Today after the computer sleeps past midnight", () => {
+      const start = TimeStamp.now();
+      const range = new TimeRange(start, start.add(TimeSpan.HOUR));
+      const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
+      expect(c.container.textContent).toMatch(/^Today /);
+      // A sleep moves the clock and leaves the timers where they were.
+      vi.setSystemTime(new Date(2026, 0, 16, 9));
+      act(() => {
+        vi.advanceTimersByTime(TimeSpan.MINUTE.milliseconds);
+      });
+      expect(c.container.textContent).toMatch(/^Jan 15 /);
     });
   });
   describe("in July 2026", () => {

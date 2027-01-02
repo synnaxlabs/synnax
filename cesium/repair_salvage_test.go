@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -360,7 +360,7 @@ var _ = Describe("Repair of a bad part", func() {
 	It("Should lose a record whose channel record is lost when two channel "+
 		"directories hold its file", func(ctx SpecContext) {
 		last, other := keys[len(keys)-1], keys[len(keys)-2]
-		names := segmentNames(fs, last)
+		names := MustSucceed(segmentNames(fs, last))
 		Expect(names).ToNot(BeEmpty())
 		name := names[len(names)-1]
 		data := MustSucceed(xfs.ReadFile(fs, channelKeyToPath(last)+"/"+name))

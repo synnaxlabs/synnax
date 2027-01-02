@@ -745,6 +745,27 @@ describe("Provider", () => {
       const view = ahead(now);
       await expectRedrawAt(now, view, view.start);
     });
+
+    // A computer that sleeps past the start stops the timer, so the strip reads the
+    // clock each minute.
+    it("should redraw within a minute when the next change is hours ahead", async () => {
+      const now = createAnchor();
+      await create([
+        {
+          name: `planned-${id.create()}`,
+          timeRange: new TimeRange(
+            now.add(TimeSpan.hours(8)),
+            now.add(TimeSpan.hours(9)),
+          ),
+          color: { type: "fixed", value: "#7C3AED" },
+        },
+      ]);
+      const view = new TimeRange(
+        now.add(TimeSpan.hours(7)),
+        now.add(TimeSpan.hours(10)),
+      );
+      await expectRedrawAt(now, view, now.add(TimeSpan.MINUTE));
+    });
   });
 
   it("should show the length of an ended range at the end of its bar", async () => {

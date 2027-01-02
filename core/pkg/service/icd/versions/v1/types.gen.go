@@ -36,6 +36,8 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is a unique identifier for an ICD.
 type Key = v0.Key
 
@@ -2796,7 +2798,7 @@ type ICD struct {
 	// Handle names the ICD in files, links, and scripts. It is unique in its project.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the ICD.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
 	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
@@ -2816,6 +2818,9 @@ func (ic ICD) Validate() error {
 	v.MaxLength("handle", ic.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(ic.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", ic.Name)
+	if ic.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(ic.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if ic.Framing != nil {
 		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
 	}
@@ -2840,6 +2845,10 @@ type ReadBinding struct {
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 	// Raw says where the task saves the readings, if it does.
 	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
+	// Name is the path of the channel that a deploy creates for the field, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
+	Name string `json:"name" msgpack:"name"`
 }
 
 // ReadMessage reads one message of an ICD.
@@ -3170,6 +3179,10 @@ type ChannelWriteBinding struct {
 	// field. Absent takes float64 for a scaled field and the default of the field's
 	// kind for any other. The Core ignores it once the channel exists.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Name is the path of the command channel that a deploy creates for the field, such
+	// as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends
+	// in a dot, gives the channel its default name.
+	Name string `json:"name" msgpack:"name"`
 }
 
 func (ChannelWriteBinding) isWriteBindingVariant() {}

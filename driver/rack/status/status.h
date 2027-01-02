@@ -207,6 +207,8 @@ public:
 
     void run() override {
         bool resend_pending = false;
+        size_t failures = 0;
+        x::breaker::SparseLog sparse_log;
         auto last_beat = x::telem::Timestamp::now();
         // The first heartbeat waits for nothing. The task manager opens its command
         // stream before it builds any task, so the Driver already takes commands.
@@ -233,11 +235,14 @@ public:
             if (const auto err = this->hold.client->statuses.set(status); err) {
                 // The Driver stops, and the stop of this task comes next.
                 if (err.matches(x::errors::CANCELLED)) continue;
-                LOG(ERROR) << "[rack_status] error updating status: " << err;
+                if (sparse_log.should_log(++failures, err.type()))
+                    LOG(ERROR) << "[rack_status] error updating status, failure "
+                               << failures << " in a row: " << err;
                 // Task status writes also fail while the Core is out of reach.
                 resend_pending = true;
                 continue;
             }
+            failures = 0;
             if (this->hold.gate->closed()) {
                 resend_pending = true;
                 continue;
