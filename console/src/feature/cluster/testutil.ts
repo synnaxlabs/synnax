@@ -34,5 +34,6 @@ export const createMember = (name: string, member: Partial<Member> = {}): Member
   message: "Connected",
   failed: [],
   load: createLoad(),
+  kept: [],
   ...member,
 });

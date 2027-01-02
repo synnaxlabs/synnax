@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -92,11 +91,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	}, nil
 }
 
-// objectID names every backup that this Core makes or keeps as an access control
-// object.
-var objectID = resource.ID{
-	Type: resource.TypeBuiltin, Key: core.BackupResourceKey,
-}
+// objectID names the backups of linked Cores as an access control object.
+var objectID = resource.ID{Type: resource.TypeBuiltin, Key: backup.ResourceKey}
 
 func (s *Service) enforce(ctx context.Context, action access.Action) error {
 	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {

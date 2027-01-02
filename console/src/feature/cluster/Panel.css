@@ -56,6 +56,11 @@
     }
 }
 
+.console-cluster-panel__value {
+    min-width: 0;
+}
+
+.console-cluster-panel__backups,
 .console-cluster-panel__links {
     border-top: var(--pluto-border);
 }

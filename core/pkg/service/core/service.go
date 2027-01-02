@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,7 +28,7 @@ import (
 )
 
 // BackupResourceKey is the key of the built-in resource that access control checks for
-// each backup that this Core makes or keeps.
+// the backups of this Core.
 const BackupResourceKey = "backup"
 
 // ServiceConfig is the configuration for opening a [Service].
