@@ -2348,6 +2348,8 @@ var _ = Describe("Service", func() {
 				"config.channels.1.name", "a folder in '.' has no name"),
 			Entry("a folder of tabs", "engine.\t.level",
 				"config.channels.1.name", "visible character"),
+			Entry("a folder with a space at its end", "engine .level",
+				"config.channels.1.name", "must not start or end with a space"),
 			Entry("the path of a new channel", "engine.level.top",
 				"config.channels.0.name", "a group named level already exists"),
 		)

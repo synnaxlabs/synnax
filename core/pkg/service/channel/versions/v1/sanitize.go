@@ -16,19 +16,20 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// needsRename reports whether the upgrade renames s, because a path cannot hold it: an
-// empty name, a name with a '.', or a name with invalid UTF-8. Other stored names stay
-// as they are.
+// needsRename reports whether the upgrade renames s, the name of a channel or a folder:
+// an empty name, a name with a '.' or invalid UTF-8, or a name that starts or ends with
+// whitespace. Other stored names stay as they are.
 func needsRename(s string) bool {
-	return s == "" || strings.ContainsRune(s, '.') || !utf8.ValidString(s)
+	return s == "" || strings.ContainsRune(s, '.') || !utf8.ValidString(s) ||
+		hasOuterSpace(s)
 }
 
 // normalizeName returns s in Unicode Normalization Form C.
 func normalizeName(s string) string { return norm.NFC.String(s) }
 
 // sanitizeName returns s rewritten so that needsRename reports false for it: each
-// invalid byte becomes U+FFFD and each '.' becomes '_', in NFC. It returns "" when s is
-// empty.
+// invalid byte becomes U+FFFD and each '.' becomes '_', in NFC, with no whitespace at
+// its ends. It returns "" when nothing is left.
 func sanitizeName(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -39,16 +40,11 @@ func sanitizeName(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return normalizeName(b.String())
+	return strings.TrimSpace(normalizeName(b.String()))
 }
 
-// hasOuterSpace reports whether s starts or ends with whitespace, which the name of a
-// channel cannot.
+// hasOuterSpace reports whether s starts or ends with whitespace.
 func hasOuterSpace(s string) bool { return strings.TrimSpace(s) != s }
-
-// sanitizeChannelName returns s as sanitizeName does, with no whitespace at its ends.
-// It returns "" when nothing is left.
-func sanitizeChannelName(s string) string { return strings.TrimSpace(sanitizeName(s)) }
 
 // inNFC reports whether s is in Unicode Normalization Form C.
 func inNFC(s string) bool { return norm.NFC.IsNormalString(s) }

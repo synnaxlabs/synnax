@@ -554,6 +554,27 @@ var _ = Describe("Name upgrade", func() {
 			))
 		})
 
+	It("Should trim the name of a channel folder and report the rename", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		rigs, spaced := folder("Rigs"), folder("Rigs ")
+		storeV062(
+			ctx, n, []string{"pt"}, func([]channelv1.Channel) {}, rigs, spaced,
+		)
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs"))
+		Expect(folderName(ctx, n, spaced.Key)).To(Equal("Rigs_2"))
+		statuses := renameStatuses(ctx, n)
+		Expect(statuses).To(HaveLen(1))
+		Expect(statuses["Rigs_2"].Message).To(Equal("Renamed folder"))
+		Expect(statuses["Rigs_2"].Description).To(Equal(
+			`The upgrade renamed folder "Rigs " to "Rigs_2", because a name cannot ` +
+				"start or end with whitespace. Update each reference to the old name " +
+				"outside Synnax.",
+		))
+	})
+
 	It("Should trim the name of a channel and write its new name into text", func(
 		ctx SpecContext,
 	) {

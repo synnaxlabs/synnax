@@ -212,7 +212,7 @@ A channel of any data type can store its samples or be virtual.
 - A name cannot hold a `.`, which separates the folders of a channel path.
 - A name cannot hold an invisible character, such as a tab, a line break, or a
   zero-width space.
-- A channel name cannot start or end with a space.
+- A name cannot start or end with a space.
 - Each name is unique in its folder. Two channels in different folders can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
@@ -284,7 +284,8 @@ such as `next`. For example, `'PT-01'`.
 
 <Problem.Item message={"'<name>' must not start or end with a space"}>
   <Problem.Cause>
-    You created or renamed a channel with a name that starts or ends with a space.
+    You created or renamed a channel or a folder with a name that starts or ends with a
+    space.
   </Problem.Cause>
   <Problem.Fix>Remove the space at the start or the end of the name.</Problem.Fix>
 </Problem.Item>

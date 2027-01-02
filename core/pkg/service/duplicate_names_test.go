@@ -54,7 +54,7 @@ import (
 
 var _ = Describe("Duplicate names of an older release", func() {
 	const (
-		migration = "v63_number_duplicate_names"
+		migration = "v63_number_trimmed_names"
 		message   = "Renamed records with taken names"
 	)
 	var (

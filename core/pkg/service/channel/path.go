@@ -376,7 +376,7 @@ func (s *Service) PlaceAt(
 		if name == "" {
 			return Place{}, validate.Errorf("a folder in '%s' has no name", path)
 		}
-		if err := checkSegment(name); err != nil {
+		if err := checkName(name); err != nil {
 			return Place{}, err
 		}
 		p.Missing = append(p.Missing, name)

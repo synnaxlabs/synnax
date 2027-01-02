@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, group, type query } from "@synnaxlabs/client";
+import { color, group, type query, resource } from "@synnaxlabs/client";
 import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -228,7 +228,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
 
 export const createPaletteFormSchema = z.object({
   key: group.keyZ.optional(),
-  name: z.string().trim().min(1, "Name is required"),
+  name: resource.nameZ,
 });
 
 export const createPaletteFormPath =
@@ -244,7 +244,7 @@ export const useCreatePaletteForm = Flux.createForm<
   schema: createPaletteFormSchema,
   update: async ({ client, value, set }) => {
     const { key } = await client.groups.create({
-      name: value().name.trim(),
+      name: value().name,
       scope: color.TYPE_RESOURCE_ID.type,
     });
     set(createPaletteFormPath.key, key);
