@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@ export interface ListProps<C extends Channel>
       | "addLabel"
       | "tareable"
       | "foreignNames"
+      | "rowErrors"
       | keyof Haul.UseDropTargetReturn
     >,
     Required<Pick<ChannelListProps<C>, "createChannel">> {
@@ -60,12 +61,23 @@ export interface ListProps<C extends Channel>
   map?: Component.RenderProp<PortsProps<C>>;
 }
 
+/** The fields that every `ListChannelItem` shows. */
+const CHANNEL_FIELDS = {
+  name: "name",
+  channel: "channel",
+  cmdChannelName: "command name",
+  cmdChannel: "command channel",
+  stateChannelName: "state name",
+  stateChannel: "state channel",
+};
+
 export const List = <C extends Channel>({
   columns,
   channelColumns = LIST_CHANNEL_COLUMNS,
   ports,
   map,
   header,
+  rowErrors,
   ...rest
 }: ListProps<C>) => {
   const [selected, setSelected] = useState<string[]>([]);
@@ -73,6 +85,14 @@ export const List = <C extends Channel>({
   const list = (
     <ChannelList<C>
       {...rest}
+      rowErrors={
+        rowErrors == null
+          ? undefined
+          : {
+              ...rowErrors,
+              fields: { ...rowErrors.fields, ...CHANNEL_FIELDS },
+            }
+      }
       header={
         map != null ? (
           <>

@@ -19,6 +19,7 @@ import { NI } from "@/feature/ni";
 import { createNIDevice, renderNITaskForm } from "@/feature/ni/task/testutil";
 import { Task } from "@/platform/task";
 import {
+  clickDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
@@ -232,6 +233,22 @@ describe("DigitalWrite channel names", () => {
     const item = await findChannelListItem(`${identifier}_do_0_2_cmd`);
     expect(within(item).getByText(`${identifier}_do_0_2_state`)).toBeTruthy();
     expect(within(item).getAllByRole("img", { name: "New channel" })).toHaveLength(2);
+  });
+
+  it("should name the channel whose command name another channel has", async () => {
+    const dev = await createNIDevice(client);
+    const { container } = await renderDigitalWrite(
+      createConfig(
+        [2, 3].map((line) => createChannel(0, line, { cmdChannelName: "twin_cmd" })),
+        dev.key,
+      ),
+    );
+    await clickDeploy(container);
+    const text = await screen.findByText(
+      "port0/line2 command name: Name twin_cmd is used for multiple channels",
+    );
+    const described = document.querySelector(`[aria-describedby="${text.id}"]`);
+    expect(described?.textContent).toBe("twin_cmd");
   });
 
   it("should let a disabled channel be renamed", async () => {

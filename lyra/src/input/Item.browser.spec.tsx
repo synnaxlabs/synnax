@@ -69,6 +69,7 @@ interface ItemOptions {
   helpText?: string;
   showLabel?: boolean;
   showHelpText?: boolean;
+  messageID?: string;
   control?: ReactElement;
 }
 
@@ -77,12 +78,14 @@ const item = ({
   helpText,
   showLabel = false,
   showHelpText = false,
+  messageID,
   control = input(),
 }: ItemOptions = {}): ReactElement => (
   <Input.Item
     label="Line"
     showLabel={showLabel}
     showHelpText={showHelpText}
+    messageID={messageID}
     status={status}
     helpText={helpText}
   >
@@ -291,6 +294,22 @@ describe("Input.Item", () => {
         }),
       );
       expect(textbox().getAttribute("aria-invalid")).toBeNull();
+    });
+  });
+
+  describe("with its message in a text outside it", () => {
+    const failed = { status: "error", helpText: "Bad", messageID: "line" } as const;
+
+    it("should mark the input and describe it by the text, with no tooltip", () => {
+      render(item(failed));
+      expect(frame().className).toContain("lyra--status-error");
+      expect(textbox().getAttribute("aria-invalid")).toBe("true");
+      expect(textbox().getAttribute("aria-describedby")).toBe("line");
+      expect(hoverTip()).toBeNull();
+    });
+
+    it("should keep focus as an error comes and goes", () => {
+      expectFocusKept({ messageID: "line" });
     });
   });
 

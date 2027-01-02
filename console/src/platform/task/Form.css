@@ -77,6 +77,11 @@
             margin: 1rem 2rem;
         }
 
+        .console-channel-list__errors:not(:empty) {
+            flex-shrink: 0;
+            padding: 0.5rem 1rem;
+        }
+
         .console-details__form {
             padding: var(--console-details-padding);
             padding-right: calc(
