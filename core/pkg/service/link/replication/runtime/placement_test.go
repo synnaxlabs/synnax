@@ -145,7 +145,7 @@ var _ = Describe("Placement", func() {
 		}
 		// targetIs matches the preview of the project engine with the one channel p_01.
 		targetIs := func(
-			to replication.ProjectTargetVariant,
+			to any,
 			taken types.GomegaMatcher,
 		) types.GomegaMatcher {
 			return ConsistOf(SatisfyAll(
@@ -193,6 +193,36 @@ var _ = Describe("Placement", func() {
 					)),
 				),
 			))
+		})
+
+		It("Should count no copy that is there already as taken", func(
+			ctx SpecContext,
+		) {
+			here.apply(ctx, wholeCore(line))
+			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			Expect(preview(ctx)).To(targetIs(
+				BeAssignableToTypeOf(replication.ExistingProjectTarget{}), free,
+			))
+		})
+
+		It("Should name a new pick, and leave the copies where they are", func(
+			ctx SpecContext,
+		) {
+			here.apply(ctx, wholeCore(line))
+			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			hall := newProject(ctx, other, "Hall")
+			pick := replication.ProjectPair{Project: &engine, There: hall}
+			Expect(preview(ctx, pick)).To(targetIs(
+				Equal(replication.ExistingProjectTarget{Key: hall, Name: "Hall"}), free,
+			))
+			cfg := wholeCore(line)
+			cfg.Projects = []replication.ProjectPair{pick}
+			here.apply(ctx, cfg)
+			added := here.channels(ctx, &tanks, "p_02")
+			here.store(ctx, added, 4)
+			here.arrive(ctx, other, added, 4)
+			Expect(pathOf(ctx, added[0])).To(Equal("Hall.Tanks.p_02"))
+			Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Tanks.p_01"))
 		})
 
 		It("Should use picks that are not saved", func(ctx SpecContext) {

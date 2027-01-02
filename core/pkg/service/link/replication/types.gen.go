@@ -62,7 +62,8 @@ type ReducedSamples = versions.ReducedSamples
 type Rule = versions.Rule
 
 // ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
+// project on this Core. New copies go there. A copy that is there already stays where
+// it is.
 type ProjectPair = versions.ProjectPair
 
 // Destination is what holds for all copies on the Core at the other end of a link. It
@@ -619,7 +620,7 @@ type ProjectPreview struct {
 	Name string `json:"name" msgpack:"name"`
 	// Channels is how many channels of the project the rule copies.
 	Channels uint32 `json:"channels" msgpack:"channels"`
-	// To is where the copies go.
+	// To is where new copies go. A copy that is there already stays where it is.
 	To ProjectTarget `json:"to" msgpack:"to"`
 	// Taken is how many of the channels cannot have their path there.
 	Taken uint32 `json:"taken" msgpack:"taken"`

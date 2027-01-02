@@ -46,7 +46,8 @@ type ReducedSamples = v0.ReducedSamples
 type Rule = v0.Rule
 
 // ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
+// project on this Core. New copies go there. A copy that is there already stays where
+// it is.
 type ProjectPair = v0.ProjectPair
 
 // Destination is what holds for all copies on the Core at the other end of a link. It

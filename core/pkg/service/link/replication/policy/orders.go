@@ -28,10 +28,10 @@ func sourceOf(p Policy, core uuid.UUID) (Source, bool) {
 	return s, ok
 }
 
-// Orders returns what the policies, as seen by snap, ask of the Core with the cluster
+// orders returns what the policies, as seen by snap, ask of the Core with the cluster
 // key core. It holds an order for each policy, also for one that copies nothing from
 // that Core, and for each deleted one.
-func (s *Service) Orders(
+func (s *Service) orders(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	core uuid.UUID,

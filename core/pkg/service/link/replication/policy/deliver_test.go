@@ -149,6 +149,38 @@ var _ = Describe("Run", func() {
 		)))
 	})
 
+	It("Should bring a Core only its own part of the policies", func(
+		ctx SpecContext,
+	) {
+		l := plant.Pair(ctx, bench)
+		rig, tank := createFolder(ctx, "Vibration rig"), createFolder(ctx, "Tank farm")
+		motor := group.Group{Name: "Motor", Scope: resource.TypeChannel, Parent: &rig}
+		Expect(bench.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return bench.Group.NewWriter(tx).Create(ctx, &motor)
+		})).To(Succeed())
+		every := policy.Policy{Every: true, Samples: averages()}
+		every.Cores = of(bench.ClusterKey, rig).Cores
+		every.Cores[0].Except = []resource.ID{motor.ResourceID()}
+		every = save(ctx, plant, every)
+		save(ctx, plant, of(uuid.New(), rig))
+		last := save(ctx, plant, of(bench.ClusterKey, tank))
+		eventually(copied(ctx, bench, l.There)).
+			Should(Equal(copies{every.Key: {rig}, last.Key: {tank}}))
+		var rules []replication.Rule
+		Expect(bench.Replication.NewRetrieve().Entries(&rules).Exec(ctx, bench.DB)).
+			To(Succeed())
+		Expect(rules).To(ConsistOf(
+			HaveField("Policy", last.Key),
+			SatisfyAll(
+				HaveField("Policy", every.Key),
+				HaveField("Everything", BeFalse()),
+				HaveField("Except", Equal(every.Cores[0].Except)),
+				HaveField("Samples", averages()),
+			),
+		))
+		eventually(shown(ctx, plant, l.Here)).Should(follows)
+	})
+
 	It("Should bring each change and delete of a policy", func(ctx SpecContext) {
 		l := plant.Pair(ctx, bench)
 		rig, tank := createFolder(ctx, "Vibration rig"), createFolder(ctx, "Tank farm")
@@ -334,7 +366,7 @@ var _ = Describe("Run", func() {
 			Should(Equal(copies{p.Key: everything}))
 		eventually(shown(ctx, plant, l.Here)).Should(follows)
 		lookAgain(ctx, plant, other.Here)
-		Consistently(ctx, shown(ctx, plant, other.Here), "1s").Should(BeEmpty())
+		Consistently(ctx, shown(ctx, plant, other.Here), time.Second).Should(BeEmpty())
 		Expect(copied(ctx, bench, other.There)()).To(BeEmpty())
 		Expect(plant.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return plant.Link.NewWriter(tx).Delete(ctx, l.Here)

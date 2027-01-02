@@ -28,7 +28,7 @@ PolicyKey: TypeAlias = UUID
 
 class ProjectPair(BaseModel):
     """Is the project on another Core that gets the copies of the channels of a project
-    on this Core.
+    on this Core. New copies go there. A copy that is there already stays where it is.
 
     Attributes:
         project: Is the project on this Core. Absent for the Global tier.
@@ -379,7 +379,7 @@ class ProjectPreview(BaseModel):
         project: Is the project on this Core. Absent for the Global tier.
         name: Is the name of the project on this Core.
         channels: Is how many channels of the project the rule copies.
-        to: Is where the copies go.
+        to: Is where new copies go. A copy that is there already stays where it is.
         taken: Is how many of the channels cannot have their path there.
         first: Is the first path that is taken. Absent when each one is free.
     """

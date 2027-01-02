@@ -12,16 +12,13 @@ package policy_test
 import (
 	"context"
 	"math"
-	"slices"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
@@ -90,23 +87,6 @@ var _ = Describe("Writer", func() {
 		Expect(writer.CreateMany(ctx, &policies)).To(Succeed())
 		return policies[0]
 	}
-	// orders returns what policies ask of core. The store can also hold policies that
-	// other specs deleted.
-	orders := func(
-		ctx context.Context,
-		core uuid.UUID,
-		policies ...policy.Policy,
-	) []replication.Order {
-		GinkgoHelper()
-		return lo.Filter(
-			MustSucceed(svc.Orders(ctx, tx, core)),
-			func(o replication.Order, _ int) bool {
-				return slices.ContainsFunc(policies, func(p policy.Policy) bool {
-					return p.Key == o.Policy
-				})
-			},
-		)
-	}
 	refuse := func(ctx context.Context, p policy.Policy, reason string) {
 		GinkgoHelper()
 		Expect(writer.CreateMany(ctx, &[]policy.Policy{p})).To(beInvalid(reason))
@@ -141,9 +121,7 @@ var _ = Describe("Writer", func() {
 			Expect(writer.Delete(ctx, p.Key)).To(Succeed())
 			again := create(ctx, p)
 			Expect(again.Saved).To(BeNumerically(">", p.Saved))
-			Expect(orders(ctx, plant, p)).To(HaveExactElements(SatisfyAll(
-				HaveField("Policy", p.Key), HaveField("Rule", Not(BeNil())),
-			)))
+			Expect(retrieve(ctx, p.Key)).To(Equal(again))
 		})
 
 		It("Should return a validation error for a key that is in use", func(
@@ -175,6 +153,9 @@ var _ = Describe("Writer", func() {
 		Entry("that names this Core", func(p *policy.Policy) {
 			p.Cores[0].Core = core.ClusterKey
 		}, "cores.0.core: must be another Core"),
+		Entry("that names no key of a Core", func(p *policy.Policy) {
+			p.Cores[0].Core = uuid.Nil()
+		}, "cores.0.core: must be non-zero"),
 		Entry("that names a Core twice", func(p *policy.Policy) {
 			p.Cores = []policy.Source{p.Cores[0], p.Cores[0]}
 		}, "cores.1.core: must not be in the list twice"),
@@ -226,15 +207,18 @@ var _ = Describe("Writer", func() {
 		Expect(first).To(Equal(telem.NewTimeStamp(clock.Now())))
 		saved := func() telem.TimeStamp {
 			GinkgoHelper()
-			orders := MustSucceed(s.Orders(ctx, ownTx, plant))
-			Expect(orders).To(HaveLen(1))
-			return orders[0].Saved
+			var p policy.Policy
+			Expect(s.NewRetrieve().
+				Where(policy.MatchKeys(key)).
+				Entry(&p).
+				Exec(ctx, ownTx)).To(Succeed())
+			return p.Saved
 		}
 		clock.Advance(-time.Hour)
 		Expect(w.Apply(ctx, key, set("samples", averages()))).To(Succeed())
 		Expect(saved()).To(Equal(first + 1))
+		// The delete takes the time between the two saves.
 		Expect(w.Delete(ctx, key)).To(Succeed())
-		Expect(saved()).To(Equal(first + 2))
 		Expect(w.CreateMany(ctx, &policies)).To(Succeed())
 		Expect(saved()).To(Equal(first + 3))
 	})
@@ -352,52 +336,6 @@ var _ = Describe("Writer", func() {
 			var left []policy.Policy
 			Expect(svc.NewRetrieve().Entries(&left).Exec(ctx, tx)).To(Succeed())
 			Expect(left).To(Equal([]policy.Policy{kept}))
-		})
-	})
-
-	Describe("Orders", func() {
-		It("Should ask each Core for its part, and name each other policy", func(
-			ctx SpecContext,
-		) {
-			p := of(plant, rig, tank)
-			p.Cores[0].Except = []resource.ID{channel.ResourceID(1)}
-			p = create(ctx, p)
-			gone := create(ctx, of(bench))
-			Expect(writer.Delete(ctx, gone.Key)).To(Succeed())
-			Expect(orders(ctx, plant, p, gone)).To(HaveExactElements(
-				Equal(replication.Order{
-					Policy: p.Key, Saved: p.Saved, Rule: &replication.OrderRule{
-						Targets: p.Cores[0].Targets,
-						Except:  p.Cores[0].Except,
-						Samples: p.Samples,
-					},
-				}),
-				SatisfyAll(
-					HaveField("Policy", gone.Key),
-					HaveField("Saved", BeNumerically(">", gone.Saved)),
-					HaveField("Rule", BeNil()),
-				),
-			))
-			Expect(orders(ctx, bench, p, gone)).
-				To(HaveEach(HaveField("Rule", BeNil())))
-		})
-
-		It("Should ask a Core for what every Core gives, or for its own part", func(
-			ctx SpecContext,
-		) {
-			p := policy.Policy{Every: true, Samples: averages()}
-			p.Cores = []policy.Source{{Core: plant, Targets: []resource.ID{rig}}}
-			p = create(ctx, p)
-			Expect(orders(ctx, plant, p)).To(HaveExactElements(
-				HaveField("Rule", Equal(&replication.OrderRule{
-					Targets: []resource.ID{rig}, Samples: averages(),
-				})),
-			))
-			Expect(orders(ctx, bench, p)).To(HaveExactElements(
-				HaveField("Rule", Equal(&replication.OrderRule{
-					Everything: true, Samples: averages(),
-				})),
-			))
 		})
 	})
 })

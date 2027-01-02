@@ -32,13 +32,14 @@ const createSender = (
   paths: string[],
   ...answers: replication.ProjectPreview[]
 ): replication.PathSender => {
-  const client = new replication.Client({
-    unary: { send: vi.fn() },
-  } as unknown as replication.ClientConfig);
-  vi.spyOn(client, "previewPaths").mockImplementation(async (_, projects) =>
-    projects.map((project) => ({ project: project ?? undefined, paths })),
+  const previewPaths = vi.fn(
+    async (
+      _: replication.PreviewInput,
+      projects: (string | null)[],
+    ): Promise<replication.ProjectPaths[]> =>
+      projects.map((project) => ({ project: project ?? undefined, paths })),
   );
-  return { client: { replication: client }, rule: RULE, answers };
+  return { client: { replication: { previewPaths } }, rule: RULE, answers };
 };
 
 describe("sharedPaths", () => {

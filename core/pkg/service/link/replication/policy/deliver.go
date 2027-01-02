@@ -298,7 +298,7 @@ func (c *courier) deliver(ctx context.Context) error {
 	}
 	var orders []replication.Order
 	if readErr = c.svc.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		orders, readErr = c.svc.Orders(ctx, snap, there)
+		orders, readErr = c.svc.orders(ctx, snap, there)
 		return readErr
 	}); readErr != nil {
 		return c.fail(ctx, readErr)

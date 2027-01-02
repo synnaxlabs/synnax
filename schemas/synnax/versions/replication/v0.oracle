@@ -110,7 +110,8 @@ ProjectPair struct {
 
     @doc value  """
         is the project on another Core that gets the copies of the channels of a project
-        on this Core.
+        on this Core. New copies go there. A copy that is there already stays where it
+        is.
     """
     @go marshal
 }

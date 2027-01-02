@@ -29,7 +29,8 @@ type ProjectPairZSchema = typeof projectPairZSchema;
 export interface ProjectPairZ extends ProjectPairZSchema {}
 /**
  * ProjectPair is the project on another Core that gets the copies of the channels of a
- * project on this Core.
+ * project on this Core. New copies go there. A copy that is there already stays where
+ * it is.
  */
 export const projectPairZ: ProjectPairZ = projectPairZSchema;
 export interface ProjectPair extends z.infer<typeof projectPairZ> {}
@@ -517,7 +518,7 @@ const projectPreviewZSchema = z.object({
   name: z.string(),
   /** channels is how many channels of the project the rule copies. */
   channels: z.uint32(),
-  /** to is where the copies go. */
+  /** to is where new copies go. A copy that is there already stays where it is. */
   to: projectTargetZ,
   /** taken is how many of the channels cannot have their path there. */
   taken: z.uint32(),

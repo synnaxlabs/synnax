@@ -171,7 +171,7 @@ class TestReplication:
         with pytest.raises(sy.LinkDown):
             client.replication.read_back(to.key, sy.TimeRange(1, 2))
         with pytest.raises(sy.LinkDown):
-            client.replication.read_back(to.key)
+            client.replication.read_back(to.key, incomplete=True)
 
     def test_stop_read_back(self, client: sy.Synnax, to: link.Link) -> None:
         """Should do nothing when no samples come back."""

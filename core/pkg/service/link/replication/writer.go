@@ -113,10 +113,10 @@ func CheckParts(targets, except []resource.ID) error {
 	check := func(field string, ids []resource.ID) error {
 		for i, id := range ids {
 			var err error
-			switch id.Type {
-			case resource.TypeChannel:
+			switch {
+			case id.Type == resource.TypeChannel:
 				_, err = channel.ParseKey(id.Key)
-			case resource.TypeGroup, resource.TypeProject:
+			case id.Type == resource.TypeGroup, id.Type == resource.TypeProject:
 				_, err = resource.ParseUUIDKey(id)
 			default:
 				err = errors.Wrap(

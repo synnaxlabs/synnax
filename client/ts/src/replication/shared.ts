@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Client, type PreviewInput } from "@/replication/client";
-import { type ProjectPreview, type ProjectTarget } from "@/replication/types.gen";
+import type { Client, PreviewInput } from "@/replication/client";
+import type { ProjectPreview, ProjectTarget } from "@/replication/types.gen";
 
 /** What one Core would send. */
 export interface PathSender {
   /** A client of the Core that sends, as `client.links.open` returns it. */
-  client: { replication: Client };
+  client: { replication: Pick<Client, "previewPaths"> };
   /** The rule that the Core would get. */
   rule: PreviewInput;
   /** What {@link Client.previewProjects} answers on that Core for the rule. */
@@ -53,7 +53,8 @@ interface Shared {
 
 /**
  * Returns the paths that more than one Core would write to: one entry for each project
- * with such a path. Two Cores can share a project, but only one of them can have a path.
+ * with such a path. Two Cores can share a project, but only one of them can have a
+ * path.
  *
  * It asks a Core for its paths only when another one has copies for the same project.
  * It compares the new rules with each other. What is stored already shows in

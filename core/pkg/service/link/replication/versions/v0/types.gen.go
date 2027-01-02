@@ -247,7 +247,8 @@ func (r Rule) Validate() error {
 }
 
 // ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
+// project on this Core. New copies go there. A copy that is there already stays where
+// it is.
 type ProjectPair struct {
 	// Project is the project on this Core. Absent for the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`

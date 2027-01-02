@@ -58,10 +58,8 @@ describe("replication", () => {
 
   /** What a policy of the other Core asks for. */
   type Order = Partial<
-    Pick<replication.PreviewInput, "everything" | "targets" | "except">
-  > & {
-    samples?: replication.ReducedSamples;
-  };
+    Pick<replication.PreviewInput, "everything" | "targets" | "except" | "samples">
+  >;
 
   /** Makes a link that a new user opens, and sends orders as the Core of that user. */
   const createSender = async () => {
@@ -321,10 +319,10 @@ describe("replication", () => {
       const link = await createLink();
       await expect(client.replication.copyAgain(link)).rejects.toThrow(LinkDownError);
       await expect(
-        client.replication.readBack(
-          link,
-          new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
-        ),
+        client.replication.readBack(link, {
+          timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+          incomplete: true,
+        }),
       ).rejects.toThrow(LinkDownError);
       await expect(client.replication.readBack(link)).rejects.toThrow(LinkDownError);
     });
