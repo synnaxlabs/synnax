@@ -215,7 +215,12 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 	})
 
 	DescribeTable("Should owe what it deleted there until it is written",
-		func(ctx SpecContext, from detail, interrupt func(context.Context, link.Key)) {
+		func(
+			ctx SpecContext,
+			from, to detail,
+			newest int64,
+			interrupt func(context.Context, link.Key),
+		) {
 			target, setFree := testutil.ServeOnDisk(ctx, "Core C")
 			toC := here.linkTo(ctx, target, "Core C")
 			storeOld(ctx)
@@ -223,15 +228,18 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			becomes(ctx, target, from.values...)
 			here.settle(ctx, keys, 24)
 			held := MustSucceed(here.copyOf(ctx, target, keys[0])).Key()
+			Expect(target.Stored(ctx, held)).To(ContainElement(newest))
 			here.cut(toC)
-			here.apply(ctx, wholeCoreAs(toC, all.Samples))
+			here.apply(ctx, wholeCoreAs(toC, to.Samples))
 			setFree(0)
 			Expect(here.runtime.CopyAgain(ctx, toC)).To(Succeed())
 			here.restore(toC)
-			By("Waiting until a part is deleted there, which the disk cannot take")
+			By(
+				"Waiting until the newest part is deleted there, which the disk cannot take",
+			)
 			Eventually(func() []int64 { return target.Stored(ctx, held) }).
 				WithTimeout(20 * time.Second).
-				ShouldNot(ContainElement(from.values[len(from.values)-1]))
+				ShouldNot(ContainElement(newest))
 			Eventually(here.statusOf).WithArguments(ctx, toC).
 				WithTimeout(20 * time.Second).
 				Should(SatisfyAll(
@@ -241,18 +249,18 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 				))
 			interrupt(ctx, toC)
 			setFree(testutil.DiskSize)
-			becomes(ctx, target, all.values...)
+			becomes(ctx, target, to.values...)
 		},
-		Entry("while the disk there is full", averages,
+		Entry("samples, while the disk there is full", eachFourth, all, int64(31),
 			func(context.Context, link.Key) {}),
-		Entry("when the line is cut", averages,
+		Entry("samples, when the line is cut", eachFourth, all, int64(31),
 			func(_ context.Context, toC link.Key) {
 				here.cut(toC)
 				here.restore(toC)
 			}),
-		Entry("when this Core starts again", averages,
+		Entry("samples, when this Core starts again", eachFourth, all, int64(31),
 			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
-		Entry("when this Core starts again, from each fourth", eachFourth,
+		Entry("averages, when this Core starts again", all, averages, int64(24),
 			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
 	)
 
@@ -272,23 +280,102 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		becomes(ctx, other, 2, 5, 7, 9, 12)
 	})
 
+	It("Should keep there what left this Core between two other samples", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		copyAs(ctx, all, all.values...)
+		Expect(here.Framer.ExpireTimeRange(
+			ctx, keys, (4 * telem.SecondTS).Range(6*telem.SecondTS),
+		)).To(Succeed())
+		here.apply(ctx, wholeCoreAs(line, eachFourth.Samples))
+		again(ctx)
+		becomes(ctx, other, 1, 4, 5, 21)
+	})
+
+	// takeOver copies the samples here as from over one link, and then as to over a new
+	// link to the same Core.
+	takeOver := func(ctx context.Context, from, to detail) (second link.Key) {
+		GinkgoHelper()
+		storeOld(ctx)
+		copyAs(ctx, from, from.values...)
+		here.deleteLink(ctx, line)
+		second = here.linkTo(ctx, other, "Core B again")
+		here.apply(ctx, wholeCoreAs(second, to.Samples))
+		return second
+	}
+
 	DescribeTable("Should delete nothing there because the link is a new one",
-		func(ctx SpecContext, from, to detail) {
-			storeOld(ctx)
-			copyAs(ctx, from, from.values...)
-			here.deleteLink(ctx, line)
-			second := here.linkTo(ctx, other, "Core B again")
-			here.apply(ctx, wholeCoreAs(second, to.Samples))
+		func(ctx SpecContext, from, to detail, values []int64) {
+			second := takeOver(ctx, from, to)
 			here.store(ctx, keys, 41, 42, 43, 44)
 			here.store(ctx, keys, 51)
 			here.settle(ctx, keys, 44)
-			held := MustSucceed(here.copyOf(ctx, other, keys[0])).Key()
-			Expect(other.Stored(ctx, held)).To(ContainElements(from.values))
+			becomes(ctx, other, values...)
+			By("Asking for that")
+			Expect(here.runtime.CopyAgain(ctx, second)).To(Succeed())
+			becomes(ctx, other, to.values...)
 		},
-		Entry("from all to each fourth", all, eachFourth),
-		Entry("from all to averages", all, averages),
-		Entry("from all to extremes", all, extremes),
-		Entry("from averages to all", averages, all),
-		Entry("from averages to extremes", averages, extremes),
+		Entry("from all to each fourth", all, eachFourth, all.values),
+		Entry("from all to averages", all, averages, all.values),
+		Entry("from all to extremes", all, extremes, all.values),
+		Entry("from each fourth to all", eachFourth, all,
+			[]int64{1, 5, 6, 7, 8, 21, 22, 23, 24}),
+		Entry("from averages to all", averages, all,
+			[]int64{2, 6, 6, 7, 8, 22, 22, 23, 24}),
+		Entry("from averages to averages", averages, averages, averages.values),
+		Entry("from averages to extremes", averages, extremes, averages.values),
 	)
+
+	It("Should delete nothing there when this Core starts again after a new link", func(
+		ctx SpecContext,
+	) {
+		takeOver(ctx, all, averages)
+		here.reopen(ctx)
+		here.settle(ctx, keys, 24)
+		here.reopen(ctx)
+		here.store(ctx, keys, 41, 42, 43, 44)
+		here.store(ctx, keys, 51)
+		here.settle(ctx, keys, 44)
+		becomes(ctx, other, all.values...)
+	})
+
+	It("Should fill only the groups that a taken over copy lacks", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		copyAs(ctx, averages, averages.values...)
+		held := channel.Keys{MustSucceed(here.copyOf(ctx, other, keys[0])).Key()}
+		here.deleteLink(ctx, line)
+		Expect(other.Framer.DeleteTimeRange(
+			ctx, held, (5 * telem.SecondTS).Range(6*telem.SecondTS),
+		)).To(Succeed())
+		second := here.linkTo(ctx, other, "Core B again")
+		here.apply(ctx, wholeCoreAs(second, extremes.Samples))
+		becomes(ctx, other, 2, 5, 8, 22)
+	})
+
+	It("Should delete nothing that a rebuilt Core brought back", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		copyAs(ctx, averages, averages.values...)
+		By("Sending a live value, so that the cut ends a stream")
+		here.store(ctx, keys, 41, 42, 43, 44)
+		here.store(ctx, keys, 51)
+		here.settle(ctx, keys, 44)
+		held := channel.Keys{MustSucceed(here.copyOf(ctx, other, keys[0])).Key()}
+		backup := other.Backup(ctx)
+		here.cut(line)
+		other = testutil.ServeRebuilt(ctx, "Core B", backup)
+		there := sender{Core: other}
+		w := MustSucceed(there.openWriter(ctx, held))
+		MustSucceed(w.Write(framer.Frame{}.
+			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(1)).
+			Append(held[0], telem.NewSeriesV[int64](9))))
+		Expect(w.Close()).To(Succeed())
+		here.lines[line].LeadTo(other)
+		here.restore(line)
+		becomes(ctx, other, 9, 6, 22)
+	})
 })

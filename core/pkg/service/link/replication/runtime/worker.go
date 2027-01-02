@@ -300,6 +300,7 @@ func (w *worker) newEngine(
 		Channel:         w.cfg.Channel,
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
+		Adopted:         to.progress.adopted,
 		Crosses:         w.crossing,
 		Positions:       to.progress.start(),
 		Start:           to.destination.From,
@@ -311,9 +312,11 @@ func (w *worker) newEngine(
 				to.progress.findDeleted(n.held.copies)
 				to.progress.refuseUnits(n.refusedUnits)
 				given.add(n.mirrored)
+				to.progress.markReplaced(n.copies)
 				return n.copies, nil
 			}
 			copies, err := w.copiesOf(ctx, there, to, given)
+			to.progress.markReplaced(copies)
 			return copies, restart(err)
 		},
 		GiveUnits: func(ctx context.Context, units map[channel.Key]uint16) error {
@@ -400,7 +403,11 @@ func (w *worker) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	unknown := to.progress.know(p.here, p.stored, held)
+	adopted, err := there.timesOf(ctx, held.copies, to.progress.older(p.here, held))
+	if err != nil {
+		return target{}, err
+	}
+	unknown := to.progress.know(p.here, p.stored, held, adopted)
 	p.paired = to.progress.pairs()
 	if err = there.makeCopies(ctx, p, held, unknown); err != nil {
 		return target{}, err
@@ -410,7 +417,7 @@ func (w *worker) prepare(
 	})...)
 	to.progress.begin(p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(held.copies, c.Key()) || made.Contains(c.Key())
-	}))
+	}), adopted)
 	to.placement, p.layout = p, nil
 	return to, nil
 }
@@ -502,7 +509,8 @@ func (w *worker) mirrorCopies(
 		copies[c.Key()] = engine.Copy{
 			Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
 			Every: c.every, Aggregation: c.aggregation,
-			Waits: lo.HasKey(refused, c.Key()),
+			Replaced: c.every > 1 || copied.Reduced,
+			Waits:    lo.HasKey(refused, c.Key()),
 		}
 	}
 	return copies, channels, refused, nil

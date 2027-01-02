@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -176,6 +176,34 @@ func (t *there) TimesWithData(
 		ctx, timesWithDataPath, timesWithDataRequest{Key: key, Bounds: tr},
 	)
 	return res.TimeRanges, err
+}
+
+// timesOf returns all times for which the other Core stores samples of the copies of
+// keys, by the channel here. copies must hold each of keys.
+func (t *there) timesOf(
+	ctx context.Context,
+	copies map[channel.Key]thereChannel,
+	keys channel.Keys,
+) (map[channel.Key][]telem.TimeRange, error) {
+	var (
+		mu    sync.Mutex
+		times = make(map[channel.Key][]telem.TimeRange, len(keys))
+	)
+	asks, ctx := errgroup.WithContext(ctx)
+	asks.SetLimit(engine.MaxAsks)
+	for _, key := range keys {
+		asks.Go(func() error {
+			ranges, err := t.TimesWithData(ctx, copies[key].Key, telem.TimeRangeMax)
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			times[key] = ranges
+			return nil
+		})
+	}
+	return times, asks.Wait()
 }
 
 // DeleteTimeRange implements engine.Remote.

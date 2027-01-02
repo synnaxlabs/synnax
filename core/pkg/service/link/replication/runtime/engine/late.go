@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"golang.org/x/sync/errgroup"
 )
@@ -47,6 +48,9 @@ type lateSender struct {
 	*plain
 	owed
 	frames *queue
+	// replaced holds the channels whose copies lose what they hold at the times that
+	// the sender sends.
+	replaced set.Set[channel.Key]
 	// window is the length of the next part.
 	window Window
 }
@@ -104,13 +108,20 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	s.parts.Lock()
 	defer s.parts.Unlock()
 	start := time.Now()
+	if unknown := lo.Filter(s.spans, func(sp *span, i int) bool {
+		return !sp.asked && s.replaced.Contains(sp.Channel) &&
+			len(within(free[i], part)) > 0
+	}); len(unknown) > 0 {
+		return s.ask(ctx, unknown)
+	}
+	if err := s.makeRoom(ctx, reads); err != nil {
+		return false, err
+	}
 	whole, err := s.write(ctx, part, reads)
 	if errors.Is(err, cesium.ErrWriteConflict) {
-		err = s.ask(ctx, part)
-		if errors.Is(err, errDeleting) {
-			return false, nil
-		}
-		return true, err
+		return s.ask(ctx, lo.Filter(s.spans, func(sp *span, _ int) bool {
+			return len(within(sp.ranges, part)) > 0
+		}))
 	}
 	if err != nil {
 		return false, err
@@ -194,15 +205,56 @@ func (s *lateSender) read(
 	return it.Error()
 }
 
-// ask takes out of each span in part the times for which the other Core holds samples.
-// It returns ErrRefused when the other Core holds the same times of each of them as the
-// last time it said so. Samples can land there between an answer and the next part,
-// such as those of a commit whose answer a cut lost. It returns errDeleting, and
-// changes nothing, when a delete waits for the part.
-func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
-	spans := lo.Filter(s.spans, func(sp *span, _ int) bool {
-		return len(within(sp.ranges, part)) > 0
-	})
+// makeRoom deletes what the replaced copies hold at the times of reads. The spans still
+// owe those times until the other Core stored them.
+func (s *lateSender) makeRoom(
+	ctx context.Context,
+	reads map[telem.TimeRange]channel.Keys,
+) error {
+	// Channels with the same times there share a delete.
+	deletes := make(map[telem.TimeRange]channel.Keys)
+	for r, keys := range reads {
+		for _, sp := range s.spans {
+			if !s.replaced.Contains(sp.Channel) || !slices.Contains(keys, sp.Channel) {
+				continue
+			}
+			for _, tr := range within(sp.held, r) {
+				if !slices.Contains(deletes[tr], sp.Channel) {
+					deletes[tr] = append(deletes[tr], sp.Channel)
+				}
+			}
+		}
+	}
+	calls, callCtx := errgroup.WithContext(ctx)
+	calls.SetLimit(MaxAsks)
+	for tr, keys := range deletes {
+		there := lo.Map(keys, func(key channel.Key, _ int) channel.Key {
+			return s.copies[key].Key
+		})
+		calls.Go(func() error {
+			return s.cfg.Remote.DeleteTimeRange(callCtx, there, tr)
+		})
+	}
+	if err := calls.Wait(); err != nil {
+		return err
+	}
+	for tr, keys := range deletes {
+		for _, sp := range s.spans {
+			if slices.Contains(keys, sp.Channel) {
+				sp.held = without(sp.held, []telem.TimeRange{tr})
+			}
+		}
+	}
+	return nil
+}
+
+// ask asks the other Core for which times of spans it holds samples, and takes those
+// out of the spans. A replaced copy only keeps its adopted times. It returns false, and
+// changes nothing, when a delete waits for the part. It returns ErrRefused when the
+// other Core holds the same times of each span as the sender knew. Samples can land
+// there between an answer and the next part, such as those of a commit whose answer a
+// cut lost.
+func (s *lateSender) ask(ctx context.Context, spans []*span) (bool, error) {
 	answers := make([][]telem.TimeRange, len(spans))
 	asks, askCtx := errgroup.WithContext(ctx)
 	asks.SetLimit(MaxAsks)
@@ -221,17 +273,21 @@ func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 		})
 	}
 	if err := asks.Wait(); err != nil {
-		return err
+		return false, errors.Skip(err, errDeleting)
 	}
 	changed := false
 	for i, sp := range spans {
 		held := answers[i]
 		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
-		sp.ranges, sp.asked, sp.held = without(sp.ranges, held), true, held
+		sp.asked, sp.held = true, held
+		if s.replaced.Contains(sp.Channel) {
+			held = overlap(held, s.cfg.Adopted.of(sp.Channel, sp.TimeRange))
+		}
+		sp.ranges = without(sp.ranges, held)
 	}
 	if !changed {
-		return ErrRefused
+		return true, ErrRefused
 	}
 	s.confirm()
-	return nil
+	return true, nil
 }

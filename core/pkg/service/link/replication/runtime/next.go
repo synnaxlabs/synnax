@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,13 +16,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // next is what the start of a copy needs from the other Core. The copy before it gets
 // that while it still sends, so that live samples wait only for the change of writers.
 type next struct {
 	target
-	held    holdings
+	held holdings
+	// adopted holds the times of the copies from before the progress.
+	adopted map[channel.Key][]telem.TimeRange
 	streams *writer.Dialed
 	// copies are those of held, with the units of mirrored, and refusedUnits says why
 	// the other Core refused the units of some.
@@ -57,6 +60,10 @@ func (w *worker) ahead(ctx context.Context, there *there, to target) (*next, err
 	}
 	var unknown []copied
 	p.paired, unknown = to.progress.next(p.here, held)
+	adopted, err := there.timesOf(ctx, held.copies, to.progress.older(p.here, held))
+	if err != nil {
+		return nil, err
+	}
 	if err = there.makeCopies(ctx, p, held, unknown); err != nil {
 		return nil, err
 	}
@@ -66,6 +73,7 @@ func (w *worker) ahead(ctx context.Context, there *there, to target) (*next, err
 	n := &next{
 		id: to.id, progress: to.progress, placement: p,
 		held:    held,
+		adopted: adopted,
 		streams: writer.NewDialed(there.Stream),
 	}
 	if n.copies, n.mirrored, n.refusedUnits, err = w.mirrorCopies(
@@ -92,10 +100,10 @@ func (w *worker) adopt(ctx context.Context, n *next) (target, error) {
 	}
 	n.progress = progress
 	progress.cover(n.placement)
-	unknown := progress.know(n.here, n.stored, n.held)
+	unknown := progress.know(n.here, n.stored, n.held, n.adopted)
 	progress.begin(n.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(n.held.copies, c.Key())
-	}))
+	}), n.adopted)
 	n.layout = nil
 	return n.target, nil
 }

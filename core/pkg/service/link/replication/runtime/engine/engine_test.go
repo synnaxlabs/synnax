@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -204,6 +204,7 @@ var _ = Describe("Engine", func() {
 			Channel: from.Channel,
 			Fills:   fills,
 			Deletes: deletes,
+			Adopted: engine.NewAdopted(),
 			Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 				attempts.Add(1)
 				held := make(map[channel.Key]engine.Copy, len(keys))

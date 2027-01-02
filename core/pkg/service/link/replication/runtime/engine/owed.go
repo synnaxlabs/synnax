@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,7 @@ type span struct {
 	// ranges holds the times still to send, in time order. It is nil until load.
 	ranges []telem.TimeRange
 	// asked is set once the other Core said which times of the span it holds, and held
-	// is what it said last.
+	// is what it said last, without what the sender deleted there since.
 	asked bool
 	held  []telem.TimeRange
 }
@@ -91,6 +91,15 @@ func within(ranges []telem.TimeRange, tr telem.TimeRange) []telem.TimeRange {
 		if r.Start < r.End {
 			parts = append(parts, r)
 		}
+	}
+	return parts
+}
+
+// overlap returns the parts of ranges in others. Both are in time order.
+func overlap(ranges, others []telem.TimeRange) []telem.TimeRange {
+	parts := []telem.TimeRange{}
+	for _, tr := range others {
+		parts = append(parts, within(ranges, tr)...)
 	}
 	return parts
 }

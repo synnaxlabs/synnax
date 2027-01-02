@@ -87,9 +87,10 @@ type Memory struct {
 	// person asks to copy everything again. A channel stays here as long as the link,
 	// also once its policy copies every sample.
 	Thinned []channel.Key `json:"thinned" msgpack:"thinned"`
-	// Adopted holds what the other Core had of the copies when the link took them over.
-	// This Core only fills what is missing there, until a person asks to copy
-	// everything again.
+	// Adopted holds the times of which the other Core had samples when the link took a
+	// copy over. This Core deletes nothing there, and only sends what is missing. A
+	// time goes once this Core owes nothing of it, except for the last sample, and all
+	// go when a person asks to copy everything again.
 	Adopted []Span `json:"adopted" msgpack:"adopted"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
